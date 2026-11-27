@@ -29,4 +29,4 @@ Telemetry:
 # ACK seq=0 占位。回滚：给 deployment 加 MSG_DIRECT_KAFKA=false（env 优先，秒级）。
 Kafka:
   Enabled: true
-  Brokers: redpanda.agents-im.svc.cluster.local:9092
+  Brokers: ${KAFKA_BROKERS}

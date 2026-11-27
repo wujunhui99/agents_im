@@ -15,10 +15,6 @@ spec:
     metadata:
       labels:
         app: msggateway
-      annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/path: "/metrics"
-        prometheus.io/port: "8084"
     spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
@@ -26,6 +22,13 @@ spec:
         - name: msggateway
           image: ghcr.io/wujunhui99/agents_im/msggateway:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 30m
+              memory: 64Mi
+            limits:
+              cpu: 300m
+              memory: 320Mi
           args: ["-f", "/config/msggateway.yaml"]
           envFrom:
             - configMapRef:
@@ -74,10 +77,6 @@ spec:
     metadata:
       labels:
         app: msgtransfer
-      annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/path: "/metrics"
-        prometheus.io/port: "8087"
     spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
@@ -85,6 +84,13 @@ spec:
         - name: msgtransfer
           image: ghcr.io/wujunhui99/agents_im/msgtransfer:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
           args: ["-f", "/config/msgtransfer.yaml"]
           envFrom:
             - configMapRef:
@@ -131,10 +137,6 @@ spec:
     metadata:
       labels:
         app: push
-      annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/path: "/metrics"
-        prometheus.io/port: "8091"
     spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
@@ -142,6 +144,13 @@ spec:
         - name: push
           image: ghcr.io/wujunhui99/agents_im/push:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
           args: ["-f", "/config/push.yaml"]
           envFrom:
             - configMapRef:
@@ -195,6 +204,13 @@ spec:
         - name: user-rpc
           image: ghcr.io/wujunhui99/agents_im/user-rpc:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
           args: ["-f", "/config/user-rpc.yaml"]
           envFrom:
             - configMapRef:
@@ -246,6 +262,13 @@ spec:
         - name: auth-rpc
           image: ghcr.io/wujunhui99/agents_im/auth-rpc:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
           args: ["-f", "/config/auth-rpc.yaml"]
           env:
             # Temporary compatibility guard until duplicate auth.proto descriptors are fully regenerated.
@@ -301,6 +324,13 @@ spec:
         - name: friends-rpc
           image: ghcr.io/wujunhui99/agents_im/friends-rpc:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
           args: ["-f", "/config/friends-rpc.yaml"]
           envFrom:
             - configMapRef:
@@ -352,6 +382,13 @@ spec:
         - name: groups-rpc
           image: ghcr.io/wujunhui99/agents_im/groups-rpc:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
           args: ["-f", "/config/groups-rpc.yaml"]
           envFrom:
             - configMapRef:
@@ -404,6 +441,13 @@ spec:
         - name: msg-rpc
           image: ghcr.io/wujunhui99/agents_im/msg-rpc:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
           args: ["-f", "/config/msg-rpc.yaml"]
           env:
             # RoutedFlake (msg_id) 机器号。单副本下常量 "0" 即唯一。
@@ -456,14 +500,21 @@ spec:
       labels:
         app: agent-rpc
     spec:
-      # AI 托管运行时（含 PythonExecutor K8S backend）随 agent 域归位迁入（#340）：需 RBAC。
-      serviceAccountName: python-executor-controller
+      # Python 代码执行已关闭（PYTHON_EXECUTOR_BACKEND=disabled）：agent-rpc
+      # 不再需要 python-executor-controller ServiceAccount / RBAC。
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       containers:
         - name: agent-rpc
           image: ghcr.io/wujunhui99/agents_im/agent-rpc:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 768Mi
           args: ["-f", "/config/agent-rpc.yaml"]
           envFrom:
             - configMapRef:
@@ -515,6 +566,13 @@ spec:
         - name: socat
           image: alpine/socat:1.8.0.3
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              cpu: 50m
+              memory: 32Mi
           args:
             - tcp-listen:19000,fork,reuseaddr,bind=0.0.0.0
             - tcp-connect:127.0.0.1:9000
@@ -553,6 +611,13 @@ spec:
         - name: web
           image: ghcr.io/wujunhui99/agents_im/web:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
           ports:
             - name: http
               containerPort: 80
@@ -592,6 +657,13 @@ spec:
         - name: admin-rpc
           image: ghcr.io/wujunhui99/agents_im/admin-rpc:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
           args: ["-f", "/config/admin-rpc.yaml"]
           envFrom:
             - configMapRef:
@@ -643,6 +715,13 @@ spec:
         - name: resource-rpc
           image: ghcr.io/wujunhui99/agents_im/resource-rpc:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
           args: ["-f", "/config/resource-rpc.yaml"]
           env:
             # RoutedFlake (media_id) 机器号。单副本下常量 "0" 即唯一；media 与 msg 是
@@ -701,6 +780,13 @@ spec:
         - name: apigateway
           image: ghcr.io/wujunhui99/agents_im/apigateway:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
           args: ["-f", "/config/apigateway.yaml"]
           envFrom:
             - configMapRef:

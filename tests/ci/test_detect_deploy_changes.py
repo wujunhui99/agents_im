@@ -180,7 +180,6 @@ class DetectDeployChangesTest(unittest.TestCase):
             "deploy/k8s/namespace.yaml",
             "deploy/k8s/ingress.yaml",
             "deploy/k8s/services.yaml",
-            "deploy/k8s/python-executor-rbac.yaml",
             "deploy/k8s/cert-manager-issuers.yaml",
         ]:
             out = self.detect([path])

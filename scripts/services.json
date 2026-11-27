@@ -3,12 +3,8 @@
   "web": "web",
   "infra": [
     "agents-im-minio-proxy",
-    "prometheus",
     "grafana",
-    "loki",
-    "tempo",
-    "otel-collector",
-    "langfuse"
+    "loki"
   ],
   "backend": [
     {

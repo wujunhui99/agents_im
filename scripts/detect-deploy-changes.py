@@ -28,11 +28,8 @@ ALL_IMAGE_SERVICES = [*BACKEND_SERVICES, _WEB_SERVICE]
 CONFIG_ROLLOUT_SERVICES = [*ALL_IMAGE_SERVICES, *_INFRA_SERVICES]
 
 OBSERVABILITY_MANIFEST_ROLLOUTS = {
-    "deploy/k8s/prometheus-grafana.yaml": ["prometheus", "grafana"],
-    "deploy/k8s/loki.yaml": ["loki"],
-    "deploy/k8s/tempo.yaml": ["tempo", "grafana"],
-    "deploy/k8s/otel-collector.yaml": ["otel-collector"],
-    "deploy/k8s/langfuse.yaml": ["langfuse"],
+    # Logs-only stack (4GB k3s): metrics/tracing/LLM observability are retired.
+    "deploy/k8s/observability-logs.yaml": ["grafana", "loki"],
 }
 
 # k8s resources that take effect immediately on kubectl apply — no pod restart needed.
@@ -43,7 +40,6 @@ K8S_APPLY_ONLY_MANIFESTS = {
     "deploy/k8s/namespace.yaml",
     "deploy/k8s/ingress.yaml",
     "deploy/k8s/services.yaml",
-    "deploy/k8s/python-executor-rbac.yaml",
     "deploy/k8s/cert-manager-issuers.yaml",
 }
 

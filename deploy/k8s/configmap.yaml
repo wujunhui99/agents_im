@@ -5,12 +5,18 @@ metadata:
   namespace: agents-im
 data:
   AGENTS_IM_ENV: "production"
-  REDIS_ADDR: "redis.agents-im.svc.cluster.local:6379"
+  # 中间件外置（4GB 单机 k3s）：Redis 走云服务，上线前把占位地址换成 VPC 内地址。
+  # 完整环境变量清单与限制见 deploy/k8s/external-middleware.md。
+  REDIS_ADDR: "CHANGE_ME-redis:6379"
   REDIS_DB: "0"
-  AGENTS_IM_TRACING_ENABLED: "true"
-  AGENTS_IM_OTLP_ENDPOINT: "otel-collector.agents-im.svc.cluster.local:4317"
+  # Kafka 走云服务；各服务 etc/*.yaml 的 Kafka.Brokers 读取该变量。
+  KAFKA_BROKERS: "CHANGE_ME-kafka:9092"
+  # 可观测性只保留日志（Loki + Grafana + Alloy，7 天保留）；tracing/metrics/LLM 观测关闭。
+  AGENTS_IM_TRACING_ENABLED: "false"
+  AGENTS_IM_OTLP_ENDPOINT: ""
   AGENTS_IM_OTLP_PROTOCOL: "grpc"
   AGENTS_IM_TRACING_SAMPLER_RATIO: "1.0"
+  # Grafana 仍保留（仅 Loki 日志查询）；trace UI 链接基线保持原值，trace 本身不采集。
   AGENTS_IM_TRACE_UI_BASE_URL: "https://grafana.agenticim.xyz"
   # Per-environment exact browser origins. Gray/staging overlays should set their own comma-separated origins.
   GATEWAY_WS_ALLOWED_ORIGINS: "https://agenticim.xyz"
@@ -28,14 +34,11 @@ data:
   LLM_OBSERVABILITY_BACKEND: "noop"
   LLM_OBSERVABILITY_CAPTURE_OUTPUT: "false"
   LLM_OBSERVABILITY_MAX_OUTPUT_BYTES: "2048"
-  LANGFUSE_HOST: "https://langfuse.agenticim.xyz"
-  PYTHON_EXECUTOR_BACKEND: "k8s"
+  # Python 代码执行工具关闭（pkg/pythonexec 只剩 disabled/k8s 两种后端）。
+  # 不再配置 PYTHON_EXECUTOR_K8S_*：sandbox 镜像/RBAC 均不随本清单部署。
+  PYTHON_EXECUTOR_BACKEND: "disabled"
   PYTHON_EXECUTOR_DEFAULT_TIMEOUT_SECONDS: "10"
   PYTHON_EXECUTOR_MAX_TIMEOUT_SECONDS: "30"
   PYTHON_EXECUTOR_DEFAULT_MEMORY_MIB: "256"
   PYTHON_EXECUTOR_MAX_MEMORY_MIB: "256"
   PYTHON_EXECUTOR_MAX_OUTPUT_BYTES: "65536"
-  PYTHON_EXECUTOR_K8S_NAMESPACE: "agent-python-sandbox"
-  PYTHON_EXECUTOR_K8S_IMAGE: "ghcr.io/wujunhui99/agents_im/python-sandbox:20260520100437-a8f2509b061c"
-  PYTHON_EXECUTOR_K8S_SERVICE_ACCOUNT_NAME: "python-executor-controller"
-  PYTHON_EXECUTOR_K8S_RUNTIME_CLASS_NAME: ""

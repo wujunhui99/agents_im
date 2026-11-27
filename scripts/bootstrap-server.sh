@@ -19,6 +19,10 @@
 #
 # 应用部署不在本脚本内：bootstrap 完成后由 Drone deploy-main（merge 到 main）部署，
 # 或手工 `IMAGE_TAG=<sha> SKIP_MIGRATIONS=true ./scripts/deploy-k3s.sh`。
+#
+# 中间件外置（云 PG/Redis/Kafka/COS）：`EXTERNAL_MIDDLEWARE=1` 时跳过
+# `deploy/k8s/middleware/*` 与依赖集群内 PG/RustFS 的初始化步骤；DATABASE_URL
+# 必须由 secrets.env 或环境提供。变量清单见 deploy/k8s/external-middleware.md。
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-/opt/agents-im}"
@@ -26,7 +30,14 @@ ENV_FILE="${APP_DIR}/secrets.env"
 CREDS_FILE="${APP_DIR}/creds.env"
 NAMESPACE="${NAMESPACE:-agents-im}"
 CERT_MANAGER_VERSION="${CERT_MANAGER_VERSION:-v1.18.2}"
+# 1 = 中间件外置（云 PG/Redis/Kafka/COS）。跳过 deploy/k8s/middleware/* 的 apply/rollout，
+# 也跳过依赖集群内 PG/RustFS 的 langfuse 库与 media bucket 初始化；迁移使用 DATABASE_URL。
+EXTERNAL_MIDDLEWARE="${EXTERNAL_MIDDLEWARE:-0}"
 export KUBECONFIG="${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"
+
+bool_true() {
+  [[ "$1" == "true" || "$1" == "1" || "$1" == "yes" ]]
+}
 
 require() {
   command -v "$1" >/dev/null 2>&1 || { echo "required command not found: $1" >&2; exit 1; }
@@ -74,9 +85,19 @@ source "${ENV_FILE}"
 source "${CREDS_FILE}"
 set +a
 
-PG_HOST=postgres.${NAMESPACE}.svc.cluster.local
-DATABASE_URL="postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${PG_HOST}:5432/${POSTGRES_DB}?sslmode=disable"
-LANGFUSE_DATABASE_URL="postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${PG_HOST}:5432/langfuse?sslmode=disable"
+if bool_true "${EXTERNAL_MIDDLEWARE}"; then
+  # 云 PG：DATABASE_URL 必须由 /opt/agents-im/secrets.env 或环境显式提供。
+  DATABASE_URL="${EXTERNAL_DATABASE_URL:-${DATABASE_URL:-}}"
+  if [[ -z "${DATABASE_URL}" ]]; then
+    echo "EXTERNAL_MIDDLEWARE=1 requires DATABASE_URL (or EXTERNAL_DATABASE_URL) from ${ENV_FILE} or the environment" >&2
+    exit 1
+  fi
+  LANGFUSE_DATABASE_URL="${LANGFUSE_DATABASE_URL:-${DATABASE_URL}}"
+else
+  PG_HOST=postgres.${NAMESPACE}.svc.cluster.local
+  DATABASE_URL="postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${PG_HOST}:5432/${POSTGRES_DB}?sslmode=disable"
+  LANGFUSE_DATABASE_URL="postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${PG_HOST}:5432/langfuse?sslmode=disable"
+fi
 
 # ---------- 2. namespace + cert-manager ----------
 kubectl apply -f deploy/k8s/namespace.yaml
@@ -97,15 +118,15 @@ kubectl -n "${NAMESPACE}" create secret generic agents-im-secrets \
   --from-literal=POSTGRES_PASSWORD="${POSTGRES_PASSWORD}" \
   --from-literal=POSTGRES_DB="${POSTGRES_DB}" \
   --from-literal=REDIS_PASSWORD="${REDIS_PASSWORD}" \
-  --from-literal=OBJECT_STORAGE_DRIVER="rustfs" \
-  --from-literal=OBJECT_STORAGE_ENDPOINT="oss.${NAMESPACE}.svc.cluster.local:9000" \
+  --from-literal=OBJECT_STORAGE_DRIVER="${OBJECT_STORAGE_DRIVER:-rustfs}" \
+  --from-literal=OBJECT_STORAGE_ENDPOINT="${OBJECT_STORAGE_ENDPOINT:-oss.${NAMESPACE}.svc.cluster.local:9000}" \
   --from-literal=OBJECT_STORAGE_EXTERNAL_ENDPOINT="${OBJECT_STORAGE_EXTERNAL_ENDPOINT:-agenticim.xyz}" \
-  --from-literal=OBJECT_STORAGE_BUCKET="agents-im-media" \
-  --from-literal=OBJECT_STORAGE_REGION="us-east-1" \
-  --from-literal=OBJECT_STORAGE_USE_SSL="false" \
-  --from-literal=OBJECT_STORAGE_EXTERNAL_USE_SSL="true" \
-  --from-literal=OBJECT_STORAGE_ACCESS_KEY_ID="${OSS_ROOT_USER}" \
-  --from-literal=OBJECT_STORAGE_SECRET_ACCESS_KEY="${OSS_ROOT_PASSWORD}" \
+  --from-literal=OBJECT_STORAGE_BUCKET="${OBJECT_STORAGE_BUCKET:-agents-im-media}" \
+  --from-literal=OBJECT_STORAGE_REGION="${OBJECT_STORAGE_REGION:-us-east-1}" \
+  --from-literal=OBJECT_STORAGE_USE_SSL="${OBJECT_STORAGE_USE_SSL:-false}" \
+  --from-literal=OBJECT_STORAGE_EXTERNAL_USE_SSL="${OBJECT_STORAGE_EXTERNAL_USE_SSL:-true}" \
+  --from-literal=OBJECT_STORAGE_ACCESS_KEY_ID="${OBJECT_STORAGE_ACCESS_KEY_ID:-${OSS_ROOT_USER}}" \
+  --from-literal=OBJECT_STORAGE_SECRET_ACCESS_KEY="${OBJECT_STORAGE_SECRET_ACCESS_KEY:-${OSS_ROOT_PASSWORD}}" \
   --from-literal=DEEPSEEK_API_KEY="${DEEPSEEK_API_KEY:?missing in creds.env}" \
   --from-literal=TAVILY_API_KEY="${TAVILY_API_KEY:-}" \
   --from-literal=LANGFUSE_PUBLIC_KEY="${LANGFUSE_PUBLIC_KEY:-}" \
@@ -137,26 +158,38 @@ kubectl -n "${NAMESPACE}" create secret docker-registry ghcr-pull-secret \
   --dry-run=client -o yaml | kubectl apply -f -
 
 # ---------- 4. 中间件（k8s StatefulSet）----------
-kubectl apply -f deploy/k8s/middleware/postgres.yaml
-kubectl apply -f deploy/k8s/middleware/redis.yaml
-kubectl apply -f deploy/k8s/middleware/rustfs.yaml
-kubectl apply -f deploy/k8s/middleware/redpanda.yaml
-kubectl -n "${NAMESPACE}" rollout status statefulset/postgres --timeout=300s
-kubectl -n "${NAMESPACE}" rollout status statefulset/redis --timeout=300s
-kubectl -n "${NAMESPACE}" rollout status statefulset/rustfs --timeout=300s
-kubectl -n "${NAMESPACE}" rollout status statefulset/redpanda --timeout=300s
+if bool_true "${EXTERNAL_MIDDLEWARE}"; then
+  echo "EXTERNAL_MIDDLEWARE=1: skip deploy/k8s/middleware/* (cloud PG/Redis/Kafka/object storage)"
+else
+  kubectl apply -f deploy/k8s/middleware/postgres.yaml
+  kubectl apply -f deploy/k8s/middleware/redis.yaml
+  kubectl apply -f deploy/k8s/middleware/rustfs.yaml
+  kubectl apply -f deploy/k8s/middleware/redpanda.yaml
+  kubectl -n "${NAMESPACE}" rollout status statefulset/postgres --timeout=300s
+  kubectl -n "${NAMESPACE}" rollout status statefulset/redis --timeout=300s
+  kubectl -n "${NAMESPACE}" rollout status statefulset/rustfs --timeout=300s
+  kubectl -n "${NAMESPACE}" rollout status statefulset/redpanda --timeout=300s
+fi
 
-# ---------- 5. langfuse 库 + media bucket ----------
-kubectl -n "${NAMESPACE}" exec statefulset/postgres -- \
-  sh -c "psql -U ${POSTGRES_USER} -d ${POSTGRES_DB} -tc \"SELECT 1 FROM pg_database WHERE datname='langfuse'\" | grep -q 1 || createdb -U ${POSTGRES_USER} langfuse"
-# RustFS 镜像不含 mc，用一次性 minio/mc Pod（凭据走 secret）对 oss Service 建 bucket。
-kubectl -n "${NAMESPACE}" run oss-mkbucket --rm --attach --restart=Never \
-  --image=minio/mc:latest \
-  --overrides='{"spec":{"containers":[{"name":"mc","image":"minio/mc:latest","envFrom":[{"secretRef":{"name":"agents-im-secrets"}}],"command":["sh","-c","mc alias set oss http://oss:9000 \"$OBJECT_STORAGE_ACCESS_KEY_ID\" \"$OBJECT_STORAGE_SECRET_ACCESS_KEY\" && mc mb --ignore-existing oss/agents-im-media"]}]}}'
+# ---------- 5. langfuse 库 + media bucket（仅集群内中间件）----------
+if bool_true "${EXTERNAL_MIDDLEWARE}"; then
+  echo "EXTERNAL_MIDDLEWARE=1: skip langfuse database and object-storage bucket bootstrap"
+else
+  kubectl -n "${NAMESPACE}" exec statefulset/postgres -- \
+    sh -c "psql -U ${POSTGRES_USER} -d ${POSTGRES_DB} -tc \"SELECT 1 FROM pg_database WHERE datname='langfuse'\" | grep -q 1 || createdb -U ${POSTGRES_USER} langfuse"
+  # RustFS 镜像不含 mc，用一次性 minio/mc Pod（凭据走 secret）对 oss Service 建 bucket。
+  kubectl -n "${NAMESPACE}" run oss-mkbucket --rm --attach --restart=Never \
+    --image=minio/mc:latest \
+    --overrides='{"spec":{"containers":[{"name":"mc","image":"minio/mc:latest","envFrom":[{"secretRef":{"name":"agents-im-secrets"}}],"command":["sh","-c","mc alias set oss http://oss:9000 \"$OBJECT_STORAGE_ACCESS_KEY_ID\" \"$OBJECT_STORAGE_SECRET_ACCESS_KEY\" && mc mb --ignore-existing oss/agents-im-media"]}]}}'
+fi
 
-# ---------- 6. 数据库迁移（经 ClusterIP，宿主 psql 或 docker）----------
-PG_IP="$(kubectl -n "${NAMESPACE}" get svc postgres -o jsonpath='{.spec.clusterIP}')"
-MIGRATION_URL="postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${PG_IP}:5432/${POSTGRES_DB}?sslmode=disable"
+# ---------- 6. 数据库迁移（集群内走 ClusterIP；外置直连 DATABASE_URL）----------
+if bool_true "${EXTERNAL_MIDDLEWARE}"; then
+  MIGRATION_URL="${DATABASE_URL}"
+else
+  PG_IP="$(kubectl -n "${NAMESPACE}" get svc postgres -o jsonpath='{.spec.clusterIP}')"
+  MIGRATION_URL="postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${PG_IP}:5432/${POSTGRES_DB}?sslmode=disable"
+fi
 if command -v psql >/dev/null 2>&1; then
   DATABASE_URL="${MIGRATION_URL}" bash scripts/migrate-postgres.sh --host-psql
 else

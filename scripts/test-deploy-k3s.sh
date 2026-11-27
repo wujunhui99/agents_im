@@ -181,22 +181,11 @@ chmod +x "${FAKE_KUBECTL}"
 DETECT_OUTPUT="$(python3 "${ROOT_DIR}/scripts/detect-deploy-changes.py" \
   --event-name push \
   --ref refs/heads/main \
-  deploy/k8s/prometheus-grafana.yaml)"
+  deploy/k8s/observability-logs.yaml)"
 if ! grep -Fq "config_only=true" <<<"${DETECT_OUTPUT}" || \
-  ! grep -Fq "rollout_services='prometheus grafana'" <<<"${DETECT_OUTPUT}" || \
-  ! grep -Fq "restart_services='prometheus grafana'" <<<"${DETECT_OUTPUT}"; then
-  echo "expected prometheus-grafana manifest change to restart prometheus and grafana" >&2
-  printf '%s\n' "${DETECT_OUTPUT}" >&2
-  exit 1
-fi
-
-DETECT_OUTPUT="$(python3 "${ROOT_DIR}/scripts/detect-deploy-changes.py" \
-  --event-name push \
-  --ref refs/heads/main \
-  deploy/k8s/tempo.yaml)"
-if ! grep -Fq "rollout_services='grafana tempo'" <<<"${DETECT_OUTPUT}" || \
-  ! grep -Fq "restart_services='grafana tempo'" <<<"${DETECT_OUTPUT}"; then
-  echo "expected tempo manifest change to restart tempo and grafana" >&2
+  ! grep -Fq "rollout_services='grafana loki'" <<<"${DETECT_OUTPUT}" || \
+  ! grep -Fq "restart_services='grafana loki'" <<<"${DETECT_OUTPUT}"; then
+  echo "expected logs-only observability manifest change to restart grafana and loki" >&2
   printf '%s\n' "${DETECT_OUTPUT}" >&2
   exit 1
 fi

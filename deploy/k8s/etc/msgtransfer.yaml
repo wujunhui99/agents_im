@@ -18,4 +18,4 @@ Observability:
 # Redis 经 REDIS_ADDR/REDIS_PASSWORD env 解析。
 Kafka:
   Enabled: true
-  Brokers: redpanda.agents-im.svc.cluster.local:9092
+  Brokers: ${KAFKA_BROKERS}

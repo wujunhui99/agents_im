@@ -4,9 +4,13 @@
 
 本项目是单节点 k3s 部署：
 
-- k3s 运行所有 Go API/RPC/worker、Web、PostgreSQL、Redis、RustFS、Prometheus/Grafana/Loki/Tempo/Langfuse，
-  以及 **Drone CI 本体**（namespace `drone`，见 `deploy/k8s/drone/README.md`）。
-- 中间件（PostgreSQL/Redis/RustFS）manifests 在 `deploy/k8s/middleware/`，**不在 kustomization 内**，
+- 目标形态是 2C4G 单机 k3s：只运行 Go API/RPC/worker、Web、日志链路（Loki/Alloy/Grafana，7 天），
+  以及 **Drone CI 本体**（namespace `drone`，见 `deploy/k8s/drone/README.md`）。metrics/tracing/LLM
+  观测与 Python 代码执行已关闭。
+- PostgreSQL/Redis/Kafka/对象存储使用云服务，环境变量与选型限制见
+  [`deploy/k8s/external-middleware.md`](k8s/external-middleware.md)；`EXTERNAL_MIDDLEWARE=1` 时
+  bootstrap 跳过集群内中间件。
+- 集群内中间件 manifests 仍保留在 `deploy/k8s/middleware/`（回滚/参考），**不在 kustomization 内**，
   由 bootstrap 应用、人工运维（见 `deploy/k8s/middleware/README.md`）；docker compose 中间件已退役。
 - Drone 负责 PR 验证和 `main` 部署；CI/CD 入口是 `.drone.yml`。
 - 应用 namespace 是 `agents-im`；镜像发布到 `ghcr.io/wujunhui99/agents_im`。
@@ -18,6 +22,9 @@
 ```bash
 # 先把第三方凭据写入 /opt/agents-im/creds.env（0600），键名见脚本头注释
 ADMIN_BOOTSTRAP_PASSWORD='[REDACTED]' ./scripts/bootstrap-server.sh
+
+# 中间件用云服务时（跳过 deploy/k8s/middleware/*，DATABASE_URL 由 secrets.env 提供）：
+EXTERNAL_MIDDLEWARE=1 ADMIN_BOOTSTRAP_PASSWORD='[REDACTED]' ./scripts/bootstrap-server.sh
 ```
 
 脚本完成：生成 `/opt/agents-im/secrets.env`（全新随机密码）、cert-manager + Let's Encrypt issuer、
@@ -68,10 +75,9 @@ ADMIN_BOOTSTRAP_PASSWORD='[REDACTED]' ./scripts/bootstrap-server.sh
 
 - User Web：`https://agenticim.xyz/`
 - Management System：`https://ms.agenticim.xyz/`
-- Grafana：`https://grafana.agenticim.xyz/`
-- Langfuse：`https://langfuse.agenticim.xyz/`
-- RustFS Console：`https://rustfs.agenticim.xyz/rustfs/console/`（用 RustFS AK/SK 登录；不挂 basic-auth，见 #575）
-- Prometheus UI：`https://ms.agenticim.xyz/observability/metrics`（受保护路径）
+- Grafana：`https://grafana.agenticim.xyz/`（仅 Loki 日志查询）
+- 日志入口：`https://ms.agenticim.xyz/observability/logs`（302 到 Grafana Explore）
+- RustFS Console：`https://rustfs.agenticim.xyz/rustfs/console/`（集群内 RustFS 保留时；迁 COS 后该入口可删除）
 
 Ingress 路由要点：
 
@@ -92,9 +98,11 @@ Ingress 路由要点：
 
 Observability：
 
-- Prometheus/Grafana/Loki/Tempo 由 `deploy/k8s/*.yaml` 管理。
-- Loki 和 Tempo 不暴露公网域名，通过 Grafana Explore 或 MS redirect 查询。
-- 日志/指标 label 禁止加入 account id、conversation id、message id、trace id、prompt、message content 等高基数字段或敏感内容。
+- 只保留日志：`deploy/k8s/observability-logs.yaml`（Loki 单进程 filesystem + Alloy DaemonSet + Grafana），
+  Loki `retention_period: 168h`，compactor 负责删除过期数据。
+- metrics/tracing/LLM 观测已从 kustomization 移除（Prometheus/Tempo/OTel Collector/Langfuse 不再部署）。
+- Loki 不暴露公网域名，通过 Grafana Explore 或 MS `/observability/logs` redirect 查询。
+- 日志 label 禁止加入 account id、conversation id、message id、trace id、prompt、message content 等高基数字段或敏感内容。
 
 ## Migrations
 

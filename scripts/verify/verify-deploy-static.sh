@@ -166,7 +166,7 @@ if ! rg -q 'AGENTS_IM_ENV: "production"' deploy/k8s/configmap.yaml; then
   exit 1
 fi
 
-# --- observability manifests (kustomization / loki / prometheus / tempo / otel / ingress / langfuse / secrets) ---
+# --- logs-only observability + external middleware posture ---
 python3 - <<'PY'
 import sys
 import yaml
@@ -174,88 +174,137 @@ import yaml
 with open("deploy/k8s/kustomization.yaml", encoding="utf-8") as f:
     kustomization = yaml.safe_load(f) or {}
 resources = set(kustomization.get("resources") or [])
-for resource in ("tempo.yaml", "otel-collector.yaml", "prometheus-grafana.yaml", "loki.yaml", "langfuse.yaml"):
-    if resource not in resources:
-        print(f"deploy/k8s/kustomization.yaml: missing {resource}", file=sys.stderr)
+retired = (
+    "tempo.yaml",
+    "otel-collector.yaml",
+    "langfuse.yaml",
+    "prometheus-grafana.yaml",
+    "loki.yaml",
+    "python-executor-rbac.yaml",
+)
+for resource in retired:
+    if resource in resources:
+        print(f"deploy/k8s/kustomization.yaml: {resource} must be retired (logs-only 4GB k3s posture)", file=sys.stderr)
         sys.exit(1)
-if "jaeger.yaml" in resources:
-    print("deploy/k8s/kustomization.yaml: jaeger.yaml must not be an active resource", file=sys.stderr)
+if "observability-logs.yaml" not in resources:
+    print("deploy/k8s/kustomization.yaml: missing observability-logs.yaml", file=sys.stderr)
     sys.exit(1)
 
-with open("deploy/k8s/loki.yaml", encoding="utf-8") as f:
-    loki_docs = [doc for doc in yaml.safe_load_all(f) if doc]
-loki_by_kind_name = {(doc.get("kind"), doc.get("metadata", {}).get("name")): doc for doc in loki_docs}
-for kind, name in (("ConfigMap", "loki-config"), ("ConfigMap", "promtail-config"), ("PersistentVolumeClaim", "loki-data"), ("Deployment", "loki"), ("DaemonSet", "promtail"), ("Service", "loki")):
-    if (kind, name) not in loki_by_kind_name:
-        print(f"deploy/k8s/loki.yaml: missing {kind} {name}", file=sys.stderr)
+with open("deploy/k8s/observability-logs.yaml", encoding="utf-8") as f:
+    obs_docs = [doc for doc in yaml.safe_load_all(f) if doc]
+obs = {(doc.get("kind"), doc.get("metadata", {}).get("name")): doc for doc in obs_docs}
+
+required = (
+    ("ConfigMap", "loki-config"),
+    ("PersistentVolumeClaim", "loki-data"),
+    ("Deployment", "loki"),
+    ("Service", "loki"),
+    ("ServiceAccount", "alloy"),
+    ("ClusterRole", "agents-im-alloy"),
+    ("ClusterRoleBinding", "agents-im-alloy"),
+    ("ConfigMap", "alloy-config"),
+    ("DaemonSet", "alloy"),
+    ("ConfigMap", "grafana-provisioning"),
+    ("PersistentVolumeClaim", "grafana-data"),
+    ("Deployment", "grafana"),
+    ("Service", "grafana"),
+)
+for key in required:
+    if key not in obs:
+        print(f"deploy/k8s/observability-logs.yaml: missing {key[0]} {key[1]}", file=sys.stderr)
         sys.exit(1)
-loki_config = yaml.safe_load((loki_by_kind_name[("ConfigMap", "loki-config")].get("data") or {}).get("config.yaml") or "") or {}
+
+for key in (
+    ("Deployment", "prometheus"),
+    ("Deployment", "tempo"),
+    ("Deployment", "otel-collector"),
+    ("Deployment", "langfuse"),
+    ("DaemonSet", "promtail"),
+    ("Deployment", "node-exporter"),
+    ("DaemonSet", "node-exporter"),
+):
+    if key in obs:
+        print(f"deploy/k8s/observability-logs.yaml: {key[0]} {key[1]} must not be part of the logs-only stack", file=sys.stderr)
+        sys.exit(1)
+
+loki_config = yaml.safe_load((obs[("ConfigMap", "loki-config")].get("data") or {}).get("config.yaml") or "") or {}
 if loki_config.get("limits_config", {}).get("retention_period") != "168h":
-    print("deploy/k8s/loki.yaml: Loki must keep bounded 7-day retention", file=sys.stderr)
+    print("deploy/k8s/observability-logs.yaml: Loki must keep bounded 7-day (168h) retention", file=sys.stderr)
     sys.exit(1)
-promtail_config = yaml.safe_load((loki_by_kind_name[("ConfigMap", "promtail-config")].get("data") or {}).get("config.yaml") or "") or {}
-promtail_clients = promtail_config.get("clients") or []
-if not any(client.get("url") == "http://loki.agents-im.svc.cluster.local:3100/loki/api/v1/push" for client in promtail_clients):
-    print("deploy/k8s/loki.yaml: Promtail must push to the in-cluster Loki service", file=sys.stderr)
+compactor = loki_config.get("compactor") or {}
+if compactor.get("retention_enabled") is not True or compactor.get("delete_request_store") != "filesystem":
+    print("deploy/k8s/observability-logs.yaml: Loki compactor must delete expired chunks from filesystem storage", file=sys.stderr)
+    sys.exit(1)
+if loki_config.get("common", {}).get("storage", {}).get("filesystem") is None:
+    print("deploy/k8s/observability-logs.yaml: Loki must use filesystem storage (no cloud object store)", file=sys.stderr)
+    sys.exit(1)
+schema_configs = loki_config.get("schema_config", {}).get("configs") or []
+if not schema_configs or any(item.get("object_store") != "filesystem" for item in schema_configs):
+    print("deploy/k8s/observability-logs.yaml: Loki schema must store chunks/index on filesystem", file=sys.stderr)
     sys.exit(1)
 
-with open("deploy/k8s/prometheus-grafana.yaml", encoding="utf-8") as f:
-    prometheus_grafana_docs = [doc for doc in yaml.safe_load_all(f) if doc]
-prometheus_grafana_by_kind_name = {(doc.get("kind"), doc.get("metadata", {}).get("name")): doc for doc in prometheus_grafana_docs}
-for kind, name in (("ConfigMap", "grafana-provisioning"), ("PersistentVolumeClaim", "prometheus-data"), ("Deployment", "prometheus"), ("Deployment", "grafana"), ("Service", "prometheus"), ("Service", "grafana")):
-    if (kind, name) not in prometheus_grafana_by_kind_name:
-        print(f"deploy/k8s/prometheus-grafana.yaml: missing {kind} {name}", file=sys.stderr)
+alloy_config = (obs[("ConfigMap", "alloy-config")].get("data") or {}).get("config.alloy") or ""
+for required_fragment in (
+    'discovery.kubernetes "pods"',
+    'role = "pod"',
+    'loki.source.kubernetes "pods"',
+    "http://loki.agents-im.svc.cluster.local:3100/loki/api/v1/push",
+    'target_label  = "namespace"',
+    'target_label  = "pod"',
+    'target_label  = "container"',
+):
+    if required_fragment not in alloy_config:
+        print(f"deploy/k8s/observability-logs.yaml: Alloy config missing {required_fragment!r}", file=sys.stderr)
         sys.exit(1)
-datasource_config = yaml.safe_load((prometheus_grafana_by_kind_name[("ConfigMap", "grafana-provisioning")].get("data") or {}).get("datasource.yml") or "") or {}
-datasources = {item.get("name"): item for item in datasource_config.get("datasources") or []}
-expected_datasources = {
-    "Prometheus": {"uid": "prometheus", "type": "prometheus", "url": "http://prometheus.agents-im.svc.cluster.local:9090"},
-    "Loki": {"uid": "loki", "type": "loki", "url": "http://loki.agents-im.svc.cluster.local:3100"},
-    "Tempo": {"uid": "tempo", "type": "tempo", "url": "http://tempo.agents-im.svc.cluster.local:3200"},
-}
-for name, expected in expected_datasources.items():
-    got = datasources.get(name)
-    if not got:
-        print(f"deploy/k8s/prometheus-grafana.yaml: missing Grafana datasource {name}", file=sys.stderr)
+
+datasource_config = yaml.safe_load((obs[("ConfigMap", "grafana-provisioning")].get("data") or {}).get("datasource.yml") or "") or {}
+datasources = datasource_config.get("datasources") or []
+if [item.get("name") for item in datasources] != ["Loki"]:
+    print("deploy/k8s/observability-logs.yaml: Grafana must provision Loki as its only datasource", file=sys.stderr)
+    sys.exit(1)
+loki_datasource = datasources[0]
+if loki_datasource.get("uid") != "loki" or loki_datasource.get("type") != "loki":
+    print("deploy/k8s/observability-logs.yaml: Grafana Loki datasource must use uid/type loki", file=sys.stderr)
+    sys.exit(1)
+if loki_datasource.get("url") != "http://loki.agents-im.svc.cluster.local:3100":
+    print("deploy/k8s/observability-logs.yaml: Grafana Loki datasource must point at the in-cluster Loki service", file=sys.stderr)
+    sys.exit(1)
+
+# Every logs-stack pod must carry requests/limits; the whole stack's memory requests stay <=400Mi.
+memory_requests_mib = 0
+memory_units = {"Mi": 1, "Gi": 1024}
+for key in (("Deployment", "loki"), ("DaemonSet", "alloy"), ("Deployment", "grafana")):
+    containers = obs[key].get("spec", {}).get("template", {}).get("spec", {}).get("containers") or []
+    if not containers:
+        print(f"deploy/k8s/observability-logs.yaml: {key[1]} has no containers", file=sys.stderr)
         sys.exit(1)
-    for key, want in expected.items():
-        if got.get(key) != want:
-            print(f"deploy/k8s/prometheus-grafana.yaml: Grafana datasource {name} {key}={got.get(key)!r}, want {want!r}", file=sys.stderr)
+    for container in containers:
+        resources = container.get("resources") or {}
+        requests = resources.get("requests") or {}
+        limits = resources.get("limits") or {}
+        for section_name, section in (("requests", requests), ("limits", limits)):
+            if not section.get("cpu") or not section.get("memory"):
+                print(f"deploy/k8s/observability-logs.yaml: {key[1]}/{container.get('name')} missing {section_name} cpu/memory", file=sys.stderr)
+                sys.exit(1)
+        memory = str(requests["memory"])
+        for suffix, multiplier in memory_units.items():
+            if memory.endswith(suffix):
+                try:
+                    memory_requests_mib += int(memory[: -len(suffix)]) * multiplier
+                except ValueError:
+                    print(f"deploy/k8s/observability-logs.yaml: unparsable memory request {memory!r}", file=sys.stderr)
+                    sys.exit(1)
+                break
+        else:
+            print(f"deploy/k8s/observability-logs.yaml: unsupported memory unit in {memory!r}", file=sys.stderr)
             sys.exit(1)
-if datasources["Tempo"].get("jsonData", {}).get("tracesToLogsV2", {}).get("datasourceUid") != "loki":
-    print("deploy/k8s/prometheus-grafana.yaml: Tempo tracesToLogsV2 must target Loki uid", file=sys.stderr)
-    sys.exit(1)
-
-with open("deploy/k8s/tempo.yaml", encoding="utf-8") as f:
-    tempo_docs = [doc for doc in yaml.safe_load_all(f) if doc]
-if not any(doc.get("kind") == "PersistentVolumeClaim" and doc.get("metadata", {}).get("name") == "tempo-data" for doc in tempo_docs):
-    print("deploy/k8s/tempo.yaml: Tempo must use a persistent tempo-data PVC", file=sys.stderr)
-    sys.exit(1)
-if not any(doc.get("kind") == "Deployment" and doc.get("metadata", {}).get("name") == "tempo" for doc in tempo_docs):
-    print("deploy/k8s/tempo.yaml: missing Tempo Deployment", file=sys.stderr)
-    sys.exit(1)
-if not any(doc.get("kind") == "Service" and doc.get("metadata", {}).get("name") == "tempo" for doc in tempo_docs):
-    print("deploy/k8s/tempo.yaml: missing Tempo Service", file=sys.stderr)
-    sys.exit(1)
-
-with open("deploy/k8s/otel-collector.yaml", encoding="utf-8") as f:
-    otel_text = f.read()
-    otel_docs = [doc for doc in yaml.safe_load_all(otel_text) if doc]
-if "tempo.agents-im.svc.cluster.local:4317" not in otel_text:
-    print("deploy/k8s/otel-collector.yaml: collector must export traces to Tempo", file=sys.stderr)
-    sys.exit(1)
-if "health_check" not in otel_text or "13133" not in otel_text:
-    print("deploy/k8s/otel-collector.yaml: collector must expose health_check extension for probes", file=sys.stderr)
-    sys.exit(1)
-if not any(doc.get("kind") == "Deployment" and doc.get("metadata", {}).get("name") == "otel-collector" for doc in otel_docs):
-    print("deploy/k8s/otel-collector.yaml: missing otel-collector Deployment", file=sys.stderr)
-    sys.exit(1)
-if not any(doc.get("kind") == "Service" and doc.get("metadata", {}).get("name") == "otel-collector" for doc in otel_docs):
-    print("deploy/k8s/otel-collector.yaml: missing otel-collector Service", file=sys.stderr)
+if memory_requests_mib > 400:
+    print(f"deploy/k8s/observability-logs.yaml: logs stack memory requests {memory_requests_mib}Mi exceed the 400Mi budget", file=sys.stderr)
     sys.exit(1)
 
 with open("deploy/k8s/ingress.yaml", encoding="utf-8") as f:
     docs = [doc for doc in yaml.safe_load_all(f) if doc]
+
 
 def ingress_by_host(host):
     for doc in docs:
@@ -266,6 +315,7 @@ def ingress_by_host(host):
                 return doc, rule
     return None, None
 
+
 def backend_for(rule, path):
     for item in rule.get("http", {}).get("paths", []) or []:
         if item.get("path") == path:
@@ -273,11 +323,13 @@ def backend_for(rule, path):
             return service.get("name"), service.get("port", {}).get("number")
     return None, None
 
+
 def middleware_by_name(name):
     for doc in docs:
         if doc.get("kind") == "Middleware" and doc.get("metadata", {}).get("name") == name:
             return doc
     return None
+
 
 main_ingress = next(
     (
@@ -319,44 +371,51 @@ if chain_names != ["force-https", "browser-security-headers"]:
     print("deploy/k8s/ingress.yaml: public-web-chain must apply force-https then browser-security-headers", file=sys.stderr)
     sys.exit(1)
 
-expected = {
-    "langfuse.agenticim.xyz": ("langfuse", 3000, "langfuse-agenticim-xyz-tls"),
-    "rustfs.agenticim.xyz": ("oss", 9001, "rustfs-agenticim-xyz-tls"),
+# Tracing / metrics / LLM observability entrypoints are retired; only Grafana (logs) remains.
+for host in ("langfuse.agenticim.xyz", "tempo.agenticim.xyz", "jaeger.agenticim.xyz", "prometheus.agenticim.xyz"):
+    retired_ingress, _ = ingress_by_host(host)
+    if retired_ingress:
+        print(f"deploy/k8s/ingress.yaml: retired observability ingress for {host} must be removed", file=sys.stderr)
+        sys.exit(1)
+
+grafana_ingress, grafana_rule = ingress_by_host("grafana.agenticim.xyz")
+if not grafana_ingress:
+    print("deploy/k8s/ingress.yaml: missing grafana.agenticim.xyz ingress (logs query UI)", file=sys.stderr)
+    sys.exit(1)
+grafana_tls_hosts = {
+    tls_host: tls.get("secretName")
+    for tls in grafana_ingress.get("spec", {}).get("tls", []) or []
+    for tls_host in tls.get("hosts", []) or []
 }
-for host, (svc, port, tls_secret) in expected.items():
-    ingress, rule = ingress_by_host(host)
-    if not ingress:
-        print(f"deploy/k8s/ingress.yaml: missing ingress rule for {host}", file=sys.stderr)
-        sys.exit(1)
-    tls_hosts = {
-        tls_host: tls.get("secretName")
-        for tls in ingress.get("spec", {}).get("tls", []) or []
-        for tls_host in tls.get("hosts", []) or []
-    }
-    if tls_hosts.get(host) != tls_secret:
-        print(f"deploy/k8s/ingress.yaml: {host} must use TLS secret {tls_secret}", file=sys.stderr)
-        sys.exit(1)
-    got_svc, got_port = backend_for(rule, "/")
-    if (got_svc, got_port) != (svc, port):
-        print(f"deploy/k8s/ingress.yaml: {host}/ routes to {(got_svc, got_port)}, want {(svc, port)}", file=sys.stderr)
-        sys.exit(1)
-    if host == "rustfs.agenticim.xyz":
-        # RustFS 控制台不能挂 Traefik basicAuth：控制台登录用自身 Authorization 头调 API，与 basicAuth
-        # 冲突致登录死循环（#575）。鉴权由 RustFS 自带 AK/SK 登录承担，故此处必须无 basicAuth 中间件。
-        middlewares = ingress.get("metadata", {}).get("annotations", {}).get("traefik.ingress.kubernetes.io/router.middlewares", "")
-        if "basic-auth" in middlewares:
-            print("deploy/k8s/ingress.yaml: rustfs.agenticim.xyz must NOT use basic auth (conflicts with console login, #575)", file=sys.stderr)
-            sys.exit(1)
-
-jaeger_ingress, _ = ingress_by_host("jaeger.agenticim.xyz")
-if jaeger_ingress:
-    print("deploy/k8s/ingress.yaml: jaeger public ingress must be removed; use Grafana Tempo instead", file=sys.stderr)
+if grafana_tls_hosts.get("grafana.agenticim.xyz") != "grafana-agenticim-xyz-tls":
+    print("deploy/k8s/ingress.yaml: grafana must use TLS secret grafana-agenticim-xyz-tls", file=sys.stderr)
+    sys.exit(1)
+if backend_for(grafana_rule, "/") != ("grafana", 3000):
+    print("deploy/k8s/ingress.yaml: grafana.agenticim.xyz/ must route to grafana:3000", file=sys.stderr)
     sys.exit(1)
 
-prometheus_ingress, _ = ingress_by_host("prometheus.agenticim.xyz")
-if prometheus_ingress:
-    print("deploy/k8s/ingress.yaml: prometheus.agenticim.xyz public ingress must be removed; use ms.agenticim.xyz/observability/metrics", file=sys.stderr)
+rustfs_ingress, rustfs_rule = ingress_by_host("rustfs.agenticim.xyz")
+if not rustfs_ingress:
+    print("deploy/k8s/ingress.yaml: missing ingress rule for rustfs.agenticim.xyz", file=sys.stderr)
     sys.exit(1)
+rustfs_tls_hosts = {
+    tls_host: tls.get("secretName")
+    for tls in rustfs_ingress.get("spec", {}).get("tls", []) or []
+    for tls_host in tls.get("hosts", []) or []
+}
+if rustfs_tls_hosts.get("rustfs.agenticim.xyz") != "rustfs-agenticim-xyz-tls":
+    print("deploy/k8s/ingress.yaml: rustfs must use TLS secret rustfs-agenticim-xyz-tls", file=sys.stderr)
+    sys.exit(1)
+if backend_for(rustfs_rule, "/") != ("oss", 9001):
+    print("deploy/k8s/ingress.yaml: rustfs.agenticim.xyz/ must route to oss:9001", file=sys.stderr)
+    sys.exit(1)
+# RustFS 控制台不能挂 Traefik basicAuth：控制台登录用自身 Authorization 头调 API，与 basicAuth
+# 冲突致登录死循环（#575）。鉴权由 RustFS 自带 AK/SK 登录承担，故此处必须无 basicAuth 中间件。
+rustfs_middlewares = rustfs_ingress.get("metadata", {}).get("annotations", {}).get("traefik.ingress.kubernetes.io/router.middlewares", "")
+if "basic-auth" in rustfs_middlewares:
+    print("deploy/k8s/ingress.yaml: rustfs.agenticim.xyz must NOT use basic auth (conflicts with console login, #575)", file=sys.stderr)
+    sys.exit(1)
+
 
 def backend_for_host_path(host, path):
     for doc in docs:
@@ -368,14 +427,26 @@ def backend_for_host_path(host, path):
                 return doc, service_name, service_port
     return None, None, None
 
-metrics_ingress, metrics_svc, metrics_port = backend_for_host_path("ms.agenticim.xyz", "/observability/metrics")
-if (metrics_svc, metrics_port) != ("prometheus", 9090):
-    print("deploy/k8s/ingress.yaml: ms.agenticim.xyz/observability/metrics must route to prometheus:9090", file=sys.stderr)
+
+for retired_path in ("/observability/traces", "/observability/llm", "/observability/metrics"):
+    retired_ingress, _, _ = backend_for_host_path("ms.agenticim.xyz", retired_path)
+    if retired_ingress:
+        print(f"deploy/k8s/ingress.yaml: {retired_path} ingress must be retired (logs-only observability)", file=sys.stderr)
+        sys.exit(1)
+
+logs_ingress, _, _ = backend_for_host_path("ms.agenticim.xyz", "/observability/logs")
+if not logs_ingress:
+    print("deploy/k8s/ingress.yaml: missing ms.agenticim.xyz/observability/logs redirect ingress", file=sys.stderr)
     sys.exit(1)
-metrics_middlewares = metrics_ingress.get("metadata", {}).get("annotations", {}).get("traefik.ingress.kubernetes.io/router.middlewares", "")
-if "agents-im-observability-basic-auth@kubernetescrd" not in metrics_middlewares:
-    print("deploy/k8s/ingress.yaml: /observability/metrics must keep observability basic auth", file=sys.stderr)
+logs_middlewares = logs_ingress.get("metadata", {}).get("annotations", {}).get("traefik.ingress.kubernetes.io/router.middlewares", "")
+if "agents-im-observability-logs-redirect@kubernetescrd" not in logs_middlewares:
+    print("deploy/k8s/ingress.yaml: /observability/logs must use agents-im-observability-logs-redirect", file=sys.stderr)
     sys.exit(1)
+logs_replacement = middleware_by_name("observability-logs-redirect").get("spec", {}).get("redirectRegex", {}).get("replacement", "")
+for required_part in ("schemaVersion=1", "%22type%22%3A%22loki%22", "%22uid%22%3A%22loki%22"):
+    if required_part not in logs_replacement:
+        print(f"deploy/k8s/ingress.yaml: observability-logs-redirect must target Grafana Explore Loki (missing {required_part})", file=sys.stderr)
+        sys.exit(1)
 
 ms_media_expectations = {
     "/media": ("apigateway", 8080),
@@ -390,49 +461,9 @@ for path, expected_backend in ms_media_expectations.items():
         )
         sys.exit(1)
 
-redirect_expectations = {
-    "/observability/logs": "agents-im-observability-logs-redirect@kubernetescrd",
-    "/observability/traces": "agents-im-observability-traces-redirect@kubernetescrd",
-    "/observability/llm": "agents-im-observability-llm-redirect@kubernetescrd",
-}
-for path, middleware in redirect_expectations.items():
-    redirect_ingress, _, _ = backend_for_host_path("ms.agenticim.xyz", path)
-    if not redirect_ingress:
-        print(f"deploy/k8s/ingress.yaml: missing ms.agenticim.xyz{path} redirect ingress", file=sys.stderr)
-        sys.exit(1)
-    middlewares = redirect_ingress.get("metadata", {}).get("annotations", {}).get("traefik.ingress.kubernetes.io/router.middlewares", "")
-    if middleware not in middlewares:
-        print(f"deploy/k8s/ingress.yaml: {path} must use {middleware}", file=sys.stderr)
-        sys.exit(1)
-
-middlewares_by_name = {
-    doc.get("metadata", {}).get("name"): doc
-    for doc in docs
-    if doc.get("kind") == "Middleware"
-}
-redirect_url_expectations = {
-    "observability-logs-redirect": ("schemaVersion=1", "%22type%22%3A%22loki%22", "%22uid%22%3A%22loki%22"),
-    "observability-traces-redirect": ("schemaVersion=1", "%22type%22%3A%22tempo%22", "%22uid%22%3A%22tempo%22", "%22queryType%22%3A%22traceql%22"),
-}
-for name, required_parts in redirect_url_expectations.items():
-    replacement = middlewares_by_name.get(name, {}).get("spec", {}).get("redirectRegex", {}).get("replacement", "")
-    missing = [part for part in required_parts if part not in replacement]
-    if missing:
-        print(f"deploy/k8s/ingress.yaml: {name} replacement must use explicit Grafana Explore panes datasource; missing {missing}", file=sys.stderr)
-        sys.exit(1)
-
-with open("deploy/k8s/langfuse.yaml", encoding="utf-8") as f:
-    langfuse_docs = [doc for doc in yaml.safe_load_all(f) if doc]
-if not any(doc.get("kind") == "Deployment" and doc.get("metadata", {}).get("name") == "langfuse" for doc in langfuse_docs):
-    print("deploy/k8s/langfuse.yaml: missing langfuse Deployment", file=sys.stderr)
-    sys.exit(1)
-if not any(doc.get("kind") == "Service" and doc.get("metadata", {}).get("name") == "langfuse" for doc in langfuse_docs):
-    print("deploy/k8s/langfuse.yaml: missing langfuse Service", file=sys.stderr)
-    sys.exit(1)
-
 with open("deploy/k8s/secrets.example.yaml", encoding="utf-8") as f:
     secrets_text = f.read()
-for required in ("LANGFUSE_DATABASE_URL", "NEXTAUTH_SECRET", "SALT", "ENCRYPTION_KEY", "observability-basic-auth"):
+for required in ("DATABASE_URL", "REDIS_PASSWORD", "OBJECT_STORAGE_DRIVER", "OBJECT_STORAGE_ENDPOINT", "OBJECT_STORAGE_BUCKET", "OBJECT_STORAGE_REGION", "OBJECT_STORAGE_ACCESS_KEY_ID", "OBJECT_STORAGE_SECRET_ACCESS_KEY"):
     if required not in secrets_text:
         print(f"deploy/k8s/secrets.example.yaml: missing {required}", file=sys.stderr)
         sys.exit(1)
