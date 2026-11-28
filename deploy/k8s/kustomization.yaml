@@ -16,8 +16,7 @@ configMapGenerator:
       - etc/msggateway.yaml
       - etc/msgtransfer.yaml
       - etc/push.yaml
-      - etc/user-rpc.yaml
-      - etc/auth-rpc.yaml
+      - etc/identity-rpc.yaml
       - etc/social-rpc.yaml
       - etc/apigateway.yaml
       - etc/msg-rpc.yaml

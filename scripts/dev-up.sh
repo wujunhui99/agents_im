@@ -362,13 +362,12 @@ main() {
   stop_services
   start_mock_ses
   render_configs
-  # resource-rpc 先起：user-rpc（头像校验）/msg-rpc（附件校验）的 ResourceRPC 客户端依赖它（#533）。
+  # resource-rpc 先起：identity-rpc（头像校验）/msg-rpc（附件校验）的 ResourceRPC 客户端依赖它（#533）。
   start_service "resource-rpc"
   start_service "msg-rpc"
   start_service "social-rpc"
   start_service "admin-rpc"
-  start_service "auth-rpc"
-  start_service "user-rpc"
+  start_service "identity-rpc"
   start_service "msggateway"
   start_service "msgtransfer"
   start_service "push"

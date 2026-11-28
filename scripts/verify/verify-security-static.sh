@@ -51,11 +51,11 @@ forbid_match "observability helpers must not log or inspect secrets, auth header
 forbid_match "forbidden auth secret field found in service source" \
   -n "password|password_hash|verification_code|oauth_token|credential" \
   service/apigateway/api/user.api service/apigateway/apigateway.go \
-  service/user/rpc
+  service/identity/rpc/internal/user service/identity/rpc/userclient
 
 forbid_match "forbidden auth secret field found in data-layer source" \
   -n "password|password_hash|verification_code|oauth_token|credential" \
-  service/user/rpc/internal/model service/msg/rpc/internal/model
+  service/identity/rpc/internal/user/model service/msg/rpc/internal/model
 
 forbid_match "forbidden auth secret field found in message contract source" \
   -n "password|password_hash|verification_code|oauth_token|credential" \

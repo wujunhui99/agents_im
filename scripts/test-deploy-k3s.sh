@@ -85,14 +85,14 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: user-rpc
+  name: identity-rpc
   namespace: agents-im
 spec:
   template:
     spec:
       containers:
-        - image: ghcr.io/wujunhui99/agents_im/user-rpc:__IMAGE_TAG_REQUIRED__
-          name: user-rpc
+        - image: ghcr.io/wujunhui99/agents_im/identity-rpc:__IMAGE_TAG_REQUIRED__
+          name: identity-rpc
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -198,7 +198,7 @@ DETECT_OUTPUT="$(python3 "${ROOT_DIR}/scripts/detect-deploy-changes.py" \
   web/src/api/feedback.ts)"
 if ! grep -Fq "backend_services='[\"apigateway\"]'" <<<"${DETECT_OUTPUT}" || \
   grep -Fq 'msggateway' <<<"${DETECT_OUTPUT}" || \
-  grep -Fq 'user-rpc' <<<"${DETECT_OUTPUT}" || \
+  grep -Fq 'identity-rpc' <<<"${DETECT_OUTPUT}" || \
   ! grep -Fq "image_services_space='apigateway web'" <<<"${DETECT_OUTPUT}"; then
   echo "expected API route/web changes to rebuild API backends plus web, not every backend/RPC/worker" >&2
   printf '%s\n' "${DETECT_OUTPUT}" >&2
@@ -211,7 +211,7 @@ DETECT_OUTPUT="$(python3 "${ROOT_DIR}/scripts/detect-deploy-changes.py" \
   --ref refs/heads/main \
   db/migrations/202605260001_example.sql)"
 if ! grep -Fq "migration_required=true" <<<"${DETECT_OUTPUT}" || \
-  ! grep -Fq "backend_services='[\"apigateway\",\"resource-rpc\",\"msggateway\",\"msgtransfer\",\"push\",\"user-rpc\",\"auth-rpc\",\"social-rpc\",\"msg-rpc\",\"admin-rpc\"]'" <<<"${DETECT_OUTPUT}"; then
+  ! grep -Fq "backend_services='[\"apigateway\",\"resource-rpc\",\"msggateway\",\"msgtransfer\",\"push\",\"identity-rpc\",\"social-rpc\",\"msg-rpc\",\"admin-rpc\"]'" <<<"${DETECT_OUTPUT}"; then
   echo "expected executable migration changes to require migrations and rebuild all backends" >&2
   printf '%s\n' "${DETECT_OUTPUT}" >&2
   exit 1
@@ -265,7 +265,7 @@ if ! grep -Fq "image: ghcr.io/wujunhui99/agents_im/web:new-web-sha" "${CALL_LOG}
   exit 1
 fi
 
-if grep -Fq "  name: user-rpc" "${CALL_LOG}"; then
+if grep -Fq "  name: identity-rpc" "${CALL_LOG}"; then
   echo "expected web-only deploy not to re-apply non-selected application Deployments" >&2
   cat "${CALL_LOG}" >&2
   exit 1
@@ -295,8 +295,8 @@ if grep -Fq "set image deployment/" "${CALL_LOG}"; then
   exit 1
 fi
 
-if grep -Fq "rollout status deployment/user-rpc --timeout=180s" "${CALL_LOG}"; then
-  echo "web-only deploy must not wait on non-selected user-rpc rollout" >&2
+if grep -Fq "rollout status deployment/identity-rpc --timeout=180s" "${CALL_LOG}"; then
+  echo "web-only deploy must not wait on non-selected identity-rpc rollout" >&2
   cat "${CALL_LOG}" >&2
   exit 1
 fi
@@ -325,8 +325,8 @@ if ! grep -Fq "delete ingress agents-im-prometheus --ignore-not-found=true" "${C
   exit 1
 fi
 
-if grep -Fq "set image deployment/user-rpc" "${CALL_LOG}"; then
-  echo "config-only deploy must not touch non-selected user-rpc image" >&2
+if grep -Fq "set image deployment/identity-rpc" "${CALL_LOG}"; then
+  echo "config-only deploy must not touch non-selected identity-rpc image" >&2
   cat "${CALL_LOG}" >&2
   exit 1
 fi
@@ -349,14 +349,14 @@ if grep -Fq "get pods -l app=social-rpc -o json" "${CALL_LOG}"; then
   exit 1
 fi
 
-if grep -Fq "rollout status deployment/user-rpc --timeout=180s" "${CALL_LOG}"; then
-  echo "config-only deploy must not wait for non-selected user-rpc rollout" >&2
+if grep -Fq "rollout status deployment/identity-rpc --timeout=180s" "${CALL_LOG}"; then
+  echo "config-only deploy must not wait for non-selected identity-rpc rollout" >&2
   cat "${CALL_LOG}" >&2
   exit 1
 fi
 
-if grep -Fq "user-rpc=new-web-sha" "${CALL_LOG}"; then
-  echo "config-only deploy must not set user-rpc to the new release tag" >&2
+if grep -Fq "identity-rpc=new-web-sha" "${CALL_LOG}"; then
+  echo "config-only deploy must not set identity-rpc to the new release tag" >&2
   cat "${CALL_LOG}" >&2
   exit 1
 fi
@@ -431,14 +431,14 @@ if ! grep -Fq "get pods -l app=apigateway -o json" "${CALL_LOG}"; then
   exit 1
 fi
 
-if grep -Fq "user-rpc=new-message-sha" "${CALL_LOG}"; then
-  echo "explicit DATABASE_URL deploy must not set user-rpc to the new release tag" >&2
+if grep -Fq "identity-rpc=new-message-sha" "${CALL_LOG}"; then
+  echo "explicit DATABASE_URL deploy must not set identity-rpc to the new release tag" >&2
   cat "${CALL_LOG}" >&2
   exit 1
 fi
 
 # Application Recreate rollouts must run in dependency waves: provider RPCs,
-# then user-rpc, then API/worker services. Each wave is rendered independently
+# then identity-rpc, then API/worker services. Each wave is rendered independently
 # so the full manifest apply cannot start every application at once.
 : >"${CALL_LOG}"
 FAKE_KUBECTL_LOG="${CALL_LOG}" \
@@ -447,12 +447,12 @@ KUBECTL="${FAKE_KUBECTL}" \
 SKIP_MIGRATIONS=true \
 IMAGE_REGISTRY=ghcr.io/wujunhui99/agents_im \
 IMAGE_TAG=wave-sha \
-IMAGE_SERVICES="resource-rpc user-rpc apigateway" \
-ROLLOUT_SERVICES="resource-rpc user-rpc apigateway" \
+IMAGE_SERVICES="resource-rpc identity-rpc apigateway" \
+ROLLOUT_SERVICES="resource-rpc identity-rpc apigateway" \
 "${ROOT_DIR}/scripts/deploy-k3s.sh" >/tmp/deploy-k3s-test-waves.out
 
 provider_line="$(grep -nF "rollout status deployment/resource-rpc --timeout=180s" "${CALL_LOG}" | cut -d: -f1)"
-account_line="$(grep -nF "rollout status deployment/user-rpc --timeout=180s" "${CALL_LOG}" | cut -d: -f1)"
+account_line="$(grep -nF "rollout status deployment/identity-rpc --timeout=180s" "${CALL_LOG}" | cut -d: -f1)"
 application_line="$(grep -nF "rollout status deployment/apigateway --timeout=180s" "${CALL_LOG}" | cut -d: -f1)"
 if [[ -z "${provider_line}" || -z "${account_line}" || -z "${application_line}" ]] || \
   ! ((provider_line < account_line && account_line < application_line)); then
@@ -461,7 +461,7 @@ if [[ -z "${provider_line}" || -z "${account_line}" || -z "${application_line}" 
   exit 1
 fi
 
-for service in resource-rpc user-rpc apigateway; do
+for service in resource-rpc identity-rpc apigateway; do
   if ! grep -Fq "image: ghcr.io/wujunhui99/agents_im/${service}:wave-sha" "${CALL_LOG}"; then
     echo "expected ${service} wave to apply its service-specific image" >&2
     cat "${CALL_LOG}" >&2

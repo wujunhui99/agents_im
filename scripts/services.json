@@ -28,12 +28,8 @@
       "package": "./service/push"
     },
     {
-      "name": "user-rpc",
-      "package": "./service/user/rpc"
-    },
-    {
-      "name": "auth-rpc",
-      "package": "./service/auth/rpc"
+      "name": "identity-rpc",
+      "package": "./service/identity/rpc"
     },
     {
       "name": "social-rpc",

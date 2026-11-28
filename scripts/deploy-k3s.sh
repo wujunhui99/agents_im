@@ -24,13 +24,13 @@ WEB_DEPLOYMENT="$(services_web_name)"
 mapfile -t IMAGE_DEPLOYMENTS < <(services_backend_names; printf '%s\n' "${WEB_DEPLOYMENT}")
 mapfile -t RESTARTABLE_DEPLOYMENTS < <(printf '%s\n' "${IMAGE_DEPLOYMENTS[@]}"; services_infra_names)
 
-# Recreate rollouts must respect startup dependencies. user-rpc performs a
+# Recreate rollouts must respect startup dependencies. identity-rpc performs a
 # startup backfill through agent-rpc, while APIs/workers depend on RPCs. Keep
-# independent provider RPCs parallel, then user-rpc, then all remaining apps.
+# independent provider RPCs parallel, then identity-rpc, then all remaining apps.
 ROLLOUT_PROVIDER_WAVE=(
-  auth-rpc social-rpc msg-rpc resource-rpc admin-rpc
+  social-rpc msg-rpc resource-rpc admin-rpc
 )
-ROLLOUT_ACCOUNT_WAVE=(user-rpc)
+ROLLOUT_ACCOUNT_WAVE=(identity-rpc)
 
 require() {
   if ! command -v "$1" >/dev/null 2>&1; then

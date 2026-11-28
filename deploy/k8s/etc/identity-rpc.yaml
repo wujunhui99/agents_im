@@ -1,18 +1,23 @@
-Name: auth-rpc
-ListenOn: 0.0.0.0:9091
+Name: identity-rpc
+ListenOn: 0.0.0.0:9090
+
+# identity 域：user.v1.User + auth.v1.Auth 两个 gRPC service 同进程。
+DataSource: ${DATABASE_URL}
 
 TokenAuth:
   AccessSecret: ${JWT_ACCESS_SECRET}
   AccessExpire: 86400
-DataSource: ${DATABASE_URL}
+
+# 头像 media 校验经属主 resource-rpc。
 ResourceRPC:
   Endpoints:
     - resource-rpc:9096
   Timeout: 5000
-# UserRPC：注册/登录读用户资料经属主 user-rpc（#551，脱 internal/logic.UserLogic）。
+
+# auth 读取用户资料走 user.v1.User；同进程回环调用。
 UserRPC:
   Endpoints:
-    - user-rpc:9090
+    - 127.0.0.1:9090
   Timeout: 5000
 
 SessionRedis:
@@ -20,9 +25,8 @@ SessionRedis:
   Password: ${REDIS_PASSWORD}
   DB: ${REDIS_DB}
 
-# go-zero 自带 tracing：endpoint 由 ConfigMap 注入的 AGENTS_IM_OTLP_ENDPOINT 提供（空则关闭）。
 Telemetry:
-  Name: auth-rpc
+  Name: identity-rpc
   Endpoint: ${AGENTS_IM_OTLP_ENDPOINT}
   Sampler: 1.0
   Batcher: otlpgrpc

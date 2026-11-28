@@ -118,7 +118,7 @@ if ! grep -A2 '^GatewayGRPC:' deploy/k8s/etc/msggateway.yaml | grep -q 'ListenOn
   exit 1
 fi
 
-# --- apigateway 装配了 AuthRPC（登录/注册）与 auth-rpc 的 ResourceRPC（验证码邮件） ---
+# --- apigateway 装配了 AuthRPC（登录/注册）与 identity-rpc 的 ResourceRPC（验证码邮件） ---
 python3 - <<'PY2'
 import sys
 import yaml
@@ -137,8 +137,8 @@ if not isinstance(endpoints, list) or not endpoints:
     sys.exit(1)
 
 for path in (
-    "deploy/k8s/etc/auth-rpc.yaml",
-    "etc/auth-rpc.yaml",
+    "deploy/k8s/etc/identity-rpc.yaml",
+    "etc/identity-rpc.yaml",
 ):
     with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f) or {}

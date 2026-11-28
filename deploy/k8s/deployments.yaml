@@ -184,7 +184,7 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: user-rpc
+  name: identity-rpc
   namespace: agents-im
 spec:
   replicas: 1
@@ -192,17 +192,17 @@ spec:
     type: Recreate
   selector:
     matchLabels:
-      app: user-rpc
+      app: identity-rpc
   template:
     metadata:
       labels:
-        app: user-rpc
+        app: identity-rpc
     spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       containers:
-        - name: user-rpc
-          image: ghcr.io/wujunhui99/agents_im/user-rpc:__IMAGE_TAG_REQUIRED__
+        - name: identity-rpc
+          image: ghcr.io/wujunhui99/agents_im/identity-rpc:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
           resources:
             requests:
@@ -211,7 +211,7 @@ spec:
             limits:
               cpu: 300m
               memory: 256Mi
-          args: ["-f", "/config/user-rpc.yaml"]
+          args: ["-f", "/config/identity-rpc.yaml"]
           envFrom:
             - configMapRef:
                 name: agents-im-config
@@ -224,68 +224,6 @@ spec:
           ports:
             - name: grpc
               containerPort: 9090
-          livenessProbe:
-            tcpSocket:
-              port: grpc
-            initialDelaySeconds: 10
-            periodSeconds: 10
-          readinessProbe:
-            tcpSocket:
-              port: grpc
-            initialDelaySeconds: 5
-            periodSeconds: 10
-      volumes:
-        - name: etc-config
-          configMap:
-            name: agents-im-etc
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: auth-rpc
-  namespace: agents-im
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: auth-rpc
-  template:
-    metadata:
-      labels:
-        app: auth-rpc
-    spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
-      containers:
-        - name: auth-rpc
-          image: ghcr.io/wujunhui99/agents_im/auth-rpc:__IMAGE_TAG_REQUIRED__
-          imagePullPolicy: IfNotPresent
-          resources:
-            requests:
-              cpu: 20m
-              memory: 48Mi
-            limits:
-              cpu: 300m
-              memory: 256Mi
-          args: ["-f", "/config/auth-rpc.yaml"]
-          env:
-            # Temporary compatibility guard until duplicate auth.proto descriptors are fully regenerated.
-            - name: GOLANG_PROTOBUF_REGISTRATION_CONFLICT
-              value: "warn"
-          envFrom:
-            - configMapRef:
-                name: agents-im-config
-            - secretRef:
-                name: agents-im-secrets
-          volumeMounts:
-            - name: etc-config
-              mountPath: /config
-              readOnly: true
-          ports:
-            - name: grpc
-              containerPort: 9091
           livenessProbe:
             tcpSocket:
               port: grpc

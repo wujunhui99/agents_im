@@ -1,0 +1,29 @@
+Name: identity-rpc
+ListenOn: 0.0.0.0:9090
+
+DataSource: ${DATABASE_URL}
+
+TokenAuth:
+  AccessSecret: ${JWT_ACCESS_SECRET}
+  AccessExpire: 86400
+
+ResourceRPC:
+  Endpoints:
+    - 127.0.0.1:9096
+  Timeout: 5000
+
+UserRPC:
+  Endpoints:
+    - 127.0.0.1:9090
+  Timeout: 5000
+
+SessionRedis:
+  Addr: ${REDIS_ADDR}
+  Password: ${REDIS_PASSWORD}
+  DB: ${REDIS_DB}
+
+Telemetry:
+  Name: identity-rpc
+  Endpoint: 127.0.0.1:4317
+  Sampler: 1.0
+  Batcher: otlpgrpc

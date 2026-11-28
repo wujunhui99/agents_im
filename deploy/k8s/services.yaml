@@ -46,20 +46,11 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: user-rpc
+  name: identity-rpc
   namespace: agents-im
 spec:
-  selector: { app: user-rpc }
+  selector: { app: identity-rpc }
   ports: [{ name: grpc, port: 9090, targetPort: 9090 }]
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: auth-rpc
-  namespace: agents-im
-spec:
-  selector: { app: auth-rpc }
-  ports: [{ name: grpc, port: 9091, targetPort: 9091 }]
 ---
 apiVersion: v1
 kind: Service

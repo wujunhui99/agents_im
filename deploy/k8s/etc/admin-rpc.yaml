@@ -8,7 +8,7 @@ DataSource: ${DATABASE_URL}
 # UserRPC：跨域账号只读(用户详情/搜索/计数)经属主 user-rpc（gate #550，脱 internal/repository accountRepo 的 avatar string scan）。
 UserRPC:
   Endpoints:
-    - user-rpc:9090
+    - identity-rpc:9090
   Timeout: 5000
 
 
