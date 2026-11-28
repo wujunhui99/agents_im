@@ -46,7 +46,24 @@ spec:
           #
           # 回滚：删掉这两行 args 并滚动重启 postgres（见
           # docs/qa/msg-write-optimization.md 的回滚章节）。
-          args: ["-c", "synchronous_commit=off"]
+          # 2C4G 上的写吞吐调优（默认值明显偏小）：
+          #   shared_buffers 128MB -> 512MB，减少 checkpoint/读放大
+          #   effective_cache_size 2GB，帮助规划器选索引
+          #   checkpoint_timeout 5min -> 15min / max_wal_size 2GB，减少 checkpoint 抖动
+          #   wal_buffers 16MB
+          args:
+            - "-c"
+            - "synchronous_commit=off"
+            - "-c"
+            - "shared_buffers=512MB"
+            - "-c"
+            - "effective_cache_size=2GB"
+            - "-c"
+            - "checkpoint_timeout=15min"
+            - "-c"
+            - "max_wal_size=2GB"
+            - "-c"
+            - "wal_buffers=16MB"
           env:
             # Initializes the primary superuser + the agents_im database to match
             # the existing docker middleware contract. The langfuse database, the
