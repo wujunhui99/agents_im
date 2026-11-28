@@ -17,12 +17,16 @@ import (
 type fakeState struct {
 	mu sync.Mutex
 	// conversation_id -> visible rows (user -> visible_start_seq, last_read_seq)
-	visible      map[string]map[string]int64
-	read         map[string]int64 // "user\x00conversation" -> last_read_seq
-	lastID       map[string]string
-	maxSeq       map[string]int64
-	txns         int
-	visibleCalls int
+	visible map[string]map[string]int64
+	read    map[string]int64 // "user\x00conversation" -> last_read_seq
+	lastID  map[string]string
+	maxSeq  map[string]int64
+	txns    int
+	// stateCalls counts UpsertStates invocations; stateRows counts the rows they
+	// carried (the real model issues one INSERT per row). Round2 requires one row
+	// per user per batch, down from two statements per visible member + sender.
+	stateCalls int
+	stateRows  int
 }
 
 func newFakeState() *fakeState {
@@ -74,30 +78,29 @@ type fakeStates struct {
 
 func (s fakeStates) WithSession(sqlx.Session) model.UserConversationStatesModel { return s }
 
-func (s fakeStates) UpsertVisible(_ context.Context, userIDs []string, conversationID string, visibleStartSeq int64) error {
+// UpsertStates mirrors the merged SQL: one statement writes both the visible
+// marker and the read pointer. On conflict visible_start_seq never moves, and
+// last_read_seq advances only when ReadAdvanceSeq > 0 via greatest(existing, ...).
+func (s fakeStates) UpsertStates(_ context.Context, rows []model.StateUpsert) error {
 	s.state.mu.Lock()
 	defer s.state.mu.Unlock()
-	s.state.visibleCalls++
-	rows, ok := s.state.visible[conversationID]
-	if !ok {
-		rows = map[string]int64{}
-		s.state.visible[conversationID] = rows
-	}
-	for _, userID := range userIDs {
-		if _, exists := rows[userID]; !exists {
-			rows[userID] = visibleStartSeq
-			s.state.read[userID+"\x00"+conversationID] = visibleStartSeq
+	s.state.stateCalls++
+	s.state.stateRows += len(rows)
+	for _, row := range rows {
+		key := row.UserID + "\x00" + row.ConversationID
+		if _, exists := s.state.read[key]; !exists {
+			byConversation, ok := s.state.visible[row.ConversationID]
+			if !ok {
+				byConversation = map[string]int64{}
+				s.state.visible[row.ConversationID] = byConversation
+			}
+			byConversation[row.UserID] = row.VisibleStartSeq
+			s.state.read[key] = row.LastReadSeq
+			continue
 		}
-	}
-	return nil
-}
-
-func (s fakeStates) UpsertSenderRead(_ context.Context, senderID, conversationID string, seq int64) error {
-	s.state.mu.Lock()
-	defer s.state.mu.Unlock()
-	key := senderID + "\x00" + conversationID
-	if seq > s.state.read[key] {
-		s.state.read[key] = seq
+		if row.ReadAdvanceSeq > 0 && row.ReadAdvanceSeq > s.state.read[key] {
+			s.state.read[key] = row.ReadAdvanceSeq
+		}
 	}
 	return nil
 }
@@ -289,6 +292,165 @@ func TestSeqContinuityAcrossBatch(t *testing.T) {
 	// The first message of a group conversation seeds visible_start_seq = 0.
 	if got := state.visible[conversationID]["usr_a"]; got != 0 {
 		t.Fatalf("first-event visible_start_seq = %d, want 0 (seq-1)", got)
+	}
+}
+
+// TestBatchFoldsVisibleAndReadIntoOneRow pins round2's core change: one message
+// used to cost two user_conversation_states upserts per participant (visible, then
+// the sender's read). Now every (user, conversation) is one VALUES row in ONE
+// statement, carrying both columns.
+func TestBatchFoldsVisibleAndReadIntoOneRow(t *testing.T) {
+	applier, state := newApplier()
+	const conversationID = "group:grp_1"
+	seedMaxSeq(state, conversationID, 1)
+
+	if err := applier.ApplyOne(context.Background(), groupEvent(conversationID, 1, "usr_a", "usr_b")); err != nil {
+		t.Fatalf("ApplyOne: %v", err)
+	}
+
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.stateCalls != 1 {
+		t.Fatalf("UpsertStates calls = %d, want 1", state.stateCalls)
+	}
+	if state.stateRows != 2 {
+		t.Fatalf("state INSERT statements = %d, want 2 (one per user; the old path issued 3)", state.stateRows)
+	}
+	if got := state.read["usr_a\x00"+conversationID]; got != 1 {
+		t.Fatalf("sender last_read_seq = %d, want 1", got)
+	}
+	if got := state.read["usr_b\x00"+conversationID]; got != 0 {
+		t.Fatalf("peer last_read_seq = %d, want 0 (visible seed, never advanced)", got)
+	}
+}
+
+// TestBatchCoalescesRepeatedUserToLatestRead: a batch with several events of the
+// same conversation writes each user once, but the sender's read pointer still
+// converges to the newest seq (older events in the batch must not win).
+func TestBatchCoalescesRepeatedUserToLatestRead(t *testing.T) {
+	applier, state := newApplier()
+	const conversationID = "group:grp_1"
+	const newest = 5
+	seedMaxSeq(state, conversationID, newest)
+
+	batch := []pipeline.StateEvent{
+		groupEvent(conversationID, 1, "usr_a", "usr_b"),
+		groupEvent(conversationID, 3, "usr_a", "usr_b"),
+		groupEvent(conversationID, newest, "usr_a", "usr_b"),
+	}
+	if err := applier.ApplyBatch(context.Background(), batch); err != nil {
+		t.Fatalf("ApplyBatch: %v", err)
+	}
+
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.stateCalls != 1 {
+		t.Fatalf("UpsertStates calls = %d, want 1 for the whole batch", state.stateCalls)
+	}
+	if state.stateRows != 2 {
+		t.Fatalf("state INSERT statements = %d, want 2 (one per user, not one per event)", state.stateRows)
+	}
+	if got := state.read["usr_a\x00"+conversationID]; got != newest {
+		t.Fatalf("sender last_read_seq = %d, want newest %d", got, newest)
+	}
+	if got := state.visible[conversationID]["usr_b"]; got != 0 {
+		t.Fatalf("peer visible_start_seq = %d, want 0 (first event of the batch)", got)
+	}
+	if got := state.lastID[conversationID]; got != strconv.FormatInt(7000+newest, 10) {
+		t.Fatalf("last_message_id = %q, want the newest seq", got)
+	}
+}
+
+// TestCoalescedVisibleStartUsesFirstEvent guards the non-obvious half of the
+// merge: for a NEW row the visible boundary is seeded from the first event of the
+// batch. Using the latest event would hide earlier messages of the same batch.
+func TestCoalescedVisibleStartUsesFirstEvent(t *testing.T) {
+	applier, state := newApplier()
+	const conversationID = "group:grp_1"
+	seedMaxSeq(state, conversationID, 5)
+
+	batch := []pipeline.StateEvent{
+		groupEvent(conversationID, 3, "usr_a", "usr_b"),
+		groupEvent(conversationID, 5, "usr_a", "usr_b"),
+	}
+	if err := applier.ApplyBatch(context.Background(), batch); err != nil {
+		t.Fatalf("ApplyBatch: %v", err)
+	}
+
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if got := state.visible[conversationID]["usr_b"]; got != 2 {
+		t.Fatalf("peer visible_start_seq = %d, want 2 (first event seq-1, not latest 4)", got)
+	}
+	if got := state.read["usr_b\x00"+conversationID]; got != 2 {
+		t.Fatalf("peer last_read_seq = %d, want 2 (insert seed)", got)
+	}
+}
+
+// TestOutOfOrderBatchStillAdvancesSenderRead covers the subtle case the merged
+// statement must get right: the batch's first event is NOT the user's own message,
+// and their own (older) seq is the same as the seeded visible_start. The insert
+// value is max(visible_start, seq) but the conflict advance must use the sender's
+// seq, otherwise an existing last_read_seq = 0 would never advance.
+func TestOutOfOrderBatchStillAdvancesSenderRead(t *testing.T) {
+	applier, state := newApplier()
+	const conversationID = "group:grp_1"
+	seedMaxSeq(state, conversationID, 6)
+
+	// Existing row: never read, visible boundary older than the batch.
+	state.mu.Lock()
+	state.visible[conversationID] = map[string]int64{"usr_a": 4}
+	state.read["usr_a\x00"+conversationID] = 0
+	state.mu.Unlock()
+
+	batch := []pipeline.StateEvent{
+		groupEvent(conversationID, 6, "usr_b", "usr_a"), // first event: someone else
+		groupEvent(conversationID, 5, "usr_a", "usr_b"), // older event: usr_a is sender
+	}
+	if err := applier.ApplyBatch(context.Background(), batch); err != nil {
+		t.Fatalf("ApplyBatch: %v", err)
+	}
+
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if got := state.read["usr_a\x00"+conversationID]; got != 5 {
+		t.Fatalf("usr_a last_read_seq = %d, want 5 (sender advance must not be lost)", got)
+	}
+	if got := state.read["usr_b\x00"+conversationID]; got != 6 {
+		t.Fatalf("usr_b last_read_seq = %d, want 6", got)
+	}
+	if got := state.visible[conversationID]["usr_a"]; got != 4 {
+		t.Fatalf("usr_a visible_start_seq = %d, want 4 (never rewinds)", got)
+	}
+}
+
+// TestOutOfOrderBatchKeepsLatestRead: applying an older batch after a newer one
+// must not move the read pointer or the visibility boundary back.
+func TestOutOfOrderBatchKeepsLatestRead(t *testing.T) {
+	applier, state := newApplier()
+	const conversationID = "group:grp_1"
+	seedMaxSeq(state, conversationID, 5)
+
+	if err := applier.ApplyOne(context.Background(), groupEvent(conversationID, 5, "usr_a", "usr_b")); err != nil {
+		t.Fatalf("apply seq 5: %v", err)
+	}
+	if err := applier.ApplyBatch(context.Background(), []pipeline.StateEvent{
+		groupEvent(conversationID, 1, "usr_a", "usr_b"),
+		groupEvent(conversationID, 3, "usr_a", "usr_b"),
+	}); err != nil {
+		t.Fatalf("apply older batch: %v", err)
+	}
+
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if got := state.read["usr_a\x00"+conversationID]; got != 5 {
+		t.Fatalf("sender last_read_seq = %d, want 5 (never rewinds)", got)
+	}
+	if got := state.visible[conversationID]["usr_b"]; got != 4 {
+		t.Fatalf("peer visible_start_seq = %d, want 4 (set by seq 5, never rewinds)", got)
+	}
+	if got := state.lastID[conversationID]; got != strconv.FormatInt(7005, 10) {
+		t.Fatalf("last_message_id = %q, want the seq-5 message", got)
 	}
 }
 

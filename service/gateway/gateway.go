@@ -89,7 +89,11 @@ func run(configFile string) {
 		}
 	}()
 	sessionStore := middleware.NewRedisSessionStoreWithClient(redisClient)
-	authenticator := gatewayauth.New(c.Auth, sessionStore)
+	authenticator := gatewayauth.New(c.Auth, sessionStore).
+		WithSessionCache(gatewayauth.SessionCacheOptions{
+			TTL:        time.Duration(c.SessionCache.TTLMillis) * time.Millisecond,
+			MaxEntries: c.SessionCache.MaxEntries,
+		})
 	httpAuth := authenticator.HTTPMiddleware()
 
 	presenceStore, err := presence.NewStoreWithClient(c.Presence, redisClient)

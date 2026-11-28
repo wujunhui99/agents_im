@@ -42,6 +42,10 @@ const (
 	MetricWSFrames         = "agents_im_ws_frames_total"
 	MetricWSEventsPerFrame = "agents_im_ws_events_per_frame"
 
+	// Gateway jti 会话校验的进程内正向缓存（issue #704 perf round2）：hit/miss。
+	// miss 表示回源 Redis；负结果不缓存，所以该比例也反映真实 Redis 校验量。
+	MetricGatewaySessionCache = "gateway_session_cache_total"
+
 	defaultUnknownLabelValue = "unknown"
 )
 
@@ -126,6 +130,11 @@ var (
 		Help: "Single-chat friendship cache lookups by result (hit/miss/error).",
 	}, []string{"result"})
 
+	gatewaySessionCache = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: MetricGatewaySessionCache,
+		Help: "Gateway jti session validation cache lookups by result (hit/miss).",
+	}, []string{"result"})
+
 	pushBatchSize = prometheus.NewHistogram(prometheus.HistogramOpts{
 		Name:    MetricPushBatchSize,
 		Help:    "Delivery events carried by one gateway push RPC (issue #704 P1 batch push).",
@@ -167,6 +176,7 @@ func init() {
 		groupMemberCache,
 		messageStateApply,
 		relationCache,
+		gatewaySessionCache,
 		pushBatchSize,
 		writeBatchSize,
 		wsFrames,
@@ -218,6 +228,12 @@ func RecordGroupMemberCache(result string) {
 // back to friends-rpc.
 func RecordRelationCache(result string) {
 	relationCache.WithLabelValues(labelValue(result)).Inc()
+}
+
+// RecordGatewaySessionCache counts one jti session validation cache lookup by
+// result (hit / miss). miss means the validation went to Redis.
+func RecordGatewaySessionCache(result string) {
+	gatewaySessionCache.WithLabelValues(labelValue(result)).Inc()
 }
 
 // RecordMessageStateApply counts one application of the messages write path's

@@ -153,6 +153,10 @@ spec:
             #    同毫秒静默撞 ID。见 docs/design-docs/snowflake-id-generation.md。
             - name: AGENTS_IM_SNOWFLAKE_MACHINE_ID
               value: "0"
+            # GOGC=200：用更多堆换更少的 GC CPU（issue #704 perf round2）。
+            # 只加在本容器，避免全局 ConfigMap 影响其它服务；回滚改为 "100"。
+            - name: GOGC
+              value: "200"
           envFrom:
             - configMapRef:
                 name: agents-im-config
@@ -427,6 +431,11 @@ spec:
           # 路由表独立挂载在 /config/routes.yaml（ConfigMap agents-im-routes），
           # 其余配置在 /config/etc/ 下；改路由表即可热加载，无需重建镜像。
           args: ["-f", "/config/etc/gateway.yaml"]
+          env:
+            # GOGC=200：用更多堆换更少的 GC CPU（issue #704 perf round2）。
+            # 只加在本容器，避免全局 ConfigMap 影响其它服务；回滚改为 "100"。
+            - name: GOGC
+              value: "200"
           envFrom:
             - configMapRef:
                 name: agents-im-config

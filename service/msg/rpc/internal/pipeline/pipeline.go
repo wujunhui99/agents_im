@@ -124,7 +124,7 @@ type Event struct {
 //
 // Seq is the seq allocated synchronously by the write path; VisibleUserIDs is the
 // participant set resolved before the write. Both are immutable, so applying the
-// same event twice is a no-op (UpsertVisible/UpdateAfterMessage are guarded).
+// same event twice is a no-op (UpsertStates/UpdateAfterMessage are guarded).
 type StateEvent struct {
 	ConversationID string
 	// ChatType is "single" or "group"; group conversations seed visible_start_seq

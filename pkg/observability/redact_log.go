@@ -3,6 +3,7 @@ package observability
 import (
 	"os"
 	"regexp"
+	"strings"
 
 	"github.com/zeromicro/go-zero/core/logx"
 )
@@ -17,10 +18,44 @@ var (
 	unquotedValuePattern = regexp.MustCompile(`(?i)("?` + sensitiveKey + `"?(?:\s*[:=]\s*))[^\s,;"'}&?]+`)
 )
 
+// sensitiveMarkers are the literal substrings every credential key contains.
+// They are a deliberately conservative superset of the regex alternatives, so
+// this fast path can only skip the regex when nothing could possibly match.
+var sensitiveMarkers = [...]string{
+	"password", "passwd", "pwd", "secret", "token", "authorization", "credential",
+}
+
+// hasSensitiveMarker reports whether line may contain a credential key. Log
+// lines are overwhelmingly free of these substrings; checking them first avoids
+// the regexp engine (regexp.tryBacktrack was ~4.5% of gateway CPU) while the
+// patterns stay the single source of truth for the actual redaction.
+func hasSensitiveMarker(line string) bool {
+	for _, marker := range sensitiveMarkers {
+		if strings.Contains(line, marker) {
+			return true
+		}
+	}
+	// The regexes are case-insensitive; cover mixed-case keys too. strings.ToLower
+	// returns the input unchanged (no allocation) when it has no uppercase ASCII.
+	lower := strings.ToLower(line)
+	if lower == line {
+		return false
+	}
+	for _, marker := range sensitiveMarkers {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 // RedactSensitive replaces credential values embedded in a log line with
 // [REDACTED]. It is intentionally value-shape agnostic: anything after a known
 // credential key is masked, so new token formats need no change here.
 func RedactSensitive(line string) string {
+	if !hasSensitiveMarker(line) {
+		return line
+	}
 	line = quotedValuePattern.ReplaceAllString(line, `${1}"[REDACTED]"`)
 	return unquotedValuePattern.ReplaceAllString(line, `${1}[REDACTED]`)
 }

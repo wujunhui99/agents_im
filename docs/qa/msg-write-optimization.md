@@ -644,8 +644,8 @@ insert into messages (...) values (...),(...) returning ...              -- 一�
   幂等键 → 返回原行（`deduplicated`），同 key 不同 payload → 该请求 `ALREADY_EXISTS`，
   其余请求照常提交——这是业务语义，不是事务的部分提交。
 - **无并发零等待**：只有队列里已有 ≥2 条同会话请求时才用 `WriteBatch.WindowMillis`
-  （默认 1ms，契约上限 2ms）继续聚拢；单条请求立即执行，不等待窗口。吞吐上的批量
-  主要来自「上一批执行期间排队的请求」——不依赖窗口，因此低并发下也不会变慢。
+  （默认 3ms，§18.4 从 1ms 调整）继续聚拢；单条请求立即执行，不等待窗口。吞吐上的
+  批量主要来自「上一批执行期间排队的请求」——不依赖窗口，因此低并发下也不会变慢。
 - **多副本安全**：跨副本的同会话写仍由会话行锁串行；`max_seq + N` 各自读到上一个
   已提交值，区间不会重叠。
 
@@ -656,7 +656,7 @@ insert into messages (...) values (...),(...) returning ...              -- 一�
 - 单群 10 并发：写路径 SQL 从「每消息 2 条 + 1 次行锁等待」变为「每批 2 条 + 1 次行锁
   等待」，下行 RPC 从每消息 1 次降为每批 1 次；目标 **≥280 msg/s**（基线 216 msg/s），
   或同吞吐下 CPU/msg 明显下降。
-- 单条消息额外延迟 ≤2ms（无并发时 0）。
+- 单条消息额外延迟 0（只有已有 ≥2 条同会话排队时，批内请求最多等 3ms 窗口）。
 - 客户端可见行为不变：ACK seq 语义、幂等重放、WS JSON 全部不变。
 
 验证步骤：
@@ -945,3 +945,183 @@ cd /tmp/wt-protocol-ws && make verify && go build ./...
 
 镜像归档：`/opt/agents-im/images/{gateway,web}-wsbatch-msgopt.tar`。
 回滚：web 先切回 `web:local-e9331aa2`（或构建期 `VITE_WS_BINARY=false`），gateway 回 `gateway:batch-msgopt`。
+
+## 18. perf round2：state 合并 / 会话缓存 / 脱敏快路径 / 3ms 窗口 / GOGC=200
+
+分支 `refactor/claude/issue-704-perf-round2`（从 `87ee7077` 创建）。基线：生产 2C4G，
+40s 压测 **310 msg/s（有 shedding），P50 25.7ms**；crictl 采样 gateway CPU 25.9%
+（峰值 36%）、msg-rpc 24.9%（峰值 30%）、postgres 24.9%（峰值 48.5%）。pprof：
+
+- gateway：每请求 Redis 会话（jti）校验 **~19% CPU**；脱敏正则 `regexp.tryBacktrack`
+  **4.5%**；gRPC 调 msg-rpc 20.8%。
+- msg-rpc：PG 事务 syscall **43%**；`stateapply.ApplyBatch` **22%**。
+
+本节五项互相独立，可单独回滚；数字均为**设计预期**，真实 A/B 由 lead 执行（本分支
+未做 SSH/部署/压测）。
+
+### 18.1 合并 user_conversation_states 写入（msg-rpc）
+
+**改动**
+
+- `service/msg/rpc/internal/stateapply`：不再对每条消息先 `UpsertVisible`（每个可见
+  成员一次）再 `UpsertSenderRead`（发送者再一次），而是先把整批事件按
+  `(account_id, conversation_id)` 合并，再调用
+  `UserConversationStatesModel.UpsertStates`；同一批内同一用户只保留一行。
+- `user_conversation_states_model.go`：每个 `(account_id, conversation_id)` 一条
+  `insert ... values ($1,$2,$3,$4) on conflict (account_id, conversation_id) do update`，
+  INSERT 同时写 `last_read_seq` 与 `visible_start_seq`；冲突时只有
+  `$5 = ReadAdvanceSeq > 0`（发送者）才 `greatest(existing, $5)` 推进已读位。
+  一条语句用两个参数表达「插入终值」与「冲突推进值」，因此语义与旧的两条
+  upsert 逐字节一致；这也是没有并成一条多行 INSERT 的原因——多行
+  `ON CONFLICT` 的 `SET` 只能引用 `excluded` 列，带不了每行的「是否推进」标记。
+
+**合并后的语义（不是“只留最后一条事件”那么简单）**
+
+- **已读位只前进**：发送者的 `last_read_seq` 取批内该用户作为发送者的最大 seq；冲突时
+  `greatest(existing, ReadAdvanceSeq)`，重放/乱序不回退。
+- **可见位不回退**：新行的 `visible_start_seq` 取该用户在批内**首次出现**的事件
+  （群聊 `seq-1`，单聊 0）。若取最后一条事件，批内更早的消息会被错误地划到可见边界
+  之外（新行 unread 从“批内全部消息”变成 1），这是行为回归。
+- **纯可见行不推进已读**：非发送者的 `ReadAdvanceSeq = 0`，SQL 的
+  `when $5::bigint > 0` 为假，因此不覆盖已有 `last_read_seq`，与旧
+  `UpsertVisible`「冲突只 bump updated_at」一致。
+- **幂等**：整批仍在一个事务里，失败重试从头应用；重复应用只 bump `updated_at`。
+- 旧 `UpsertVisible` / `UpsertSenderRead` 保留（只读/集成测试仍在用），写路径不再调用。
+
+**预期**：单条消息的状态写入从「每个可见成员 1 条 + 发送者再 1 条」降为
+「每个可见成员恰好 1 条」，且批内重复用户只写一次。一个 32 事件的同会话单聊
+batch 从旧路径 96 条语句降到 **2 条**（发送者 + 对端各一行）；群聊 N 个成员、
+B 条消息的 batch 从 B×(N+1) 降到 N 条。`ApplyBatch` 的 22% CPU 与 PG 事务
+syscall 应明显下降；msg-rpc CPU 预期 **-5%~-10%**，吞吐 **+5%~+10%**。
+
+### 18.2 gateway 会话校验本地缓存
+
+**改动**：`service/gateway/internal/auth/session_cache.go`。在
+`middleware.SessionStore.Validate` 外面包一层有界 LRU：
+
+- **只缓存正向结果**：`SetActive` 直接透传；`Validate` 命中即返回 nil，未命中回源
+  Redis，只有 nil error 才写缓存；失败/不存在不缓存。
+- **key = user + device + jti**：重新登录换 jti 不会复用旧条目。
+- **容量/过期**：默认 20000 条、TTL 默认 2s；`GATEWAY_SESSION_CACHE_TTL_MS`（或
+  `SessionCache.TTLMillis`）可调，上限 3s；`0` 关闭缓存（回滚开关）。过期后回源
+  Redis 并重新写入。
+- **语义**：不做 Pub/Sub 主动失效。**登出/踢人在 TTL 内（默认 2s，最多 3s）可能仍被
+  本实例的缓存放行**；多副本各自缓存，窗口相同。这是用“秒级最坏延迟”换掉每请求一次
+  Redis 往返的明确取舍。
+- **指标**：`gateway_session_cache_total{result="hit"|"miss"}`；miss 即回源 Redis
+  （该名字不带 `agents_im_` 前缀，便于与既有 `agents_im_*` 业务指标区分）。
+
+**预期**：压测中同一批客户端持续发请求，2s 窗口的命中率应 >95%；gateway 的
+jti 校验 CPU（~19%）大部分消失，gateway CPU 预期 **-10%~-15%**，整体吞吐
+**+5%~+8%**；P50 不受影响（命中是进程内 map+list）。
+
+### 18.3 脱敏日志快速路径
+
+**改动**：`pkg/observability/redact_log.go` 的 `RedactSensitive` 先做
+`strings.Contains`（`password / passwd / pwd / secret / token / authorization /
+credential`，含大小写回退），不命中直接返回原串；命中才跑原来的两条正则。正则与替换
+规则没变，`pwd` 也保留在词表里，因此原有脱敏行为不变。
+
+**预期**：正常日志行绝大多数不含敏感词，直接跳过 regexp 引擎；本机基准
+（M1 Pro，200k 次，两次运行）**~270–280 ns/op、0 allocs** vs 旧路径
+**~22–25 µs/op、6 allocs**（约 80–90×）。对应 gateway 的 4.5% tryBacktrack CPU
+基本消除，预期 gateway CPU **-3%~-4%**。
+
+### 18.4 写批量窗口 1ms → 3ms
+
+**改动**：`writebatch.DefaultWindow`、`service/msg/rpc/internal/config` 注释与
+`etc/msg-rpc.yaml`、`deploy/k8s/etc/msg-rpc.yaml`、`scripts/dev/etc/msg-rpc.yaml.tmpl`
+的 `WriteBatch.WindowMillis` 全部改为 3。
+
+**语义不变的部分**：只有队列里已经有 ≥2 条同会话请求时才等窗口；单条消息仍然立即
+执行、零等待。窗口只影响“已经在排队”的请求的聚拢上限，不改变 seq 连续性、幂等与
+事务边界。代价是并发批内请求最多多等 2ms（相对 1ms），换更大的批、更少的 PG 事务。
+**回滚**：`WindowMillis: -1`（或 env `MESSAGES_WRITE_BATCH_WINDOW_MS=-1`）立即退化为
+不等窗口；也可只把该值改回 1，无需回滚镜像。
+
+**预期**：同会话并发下批大小上升、PG 事务数下降，吞吐 **+3%~+8%**；单条/低并发
+延迟不变，P50 最多 +0~2ms。
+
+### 18.5 GOGC=200（gateway + msg-rpc 容器）
+
+**改动**：只在 `deploy/k8s/deployments.yaml` 的两个容器里加
+
+```yaml
+env:
+  - name: GOGC
+    value: "200"
+```
+
+不写全局 ConfigMap，避免影响其它服务。GOGC 从 100 提到 200 意味着堆目标翻倍、GC
+次数减少：**用内存换 CPU**。回滚：把该 env 改为 `"100"`（或删掉）后滚动重启。
+
+**风险**：gateway 内存 limit 512Mi、msg-rpc 256Mi；堆峰值会上升。上线后必须盯
+`container_memory_working_set_bytes` 与 `OOMKilled`，msg-rpc 若接近 256Mi，先把
+GOGC 降回 100（或单独提高 limit，不在本分支做）。预期 CPU **-3%~-8%**。
+
+### 18.6 预期收益汇总（设计预期，非实测）
+
+| 项 | gateway CPU | msg-rpc CPU | PG CPU | 吞吐 | P50 |
+|---|---|---|---|---|---|
+| 18.1 state 合并 | — | -5%~-10% | -5%~-10% | +5%~+10% | 不变 |
+| 18.2 会话缓存 | -10%~-15% | — | — | +5%~+8% | 不变 |
+| 18.3 脱敏快路径 | -3%~-4% | — | — | +1%~+2% | 不变 |
+| 18.4 3ms 窗口 | — | -2%~-5% | 事务数下降 | +3%~+8% | 0~+2ms |
+| 18.5 GOGC=200 | -3%~-8% | -3%~-8% | — | +2%~+5% | 不变 |
+
+合起来的目标是 **310 → 340+ msg/s**（保守），P50 不明显变差；实际以 lead 的 A/B 为准。
+验证时重点看：`gateway_session_cache_total` 命中率、`agents_im_messages_state_apply_total`
+的 applied 速率、`agents_im_messages_write_batch_size` 批大小、PG `pg_stat_statements`
+里 `user_conversation_states` 的 calls、以及两个 pod 的 RSS/OOMKilled。
+
+### 18.7 逐项回滚
+
+| 项 | 回滚动作 | 粒度 |
+|---|---|---|
+| 18.1 state 合并 | revert 本 commit（保留的 `UpsertVisible`/`UpsertSenderRead` 可立即恢复旧路径） | 代码 |
+| 18.2 会话缓存 | env `GATEWAY_SESSION_CACHE_TTL_MS=0` → 重启 gateway（每次回源 Redis） | 配置 |
+| 18.3 脱敏快路径 | revert 本 commit；正则与行为未变 | 代码 |
+| 18.4 3ms 窗口 | `WindowMillis: -1` 或 env `MESSAGES_WRITE_BATCH_WINDOW_MS=-1` → 重启 msg-rpc | 配置 |
+| 18.5 GOGC | env `GOGC=100`（或删 env）→ 滚动重启；无需回镜像 | 配置 |
+| 18.6 整体 | 回退镜像 tag（同 §11） | 镜像 |
+
+### 18.8 未做项
+
+| 项 | 状态 | 原因 |
+|---|---|---|
+| 登出/踢人的主动缓存失效 | 未做 | 需要 Pub/Sub 或版本号广播；本分支明确用 TTL 兜底，避免新增跨实例依赖 |
+| 会话缓存 singleflight | 未做 | 并发 miss 会同时回源 Redis，但同一 key 的并发量有界（客户端连接数级），且结果只写一次缓存 |
+| `conversation_threads.UpdateAfterMessage` 合并 | 未做 | 仍每事件一条 `update ... where max_seq=$seq`；合并会触碰 max_seq 守卫与乱序语义，留给下一轮 |
+| state upsert 的 COPY/临时表 | 未做 | 已降到每个用户每批 1 条；再合并多行会丢掉每行「是否推进已读」的标记（见 §18.1），需要改 SQL 形状，留给下一轮 |
+| 自适应 GOGC / 内存上限调整 | 未做 | 需要真实内存曲线，先固定 200 并观察 OOMKilled |
+| 真实集群压测 | **待 lead** | 本分支禁止 SSH/部署/压测；§18.6 是预期不是测量 |
+
+### 18.9 本分支验证（实际执行）
+
+```bash
+go build ./... && go test ./... -count=1 && go vet ./...
+go test ./service/gateway/internal/auth/ -count=1 -race
+kubectl kustomize deploy/k8s >/dev/null
+```
+
+新增/加强的单测：
+
+- `stateapply`：一次事件只发一条 `UpsertStates`（2 行而不是旧的 3 条语句）、批内同一
+  用户合并为一行且已读取最新 seq、新行 visible_start 取批内首次事件、乱序批不回退
+  已读/可见边界；原有幂等、单事务、seq 连续性测试保留。
+- `model`：`buildStateUpsertSQL` 的占位符、双字段、`greatest`/`CASE` 冲突语义。
+- `auth`：命中不再查 Redis、TTL 过期回源、负结果不缓存、并发校验（-race）、LRU 上限、
+  TTL 上限、TTL=0 关闭。
+- `observability`：脱敏快路径零分配、混合大小写仍命中正则，以及快/慢路径 benchmark。
+- `config`：yaml 下发的 `WindowMillis` 断言从 1 改为 3；gateway 的 SessionCache 默认值
+  （2000ms/20000）与 env tag 也有单测锁定。
+
+另外新增 `service/msg/rpc/internal/model/user_conversation_states_integration_test.go`
+（build tag `integration`），用真实 Postgres 16 验证 SQL：纯可见行冲突不推进已读/不移动
+可见边界、发送者重放不回退、乱序批只前进到最大 seq、发送者新行插入值等于
+`max(visible_start, seq)`。本分支用本地 `postgres:16-alpine`（非集群）执行过：
+
+```bash
+DATABASE_URL='postgres://postgres:pg@127.0.0.1:55499/postgres?sslmode=disable' \
+  go test -tags integration ./service/msg/rpc/internal/model/ -run TestUpsertStatesPostgres -count=1
+```

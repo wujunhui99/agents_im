@@ -40,6 +40,11 @@ type Config struct {
 	Auth  appconfig.JWTAuthConfig
 	Redis appconfig.RedisConfig `json:",optional"`
 
+	// SessionCache 是 jti 活跃会话校验的进程内正向缓存（issue #704 perf round2）。
+	// 只缓存校验通过的结果；TTL 内登出/踢人可能延迟生效，详见
+	// service/gateway/internal/auth/session_cache.go 与 docs/qa/msg-write-optimization.md §18。
+	SessionCache SessionCacheConfig
+
 	// Tracing 由 ConfigMap 注入的 AGENTS_IM_* 环境变量驱动，yaml 可不带 Tracing 块。
 	Tracing observability.TracingConfig `json:",optional"`
 
@@ -57,4 +62,14 @@ type Config struct {
 	Msg     msgconfig.Config
 	Admin   adminconfig.Config
 	Media   mediaconfig.Config
+}
+
+// SessionCacheConfig 配置 gateway 的 jti 会话校验缓存。
+// 两个字段都可被 env 覆盖（conf.UseEnv()），TTLMillis=0 关闭缓存（回滚开关）。
+type SessionCacheConfig struct {
+	// TTLMillis 是正向校验结果的最大复用窗口；默认 2000ms，上限 3000ms，
+	// 0/负值关闭缓存（每次请求都回源 Redis）。
+	TTLMillis int `json:",default=2000,env=GATEWAY_SESSION_CACHE_TTL_MS"`
+	// MaxEntries 是缓存条目上限（LRU），默认 20000；<=0 用默认值。
+	MaxEntries int `json:",default=20000,env=GATEWAY_SESSION_CACHE_MAX_ENTRIES"`
 }

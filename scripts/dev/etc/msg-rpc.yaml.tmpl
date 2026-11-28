@@ -41,6 +41,14 @@ Pipeline:
   StateWorkers: 4
   StateBatchSize: 32
   StateEnqueueTimeoutMs: 2000
+# 同会话组提交窗口（issue #704 perf round2：1ms -> 3ms）。单条消息不等窗口，
+# 只有已经存在 ≥2 条同会话排队时才继续聚拢；回滚：WindowMillis: -1 或
+# env MESSAGES_WRITE_BATCH_WINDOW_MS=-1。
+WriteBatch:
+  WindowMillis: 3
+  MaxBatch: 32
+  TxTimeoutMillis: 5000
+  Attempts: 3
 Kafka:
   Enabled: true
   Brokers: ${KAFKA_BROKERS}

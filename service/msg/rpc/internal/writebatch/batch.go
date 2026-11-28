@@ -25,7 +25,8 @@
 //   - no added latency without concurrency: a request that finds no other queued
 //     request for its conversation executes immediately, without waiting for the
 //     window. Only a batch that already holds ≥2 requests is grown, for at most
-//     Config.Window (default 1ms, the contract allows ≤2ms) or Config.MaxBatch.
+//     Config.Window (default 3ms; the single-message path never waits) or
+//     Config.MaxBatch.
 //
 // The batch transaction runs on its own bounded context rather than the caller's:
 // one client disconnecting must not abort rows that other callers' requests in
@@ -51,8 +52,10 @@ import (
 
 const (
 	// DefaultWindow is how long the first batch of a run may wait to grow when
-	// concurrency is already visible. The issue budget is ≤2ms added latency.
-	DefaultWindow = time.Millisecond
+	// concurrency is already visible. It is only paid by requests that already
+	// found another queued request of the same conversation; a lone send executes
+	// immediately (issue #704 perf round2 raised 1ms -> 3ms to fold more sends).
+	DefaultWindow = 3 * time.Millisecond
 	// DefaultMaxBatch is the maximum number of messages one transaction writes.
 	DefaultMaxBatch = 32
 	// DefaultTxTimeout bounds one batch transaction.

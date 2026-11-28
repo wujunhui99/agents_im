@@ -32,8 +32,8 @@ import (
 // surface.
 //
 // Since #704 the write path only touches FindBySenderClient / AllocateSeq /
-// InsertReturning; UpsertVisible / UpsertSenderRead / UpdateAfterMessage are
-// reached exclusively through stateapply.Applier (the async state lane).
+// InsertReturning; UpsertStates / UpdateAfterMessage are reached exclusively
+// through stateapply.Applier (the async state lane).
 
 type sendTestStore struct {
 	mu     sync.Mutex
@@ -226,20 +226,29 @@ type sendFakeStates struct {
 
 func (f sendFakeStates) WithSession(sqlx.Session) model.UserConversationStatesModel { return f }
 
-func (f sendFakeStates) UpsertVisible(_ context.Context, userIDs []string, _ string, visibleStartSeq int64) error {
+// UpsertStates mirrors the merged state write: one row carries the visible marker
+// and (for the sender) the read pointer. The counters keep the old observable
+// shape so the tests can still assert "one visible write for both participants"
+// and "sender read advanced to seq".
+func (f sendFakeStates) UpsertStates(_ context.Context, rows []model.StateUpsert) error {
 	f.store.mu.Lock()
 	defer f.store.mu.Unlock()
+	if len(rows) == 0 {
+		return nil
+	}
 	f.store.visibleCall++
-	f.store.visibleIDs = append([]string(nil), userIDs...)
-	f.store.visibleStarts = append(f.store.visibleStarts, visibleStartSeq)
-	return nil
-}
-
-func (f sendFakeStates) UpsertSenderRead(_ context.Context, _, _ string, seq int64) error {
-	f.store.mu.Lock()
-	defer f.store.mu.Unlock()
-	f.store.readCall++
-	f.store.readSeqs = append(f.store.readSeqs, seq)
+	f.store.visibleStarts = append(f.store.visibleStarts, rows[0].VisibleStartSeq)
+	seen := make(map[string]struct{}, len(rows))
+	for _, row := range rows {
+		if _, ok := seen[row.UserID]; !ok {
+			seen[row.UserID] = struct{}{}
+			f.store.visibleIDs = append(f.store.visibleIDs, row.UserID)
+		}
+		if row.ReadAdvanceSeq > 0 {
+			f.store.readCall++
+			f.store.readSeqs = append(f.store.readSeqs, row.ReadAdvanceSeq)
+		}
+	}
 	return nil
 }
 
