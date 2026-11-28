@@ -27,6 +27,7 @@ func main() {
 func run(configFile string) {
 	var c config.Config
 	conf.MustLoad(configFile, &c, conf.UseEnv())
+	observability.StartPProfFromEnv("PPROF_ADDR")
 	ctx := svc.NewServiceContext(c)
 	// 关闭顺序：先 s.Stop()（停止接新请求），再 Close()（drain 已持久化消息的投递后关闭 gateway 连接）。
 	defer ctx.Close()

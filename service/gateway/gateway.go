@@ -65,6 +65,7 @@ func main() {
 // Redis client and JWT/jti authenticator.
 func run(configFile string) {
 	observability.InstallRedactingLogger()
+	observability.StartPProfFromEnv("PPROF_ADDR")
 	var c config.Config
 	conf.MustLoad(configFile, &c, conf.UseEnv())
 
