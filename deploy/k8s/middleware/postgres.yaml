@@ -35,6 +35,18 @@ spec:
       containers:
         - name: postgres
           image: postgres:16-alpine
+          # issue #704 P2-6：关闭同步提交，把每次 COMMIT 的 WAL fsync 从关键路径
+          # 摘掉（消息写吞吐的主要瓶颈之一，2 vCPU 上尤其明显）。
+          #
+          # 代价（明确接受）：机器/容器在崩溃或强制断电时，最近的若干 ms 内已 ACK
+          # 的提交可能丢失（PostgreSQL 文档：synchronous_commit=off 时"最近若干
+          # 毫秒的事务可能丢失"）。这**不**破坏数据库一致性，只影响持久性窗口；
+          # 对本服务的语义是"极端崩溃下可能丢最近几条消息"，客户端可经
+          # pull_messages 与 client_msg_id 幂等重发补齐。
+          #
+          # 回滚：删掉这两行 args 并滚动重启 postgres（见
+          # docs/qa/msg-write-optimization.md 的回滚章节）。
+          args: ["-c", "synchronous_commit=off"]
           env:
             # Initializes the primary superuser + the agents_im database to match
             # the existing docker middleware contract. The langfuse database, the
