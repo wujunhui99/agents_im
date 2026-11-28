@@ -34,7 +34,7 @@ assert_present "-q" \
   web/src/features/messages/MessagesPage.tsx \
   web/src/features/messages/utils/messageOrdering.ts \
   web/src/features/messages/utils/conversationUtils.ts -- \
-  "for update" "FindBySenderClient" "orderedChatMessages" "conversationHasInFlightSend"
+  "max_seq = max_seq + 1" "FindBySenderClient" "orderedChatMessages" "conversationHasInFlightSend"
 assert_present "-q" service/msg/rpc/internal/logic/roundtrip_integration_test.go web/src/features/messages/MessagesPage.test.tsx -- \
   "TestSingleTextReadPathRoundtrip" "HasReadSeq" \
   "renders shuffled server messages by authoritative seq" "one in-flight send per conversation"
