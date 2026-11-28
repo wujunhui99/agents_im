@@ -1,6 +1,6 @@
 // Package grpcserver implements msggateway's downstream-push gRPC surface
-// (03-message-pipeline §6.2). service/push broadcasts BatchPushOneMsg to every
-// gateway instance (k8s headless DNS fan-out); each gateway delivers only to the
+// (03-message-pipeline §6.2). The messages in-process delivery pipeline broadcasts
+// BatchPushOneMsg to every gateway instance (k8s headless DNS fan-out); each gateway delivers only to the
 // WebSocket connections it holds locally and returns per-user status. The push
 // service aggregates those statuses across all gateways to decide who is truly
 // offline (二段式 toOfflinePush).

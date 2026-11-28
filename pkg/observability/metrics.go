@@ -19,6 +19,13 @@ const (
 	MetricPushOnline       = "agents_im_push_online_total"
 	MetricPushOffline      = "agents_im_push_offline_total"
 
+	// In-process messages delivery pipeline (msg-rpc): admission depth + enqueue
+	// outcomes + per-message gateway delivery result.
+	MetricPipelineDepth    = "agents_im_messages_pipeline_depth"
+	MetricPipelineEnqueued = "agents_im_messages_pipeline_enqueued_total"
+	MetricPipelineDropped  = "agents_im_messages_pipeline_dropped_total"
+	MetricMessageDelivery  = "agents_im_messages_delivery_total"
+
 	defaultUnknownLabelValue = "unknown"
 )
 
@@ -67,6 +74,26 @@ var (
 		Name: MetricPushOffline,
 		Help: "Offline (vendor) push recipients by channel and result.",
 	}, []string{"channel", "result"})
+
+	pipelineDepth = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: MetricPipelineDepth,
+		Help: "Current number of delivery events waiting in the messages pipeline admission queue.",
+	})
+
+	pipelineEnqueued = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: MetricPipelineEnqueued,
+		Help: "Delivery events accepted into the messages pipeline.",
+	})
+
+	pipelineDropped = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: MetricPipelineDropped,
+		Help: "Delivery events dropped after persistence (enqueue timeout or shutdown); clients recover via PullMessages.",
+	})
+
+	messageDelivery = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: MetricMessageDelivery,
+		Help: "Messages pipeline gateway delivery attempts by result (delivered/failed).",
+	}, []string{"result"})
 )
 
 func init() {
@@ -79,7 +106,37 @@ func init() {
 		httpRequests,
 		pushOnline,
 		pushOffline,
+		pipelineDepth,
+		pipelineEnqueued,
+		pipelineDropped,
+		messageDelivery,
 	)
+}
+
+// SetPipelineDepth publishes the current admission-queue length.
+func SetPipelineDepth(depth int) {
+	if depth < 0 {
+		depth = 0
+	}
+	pipelineDepth.Set(float64(depth))
+}
+
+// RecordPipelineEnqueued counts one delivery event accepted into the pipeline.
+func RecordPipelineEnqueued() {
+	pipelineEnqueued.Inc()
+}
+
+// RecordPipelineDropped counts one persisted message whose delivery event was
+// dropped (enqueue timeout or shutdown). The message stays durable; clients
+// reconcile through pull_messages.
+func RecordPipelineDropped() {
+	pipelineDropped.Inc()
+}
+
+// RecordMessageDelivery counts one pipeline delivery attempt by result
+// (delivered / failed).
+func RecordMessageDelivery(result string) {
+	messageDelivery.WithLabelValues(labelValue(result)).Inc()
 }
 
 // RecordPushOnline counts online push recipients by broadcast result

@@ -230,19 +230,6 @@ func parseAtContent(content string) ([]string, error) {
 	return ids, nil
 }
 
-// extractAtUserIDs 从已校验的 `at` content 里取出被 @ 的 id 列表（供 Kafka 事件 payload
-// AtUserIDs 使用）；非 `at` 或解析失败返回 nil。
-func extractAtUserIDs(contentType, content string) []string {
-	if contentType != model.ContentTypeAt {
-		return nil
-	}
-	ids, err := parseAtContent(content)
-	if err != nil {
-		return nil
-	}
-	return ids
-}
-
 // applyMessageOriginMetadata 校验/规范化 message_origin + agent 元数据，移植自 messagelogic.go。
 func applyMessageOriginMetadata(input *normalizedSend, origin, agentAccountID, triggerServerMsgID, agentRunID string, allowRecursiveTrigger bool) error {
 	origin = strings.ToLower(strings.TrimSpace(origin))

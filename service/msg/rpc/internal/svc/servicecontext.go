@@ -6,13 +6,14 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
-	appconfig "github.com/wujunhui99/agents_im/pkg/config"
 	"github.com/wujunhui99/agents_im/pkg/idgen"
-	"github.com/wujunhui99/agents_im/pkg/messaging"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/config"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/groupsrpc"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/model"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/pipeline"
+	"github.com/wujunhui99/agents_im/service/msggateway/gatewayclient"
 	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
 	"github.com/wujunhui99/agents_im/service/social/rpc/groupsclient"
 	"github.com/zeromicro/go-zero/core/stores/postgres"
@@ -31,7 +32,7 @@ const (
 
 // MsgHintForChatType 返回 message_id 中段最高位的路由 hint：单聊=1，群聊=0（EPIC #527 §0，
 // 供 media 等下游无需查库即可判出单/群）。
-func MsgHintForChatType(chatType string) int64 {
+func MsgHintForChatType(chatType string) int {
 	if chatType == model.ChatTypeSingle {
 		return msgHintSingle
 	}
@@ -57,10 +58,10 @@ type ServiceContext struct {
 	// 客户端回退到单条下载端点）。
 	MediaURLs MediaURLSigner
 
-	// Kafka 写路径（03 §9 B2/B3b）：SendMessage 只 publish msg.toTransfer.v1。
-	// B3b 起旧 PG 同步写路径已退役，Kafka 是唯一写链路（缺配置启动失败）。
-	KafkaBrokers []string
-	Producer     EventPublisher
+	// Gateway 是下行推送 gRPC 客户端（headless 全实例广播）；Pipeline 是同步持久化
+	// 之后的进程内异步投递队列（target-architecture-v2 §5）。
+	Gateway  *gatewayclient.Client
+	Pipeline *pipeline.Pipeline
 }
 
 func NewServiceContext(c config.Config) *ServiceContext {
@@ -93,25 +94,119 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	mediaClient := mediaclient.NewMedia(mediaRPCClient)
 	mediaValidator := newResourceRPCMessageValidator(mediaClient)
 
-	kafkaBrokers := resolveKafkaBrokers(c)
-	producer, err := messaging.NewKafkaProducer(kafkaBrokers)
+	// 下行投递：gateway 客户端（BatchPushOneMsg 全实例广播）。缺 target 启动失败（失败优先），
+	// 不再回退到任何 Kafka/离线链路。
+	gatewayTarget := resolveGatewayTarget(c.Gateway)
+	if gatewayTarget == "" {
+		log.Fatalf("msg-rpc requires gateway push target (Gateway.Target or MESSAGES_GATEWAY_TARGET)")
+	}
+	gateway, err := gatewayclient.New(gatewayclient.Config{
+		Target:      gatewayTarget,
+		Refresh:     secondsOrZero(c.Gateway.RefreshSeconds),
+		DialTimeout: secondsOrZero(c.Gateway.DialTimeoutSeconds),
+		PushTimeout: secondsOrZero(c.Gateway.PushTimeoutSeconds),
+	})
 	if err != nil {
-		log.Fatalf("build kafka producer: %v", err)
+		log.Fatalf("build gateway push client: %v", err)
+	}
+	if err := gateway.Start(context.Background()); err != nil {
+		log.Fatalf("start gateway push client: %v", err)
 	}
 
-	svcCtx := &ServiceContext{
-		Config:       c,
-		Messages:     model.NewMessagesModel(conn),
-		MsgIDGen:     msgIDGen,
-		Threads:      model.NewConversationThreadsModel(conn),
-		States:       model.NewUserConversationStatesModel(conn),
-		Groups:       groupsClient,
-		Media:        mediaValidator,
-		MediaURLs:    newMediaURLSigner(mediaClient),
-		KafkaBrokers: kafkaBrokers,
-		Producer:     producer,
+	pipe, err := pipeline.New(resolvePipelineConfig(c.Pipeline), gatewayPusher{client: gateway})
+	if err != nil {
+		log.Fatalf("build messages pipeline: %v", err)
 	}
-	return svcCtx
+	pipe.Start()
+
+	return &ServiceContext{
+		Config:    c,
+		Messages:  model.NewMessagesModel(conn),
+		MsgIDGen:  msgIDGen,
+		Threads:   model.NewConversationThreadsModel(conn),
+		States:    model.NewUserConversationStatesModel(conn),
+		Groups:    groupsClient,
+		Media:     mediaValidator,
+		MediaURLs: newMediaURLSigner(mediaClient),
+		Gateway:   gateway,
+		Pipeline:  pipe,
+	}
+}
+
+// Close drains the in-process delivery pipeline (bounded by its drain timeout) and
+// then closes gateway connections. Call after the gRPC server stopped accepting
+// requests so already-persisted messages still get their best-effort push.
+func (c *ServiceContext) Close() {
+	if c == nil {
+		return
+	}
+	if c.Pipeline != nil {
+		if err := c.Pipeline.Shutdown(); err != nil {
+			log.Printf("msg-rpc: messages pipeline shutdown: %v", err)
+		}
+	}
+	if c.Gateway != nil {
+		if err := c.Gateway.Close(); err != nil {
+			log.Printf("msg-rpc: close gateway push client: %v", err)
+		}
+	}
+}
+
+// gatewayPusher adapts gatewayclient.Client to pipeline.Pusher.
+type gatewayPusher struct {
+	client *gatewayclient.Client
+}
+
+func (p gatewayPusher) Push(ctx context.Context, conversationID string, recipientIDs []string, payload []byte) error {
+	_, err := p.client.Broadcast(ctx, gatewayclient.Request{
+		ConversationID: conversationID,
+		RecipientIDs:   recipientIDs,
+		EventJSON:      payload,
+	})
+	return err
+}
+
+// resolveGatewayTarget 读取 gateway 下行推送目标：yaml 优先，env MESSAGES_GATEWAY_TARGET 兜底。
+// 两者都空时返回空串，由调用方 fail-loud（禁止静默默认值）。
+func resolveGatewayTarget(cfg config.GatewayConfig) string {
+	return firstNonEmpty(strings.TrimSpace(os.ExpandEnv(cfg.Target)), strings.TrimSpace(os.Getenv("MESSAGES_GATEWAY_TARGET")))
+}
+
+// resolvePipelineConfig 解析进程内管道参数，env MESSAGES_PIPELINE_BUFFER /
+// MESSAGES_PIPELINE_WORKERS 覆盖 yaml（target-architecture-v2 §8）；非法值启动失败。
+func resolvePipelineConfig(cfg config.PipelineConfig) pipeline.Config {
+	out := pipeline.Config{
+		Buffer:  cfg.Buffer,
+		Workers: cfg.Workers,
+	}
+	if value := strings.TrimSpace(os.Getenv("MESSAGES_PIPELINE_BUFFER")); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil || parsed <= 0 {
+			log.Fatalf("invalid MESSAGES_PIPELINE_BUFFER %q: must be a positive integer", value)
+		}
+		out.Buffer = parsed
+	}
+	if value := strings.TrimSpace(os.Getenv("MESSAGES_PIPELINE_WORKERS")); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil || parsed <= 0 {
+			log.Fatalf("invalid MESSAGES_PIPELINE_WORKERS %q: must be a positive integer", value)
+		}
+		out.Workers = parsed
+	}
+	if cfg.EnqueueTimeoutMillis > 0 {
+		out.EnqueueTimeout = time.Duration(cfg.EnqueueTimeoutMillis) * time.Millisecond
+	}
+	if cfg.DrainTimeoutMillis > 0 {
+		out.DrainTimeout = time.Duration(cfg.DrainTimeoutMillis) * time.Millisecond
+	}
+	return out
+}
+
+func secondsOrZero(seconds int) time.Duration {
+	if seconds <= 0 {
+		return 0
+	}
+	return time.Duration(seconds) * time.Second
 }
 
 // newMsgIDGenerator 构造 message_id 的 RoutedFlake（HintBits=1，单/群区分位）。机器号优先用
@@ -133,25 +228,6 @@ func newMsgIDGenerator(cfg config.SnowflakeConfig) (*idgen.RoutedFlake, error) {
 	})
 }
 
-// resolveKafkaBrokers 解析 Kafka brokers。B3b 起 Kafka 是唯一写链路：
-// 旧 MSG_DIRECT_KAFKA 回滚开关随 PG 同步写路径一并退役，显式关闭=启动失败（失败优先）。
-func resolveKafkaBrokers(c config.Config) []string {
-	if value := strings.TrimSpace(os.Getenv("MSG_DIRECT_KAFKA")); value != "" {
-		parsed, err := strconv.ParseBool(value)
-		if err != nil {
-			log.Fatalf("invalid MSG_DIRECT_KAFKA value %q: %v", value, err)
-		}
-		if !parsed {
-			log.Fatalf("MSG_DIRECT_KAFKA=false is no longer supported: non-Kafka write path retired (03 §9 B3b)")
-		}
-	}
-	brokers := appconfig.KafkaBrokerList(firstNonEmpty(strings.TrimSpace(os.ExpandEnv(c.Kafka.Brokers)), os.Getenv("KAFKA_BROKERS")))
-	if len(brokers) == 0 {
-		log.Fatalf("kafka brokers are required: non-Kafka write path retired (03 §9 B3b)")
-	}
-	return brokers
-}
-
 func firstNonEmpty(values ...string) string {
 	for _, value := range values {
 		if value != "" {
@@ -164,10 +240,4 @@ func firstNonEmpty(values ...string) string {
 // hasRPCClientConfig 判断 zrpc 客户端是否已配置(target / endpoints / etcd 任一)。
 func hasRPCClientConfig(conf zrpc.RpcClientConf) bool {
 	return conf.Target != "" || len(conf.Endpoints) > 0 || (len(conf.Etcd.Hosts) > 0 && conf.Etcd.Key != "")
-}
-
-// EventPublisher 是 SendMessage Kafka 写路径需要的最小 producer 面
-// （生产实现 messaging.KafkaProducer；测试注入 fake）。
-type EventPublisher interface {
-	PublishEvent(ctx context.Context, topic string, event messaging.MessageEvent) error
 }

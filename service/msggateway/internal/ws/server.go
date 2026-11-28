@@ -522,8 +522,8 @@ func (s *Server) dispatch(ctx context.Context, conn *Connection, commandType str
 		if err := unmarshalPayload(payload, &req); err != nil {
 			return nil, err
 		}
-		// send 后不做本地 fanout：message_received（含 sender 的 seq 回填）由
-		// msgtransfer 经 /internal/delivery/conversation 推到所有 gateway（03 §9 A3）。
+		// send 后不做本地 fanout：message_received 由 messages 进程内投递管道经
+		// BatchPushOneMsg 推到所有 gateway（target-architecture-v2 §5.2）。
 		result, err := s.backend.SendMessage(ctx, gateway.MapSendMessageRequest(conn.UserID, req))
 		if err != nil {
 			return nil, err

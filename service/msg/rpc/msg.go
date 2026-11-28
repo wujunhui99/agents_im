@@ -1,13 +1,9 @@
 package main
 
 import (
-	"context"
 	"flag"
 	"fmt"
-	"log"
-	"time"
 
-	"github.com/wujunhui99/agents_im/pkg/messaging"
 	"github.com/wujunhui99/agents_im/pkg/observability"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/config"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/server"
@@ -32,16 +28,8 @@ func run(configFile string) {
 	var c config.Config
 	conf.MustLoad(configFile, &c, conf.UseEnv())
 	ctx := svc.NewServiceContext(c)
-
-	// Kafka 唯一写链路（03 §9 B2/B3b）：SendMessage 只 publish msg.toTransfer.v1。
-	ensureCtx, cancelEnsure := context.WithTimeout(context.Background(), 30*time.Second)
-	if err := messaging.EnsureTopics(ensureCtx, ctx.KafkaBrokers, messaging.TopicToTransfer); err != nil {
-		cancelEnsure()
-		log.Fatalf("ensure kafka topics: %v", err)
-	}
-	cancelEnsure()
-
-	fmt.Printf("kafka write path: producing %s\n", messaging.TopicToTransfer)
+	// 关闭顺序：先 s.Stop()（停止接新请求），再 Close()（drain 已持久化消息的投递后关闭 gateway 连接）。
+	defer ctx.Close()
 
 	s := zrpc.MustNewServer(c.RpcServerConf, func(grpcServer *grpc.Server) {
 		msgpb.RegisterMsgServer(grpcServer, server.NewMsgServer(ctx))
@@ -54,6 +42,7 @@ func run(configFile string) {
 	s.AddUnaryInterceptors(observability.ErrorLogUnaryServerInterceptor())
 	defer s.Stop()
 
+	fmt.Printf("messages write path: synchronous persistence + in-process delivery pipeline\n")
 	fmt.Printf("Starting rpc server at %s...\n", c.ListenOn)
 	s.Start()
 }
