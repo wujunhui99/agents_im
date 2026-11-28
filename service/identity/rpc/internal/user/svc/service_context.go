@@ -1,0 +1,51 @@
+package svc
+
+import (
+	"context"
+	"log"
+
+	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/user/config"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/user/model"
+	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
+
+	"github.com/zeromicro/go-zero/core/stores/postgres"
+	"github.com/zeromicro/go-zero/zrpc"
+)
+
+// AvatarValidator 校验头像 media 的存在/归属/类型（media 域）。#533 起经 media-rpc，
+// 不再直读 media_objects（脱 internal/mediavalidate）。
+type AvatarValidator interface {
+	ValidateAvatarMedia(ctx context.Context, ownerUserID string, mediaID string) error
+}
+
+type ServiceContext struct {
+	Config   config.Config
+	Accounts model.AccountsModel
+	Profiles model.ProfilesModel
+
+	AvatarValidator AvatarValidator
+}
+
+func NewServiceContext(c config.Config) *ServiceContext {
+	conn := postgres.New(c.DataSource)
+	accountsModel := model.NewAccountsModel(conn)
+	profilesModel := model.NewProfilesModel(conn)
+
+	// 头像 media 校验经 media-rpc（#533，脱 internal/mediavalidate 直读 media_objects）。
+	mediaCli, err := zrpc.NewClient(c.ResourceRPC)
+	if err != nil {
+		log.Fatalf("build media rpc client: %v", err)
+	}
+
+	return &ServiceContext{
+		Config:          c,
+		Accounts:        accountsModel,
+		Profiles:        profilesModel,
+		AvatarValidator: newResourceRPCAvatarValidator(mediaclient.NewMedia(mediaCli)),
+	}
+}
+
+// hasRPCClientConfig 判断 zrpc 客户端是否已配置（target / endpoints / etcd 任一）。
+func hasRPCClientConfig(conf zrpc.RpcClientConf) bool {
+	return conf.Target != "" || len(conf.Endpoints) > 0 || (len(conf.Etcd.Hosts) > 0 && conf.Etcd.Key != "")
+}

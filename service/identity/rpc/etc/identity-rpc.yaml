@@ -1,0 +1,28 @@
+Name: identity-rpc
+ListenOn: 0.0.0.0:9090
+
+TokenAuth:
+  AccessSecret: dev-jwt-secret-change-me
+  AccessExpire: 86400
+DataSource: ${DATABASE_URL}
+# ResourceRPC：user 域头像 media 校验与 auth 域注册验证码邮件都经 resource-rpc。
+ResourceRPC:
+  Endpoints:
+    - 127.0.0.1:9096
+  Timeout: 5000
+# UserRPC：合并后 auth 注册/登录读用户资料仍走 user.v1.User，指向本进程端口（进程内回环）。
+UserRPC:
+  Endpoints:
+    - 127.0.0.1:9090
+  Timeout: 5000
+
+SessionRedis:
+  Addr: localhost:6379
+  Password: ""
+  DB: 0
+
+Telemetry:
+  Name: identity-rpc
+  Endpoint: 127.0.0.1:4317
+  Sampler: 1.0
+  Batcher: otlpgrpc

@@ -6,9 +6,9 @@ import (
 	"github.com/wujunhui99/agents_im/service/admin/rpc/internal/config"
 	"github.com/wujunhui99/agents_im/service/admin/rpc/internal/feedbackstore"
 	"github.com/wujunhui99/agents_im/service/admin/rpc/internal/model"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
 	"github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
-	"github.com/wujunhui99/agents_im/service/user/rpc/userclient"
 	"github.com/zeromicro/go-zero/core/stores/postgres"
 	"github.com/zeromicro/go-zero/zrpc"
 )
