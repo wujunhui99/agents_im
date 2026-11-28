@@ -286,6 +286,27 @@ func (s *Server) PushToConversation(ctx context.Context, conversationID string, 
 	return s.DeliveryDispatcher().DeliverToConversation(ctx, conversationID, recipientUserIDs, event)
 }
 
+// PushEvents delivers one gateway push batch as a unit (issue #704 P1). It
+// implements the batch entry of the gRPC push server, so a whole BatchPushEvents
+// call shares per-user presence lookups and per-connection write locks.
+func (s *Server) PushEvents(ctx context.Context, requests []delivery.ConversationEvent) ([]delivery.Result, error) {
+	dispatcher := s.DeliveryDispatcher()
+	if batch, ok := dispatcher.(delivery.BatchDispatcher); ok {
+		return batch.DeliverEvents(ctx, requests)
+	}
+	// Fallback for an injected non-batch dispatcher (tests/custom wiring): keep
+	// correctness, lose the grouping win.
+	results := make([]delivery.Result, len(requests))
+	for i, request := range requests {
+		result, err := dispatcher.DeliverToConversation(ctx, request.ConversationID, request.RecipientUserIDs, request.Event)
+		results[i] = result
+		if err != nil {
+			return nil, err
+		}
+	}
+	return results, nil
+}
+
 func (s *Server) HandleInternalConversationDelivery(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
@@ -507,7 +528,7 @@ func (s *Server) dispatch(ctx context.Context, conn *Connection, commandType str
 			return nil, err
 		}
 		// send 后不做本地 fanout：message_received 由 messages 进程内投递管道经
-		// BatchPushOneMsg 推到所有 gateway（target-architecture-v2 §5.2）。
+		// BatchPushEvents 推到所有 gateway（target-architecture-v2 §5.2，issue #704 P1 批量）。
 		result, err := s.backend.SendMessage(ctx, gateway.MapSendMessageRequest(conn.UserID, req))
 		if err != nil {
 			return nil, err
@@ -592,6 +613,37 @@ func (c *Connection) writeJSON(value interface{}) error {
 
 	_ = c.ws.SetWriteDeadline(time.Now().Add(defaultWriteWait))
 	return c.ws.WriteJSON(value)
+}
+
+// writeEvents writes one JSON frame per event under a single write lock and a
+// single write deadline (issue #704 P1). Frames stay separate WebSocket messages,
+// so the client-visible payload contract is unchanged; what is amortised is the
+// lock acquisition, the deadline syscall and the per-write bookkeeping.
+//
+// A failed write means the connection is broken: the error is reported for that
+// event and for every later event in the batch (they are not attempted).
+func (c *Connection) writeEvents(events []delivery.Event) []error {
+	errs := make([]error, len(events))
+	if len(events) == 0 {
+		return errs
+	}
+
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+
+	_ = c.ws.SetWriteDeadline(time.Now().Add(defaultWriteWait))
+	var firstErr error
+	for i, event := range events {
+		if firstErr != nil {
+			errs[i] = firstErr
+			continue
+		}
+		if err := c.ws.WriteJSON(event); err != nil {
+			firstErr = err
+			errs[i] = err
+		}
+	}
+	return errs
 }
 
 func (c *Connection) closeWithCode(code int, reason string) error {

@@ -1,5 +1,5 @@
 // Package gatewayclient is the downstream-push client for the gateway's
-// gateway.v1.GatewayService/BatchPushOneMsg surface.
+// gateway.v1.GatewayService push surface (BatchPushOneMsg / BatchPushEvents).
 //
 // It is the delivery edge of the messages domain's in-process pipeline
 // (target-architecture-v2 §5.2): one message is fanned out to EVERY gateway
@@ -9,10 +9,14 @@
 // Service discovery is k8s-native (NO etcd): the configured Target is a single
 // host:port pointing at the gateway's HEADLESS Service, whose DNS A records list
 // every gateway pod IP. The client resolves those IPs, keeps one gRPC conn per
-// pod, and fans BatchPushOneMsg out to all of them concurrently. go-zero's
+// pod, and fans the push RPC out to all of them concurrently. go-zero's
 // default dns:/// client cannot do this: its load balancer sends each RPC to
 // ONE backend, so it can never reach every gateway. With N=1 (current/dev) it
 // degrades to a single conn.
+//
+// Since issue #704 P1 the pipeline hands one batch to BroadcastBatch, which
+// issues ONE RPC per gateway instance (BatchPushEvents) instead of one RPC per
+// message: RPC count drops from O(messages) to O(batches).
 //
 // NOTE: this package lives under service/gateway; the gateway
 // consolidation moves it to service/gateway/gatewayclient with the same surface
@@ -90,6 +94,12 @@ type Request struct {
 	ConversationID string
 	RecipientIDs   []string
 	EventJSON      []byte
+	// EventType is the delivery event type (pkg/gateway/delivery.Event.Type);
+	// empty defaults to "message_received" on the gateway side.
+	EventType string
+	// TraceID only feeds the gateway's logs/tracing; event_json already carries
+	// the trace fields for the client-visible payload.
+	TraceID string
 }
 
 // New validates the target and constructs a client. No connection is made until
@@ -235,64 +245,114 @@ func (c *Client) snapshot() []conn {
 }
 
 // Broadcast pushes one message to every gateway and aggregates per-user delivery.
+// It is BroadcastBatch with a single event, kept for call sites that genuinely
+// push one event.
+func (c *Client) Broadcast(ctx context.Context, req Request) (Result, error) {
+	results, err := c.BroadcastBatch(ctx, []Request{req})
+	if err != nil {
+		return Result{}, err
+	}
+	if len(results) == 0 {
+		return Result{}, errors.New("msggateway client: broadcast returned no result")
+	}
+	return results[0], nil
+}
+
+// BroadcastBatch pushes one batch of events to every gateway and aggregates
+// per-event, per-user delivery: ONE BatchPushEvents RPC per gateway instance,
+// regardless of how many events the batch carries.
+//
 // A gateway-level RPC error fails the whole call (returns error): a recipient
 // might be connected to that unreachable instance, so silently treating it as
-// offline would be a false negative. Callers record the failed delivery and let
-// clients reconcile via pull_messages.
+// offline would be a false negative. Callers retry the batch (at-least-once
+// delivery; the payload carries server_msg_id so clients dedupe) or record the
+// failed delivery and let clients reconcile via pull_messages.
 //
-// BatchPushOneMsg carries exactly ONE event (conversation_id + push_to_user_ids +
-// event_json), so "batching" in the pipeline cannot reduce RPC count. What this
-// method does control is per-message overhead: with the single-gateway shape
-// (today's one-replica deployment, and the headless Service resolving to one IP)
-// it takes a lock-free snapshot and calls directly, with no goroutine, WaitGroup
-// or results slice per message (issue #704 P2-5).
-func (c *Client) Broadcast(ctx context.Context, req Request) (Result, error) {
-	grpcReq := &gatewaypb.BatchPushOneMsgReq{
-		ConversationId: req.ConversationID,
-		PushToUserIds:  req.RecipientIDs,
-		EventJson:      req.EventJSON,
+// The result slice is aligned with requests: results[i] belongs to requests[i].
+// Recipients missing from a gateway's reply (a buggy/older gateway) are treated
+// as not delivered rather than failing the batch.
+func (c *Client) BroadcastBatch(ctx context.Context, requests []Request) ([]Result, error) {
+	if len(requests) == 0 {
+		return nil, nil
 	}
+	grpcReq := &gatewaypb.BatchPushEventsReq{Events: make([]*gatewaypb.PushEvent, len(requests))}
+	for i, req := range requests {
+		grpcReq.Events[i] = &gatewaypb.PushEvent{
+			EventType:      req.EventType,
+			ConversationId: req.ConversationID,
+			PushToUserIds:  req.RecipientIDs,
+			EventJson:      req.EventJSON,
+			TraceId:        req.TraceID,
+		}
+	}
+
+	// perGateway[g][event] = that gateway's recipient results for the event.
+	perGateway := make([][][]*gatewaypb.RecipientDeliveryResult, 1)
 
 	if single, ok := c.singleConn(); ok {
 		callCtx, cancel := context.WithTimeout(ctx, c.pushTimeout)
 		defer cancel()
-		resp, err := single.BatchPushOneMsg(callCtx, grpcReq)
+		resp, err := single.BatchPushEvents(callCtx, grpcReq)
 		if err != nil {
-			return Result{}, fmt.Errorf("msggateway broadcast failed: %w", err)
+			return nil, fmt.Errorf("msggateway broadcast failed: %w", err)
 		}
-		return aggregateBroadcast(req.RecipientIDs, [][]*gatewaypb.RecipientDeliveryResult{resp.GetRecipients()}), nil
-	}
-
-	conns := c.snapshot()
-	if len(conns) == 0 {
-		return Result{}, errors.New("msggateway client: no gateway conns available")
-	}
-
-	recipients := make([][]*gatewaypb.RecipientDeliveryResult, len(conns))
-	errs := make([]error, len(conns))
-	var wg sync.WaitGroup
-	for i, existing := range conns {
-		wg.Add(1)
-		go func(i int, existing conn) {
-			defer wg.Done()
-			callCtx, cancel := context.WithTimeout(ctx, c.pushTimeout)
-			defer cancel()
-			resp, err := existing.BatchPushOneMsg(callCtx, grpcReq)
+		perGateway[0] = batchRecipientsByIndex(resp, len(requests))
+	} else {
+		conns := c.snapshot()
+		if len(conns) == 0 {
+			return nil, errors.New("msggateway client: no gateway conns available")
+		}
+		perGateway = make([][][]*gatewaypb.RecipientDeliveryResult, len(conns))
+		errs := make([]error, len(conns))
+		var wg sync.WaitGroup
+		for i, existing := range conns {
+			wg.Add(1)
+			go func(i int, existing conn) {
+				defer wg.Done()
+				callCtx, cancel := context.WithTimeout(ctx, c.pushTimeout)
+				defer cancel()
+				resp, err := existing.BatchPushEvents(callCtx, grpcReq)
+				if err != nil {
+					errs[i] = err
+					return
+				}
+				perGateway[i] = batchRecipientsByIndex(resp, len(requests))
+			}(i, existing)
+		}
+		wg.Wait()
+		for _, err := range errs {
 			if err != nil {
-				errs[i] = err
-				return
+				return nil, fmt.Errorf("msggateway broadcast failed: %w", err)
 			}
-			recipients[i] = resp.GetRecipients()
-		}(i, existing)
-	}
-	wg.Wait()
-
-	for _, err := range errs {
-		if err != nil {
-			return Result{}, fmt.Errorf("msggateway broadcast failed: %w", err)
 		}
 	}
-	return aggregateBroadcast(req.RecipientIDs, recipients), nil
+
+	results := make([]Result, len(requests))
+	for i, req := range requests {
+		instances := make([][]*gatewaypb.RecipientDeliveryResult, len(perGateway))
+		for g := range perGateway {
+			instances[g] = perGateway[g][i]
+		}
+		results[i] = aggregateBroadcast(req.RecipientIDs, instances)
+	}
+	return results, nil
+}
+
+// batchRecipientsByIndex maps a batch reply onto request order. Results without
+// a valid index, or with an index outside the batch, are dropped.
+func batchRecipientsByIndex(resp *gatewaypb.BatchPushEventsResp, count int) [][]*gatewaypb.RecipientDeliveryResult {
+	byIndex := make([][]*gatewaypb.RecipientDeliveryResult, count)
+	if resp == nil {
+		return byIndex
+	}
+	for _, result := range resp.GetResults() {
+		index := int(result.GetIndex())
+		if index < 0 || index >= count {
+			continue
+		}
+		byIndex[index] = result.GetRecipients()
+	}
+	return byIndex
 }
 
 // aggregateBroadcast turns per-instance recipient results into the caller-facing

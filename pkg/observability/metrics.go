@@ -32,6 +32,10 @@ const (
 	MetricMessageStateApply = "agents_im_messages_state_apply_total"
 	// 单聊好友关系缓存（msg-rpc SendMessage）：hit/miss/error。
 	MetricRelationCache = "agents_im_relation_cache_total"
+	// 批量推送（issue #704 P1）每一批的事件数：push batch size / write batch size。
+	// 前者验证下行 RPC 合并效果（1 批 = 1 次 BatchPushEvents），后者验证同会话组提交。
+	MetricPushBatchSize  = "agents_im_messages_push_batch_size"
+	MetricWriteBatchSize = "agents_im_messages_write_batch_size"
 
 	defaultUnknownLabelValue = "unknown"
 )
@@ -116,6 +120,18 @@ var (
 		Name: MetricRelationCache,
 		Help: "Single-chat friendship cache lookups by result (hit/miss/error).",
 	}, []string{"result"})
+
+	pushBatchSize = prometheus.NewHistogram(prometheus.HistogramOpts{
+		Name:    MetricPushBatchSize,
+		Help:    "Delivery events carried by one gateway push RPC (issue #704 P1 batch push).",
+		Buckets: []float64{1, 2, 4, 8, 16, 32, 64},
+	})
+
+	writeBatchSize = prometheus.NewHistogram(prometheus.HistogramOpts{
+		Name:    MetricWriteBatchSize,
+		Help:    "Messages rows committed by one write-path transaction (per-conversation group commit).",
+		Buckets: []float64{1, 2, 4, 8, 16, 32, 64},
+	})
 )
 
 func init() {
@@ -135,6 +151,8 @@ func init() {
 		groupMemberCache,
 		messageStateApply,
 		relationCache,
+		pushBatchSize,
+		writeBatchSize,
 	)
 }
 
@@ -194,6 +212,24 @@ func RecordMessageStateApply(result string) {
 // (delivered / failed).
 func RecordMessageDelivery(result string) {
 	messageDelivery.WithLabelValues(labelValue(result)).Inc()
+}
+
+// ObservePushBatch records how many delivery events one gateway push RPC carried
+// (issue #704 P1: 1 batch = 1 BatchPushEvents per gateway instance).
+func ObservePushBatch(size int) {
+	if size <= 0 {
+		return
+	}
+	pushBatchSize.Observe(float64(size))
+}
+
+// ObserveWriteBatch records how many messages rows one write-path transaction
+// committed (1 = no batching, >1 = per-conversation group commit).
+func ObserveWriteBatch(size int) {
+	if size <= 0 {
+		return
+	}
+	writeBatchSize.Observe(float64(size))
 }
 
 // RecordPushOnline counts online push recipients by broadcast result

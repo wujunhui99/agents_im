@@ -182,7 +182,12 @@ curl -s https://agenticim.xyz/friends/<USER_B> -H "Authorization: Bearer $TOKEN_
 
 ### 4.3 关于「批量 seq 分配 / 多行 insert」
 
-**未实现，原因如下（不假称完成）**：
+> **更新（后续分支）**：本节当时判断为「未做」的两项——批量 seq 区间 + 多行 insert、
+> 合并成一次 RPC 的批量推送——已在后续分支 `refactor/claude/issue-704-msg-batch`
+> 落地（契约 `agents_im_protocol v0.4.0`）。实现、预期、回滚见 **§14**；本节保留
+> 当时的判断与理由，作为演进记录。
+
+**当时未实现，原因如下（不假称完成）**：
 
 1. 一次锁拿 seq 区间 + 多行 insert 会把「哪条消息拿到哪个 seq」从「单条事务内确定」
    变成「批量结果映射」，幂等键冲突（23505）时的错误归属、部分失败回滚、以及
@@ -221,6 +226,8 @@ curl -s https://agenticim.xyz/friends/<USER_B> -H "Authorization: Bearer $TOKEN_
   协议层面无法合并多条消息。因此本轮的「批量推送」= pipeline worker 按 shard 一次
   排空最多 16 条事件（省 channel/调度开销）+ 单连接快路径（省 goroutine/alloc），
   **RPC 次数不变**。这一点如实记录，不宣称做了批量 RPC。
+  > **后续**：契约 v0.4.0 新增 `BatchPushEvents` 后，同一批事件已合并为每 gateway
+  > 一次 RPC，见 §14。
 - **预期**：GC 压力与调度开销下降（每消息少 1 个 goroutine + 2 个切片）。
 - **回滚**：纯代码，回滚 commit 即可。
 
@@ -466,8 +473,8 @@ sudo k3s ctr images import /opt/agents-im/images/msg-rpc-baseline-msgopt.tar
 
 | 项 | 状态 | 原因 |
 |---|---|---|
-| 批量 seq 分配 / 多行 insert | 未做 | 见 §4.3：幂等与错误归属需重新设计，且会抬高单条延迟下限；本轮已有两阶段写 + state 批量 |
-| 合并成一次 RPC 批量推送 | 不做 | `BatchPushOneMsg` 协议一次只收一条事件（`event_json` 单值），无法合并 |
+| 批量 seq 分配 / 多行 insert | **后续已做**（§14） | 见 §4.3 当时的顾虑；§14 用「批内幂等查重 + 23505 重试 + 单事务」解决错误归属与回滚，并用「无并发不等窗口」消除延迟下限 |
+| 合并成一次 RPC 批量推送 | **后续已做**（§14） | 契约 v0.4.0 新增 `BatchPushEvents`（repeated PushEvent）；`BatchPushOneMsg` 保留 |
 | content JSON 再编码优化 | 未做 | 收益微秒级，且触碰对外可见的 ACK 归一化路径 |
 | 群成员/关系缓存的主动失效 | 未做 | groups/friends 域当前无法回调 msg-rpc；TTL 兜底（45s/60s） |
 | 黑名单（blocklist） | 未做 | `friends.v1` 无该契约，需先扩协议 |
@@ -579,3 +586,150 @@ sudo k3s ctr images import /opt/agents-im/images/msg-rpc-baseline-msgopt.tar
 ```
 
 紧急关闭单聊好友校验（无需重建镜像）：给 `agents-im-secrets` 加 `MESSAGES_ALLOW_NON_FRIEND_SINGLE=true` 后滚动重启 msg-rpc。
+
+---
+
+## 14. 批量推送 + SQL batch（issue #704 P1 剩余项，后续分支实现）
+
+> 背景：§4.3 / §6.1 / §9 当时明确「批量 seq 分配 + 多行 insert」「合并成一次 RPC 批量推送」
+> 未做，理由是幂等/回滚/错误归属需要重新设计、且窗口会抬高单条延迟。本章是这两项的
+> 落地：契约升到 `agents_im_protocol v0.4.0`，代码在分支
+> `refactor/claude/issue-704-msg-batch`（从 `6bdc34e0` 起）。
+> **本章的集群数据为空**：本会话没有集群/部署通道，压测由 lead 执行后回填（§14.3）。
+
+### 14.1 改了什么
+
+| 层 | 改动 | 位置 |
+|---|---|---|
+| 契约 | `gateway.v1` 新增 `BatchPushEvents`（`repeated PushEvent`：`event_type` / `conversation_id` / `push_to_user_ids` / `event_json` / `trace_id`）与 `BatchPushEventsResp`（按 `index` 对账）；`BatchPushOneMsg` 原样保留 | `agents_im_protocol` **v0.4.0** |
+| 推送客户端 | `BroadcastBatch`：一批事件 = **每个 gateway 实例 1 次 RPC**；单连接仍是快路径，多实例仍并发扇出，但 goroutine 数从 O(消息) 降到 O(gateway) | `service/gateway/gatewayclient` |
+| pipeline | delivery worker 一次排空 ≤16 条 → 一次 `PushBatch`；整批失败重试 1 次（间隔 20ms），仍失败才计 failed | `service/msg/rpc/internal/pipeline` |
+| gateway | `BatchPushEvents` 逐条解码（坏事件只失败自己，不拖垮同批）；ws 侧按「用户 → 连接」分组：每用户每批一次 presence/route 查询，每连接每批一次写锁 + 一次 deadline | `service/gateway/internal/{gateway,ws}` |
+| 写路径 | 新增 `writebatch`：同会话并发请求组提交，一次 `update ... max_seq + N returning max_seq` 拿区间 + 一条多行 `insert ... values (...),(...)` | `service/msg/rpc/internal/writebatch`、`model` |
+| 观测 | 新增 `agents_im_messages_push_batch_size`（每 RPC 事件数）与 `agents_im_messages_write_batch_size`（每事务行数）直方图 | `pkg/observability` |
+
+### 14.2 原理
+
+**批量推送**
+
+原来每条已提交消息一次 gRPC（`BatchPushOneMsg` 入参只收一条 `event_json`），pipeline
+worker 的「批量」只省 channel/调度开销。现在 worker 的每一批就是一次 `BatchPushEvents`，
+RPC 次数从 O(消息数) 降到 O(批数)。gateway 端把同一批里同一用户的事件合并处理：
+presence 查询从「每事件每用户一次」降到「每用户每批一次」，连接写锁从「每事件一次」
+降到「每连接每批一次」。WS 帧仍是每条事件一帧、JSON 形状完全不变（二进制化是另一个任务）。
+
+**SQL batch**
+
+原来每条消息一个事务：幂等查重 + `update max_seq+1` + 单行 `insert`。同一会话 10 并发时
+10 个事务在会话行锁上串行，锁等待直接计入 P50。现在 `writebatch.Batcher` 把同一会话的
+并发请求合并：
+
+```
+-- 一次事务
+select ... where (sender_account_id, client_msg_id) in (($1,$2),...)  -- 批量幂等查重
+update conversation_threads set max_seq = max_seq + N returning max_seq  -- 保留 [last-N+1, last]
+insert into messages (...) values (...),(...) returning ...              -- 一条多行 insert
+```
+
+关键不变量（都有单测 + 真实 Postgres 集成测试）：
+
+- **seq 连续无空洞**：区间由行锁内的单条 UPDATE 保留，事务回滚一起退还；同会话失败
+  批次不消耗 seq。
+- **幂等键唯一 / 重放返回原消息**：批内先按 key 批量查重，命中直接返回原行（不消耗
+  seq、不重复推送）；查重与 insert 之间被并发写入的重复键由 23505 兜底：整批回滚 →
+  重新查重 → 只重试剩余行（重取 seq 区间，不跳号）。同一批里两条相同幂等键共用一行
+  （第二条标记 `deduplicated`），不会自撞唯一索引。
+- **部分失败整体回滚**：多行 insert 与 seq 区间在同一事务，任一行违反约束（包括批内
+  重复的 `message_id`）都整批回滚。只有「单个请求的幂等结果」是逐条判定：命中已提交的
+  幂等键 → 返回原行（`deduplicated`），同 key 不同 payload → 该请求 `ALREADY_EXISTS`，
+  其余请求照常提交——这是业务语义，不是事务的部分提交。
+- **无并发零等待**：只有队列里已有 ≥2 条同会话请求时才用 `WriteBatch.WindowMillis`
+  （默认 1ms，契约上限 2ms）继续聚拢；单条请求立即执行，不等待窗口。吞吐上的批量
+  主要来自「上一批执行期间排队的请求」——不依赖窗口，因此低并发下也不会变慢。
+- **多副本安全**：跨副本的同会话写仍由会话行锁串行；`max_seq + N` 各自读到上一个
+  已提交值，区间不会重叠。
+
+### 14.3 预期与验证（lead 执行）
+
+预期：
+
+- 单群 10 并发：写路径 SQL 从「每消息 2 条 + 1 次行锁等待」变为「每批 2 条 + 1 次行锁
+  等待」，下行 RPC 从每消息 1 次降为每批 1 次；目标 **≥280 msg/s**（基线 216 msg/s），
+  或同吞吐下 CPU/msg 明显下降。
+- 单条消息额外延迟 ≤2ms（无并发时 0）。
+- 客户端可见行为不变：ACK seq 语义、幂等重放、WS JSON 全部不变。
+
+验证步骤：
+
+```bash
+# 1) 压测（新增脚本，仅标准库）：场景/参数与 §7.1 对齐
+MSGLOAD_BASE_URL=https://agenticim.xyz MSGLOAD_TOKEN=$TOKEN_A \
+MSGLOAD_GROUP_ID=$GROUP_ID MSGLOAD_CONCURRENCY=10 MSGLOAD_DURATION=10 \
+python3 scripts/load/msg_send_load.py
+
+# 2) 批量是否生效（负载中采一次 /metrics）
+kubectl -n agents-im exec deploy/msg-rpc -- wget -qO- localhost:9101/metrics | \
+  grep -E 'agents_im_messages_(push|write)_batch_size_bucket'
+
+# 3) 正确性：脚本结束时自动核对 maxSeq 增量 == 成功条数（同会话无空洞）
+# 4) 回归：go test ./... -count=1；真实 PG 集成测试见 §14.4
+```
+
+`push_batch_size` 的 >1 桶应在负载下占多数（证明一批真的只发一次 RPC）；
+`write_batch_size` 的 >1 桶说明组提交生效。若两个直方图都只有 1，说明批次没有聚合，
+先查 gateway 连接数（多实例时每个实例各一次 RPC，但每次仍应带整批事件）。
+
+### 14.4 压测/验证脚本
+
+`scripts/load/msg_send_load.py`（本分支新增，仅 Python 标准库）：
+
+- 走对外 `POST /messages`（不改任何内部接口），支持群聊/单聊、单会话/多群；
+- 输出 msg/s、P50/P95/P99、错误码分布，并打印一行可直接贴进 §7.3 的表格；
+- 压测前后读 `GET /conversations/seqs`，核对 `maxSeq 增量 == 成功数`；
+- 退出码：0 无失败、1 有失败、2 参数错误（便于 CI 断言）。
+
+真实 Postgres 集成测试（本分支新增，`-tags integration`，需要已跑过 `db/migrations`）：
+
+```bash
+DATABASE_URL='postgres://agents:agents@127.0.0.1:55432/agents_im_test?sslmode=disable' \
+  go test -tags integration ./service/msg/rpc/internal/writebatch/ -count=1 -v
+```
+
+覆盖：区间分配 + 多行 insert（断言至少一次多行 INSERT 落到库）、幂等重放/冲突、
+16 并发同会话 seq 唯一无空洞、批内主键冲突导致整批回滚且 seq 可复用、
+`FindByIdempotencyKeys` 批量查重。
+
+### 14.5 回滚
+
+| 改动 | 回滚动作 | 粒度 |
+|---|---|---|
+| 契约 v0.4.0 | `go.mod` 回退 v0.3.0 + revert 本 commit（契约是纯增量，tag 无需删除） | 代码 |
+| 批量推送 | pipeline `deliveryBatchSize` 改 1（仍一次 RPC 一条）；或 gatewayclient 改回 `Broadcast` | 代码 |
+| gateway 批量投递 | ws `PushEvents` 回退为逐条 `DeliverToConversation`（gRPC 层有 fallback，不发 `PushEvents` 即逐条） | 代码 |
+| SQL 批量化 | `MESSAGES_WRITE_BATCH_MAX=1`（逐条）+ `MESSAGES_WRITE_BATCH_WINDOW_MS=-1`（不等窗口）；SQL 形状不变，只是 N=1 | **配置**（重启即可） |
+| 整体 | 镜像切回 baseline（§11） | 镜像 |
+
+**灰度顺序很重要**：`BatchPushEvents` 是新 RPC，旧 gateway 会返回 UNIMPLEMENTED。
+必须先升 gateway、再升 msg-rpc；回滚顺序相反。批量推送失败只影响下行推送（消息已持久化，
+客户端 `pull_messages` 补齐），不会丢消息，但会短时全部计 failed。
+
+### 14.6 未做 / 边界
+
+| 项 | 状态 | 说明 |
+|---|---|---|
+| gateway 侧按 message_id 去重 | 未做 | 重试是 at-least-once，重复帧由客户端按 `server_msg_id` 去重（与旧路径一致） |
+| WS 二进制化 | 未做 | 另一个任务；本任务保持 JSON 负载不变，只合并 RPC |
+| 跨会话合并成一次 SQL | 未做 | 会话行锁是天然串行点，跨会话合并需要全局 seq/分片，收益与风险不匹配 |
+| 批量 ACK（一次回多条发送结果） | 未做 | 不在本任务范围；写路径仍是每条消息一个 SendMessage RPC |
+| 真实集群前后压测数据 | **待 lead** | 本会话无集群/部署通道，未执行任何测量（不编造数字） |
+
+### 14.7 契约变更（PR 说明用）
+
+- 仓库 `github.com/wujunhui99/agents_im_protocol`，tag **v0.4.0**（commit `aaa4140`）。
+- 新增：`GatewayService/BatchPushEvents`、`BatchPushEventsReq`、`PushEvent`、
+  `PushEventResult`、`BatchPushEventsResp`；`BatchPushOneMsg` 与既有 message 不变。
+- 兼容性：纯增量（新增 rpc + message），旧调用方/旧代码不受影响；升 minor 版本。
+- 生成：README 固定工具链（protoc 36.2 / protoc-gen-go v1.36.11 / protoc-gen-go-grpc
+  v1.6.1），`make verify` 生成漂移检查通过，`cd rust && cargo check` 通过。
+- 消费方：`agents-im` 的 `go.mod` 从 `agents_im_protocol v0.3.0` 升到 **v0.4.0**
+  （`go.sum` 增加 v0.4.0 条目，v0.3.0 条目保留供可回退）。

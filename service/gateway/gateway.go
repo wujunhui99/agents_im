@@ -5,7 +5,7 @@
 //   - WebSocket（RestConf.Host:WSPort，8084）：原 msggateway 的 /ws 升级、连接表、
 //     presence 心跳与内部下行路由；
 //   - 下行推送 gRPC（GatewayGRPC.ListenOn，9101）：gateway.v1.GatewayService，
-//     service/push 经 k8s headless DNS 广播 BatchPushOneMsg，本实例只投递自己持有的连接。
+//     msg-rpc 的 pipeline 经 k8s headless DNS 广播 BatchPushEvents，本实例只投递自己持有的连接。
 //
 // 三者共享一份 Config、一个 Redis 客户端、一套 JWT/jti 鉴权（internal/auth）：
 // 同一次登录换 jti 会同时让旧 token 的 HTTP 请求与 WS 连接失效。
@@ -223,7 +223,7 @@ func run(configFile string) {
 	}()
 
 	// 下行推送 gRPC server（03 §6.2）：service/push 经 k8s headless DNS 广播
-	// BatchPushOneMsg，本实例只投递给自己持有的连接。空 ListenOn = 不启用。
+	// BatchPushEvents（一批事件一次 RPC），本实例只投递给自己持有的连接。空 ListenOn = 不启用。
 	grpcServer, grpcErrCh := startGatewayGRPC(c.GatewayGRPC.ListenOn, wsServer)
 
 	signalCh := make(chan os.Signal, 1)

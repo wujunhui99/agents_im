@@ -7,22 +7,28 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/wujunhui99/agents_im/pkg/gateway/delivery"
 )
 
-// recordingPusher captures delivered events and can block on demand.
+// recordingPusher captures delivered events and can block on demand. It records
+// one entry per PushBatch call, so tests can assert the RPC batch shape.
 type recordingPusher struct {
-	mu      sync.Mutex
-	events  map[string][]string // conversation_id -> payloads in delivery order
-	release chan struct{}
-	started chan struct{}
-	once    sync.Once
+	mu        sync.Mutex
+	events    map[string][]string // conversation_id -> payloads in delivery order
+	batches   [][]string          // payloads per PushBatch call
+	calls     int
+	failFirst int
+	release   chan struct{}
+	started   chan struct{}
+	once      sync.Once
 }
 
 func newRecordingPusher() *recordingPusher {
 	return &recordingPusher{events: map[string][]string{}}
 }
 
-func (p *recordingPusher) Push(_ context.Context, conversationID string, _ []string, payload []byte) error {
+func (p *recordingPusher) PushBatch(_ context.Context, events []Event) error {
 	if p.started != nil {
 		p.once.Do(func() { close(p.started) })
 	}
@@ -31,7 +37,17 @@ func (p *recordingPusher) Push(_ context.Context, conversationID string, _ []str
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.events[conversationID] = append(p.events[conversationID], string(payload))
+	p.calls++
+	if p.failFirst > 0 {
+		p.failFirst--
+		return errors.New("gateway unavailable")
+	}
+	payloads := make([]string, 0, len(events))
+	for _, event := range events {
+		p.events[event.ConversationID] = append(p.events[event.ConversationID], string(event.Payload))
+		payloads = append(payloads, string(event.Payload))
+	}
+	p.batches = append(p.batches, payloads)
 	return nil
 }
 
@@ -39,6 +55,16 @@ func (p *recordingPusher) delivered(conversationID string) []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return append([]string(nil), p.events[conversationID]...)
+}
+
+func (p *recordingPusher) batchSnapshot() (calls int, batches [][]string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([][]string, len(p.batches))
+	for i := range p.batches {
+		out[i] = append([]string(nil), p.batches[i]...)
+	}
+	return p.calls, out
 }
 
 func TestCheckAdmissionRejectsAtNinetyPercent(t *testing.T) {
@@ -275,12 +301,122 @@ func TestShardIndexIsStablePerConversation(t *testing.T) {
 
 type pusherFunc func(ctx context.Context, conversationID string, recipientIDs []string, payload []byte) error
 
-func (f pusherFunc) Push(ctx context.Context, conversationID string, recipientIDs []string, payload []byte) error {
-	return f(ctx, conversationID, recipientIDs, payload)
+func (f pusherFunc) PushBatch(ctx context.Context, events []Event) error {
+	for _, event := range events {
+		if err := f(ctx, event.ConversationID, event.RecipientIDs, event.Payload); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Compile-time guard that recordingPusher satisfies the delivery contract.
 var _ Pusher = (*recordingPusher)(nil)
+
+// TestDeliveryBatchIsOnePushCall is the batch-push contract (issue #704 P1):
+// every pipeline pass hands its whole batch to ONE pusher call, i.e. one
+// gateway.v1.GatewayService/BatchPushEvents RPC per gateway instance instead of
+// one RPC per message.
+func TestDeliveryBatchIsOnePushCall(t *testing.T) {
+	pusher := newRecordingPusher()
+	pusher.release = make(chan struct{})
+	pusher.started = make(chan struct{})
+
+	p, err := New(Config{Buffer: 64, Workers: 1}, pusher, nil)
+	if err != nil {
+		t.Fatalf("new pipeline: %v", err)
+	}
+	p.Start()
+
+	// The worker takes the first event and parks inside PushBatch.
+	if err := p.Enqueue(context.Background(), Event{ConversationID: "group:g1", Payload: []byte("0")}); err != nil {
+		t.Fatalf("enqueue first: %v", err)
+	}
+	select {
+	case <-pusher.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("delivery worker never entered PushBatch")
+	}
+	// Everything queued while the worker is blocked becomes the next batch.
+	for i := 1; i < deliveryBatchSize; i++ {
+		if err := p.Enqueue(context.Background(), Event{ConversationID: "group:g1", Payload: []byte(strconv.Itoa(i))}); err != nil {
+			t.Fatalf("enqueue %d: %v", i, err)
+		}
+	}
+	close(pusher.release)
+	if err := p.Shutdown(); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+
+	calls, batches := pusher.batchSnapshot()
+	if calls != 2 {
+		t.Fatalf("PushBatch calls = %d, want 2 (one per pipeline batch): %v", calls, batches)
+	}
+	if len(batches[0]) != 1 || len(batches[1]) != deliveryBatchSize-1 {
+		t.Fatalf("batch sizes = %d,%d, want 1,%d", len(batches[0]), len(batches[1]), deliveryBatchSize-1)
+	}
+	if got := len(pusher.delivered("group:g1")); got != deliveryBatchSize {
+		t.Fatalf("delivered %d events, want %d", got, deliveryBatchSize)
+	}
+}
+
+// TestDeliveryRetriesWholeBatch: a failed push call is retried as a unit, and a
+// batch that eventually succeeds is counted as delivered exactly once per event.
+func TestDeliveryRetriesWholeBatch(t *testing.T) {
+	pusher := newRecordingPusher()
+	pusher.failFirst = 1
+
+	p, err := New(Config{Buffer: 8, Workers: 1}, pusher, nil)
+	if err != nil {
+		t.Fatalf("new pipeline: %v", err)
+	}
+	p.Start()
+	if err := p.Enqueue(context.Background(), Event{ConversationID: "conv", Payload: []byte("x")}); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	if err := p.Shutdown(); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+
+	calls, batches := pusher.batchSnapshot()
+	if calls != 2 {
+		t.Fatalf("PushBatch calls = %d, want 2 (one failed attempt + one retry)", calls)
+	}
+	if len(batches) != 1 || len(batches[0]) != 1 {
+		t.Fatalf("successful batches = %v, want one batch of 1", batches)
+	}
+}
+
+// TestEnqueueDefaultsEventType: the push batch carries an explicit event_type,
+// defaulting to message_received when the caller does not set one.
+func TestEnqueueDefaultsEventType(t *testing.T) {
+	typed := &typePusher{types: make(chan string, 1)}
+	p, err := New(Config{Buffer: 8, Workers: 1}, typed, nil)
+	if err != nil {
+		t.Fatalf("new pipeline: %v", err)
+	}
+	p.Start()
+	if err := p.Enqueue(context.Background(), Event{ConversationID: "conv", Payload: []byte("x")}); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	if err := p.Shutdown(); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+	if got := <-typed.types; got != delivery.EventMessageReceived {
+		t.Fatalf("event type = %q, want %q", got, delivery.EventMessageReceived)
+	}
+}
+
+type typePusher struct {
+	types chan string
+}
+
+func (p *typePusher) PushBatch(_ context.Context, events []Event) error {
+	for _, event := range events {
+		p.types <- event.EventType
+	}
+	return nil
+}
 
 // ---- deferred state lane (issue #704 P1) ----------------------------------
 

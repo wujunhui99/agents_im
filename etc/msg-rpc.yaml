@@ -49,6 +49,17 @@ Pipeline:
   StateBatchSize: 32
   StateEnqueueTimeoutMs: 2000
 
+# 写关键路径的同会话组提交（issue #704 P1 批量 seq 区间 + 多行 insert）。
+# 一组并发发送共用一次 `update ... max_seq + N returning max_seq` + 一条多行 insert。
+# 无并发时走零等待快路径；WindowMillis 只用于「已经至少有 2 条排队」时继续聚拢。
+# 回滚：MaxBatch: 1（逐条）+ WindowMillis: -1（不等窗口），或用 env
+# MESSAGES_WRITE_BATCH_MAX / MESSAGES_WRITE_BATCH_WINDOW_MS 覆盖。
+WriteBatch:
+  WindowMillis: 1
+  MaxBatch: 32
+  TxTimeoutMillis: 5000
+  Attempts: 3
+
 # go-zero 自带 tracing：本地上报到 docker-compose 的 tempo（OTLP gRPC）。
 Telemetry:
   Name: msg-rpc

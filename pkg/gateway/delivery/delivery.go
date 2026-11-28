@@ -19,6 +19,25 @@ type Dispatcher interface {
 	DeliverToConversation(ctx context.Context, conversationID string, recipientUserIDs []string, event Event) (Result, error)
 }
 
+// ConversationEvent is one event addressed to a conversation's recipients.
+// It is the input of the batch delivery surface (BatchPushEvents).
+type ConversationEvent struct {
+	ConversationID   string
+	RecipientUserIDs []string
+	Event            Event
+}
+
+// BatchDispatcher is the optional batch surface of a local deliverer. One call
+// carries a whole gateway push batch so the implementation can group by user
+// (one presence/route lookup per user per batch) and by connection (one write
+// lock per connection per batch) instead of repeating both per event.
+//
+// The returned slice is aligned with requests; implementations must return one
+// result per request and must not retain the input slices.
+type BatchDispatcher interface {
+	DeliverEvents(ctx context.Context, requests []ConversationEvent) ([]Result, error)
+}
+
 type Event struct {
 	Type string  `json:"type"`
 	Data Message `json:"data"`
