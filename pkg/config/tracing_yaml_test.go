@@ -59,8 +59,8 @@ func TestProductionTracingConfigMapDisabledForLogsOnly(t *testing.T) {
 	if got := doc.Data["AGENTS_IM_OTLP_PROTOCOL"]; got != "grpc" {
 		t.Fatalf("AGENTS_IM_OTLP_PROTOCOL = %q", got)
 	}
-	if got := doc.Data["AGENTS_IM_TRACE_UI_BASE_URL"]; got != "https://grafana.agenticim.xyz" {
-		t.Fatalf("AGENTS_IM_TRACE_UI_BASE_URL = %q", got)
+	if got, ok := doc.Data["AGENTS_IM_TRACE_UI_BASE_URL"]; ok {
+		t.Fatalf("AGENTS_IM_TRACE_UI_BASE_URL should be removed (no trace UI), got %q", got)
 	}
 	if _, ok := doc.Data["AGENTS_IM_JAEGER_BASE_URL"]; ok {
 		t.Fatalf("AGENTS_IM_JAEGER_BASE_URL should not be present in production configmap")
