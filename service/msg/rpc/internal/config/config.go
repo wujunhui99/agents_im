@@ -19,6 +19,9 @@ type Config struct {
 	// groups-rpc ListMembers（#617，脱 internal GroupsLogic 直读；单向叶子调用，不成环）。
 	GroupsRPC zrpc.RpcClientConf `json:",optional"`
 
+	// AllowNonFriendSingleChat 紧急回滚开关（默认 false=强制好友校验）。
+	// 置 true（env MESSAGES_ALLOW_NON_FRIEND_SINGLE=true）可放行非好友单聊。
+	AllowNonFriendSingleChat bool `json:",optional,env=MESSAGES_ALLOW_NON_FRIEND_SINGLE"`
 	// FriendsRPC：单聊发送前的好友校验经属主 friends-rpc GetFriendship（issue #704 P0-3）。
 	// friends.v1 与 groups.v1 同进程（social-rpc）同端口；缺省时复用 GroupsRPC 的连接配置。
 	FriendsRPC zrpc.RpcClientConf `json:",optional"`

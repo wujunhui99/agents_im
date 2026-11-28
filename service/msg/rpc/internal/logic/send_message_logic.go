@@ -382,6 +382,9 @@ func (l *SendMessageLogic) normalize(in *msg.SendMessageRequest) (normalizedSend
 //
 // 黑名单不在本轮范围：friends.v1 没有 blocklist 契约，需要先扩契约。
 func (l *SendMessageLogic) requireFriendship(senderID, receiverID string) error {
+	if l.svcCtx.Config.AllowNonFriendSingleChat {
+		return nil
+	}
 	if l.svcCtx.Friends == nil {
 		return apperror.Internal("friendship validator is not configured")
 	}
