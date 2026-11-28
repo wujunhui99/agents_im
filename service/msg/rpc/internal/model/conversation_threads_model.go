@@ -20,10 +20,16 @@ type (
 		// Transact 暴露事务入口，事务边界由 Logic 层控制。
 		Transact(ctx context.Context, fn func(ctx context.Context, session sqlx.Session) error) error
 
-		// UpsertAndLock 确保会话行存在（ON CONFLICT DO NOTHING），并 FOR UPDATE 锁定返回当前 max_seq。
-		// 必须在事务 session 内调用（提供 seq 分配的串行化保证）。
-		UpsertAndLock(ctx context.Context, conversationID string, params UpsertConversationParams) (int64, error)
-		// UpdateAfterMessage 在写入消息后推进 max_seq / last_message_id / last_message_at。
+		// AllocateSeq 确保会话行存在（ON CONFLICT DO NOTHING），并在同一语句内把 max_seq
+		// 自增 1 后返回本次分配的 seq（issue #704 P1：关键路径只留"行锁 + seq 分配"）。
+		//
+		// 必须在写消息的同一事务内调用：`update ... set max_seq = max_seq + 1 returning
+		// max_seq` 持有行锁，并发事务在 READ COMMITTED 下串行重读最新值，因此同一会话
+		// 的 seq 严格单调、无空洞；事务回滚会一并回滚自增，失败的发送不消耗 seq。
+		AllocateSeq(ctx context.Context, conversationID string, params UpsertConversationParams) (int64, error)
+		// UpdateAfterMessage 用 seq 守卫推进 last_message_id / last_message_at（幂等）。
+		// 仅当该消息仍是会话末条（max_seq = seq）时才写，因此乱序/重复执行都不会把
+		// 预览回退到旧消息；它已从关键路径移入管道异步执行（issue #704 P1）。
 		UpdateAfterMessage(ctx context.Context, conversationID, serverMsgID string, seq int64, sendTime time.Time) error
 		// GetMaxSeq 读取会话 max_seq；会话不存在返回 ErrNotFound。
 		GetMaxSeq(ctx context.Context, conversationID string) (int64, error)
@@ -69,7 +75,7 @@ func (m *customConversationThreadsModel) Transact(ctx context.Context, fn func(c
 	return m.conn.TransactCtx(ctx, fn)
 }
 
-func (m *customConversationThreadsModel) UpsertAndLock(ctx context.Context, conversationID string, params UpsertConversationParams) (int64, error) {
+func (m *customConversationThreadsModel) AllocateSeq(ctx context.Context, conversationID string, params UpsertConversationParams) (int64, error) {
 	conversationType, err := ConversationTypeValue(params.ChatType)
 	if err != nil {
 		return 0, err
@@ -96,24 +102,30 @@ on conflict (conversation_id) do nothing
 		return 0, apperror.InvalidArgument("chat_type must be single or group")
 	}
 
+	// 一条语句同时完成行锁、分配与推进：并发 UPDATE 在行锁上串行，各自读到上一个
+	// 已提交的 max_seq，因此分配出的 seq 连续且不重复。
 	var maxSeq int64
-	err = m.conn.QueryRowCtx(ctx, &maxSeq, `
-select max_seq
-from conversation_threads
+	if err := m.conn.QueryRowCtx(ctx, &maxSeq, `
+update conversation_threads
+set max_seq = max_seq + 1,
+    updated_at = now()
 where conversation_id = $1
-for update
-`, conversationID)
-	return maxSeq, err
+returning max_seq
+`, conversationID); err != nil {
+		return 0, err
+	}
+	return maxSeq, nil
 }
 
 func (m *customConversationThreadsModel) UpdateAfterMessage(ctx context.Context, conversationID, serverMsgID string, seq int64, sendTime time.Time) error {
+	// max_seq 已由 AllocateSeq 在关键路径同步推进，这里只补末条消息投影，并用
+	// max_seq = $2 守卫：只有仍是会话末条时才写，重复/乱序执行都收敛到同一结果。
 	_, err := m.conn.ExecCtx(ctx, `
 update conversation_threads
-set max_seq = $2,
-    last_message_id = $3,
+set last_message_id = $3,
     last_message_at = $4,
     updated_at = now()
-where conversation_id = $1
+where conversation_id = $1 and max_seq = $2
 `, conversationID, seq, serverMsgID, sendTime)
 	return err
 }

@@ -1,5 +1,9 @@
 Name: msg-rpc
 ListenOn: 127.0.0.1:${MSG_RPC_PORT}
+
+# 关闭 go-zero 的逐条 SQL info 日志（issue #704 P0-1）：只保留 error。
+Log:
+  Level: error
 DataSource: ${DATABASE_URL}
 Telemetry:
   Name: msg-rpc
@@ -15,6 +19,28 @@ GroupsRPC:
   Endpoints:
     - 127.0.0.1:${GROUPS_RPC_PORT}
   Timeout: 5000
+# FriendsRPC：单聊好友校验经属主 friends-rpc（social-rpc 同端口）。
+FriendsRPC:
+  Endpoints:
+    - 127.0.0.1:${GROUPS_RPC_PORT}
+  Timeout: 5000
+# 群成员 / 单聊关系缓存；Redis 不可用时自动 fail-open 回源 RPC。
+# 键名不用 `Redis`（与 zrpc.RpcServerConf 自带缓存配置冲突）。
+CacheRedis:
+  Addr: ${REDIS_ADDR}
+  Password: ${REDIS_PASSWORD}
+  DB: ${REDIS_DB}
+GroupMemberCache:
+  TTLSeconds: 45
+RelationCache:
+  TTLSeconds: 60
+Pipeline:
+  Buffer: 4096
+  Workers: 8
+  StateBuffer: 8192
+  StateWorkers: 4
+  StateBatchSize: 32
+  StateEnqueueTimeoutMs: 2000
 Kafka:
   Enabled: true
   Brokers: ${KAFKA_BROKERS}

@@ -8,13 +8,21 @@ import (
 	"strings"
 	"time"
 
+	"github.com/redis/go-redis/v9"
+	appconfig "github.com/wujunhui99/agents_im/pkg/config"
 	"github.com/wujunhui99/agents_im/pkg/idgen"
+	"github.com/wujunhui99/agents_im/service/gateway/gatewayclient"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/config"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/friendsrpc"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/groupsrpc"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/membercache"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/model"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/pipeline"
-	"github.com/wujunhui99/agents_im/service/gateway/gatewayclient"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/rediscache"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/relationcache"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/stateapply"
 	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
+	"github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
 	"github.com/wujunhui99/agents_im/service/social/rpc/groupsclient"
 	"github.com/zeromicro/go-zero/core/stores/postgres"
 	"github.com/zeromicro/go-zero/zrpc"
@@ -50,10 +58,12 @@ type ServiceContext struct {
 	// MsgIDGen 发 message_id 雪花 bigint（EPIC #527 §0：HintBits=1 区分单/群，含机器位防同毫秒碰撞）。
 	MsgIDGen *idgen.RoutedFlake
 
-	// 跨域鉴权：群成员解析经属主 groups-rpc（#617）、附件校验经属主 media-rpc（#533）。
-	// 均为单向叶子调用（msg-rpc → groups/media-rpc），不成环。
-	Groups groupsrpc.GroupMemberLister
-	Media  MessageMediaValidator
+	// 跨域鉴权：群成员解析经属主 groups-rpc（#617）、单聊好友校验经属主 friends-rpc
+	//（#704 P0-3）、附件校验经属主 media-rpc（#533）。均为单向叶子调用
+	// （msg-rpc → social/resource-rpc），不成环。
+	Groups  groupsrpc.GroupMemberLister
+	Friends friendsrpc.FriendshipChecker
+	Media   MessageMediaValidator
 	// MediaURLs 批量签发消息附件 presigned URL（读路径，短 TTL；失败时消息不带 URL，
 	// 客户端回退到单条下载端点）。
 	MediaURLs MediaURLSigner
@@ -62,6 +72,13 @@ type ServiceContext struct {
 	// 之后的进程内异步投递队列（target-architecture-v2 §5）。
 	Gateway  *gatewayclient.Client
 	Pipeline *pipeline.Pipeline
+
+	// StateApplier 是两阶段写的异步状态落库实现（issue #704 P1）。它是 Pipeline 的
+	// state lane 后端，同时在 state lane 排不进时被 logic 同步调用（fail-safe）。
+	StateApplier *stateapply.Applier
+
+	// 进程内共享的 Redis 连接（群成员 / 单聊关系缓存）。未配置时为 nil，缓存禁用。
+	RedisClient *redis.Client
 }
 
 func NewServiceContext(c config.Config) *ServiceContext {
@@ -82,6 +99,21 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		log.Fatalf("build groups rpc client: %v", err)
 	}
 	groupsClient := groupsrpc.NewClient(groupsclient.NewGroups(groupsRPCClient))
+
+	// friends.v1 由 social-rpc 同进程提供（与 groups.v1 同端口）；未单独配置时复用
+	// GroupsRPC 的连接参数，避免多一份端点漂移（issue #704 P0-3）。
+	friendsRPCConf := c.FriendsRPC
+	if !hasRPCClientConfig(friendsRPCConf) {
+		friendsRPCConf = c.GroupsRPC
+	}
+	if !hasRPCClientConfig(friendsRPCConf) {
+		log.Fatalf("msg-rpc requires friends rpc client config (FriendsRPC or GroupsRPC)")
+	}
+	friendsRPCClient, err := zrpc.NewClient(friendsRPCConf)
+	if err != nil {
+		log.Fatalf("build friends rpc client: %v", err)
+	}
+	friendsClient := friendsrpc.NewClient(friendsclient.NewFriends(friendsRPCClient))
 
 	// 图片/文件附件校验经属主 media-rpc（#533，脱 internal/mediavalidate 直读 media_objects）。
 	if !hasRPCClientConfig(c.ResourceRPC) {
@@ -113,23 +145,46 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		log.Fatalf("start gateway push client: %v", err)
 	}
 
-	pipe, err := pipeline.New(resolvePipelineConfig(c.Pipeline), gatewayPusher{client: gateway})
+	messagesModel := model.NewMessagesModel(conn)
+	threadsModel := model.NewConversationThreadsModel(conn)
+	statesModel := model.NewUserConversationStatesModel(conn)
+	stateApplier := stateapply.New(messagesModel, threadsModel, statesModel)
+
+	pipe, err := pipeline.New(resolvePipelineConfig(c.Pipeline), gatewayPusher{client: gateway}, stateApplier)
 	if err != nil {
 		log.Fatalf("build messages pipeline: %v", err)
 	}
 	pipe.Start()
 
+	// Redis 缓存（群成员集合 / 单聊好友关系）：连不上或未配置时缓存自动禁用并
+	// fail-open 回源 RPC，绝不让缓存故障拒绝消息（issue #704 P0-2 / P0-3）。
+	redisClient := newCacheRedisClient(c.CacheRedis)
+	groupCache := membercache.New(redisStoreOrNil(redisClient), c.GroupMemberCache.KeyPrefix, cacheTTL(c.GroupMemberCache.TTLSeconds, membercache.DefaultTTL))
+	relationCache := relationcache.New(redisStoreOrNil(redisClient), c.RelationCache.KeyPrefix, cacheTTL(c.RelationCache.TTLSeconds, relationcache.DefaultTTL))
+
+	groupLister := groupsrpc.GroupMemberLister(groupsClient)
+	if !c.GroupMemberCache.Disabled && groupCache.Enabled() {
+		groupLister = groupsrpc.NewCachedMemberLister(groupLister, groupCache)
+	}
+	friendshipChecker := friendsrpc.FriendshipChecker(friendsClient)
+	if !c.RelationCache.Disabled && relationCache.Enabled() {
+		friendshipChecker = friendsrpc.NewCachedChecker(friendshipChecker, relationCache)
+	}
+
 	return &ServiceContext{
-		Config:    c,
-		Messages:  model.NewMessagesModel(conn),
-		MsgIDGen:  msgIDGen,
-		Threads:   model.NewConversationThreadsModel(conn),
-		States:    model.NewUserConversationStatesModel(conn),
-		Groups:    groupsClient,
-		Media:     mediaValidator,
-		MediaURLs: newMediaURLSigner(mediaClient),
-		Gateway:   gateway,
-		Pipeline:  pipe,
+		Config:       c,
+		Messages:     messagesModel,
+		MsgIDGen:     msgIDGen,
+		Threads:      threadsModel,
+		States:       statesModel,
+		Groups:       groupLister,
+		Friends:      friendshipChecker,
+		Media:        mediaValidator,
+		MediaURLs:    newMediaURLSigner(mediaClient),
+		Gateway:      gateway,
+		Pipeline:     pipe,
+		StateApplier: stateApplier,
+		RedisClient:  redisClient,
 	}
 }
 
@@ -150,6 +205,45 @@ func (c *ServiceContext) Close() {
 			log.Printf("msg-rpc: close gateway push client: %v", err)
 		}
 	}
+	if c.RedisClient != nil {
+		if err := c.RedisClient.Close(); err != nil {
+			log.Printf("msg-rpc: close redis client: %v", err)
+		}
+	}
+}
+
+// newCacheRedisClient builds the process-wide Redis client used by the best-effort
+// caches. It returns nil when Redis is not configured (缓存禁用) and never dials at
+// startup: an unreachable Redis surfaces as a per-request miss, not a boot failure.
+func newCacheRedisClient(cfg appconfig.RedisConfig) *redis.Client {
+	addr := firstNonEmpty(strings.TrimSpace(os.ExpandEnv(cfg.Addr)), strings.TrimSpace(os.Getenv("REDIS_ADDR")), strings.TrimSpace(os.Getenv("AGENTS_IM_REDIS_ADDR")))
+	if addr == "" {
+		return nil
+	}
+	return redis.NewClient(&redis.Options{
+		Addr:     addr,
+		Password: cfg.Password,
+		DB:       cfg.DB,
+	})
+}
+
+// redisStoreOrNil adapts a possibly-nil client: the cache constructors treat a nil
+// store as "disabled" so call sites stay nil-safe.
+func redisStoreOrNil(client *redis.Client) rediscache.Store {
+	store := rediscache.NewRedisStore(client)
+	if store == nil {
+		return nil
+	}
+	return store
+}
+
+// cacheTTL converts a configured second count into a duration, 0 meaning "use the
+// cache's default" (the cache clamps the result).
+func cacheTTL(seconds int, fallback time.Duration) time.Duration {
+	if seconds <= 0 {
+		return fallback
+	}
+	return time.Duration(seconds) * time.Second
 }
 
 // gatewayPusher adapts gatewayclient.Client to pipeline.Pusher.

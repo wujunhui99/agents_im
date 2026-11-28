@@ -42,7 +42,7 @@ func (p *recordingPusher) delivered(conversationID string) []string {
 }
 
 func TestCheckAdmissionRejectsAtNinetyPercent(t *testing.T) {
-	p, err := New(Config{Buffer: 10, Workers: 2, EnqueueTimeout: time.Second}, newRecordingPusher())
+	p, err := New(Config{Buffer: 10, Workers: 2, EnqueueTimeout: time.Second}, newRecordingPusher(), nil)
 	if err != nil {
 		t.Fatalf("new pipeline: %v", err)
 	}
@@ -71,7 +71,7 @@ func TestCheckAdmissionRejectsAtNinetyPercent(t *testing.T) {
 }
 
 func TestEnqueueTimesOutAndDropsAfterPersistence(t *testing.T) {
-	p, err := New(Config{Buffer: 1, Workers: 1, EnqueueTimeout: 20 * time.Millisecond}, newRecordingPusher())
+	p, err := New(Config{Buffer: 1, Workers: 1, EnqueueTimeout: 20 * time.Millisecond}, newRecordingPusher(), nil)
 	if err != nil {
 		t.Fatalf("new pipeline: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestEnqueueTimesOutAndDropsAfterPersistence(t *testing.T) {
 }
 
 func TestEnqueueRejectsEmptyEvent(t *testing.T) {
-	p, err := New(Config{}, newRecordingPusher())
+	p, err := New(Config{}, newRecordingPusher(), nil)
 	if err != nil {
 		t.Fatalf("new pipeline: %v", err)
 	}
@@ -108,7 +108,7 @@ func TestEnqueueRejectsEmptyEvent(t *testing.T) {
 // enqueue order even with 8 concurrent workers.
 func TestSameConversationStaysOrderedAcrossShards(t *testing.T) {
 	pusher := newRecordingPusher()
-	p, err := New(Config{Buffer: 4096, Workers: 8}, pusher)
+	p, err := New(Config{Buffer: 4096, Workers: 8}, pusher, nil)
 	if err != nil {
 		t.Fatalf("new pipeline: %v", err)
 	}
@@ -170,7 +170,7 @@ func TestDifferentConversationsDeliverConcurrently(t *testing.T) {
 		return nil
 	})
 
-	p, err := New(Config{Buffer: 64, Workers: 8}, pusher)
+	p, err := New(Config{Buffer: 64, Workers: 8}, pusher, nil)
 	if err != nil {
 		t.Fatalf("new pipeline: %v", err)
 	}
@@ -215,7 +215,7 @@ func TestDifferentConversationsDeliverConcurrently(t *testing.T) {
 
 func TestCloseDrainsQueuedEvents(t *testing.T) {
 	pusher := newRecordingPusher()
-	p, err := New(Config{Buffer: 100, Workers: 2}, pusher)
+	p, err := New(Config{Buffer: 100, Workers: 2}, pusher, nil)
 	if err != nil {
 		t.Fatalf("new pipeline: %v", err)
 	}
@@ -247,7 +247,7 @@ func TestShutdownTimeoutReportsUndrained(t *testing.T) {
 		<-release
 		return nil
 	})
-	p, err := New(Config{Buffer: 8, Workers: 1, DrainTimeout: 20 * time.Millisecond}, pusher)
+	p, err := New(Config{Buffer: 8, Workers: 1, DrainTimeout: 20 * time.Millisecond}, pusher, nil)
 	if err != nil {
 		t.Fatalf("new pipeline: %v", err)
 	}
@@ -281,3 +281,156 @@ func (f pusherFunc) Push(ctx context.Context, conversationID string, recipientID
 
 // Compile-time guard that recordingPusher satisfies the delivery contract.
 var _ Pusher = (*recordingPusher)(nil)
+
+// ---- deferred state lane (issue #704 P1) ----------------------------------
+
+// recordingApplier captures applied batches and can fail a few times first.
+type recordingApplier struct {
+	mu        sync.Mutex
+	batches   [][]StateEvent
+	failFirst int
+	calls     int
+	applied   []StateEvent
+}
+
+func (a *recordingApplier) ApplyBatch(_ context.Context, events []StateEvent) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.calls++
+	a.batches = append(a.batches, append([]StateEvent(nil), events...))
+	if a.failFirst > 0 {
+		a.failFirst--
+		return errors.New("transient database error")
+	}
+	a.applied = append(a.applied, events...)
+	return nil
+}
+
+func (a *recordingApplier) snapshot() (batches int, applied []StateEvent) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.batches), append([]StateEvent(nil), a.applied...)
+}
+
+func stateEvent(conversationID string, seq int64) StateEvent {
+	return StateEvent{
+		ConversationID: conversationID,
+		ChatType:       "group",
+		SenderID:       "usr_sender",
+		VisibleUserIDs: []string{"usr_sender", "usr_other"},
+		Seq:            seq,
+		ServerMsgID:    strconv.FormatInt(9000+seq, 10),
+		SendTime:       time.Unix(1700000000+seq, 0).UTC(),
+	}
+}
+
+func TestStateLaneCoalescesIntoBatchesAndAppliesEveryEvent(t *testing.T) {
+	applier := &recordingApplier{}
+	p, err := New(Config{Buffer: 64, Workers: 1, StateBatchSize: 8, StateWorkers: 1}, newRecordingPusher(), applier)
+	if err != nil {
+		t.Fatalf("new pipeline: %v", err)
+	}
+	p.Start()
+
+	const total = 40
+	for i := 1; i <= total; i++ {
+		if err := p.EnqueueState(context.Background(), stateEvent("group:g1", int64(i))); err != nil {
+			t.Fatalf("enqueue state %d: %v", i, err)
+		}
+	}
+	if err := p.Shutdown(); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+
+	batches, applied := applier.snapshot()
+	if len(applied) != total {
+		t.Fatalf("applied %d events, want %d", len(applied), total)
+	}
+	if batches >= total {
+		t.Fatalf("state lane did not coalesce: %d batches for %d events (batch size 8)", batches, total)
+	}
+	for i, event := range applied {
+		if event.Seq != int64(i+1) {
+			t.Fatalf("state events reordered at %d: seq=%d, want %d", i, event.Seq, i+1)
+		}
+	}
+}
+
+func TestStateLaneRetriesThenSucceeds(t *testing.T) {
+	applier := &recordingApplier{failFirst: StateApplyAttempts - 1}
+	p, err := New(Config{Buffer: 16, Workers: 1, StateWorkers: 1}, newRecordingPusher(), applier)
+	if err != nil {
+		t.Fatalf("new pipeline: %v", err)
+	}
+	p.Start()
+	if err := p.EnqueueState(context.Background(), stateEvent("group:g1", 1)); err != nil {
+		t.Fatalf("enqueue state: %v", err)
+	}
+	if err := p.Shutdown(); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+	_, applied := applier.snapshot()
+	if len(applied) != 1 {
+		t.Fatalf("event was not applied after retries (applied=%d)", len(applied))
+	}
+}
+
+// TestStateLaneDisabledReportsError proves the write path can detect a missing
+// state lane and fall back to applying the rows synchronously.
+func TestStateLaneDisabledReportsError(t *testing.T) {
+	p, err := New(Config{Buffer: 8, Workers: 1}, newRecordingPusher(), nil)
+	if err != nil {
+		t.Fatalf("new pipeline: %v", err)
+	}
+	p.Start()
+	t.Cleanup(func() { _ = p.Shutdown() })
+
+	if err := p.EnqueueState(context.Background(), stateEvent("group:g1", 1)); !errors.Is(err, ErrStateDisabled) {
+		t.Fatalf("EnqueueState without an applier = %v, want ErrStateDisabled", err)
+	}
+}
+
+func TestEnqueueStateRejectsIncompleteEvent(t *testing.T) {
+	p, err := New(Config{Buffer: 8, Workers: 1}, newRecordingPusher(), &recordingApplier{})
+	if err != nil {
+		t.Fatalf("new pipeline: %v", err)
+	}
+	p.Start()
+	t.Cleanup(func() { _ = p.Shutdown() })
+
+	cases := []StateEvent{
+		{SenderID: "u", Seq: 1, ServerMsgID: "9"},
+		{ConversationID: "c", Seq: 1, ServerMsgID: "9"},
+		{ConversationID: "c", SenderID: "u", ServerMsgID: "9"},
+		{ConversationID: "c", SenderID: "u", Seq: 1},
+	}
+	for i, event := range cases {
+		if err := p.EnqueueState(context.Background(), event); err == nil {
+			t.Fatalf("case %d: expected validation error", i)
+		}
+	}
+}
+
+func TestStateLaneSurvivesCloseDrain(t *testing.T) {
+	applier := &recordingApplier{}
+	p, err := New(Config{Buffer: 32, Workers: 1, StateWorkers: 1, StateBatchSize: 4}, newRecordingPusher(), applier)
+	if err != nil {
+		t.Fatalf("new pipeline: %v", err)
+	}
+	p.Start()
+	for i := 1; i <= 12; i++ {
+		if err := p.EnqueueState(context.Background(), stateEvent("group:g1", int64(i))); err != nil {
+			t.Fatalf("enqueue state: %v", err)
+		}
+	}
+	if err := p.Shutdown(); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+	_, applied := applier.snapshot()
+	if len(applied) != 12 {
+		t.Fatalf("drained %d state events, want 12", len(applied))
+	}
+	if err := p.EnqueueState(context.Background(), stateEvent("group:g1", 13)); !errors.Is(err, ErrClosed) {
+		t.Fatalf("EnqueueState after close = %v, want ErrClosed", err)
+	}
+}

@@ -37,13 +37,16 @@ func NewSendMessageLogic(ctx context.Context, svcCtx *svc.ServiceContext) *SendM
 	}
 }
 
-// SendMessage 的写路径 = 同步持久化 + 进程内异步投递（target-architecture-v2 §5.1）：
-//  1. 校验成员/附件（normalize 沿用旧逻辑）；
-//  2. 背压准入：管道 admission 队列 >= 90% 容量时直接 503，不写库；
-//  3. 单事务内分配 seq、写 messages、更新 conversation_threads（含可见/已读状态）；
-//  4. 提交后把投递事件放入进程内 channel，ACK 返回真实 seq。
+// SendMessage 的写路径 = 同步持久化关键路径 + 进程内异步第二阶段
+// （target-architecture-v2 §5.1，issue #704 P1 两阶段写）：
+//  1. normalize：校验附件/群成员；单聊额外校验好友关系（friends-rpc + relation cache）；
+//  2. 背压准入：投递管道 admission 队列 >= 90% 容量时直接 503，不写库；
+//  3. 关键路径事务只做两件事：会话行锁内分配 seq、写 messages；
+//  4. 提交后 ACK 带真实 seq；派生状态（可见/已读/会话末条投影）与下行投递交给管道异步执行。
 //
-// 入队失败（超时/关停）不影响 ACK：消息已持久化，客户端靠 pull_messages 补齐。
+// 两条异步 lane 的可靠性要求不同：下行投递可丢（客户端 pull_messages 补齐），派生状态
+// 不可丢（丢了用户看不到会话），因此 state lane 有独立容量、独立 worker、按会话批量
+// 提交，并在排队失败时回退为同步执行。
 func (l *SendMessageLogic) SendMessage(in *msg.SendMessageRequest) (*msg.SendMessageResponse, error) {
 	ns, err := l.normalize(in)
 	if err != nil {
@@ -71,7 +74,9 @@ func (l *SendMessageLogic) SendMessage(in *msg.SendMessageRequest) (*msg.SendMes
 			if existing.PayloadHash != payloadHash {
 				return nil, rpcerror.ToStatus(apperror.AlreadyExists("idempotency conflict"))
 			}
-			// 并发重试落到了同一幂等键：已由另一次请求写入并投递，这里只回 ACK。
+			// 并发重试落到了同一幂等键：已由另一次请求写入并投递，这里不再推一次。
+			// 但派生状态是幂等的，重放一次能把"上次提交后状态行写失败"的会话自愈。
+			l.enqueueState(ns, existing)
 			return &msg.SendMessageResponse{Message: messageToPB(existing), Deduplicated: true}, nil
 		}
 		if model.IsPostgresCheckViolation(err) {
@@ -83,23 +88,31 @@ func (l *SendMessageLogic) SendMessage(in *msg.SendMessageRequest) (*msg.SendMes
 		return nil, rpcerror.ToStatus(apperror.Internal("message persistence returned no row"))
 	}
 	if deduplicated {
-		// 幂等重放：原始消息已投递过，不重复入队。
+		// 幂等重放：原始消息已投递过，不重复推；派生状态幂等，重放一次做自愈。
+		l.enqueueState(ns, stored)
 		return &msg.SendMessageResponse{Message: messageToPB(stored), Deduplicated: true}, nil
 	}
 
+	// 两阶段写的第二阶段：先落派生状态（读投影），再推下行事件。状态先入队，
+	// 保证客户端收到推送后立刻查 seqs 时已能看到该会话。
+	l.enqueueState(ns, stored)
 	l.enqueueDelivery(ns, stored)
 	return &msg.SendMessageResponse{Message: messageToPB(stored), Deduplicated: false}, nil
 }
 
-// persist 在单事务内完成幂等写入：查重 → 锁会话行分配 seq → 写 messages →
-// 补可见/已读状态 → 推进 conversation_threads。事务提交后返回真实落库行。
+// persist 在单事务内完成幂等写入的关键路径（issue #704 P1 两阶段写）：
+// 查重 → 会话行锁内分配 seq → 写 messages。事务提交后返回真实落库行。
+//
+// 原先同事务内的"补可见/已读状态 + 推进 conversation_threads"三件事已移入管道
+// 异步执行（见 enqueueState）：它们只服务于读投影，不是 ACK 的必要条件，却把每次
+// 发送从 2 条 SQL 拉到 8+ 条，并让事务持有会话行锁的时间变长（同会话并发全堵在
+// 这里）。现在锁只覆盖"分配 seq + 插消息"，同会话串行段最短。
 func (l *SendMessageLogic) persist(ns normalizedSend, payloadHash string) (*model.Messages, bool, error) {
 	var stored *model.Messages
 	deduplicated := false
 	err := l.svcCtx.Messages.Transact(l.ctx, func(ctx context.Context, session sqlx.Session) error {
 		msgs := l.svcCtx.Messages.WithSession(session)
 		threads := l.svcCtx.Threads.WithSession(session)
-		states := l.svcCtx.States.WithSession(session)
 
 		existing, err := msgs.FindBySenderClient(ctx, ns.SenderID, ns.ClientMsgID)
 		if err == nil {
@@ -114,7 +127,10 @@ func (l *SendMessageLogic) persist(ns normalizedSend, payloadHash string) (*mode
 			return err
 		}
 
-		maxSeq, err := threads.UpsertAndLock(ctx, ns.ConversationID, model.UpsertConversationParams{
+		// seq 分配与行锁是同一条 UPDATE ... RETURNING：并发事务在行锁上串行，
+		// 各自读到上一个已提交的 max_seq，因此 seq 严格单调、无空洞；事务回滚会
+		// 连自增一起回滚，失败的发送不消耗 seq。
+		nextSeq, err := threads.AllocateSeq(ctx, ns.ConversationID, model.UpsertConversationParams{
 			ChatType:    ns.ChatType,
 			SingleUserA: ns.SenderID,
 			SingleUserB: ns.ReceiverID,
@@ -123,7 +139,6 @@ func (l *SendMessageLogic) persist(ns normalizedSend, payloadHash string) (*mode
 		if err != nil {
 			return err
 		}
-		nextSeq := maxSeq + 1
 		sendTime := time.Now().UTC()
 
 		messageID, err := l.svcCtx.MsgIDGen.Next(int64(svc.MsgHintForChatType(ns.ChatType)))
@@ -170,21 +185,6 @@ func (l *SendMessageLogic) persist(ns normalizedSend, payloadHash string) (*mode
 			return err
 		}
 
-		visibleStartSeq := int64(0)
-		if ns.ChatType == model.ChatTypeGroup {
-			visibleStartSeq = maxSeq
-		}
-		visible := model.VisibleUserIDs(ns.SenderID, ns.ReceiverID, ns.ChatType, ns.ParticipantUserIDs)
-		if err := states.UpsertVisible(ctx, visible, ns.ConversationID, visibleStartSeq); err != nil {
-			return err
-		}
-		if err := states.UpsertSenderRead(ctx, ns.SenderID, ns.ConversationID, nextSeq); err != nil {
-			return err
-		}
-		if err := threads.UpdateAfterMessage(ctx, ns.ConversationID, strconv.FormatInt(messageID, 10), nextSeq, sendTime); err != nil {
-			return err
-		}
-
 		stored = inserted
 		return nil
 	})
@@ -192,6 +192,56 @@ func (l *SendMessageLogic) persist(ns normalizedSend, payloadHash string) (*mode
 		return nil, false, err
 	}
 	return stored, deduplicated, nil
+}
+
+// enqueueState 把"可见态/已读态/会话末条消息"三件派生写入交给管道异步执行
+// （issue #704 P1）。它们不能丢，所以和投递事件不是一条链：
+//
+//   - 正常：进 state lane，worker 按会话批量、单事务落库；
+//   - 排队失败（队列满/关停）：立刻在当前 goroutine 同步落库（fail-safe），
+//     延迟变差但语义不变。
+//
+// 两条路径都最终调用同一个幂等 Applier，因此重放/重试不会改变结果。
+func (l *SendMessageLogic) enqueueState(ns normalizedSend, stored *model.Messages) {
+	if stored == nil {
+		return
+	}
+	event := buildStateEvent(ns, stored)
+	if l.svcCtx.Pipeline != nil {
+		if err := l.svcCtx.Pipeline.EnqueueState(l.ctx, event); err == nil {
+			return
+		} else {
+			l.Errorf("message persisted but deferred state could not be queued, applying inline conversation_id=%q seq=%d: %v",
+				event.ConversationID, event.Seq, err)
+		}
+	}
+	if l.svcCtx.StateApplier == nil {
+		return
+	}
+	observability.RecordMessageStateApply("inline")
+	if err := l.svcCtx.StateApplier.ApplyOne(l.ctx, event); err != nil {
+		observability.RecordMessageStateApply("failed")
+		l.Errorf("message persisted but deferred state could not be applied conversation_id=%q seq=%d server_msg_id=%s: %v",
+			event.ConversationID, event.Seq, event.ServerMsgID, err)
+	}
+}
+
+// buildStateEvent 把已提交消息投影成异步状态事件。SendTime 取落库的
+// client_send_time，保证 conversation_threads.last_message_at 与 messages 一致。
+func buildStateEvent(ns normalizedSend, stored *model.Messages) pipeline.StateEvent {
+	sendTime := stored.ClientSendTime.Time
+	if !stored.ClientSendTime.Valid || sendTime.IsZero() {
+		sendTime = time.Now().UTC()
+	}
+	return pipeline.StateEvent{
+		ConversationID: stored.ConversationId,
+		ChatType:       ns.ChatType,
+		SenderID:       stored.SenderAccountId,
+		VisibleUserIDs: model.VisibleUserIDs(ns.SenderID, ns.ReceiverID, ns.ChatType, ns.ParticipantUserIDs),
+		Seq:            stored.Seq,
+		ServerMsgID:    strconv.FormatInt(stored.MessageId, 10),
+		SendTime:       sendTime,
+	}
 }
 
 // enqueueDelivery 把已提交消息的投递事件交给进程内管道。失败不改 ACK：消息已持久化，
@@ -294,6 +344,11 @@ func (l *SendMessageLogic) normalize(in *msg.SendMessageRequest) (normalizedSend
 		if strings.TrimSpace(in.GetGroupId()) != "" {
 			return normalizedSend{}, apperror.InvalidArgument("group_id must be empty for single chat")
 		}
+		// 单聊必须先确认好友关系（issue #704 P0-3）：校验发生在 normalize 内、
+		// persist 之前，因此非好友请求不会写库，也不会消耗 seq。
+		if err := l.requireFriendship(senderID, receiverID); err != nil {
+			return normalizedSend{}, err
+		}
 		ns.ReceiverID = receiverID
 		ns.ParticipantUserIDs = []string{senderID, receiverID}
 		ns.ConversationID = model.SingleConversationID(senderID, receiverID)
@@ -320,6 +375,24 @@ func (l *SendMessageLogic) normalize(in *msg.SendMessageRequest) (normalizedSend
 		return normalizedSend{}, err
 	}
 	return ns, nil
+}
+
+// requireFriendship 校验单聊双方是好友（属主 friends-rpc GetFriendship，经
+// relationcache 缓存；缓存不可用时 fail-open 回源 RPC）。
+//
+// 黑名单不在本轮范围：friends.v1 没有 blocklist 契约，需要先扩契约。
+func (l *SendMessageLogic) requireFriendship(senderID, receiverID string) error {
+	if l.svcCtx.Friends == nil {
+		return apperror.Internal("friendship validator is not configured")
+	}
+	friends, err := l.svcCtx.Friends.AreFriends(l.ctx, senderID, receiverID)
+	if err != nil {
+		return err
+	}
+	if !friends {
+		return apperror.Forbidden("single chat requires friendship")
+	}
+	return nil
 }
 
 // resolveGroupParticipants 解析群成员并校验发送者在群内（经 groups-rpc ListMembers，#617）。

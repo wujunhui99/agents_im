@@ -1,6 +1,12 @@
 Name: msg-rpc
 ListenOn: 0.0.0.0:9098
 
+# go-zero 默认给每条 SQL 打 info 日志（Postgres store 的 slow/log 钩子），2 核机器上
+# 写路径每条消息 6~8 条 SQL 的日志开销不可忽略。msg-rpc 只保留 error 级，
+# 不全局改其它服务（issue #704 P0-1）。
+Log:
+  Level: error
+
 DataSource: ${DATABASE_URL}
 
 # MediaRPC：SendMessage 写路径图片/文件附件校验经属主 media-rpc（#533，脱 internal/mediavalidate）。
@@ -14,6 +20,33 @@ GroupsRPC:
   Endpoints:
     - social-rpc:9092
   Timeout: 5000
+
+# FriendsRPC：单聊发送前好友校验经属主 friends-rpc GetFriendship（issue #704 P0-3）。
+# friends.v1 与 groups.v1 同属 social-rpc（同端口），这里显式写出来便于独立调参/迁移。
+FriendsRPC:
+  Endpoints:
+    - social-rpc:9092
+  Timeout: 5000
+
+# CacheRedis：群成员集合缓存 + 单聊好友关系缓存共用一条连接。未配置/连不上时缓存
+# 自动禁用并 fail-open 回源 RPC（绝不因为缓存故障拒绝消息）。
+# 键名刻意不用 `Redis`：zrpc.RpcServerConf 里 go-zero 自带同名缓存配置，会因缺 Host
+# 校验失败（identity-rpc 用 SessionRedis 同理）。
+CacheRedis:
+  Addr: ${REDIS_ADDR}
+  Password: ${REDIS_PASSWORD}
+  DB: ${REDIS_DB}
+
+# 群成员集合缓存（issue #704 P0-2）：一次 SendMessage 一条 GET 取代一次 ListMembers。
+# TTL 即成员变更的最终一致窗口（有效值收敛到 30–60s）；Disabled 是回滚开关。
+GroupMemberCache:
+  TTLSeconds: 45
+  Disabled: false
+
+# 单聊好友关系缓存（issue #704 P0-3）：加好友后最迟 60s 才能发单聊（TTL 兜底）。
+RelationCache:
+  TTLSeconds: 60
+  Disabled: false
 
 # go-zero 自带 tracing：endpoint 由 OTLP collector 注入（空则关闭）。
 Telemetry:
@@ -29,6 +62,13 @@ Gateway:
   DialTimeoutSeconds: 5
   PushTimeoutSeconds: 5
 
+# Pipeline 两条 lane（issue #704 P1）：
+#   delivery  — 下行推送，可丢（客户端 pull 补齐），4096/8；
+#   state     — 可见态/已读态/会话末条消息，不可丢，独立容量 + 按会话批量提交。
 Pipeline:
   Buffer: 4096
   Workers: 8
+  StateBuffer: 8192
+  StateWorkers: 4
+  StateBatchSize: 32
+  StateEnqueueTimeoutMs: 2000
