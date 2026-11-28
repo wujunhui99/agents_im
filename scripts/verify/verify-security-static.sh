@@ -42,8 +42,11 @@ if [[ -n "$legacy_x_user_id_sets" ]]; then
 fi
 
 # Observability helpers must not log/inspect secrets, auth headers, bodies, or query strings.
+# redact_log.go is the one deliberate place that names credential keys: it masks
+# them before any writer sees the line, so it is excluded from this scan.
 forbid_match "observability helpers must not log or inspect secrets, auth headers, bodies, or query strings" \
-  -n "RequestURI|RawQuery|DumpRequest|Authorization|password|token" pkg/observability
+  -n "RequestURI|RawQuery|DumpRequest|Authorization|password|token" pkg/observability \
+  --glob '!redact_log.go' --glob '!redact_log_test.go' 
 
 # Forbidden auth-secret fields must not leak into service / data-layer / message-contract source.
 # 顶层 internal/{servicecontext,repository} 已随 #618 退役；共享鉴权运行时在 pkg/authruntime，

@@ -11,6 +11,7 @@ import (
 	appconfig "github.com/wujunhui99/agents_im/pkg/config"
 	"github.com/wujunhui99/agents_im/pkg/observability"
 	authserver "github.com/wujunhui99/agents_im/service/identity/rpc/internal/auth/server"
+	authsvc "github.com/wujunhui99/agents_im/service/identity/rpc/internal/auth/svc"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/config"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/svc"
 	userserver "github.com/wujunhui99/agents_im/service/identity/rpc/internal/user/server"
@@ -31,6 +32,7 @@ func main() {
 
 // run starts identity-rpc: it loads config and serves both user and auth services.
 func run(configFile string) {
+	observability.InstallRedactingLogger()
 	var c config.Config
 	conf.MustLoad(configFile, &c, conf.UseEnv())
 	// 与旧 auth-rpc 一致：未显式配置 JWT secret 时回落到默认值，保持本地可启动。
@@ -38,11 +40,14 @@ func run(configFile string) {
 		c.TokenAuth.AccessSecret = appconfig.DefaultJWTAuthConfig().AccessSecret
 	}
 	ctx := svc.NewServiceContext(c)
+	userSrv := userserver.NewUserServer(ctx.User)
+	// auth 读用户资料走进程内 user 实现，避免 dial 自身 9090 端口的额外一跳。
+	ctx.Auth.SetUsers(authsvc.NewLocalUsers(userSrv))
 
 	s := zrpc.MustNewServer(c.RpcServerConf, func(grpcServer *grpc.Server) {
 		// 两个域并行注册到同一个 gRPC server：user.v1 与 auth.v1 各自独立，
 		// 但共享端口、拦截器与 Telemetry。
-		userpb.RegisterUserServer(grpcServer, userserver.NewUserServer(ctx.User))
+		userpb.RegisterUserServer(grpcServer, userSrv)
 		authpb.RegisterAuthServer(grpcServer, authserver.NewAuthServer(ctx.Auth))
 
 		if c.Mode == service.DevMode || c.Mode == service.TestMode {

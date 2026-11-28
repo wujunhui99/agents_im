@@ -37,14 +37,7 @@ type ServiceContext struct {
 func NewServiceContext(c config.Config) *ServiceContext {
 	conn := postgres.New(c.DataSource)
 
-	// user 域 / mail 服务直调 client（go-zero 原生 Telemetry，不挂 observability 拦截器）。
-	if !hasRPCClientConfig(c.UserRPC) {
-		log.Fatalf("user rpc client config is required")
-	}
-	userCli, err := zrpc.NewClient(c.UserRPC)
-	if err != nil {
-		log.Fatalf("build user rpc client: %v", err)
-	}
+	// user 域与 auth 同进程：Users 由 main 注入进程内实现，不再 dial 127.0.0.1:9090。
 	if !hasRPCClientConfig(c.ResourceRPC) {
 		log.Fatalf("mail rpc client config is required")
 	}
@@ -57,12 +50,17 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		Config:             c,
 		Tokens:             token.NewHMACTokenManager(c.TokenAuth.AccessSecret, time.Duration(c.TokenAuth.AccessExpire)*time.Second),
 		Sessions:           middleware.NewRedisSessionStore(c.SessionRedis),
-		Users:              userclient.NewUser(userCli),
+		Users:              nil, // injected by main via SetUsers (in-process user server)
 		Mailer:             mailclient.NewMail(mailCli),
 		Credentials:        model.NewAuthCredentialsModel(conn),
 		EmailVerifications: model.NewAuthEmailVerificationTokensModel(conn),
 		AccountsGuard:      model.NewAccountsGuardModel(conn),
 	}
+}
+
+// SetUsers injects the in-process user implementation used by auth logic.
+func (s *ServiceContext) SetUsers(u userclient.User) {
+	s.Users = u
 }
 
 // hasRPCClientConfig 判断 zrpc 客户端配置是否提供了 Target/Endpoints/Etcd 之一。

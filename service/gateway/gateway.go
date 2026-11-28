@@ -64,6 +64,7 @@ func main() {
 // the downstream-push gRPC server in one process, all sharing the same config,
 // Redis client and JWT/jti authenticator.
 func run(configFile string) {
+	observability.InstallRedactingLogger()
 	var c config.Config
 	conf.MustLoad(configFile, &c, conf.UseEnv())
 
