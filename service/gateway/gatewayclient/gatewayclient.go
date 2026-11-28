@@ -239,22 +239,37 @@ func (c *Client) snapshot() []conn {
 // might be connected to that unreachable instance, so silently treating it as
 // offline would be a false negative. Callers record the failed delivery and let
 // clients reconcile via pull_messages.
+//
+// BatchPushOneMsg carries exactly ONE event (conversation_id + push_to_user_ids +
+// event_json), so "batching" in the pipeline cannot reduce RPC count. What this
+// method does control is per-message overhead: with the single-gateway shape
+// (today's one-replica deployment, and the headless Service resolving to one IP)
+// it takes a lock-free snapshot and calls directly, with no goroutine, WaitGroup
+// or results slice per message (issue #704 P2-5).
 func (c *Client) Broadcast(ctx context.Context, req Request) (Result, error) {
-	conns := c.snapshot()
-	if len(conns) == 0 {
-		return Result{}, errors.New("msggateway client: no gateway conns available")
-	}
 	grpcReq := &gatewaypb.BatchPushOneMsgReq{
 		ConversationId: req.ConversationID,
 		PushToUserIds:  req.RecipientIDs,
 		EventJson:      req.EventJSON,
 	}
 
-	type outcome struct {
-		recipients []*gatewaypb.RecipientDeliveryResult
-		err        error
+	if single, ok := c.singleConn(); ok {
+		callCtx, cancel := context.WithTimeout(ctx, c.pushTimeout)
+		defer cancel()
+		resp, err := single.BatchPushOneMsg(callCtx, grpcReq)
+		if err != nil {
+			return Result{}, fmt.Errorf("msggateway broadcast failed: %w", err)
+		}
+		return aggregateBroadcast(req.RecipientIDs, [][]*gatewaypb.RecipientDeliveryResult{resp.GetRecipients()}), nil
 	}
-	results := make([]outcome, len(conns))
+
+	conns := c.snapshot()
+	if len(conns) == 0 {
+		return Result{}, errors.New("msggateway client: no gateway conns available")
+	}
+
+	recipients := make([][]*gatewaypb.RecipientDeliveryResult, len(conns))
+	errs := make([]error, len(conns))
 	var wg sync.WaitGroup
 	for i, existing := range conns {
 		wg.Add(1)
@@ -264,35 +279,37 @@ func (c *Client) Broadcast(ctx context.Context, req Request) (Result, error) {
 			defer cancel()
 			resp, err := existing.BatchPushOneMsg(callCtx, grpcReq)
 			if err != nil {
-				results[i] = outcome{err: err}
+				errs[i] = err
 				return
 			}
-			results[i] = outcome{recipients: resp.GetRecipients()}
+			recipients[i] = resp.GetRecipients()
 		}(i, existing)
 	}
 	wg.Wait()
 
-	delivered := make(map[string]bool, len(req.RecipientIDs))
-	var firstErr error
-	for _, r := range results {
-		if r.err != nil {
-			if firstErr == nil {
-				firstErr = r.err
-			}
-			continue
+	for _, err := range errs {
+		if err != nil {
+			return Result{}, fmt.Errorf("msggateway broadcast failed: %w", err)
 		}
-		for _, recipient := range r.recipients {
+	}
+	return aggregateBroadcast(req.RecipientIDs, recipients), nil
+}
+
+// aggregateBroadcast turns per-instance recipient results into the caller-facing
+// Result. Delivered wins across instances (a user may hold connections on more
+// than one gateway); everyone not delivered is reported offline.
+func aggregateBroadcast(recipientIDs []string, recipients [][]*gatewaypb.RecipientDeliveryResult) Result {
+	delivered := make(map[string]bool, len(recipientIDs))
+	for _, perInstance := range recipients {
+		for _, recipient := range perInstance {
 			if recipient.GetStatus() == delivery.StatusDelivered {
 				delivered[recipient.GetUserId()] = true
 			}
 		}
 	}
-	if firstErr != nil {
-		return Result{}, fmt.Errorf("msggateway broadcast failed: %w", firstErr)
-	}
 
 	offline := make([]string, 0)
-	for _, userID := range req.RecipientIDs {
+	for _, userID := range recipientIDs {
 		userID = strings.TrimSpace(userID)
 		if userID == "" {
 			continue
@@ -301,7 +318,22 @@ func (c *Client) Broadcast(ctx context.Context, req Request) (Result, error) {
 			offline = append(offline, userID)
 		}
 	}
-	return Result{Delivered: delivered, OfflineUserIDs: offline}, nil
+	return Result{Delivered: delivered, OfflineUserIDs: offline}
+}
+
+// singleConn returns the only gateway conn when exactly one is established. This
+// is the steady state for a single-replica gateway and the fast path for
+// Broadcast: no slice, no goroutine, no WaitGroup per message.
+func (c *Client) singleConn() (conn, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.conns) != 1 {
+		return nil, false
+	}
+	for _, existing := range c.conns {
+		return existing, true
+	}
+	return nil, false
 }
 
 // Ready reports whether at least one gateway conn is established.
