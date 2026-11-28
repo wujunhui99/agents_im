@@ -13,7 +13,7 @@ import (
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/groupsrpc"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/model"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/pipeline"
-	"github.com/wujunhui99/agents_im/service/msggateway/gatewayclient"
+	"github.com/wujunhui99/agents_im/service/gateway/gatewayclient"
 	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
 	"github.com/wujunhui99/agents_im/service/social/rpc/groupsclient"
 	"github.com/zeromicro/go-zero/core/stores/postgres"
