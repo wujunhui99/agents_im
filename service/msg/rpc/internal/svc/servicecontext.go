@@ -146,8 +146,18 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	if err != nil {
 		log.Fatalf("build gateway push client: %v", err)
 	}
-	if err := gateway.Start(context.Background()); err != nil {
-		log.Fatalf("start gateway push client: %v", err)
+	// gateway-headless 在 gateway 滚动期间可能暂时没有就绪端点（headless DNS
+	// 返回 NXDOMAIN），这里重试等待而不是直接退出，避免 msg-rpc 跟着 crashloop。
+	var startErr error
+	for attempt := 1; attempt <= 30; attempt++ {
+		if startErr = gateway.Start(context.Background()); startErr == nil {
+			break
+		}
+		log.Printf("gateway push client not ready (attempt %d/30): %v", attempt, startErr)
+		time.Sleep(2 * time.Second)
+	}
+	if startErr != nil {
+		log.Fatalf("start gateway push client: %v", startErr)
 	}
 
 	messagesModel := model.NewMessagesModel(conn)
