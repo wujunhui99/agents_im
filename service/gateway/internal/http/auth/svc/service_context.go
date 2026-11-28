@@ -6,16 +6,19 @@ package svc
 import (
 	"errors"
 
-	"github.com/wujunhui99/agents_im/service/identity/rpc/authclient"
 	"github.com/wujunhui99/agents_im/service/gateway/internal/http/auth/config"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/authclient"
 	"github.com/zeromicro/go-zero/zrpc"
+
+	"google.golang.org/grpc"
 )
 
 var ErrAuthRPCConfigRequired = errors.New("auth rpc client config is required")
 
 type ServiceContext struct {
-	Config  config.Config
-	AuthRPC authclient.Auth
+	Config   config.Config
+	AuthConn *grpc.ClientConn
+	AuthRPC  authclient.Auth
 }
 
 func NewServiceContext(c config.Config) (*ServiceContext, error) {
@@ -27,8 +30,9 @@ func NewServiceContext(c config.Config) (*ServiceContext, error) {
 		return nil, err
 	}
 	return &ServiceContext{
-		Config:  c,
-		AuthRPC: authclient.NewAuth(cli),
+		AuthConn: cli.Conn(),
+		Config:   c,
+		AuthRPC:  authclient.NewAuth(cli),
 	}, nil
 }
 

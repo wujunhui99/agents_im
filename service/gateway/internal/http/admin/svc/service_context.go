@@ -15,14 +15,16 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/model"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
 	"github.com/wujunhui99/agents_im/service/admin/rpc/adminclient"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/authclient"
 	"github.com/wujunhui99/agents_im/service/gateway/internal/http/admin/bootstrap"
 	"github.com/wujunhui99/agents_im/service/gateway/internal/http/admin/config"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/authclient"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 	adminpb "github.com/wujunhui99/agents_im_protocol/admin/v1"
 	"github.com/zeromicro/go-zero/rest"
 	"github.com/zeromicro/go-zero/rest/httpx"
 	"github.com/zeromicro/go-zero/zrpc"
+
+	"google.golang.org/grpc"
 )
 
 var (
@@ -32,8 +34,9 @@ var (
 )
 
 type ServiceContext struct {
-	Config   config.Config
-	AdminRPC adminclient.Admin
+	Config    config.Config
+	AdminConn *grpc.ClientConn
+	AdminRPC  adminclient.Admin
 	// UserRPC / AuthRPC：BFF 编排「创建测试账户」（user-rpc 建号 + auth-rpc 设凭据）。
 	UserRPC userclient.User
 	AuthRPC authclient.Auth
@@ -73,6 +76,7 @@ func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceCon
 		log.Printf("admin bootstrap account ensured for identifier %q", c.AdminBootstrap.Identifier)
 	}
 	return &ServiceContext{
+		AdminConn:  cli.Conn(),
 		Config:     c,
 		AdminRPC:   adminRPC,
 		UserRPC:    userRPC,

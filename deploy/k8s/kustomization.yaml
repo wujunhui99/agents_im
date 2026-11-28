@@ -22,6 +22,12 @@ configMapGenerator:
       - etc/msg-rpc.yaml
       - etc/resource-rpc.yaml
       - etc/admin-rpc.yaml
+  # gateway HTTP 路由表：单独一个 ConfigMap，挂载为 /config/routes.yaml，
+  # gateway 进程热加载；改路由不需要重新构建镜像。
+  - name: agents-im-routes
+    namespace: agents-im
+    files:
+      - routes.yaml
 generatorOptions:
   disableNameSuffixHash: true
 patches:

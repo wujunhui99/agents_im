@@ -113,6 +113,18 @@ func init() {
 	)
 }
 
+// RegisterCollectors adds collectors to the shared business-metrics registry so a
+// service can expose its own domain metrics without teaching this package about
+// them. Registered collectors show up on the same /metrics endpoint.
+func RegisterCollectors(collectors ...prometheus.Collector) {
+	for _, collector := range collectors {
+		if collector == nil {
+			continue
+		}
+		registry.MustRegister(collector)
+	}
+}
+
 // SetPipelineDepth publishes the current admission-queue length.
 func SetPipelineDepth(depth int) {
 	if depth < 0 {

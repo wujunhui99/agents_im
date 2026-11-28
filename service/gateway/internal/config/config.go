@@ -31,6 +31,11 @@ type Config struct {
 	// 与原 msggateway 的 8084 对齐；Host 复用 RestConf.Host。
 	WSPort int `json:",default=8084"`
 
+	// RoutesFile 是 HTTP 路由表 YAML。缺省读环境变量 GATEWAY_ROUTES_FILE，
+	// 仍为空时用 /config/routes.yaml（K8s ConfigMap agents-im-routes 的挂载点）。
+	// 相对路径按 -f 传入的配置文件所在目录解析，便于本地 go run。
+	RoutesFile string `json:",optional"`
+
 	// Auth / Redis 由 HTTP 与 WS 共享：一套 JWT 校验 + 一个 Redis 会话存储。
 	Auth  appconfig.JWTAuthConfig
 	Redis appconfig.RedisConfig `json:",optional"`

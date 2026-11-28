@@ -1,0 +1,365 @@
+# gateway HTTP 路由表（v2 契约 §4.2）。
+#
+# 这份文件是 K8s ConfigMap `agents-im-routes` 的内容，挂载为 /config/routes.yaml，
+# 由 gateway 进程 fsnotify 热加载：改这里 + 滚动 ConfigMap 即可新增/调整路由，
+# 不需要重新构建 gateway。启动时文件缺失或校验失败 → gateway 启动失败；
+# 运行中热加载失败 → 保留上一份有效表，gateway_config_reload_total{result="failure"}+1。
+#
+# 字段：id / method / path（支持 :param）/ kind: rpc|handler /
+#       upstream{service,call}（rpc）/ handler（handler 注册名）/
+#       auth{required,roles} / timeout / rate_limit{rps,burst}。
+#
+# upstream.service 是逻辑域别名（v2 §2）：
+#   identity  -> user.v1.User, auth.v1.Auth
+#   social    -> friends.v1.Friends, groups.v1.Groups
+#   messages  -> msg.v1.Msg
+#   resource  -> media.v1.Media
+#   admin     -> admin.v1.Admin
+# 只允许这张白名单里的调用；service/call 写错会在加载阶段被拒绝。
+#
+# kind: handler 是逃生口：handler 名在 service/gateway/http_routes.go 里登记，
+# 表只决定是否启用、超时、限流与鉴权。凡是需要跨域编排 / 改写响应 DTO 的端点
+# 都保留为 handler，保证 HTTP 契约（含 snake_case 字段与 {code,message,data} 包封）
+# 与本轮改造前完全一致。
+version: 1
+defaults:
+  timeout: 5s
+  auth: required
+  emit_default_values: true
+
+routes:
+  # ---- 探针与指标（公开；由代码注册 handler，表决定是否挂载）----
+  - id: healthz
+    method: GET
+    path: /healthz
+    kind: handler
+    handler: healthz
+    auth: public
+
+  - id: readyz
+    method: GET
+    path: /readyz
+    kind: handler
+    handler: readyz
+    auth: public
+
+  - id: metrics
+    method: GET
+    path: /metrics
+    kind: handler
+    handler: metrics
+    auth: public
+
+  # ---- auth（全部公开：登录/注册/验证码/令牌校验）----
+  - id: auth-register-email-code
+    method: POST
+    path: /auth/register/email-code
+    kind: handler
+    handler: auth.request_registration_email_code
+    auth: public
+
+  - id: auth-register
+    method: POST
+    path: /auth/register
+    kind: handler
+    handler: auth.register
+    auth: public
+
+  - id: auth-login
+    method: POST
+    path: /auth/login
+    kind: handler
+    handler: auth.login
+    auth: public
+
+  - id: auth-validate
+    method: POST
+    path: /auth/validate
+    kind: handler
+    handler: auth.validate_token
+    auth: public
+
+  # ---- user：/me 需要登录；账号查询/创建保持原样（公开）----
+  - id: user-get-me
+    method: GET
+    path: /me
+    kind: handler
+    handler: user.get_me
+
+  - id: user-update-me
+    method: PATCH
+    path: /me
+    kind: handler
+    handler: user.update_me
+
+  - id: user-update-me-avatar
+    method: PATCH
+    path: /me/avatar
+    kind: handler
+    handler: user.update_me_avatar
+
+  - id: user-create-user
+    method: POST
+    path: /users
+    kind: handler
+    handler: user.create_user
+    auth: public
+
+  - id: user-create-account
+    method: POST
+    path: /accounts
+    kind: handler
+    handler: user.create_account
+    auth: public
+
+  # 两个 exists 端点是纯透传：gRPC 响应字段（identifier/exists）与现有 DTO 完全一致，
+  # 因此用 kind: rpc 走通用转码，作为路由表驱动 rpc 的默认示例。
+  - id: user-exists
+    method: GET
+    path: /users/exists
+    kind: rpc
+    upstream: { service: identity, call: user.v1.User/ExistsByIdentifier }
+    auth: public
+
+  - id: account-exists
+    method: GET
+    path: /accounts/exists
+    kind: rpc
+    upstream: { service: identity, call: user.v1.User/ExistsByIdentifier }
+    auth: public
+
+  - id: user-get-by-identifier
+    method: GET
+    path: /users/:identifier
+    kind: handler
+    handler: user.get_user_by_identifier
+    auth: public
+
+  - id: account-get-by-identifier
+    method: GET
+    path: /accounts/:identifier
+    kind: handler
+    handler: user.get_account_by_identifier
+    auth: public
+
+  # ---- friends ----
+  - id: friends-add
+    method: POST
+    path: /friends
+    kind: handler
+    handler: friends.add_friend
+
+  - id: friends-list
+    method: GET
+    path: /friends
+    kind: handler
+    handler: friends.list_friends
+
+  - id: friends-list-requests
+    method: GET
+    path: /friends/requests
+    kind: handler
+    handler: friends.list_friend_requests
+
+  - id: friends-accept-request
+    method: POST
+    path: /friends/requests/:user_id/accept
+    kind: handler
+    handler: friends.accept_friend_request
+
+  - id: friends-reject-request
+    method: POST
+    path: /friends/requests/:user_id/reject
+    kind: handler
+    handler: friends.reject_friend_request
+
+  - id: friends-delete
+    method: DELETE
+    path: /friends/:user_id
+    kind: handler
+    handler: friends.delete_friend
+
+  - id: friends-get
+    method: GET
+    path: /friends/:user_id
+    kind: handler
+    handler: friends.get_friendship
+
+  # ---- groups ----
+  - id: groups-create
+    method: POST
+    path: /groups
+    kind: handler
+    handler: groups.create_group
+
+  - id: groups-list
+    method: GET
+    path: /groups
+    kind: handler
+    handler: groups.list_groups
+
+  - id: groups-get
+    method: GET
+    path: /groups/:group_id
+    kind: handler
+    handler: groups.get_group
+
+  - id: groups-update
+    method: PATCH
+    path: /groups/:group_id
+    kind: handler
+    handler: groups.update_group
+
+  - id: groups-add-member
+    method: POST
+    path: /groups/:group_id/members
+    kind: handler
+    handler: groups.add_member
+
+  - id: groups-list-members
+    method: GET
+    path: /groups/:group_id/members
+    kind: handler
+    handler: groups.list_members
+
+  - id: groups-kick-member
+    method: DELETE
+    path: /groups/:group_id/members/:user_id
+    kind: handler
+    handler: groups.kick_member
+
+  - id: groups-leave
+    method: DELETE
+    path: /groups/:group_id/members/me
+    kind: handler
+    handler: groups.leave_group
+
+  # ---- messages ----
+  - id: msg-send
+    method: POST
+    path: /messages
+    kind: handler
+    handler: msg.send_message
+
+  - id: msg-pull
+    method: GET
+    path: /conversations/:conversation_id/messages
+    kind: handler
+    handler: msg.pull_messages
+
+  - id: msg-seqs
+    method: GET
+    path: /conversations/seqs
+    kind: handler
+    handler: msg.get_conversation_seqs
+
+  - id: msg-mark-read
+    method: POST
+    path: /conversations/:conversation_id/read
+    kind: handler
+    handler: msg.mark_conversation_as_read
+
+  - id: msg-create-feedback
+    method: POST
+    path: /api/feedback
+    kind: handler
+    handler: msg.create_feedback
+
+  # ---- media ----
+  - id: media-create-upload
+    method: POST
+    path: /media/uploads
+    kind: handler
+    handler: media.create_upload_intent
+
+  - id: media-complete-upload
+    method: POST
+    path: /media/uploads/:media_id/complete
+    kind: handler
+    handler: media.complete_upload
+
+  - id: media-download-url
+    method: GET
+    path: /media/:media_id/download-url
+    kind: handler
+    handler: media.get_download_url
+
+  - id: media-avatar
+    method: GET
+    path: /media/avatars/:media_id
+    kind: handler
+    handler: media.get_avatar
+    auth: public
+
+  # ---- admin（auth 由表下发；admin 账号闸仍在 handler 链里，避免重复 RPC）----
+  - id: admin-dashboard
+    method: GET
+    path: /admin/dashboard
+    kind: handler
+    handler: admin.dashboard
+
+  - id: admin-conversation-messages
+    method: GET
+    path: /admin/conversations/:conversation_id/messages
+    kind: handler
+    handler: admin.get_conversation_messages
+
+  - id: admin-search-users
+    method: GET
+    path: /admin/users
+    kind: handler
+    handler: admin.search_users
+
+  - id: admin-get-user
+    method: GET
+    path: /admin/users/:account_id
+    kind: handler
+    handler: admin.get_user
+
+  - id: admin-user-friends
+    method: GET
+    path: /admin/users/:account_id/friends
+    kind: handler
+    handler: admin.get_user_friends
+
+  - id: admin-create-test-account
+    method: POST
+    path: /admin/test-accounts
+    kind: handler
+    handler: admin.create_test_account
+
+  - id: admin-user-conversations
+    method: GET
+    path: /admin/users/:account_id/conversations
+    kind: handler
+    handler: admin.get_user_conversations
+
+  - id: admin-feedback-list
+    method: GET
+    path: /api/admin/feedback
+    kind: handler
+    handler: admin.list_feedback
+
+  - id: admin-feedback-get
+    method: GET
+    path: /api/admin/feedback/:feedback_id
+    kind: handler
+    handler: admin.get_feedback
+
+  - id: admin-feedback-update
+    method: PATCH
+    path: /api/admin/feedback/:feedback_id
+    kind: handler
+    handler: admin.update_feedback
+
+  - id: admin-task-report-list
+    method: GET
+    path: /api/admin/task-reports
+    kind: handler
+    handler: admin.list_task_reports
+
+  - id: admin-task-report-ingest
+    method: POST
+    path: /api/admin/task-reports
+    kind: handler
+    handler: admin.ingest_task_report

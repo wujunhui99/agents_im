@@ -10,6 +10,8 @@ import (
 	"github.com/wujunhui99/agents_im/service/social/rpc/groupsclient"
 	"github.com/zeromicro/go-zero/rest"
 	"github.com/zeromicro/go-zero/zrpc"
+
+	"google.golang.org/grpc"
 )
 
 var (
@@ -22,11 +24,12 @@ var (
 // ServiceContext 持有 media-api(BFF) 的下游 rpc 客户端。下载授权（EPIC #527 §4，#532）在这一层
 // 聚合：MsgRPC/FriendsRPC/GroupsRPC 做链路校验 + 私聊单向好友 / 群成员判定，再调 ResourceRPC 纯签发。
 type ServiceContext struct {
-	Config      config.Config
-	ResourceRPC mediaclient.Media
-	MsgRPC      msgclient.Msg
-	FriendsRPC  friendsclient.Friends
-	GroupsRPC   groupsclient.Groups
+	Config       config.Config
+	ResourceConn *grpc.ClientConn
+	ResourceRPC  mediaclient.Media
+	MsgRPC       msgclient.Msg
+	FriendsRPC   friendsclient.Friends
+	GroupsRPC    groupsclient.Groups
 	// DeviceAuth：gateway/internal/auth 的 JWT + 活跃会话中间件（共享一套鉴权）。
 	DeviceAuth rest.Middleware
 }
@@ -61,12 +64,13 @@ func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceCon
 		return nil, err
 	}
 	return &ServiceContext{
-		Config:      c,
-		ResourceRPC: mediaclient.NewMedia(mediaCli),
-		MsgRPC:      msgclient.NewMsg(msgCli),
-		FriendsRPC:  friendsclient.NewFriends(friendsCli),
-		GroupsRPC:   groupsclient.NewGroups(groupsCli),
-		DeviceAuth:  deviceAuth,
+		ResourceConn: mediaCli.Conn(),
+		Config:       c,
+		ResourceRPC:  mediaclient.NewMedia(mediaCli),
+		MsgRPC:       msgclient.NewMsg(msgCli),
+		FriendsRPC:   friendsclient.NewFriends(friendsCli),
+		GroupsRPC:    groupsclient.NewGroups(groupsCli),
+		DeviceAuth:   deviceAuth,
 	}, nil
 }
 

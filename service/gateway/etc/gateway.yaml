@@ -8,6 +8,10 @@ Host: 0.0.0.0
 Port: 8080
 WSPort: 8084
 
+# HTTP 路由表（ConfigMap agents-im-routes 的本地副本）。相对路径按本配置文件
+# 所在目录解析；环境变量 GATEWAY_ROUTES_FILE 优先。
+RoutesFile: ../../../deploy/k8s/etc/routes.yaml
+
 Auth:
   AccessSecret: dev-jwt-secret-change-me
   AccessExpire: 86400

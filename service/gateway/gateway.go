@@ -20,13 +20,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 	"github.com/zeromicro/go-zero/core/conf"
-	"github.com/zeromicro/go-zero/rest"
 	"github.com/zeromicro/go-zero/rest/httpx"
 	"github.com/zeromicro/go-zero/zrpc"
 	"google.golang.org/grpc"
@@ -40,20 +40,14 @@ import (
 	gatewayauth "github.com/wujunhui99/agents_im/service/gateway/internal/auth"
 	"github.com/wujunhui99/agents_im/service/gateway/internal/config"
 	gatewaypush "github.com/wujunhui99/agents_im/service/gateway/internal/gateway"
-	adminhandler "github.com/wujunhui99/agents_im/service/gateway/internal/http/admin/handler"
 	adminsvc "github.com/wujunhui99/agents_im/service/gateway/internal/http/admin/svc"
-	authhandler "github.com/wujunhui99/agents_im/service/gateway/internal/http/auth/handler"
 	authsvc "github.com/wujunhui99/agents_im/service/gateway/internal/http/auth/svc"
-	friendshandler "github.com/wujunhui99/agents_im/service/gateway/internal/http/friends/handler"
 	friendssvc "github.com/wujunhui99/agents_im/service/gateway/internal/http/friends/svc"
-	groupshandler "github.com/wujunhui99/agents_im/service/gateway/internal/http/groups/handler"
 	groupssvc "github.com/wujunhui99/agents_im/service/gateway/internal/http/groups/svc"
-	mediahandler "github.com/wujunhui99/agents_im/service/gateway/internal/http/media/handler"
 	mediasvc "github.com/wujunhui99/agents_im/service/gateway/internal/http/media/svc"
-	msghandler "github.com/wujunhui99/agents_im/service/gateway/internal/http/msg/handler"
 	msgsvc "github.com/wujunhui99/agents_im/service/gateway/internal/http/msg/svc"
-	userhandler "github.com/wujunhui99/agents_im/service/gateway/internal/http/user/handler"
 	usersvc "github.com/wujunhui99/agents_im/service/gateway/internal/http/user/svc"
+	"github.com/wujunhui99/agents_im/service/gateway/internal/routes"
 	gatewayws "github.com/wujunhui99/agents_im/service/gateway/internal/ws"
 	wsbackend "github.com/wujunhui99/agents_im/service/gateway/internal/ws/backend"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
@@ -73,12 +67,7 @@ func run(configFile string) {
 	var c config.Config
 	conf.MustLoad(configFile, &c, conf.UseEnv())
 
-	// rest.MustNewServer 在构造时会启动 go-zero 的 trace agent（core/trace 的 sync.Once），
-	// 无论 Telemetry 是否配置都会覆盖 otel 全局 provider。先构造它、再初始化共享 tracing，
-	// 保证 HTTP 与 WS 两侧的 span 走同一个 provider。
 	httpx.SetErrorHandlerCtx(response.GoZeroErrorHandlerCtx)
-	apiServer := rest.MustNewServer(c.RestConf, rest.WithUnauthorizedCallback(response.GoZeroUnauthorizedCallback))
-	defer apiServer.Stop()
 
 	shutdownTracing, err := observability.InitServiceTracing(context.Background(), c.Tracing, c.Name)
 	if err != nil {
@@ -155,14 +144,68 @@ func run(configFile string) {
 		log.Fatalf("build media api context: %v", err)
 	}
 
-	registerHTTPObservabilityHandlers(apiServer, c.Name, wsServer, messageBackend, presenceStore)
-	userhandler.RegisterHandlers(apiServer, userCtx)
-	authhandler.RegisterHandlers(apiServer, authCtx)
-	friendshandler.RegisterHandlers(apiServer, friendsCtx)
-	groupshandler.RegisterHandlers(apiServer, groupsCtx)
-	msghandler.RegisterHandlers(apiServer, msgCtx)
-	adminhandler.RegisterHandlers(apiServer, adminCtx)
-	mediahandler.RegisterHandlers(apiServer, mediaCtx)
+	// --- HTTP API face: config-driven route table (ConfigMap + hot reload) ---
+	// Probes stay code-registered by name but are still routed through the table, so
+	// the ConfigMap decides they are served; health endpoints never require auth.
+	probes := map[string]http.HandlerFunc{
+		"healthz": healthHandler(c.Name),
+		"readyz": health.ReadinessHandler(c.Name, func(*http.Request) []health.Check {
+			return []health.Check{
+				health.ComponentCheck("http_domains", true, "wired"),
+				health.ComponentCheck("websocket_server", wsServer.Ready() == nil, readinessMessage(wsServer.Ready())),
+				health.ComponentCheck("message_backend", messageBackend != nil, "configured"),
+				health.ComponentCheck("presence_store", presenceStore != nil, "configured"),
+			}
+		}),
+		"metrics": observability.MetricsHandler(),
+	}
+	contexts := httpDomainContexts{
+		User:    userCtx,
+		Auth:    authCtx,
+		Friends: friendsCtx,
+		Groups:  groupsCtx,
+		Msg:     msgCtx,
+		Admin:   adminCtx,
+		Media:   mediaCtx,
+	}
+	catalog, err := buildUpstreamCatalog(contexts)
+	if err != nil {
+		log.Fatalf("build upstream catalog: %v", err)
+	}
+	handlers, err := buildHandlerRegistry(contexts, probes)
+	if err != nil {
+		log.Fatalf("build handler registry: %v", err)
+	}
+	routeManager, err := routes.NewManager(routes.ManagerOptions{
+		Path: resolveRoutesFile(configFile, c.RoutesFile),
+		Options: routes.Options{
+			Handlers: handlers,
+			Catalog:  catalog,
+			Roles:    routes.NewAdminRoleResolver(contexts.Admin.AdminConn),
+			Auth:     routes.Middleware(httpAuth),
+		},
+	})
+	if err != nil {
+		// Startup failure first: an unknown routing table must never serve traffic.
+		log.Fatalf("gateway routes: %v", err)
+	}
+	routeStats := routeManager.Stats()
+	log.Printf("gateway http routes file=%s version=%d total=%d rpc=%d handler=%d",
+		routeStats.ConfigPath, routeStats.Version, routeStats.Total, routeStats.RPC, routeStats.Handler)
+	routeCtx, stopRouteWatcher := context.WithCancel(context.Background())
+	defer stopRouteWatcher()
+	go routeManager.Run(routeCtx)
+
+	apiServer := &http.Server{
+		Addr:              fmt.Sprintf("%s:%d", c.Host, c.Port),
+		Handler:           observability.TraceMiddleware(routeManager),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	apiErrCh := make(chan error, 1)
+	go func() {
+		log.Printf("%s http api listening on %s", c.Name, apiServer.Addr)
+		apiErrCh <- apiServer.ListenAndServe()
+	}()
 
 	// --- WebSocket face (port 8084): /ws + internal delivery/presence + probes ---
 	wsMux := newWSMux(c.Name, wsServer, messageBackend, presenceStore)
@@ -176,11 +219,6 @@ func run(configFile string) {
 	go func() {
 		log.Printf("%s websocket/http listening on %s", c.Name, wsServerHTTP.Addr)
 		wsErrCh <- wsServerHTTP.ListenAndServe()
-	}()
-
-	go func() {
-		log.Printf("%s http api listening on %s:%d", c.Name, c.Host, c.Port)
-		apiServer.Start()
 	}()
 
 	// 下行推送 gRPC server（03 §6.2）：service/push 经 k8s headless DNS 广播
@@ -197,6 +235,10 @@ func run(configFile string) {
 		if err != nil && err != http.ErrServerClosed {
 			log.Fatalf("gateway websocket server failed: %v", err)
 		}
+	case err := <-apiErrCh:
+		if err != nil && err != http.ErrServerClosed {
+			log.Fatalf("gateway http api server failed: %v", err)
+		}
 	case err := <-grpcErrCh:
 		if err != nil {
 			log.Fatalf("gateway push grpc server failed: %v", err)
@@ -211,7 +253,9 @@ func run(configFile string) {
 	if err := wsServerHTTP.Shutdown(ctx); err != nil {
 		log.Printf("shutdown gateway websocket server: %v", err)
 	}
-	apiServer.Stop()
+	if err := apiServer.Shutdown(ctx); err != nil {
+		log.Printf("shutdown gateway http server: %v", err)
+	}
 }
 
 // newWSMux builds the 8084 HTTP surface: the WebSocket upgrade endpoint, the
@@ -233,21 +277,22 @@ func newWSMux(serviceName string, wsServer *gatewayws.Server, backend gatewayws.
 	return mux
 }
 
-// registerHTTPObservabilityHandlers mounts the 8080 probes. Readiness now reflects
-// the whole gateway process, so it also reports the WebSocket face.
-func registerHTTPObservabilityHandlers(server *rest.Server, serviceName string, wsServer *gatewayws.Server, backend gatewayws.MessageBackend, presenceStore presence.PresenceStore) {
-	server.AddRoutes([]rest.Route{
-		{Method: http.MethodGet, Path: "/healthz", Handler: healthHandler(serviceName)},
-		{Method: http.MethodGet, Path: "/readyz", Handler: health.ReadinessHandler(serviceName, func(*http.Request) []health.Check {
-			return []health.Check{
-				health.ComponentCheck("http_domains", true, "wired"),
-				health.ComponentCheck("websocket_server", wsServer.Ready() == nil, readinessMessage(wsServer.Ready())),
-				health.ComponentCheck("message_backend", backend != nil, "configured"),
-				health.ComponentCheck("presence_store", presenceStore != nil, "configured"),
-			}
-		})},
-		{Method: http.MethodGet, Path: "/metrics", Handler: observability.MetricsHandler()},
-	})
+// resolveRoutesFile picks the live route table path. GATEWAY_ROUTES_FILE wins over
+// the config value; relative paths resolve against the -f config file so local
+// go run works from any working directory; the final default is the ConfigMap
+// mount point /config/routes.yaml.
+func resolveRoutesFile(configFile, configured string) string {
+	path := strings.TrimSpace(os.Getenv("GATEWAY_ROUTES_FILE"))
+	if path == "" {
+		path = strings.TrimSpace(configured)
+	}
+	if path == "" {
+		path = "/config/routes.yaml"
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(filepath.Dir(configFile), path)
+	}
+	return filepath.Clean(path)
 }
 
 func healthHandler(serviceName string) http.HandlerFunc {
