@@ -1,6 +1,10 @@
 Name: msg-rpc
 ListenOn: 0.0.0.0:9098
 
+# 关闭 go-zero 的逐条 SQL info 日志（issue #704 P0-1）：只保留 error。
+Log:
+  Level: error
+
 DataSource: ${DATABASE_URL}
 
 # UserRPC：AI 托管 agent-create 工具路径账号读写经属主 user-rpc（gate #550，脱 internal accountRepo）。
@@ -20,6 +24,30 @@ GroupsRPC:
   Endpoints:
     - 127.0.0.1:9093
   Timeout: 5000
+
+# FriendsRPC：单聊好友校验经属主 friends-rpc（与 groups 同属 social-rpc）。
+FriendsRPC:
+  Endpoints:
+    - 127.0.0.1:9093
+  Timeout: 5000
+
+CacheRedis:
+  Addr: ${REDIS_ADDR}
+  Password: ${REDIS_PASSWORD}
+  DB: ${REDIS_DB}
+
+GroupMemberCache:
+  TTLSeconds: 45
+RelationCache:
+  TTLSeconds: 60
+
+Pipeline:
+  Buffer: 4096
+  Workers: 8
+  StateBuffer: 8192
+  StateWorkers: 4
+  StateBatchSize: 32
+  StateEnqueueTimeoutMs: 2000
 
 # go-zero 自带 tracing：本地上报到 docker-compose 的 tempo（OTLP gRPC）。
 Telemetry:

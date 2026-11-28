@@ -16,6 +16,7 @@ import (
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/groupsrpc"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/model"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/pipeline"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/stateapply"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/svc"
 	"github.com/wujunhui99/agents_im_protocol/msg/v1"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -24,19 +25,29 @@ import (
 // ---- fake data layer -------------------------------------------------------
 //
 // The goctl model interfaces are large; the fakes embed them (nil) and override
-// only the methods the synchronous write path uses. Any unexpected call panics,
-// which is itself an assertion about the write path's SQL surface.
+// only the methods the write path and the deferred state applier use. Any
+// unexpected call panics, which is itself an assertion about the write path's SQL
+// surface.
+//
+// Since #704 the write path only touches FindBySenderClient / AllocateSeq /
+// InsertReturning; UpsertVisible / UpsertSenderRead / UpdateAfterMessage are
+// reached exclusively through stateapply.Applier (the async state lane).
 
 type sendTestStore struct {
 	mu     sync.Mutex
 	rows   map[string]*model.Messages // sender\x00client_msg_id -> row
 	maxSeq map[string]int64
 	lastID map[string]string
+	lastAt map[string]int64 // conversation_id -> last_message_at set by UpdateAfterMessage
 
-	inserts     int
-	visibleCall int
-	readCall    int
-	visibleIDs  []string
+	inserts int
+
+	// Deferred state observations (written by stateapply.Applier).
+	visibleCall   int
+	readCall      int
+	visibleIDs    []string
+	visibleStarts []int64
+	readSeqs      []int64
 
 	// hideExistingOnce makes the first FindBySenderClient miss an already
 	// committed row, simulating a concurrent duplicate that only surfaces as the
@@ -50,6 +61,7 @@ func newSendTestStore() *sendTestStore {
 		rows:   map[string]*model.Messages{},
 		maxSeq: map[string]int64{},
 		lastID: map[string]string{},
+		lastAt: map[string]int64{},
 	}
 }
 
@@ -106,19 +118,26 @@ type sendFakeThreads struct {
 
 func (f sendFakeThreads) WithSession(sqlx.Session) model.ConversationThreadsModel { return f }
 
-func (f sendFakeThreads) UpsertAndLock(_ context.Context, conversationID string, _ model.UpsertConversationParams) (int64, error) {
+// AllocateSeq mirrors `update conversation_threads set max_seq = max_seq + 1
+// returning max_seq`: the seq is handed out under the model's lock and is what
+// the write path commits with.
+func (f sendFakeThreads) AllocateSeq(_ context.Context, conversationID string, _ model.UpsertConversationParams) (int64, error) {
 	f.store.mu.Lock()
 	defer f.store.mu.Unlock()
+	f.store.maxSeq[conversationID]++
 	return f.store.maxSeq[conversationID], nil
 }
 
-func (f sendFakeThreads) UpdateAfterMessage(_ context.Context, conversationID, serverMsgID string, seq int64, _ time.Time) error {
+// UpdateAfterMessage mirrors the `where conversation_id = $1 and max_seq = $2`
+// guard: only the conversation's current last message may move the preview.
+func (f sendFakeThreads) UpdateAfterMessage(_ context.Context, conversationID, serverMsgID string, seq int64, sendTime time.Time) error {
 	f.store.mu.Lock()
 	defer f.store.mu.Unlock()
-	if seq > f.store.maxSeq[conversationID] {
-		f.store.maxSeq[conversationID] = seq
-		f.store.lastID[conversationID] = serverMsgID
+	if seq != f.store.maxSeq[conversationID] {
+		return nil
 	}
+	f.store.lastID[conversationID] = serverMsgID
+	f.store.lastAt[conversationID] = sendTime.UnixMilli()
 	return nil
 }
 
@@ -129,18 +148,20 @@ type sendFakeStates struct {
 
 func (f sendFakeStates) WithSession(sqlx.Session) model.UserConversationStatesModel { return f }
 
-func (f sendFakeStates) UpsertVisible(_ context.Context, userIDs []string, _ string, _ int64) error {
+func (f sendFakeStates) UpsertVisible(_ context.Context, userIDs []string, _ string, visibleStartSeq int64) error {
 	f.store.mu.Lock()
 	defer f.store.mu.Unlock()
 	f.store.visibleCall++
 	f.store.visibleIDs = append([]string(nil), userIDs...)
+	f.store.visibleStarts = append(f.store.visibleStarts, visibleStartSeq)
 	return nil
 }
 
-func (f sendFakeStates) UpsertSenderRead(_ context.Context, _, _ string, _ int64) error {
+func (f sendFakeStates) UpsertSenderRead(_ context.Context, _, _ string, seq int64) error {
 	f.store.mu.Lock()
 	defer f.store.mu.Unlock()
 	f.store.readCall++
+	f.store.readSeqs = append(f.store.readSeqs, seq)
 	return nil
 }
 
@@ -185,18 +206,57 @@ func mustTestMsgIDGen(t *testing.T) *idgen.RoutedFlake {
 	return gen
 }
 
+// fakeFriendshipChecker answers single-chat friendship checks and counts RPCs so
+// tests can prove the relation cache short-circuits them.
+type fakeFriendshipChecker struct {
+	mu      sync.Mutex
+	friends bool
+	err     error
+	calls   int
+	lastA   string
+	lastB   string
+}
+
+func (f *fakeFriendshipChecker) AreFriends(_ context.Context, userID, friendID string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	f.lastA, f.lastB = userID, friendID
+	return f.friends, f.err
+}
+
+func (f *fakeFriendshipChecker) callCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls
+}
+
 type sendTestEnv struct {
-	svcCtx *svc.ServiceContext
-	store  *sendTestStore
-	pusher *fakePusher
-	pipe   *pipeline.Pipeline
+	svcCtx  *svc.ServiceContext
+	store   *sendTestStore
+	pusher  *fakePusher
+	pipe    *pipeline.Pipeline
+	friends *fakeFriendshipChecker
+	applier *stateapply.Applier
 }
 
 func newSendTestEnv(t *testing.T, buffer int) *sendTestEnv {
 	t.Helper()
+	return newSendTestEnvWithFriends(t, buffer, true)
+}
+
+func newSendTestEnvWithFriends(t *testing.T, buffer int, friends bool) *sendTestEnv {
+	t.Helper()
 	store := newSendTestStore()
 	pusher := &fakePusher{}
-	pipe, err := pipeline.New(pipeline.Config{Buffer: buffer, Workers: 1, EnqueueTimeout: time.Second}, pusher)
+	friendship := &fakeFriendshipChecker{friends: friends}
+
+	messages := sendFakeMessages{store: store}
+	threads := sendFakeThreads{store: store}
+	states := sendFakeStates{store: store}
+	applier := stateapply.New(messages, threads, states)
+
+	pipe, err := pipeline.New(pipeline.Config{Buffer: buffer, Workers: 1, EnqueueTimeout: time.Second}, pusher, applier)
 	if err != nil {
 		t.Fatalf("build pipeline: %v", err)
 	}
@@ -205,16 +265,41 @@ func newSendTestEnv(t *testing.T, buffer int) *sendTestEnv {
 
 	return &sendTestEnv{
 		svcCtx: &svc.ServiceContext{
-			Messages: sendFakeMessages{store: store},
-			Threads:  sendFakeThreads{store: store},
-			States:   sendFakeStates{store: store},
-			MsgIDGen: mustTestMsgIDGen(t),
-			Pipeline: pipe,
+			Messages:     messages,
+			Threads:      threads,
+			States:       states,
+			MsgIDGen:     mustTestMsgIDGen(t),
+			Pipeline:     pipe,
+			StateApplier: applier,
+			Friends:      friendship,
 		},
-		store:  store,
-		pusher: pusher,
-		pipe:   pipe,
+		store:   store,
+		pusher:  pusher,
+		pipe:    pipe,
+		friends: friendship,
+		applier: applier,
 	}
+}
+
+// waitForStateRows waits until the async state lane has applied wantVisible /
+// wantRead state writes (the two-phase write defers them past the ACK).
+func (e *sendTestEnv) waitForStateRows(t *testing.T, wantVisible, wantRead int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		e.store.mu.Lock()
+		visible, read := e.store.visibleCall, e.store.readCall
+		e.store.mu.Unlock()
+		if visible >= wantVisible && read >= wantRead {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	e.store.mu.Lock()
+	visible, read := e.store.visibleCall, e.store.readCall
+	e.store.mu.Unlock()
+	t.Fatalf("timed out waiting for deferred state rows: visible=%d (want %d) read=%d (want %d)",
+		visible, wantVisible, read, wantRead)
 }
 
 func (e *sendTestEnv) waitForDeliveries(t *testing.T, want int) []deliveredEvent {
@@ -270,22 +355,36 @@ func TestSendMessagePersistsSynchronouslyAndAcksRealSeq(t *testing.T) {
 		t.Fatal("server_msg_id is empty")
 	}
 
-	// Transaction wrote the message and advanced the thread's max_seq.
+	// The critical path wrote the message and allocated seq 1; the derived state
+	// rows (visible/read/thread preview) land asynchronously (issue #704 P1) and
+	// must converge to exactly the pre-#704 values.
 	env.store.mu.Lock()
 	inserts := env.store.inserts
 	maxSeq := env.store.maxSeq["single:usr_alice:usr_bob"]
-	lastID := env.store.lastID["single:usr_alice:usr_bob"]
-	visibleCall, readCall := env.store.visibleCall, env.store.readCall
-	visibleIDs := append([]string(nil), env.store.visibleIDs...)
 	env.store.mu.Unlock()
-	if inserts != 1 || maxSeq != 1 || lastID != message.GetServerMsgId() {
-		t.Fatalf("persisted state mismatch inserts=%d maxSeq=%d lastID=%q", inserts, maxSeq, lastID)
+	if inserts != 1 || maxSeq != 1 {
+		t.Fatalf("critical path mismatch inserts=%d maxSeq=%d, want 1/1", inserts, maxSeq)
 	}
-	if visibleCall != 1 || readCall != 1 {
-		t.Fatalf("visibility/read state upserts = %d/%d, want 1/1", visibleCall, readCall)
+
+	env.waitForStateRows(t, 1, 1)
+	env.store.mu.Lock()
+	lastID := env.store.lastID["single:usr_alice:usr_bob"]
+	visibleIDs := append([]string(nil), env.store.visibleIDs...)
+	visibleStarts := append([]int64(nil), env.store.visibleStarts...)
+	readSeqs := append([]int64(nil), env.store.readSeqs...)
+	env.store.mu.Unlock()
+	if lastID != message.GetServerMsgId() {
+		t.Fatalf("thread last_message_id = %q, want %q", lastID, message.GetServerMsgId())
 	}
 	if len(visibleIDs) != 2 {
 		t.Fatalf("visible participants = %v, want sender+receiver", visibleIDs)
+	}
+	// Single chats keep visible_start_seq = 0 (unchanged from before #704).
+	if len(visibleStarts) != 1 || visibleStarts[0] != 0 {
+		t.Fatalf("single-chat visible_start_seq = %v, want [0]", visibleStarts)
+	}
+	if len(readSeqs) != 1 || readSeqs[0] != 1 {
+		t.Fatalf("sender read seq = %v, want [1]", readSeqs)
 	}
 
 	events := env.waitForDeliveries(t, 1)
@@ -477,7 +576,7 @@ func TestSendMessageGroupMembership(t *testing.T) {
 func TestSendMessageBackpressureRejectsBeforeWrite(t *testing.T) {
 	store := newSendTestStore()
 	pusher := &fakePusher{}
-	pipe, err := pipeline.New(pipeline.Config{Buffer: 10, Workers: 1, EnqueueTimeout: 10 * time.Millisecond}, pusher)
+	pipe, err := pipeline.New(pipeline.Config{Buffer: 10, Workers: 1, EnqueueTimeout: 10 * time.Millisecond}, pusher, nil)
 	if err != nil {
 		t.Fatalf("build pipeline: %v", err)
 	}
@@ -494,6 +593,7 @@ func TestSendMessageBackpressureRejectsBeforeWrite(t *testing.T) {
 		States:   sendFakeStates{store: store},
 		MsgIDGen: mustTestMsgIDGen(t),
 		Pipeline: pipe,
+		Friends:  &fakeFriendshipChecker{friends: true},
 	}
 
 	_, err = NewSendMessageLogic(context.Background(), svcCtx).SendMessage(singleTextRequest("cmid-saturated", "hello"))
@@ -518,7 +618,7 @@ func TestSendMessageBackpressureRejectsBeforeWrite(t *testing.T) {
 func TestSendMessageDroppedDeliveryStillAcksSuccess(t *testing.T) {
 	store := newSendTestStore()
 	pusher := &fakePusher{}
-	pipe, err := pipeline.New(pipeline.Config{Buffer: 2, Workers: 1, EnqueueTimeout: 10 * time.Millisecond}, pusher)
+	pipe, err := pipeline.New(pipeline.Config{Buffer: 2, Workers: 1, EnqueueTimeout: 10 * time.Millisecond}, pusher, nil)
 	if err != nil {
 		t.Fatalf("build pipeline: %v", err)
 	}
@@ -528,11 +628,13 @@ func TestSendMessageDroppedDeliveryStillAcksSuccess(t *testing.T) {
 		t.Fatalf("close pipeline: %v", err)
 	}
 	svcCtx := &svc.ServiceContext{
-		Messages: sendFakeMessages{store: store},
-		Threads:  sendFakeThreads{store: store},
-		States:   sendFakeStates{store: store},
-		MsgIDGen: mustTestMsgIDGen(t),
-		Pipeline: pipe,
+		Messages:     sendFakeMessages{store: store},
+		Threads:      sendFakeThreads{store: store},
+		States:       sendFakeStates{store: store},
+		MsgIDGen:     mustTestMsgIDGen(t),
+		Pipeline:     pipe,
+		StateApplier: stateapply.New(sendFakeMessages{store: store}, sendFakeThreads{store: store}, sendFakeStates{store: store}),
+		Friends:      &fakeFriendshipChecker{friends: true},
 	}
 
 	resp, err := NewSendMessageLogic(context.Background(), svcCtx).SendMessage(singleTextRequest("cmid-drop", "hello"))
@@ -559,6 +661,7 @@ func TestSendMessageWithoutPipelineFailsLoud(t *testing.T) {
 		Threads:  sendFakeThreads{store: store},
 		States:   sendFakeStates{store: store},
 		MsgIDGen: mustTestMsgIDGen(t),
+		Friends:  &fakeFriendshipChecker{friends: true},
 	}
 	if _, err := NewSendMessageLogic(context.Background(), svcCtx).SendMessage(singleTextRequest("cmid-nopipe", "hello")); err == nil {
 		t.Fatal("expected explicit failure without a delivery pipeline")

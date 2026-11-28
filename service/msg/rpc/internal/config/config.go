@@ -1,6 +1,7 @@
 package config
 
 import (
+	appconfig "github.com/wujunhui99/agents_im/pkg/config"
 	"github.com/zeromicro/go-zero/zrpc"
 )
 
@@ -18,6 +19,10 @@ type Config struct {
 	// groups-rpc ListMembers（#617，脱 internal GroupsLogic 直读；单向叶子调用，不成环）。
 	GroupsRPC zrpc.RpcClientConf `json:",optional"`
 
+	// FriendsRPC：单聊发送前的好友校验经属主 friends-rpc GetFriendship（issue #704 P0-3）。
+	// friends.v1 与 groups.v1 同进程（social-rpc）同端口；缺省时复用 GroupsRPC 的连接配置。
+	FriendsRPC zrpc.RpcClientConf `json:",optional"`
+
 	// Gateway 是进程内投递管道的下行推送目标（target-architecture-v2 §5.2）：
 	// worker 调 gateway.v1.GatewayService/BatchPushOneMsg，headless Service 全实例广播。
 	// 缺失时启动失败（失败优先）；env MESSAGES_GATEWAY_TARGET 可覆盖。
@@ -25,6 +30,22 @@ type Config struct {
 
 	// Pipeline 是进程内异步投递管道参数；零值走 pipeline 包默认值（4096/8/2s/10s）。
 	Pipeline PipelineConfig `json:",optional"`
+
+	// CacheRedis 是 msg-rpc 进程内共享的 Redis 连接（群成员 / 单聊关系缓存用）。
+	// 缺省时缓存自动禁用（每次 SendMessage 仍走 RPC）。REDIS_ADDR/REDIS_PASSWORD/
+	// REDIS_DB 由 env 覆盖（与其它服务同一套 env）。
+	//
+	// 注意不能叫 `Redis`：zrpc.RpcServerConf → service.ServiceConf 里已有同名的
+	// go-zero 缓存配置（redis.RedisKeyConf，要求 Host），同名字段会被它的校验拦下
+	// （`field "redis.Host" is not set`）。identity-rpc 的 SessionRedis 同理。
+	CacheRedis appconfig.RedisConfig `json:",optional"`
+
+	// GroupMemberCache 配置 SendMessage 的群成员校验缓存（issue #704 P0-2）。
+	GroupMemberCache GroupMemberCacheConfig `json:",optional"`
+
+	// RelationCache 配置单聊好友关系缓存（issue #704 P0-3）。TTL 决定"加好友后多久
+	// 能发单聊"的最终一致窗口（有效值收敛到 30–300s，默认 60s）。
+	RelationCache RelationCacheConfig `json:",optional"`
 
 	// Snowflake 配置 message_id 雪花生成器的机器位（EPIC #527 §0：多副本同毫秒不碰撞）。
 	Snowflake SnowflakeConfig `json:",optional"`
@@ -50,6 +71,35 @@ type PipelineConfig struct {
 	Workers              int `json:",optional"`
 	EnqueueTimeoutMillis int `json:",optional"`
 	DrainTimeoutMillis   int `json:",optional"`
+
+	// 两阶段写的异步状态队列（visible/read/thread 更新）。独立于投递队列：
+	// 投递可丢（客户端 pull 补齐），状态行不能丢，所以它有独立容量、独立 worker
+	// 与更长的 enqueue 等待；真排不进时由 logic 同步兜底执行（fail-safe）。
+	StateBuffer           int `json:",optional"`
+	StateWorkers          int `json:",optional"`
+	StateBatchSize        int `json:",optional"`
+	StateEnqueueTimeoutMs int `json:",optional"`
+}
+
+// GroupMemberCacheConfig 配置群成员校验的 Redis 缓存（issue #704 P0-2）。
+// TTL 决定成员变更的最终一致窗口（有效值收敛到 30–60s，默认 45s）。
+type GroupMemberCacheConfig struct {
+	// Disabled 关闭缓存（回滚开关；仍可只靠删 yaml 的 Redis 段达成）。
+	Disabled bool `json:",optional"`
+	// TTLSeconds 是成员集合的缓存有效期；<=0 用默认 45s，越界收敛到 [30,60]。
+	TTLSeconds int `json:",optional"`
+	// KeyPrefix 是缓存 key 前缀，默认 agents_im:group_members。
+	KeyPrefix string `json:",optional"`
+}
+
+// RelationCacheConfig 配置单聊好友关系缓存（issue #704 P0-3）。
+type RelationCacheConfig struct {
+	// Disabled 关闭缓存（回滚开关）。
+	Disabled bool `json:",optional"`
+	// TTLSeconds 是关系缓存有效期；<=0 用默认 60s，越界收敛到 [30,300]。
+	TTLSeconds int `json:",optional"`
+	// KeyPrefix 是缓存 key 前缀，默认 agents_im:relation。
+	KeyPrefix string `json:",optional"`
 }
 
 // SnowflakeConfig 配置 message_id 的 RoutedFlake 生成器。msg HintBits=1（中段最高位单/群区分）。

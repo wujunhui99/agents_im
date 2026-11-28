@@ -25,6 +25,13 @@ const (
 	MetricPipelineEnqueued = "agents_im_messages_pipeline_enqueued_total"
 	MetricPipelineDropped  = "agents_im_messages_pipeline_dropped_total"
 	MetricMessageDelivery  = "agents_im_messages_delivery_total"
+	// 群成员校验缓存（msg-rpc SendMessage）：hit/miss/error。error 表示 Redis 不可用
+	// 后回退到 groups-rpc（fail-open，不拒绝消息）。
+	MetricGroupMemberCache = "agents_im_group_member_cache_total"
+	// 两阶段写的异步状态落库（可见态/已读态/会话末条消息）结果。
+	MetricMessageStateApply = "agents_im_messages_state_apply_total"
+	// 单聊好友关系缓存（msg-rpc SendMessage）：hit/miss/error。
+	MetricRelationCache = "agents_im_relation_cache_total"
 
 	defaultUnknownLabelValue = "unknown"
 )
@@ -94,6 +101,21 @@ var (
 		Name: MetricMessageDelivery,
 		Help: "Messages pipeline gateway delivery attempts by result (delivered/failed).",
 	}, []string{"result"})
+
+	groupMemberCache = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: MetricGroupMemberCache,
+		Help: "Group member set cache lookups by result (hit/miss/error).",
+	}, []string{"result"})
+
+	messageStateApply = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: MetricMessageStateApply,
+		Help: "Async message state applications by result (applied/inline/retried/failed).",
+	}, []string{"result"})
+
+	relationCache = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: MetricRelationCache,
+		Help: "Single-chat friendship cache lookups by result (hit/miss/error).",
+	}, []string{"result"})
 )
 
 func init() {
@@ -110,6 +132,9 @@ func init() {
 		pipelineEnqueued,
 		pipelineDropped,
 		messageDelivery,
+		groupMemberCache,
+		messageStateApply,
+		relationCache,
 	)
 }
 
@@ -143,6 +168,26 @@ func RecordPipelineEnqueued() {
 // reconcile through pull_messages.
 func RecordPipelineDropped() {
 	pipelineDropped.Inc()
+}
+
+// RecordGroupMemberCache counts one group member cache lookup by result
+// (hit / miss / error). error means Redis was unusable and the write path fell
+// back to groups-rpc.
+func RecordGroupMemberCache(result string) {
+	groupMemberCache.WithLabelValues(labelValue(result)).Inc()
+}
+
+// RecordRelationCache counts one single-chat friendship cache lookup by result
+// (hit / miss / error). error means Redis was unusable and the write path fell
+// back to friends-rpc.
+func RecordRelationCache(result string) {
+	relationCache.WithLabelValues(labelValue(result)).Inc()
+}
+
+// RecordMessageStateApply counts one application of the messages write path's
+// deferred state rows by result (applied / retried / failed / inline).
+func RecordMessageStateApply(result string) {
+	messageStateApply.WithLabelValues(labelValue(result)).Inc()
 }
 
 // RecordMessageDelivery counts one pipeline delivery attempt by result
