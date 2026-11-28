@@ -132,6 +132,9 @@ export function MessagesPage({
       url: webSocketUrl,
       token: webSocketToken,
       webSocketFactory,
+      // 二进制协议默认开启；VITE_WS_BINARY=false 可在不回滚服务端的情况下
+      // 让本客户端退回 JSON 文本帧（服务端仍兼容）。
+      binary: import.meta.env.VITE_WS_BINARY !== 'false',
       reconnect: true,
       onAuthFailure,
       onEvent: (event) => {

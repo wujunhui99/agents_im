@@ -24,6 +24,9 @@ func TestGatewayWSConfigTagDefaults(t *testing.T) {
 	if cfg.CommandRateLimitPerSecond != 20 || cfg.CommandRateLimitBurst != 40 {
 		t.Fatalf("gateway ws rate limit defaults mismatch: %+v", cfg)
 	}
+	if cfg.CoalesceWindowMS != 10 || cfg.CoalesceMaxEvents != 128 {
+		t.Fatalf("gateway ws coalescing defaults mismatch: %+v", cfg)
+	}
 }
 
 // TestGatewayWSConfigEnvTagsUseBareNames 锁定 #664 决策1：env 覆盖只 wire 裸名，
@@ -36,6 +39,8 @@ func TestGatewayWSConfigEnvTagsUseBareNames(t *testing.T) {
 		"HeartbeatTimeoutSeconds":   "GATEWAY_WS_HEARTBEAT_TIMEOUT_SECONDS",
 		"CommandRateLimitPerSecond": "GATEWAY_WS_COMMAND_RATE_LIMIT_PER_SECOND",
 		"CommandRateLimitBurst":     "GATEWAY_WS_COMMAND_RATE_LIMIT_BURST",
+		"CoalesceWindowMS":          "GATEWAY_WS_COALESCE_WINDOW_MS",
+		"CoalesceMaxEvents":         "GATEWAY_WS_COALESCE_MAX_EVENTS",
 	}
 	typ := reflect.TypeOf(GatewayWSConfig{})
 	for field, env := range wantEnv {

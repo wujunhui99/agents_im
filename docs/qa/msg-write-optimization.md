@@ -766,3 +766,167 @@ sudo k3s kubectl -n agents-im set image deploy/gateway \
 ```
 
 归档：`/opt/agents-im/images/{gateway,msg-rpc}-batch-msgopt.tar`。
+
+## 16. 二进制 WS 协议 + 下行合并帧（issue #704 P2，2026-11-28）
+
+本节记录 `refactor/claude/issue-704-ws-binary` 的设计与验证。**性能数字是预期区间，
+不是本机/集群实测**（本分支不接触部署与压测，见 §16.10）；基线仍以 §15 的
+单群 10 并发 389.7 msg/s / P50 22.6ms（2C4G）为准。
+
+### 16.1 做了什么
+
+两条链路一起改，全部走同一条下行写路径：
+
+1. **protobuf over WebSocket**：上下行从「一条事件一个 JSON 文本帧」改为
+   「`uint32` 大端长度 + `ws.v1.ClientFrame` / `ServerFrame`」的二进制帧。
+2. **下行合并**：同一连接的事件先进入内存队列，按 10ms（可配 10–20ms）窗口合并，
+   一个 `ServerFrame.events`（repeated）一次 `WriteMessage` 刷出。
+3. **兼容**：握手子协议 `agents-im.ws.v1` 或首帧为 binary 时走二进制；否则保持
+   旧 JSON 文本帧（服务端不改旧行为），Web 端在服务端未选中子协议时自动回退 JSON。
+
+### 16.2 契约（agents_im_protocol v0.5.0）
+
+- 仓库：`github.com/wujunhui99/agents_im_protocol`，tag **v0.5.0**（commit `bafbeb9`，
+  新增 `ws.v1` 包是 compatible change → minor）。
+- 源文件：`proto/ws/v1/ws.proto`；Go 生成：`ws/v1/ws.pb.go`（`make gen`）。
+- 线格式：
+
+  ```
+  binary WebSocket message := uint32_be(payload_len) || payload
+  payload                   := ws.v1.ClientFrame | ws.v1.ServerFrame
+  ```
+
+- `ClientFrame`：`request_id` / `trace_id` + `oneof command`
+  （heartbeat / send_message / pull_messages / get_conversation_seqs /
+  mark_conversation_read），字段与旧 JSON 命令一一对应；未建模的新命令走
+  `RawCommand{command, payload_json}`，不需要为发新命令升协议。
+- `ServerFrame`：`repeated ServerEvent events`。`ServerEvent` 的 oneof 覆盖
+  `message_received` / `message_delivered` / `heartbeat_ack` / `command_ack` /
+  `error`，并有 `RawEvent{type, data_json}` 兜底未建模的 delivery 事件类型；
+  因此二进制连接与 JSON 连接看到的事件集合/顺序一致。
+- `Message` 保留 `server_msg_id` / `client_msg_id` / `seq` / `sender_id` /
+  `content` 等全部现有字段；`content_metadata`（任意 JSON map）用
+  `content_metadata_json` 承载，解码方 `JSON.parse`，语义与 JSON 路径一致。
+
+### 16.3 服务端（msggateway）
+
+- **协商**：`Upgrader.Subprotocols = ["agents-im.ws.v1"]`，握手成功即固定二进制；
+  未带子协议的老连接保持 JSON，若首帧是 binary 则切换为二进制（首帧判定）。
+- **读**：`readLoop` 按 WS message type 分流。binary 校验长度前缀（必须完全匹配、
+  ≤1 MiB）→ `proto.Unmarshal` → `runCommand`。JSON 与 binary 共用同一条
+  `runCommand`（trace / rate limit / request_id / dispatch），行为不分叉。
+- **写**：`Connection.writeResponse` 与 `Connection.writeEvents` 在二进制连接上
+  只做「入队」，由每连接一个 writer goroutine 负责实际写：
+  - 队列分 priority / normal 两道：心跳 ACK、命令错误、协议错误插队先发；
+    普通消息事件保持 enqueue 顺序。
+  - 连接空闲（距上次 flush ≥ 窗口）时**立即 flush**，单条事件没有额外等待；
+    flush 后仍有积压时按窗口合并，持续 fanout 下退化为「每窗口一帧」。
+  - 队列长度触发：单帧最多 `CoalesceMaxEvents`（默认 128）条；不足则继续等窗口。
+  - 同一连接只有一个写者，`writeMu` 串行化 data/control 帧，事件顺序不变。
+- **配置**（`GatewayWS`，有安全默认值）：
+
+  | 配置 | env | 默认 | 说明 |
+  |---|---|---|---|
+  | `CoalesceWindowMS` | `GATEWAY_WS_COALESCE_WINDOW_MS` | 10 | 合并窗口，0 回落 10ms，上限 1000ms |
+  | `CoalesceMaxEvents` | `GATEWAY_WS_COALESCE_MAX_EVENTS` | 128 | 单帧事件上限，上限 1024 |
+
+- 二进制写失败时 writer 关闭 socket，read loop 负责 unregister/清理；push 的
+  per-recipient 结果按「已入队」计 delivered（非阻塞写，失败由连接关闭兜底）。
+  JSON 路径仍同步写、同步回报错误，语义与改造前完全一致。
+
+### 16.4 Web 客户端
+
+- 默认通过 `new WebSocket(url, ["agents-im.ws.v1"])` 提供子协议；`onopen` 后以
+  `socket.protocol` 判定实际编码（服务端忽略子协议 → 空串 → JSON 回退）。
+- 二进制帧解码后按 `ServerFrame.events` 顺序逐条分发：`message_received` /
+  `message_delivered` 走原 `onEvent`，ACK 走原 `onAck`，协议错误走新增的
+  `onProtocolError`（鉴权类错误仍走 `onAuthFailure`）。JSON 帧解析路径不变。
+- 发送：已知命令映射到 `ClientFrame` oneof，未知命令走 `RawCommand`；
+  heartbeat 也走同一 `sendEnvelope`，不再单独拼 JSON。
+- 开关：`binary: false`（或构建期 `VITE_WS_BINARY=false`）停止提供子协议并只发
+  JSON。`MessagesPage` 已接该 env，作为服务端保留 JSON 之外的第二道回滚。
+- 生成产物（提交进仓库，构建离线可复现）：
+  `web/src/api/generated/ws/v1/{ws.proto,ws_pb.js,ws_pb.d.ts}`，
+  生成命令 `npm --prefix web run gen:ws`（`web/scripts/gen-ws-protocol.sh`；
+  工具链 `protobufjs-cli@1.3.3` + `protobufjs@7.6.6`，见 `web/package.json`）。
+  脚本从 `go list -m` 解析的契约模块复制 proto；`pbjs -t static-module -w es6
+  --force-number`，再用 `pbts` 出类型（去掉无用的 `Long` import）。
+
+### 16.5 指标
+
+新增（`pkg/observability/metrics.go`）：
+
+- `agents_im_ws_frames_total{direction,encoding}`：每次读写帧 +1；
+  `direction=inbound|outbound`，`encoding=pb|json`。
+- `agents_im_ws_events_per_frame`：直方图，一条下行帧携带的事件数
+  （JSON 恒为 1；二进制合并帧 >1，用于验证窗口效果）。
+
+建议观察：合并后 `events_per_frame` 的 P50/P90 应随 fanout 并发上升；
+`frames_total{outbound,pb}` 增速应显著低于事件产生速率；`{outbound,json}` 只应来自
+未升级客户端（回退告警信号）。
+
+### 16.6 兼容策略与移除计划
+
+- 服务端同时接受 JSON 文本帧与二进制帧；JSON 路径的 payload/ACK 形状、事件顺序、
+  断线重连/补洞逻辑完全不变，老客户端无需改动。
+- 二进制是子协议协商结果，不是全局开关：同一 gateway 实例可同时服务两类客户端。
+- 移除计划（一个 minor 周期）：
+  1. 本版（v0.5.0 契约 + 本分支 gateway/web）默认二进制，JSON 保留。
+  2. 下一版先让 Web 默认只发二进制、观察 `frames_total{encoding="json"}` 归零。
+  3. 再下一版删除服务端 JSON 分支（`commandFrame`/`writeJSON` 的 WS 文本路径）、
+     删除 web 的 JSON 编解码回退，并把 `ws.v1` 的 `RawCommand` 标记为唯一扩展点。
+
+### 16.7 预期收益（待 lead 实测确认）
+
+| 项 | 预期 | 依据 |
+|---|---|---|
+| WS 下行 CPU | **-30% ~ -50%** | 去掉每事件 JSON marshal + 每事件一次 WriteMessage；合并后 syscall/lock/deadline 次数按帧摊薄 |
+| 整体吞吐 | **+10% ~ +20%** | 下行 fanout 是已定位热点之一（§15 基线接近 CPU 饱和），但写路径/seq 分配仍是瓶颈 |
+| 单条事件延迟 | 不变 | 空闲连接立即 flush；只有 burst 内后续事件最多等一个窗口（≤20ms） |
+| 顺序/语义 | 不变 | 单写者 + 同连接有序队列；事件字段一一映射，客户端解析路径不变 |
+
+这些是**设计预期**，需要 lead 在 2C4G 环境按 §15 相同参数做 A/B（`frames_total`、
+`events_per_frame`、CPU profile）。本分支未执行 SSH/部署/压测。
+
+### 16.8 回滚
+
+按影响面从小到大：
+
+1. **只回 Web**：构建 `VITE_WS_BINARY=false`（或给 client 传 `binary:false`），
+   客户端不再提供子协议，gateway 继续走 JSON 分支，无需重启服务端。
+2. **回 gateway 镜像**：切回上一版 gateway；新 Web 客户端会因服务端不选中子协议
+   自动回退 JSON（`socket.protocol === ""`），不需要同时回滚 Web。
+3. **回契约**：`go get github.com/wujunhui99/agents_im_protocol@v0.4.0` 后
+   `go mod tidy`（go.sum 在回退时重新写入），gateway 代码回退到本分支父提交。
+   契约 v0.5.0 是纯增量（新包），回退不影响其他服务。
+4. **保留项**：JSON 文本帧在过渡期始终可用，是以上所有回滚的兜底。
+
+### 16.9 测试与验证（本分支实际执行）
+
+```bash
+cd /tmp/wt-wsbinary
+go build ./... && go test ./... -count=1 && go vet ./...
+npm --prefix web run build
+npm --prefix web run test:run
+npm --prefix web run lint
+cd /tmp/wt-protocol-ws && make verify && go build ./...
+```
+
+新增覆盖：
+
+- Go `service/gateway/internal/ws/binary_test.go`：子协议协商、二进制 heartbeat /
+  send_message ACK、一个 `ServerFrame` 携带 5 条事件且 seq 顺序保持、坏帧返回
+  `ErrorEvent`、priority 队列顺序、空闲单条事件不被窗口延迟、JSON 回退仍工作。
+- Web `web/src/api/websocketClient.binary.test.ts`：ClientFrame 编解码 roundtrip、
+  未知命令 RawCommand、合并帧多事件按序分发、二进制子协议 + JSON 回退、
+  `binary:false` 不提供子协议、坏帧走 `onMalformedMessage`。
+
+### 16.10 未完成 / 边界
+
+| 项 | 状态 | 说明 |
+|---|---|---|
+| 真实集群 A/B 压测 | **待 lead** | 本会话无部署/压测通道；§16.7 是预期不是测量 |
+| JSON 分支合并窗口 | 未做 | 旧路径保持一事件一帧，避免改变老客户端行为；移除 JSON 时一并删除 |
+| 二进制下行背压上限 | 仅有 4096 事件队列上限 | 超限按写失败处理（unregister），沿用旧路径的失败语义 |
+| 单帧 >1 MiB | 拆帧 | writer 按 half 递归拆成多帧；单条事件仍超限才判失败 |
+| 移动端/其他语言客户端 | 未接 | 契约已提供 Go/TS；Rust 绑定在契约仓库 `rust/build.rs` 已加入 `ws.proto` |

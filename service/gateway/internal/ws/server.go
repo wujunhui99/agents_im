@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -25,6 +26,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/presence"
 	gatewayauth "github.com/wujunhui99/agents_im/service/gateway/internal/auth"
 	gwconfig "github.com/wujunhui99/agents_im/service/gateway/internal/config"
+	wspb "github.com/wujunhui99/agents_im_protocol/ws/v1"
 )
 
 const CommandHeartbeat = gateway.CommandHeartbeat
@@ -72,6 +74,13 @@ type Connection struct {
 	lastSeen  time.Time
 	lastSeenM sync.RWMutex
 	limiter   *commandRateLimiter
+
+	// binary is set once the connection is known to speak the protobuf wire
+	// format: the client offered SubprotocolBinary at the handshake, or its
+	// first frame was a binary frame. It only ever flips false → true.
+	binary atomic.Bool
+	// outbox buffers binary outbound events for the coalescing writer.
+	outbox *outboundQueue
 }
 
 type commandFrame struct {
@@ -189,6 +198,8 @@ func (s *Server) configureWebSocket() {
 		s.origins = originSet(resolved.AllowedOrigins)
 	}
 	s.upgrader.CheckOrigin = s.checkOrigin
+	// 只协商二进制子协议；未提供该子协议的客户端继续使用 JSON 文本帧。
+	s.upgrader.Subprotocols = []string{SubprotocolBinary}
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -243,7 +254,10 @@ func (s *Server) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		ws:          socket,
 		lastSeen:    now,
 		limiter:     newCommandRateLimiter(s.wsConfig, s.now),
+		outbox:      newOutboundQueue(),
 	}
+	// 子协议协商成功即固定二进制；否则等首帧判定（首帧为 binary 时切换）。
+	conn.binary.Store(socket.Subprotocol() == SubprotocolBinary)
 	_ = s.registerPresence(r.Context(), conn)
 	replaced := s.connections.Register(conn)
 	for _, previous := range replaced {
@@ -253,6 +267,7 @@ func (s *Server) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	observability.SetWebSocketConnections(s.connections.Count())
 	log.Printf("websocket_connected trace_id=%s request_id=%s connection_id=%s user_id=%s instance_id=%s", conn.TraceID, conn.RequestID, conn.ID, conn.UserID, conn.InstanceID)
 	defer func() {
+		conn.stopOutbound()
 		s.connections.Unregister(conn.ID)
 		observability.RecordWebSocketConnectionEvent("closed")
 		observability.SetWebSocketConnections(s.connections.Count())
@@ -264,6 +279,7 @@ func (s *Server) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	connCtx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	go s.pingLoop(connCtx, conn)
+	conn.startOutbound(connCtx, s.coalesceWindow(), s.coalesceMaxEvents())
 	s.readLoop(connCtx, conn)
 }
 
@@ -401,7 +417,9 @@ func (s *Server) authenticate(r *http.Request) (token.Claims, error) {
 }
 
 func (s *Server) readLoop(ctx context.Context, conn *Connection) {
-	conn.ws.SetReadLimit(defaultReadLimit)
+	// binary ClientFrame 的协议上限是 1 MiB；命令本身很小，放宽读取上限只是
+	// 为了让二进制帧与协议约定一致（JSON 命令仍受命令体大小限制保护）。
+	conn.ws.SetReadLimit(maxBinaryFrameBytes)
 	_ = conn.ws.SetReadDeadline(s.now().Add(s.heartbeatTimeout()))
 	conn.ws.SetPongHandler(func(string) error {
 		conn.touch(s.now())
@@ -423,8 +441,19 @@ func (s *Server) readLoop(ctx context.Context, conn *Connection) {
 			return
 		}
 
+		if messageType == websocket.BinaryMessage {
+			// 首帧判定：未协商子协议的老连接收到 binary 后即切换下行编码。
+			conn.binary.Store(true)
+			resp := s.handleBinaryFrame(ctx, conn, raw)
+			if err := conn.writeResponse(resp); err != nil {
+				return
+			}
+			continue
+		}
+
+		observability.RecordWSFrame("inbound", "json")
 		resp := s.handleCommand(ctx, conn, raw)
-		if err := conn.writeJSON(resp); err != nil {
+		if err := conn.writeResponse(resp); err != nil {
 			return
 		}
 	}
@@ -455,17 +484,32 @@ func (s *Server) pingLoop(ctx context.Context, conn *Connection) {
 }
 
 func (s *Server) handleCommand(ctx context.Context, conn *Connection, raw []byte) responseFrame {
-	traceContext := conn.traceContext()
 	frame, err := decodeCommandFrame(raw)
 	if err != nil {
+		traceContext := conn.traceContext()
 		resp := errorResponse("", "", apperror.InvalidArgument("command envelope is invalid"))
 		resp.TraceID = traceContext.TraceID
 		logWebSocketCommand(conn, traceContext, resp)
 		return resp
 	}
-	requestID := frame.requestID()
-	commandType := frame.commandType()
-	if frameTraceID := frame.traceID(); frameTraceID != "" {
+	return s.runCommand(ctx, conn, frame.requestID(), frame.commandType(), frame.traceID(), func(ctx context.Context) (interface{}, error) {
+		return s.dispatch(ctx, conn, frame.commandType(), frame.Payload)
+	})
+}
+
+// runCommand is the shared command pipeline for both wire encodings: trace
+// propagation, rate limiting, request_id/type validation, dispatch and the OK
+// envelope. JSON and protobuf commands therefore observe identical behaviour.
+func (s *Server) runCommand(
+	ctx context.Context,
+	conn *Connection,
+	requestID string,
+	commandType string,
+	traceID string,
+	execute commandExecutor,
+) responseFrame {
+	traceContext := conn.traceContext()
+	if frameTraceID := strings.TrimSpace(traceID); frameTraceID != "" {
 		traceContext = observability.NewTraceContext(frameTraceID, traceContext.RequestID)
 	}
 	ctx = observability.ContextWithTrace(ctx, traceContext)
@@ -490,7 +534,7 @@ func (s *Server) handleCommand(ctx context.Context, conn *Connection, raw []byte
 		return resp
 	}
 
-	data, err := s.dispatch(ctx, conn, commandType, frame.Payload)
+	data, err := execute(ctx)
 	if err != nil {
 		resp := errorResponse(requestID, commandType, err)
 		resp.TraceID = traceContext.TraceID
@@ -515,58 +559,78 @@ func (s *Server) handleCommand(ctx context.Context, conn *Connection, raw []byte
 func (s *Server) dispatch(ctx context.Context, conn *Connection, commandType string, payload json.RawMessage) (interface{}, error) {
 	switch commandType {
 	case CommandHeartbeat:
-		_ = s.refreshPresence(ctx, conn)
-		return heartbeatData{
-			ConnectionID: conn.ID,
-			UserID:       conn.UserID,
-			InstanceID:   conn.InstanceID,
-			ServerTime:   s.now().UTC().UnixMilli(),
-		}, nil
+		return s.executeHeartbeat(ctx, conn)
 	case gateway.CommandSendMessage:
 		var req gateway.SendMessageCommandRequest
 		if err := unmarshalPayload(payload, &req); err != nil {
 			return nil, err
 		}
-		// send 后不做本地 fanout：message_received 由 messages 进程内投递管道经
-		// BatchPushEvents 推到所有 gateway（target-architecture-v2 §5.2，issue #704 P1 批量）。
-		result, err := s.backend.SendMessage(ctx, gateway.MapSendMessageRequest(conn.UserID, req))
-		if err != nil {
-			return nil, err
-		}
-		return gateway.MapSendMessageResponse(result), nil
+		return s.executeSendMessage(ctx, conn, req)
 	case gateway.CommandPullMessages:
 		var req gateway.PullMessagesCommandRequest
 		if err := unmarshalPayload(payload, &req); err != nil {
 			return nil, err
 		}
-		result, err := s.backend.PullMessages(ctx, gateway.MapPullMessagesRequest(conn.UserID, req))
-		if err != nil {
-			return nil, err
-		}
-		return gateway.MapPullMessagesResponse(result), nil
+		return s.executePullMessages(ctx, conn, req)
 	case gateway.CommandGetConversationSeqs:
 		var req gateway.GetConversationSeqsCommandRequest
 		if err := unmarshalPayload(payload, &req); err != nil {
 			return nil, err
 		}
-		result, err := s.backend.GetConversationSeqs(ctx, gateway.MapGetConversationSeqsRequest(conn.UserID, req))
-		if err != nil {
-			return nil, err
-		}
-		return gateway.MapGetConversationSeqsResponse(result), nil
+		return s.executeGetConversationSeqs(ctx, conn, req)
 	case gateway.CommandMarkConversationRead:
 		var req gateway.MarkConversationReadCommandRequest
 		if err := unmarshalPayload(payload, &req); err != nil {
 			return nil, err
 		}
-		result, err := s.backend.MarkConversationAsRead(ctx, gateway.MapMarkConversationReadRequest(conn.UserID, req))
-		if err != nil {
-			return nil, err
-		}
-		return gateway.MapMarkConversationReadResponse(result), nil
+		return s.executeMarkConversationRead(ctx, conn, req)
 	default:
 		return nil, apperror.InvalidArgument("unsupported command type")
 	}
+}
+
+func (s *Server) executeHeartbeat(ctx context.Context, conn *Connection) (interface{}, error) {
+	_ = s.refreshPresence(ctx, conn)
+	return heartbeatData{
+		ConnectionID: conn.ID,
+		UserID:       conn.UserID,
+		InstanceID:   conn.InstanceID,
+		ServerTime:   s.now().UTC().UnixMilli(),
+	}, nil
+}
+
+func (s *Server) executeSendMessage(ctx context.Context, conn *Connection, req gateway.SendMessageCommandRequest) (interface{}, error) {
+	// send 后不做本地 fanout：message_received 由 messages 进程内投递管道经
+	// BatchPushEvents 推到所有 gateway（target-architecture-v2 §5.2，issue #704 P1 批量）。
+	result, err := s.backend.SendMessage(ctx, gateway.MapSendMessageRequest(conn.UserID, req))
+	if err != nil {
+		return nil, err
+	}
+	return gateway.MapSendMessageResponse(result), nil
+}
+
+func (s *Server) executePullMessages(ctx context.Context, conn *Connection, req gateway.PullMessagesCommandRequest) (interface{}, error) {
+	result, err := s.backend.PullMessages(ctx, gateway.MapPullMessagesRequest(conn.UserID, req))
+	if err != nil {
+		return nil, err
+	}
+	return gateway.MapPullMessagesResponse(result), nil
+}
+
+func (s *Server) executeGetConversationSeqs(ctx context.Context, conn *Connection, req gateway.GetConversationSeqsCommandRequest) (interface{}, error) {
+	result, err := s.backend.GetConversationSeqs(ctx, gateway.MapGetConversationSeqsRequest(conn.UserID, req))
+	if err != nil {
+		return nil, err
+	}
+	return gateway.MapGetConversationSeqsResponse(result), nil
+}
+
+func (s *Server) executeMarkConversationRead(ctx context.Context, conn *Connection, req gateway.MarkConversationReadCommandRequest) (interface{}, error) {
+	result, err := s.backend.MarkConversationAsRead(ctx, gateway.MapMarkConversationReadRequest(conn.UserID, req))
+	if err != nil {
+		return nil, err
+	}
+	return gateway.MapMarkConversationReadResponse(result), nil
 }
 
 func (c *Connection) Info() ConnectionInfo {
@@ -612,19 +676,41 @@ func (c *Connection) writeJSON(value interface{}) error {
 	defer c.writeMu.Unlock()
 
 	_ = c.ws.SetWriteDeadline(time.Now().Add(defaultWriteWait))
-	return c.ws.WriteJSON(value)
+	if err := c.ws.WriteJSON(value); err != nil {
+		return err
+	}
+	observability.RecordWSFrame("outbound", "json")
+	observability.ObserveWSEventsPerFrame(1)
+	return nil
 }
 
-// writeEvents writes one JSON frame per event under a single write lock and a
-// single write deadline (issue #704 P1). Frames stay separate WebSocket messages,
-// so the client-visible payload contract is unchanged; what is amortised is the
-// lock acquisition, the deadline syscall and the per-write bookkeeping.
+// writeEvents delivers one push batch to the connection.
 //
-// A failed write means the connection is broken: the error is reported for that
-// event and for every later event in the batch (they are not attempted).
+// Binary connections (issue #704 P2) enqueue the events into the coalescing
+// outbound queue: the writer goroutine merges them with whatever else is queued
+// into one binary ServerFrame. Enqueueing is non-blocking, so the per-event
+// errors are reported optimistically; a broken socket is detected by the writer
+// goroutine and by the read loop, which unregisters the connection.
+//
+// JSON connections keep the legacy behaviour: one text frame per event under a
+// single write lock/deadline (issue #704 P1). A failed write is reported for that
+// event and every later event in the batch, exactly as before.
 func (c *Connection) writeEvents(events []delivery.Event) []error {
 	errs := make([]error, len(events))
 	if len(events) == 0 {
+		return errs
+	}
+
+	if c.usesBinary() {
+		batch := make([]*wspb.ServerEvent, 0, len(events))
+		for _, event := range events {
+			batch = append(batch, serverEventFromDelivery(event))
+		}
+		if err := c.enqueueServerEvents(batch, false); err != nil {
+			for i := range errs {
+				errs[i] = err
+			}
+		}
 		return errs
 	}
 
@@ -641,7 +727,10 @@ func (c *Connection) writeEvents(events []delivery.Event) []error {
 		if err := c.ws.WriteJSON(event); err != nil {
 			firstErr = err
 			errs[i] = err
+			continue
 		}
+		observability.RecordWSFrame("outbound", "json")
+		observability.ObserveWSEventsPerFrame(1)
 	}
 	return errs
 }
@@ -788,6 +877,31 @@ func sameRequestOrigin(r *http.Request) string {
 		return ""
 	}
 	return scheme + "://" + host
+}
+
+// coalesceWindow returns the binary outbound flush window. A zero value (tests
+// or a hand-built config) falls back to the 10ms production default.
+func (s *Server) coalesceWindow() time.Duration {
+	windowMS := s.wsConfig.CoalesceWindowMS
+	if windowMS <= 0 {
+		windowMS = gwconfig.DefaultGatewayWSConfig().CoalesceWindowMS
+	}
+	if windowMS > 1000 {
+		windowMS = 1000
+	}
+	return time.Duration(windowMS) * time.Millisecond
+}
+
+// coalesceMaxEvents bounds one binary frame; larger bursts are split.
+func (s *Server) coalesceMaxEvents() int {
+	maxEvents := s.wsConfig.CoalesceMaxEvents
+	if maxEvents <= 0 {
+		maxEvents = gwconfig.DefaultGatewayWSConfig().CoalesceMaxEvents
+	}
+	if maxEvents > 1024 {
+		maxEvents = 1024
+	}
+	return maxEvents
 }
 
 func (s *Server) pingInterval() time.Duration {
