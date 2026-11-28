@@ -1,0 +1,540 @@
+# messages 写链路优化（issue #704 / P0+P1+P2）
+
+> 环境：腾讯云轻量 `1.15.121.36`（2 vCPU / 3.6 GiB，k3s v1.37.2 单节点，loopback 压测）。
+> 目标服务：`agents-im/msg-rpc`（写链路）＋ `middleware` 命名空间的 `postgres`（P2）。
+> 基线镜像：`ghcr.io/wujunhui99/agents_im/msg-rpc:local-6b23ea06`；
+> 优化后镜像：`ghcr.io/wujunhui99/agents_im/msg-rpc:local-<newsha>`。
+
+本文档分三部分：**改了什么/为什么**、**怎么测出来的**（含前后对比表）、**怎么回滚**。
+压测数据表里「优化前」为 lead 在真实集群的实测值（来源已标注），「优化后」一列由 lead
+在同一脚本、同一参数、同一天内补齐。
+
+---
+
+## 1. 结论摘要
+
+| 项 | 内容 |
+|---|---|
+| 改动范围 | 仅 Go 代码 + `deploy/k8s` 的 msg-rpc / postgres 配置 |
+| 契约变化 | HTTP/WS 路径、字段、消息语义不变；**新增一条业务规则**：单聊要求好友关系（见 §5） |
+| 关键路径缩短 | 单条消息的事务语句从 6～8 条降到 2 条（`UPDATE … RETURNING` 分配 seq + `INSERT`） |
+| 每消息 RPC | 群聊：`ListMembers` → 命中缓存后 0 次；单聊：新增 `GetFriendship`，命中缓存后 0 次 |
+| 观测 | 新增 `agents_im_group_member_cache_total` / `agents_im_relation_cache_total` / `agents_im_messages_state_apply_total` |
+| 未做项 | 批量 seq 分配（多行 insert）、content JSON 再编码优化、黑名单（契约缺失）——见 §9 |
+
+---
+
+## 2. 环境与压测参数
+
+```
+主机      : 1.15.121.36（VM-0-16-ubuntu, Ubuntu 24.04, 2 vCPU / 3.6 GiB）
+k3s       : v1.37.2+k3s1，单节点 control-plane
+命名空间  : agents-im（业务）、middleware（PostgreSQL/Redis）
+压测脚本  : /tmp/msgload.py（单群，CONC/DUR 环境变量）、/tmp/msgload_multi.py（10 群 / 30 并发）
+鉴权      : ADMIN_PW 取自 secret/agents-im-secrets
+时长      : 每轮 10s；并发见各表
+```
+
+**单聊场景前置条件（新增，务必注意）**：从本轮起单聊要求好友关系，压测账号 A/B 必须
+先成为好友，否则全部返回 403（错误码分布会明显异常）。建好友（二选一）：
+
+```bash
+# 1) 走业务接口：A 发起请求，B 回加即自动双向 accepted（friends.add_friend 里
+#    检测到反向 pending 会同时把两边置 accepted），或 B 直接 accept。
+curl -s -X POST https://agenticim.xyz/friends \
+  -H "Authorization: Bearer $TOKEN_A" -H 'Content-Type: application/json' \
+  -d '{"friend_id":"<USER_B>"}'
+curl -s -X POST https://agenticim.xyz/friends \
+  -H "Authorization: Bearer $TOKEN_B" -H 'Content-Type: application/json' \
+  -d '{"friend_id":"<USER_A>"}'
+# 或者（路径参数版）
+curl -s -X POST https://agenticim.xyz/friends/requests/<USER_A>/accept \
+  -H "Authorization: Bearer $TOKEN_B"
+
+# 2) 校验生效：GET /friends/<对方id> 应返回 is_friend=true
+curl -s https://agenticim.xyz/friends/<USER_B> -H "Authorization: Bearer $TOKEN_A"
+
+# 3) 或直接用 friends.v1 EnsureFriendship（幂等，一步建立双向 accepted，仅内部/运维用）
+```
+
+会话 id 形如 `single:<较小id>:<较大id>`（顺序以服务端返回为准，`/conversations/seqs`
+校验时用返回值，不要自己拼）。
+
+---
+
+## 3. P0：低风险先行
+
+### 3.1 关闭 msg-rpc 的逐条 SQL info 日志
+
+- **改动**：`deploy/k8s/etc/msg-rpc.yaml`、`etc/msg-rpc.yaml`、
+  `scripts/dev/etc/msg-rpc.yaml.tmpl` 三个文件各加
+
+  ```yaml
+  Log:
+    Level: error
+  ```
+
+- **原理**：go-zero 的 Postgres store 默认把每条 SQL 以 info 级别打到 stdout。写路径每条
+  消息 6～8 条 SQL，压测时 2 vCPU 上有可观比例的 CPU 花在日志格式化与写盘（容器日志
+  走 k3s 的 json-file + Loki/Alloy 采集，同步成本更高）。
+- **预期**：CPU 占用下降，同并发下 P50/P95 改善；错误日志（error 级）与
+  `ErrorLogUnaryServerInterceptor` 的 server-fault 日志全部保留，不影响排障。
+- **只改 msg-rpc**：其它服务的 yaml 一个字没动（避免连带噪声）。
+- **验证**：`kubectl -n agents-im logs deploy/msg-rpc` 里不再出现 `sql: ...` info 行。
+- **回滚**：删掉 `Log` 段（或把 Level 改回 `info`）→ 重启 msg-rpc。
+
+### 3.2 群成员校验缓存（Redis）
+
+- **改动**：新增 `service/msg/rpc/internal/membercache`、
+  `service/msg/rpc/internal/groupsrpc/cached.go`（`CachedMemberLister`）、
+  `service/msg/rpc/internal/rediscache`（共享最小 Redis 适配层），在
+  `svc.NewServiceContext` 里包在 `groupsrpc.Client` 外层。
+- **key**：`agents_im:group_members:{group_id}`，value 为 JSON `{"members":[...]}`（只存
+  active 成员，去重、保序）。
+- **为什么不是 `{group_id}:{user_id}` 的布尔值**：写路径不只需要「发送者是不是成员」，
+  还需要**完整参与者列表**去铺 `user_conversation_states` 行和下行推送收件人。布尔缓存
+  命中后仍然得再调一次 `ListMembers` 才能拿到列表，等于没省 RPC。缓存成员集合后，
+  成员判定 = `contains(sender)`，参与者列表直接从缓存取——一次 `GET` 取代一次
+  gRPC 往返。这是 issue 里「（或按成员集合版本）」那一支的实现。
+- **TTL**：45s（配置可调，代码收敛到 30～60s）。即**成员变更的最终一致窗口 ≤ 45s**：
+  被移出的成员最迟 45s 内仍能发消息，新入群成员最迟 45s 后才能发。
+- **主动失效**：本轮未接（groups 域无法回调 msg-rpc）。`Cache.Invalidate` 已导出，
+  后续加事件失效是一行的事。
+- **fail-open**：Redis 取/写/解析任一失败都按 miss 处理并 `Errorf` 记录，继续走
+  groups-rpc；绝不因为缓存故障拒绝消息。空集合永不信任（否则会拒掉全群）。
+- **预期**：群聊写路径少一次 gRPC（原本还有一次跨进程鉴权 + DB 查询），P50 明显下降，
+  并发升高时更明显。
+- **指标**：`agents_im_group_member_cache_total{result=hit|miss|error}`。
+- **回滚**：`GroupMemberCache.Disabled: true`（或删 `CacheRedis` 段）→ 重启，行为回到
+  每次都调 groups-rpc。
+
+### 3.3 单聊好友校验 + 关系缓存（新增需求）
+
+- **改动**：新增 `service/msg/rpc/internal/friendsrpc`（`Client` + `CachedChecker`）与
+  `service/msg/rpc/internal/relationcache`；`SendMessage.normalize` 的 single 分支在
+  **persist 之前**调用 `requireFriendship`。
+- **语义**：`friends.v1.Friends/GetFriendship(sender, receiver).is_friend` 必须为 true，
+  否则返回 `Forbidden` → HTTP **403**，文案 `single chat requires friendship`。
+  群聊路径完全不变（仍用 `ListMembers` 判成员）。
+- **落点保证**：校验在 `normalize` 内，早于 `Pipeline.CheckAdmission` 与 `persist`，
+  因此**非好友请求不写库、不消耗 seq、不占幂等键**；客户端加好友后重试同一
+  `client_msg_id` 能正常成功（有单测覆盖）。
+- **key**：`agents_im:relation:{min(userA,userB)}:{max(userA,userB)}`，value `1`/`0`，
+  TTL 60s（顺序无关，双向共用一个 entry）。
+- **最终一致窗口**：**加好友后最迟 60s 才能发单聊**；解除好友后最迟 60s 内仍可发。
+  后续可在 friends 域变更时发事件主动删 key（`Cache.Invalidate` 已备好）。
+- **fail-open**：Redis 故障 → 按 miss 处理并回源 friends-rpc，消息照常发送（有单测）；
+  **friends-rpc 本身故障 → 返回 5xx，不放行**（鉴权不能猜）。
+- **指标**：`agents_im_relation_cache_total{result=hit|miss|error}`。
+- **黑名单**：本轮**不做**。`friends.v1` 当前没有 blocklist 契约，需要先扩协议
+  （`BlockUser/ListBlocks` 之类），再在 `requireFriendship` 之后加一层判定。
+- **回滚**：`RelationCache.Disabled: true` 只退缓存、不退校验；要整条退掉校验需回滚
+  代码（`normalize` 里的 `requireFriendship` 调用）。**注意**：这条是业务规则变更，
+  回滚会让非好友单聊重新可用。
+
+---
+
+## 4. P1：关键路径瘦身（两阶段写）
+
+### 4.1 关键路径只留「行锁 + seq 分配 + insert」
+
+- **改动**：
+  - `model.ConversationThreadsModel.UpsertAndLock` → **`AllocateSeq`**：
+    `update conversation_threads set max_seq = max_seq + 1, updated_at = now()
+    where conversation_id = $1 returning max_seq`（会话行不存在时先
+    `insert … on conflict do nothing`）。
+  - `UpdateAfterMessage` 改为 **`where conversation_id = $1 and max_seq = $2`** 的守卫更新，
+    并且从写事务移到异步。
+  - `persist()` 只保留：幂等查重 → `AllocateSeq` → `InsertReturning`。
+- **原理**：
+  - 原事务里 5 件事（锁+分配、insert、`UpsertVisible`(N 行)、`UpsertSenderRead`、
+    `UpdateAfterMessage`）全部在会话行锁持有期间完成，同会话并发全堵在这段；
+    现在锁只覆盖一条 `UPDATE` + 一条 `INSERT`。
+  - 自增式分配比「读 max_seq + 写 max_seq」少一次往返，且**失败回滚不消耗 seq**
+    （同事务内自增随回滚撤销），所以不会出现空洞。
+  - `visible_start_seq` 语义保持：群聊取 `seq - 1`（即本条之前的 max_seq），单聊恒 0。
+- **seq 单调无空洞**：并发事务在 `UPDATE` 行锁上串行，READ COMMITTED 下各自读到上一个
+  已提交值；`AllocateSeq` 与 insert 同事务，rollback 一起撤销。
+- **幂等重放**：命中 `(sender, client_msg_id)` 时不再分配 seq、不再推送，只重放一次
+  派生状态（幂等，见下）。
+
+### 4.2 派生状态异步化（新 state lane）
+
+- **改动**：新增 `service/msg/rpc/internal/stateapply`（`Applier`）、`pipeline.StateEvent` +
+  `EnqueueState` + state lane（独立 dispatcher / shard / worker / 批量）。
+- **为什么单独一条 lane**：下行推送可以丢（客户端 `pull_messages` 补齐），但
+  `user_conversation_states` 行丢了用户**看不到会话**。所以 state lane 有独立容量
+  （8192）、独立 worker（4）、按会话批量（≤32）、有界重试（3 次，10ms/40ms 退避），
+  并且**排队失败时由 logic 同步执行**（`ApplyOne`）——正确性不依赖管道健康。
+- **批量提交**：一个 shard worker 把连续最多 32 条 state 事件放进**一个事务**提交
+  （单测 `TestBatchIsOneTransaction` 断言 32 事件 = 1 个事务）。
+- **幂等性**（重复/乱序执行结果不变，均有单测）：
+  - `UpsertVisible`：insert 或仅 bump `updated_at`，不会回退 `visible_start_seq`；
+  - `UpsertSenderRead`：`greatest(last_read_seq, seq)`，只前进；
+  - `UpdateAfterMessage`：`max_seq = seq` 守卫，旧事件不会把会话预览回退。
+- **最终一致窗口**：ACK 返回到派生状态落库之间通常 < 数 ms（worker 立即处理），最坏
+  受 state lane 排队长度约束（8192 容量，压测流量下远未饱和）。窗口内
+  `GET /conversations/seqs` 对**全新会话**可能短暂返回「会话不存在/未读数滞后」，
+  消息本身与 seq 已持久化，重试即可。
+- **失败可见性**：重试耗尽 → `agents_im_messages_state_apply_total{result=failed}` +
+  error 日志（含 conversation_id / seq / server_msg_id）；单聊读路径本来就有
+  `RepairDirect` 自愈，群聊没有，因此这类失败需要按日志人工核对。
+
+### 4.3 关于「批量 seq 分配 / 多行 insert」
+
+**未实现，原因如下（不假称完成）**：
+
+1. 一次锁拿 seq 区间 + 多行 insert 会把「哪条消息拿到哪个 seq」从「单条事务内确定」
+   变成「批量结果映射」，幂等键冲突（23505）时的错误归属、部分失败回滚、以及
+   `client_msg_id` 重复与批次内去重都要重新设计；
+2. ACK 语义要求「提交后才能回 ACK」，批量窗口（1～2ms）会把每条消息的延迟下限抬高，
+   在 10 并发单会话场景下反而可能变差；
+3. 本轮 P0（日志、缓存、好友校验）+ 两阶段写已经把关键路径压到 2 条 SQL，
+   继续批量化的收益需要实测数据支撑（先看本轮 P50/P95 再决定）。
+
+异步侧的批量（state lane 单事务 32 条）已经落地，这是「批量提交」在本轮的安全形态。
+
+---
+
+## 5. 行为变更（务必知会）
+
+| 变更 | 影响 | 回滚 |
+|---|---|---|
+| 单聊要求好友关系 | 非好友单聊从「可发」变成 **403 `single chat requires friendship`** | 回滚代码（或加 `RelationCache`/整段回退） |
+| 好友关系 60s 最终一致 | 刚加好友最多 60s 内仍 403；解除好友最多 60s 内仍可发 | 同上（TTL 可下调到 30s） |
+| 群成员 45s 最终一致 | 移出群/入群在 45s 内对写路径不生效 | `GroupMemberCache.Disabled: true` |
+| 派生状态异步 | ACK 后数 ms 内 `/conversations/seqs` 可能看不到该会话/未读数滞后 | 删 state lane（回到单事务） |
+| `synchronous_commit=off` | 崩溃/断电可能丢最近若干 ms 已 ACK 的提交 | 删 postgres `args` |
+| 黑名单 | **未实现**（friends 契约缺失） | — |
+
+---
+
+## 6. P2：吞吐与持久化调优
+
+### 6.1 下行推送：单 gateway 连接快路径
+
+- **改动**：`service/gateway/gatewayclient.Broadcast` 增加「只有一条 gateway 连接」时的
+  快路径：直接调用，不再为每条消息 `go func` + `WaitGroup` + 结果切片。
+  多实例（>1 连接）时仍走原来的并发扇出，结果聚合逻辑抽成 `aggregateBroadcast` 共用。
+- **为什么不是「合并成一次 RPC」**：`gateway.v1.GatewayService/BatchPushOneMsg` 的入参是
+  `{conversation_id, push_to_user_ids, event_json}`，**一次调用只承载一条事件**，
+  协议层面无法合并多条消息。因此本轮的「批量推送」= pipeline worker 按 shard 一次
+  排空最多 16 条事件（省 channel/调度开销）+ 单连接快路径（省 goroutine/alloc），
+  **RPC 次数不变**。这一点如实记录，不宣称做了批量 RPC。
+- **预期**：GC 压力与调度开销下降（每消息少 1 个 goroutine + 2 个切片）。
+- **回滚**：纯代码，回滚 commit 即可。
+
+### 6.2 PostgreSQL `synchronous_commit=off`
+
+- **改动**：`deploy/k8s/middleware/postgres.yaml` 的容器加
+  `args: ["-c", "synchronous_commit=off"]`。
+- **原理**：默认 `on` 时每次 `COMMIT` 都要等 WAL fsync，写路径的吞吐上限很大程度被
+  这个 fsync 决定；`off` 让提交在 WAL 写入 OS 后即返回。
+- **代价（明确接受）**：崩溃/强制断电时，最近若干 ms 内已提交的事务可能丢失。
+  **不破坏数据库一致性**，只缩短持久性窗口。对本服务即「极端崩溃下可能丢最近几条
+  消息」，客户端可用 `client_msg_id` 幂等重发 + `pull_messages` 补齐。
+- **验证**：`kubectl -n agents-im exec sts/postgres -- psql -U $POSTGRES_USER -c 'show synchronous_commit;'` → `off`。
+- **回滚**：删掉 `args` 两行 → `kubectl -n agents-im rollout restart sts/postgres`
+  （或 `kubectl apply` 旧清单）。**若 postgres 因此启动失败，立即回滚**：这是纯性能
+  参数，不值得为它牺牲可用性。
+
+### 6.3 content JSON 重复编解码
+
+**未做**：`EncodeMessageContent`（text → `{"text":...}`）与投递事件的
+`json.Marshal` 各一次，`messageToPB` 的 `DecodeMessageContent` 对 text 再解一次。
+实测单条成本在微秒级，相对事务与 RPC 可忽略；改动会触碰 ACK 内容归一化路径（对外
+可见），风险收益不匹配，留待后续。
+
+---
+
+## 7. 测量方法与前后对比
+
+### 7.1 场景（每轮 10s）
+
+| # | 场景 | 脚本 | 参数 |
+|---|---|---|---|
+| 1 | 单群 | `/tmp/msgload.py` | 1 群，10 并发 |
+| 2 | 单群高并发 | `/tmp/msgload.py` | 1 群，30 并发 |
+| 3 | 多群 | `/tmp/msgload_multi.py` | 10 群，30 并发 |
+| 4 | 单聊同会话 | `/tmp/msgload.py`（`chatType=single` + `receiverId`） | 1 会话，10 并发 |
+| 5 | 单聊多会话 | `/tmp/msgload_multi.py`（10 对用户 → 10 个 single 会话） | 10 会话，30 并发 |
+| 6 | 单聊冷缓存 | 场景 4/5 前 `redis-cli --scan --pattern 'agents_im:relation:*' \| xargs redis-cli del` | 同上 |
+| 7 | 单聊热缓存 | 场景 4/5 连跑第二轮（关系已缓存） | 同上 |
+
+采集项：msg/s、P50/P95/P99、错误码分布、各会话 maxSeq 与成功条数是否一致
+（`/conversations/seqs` 或 DB `max_seq` vs `count(*)`）。
+
+### 7.2 优化前（lead 实测，2C4G，loopback，`msg-rpc:local-6b23ea06`）
+
+| # | 场景 | msg/s | P50 | P95 | P99 | 错误 | maxSeq |
+|---|---|---|---|---|---|---|---|
+| 1 | 单群 10 并发 | 58.2 | 167ms | 267ms | 383ms | 0 | 一致 |
+| 2 | 单群 30 并发 | 51.0 | 580ms | — | — | — | — |
+| 3 | 10 群 30 并发 | 74.6 | 398ms | — | — | 0 | 一致 |
+| 4 | 单聊同会话 10 并发 | 119.6 | 83ms | — | — | — | — |
+| 5 | 单聊多会话 30 并发 | 165.2 | 177ms | — | — | 193×429 | — |
+
+> 来源：lead 在真实集群实测（同一台 2C4G，loopback）。
+> 「—」为该次采样未记录的列，需在优化后测量时补齐以便逐列对比。
+> 场景 5 的 193×429 是网关侧限流（`CommandRateLimitPerSecond`/HTTP 限流），
+> 需在优化后同样观察是否复现（与本轮改动无关的概率高，但要排除回归）。
+
+### 7.3 优化后（**待 lead 在真实集群测量后补**）
+
+| # | 场景 | msg/s | P50 | P95 | P99 | 错误码分布 | maxSeq |
+|---|---|---|---|---|---|---|---|
+| 1 | 单群 10 并发 | TBD | TBD | TBD | TBD | TBD | TBD |
+| 2 | 单群 30 并发 | TBD | TBD | TBD | TBD | TBD | TBD |
+| 3 | 10 群 30 并发 | TBD | TBD | TBD | TBD | TBD | TBD |
+| 4 | 单聊同会话 10 并发（热缓存） | TBD | TBD | TBD | TBD | TBD | TBD |
+| 4c | 单聊同会话 10 并发（冷缓存） | TBD | TBD | TBD | TBD | TBD | TBD |
+| 5 | 单聊多会话 30 并发（热缓存） | TBD | TBD | TBD | TBD | TBD | TBD |
+| 5c | 单聊多会话 30 并发（冷缓存） | TBD | TBD | TBD | TBD | TBD | TBD |
+
+> 冷/热缓存差异预期：冷缓存首轮每个单聊 pair 多一次 `GetFriendship`（~1 次 gRPC），
+> 10 并发同会话场景约多 1 次；30 并发多会话场景约多 10 次（每个 pair 一次），
+> 之后 60s 内全部命中。群聊同理（每组一次 `ListMembers`）。
+> 若优化后 `msg/s` 未达预期，按此顺序排查：① `Log.Level` 是否真的生效；
+> ② 缓存命中率（`agents_im_*_cache_total`）；③ `synchronous_commit` 是否 off；
+> ④ `agents_im_messages_state_apply_total{result=retried|failed}` 是否非 0。
+
+### 7.4 建议同时记录的旁证
+
+```bash
+# 缓存命中率（压测窗口前后各取一次 /metrics 相减）
+kubectl -n agents-im exec deploy/msg-rpc -- wget -qO- localhost:9101/metrics | \
+  grep -E 'agents_im_(group_member|relation)_cache_total|messages_state_apply_total'
+# CPU（无 metrics-server 时用 crictl）
+sudo crictl stats | grep -i msg-rpc
+# 日志量（P0-1 是否生效）
+kubectl -n agents-im logs deploy/msg-rpc --since=5m | grep -c 'sql:'
+```
+
+---
+
+## 8. 构建与部署（给 lead 的可执行命令）
+
+### 8.1 传输代码（服务器不能访问 GitHub）
+
+```bash
+# 本机（worktree = /tmp/wt-msgopt，分支 refactor/claude/issue-704-msg-write-opt）
+cd /tmp/wt-msgopt
+NEWSHA=$(git rev-parse --short=12 HEAD)
+git bundle create /tmp/msgopt-$NEWSHA.bundle \
+  refs/heads/refactor/claude/issue-704-msg-write-opt
+scp -P 9093 /tmp/msgopt-$NEWSHA.bundle root@<server>:/tmp/
+
+# 服务器
+cd /opt/agents-im/src   # 代码仓现有位置
+git bundle verify /tmp/msgopt-$NEWSHA.bundle
+git fetch /tmp/msgopt-$NEWSHA.bundle \
+  refs/heads/refactor/claude/issue-704-msg-write-opt:refs/heads/msgopt
+git checkout msgopt && git log --oneline -3
+```
+
+### 8.2 `Dockerfile.localbuild`（注入 GOPROXY + 腾讯 apk mirror）
+
+仓库里没有这个文件（历史上在服务器侧临时创建）。内容：
+
+```dockerfile
+# syntax=docker/dockerfile:1.7
+# 服务器在国内：go 模块走 goproxy.cn，alpine 包走腾讯云 mirror。
+FROM golang:1.25-alpine AS backend-builder
+ENV GOPROXY=https://goproxy.cn,direct GOSUMDB=off GOFLAGS=-mod=mod
+RUN sed -i 's#dl-cdn.alpinelinux.org#mirrors.tencent.com#g' /etc/apk/repositories \
+ && apk add --no-cache git python3
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+COPY . .
+ARG SERVICE
+RUN test -n "$SERVICE"
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build <<'EOF'
+set -eu
+pkg="$(python3 - "$SERVICE" <<'PY'
+import json, sys
+from pathlib import Path
+registry = json.loads(Path("scripts/services.json").read_text())
+for service in registry["backend"]:
+    if service["name"] == sys.argv[1]:
+        print(service["package"]); break
+else:
+    raise SystemExit(f"unknown backend service: {sys.argv[1]}")
+PY
+)"
+echo "building ${SERVICE} from ${pkg}"
+CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags='-s -w' -o /out/service "${pkg}"
+EOF
+
+FROM alpine:3.22 AS backend
+RUN sed -i 's#dl-cdn.alpinelinux.org#mirrors.tencent.com#g' /etc/apk/repositories \
+ && apk add --no-cache ca-certificates tzdata
+WORKDIR /app
+COPY --from=backend-builder /out/service /app/service
+COPY etc /app/etc
+ENTRYPOINT ["/app/service"]
+```
+
+### 8.3 只重建 msg-rpc（gateway 未改，无需重建）
+
+本轮 **gateway 代码只改了 `service/gateway/gatewayclient`**（msg-rpc 依赖的推送客户端），
+`gateway` 服务自身的镜像**不需要重建**（它是这个包的调用方之外的另一侧；`gatewayclient`
+被编进 msg-rpc 二进制）。因此只重建 msg-rpc 即可。
+
+```bash
+cd /opt/agents-im/src
+NEWSHA=$(git rev-parse --short=12 HEAD)
+sudo docker build -f Dockerfile.localbuild --target backend \
+  --build-arg SERVICE=msg-rpc \
+  -t ghcr.io/wujunhui99/agents_im/msg-rpc:local-$NEWSHA .
+
+# 导入 k3s（containerd）
+sudo docker save ghcr.io/wujunhui99/agents_im/msg-rpc:local-$NEWSHA \
+  | sudo k3s ctr images import -
+
+# 优化后镜像留两个 tag + tar 归档
+sudo k3s ctr images tag ghcr.io/wujunhui99/agents_im/msg-rpc:local-$NEWSHA \
+  ghcr.io/wujunhui99/agents_im/msg-rpc:optimized-msgopt
+sudo docker tag ghcr.io/wujunhui99/agents_im/msg-rpc:local-$NEWSHA \
+  ghcr.io/wujunhui99/agents_im/msg-rpc:optimized-msgopt
+sudo mkdir -p /opt/agents-im/images
+sudo docker save ghcr.io/wujunhui99/agents_im/msg-rpc:optimized-msgopt \
+  -o /opt/agents-im/images/msg-rpc-optimized-msgopt.tar
+sudo k3s ctr images export /opt/agents-im/images/msg-rpc-optimized-msgopt-containerd.tar \
+  ghcr.io/wujunhui99/agents_im/msg-rpc:local-$NEWSHA || true
+sudo docker images --digests | grep -E 'msg-rpc:(local-|optimized-msgopt|baseline-msgopt)'
+```
+
+### 8.4 apply（其它服务 tag 必须保持 `local-6b23ea06`）
+
+**不要整体 `kubectl apply` 渲染后的 kustomize 输出**：`deployments.yaml` 里的镜像 tag 是
+占位符 `__IMAGE_TAG_REQUIRED__`，`scripts/deploy-k3s.sh` 是用 python 把「当前镜像」逐
+deployment 填回去的；手工 apply 会让所有服务变成占位 tag。只做下面三件事：
+
+```bash
+cd /opt/agents-im/src
+
+# 1) 只替换 msg-rpc 镜像，其它服务一个都不动
+sudo k3s kubectl -n agents-im set image deploy/msg-rpc \
+  msg-rpc=ghcr.io/wujunhui99/agents_im/msg-rpc:local-$NEWSHA
+
+# 2) 更新 agents-im-etc（msg-rpc 的 Log/缓存/state lane 段都在这里；
+#    该 ConfigMap 由 kustomization 的 configMapGenerator 从 deploy/k8s/etc/*.yaml 生成，
+#    所以直接按同一份文件列表重建，不要用整目录 --from-file=deploy/k8s/etc/）
+sudo k3s kubectl -n agents-im create configmap agents-im-etc \
+  --from-file=deploy/k8s/etc/identity-rpc.yaml \
+  --from-file=deploy/k8s/etc/social-rpc.yaml \
+  --from-file=deploy/k8s/etc/gateway.yaml \
+  --from-file=deploy/k8s/etc/msg-rpc.yaml \
+  --from-file=deploy/k8s/etc/resource-rpc.yaml \
+  --from-file=deploy/k8s/etc/admin-rpc.yaml \
+  --dry-run=client -o yaml | sudo k3s kubectl apply -f -
+sudo k3s kubectl -n agents-im rollout restart deploy/msg-rpc
+sudo k3s kubectl -n agents-im rollout status deploy/msg-rpc
+
+# 3) 只 apply postgres 清单（P2-6 的 synchronous_commit=off），并等它回来
+sudo k3s kubectl apply -f deploy/k8s/middleware/postgres.yaml
+sudo k3s kubectl -n agents-im rollout status sts/postgres
+sudo k3s kubectl -n agents-im exec sts/postgres -- \
+  psql -U "$POSTGRES_USER" -tAc 'show synchronous_commit;'   # 期望 off
+
+# 4) 确认其它服务镜像没被误改（应全部是 local-6b23ea06）
+sudo k3s kubectl -n agents-im get deploy -o \
+  jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.template.spec.containers[0].image}{"\n"}{end}'
+```
+
+> 若第 3 步 postgres 起不来（readiness 一直 false / CrashLoop）：
+
+```bash
+# 立即回滚参数（把 args 去掉后重新 apply 旧清单，或直接编辑 StatefulSet）
+sudo k3s kubectl -n agents-im edit sts/postgres   # 删除 spec.template.spec.containers[0].args
+sudo k3s kubectl -n agents-im rollout status sts/postgres
+```
+
+### 8.5 导入 tar 恢复（containerd 镜像被误删时）
+
+```bash
+sudo k3s ctr images import /opt/agents-im/images/msg-rpc-optimized-msgopt.tar
+# 或（docker 归档同样可被 ctr 导入）
+sudo k3s ctr images import /opt/agents-im/images/msg-rpc-baseline-msgopt.tar
+```
+
+---
+
+## 9. 未完成项与原因
+
+| 项 | 状态 | 原因 |
+|---|---|---|
+| 批量 seq 分配 / 多行 insert | 未做 | 见 §4.3：幂等与错误归属需重新设计，且会抬高单条延迟下限；本轮已有两阶段写 + state 批量 |
+| 合并成一次 RPC 批量推送 | 不做 | `BatchPushOneMsg` 协议一次只收一条事件（`event_json` 单值），无法合并 |
+| content JSON 再编码优化 | 未做 | 收益微秒级，且触碰对外可见的 ACK 归一化路径 |
+| 群成员/关系缓存的主动失效 | 未做 | groups/friends 域当前无法回调 msg-rpc；TTL 兜底（45s/60s） |
+| 黑名单（blocklist） | 未做 | `friends.v1` 无该契约，需先扩协议 |
+| 真实集群前后压测数据 | **待 lead 补齐** | 本会话无集群 SSH 通道（详见交接说明），测量由 lead 执行 |
+
+---
+
+## 10. 回滚方法（逐项独立）
+
+| 改动 | 回滚动作 | 粒度 |
+|---|---|---|
+| P0-1 SQL 日志 | 删 `Log` 段 → 重启 msg-rpc | 配置 |
+| P0-2 群成员缓存 | `GroupMemberCache.Disabled: true` → 重启 | 配置 |
+| P0-3 好友缓存 | `RelationCache.Disabled: true` → 重启（只退缓存） | 配置 |
+| P0-3 好友校验 | 回滚代码（或 revert 该 commit） | 代码 |
+| P1 两阶段写 | revert 该 commit（回到单事务 5 条语句） | 代码 |
+| P2-5 推送快路径 | revert 该 commit | 代码 |
+| P2-6 PG 参数 | 删 postgres `args` → `rollout restart sts/postgres` | 配置 |
+| 整体 | 见 §11 镜像切换（`set image` 回 baseline tag） | 镜像 |
+
+每一组改动都是一个独立 commit，可以单独 revert；P1 与 P0 之间没有依赖
+（P0 的缓存与日志独立生效），因此也可以只上 P0 观察一轮。
+
+---
+
+## 11. 镜像切换（A/B）
+
+```bash
+# 切回优化前（baseline）
+sudo k3s kubectl -n agents-im set image deploy/msg-rpc \
+  msg-rpc=ghcr.io/wujunhui99/agents_im/msg-rpc:baseline-msgopt
+
+# 切到优化后（optimized）
+sudo k3s kubectl -n agents-im set image deploy/msg-rpc \
+  msg-rpc=ghcr.io/wujunhui99/agents_im/msg-rpc:optimized-msgopt
+```
+
+归档路径（containerd 误删后 `k3s ctr images import` 恢复）：
+
+| 镜像 | tag | tar |
+|---|---|---|
+| msg-rpc（优化前） | `ghcr.io/wujunhui99/agents_im/msg-rpc:baseline-msgopt` | `/opt/agents-im/images/msg-rpc-baseline-msgopt.tar` |
+| msg-rpc（优化后） | `ghcr.io/wujunhui99/agents_im/msg-rpc:optimized-msgopt` | `/opt/agents-im/images/msg-rpc-optimized-msgopt.tar` |
+| gateway（优化前，本轮未重建） | `ghcr.io/wujunhui99/agents_im/gateway:baseline-msgopt` | `/opt/agents-im/images/gateway-baseline-msgopt.tar` |
+
+> 只**新增** tag/tar，不删除任何现有 `local-*` 镜像；其它服务镜像 tag 保持 `local-6b23ea06`。
+> 镜像 digest（`docker images --digests`）在服务器上执行后回填：
+
+| 镜像:tag | digest |
+|---|---|
+| msg-rpc:baseline-msgopt | TBD |
+| msg-rpc:optimized-msgopt | TBD |
+| gateway:baseline-msgopt | TBD |
+
+---
+
+## 12. 风险清单
+
+1. **单聊好友校验是行为变更**：现网若有「非好友也能发单聊」的存量用法（例如系统通知、
+   agent 会话），会开始返回 403。上线前需要确认 `agents-im` 里所有单聊入口的两端
+   都已经是好友（含默认助手/agent 账号）。这是本轮最大的功能风险。
+2. **派生状态异步**：ACK 后极短窗口内 seqs 视图可能滞后；若 state lane 重试耗尽
+   （只在 DB 持续报错时），群聊用户的可见行可能缺失且不会自愈（单聊有 `RepairDirect`）。
+   已加指标与带 id 的日志便于定位。
+3. **synchronous_commit=off**：断电/崩溃丢最近若干 ms 的提交。数据库一致性不受影响。
+   若主机对持久性有硬要求，改为 `local`（本机 fsync，仍快于 on）后再评估。
+4. **缓存最终一致**：45s（群成员）/60s（好友）窗口内的权限判定可能是旧值。
+5. **`Redis` 键名易踩坑**：msg-rpc 的配置键必须是 `CacheRedis`，写成 `Redis` 会被
+   `zrpc.RpcServerConf` 内嵌的 go-zero 缓存配置校验拦下（`field "redis.Host" is not set`），
+   已在 `config_test.go` 里加了部署 yaml 的绑定测试防回归。
