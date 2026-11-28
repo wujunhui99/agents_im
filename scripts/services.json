@@ -8,24 +8,12 @@
   ],
   "backend": [
     {
-      "name": "apigateway",
-      "package": "./service/apigateway"
+      "name": "gateway",
+      "package": "./service/gateway"
     },
     {
       "name": "resource-rpc",
       "package": "./service/resource/rpc"
-    },
-    {
-      "name": "msggateway",
-      "package": "./service/msggateway"
-    },
-    {
-      "name": "msgtransfer",
-      "package": "./service/msgtransfer"
-    },
-    {
-      "name": "push",
-      "package": "./service/push"
     },
     {
       "name": "identity-rpc",

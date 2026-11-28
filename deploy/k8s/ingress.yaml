@@ -56,91 +56,91 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: apigateway
+                name: gateway
                 port:
                   number: 8080
           - path: /me
             pathType: Prefix
             backend:
               service:
-                name: apigateway
+                name: gateway
                 port:
                   number: 8080
           - path: /users
             pathType: Prefix
             backend:
               service:
-                name: apigateway
+                name: gateway
                 port:
                   number: 8080
           - path: /friends
             pathType: Prefix
             backend:
               service:
-                name: apigateway
+                name: gateway
                 port:
                   number: 8080
           - path: /messages
             pathType: Prefix
             backend:
               service:
-                name: apigateway
+                name: gateway
                 port:
                   number: 8080
           - path: /conversations
             pathType: Prefix
             backend:
               service:
-                name: apigateway
+                name: gateway
                 port:
                   number: 8080
           - path: /admin/dashboard
             pathType: Prefix
             backend:
               service:
-                name: apigateway
+                name: gateway
                 port:
                   number: 8080
           - path: /admin/users
             pathType: Prefix
             backend:
               service:
-                name: apigateway
+                name: gateway
                 port:
                   number: 8080
           - path: /admin/test-accounts
             pathType: Prefix
             backend:
               service:
-                name: apigateway
+                name: gateway
                 port:
                   number: 8080
           - path: /api/admin/feedback
             pathType: Prefix
             backend:
               service:
-                name: apigateway
+                name: gateway
                 port:
                   number: 8080
           - path: /api/admin/task-reports
             pathType: Prefix
             backend:
               service:
-                name: apigateway
+                name: gateway
                 port:
                   number: 8080
           - path: /api/feedback
             pathType: Prefix
             backend:
               service:
-                name: apigateway
+                name: gateway
                 port:
                   number: 8080
           - path: /groups
             pathType: Prefix
             backend:
               service:
-                name: apigateway
+                name: gateway
                 port:
                   number: 8080
           - path: /media
@@ -148,14 +148,14 @@ spec:
             backend:
               service:
                 # media-api owns the media object lifecycle (avatar redirect + upload/download).
-                name: apigateway
+                name: gateway
                 port:
                   number: 8080
           - path: /ws
             pathType: Prefix
             backend:
               service:
-                name: msggateway
+                name: gateway
                 port:
                   number: 8084
           - path: /
@@ -172,63 +172,63 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: apigateway
+                name: gateway
                 port:
                   number: 8080
           - path: /users
             pathType: Prefix
             backend:
               service:
-                name: apigateway
+                name: gateway
                 port:
                   number: 8080
           - path: /accounts
             pathType: Prefix
             backend:
               service:
-                name: apigateway
+                name: gateway
                 port:
                   number: 8080
           - path: /admin/dashboard
             pathType: Prefix
             backend:
               service:
-                name: apigateway
+                name: gateway
                 port:
                   number: 8080
           - path: /admin/users
             pathType: Prefix
             backend:
               service:
-                name: apigateway
+                name: gateway
                 port:
                   number: 8080
           - path: /admin/test-accounts
             pathType: Prefix
             backend:
               service:
-                name: apigateway
+                name: gateway
                 port:
                   number: 8080
           - path: /api/admin/feedback
             pathType: Prefix
             backend:
               service:
-                name: apigateway
+                name: gateway
                 port:
                   number: 8080
           - path: /api/admin/task-reports
             pathType: Prefix
             backend:
               service:
-                name: apigateway
+                name: gateway
                 port:
                   number: 8080
           - path: /api/feedback
             pathType: Prefix
             backend:
               service:
-                name: apigateway
+                name: gateway
                 port:
                   number: 8080
           - path: /media
@@ -236,7 +236,7 @@ spec:
             backend:
               service:
                 # media-api owns the media object lifecycle (avatar redirect + upload/download).
-                name: apigateway
+                name: gateway
                 port:
                   number: 8080
           - path: /

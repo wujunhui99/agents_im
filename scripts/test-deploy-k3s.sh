@@ -97,14 +97,14 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: apigateway
+  name: gateway
   namespace: agents-im
 spec:
   template:
     spec:
       containers:
-        - image: ghcr.io/wujunhui99/agents_im/apigateway:__IMAGE_TAG_REQUIRED__
-          name: apigateway
+        - image: ghcr.io/wujunhui99/agents_im/gateway:__IMAGE_TAG_REQUIRED__
+          name: gateway
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -194,12 +194,12 @@ fi
 DETECT_OUTPUT="$(python3 "${ROOT_DIR}/scripts/detect-deploy-changes.py" \
   --event-name push \
   --ref refs/heads/main \
-  service/apigateway/internal/msg/logic/msg/send_message_logic.go \
+  service/gateway/internal/http/msg/logic/msg/send_message_logic.go \
   web/src/api/feedback.ts)"
-if ! grep -Fq "backend_services='[\"apigateway\"]'" <<<"${DETECT_OUTPUT}" || \
-  grep -Fq 'msggateway' <<<"${DETECT_OUTPUT}" || \
+if ! grep -Fq "backend_services='[\"gateway\"]'" <<<"${DETECT_OUTPUT}" || \
+  grep -Fq 'msg-rpc' <<<"${DETECT_OUTPUT}" || \
   grep -Fq 'identity-rpc' <<<"${DETECT_OUTPUT}" || \
-  ! grep -Fq "image_services_space='apigateway web'" <<<"${DETECT_OUTPUT}"; then
+  ! grep -Fq "image_services_space='gateway web'" <<<"${DETECT_OUTPUT}"; then
   echo "expected API route/web changes to rebuild API backends plus web, not every backend/RPC/worker" >&2
   printf '%s\n' "${DETECT_OUTPUT}" >&2
   exit 1
@@ -211,7 +211,7 @@ DETECT_OUTPUT="$(python3 "${ROOT_DIR}/scripts/detect-deploy-changes.py" \
   --ref refs/heads/main \
   db/migrations/202605260001_example.sql)"
 if ! grep -Fq "migration_required=true" <<<"${DETECT_OUTPUT}" || \
-  ! grep -Fq "backend_services='[\"apigateway\",\"resource-rpc\",\"msggateway\",\"msgtransfer\",\"push\",\"identity-rpc\",\"social-rpc\",\"msg-rpc\",\"admin-rpc\"]'" <<<"${DETECT_OUTPUT}"; then
+  ! grep -Fq "backend_services='[\"gateway\",\"resource-rpc\",\"identity-rpc\",\"social-rpc\",\"msg-rpc\",\"admin-rpc\"]'" <<<"${DETECT_OUTPUT}"; then
   echo "expected executable migration changes to require migrations and rebuild all backends" >&2
   printf '%s\n' "${DETECT_OUTPUT}" >&2
   exit 1
@@ -403,8 +403,8 @@ KUBECTL="${FAKE_KUBECTL}" \
 DATABASE_URL=postgres://override-dsn \
 IMAGE_REGISTRY=ghcr.io/wujunhui99/agents_im \
 IMAGE_TAG=new-message-sha \
-IMAGE_SERVICES=apigateway \
-ROLLOUT_SERVICES=apigateway \
+IMAGE_SERVICES=gateway \
+ROLLOUT_SERVICES=gateway \
 "${ROOT_DIR}/scripts/deploy-k3s.sh" >/tmp/deploy-k3s-test-explicit-dsn.out
 
 if grep -Fq "jsonpath={.data.DATABASE_URL}" "${CALL_LOG}"; then
@@ -413,8 +413,8 @@ if grep -Fq "jsonpath={.data.DATABASE_URL}" "${CALL_LOG}"; then
   exit 1
 fi
 
-if ! grep -Fq "image: ghcr.io/wujunhui99/agents_im/apigateway:new-message-sha" "${CALL_LOG}"; then
-  echo "expected apigateway image to use its service-specific immutable release tag" >&2
+if ! grep -Fq "image: ghcr.io/wujunhui99/agents_im/gateway:new-message-sha" "${CALL_LOG}"; then
+  echo "expected gateway image to use its service-specific immutable release tag" >&2
   cat "${CALL_LOG}" >&2
   exit 1
 fi
@@ -425,8 +425,8 @@ if grep -Fq "set image deployment/" "${CALL_LOG}"; then
   exit 1
 fi
 
-if ! grep -Fq "get pods -l app=apigateway -o json" "${CALL_LOG}"; then
-  echo "expected apigateway deploy to verify running pod image" >&2
+if ! grep -Fq "get pods -l app=gateway -o json" "${CALL_LOG}"; then
+  echo "expected gateway deploy to verify running pod image" >&2
   cat "${CALL_LOG}" >&2
   exit 1
 fi
@@ -447,13 +447,13 @@ KUBECTL="${FAKE_KUBECTL}" \
 SKIP_MIGRATIONS=true \
 IMAGE_REGISTRY=ghcr.io/wujunhui99/agents_im \
 IMAGE_TAG=wave-sha \
-IMAGE_SERVICES="resource-rpc identity-rpc apigateway" \
-ROLLOUT_SERVICES="resource-rpc identity-rpc apigateway" \
+IMAGE_SERVICES="resource-rpc identity-rpc gateway" \
+ROLLOUT_SERVICES="resource-rpc identity-rpc gateway" \
 "${ROOT_DIR}/scripts/deploy-k3s.sh" >/tmp/deploy-k3s-test-waves.out
 
 provider_line="$(grep -nF "rollout status deployment/resource-rpc --timeout=180s" "${CALL_LOG}" | cut -d: -f1)"
 account_line="$(grep -nF "rollout status deployment/identity-rpc --timeout=180s" "${CALL_LOG}" | cut -d: -f1)"
-application_line="$(grep -nF "rollout status deployment/apigateway --timeout=180s" "${CALL_LOG}" | cut -d: -f1)"
+application_line="$(grep -nF "rollout status deployment/gateway --timeout=180s" "${CALL_LOG}" | cut -d: -f1)"
 if [[ -z "${provider_line}" || -z "${account_line}" || -z "${application_line}" ]] || \
   ! ((provider_line < account_line && account_line < application_line)); then
   echo "expected provider, account, and application rollout waves in dependency order" >&2
@@ -461,7 +461,7 @@ if [[ -z "${provider_line}" || -z "${account_line}" || -z "${application_line}" 
   exit 1
 fi
 
-for service in resource-rpc identity-rpc apigateway; do
+for service in resource-rpc identity-rpc gateway; do
   if ! grep -Fq "image: ghcr.io/wujunhui99/agents_im/${service}:wave-sha" "${CALL_LOG}"; then
     echo "expected ${service} wave to apply its service-specific image" >&2
     cat "${CALL_LOG}" >&2

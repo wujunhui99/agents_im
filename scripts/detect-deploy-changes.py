@@ -64,9 +64,7 @@ PROTO_DOMAINS = {
 
 # Non-go-zero services whose main lives directly under service/<name>/ (cmd/ removed).
 FLAT_SERVICE_DIRS = {
-    "service/msggateway/": "msggateway",
-    "service/msgtransfer/": "msgtransfer",
-    "service/push/": "push",
+    "service/gateway/": "gateway",
 }
 
 # message-api 已退役（#463）：REST 入口归 service/msg/api。AI 托管运行时 + 开关 CRUD

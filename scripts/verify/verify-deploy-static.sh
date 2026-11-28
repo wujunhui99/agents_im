@@ -68,8 +68,8 @@ assert_present "-q" .env.example deploy/middleware/.env.example deploy/k8s/secre
   "OBJECT_STORAGE_ACCESS_KEY_ID" "OBJECT_STORAGE_SECRET_ACCESS_KEY"
 
 # --- production msggateway origin / query-token config ---
-assert_present "-q" service/msggateway/msggateway.go etc/msggateway.yaml -- "msggateway"
-assert_present "-q" deploy/k8s/etc/msggateway.yaml -- "AllowQueryToken: true"
+assert_present "-q" service/gateway/gateway.go etc/gateway.yaml -- "GatewayWS"
+assert_present "-q" deploy/k8s/etc/gateway.yaml -- "AllowQueryToken: true"
 assert_present "-q" deploy/k8s/configmap.yaml -- 'GATEWAY_WS_ALLOW_QUERY_TOKEN: "true"'
 assert_present "-q" deploy/k8s/configmap.yaml -- 'GATEWAY_WS_ALLOWED_ORIGINS: "https://agenticim\.xyz"'
 if rg -q 'GATEWAY_WS_ALLOWED_ORIGINS:\s*""' deploy/k8s/configmap.yaml; then
@@ -77,10 +77,10 @@ if rg -q 'GATEWAY_WS_ALLOWED_ORIGINS:\s*""' deploy/k8s/configmap.yaml; then
   exit 1
 fi
 # AllowedOrigins is a YAML list; k8s uses env-var placeholder as a single list item.
-assert_present "-qF" deploy/k8s/etc/msggateway.yaml -- '- ${GATEWAY_WS_ALLOWED_ORIGINS}'
-assert_present "-q" etc/msggateway.yaml -- '- http://localhost:5173'
-assert_present "-q" etc/msggateway.yaml -- "AllowQueryToken: true"
-if ! grep -q 'AllowQueryToken: true' deploy/k8s/etc/msggateway.yaml; then
+assert_present "-qF" deploy/k8s/etc/gateway.yaml -- '- ${GATEWAY_WS_ALLOWED_ORIGINS}'
+assert_present "-q" etc/gateway.yaml -- '- http://localhost:5173'
+assert_present "-q" etc/gateway.yaml -- "AllowQueryToken: true"
+if ! grep -q 'AllowQueryToken: true' deploy/k8s/etc/gateway.yaml; then
   echo "production msggateway must allow query token for browser WebSocket" >&2
   exit 1
 fi
@@ -113,7 +113,7 @@ if grep -q '^Kafka:' deploy/k8s/etc/push.yaml; then
   echo "production push must not configure Kafka (MQ removed; push receives via msggateway gRPC)" >&2
   exit 1
 fi
-if ! grep -A2 '^GatewayGRPC:' deploy/k8s/etc/msggateway.yaml | grep -q 'ListenOn: 0\.0\.0\.0:9101'; then
+if ! grep -A2 '^GatewayGRPC:' deploy/k8s/etc/gateway.yaml | grep -q 'ListenOn: 0\.0\.0\.0:9101'; then
   echo "production msggateway must expose the downstream-push gRPC server" >&2
   exit 1
 fi
@@ -123,7 +123,7 @@ python3 - <<'PY2'
 import sys
 import yaml
 
-path = "deploy/k8s/etc/apigateway.yaml"
+path = "deploy/k8s/etc/gateway.yaml"
 with open(path, encoding="utf-8") as f:
     data = yaml.safe_load(f) or {}
 auth_api = data.get("AuthAPI") or {}
@@ -435,7 +435,7 @@ if retired_logs_ingress:
     sys.exit(1)
 
 ms_media_expectations = {
-    "/media": ("apigateway", 8080),
+    "/media": ("gateway", 8080),
 }
 for path, expected_backend in ms_media_expectations.items():
     _, service_name, service_port = backend_for_host_path("ms.agenticim.xyz", path)

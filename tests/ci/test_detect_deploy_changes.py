@@ -43,11 +43,11 @@ class DetectDeployChangesTest(unittest.TestCase):
         self.assertNotIn("user-api", out["backend_services"])
 
     def test_backend_only_builds_affected_service(self):
-        # 8 个 *-api 合并进 apigateway 后，任一域 handler 变更只重建这一个入口。
-        out = self.detect(["service/apigateway/internal/user/logic/user/update_user_profile_logic.go"])
+        # 8 个 *-api 合并进 gateway 后，任一域 handler 变更只重建这一个入口。
+        out = self.detect(["service/gateway/internal/http/user/logic/user/update_user_profile_logic.go"])
         self.assertEqual(out["build_required"], "true")
         self.assertEqual(out["web_required"], "false")
-        self.assertIn("apigateway", out["backend_services"])
+        self.assertIn("gateway", out["backend_services"])
         self.assertNotIn("agent-rpc", out["backend_services"])
 
     def test_migration_sets_migration_required(self):
@@ -56,14 +56,14 @@ class DetectDeployChangesTest(unittest.TestCase):
         self.assertEqual(out["build_required"], "true")
 
     def test_config_only_skips_image_build(self):
-        out = self.detect(["deploy/k8s/etc/apigateway.yaml"])
+        out = self.detect(["deploy/k8s/etc/gateway.yaml"])
         self.assertEqual(out["build_required"], "false")
         self.assertEqual(out["deploy_required"], "true")
         self.assertEqual(out["config_only"], "true")
-        self.assertIn("apigateway", out["rollout_services"])
+        self.assertIn("gateway", out["rollout_services"])
 
     def test_non_release_ref_is_inert(self):
-        out = self.detect(["service/apigateway/apigateway.go"], ref="refs/heads/fix/claude/issue-1-x")
+        out = self.detect(["service/gateway/gateway.go"], ref="refs/heads/fix/claude/issue-1-x")
         self.assertEqual(out["build_required"], "false")
         self.assertEqual(out["deploy_required"], "false")
 
@@ -86,7 +86,7 @@ class DetectDeployChangesTest(unittest.TestCase):
     def test_pkg_change_uses_import_graph(self):
         out = self.detect(["pkg/gateway/contract.go"])
         self.assertEqual(out["build_required"], "true")
-        self.assertIn("msggateway", out["backend_services"])
+        self.assertIn("gateway", out["backend_services"])
         self.assertNotIn("user-api", out["backend_services"])
 
     def test_local_tooling_scripts_do_not_deploy(self):

@@ -25,11 +25,11 @@ fi
 # Production Go code must not directly execute shell/python commands.
 forbid_match "production Go code must not directly execute shell or python commands" \
   -n '"os/exec"|exec\.Command|CommandContext\(|"(/bin/bash|/bin/sh|bash|sh|python|python3)"' \
-  service/msggateway service/msgtransfer service/push --glob '*.go' --glob '!*_test.go'
+  service/gateway --glob '*.go' --glob '!*_test.go'
 
 # Header-based current-user auth is forbidden; tests must use Bearer JWT or an explicit reject helper.
 forbid_match "production API/code still contains header-based current user auth" \
-  -n "X-User-Id|CurrentUserID|currentUserID" service/msggateway service/msgtransfer service/msg
+  -n "X-User-Id|CurrentUserID|currentUserID" service/gateway service/msg
 
 legacy_x_user_id_sets="$(rg -n 'Header\.Set\("X-User-Id"' tests || true)"
 if [[ -n "$legacy_x_user_id_sets" ]]; then
@@ -50,7 +50,7 @@ forbid_match "observability helpers must not log or inspect secrets, auth header
 # 数据层在各 service/<domain>/rpc/internal/model（goctl）。
 forbid_match "forbidden auth secret field found in service source" \
   -n "password|password_hash|verification_code|oauth_token|credential" \
-  service/apigateway/api/user.api service/apigateway/apigateway.go \
+  service/gateway/api/user.api service/gateway/gateway.go \
   service/identity/rpc/internal/user service/identity/rpc/userclient
 
 forbid_match "forbidden auth secret field found in data-layer source" \
@@ -59,5 +59,5 @@ forbid_match "forbidden auth secret field found in data-layer source" \
 
 forbid_match "forbidden auth secret field found in message contract source" \
   -n "password|password_hash|verification_code|oauth_token|credential" \
-  service/apigateway/api/msg.api \
+  service/gateway/api/msg.api \
   service/msg/rpc/internal/model/messages_model.go

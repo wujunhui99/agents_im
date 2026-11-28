@@ -368,11 +368,8 @@ main() {
   start_service "social-rpc"
   start_service "admin-rpc"
   start_service "identity-rpc"
-  start_service "msggateway"
-  start_service "msgtransfer"
-  start_service "push"
   # 唯一 HTTP 入口：原 8 个 *-api 已合并进 apigateway（所有域名都在 8080）。
-  start_service "apigateway"
+  start_service "gateway"
 
   wait_http "apigateway" "http://127.0.0.1:${GATEWAY_HTTP_PORT:-8080}/healthz"
   wait_http "msggateway" "http://127.0.0.1:${GATEWAY_WS_PORT:-8084}/healthz"

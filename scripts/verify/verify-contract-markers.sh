@@ -7,17 +7,17 @@ source "${SCRIPT_DIR}/lib.sh"
 cd "$(git rev-parse --show-toplevel)"
 
 # --- REST API route surface ---
-assert_present "-q" service/apigateway/api/user.api -- \
+assert_present "-q" service/gateway/api/user.api -- \
   "get /me" "patch /me" "post /users" "post /accounts" \
   "get /users/exists" "get /accounts/exists" "get /users/:identifier" "get /accounts/:identifier"
-assert_present "-q" service/apigateway/api/auth.api -- \
+assert_present "-q" service/gateway/api/auth.api -- \
   "post /auth/register" "post /auth/login" "post /auth/validate"
-assert_present "-q" service/apigateway/api/friends.api -- \
+assert_present "-q" service/gateway/api/friends.api -- \
   "post /friends" "delete /friends/:user_id" "get /friends" "get /friends/:user_id"
-assert_present "-q" service/apigateway/api/groups.api -- \
+assert_present "-q" service/gateway/api/groups.api -- \
   "post /groups" "get /groups/:group_id" "post /groups/:group_id/members" \
   "delete /groups/:group_id/members/me" "get /groups/:group_id/members"
-assert_present "-q" service/apigateway/api/msg.api -- \
+assert_present "-q" service/gateway/api/msg.api -- \
   "post /messages" "get /conversations/:conversation_id/messages" \
   "get /conversations/seqs" "post /conversations/:conversation_id/read" \
   "post /api/feedback"
@@ -40,9 +40,9 @@ assert_present "-q" service/msg/rpc/internal/logic/roundtrip_integration_test.go
   "renders shuffled server messages by authoritative seq" "one in-flight send per conversation"
 
 # --- agent conversation hosting contract ---
-assert_present "-q" db/migrations/003_agent_conversation_hosting.sql service/msg/rpc/internal/model/messages_model.go pkg/messaging/event.go -- \
+assert_present "-q" db/migrations/003_agent_conversation_hosting.sql service/msg/rpc/internal/model/messages_model.go -- \
   "message_origin" "agent_account_id" "trigger_server_msg_id" "agent_run_id" "allow_recursive_trigger"
-assert_present "-q" service/apigateway/api/msg.api web/src/api/messages.ts web/src/models/messages.ts web/src/features/messages/MessagesPage.tsx -- \
+assert_present "-q" service/gateway/api/msg.api web/src/api/messages.ts web/src/models/messages.ts web/src/features/messages/MessagesPage.tsx -- \
   "messageOrigin" "agentAccountId" "triggerServerMsgId" "agentRunId" "allowRecursiveTrigger"
 # --- generated rpc/proto artifacts present and correct ---
 rpc_generated_servers=(
@@ -77,13 +77,13 @@ done
 
 # 所有域路由都在唯一的 apigateway 进程里注册（原 8 个 *-api 已合并）。
 api_register_patterns=(
-  "service/apigateway/apigateway.go:userhandler.RegisterHandlers"
-  "service/apigateway/apigateway.go:authhandler.RegisterHandlers"
-  "service/apigateway/apigateway.go:friendshandler.RegisterHandlers"
-  "service/apigateway/apigateway.go:groupshandler.RegisterHandlers"
-  "service/apigateway/apigateway.go:adminhandler.RegisterHandlers"
-  "service/apigateway/apigateway.go:msghandler.RegisterHandlers"
-  "service/apigateway/apigateway.go:mediahandler.RegisterHandlers"
+  "service/gateway/gateway.go:userhandler.RegisterHandlers"
+  "service/gateway/gateway.go:authhandler.RegisterHandlers"
+  "service/gateway/gateway.go:friendshandler.RegisterHandlers"
+  "service/gateway/gateway.go:groupshandler.RegisterHandlers"
+  "service/gateway/gateway.go:adminhandler.RegisterHandlers"
+  "service/gateway/gateway.go:msghandler.RegisterHandlers"
+  "service/gateway/gateway.go:mediahandler.RegisterHandlers"
 )
 for entry_spec in "${api_register_patterns[@]}"; do
   rg -q "${entry_spec##*:}" "${entry_spec%%:*}"
@@ -95,51 +95,30 @@ done
 assert_present "-q" pkg/gateway/contract.go tests/gateway_contract_test.go -- \
   "send_message" "pull_messages" "get_conversation_seqs" "mark_conversation_read" "heartbeat" \
   "SendMessage" "PullMessages" "GetConversationSeqs" "MarkConversationAsRead"
-assert_present "-q" service/msggateway/internal/ws pkg/gateway/contract.go -- \
-  "HandleWebSocket" "Validate\(rawToken\)" "Register" "CommandHeartbeat" "CommandSendMessage" \
+assert_present "-q" service/gateway/internal/ws pkg/gateway/contract.go -- \
+  "HandleWebSocket" "AuthenticateRequest" "Register" "CommandHeartbeat" "CommandSendMessage" \
   "CommandPullMessages" "CommandGetConversationSeqs" "CommandMarkConversationRead"
-assert_present "-q" service/msggateway/internal/ws/server.go service/msggateway/internal/ws/gateway_ws_test.go -- \
+assert_present "-q" service/gateway/internal/ws/server.go service/gateway/internal/ws/gateway_ws_test.go -- \
   "RequestIDCamel" "Payload" "frontendErrorCode" "VALIDATION_ERROR" \
   "TestWebSocketGatewayReconnectSyncFlow" "TestWebSocketGatewayPullMessagesIsDuplicateSafe" \
   "TestWebSocketGatewayPullMessagesFromMissingSeq" "TestWebSocketGatewayInvalidCommandReturnsFrontendErrorEnvelope"
-rg -q "TestWebSocketOriginPolicyUsesConfiguredExactOrigins" service/msggateway/internal/ws/server_test.go
+rg -q "TestWebSocketOriginPolicyUsesConfiguredExactOrigins" service/gateway/internal/ws/server_test.go
 
-# push 服务（03 §9 C2-C3）：在线广播 + 二段式离线。gateway 投递自 msgtransfer 拆出。
-assert_present "-q" service/push/internal/gateway service/push/internal/pusher -- \
-  "type Broadcaster struct" "func \(b \*Broadcaster\) Broadcast" "type OnlineHandler struct" \
-  "type OfflineHandler struct" "type OfflinePusher interface" "AuditOfflinePusher" "TopicToOfflinePush"
-assert_present "-q" service/push/internal/gateway/broadcaster_test.go service/push/internal/pusher/online_test.go service/push/internal/pusher/offline_test.go -- \
-  "TestBroadcastAggregatesDeliveredAcrossGateways" "TestBroadcastErrorsWhenAnyGatewayFails" \
-  "TestOnlineHandlerProducesOfflineForMissedRecipients" "TestOnlineHandlerBroadcastErrorRetriesBatch" \
-  "TestOfflineHandlerPushesRecipients"
-rg -q "GroupPushOnline|GroupPushOffline" pkg/messaging/topics.go
-rg -q "LoadPushConfig" pkg/config/push.go
-
-rg -q "LoadMessageTransferConfig" pkg/config/config.go
-rg -q "msgtransfer" service/msgtransfer/msgtransfer.go etc/msgtransfer.yaml
-rg -q "ConsumerGroup|Consumer\.Group" etc/msgtransfer.yaml pkg/config/config.go
-rg -q "Topic|Consumer\.Topic" etc/msgtransfer.yaml pkg/config/config.go
-rg -q "WorkerID|Worker\.ID" etc/msgtransfer.yaml pkg/config/config.go
-
-assert_present "-q" pkg/gateway/delivery service/msggateway/internal/ws -- \
+assert_present "-q" pkg/gateway/delivery service/gateway/internal/ws -- \
   "type Dispatcher interface" "DeliverToUser" "DeliverToConversation" "EventMessageReceived" "EventMessageDelivered" \
   "StatusOffline" "NewPresenceAwareDeliveryDispatcher" "PushToUser" "PushToConversation" "UserConnections"
 # 下行推送 gRPC 面（03 §6.2）：msggateway 暴露 GatewayService，push 经 headless DNS 广播。
-assert_present "-q" service/msggateway/internal/grpcserver -- \
+assert_present "-q" service/gateway/internal/gateway -- \
   "BatchPushOneMsg" "type Server struct" "PushToConversation" "delivery.Event"
-rg -q "GatewayGRPC" pkg/config/config.go etc/msggateway.yaml
+rg -q "GatewayGRPC" service/gateway/internal/config/config.go etc/gateway.yaml
 
-# 推送 fanout recipient 计算随写链路 Kafka 化迁至 msgtransfer（deriveReceiverIDs）；
-# 顶层 internal/repository DeliveryRecipientUserIDs 已随 #618 退役删除。
-assert_present "-q" service/msgtransfer/internal/chain/handler.go db/migrations/001_init_postgres.sql -- \
-  "deriveReceiverIDs" "message_outbox"
 forbid_match "removed message V2 table still referenced: message_idempotency_keys" \
   -q "message_idempotency_keys" db/migrations/001_init_postgres.sql service pkg --glob '*.go'
 
-assert_present "-q" service/msggateway/internal/ws pkg/gateway/delivery pkg/presence -- \
+assert_present "-q" service/gateway/internal/ws pkg/gateway/delivery pkg/presence -- \
   "WithPresenceStore" "WithPresenceTTL" "WithInstanceID" "RegisterConnection" "Heartbeat" "UnregisterConnection" \
   "ListUserConnections" "InstanceID" "StatusRouted" "type Route struct"
-rg -q "Presence:" etc/msggateway.yaml
+rg -q "Presence:" etc/gateway.yaml
 
 # --- presence / config code surface ---
 assert_present "-q" pkg/config/config.go -- \
@@ -150,15 +129,11 @@ assert_present "-q" pkg/presence -- \
 rg -q "REDIS_ADDR is required.*skip|t\.Skip" pkg/presence/redis_integration_test.go
 
 # --- messaging event schema ---
-assert_present "-q" pkg/messaging/event.go pkg/messaging/event_test.go -- \
-  "type MessageEvent struct" "event_id" "event_type" "conversation_id" "server_msg_id" "sender_id" \
-  "chat_type" "created_at" "payload" "message.accepted" "message.read"
-
 # --- JWT auth contract ---
-for file in service/apigateway/api/user.api service/apigateway/api/friends.api service/apigateway/api/groups.api service/apigateway/api/msg.api service/apigateway/api/media.api; do
+for file in service/gateway/api/user.api service/gateway/api/friends.api service/gateway/api/groups.api service/gateway/api/msg.api service/gateway/api/media.api; do
   rg -q "jwt:\s+Auth" "$file"
 done
-for file in service/apigateway/etc/apigateway.yaml etc/identity-rpc.yaml; do
+for file in service/gateway/etc/gateway.yaml etc/identity-rpc.yaml; do
   rg -q "AccessSecret" "$file"
   rg -q "AccessExpire" "$file"
 done
@@ -166,13 +141,13 @@ rg -q "type JWTAuthConfig" pkg/config/config.go
 rg -q "AccessSecret" pkg/config/config.go service/identity/rpc/internal/config/config.go
 rg -q "AccessExpire" pkg/config/config.go service/identity/rpc/internal/config/config.go
 rg -q "user_id" pkg/ctxuser/user.go
-rg -q "ctxuser\.UserID" service/apigateway/internal/msg/logic/msg
-rg -q "sender_id must match authenticated user" service/apigateway/internal/msg/logic/msg/send_message_logic.go
+rg -q "ctxuser\.UserID" service/gateway/internal/http/msg/logic/msg
+rg -q "sender_id must match authenticated user" service/gateway/internal/http/msg/logic/msg/send_message_logic.go
 # JWT 鉴权契约由各 owner service 测试独立钉住（下方 service/msg/api + service/msggateway，
 # 及 service/auth/rpc auth_flow_test 的 Issue/ValidateToken）；legacy monolith tests/ HTTP helper 已退役（#620）。
-assert_present "-q" service/msggateway/internal/ws -- \
+assert_present "-q" service/gateway/internal/ws -- \
   "invalid token status"
-assert_present "-q" service/apigateway/internal/msg/logic/msg -- \
+assert_present "-q" service/gateway/internal/http/msg/logic/msg -- \
   "message sender did not use token user" "TestSendMessageUsesJWTUser" "TestSendMessageRejectsSenderMismatch"
 # auth-rpc 注册/登录直调下游 user-rpc（去 adapter，#563）；凭据数据层落 goctl model。
 rg -q "ExistsByIdentifier" service/identity/rpc/internal/auth/logic
@@ -218,15 +193,10 @@ assert_present "-q" pkg/health pkg/observability -- \
   "StatusReady" "ReadinessHandler" "MetricMessageSends" "MetricDeliveryAttempts" "MetricTransferEvents" \
   "MetricWebSocketCurrent" "TraceMiddleware" "HeaderTraceID"
 # 所有域共享同一个 apigateway 进程的健康/指标面。
-assert_present "-q" service/apigateway/apigateway.go service/msggateway/msggateway.go service/msgtransfer/msgtransfer.go service/push/push.go -- \
+assert_present "-q" service/gateway/gateway.go -- \
   "/readyz" "/metrics" "ReadinessHandler" "MetricsHandler"
 # RecordMessageSend 随退役 monolith（internal/logic）删——Kafka 写路径的发送计数待重接（不在 #618 范围）。
-assert_present "-q" service/msggateway/internal/ws -- \
+assert_present "-q" service/gateway/internal/ws -- \
   "RecordDeliveryAttempt" "SetWebSocketConnections" "RecordWebSocketConnectionEvent"
-# push 在线/离线投递指标（03 §9 C2-C3）。
-assert_present "-q" service/push/internal/pusher pkg/observability/metrics.go -- \
-  "RecordPushOnline" "RecordPushOffline" "agents_im_push_online_total" "agents_im_push_offline_total"
-rg -q "Observability:" etc/msgtransfer.yaml etc/push.yaml
-rg -q "MESSAGE_TRANSFER_OBSERVABILITY_PORT" .env.example
 rg -q "agents_im_message_sends_total" pkg/observability/metrics.go
-rg -q "trace_id" service/msggateway/internal/ws/server.go
+rg -q "trace_id" service/gateway/internal/ws/server.go

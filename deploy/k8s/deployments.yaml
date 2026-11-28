@@ -2,188 +2,6 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: msggateway
-  namespace: agents-im
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: msggateway
-  template:
-    metadata:
-      labels:
-        app: msggateway
-    spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
-      containers:
-        - name: msggateway
-          image: ghcr.io/wujunhui99/agents_im/msggateway:__IMAGE_TAG_REQUIRED__
-          imagePullPolicy: IfNotPresent
-          resources:
-            requests:
-              cpu: 30m
-              memory: 64Mi
-            limits:
-              cpu: 300m
-              memory: 320Mi
-          args: ["-f", "/config/msggateway.yaml"]
-          envFrom:
-            - configMapRef:
-                name: agents-im-config
-            - secretRef:
-                name: agents-im-secrets
-          volumeMounts:
-            - name: etc-config
-              mountPath: /config
-              readOnly: true
-          ports:
-            - name: http
-              containerPort: 8084
-            - name: grpc
-              containerPort: 9101
-          livenessProbe:
-            httpGet:
-              path: /healthz
-              port: http
-            initialDelaySeconds: 10
-            periodSeconds: 10
-          readinessProbe:
-            httpGet:
-              path: /readyz
-              port: http
-            initialDelaySeconds: 5
-            periodSeconds: 10
-      volumes:
-        - name: etc-config
-          configMap:
-            name: agents-im-etc
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: msgtransfer
-  namespace: agents-im
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: msgtransfer
-  template:
-    metadata:
-      labels:
-        app: msgtransfer
-    spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
-      containers:
-        - name: msgtransfer
-          image: ghcr.io/wujunhui99/agents_im/msgtransfer:__IMAGE_TAG_REQUIRED__
-          imagePullPolicy: IfNotPresent
-          resources:
-            requests:
-              cpu: 20m
-              memory: 48Mi
-            limits:
-              cpu: 300m
-              memory: 256Mi
-          args: ["-f", "/config/msgtransfer.yaml"]
-          envFrom:
-            - configMapRef:
-                name: agents-im-config
-            - secretRef:
-                name: agents-im-secrets
-          volumeMounts:
-            - name: etc-config
-              mountPath: /config
-              readOnly: true
-          ports:
-            - name: http
-              containerPort: 8087
-          livenessProbe:
-            httpGet:
-              path: /healthz
-              port: http
-            initialDelaySeconds: 10
-            periodSeconds: 10
-          readinessProbe:
-            httpGet:
-              path: /readyz
-              port: http
-            initialDelaySeconds: 5
-            periodSeconds: 10
-      volumes:
-        - name: etc-config
-          configMap:
-            name: agents-im-etc
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: push
-  namespace: agents-im
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: push
-  template:
-    metadata:
-      labels:
-        app: push
-    spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
-      containers:
-        - name: push
-          image: ghcr.io/wujunhui99/agents_im/push:__IMAGE_TAG_REQUIRED__
-          imagePullPolicy: IfNotPresent
-          resources:
-            requests:
-              cpu: 20m
-              memory: 48Mi
-            limits:
-              cpu: 300m
-              memory: 256Mi
-          args: ["-f", "/config/push.yaml"]
-          envFrom:
-            - configMapRef:
-                name: agents-im-config
-            - secretRef:
-                name: agents-im-secrets
-          volumeMounts:
-            - name: etc-config
-              mountPath: /config
-              readOnly: true
-          ports:
-            - name: http
-              containerPort: 8086
-          livenessProbe:
-            httpGet:
-              path: /healthz
-              port: http
-            initialDelaySeconds: 10
-            periodSeconds: 10
-          readinessProbe:
-            httpGet:
-              path: /readyz
-              port: http
-            initialDelaySeconds: 5
-            periodSeconds: 10
-      volumes:
-        - name: etc-config
-          configMap:
-            name: agents-im-etc
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
   name: identity-rpc
   namespace: agents-im
 spec:
@@ -579,7 +397,7 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: apigateway
+  name: gateway
   namespace: agents-im
 spec:
   replicas: 1
@@ -587,17 +405,17 @@ spec:
     type: Recreate
   selector:
     matchLabels:
-      app: apigateway
+      app: gateway
   template:
     metadata:
       labels:
-        app: apigateway
+        app: gateway
     spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       containers:
-        - name: apigateway
-          image: ghcr.io/wujunhui99/agents_im/apigateway:__IMAGE_TAG_REQUIRED__
+        - name: gateway
+          image: ghcr.io/wujunhui99/agents_im/gateway:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
           resources:
             requests:
@@ -606,7 +424,7 @@ spec:
             limits:
               cpu: 500m
               memory: 512Mi
-          args: ["-f", "/config/apigateway.yaml"]
+          args: ["-f", "/config/gateway.yaml"]
           envFrom:
             - configMapRef:
                 name: agents-im-config
@@ -619,6 +437,10 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+            - name: ws
+              containerPort: 8084
+            - name: grpc
+              containerPort: 9101
           livenessProbe:
             httpGet:
               path: /healthz

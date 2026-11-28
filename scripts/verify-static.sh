@@ -25,12 +25,12 @@ required_files=(
   #   - verify-deploy-static / migration-immutability / content greps below
   # So we keep ONLY: codegen sources (*.proto, *.api) and runtime configs (etc/*.yaml).
   # Adding a new service? Add its proto/api/etc entries here.
-  "service/apigateway/api/media.api"
-  "service/apigateway/api/user.api"
-  "service/apigateway/api/auth.api"
-  "service/apigateway/api/friends.api"
-  "service/apigateway/api/groups.api"
-  "service/apigateway/api/msg.api"
+  "service/gateway/api/media.api"
+  "service/gateway/api/user.api"
+  "service/gateway/api/auth.api"
+  "service/gateway/api/friends.api"
+  "service/gateway/api/groups.api"
+  "service/gateway/api/msg.api"
   "etc/msggateway.yaml"
   "etc/msgtransfer.yaml"
   "etc/push.yaml"

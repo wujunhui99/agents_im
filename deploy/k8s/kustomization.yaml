@@ -16,12 +16,9 @@ configMapGenerator:
   - name: agents-im-etc
     namespace: agents-im
     files:
-      - etc/msggateway.yaml
-      - etc/msgtransfer.yaml
-      - etc/push.yaml
       - etc/identity-rpc.yaml
       - etc/social-rpc.yaml
-      - etc/apigateway.yaml
+      - etc/gateway.yaml
       - etc/msg-rpc.yaml
       - etc/resource-rpc.yaml
       - etc/admin-rpc.yaml
