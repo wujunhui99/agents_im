@@ -733,3 +733,36 @@ DATABASE_URL='postgres://agents:agents@127.0.0.1:55432/agents_im_test?sslmode=di
   v1.6.1），`make verify` 生成漂移检查通过，`cd rust && cargo check` 通过。
 - 消费方：`agents-im` 的 `go.mod` 从 `agents_im_protocol v0.3.0` 升到 **v0.4.0**
   （`go.sum` 增加 v0.4.0 条目，v0.3.0 条目保留供可回退）。
+
+## 15. 批量推送 + SQL 批量实测（lead，2026-11-28）
+
+镜像：`msg-rpc:batch-msgopt` + `gateway:batch-msgopt`（同 commit `85b48b90`），协议 `agents_im_protocol v0.4.0`。
+
+| 场景 | 并发 | 上一版（optimized） | 本版（batch） | P50 |
+|---|---|---|---|---|
+| 群聊·单群 | 10 | 216.0 msg/s | **389.7 msg/s** | 43 → **22.6 ms** |
+| 群聊·10 群 | 30 | 202.8 | 226.5（shedding） | 106 → 99.6 ms |
+| 单聊·同会话（冷/热） | 10 | 208.8 / 212.9 | 210.6 / 232.7（shedding） | 45 → 31–33 ms |
+| 单聊·多会话 | 30 | 183.4 | 228.7（shedding） | 104 → 94.9 ms |
+
+- 单群 10 并发 **0 错误、389.7 msg/s、maxSeq=1889 == 成功数**（无空洞）。
+- 更高并发下的 429/500/503 仍是 2 核 CPU 打满后的 adaptive shedding，不是数据错误。
+- 结论：批量推送 + 多行 seq 分配把单会话吞吐从 216 提到 ~390（1.8x），P50 减半；2 核仍是全局上限。
+
+### 镜像切换（批量版）
+
+```bash
+# 升级顺序：先 gateway（新 BatchPushEvents RPC），再 msg-rpc
+sudo k3s kubectl -n agents-im set image deploy/gateway \
+  gateway=ghcr.io/wujunhui99/agents_im/gateway:batch-msgopt
+sudo k3s kubectl -n agents-im set image deploy/msg-rpc \
+  msg-rpc=ghcr.io/wujunhui99/agents_im/msg-rpc:batch-msgopt
+
+# 回滚：先回 msg-rpc，再回 gateway
+sudo k3s kubectl -n agents-im set image deploy/msg-rpc \
+  msg-rpc=ghcr.io/wujunhui99/agents_im/msg-rpc:optimized-msgopt
+sudo k3s kubectl -n agents-im set image deploy/gateway \
+  gateway=ghcr.io/wujunhui99/agents_im/gateway:baseline-msgopt
+```
+
+归档：`/opt/agents-im/images/{gateway,msg-rpc}-batch-msgopt.tar`。
