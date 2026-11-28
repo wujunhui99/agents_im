@@ -24,7 +24,7 @@ Telemetry:
 
 # 消息写链路直连 PostgreSQL/Redis；Kafka/MQ 已整体移除。
 Gateway:
-  Target: dns:///gateway-headless.agents-im.svc.cluster.local:9101
+  Target: gateway-headless.agents-im.svc.cluster.local:9101
   RefreshSeconds: 30
   DialTimeoutSeconds: 5
   PushTimeoutSeconds: 5
