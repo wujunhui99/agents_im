@@ -1,0 +1,556 @@
+// Package writebatch implements per-conversation group commit for the messages
+// write path (issue #704 P1 剩余项：批量 seq 分配 + 多行 insert）。
+//
+// Before this package every SendMessage opened its own transaction and ran
+// `update conversation_threads set max_seq = max_seq + 1 returning max_seq`
+// followed by a single-row `insert into messages`. Under a hot conversation that
+// serialises N transactions on the same row lock and pays N round trips for a
+// stream that could share one. Here concurrent requests of ONE conversation are
+// folded into one transaction:
+//
+//	update ... set max_seq = max_seq + N returning max_seq   -- reserve [last-N+1, last]
+//	insert into messages (...) values (...),(...)             -- one multi-row insert
+//
+// Guarantees (all covered by tests):
+//
+//   - seq is contiguous and gap-free per conversation: the range is reserved by a
+//     single row-locking UPDATE inside the insert transaction, so a failed batch
+//     rolls the reservation back and the next batch reuses those numbers;
+//   - the idempotency key (sender_account_id, client_msg_id) stays unique: a
+//     replay is resolved by one batched SELECT and returns the ORIGINAL row; a
+//     duplicate that races past the SELECT is resolved after the 23505 and the
+//     rest of the batch is retried without reusing its seq range;
+//   - partial failure rolls back the whole batch: seq reservation and the
+//     multi-row insert share one transaction;
+//   - no added latency without concurrency: a request that finds no other queued
+//     request for its conversation executes immediately, without waiting for the
+//     window. Only a batch that already holds ≥2 requests is grown, for at most
+//     Config.Window (default 1ms, the contract allows ≤2ms) or Config.MaxBatch.
+//
+// The batch transaction runs on its own bounded context rather than the caller's:
+// one client disconnecting must not abort rows that other callers' requests in
+// the same batch depend on. A canceled caller gets ctx.Err() only when its request
+// could still be removed from the queue; otherwise it receives the committed
+// result (idempotency makes the client's retry safe either way).
+package writebatch
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
+
+	"github.com/wujunhui99/agents_im/pkg/apperror"
+	"github.com/wujunhui99/agents_im/pkg/observability"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/model"
+)
+
+const (
+	// DefaultWindow is how long the first batch of a run may wait to grow when
+	// concurrency is already visible. The issue budget is ≤2ms added latency.
+	DefaultWindow = time.Millisecond
+	// DefaultMaxBatch is the maximum number of messages one transaction writes.
+	DefaultMaxBatch = 32
+	// DefaultTxTimeout bounds one batch transaction.
+	DefaultTxTimeout = 5 * time.Second
+	// DefaultAttempts bounds how many times one batch is tried (idempotency race
+	// or serialization/deadlock errors).
+	DefaultAttempts = 3
+	// retryBackoff is the pause before retrying a serialization/deadlock failure.
+	retryBackoff = 10 * time.Millisecond
+
+	pgSerializationFailure = "40001"
+	pgDeadlockDetected     = "40P01"
+)
+
+// Item is one message to persist. Row must carry every messages column except
+// Seq; the batcher fills Seq from the conversation's reserved range.
+type Item struct {
+	Row *model.Messages
+	// Conversation carries the conversation's immutable attributes; the row is
+	// created on first write. Every item of one batch must agree on ChatType and
+	// GroupID (single-chat user order is normalised by the model, so A→B and B→A
+	// are the same conversation).
+	Conversation model.UpsertConversationParams
+}
+
+// Result is the committed outcome of one Item.
+type Result struct {
+	Row *model.Messages
+	// Deduplicated means the idempotency key already existed with the same
+	// payload hash: Row is the originally committed message, not a new one.
+	Deduplicated bool
+}
+
+// Config configures a Batcher. Zero values fall back to the defaults above.
+// A negative Window disables the growth wait entirely (always fast path).
+type Config struct {
+	Window    time.Duration
+	MaxBatch  int
+	TxTimeout time.Duration
+	Attempts  int
+}
+
+func (c Config) withDefaults() Config {
+	if c.Window == 0 {
+		c.Window = DefaultWindow
+	}
+	if c.MaxBatch <= 0 {
+		c.MaxBatch = DefaultMaxBatch
+	}
+	if c.MaxBatch < 1 {
+		c.MaxBatch = 1
+	}
+	if c.TxTimeout <= 0 {
+		c.TxTimeout = DefaultTxTimeout
+	}
+	if c.Attempts <= 0 {
+		c.Attempts = DefaultAttempts
+	}
+	return c
+}
+
+// Batcher is safe for concurrent use. When a conversation goes from idle to busy,
+// the first caller starts one run goroutine for it; that goroutine serves every
+// queued request of the conversation and exits as soon as the queue is empty.
+// Callers only wait for their OWN request, never for the queue to drain.
+type Batcher struct {
+	messages model.MessagesModel
+	threads  model.ConversationThreadsModel
+	cfg      Config
+
+	mu    sync.Mutex
+	convs map[string]*collector
+}
+
+// collector holds one conversation's queued requests and its run state.
+type collector struct {
+	pending []*request
+	running bool
+	// wake is signalled when a request is appended so a growing batch can stop
+	// waiting early; buffered so signalling never blocks.
+	wake chan struct{}
+}
+
+type request struct {
+	item   Item
+	result Result
+	err    error
+	// duplicateOf points at the batch's leader for the same idempotency key, so
+	// two concurrent identical sends share one inserted row.
+	duplicateOf *request
+	done        chan struct{}
+}
+
+// New builds a Batcher. Both models are required: the seq range comes from the
+// conversation row and the rows go into messages.
+func New(messages model.MessagesModel, threads model.ConversationThreadsModel, cfg Config) (*Batcher, error) {
+	if messages == nil {
+		return nil, errors.New("writebatch requires a messages model")
+	}
+	if threads == nil {
+		return nil, errors.New("writebatch requires a conversation threads model")
+	}
+	return &Batcher{
+		messages: messages,
+		threads:  threads,
+		cfg:      cfg.withDefaults(),
+		convs:    make(map[string]*collector),
+	}, nil
+}
+
+// Submit persists one message and returns its committed row (or the original row
+// when the idempotency key was already used with the same payload hash).
+func (b *Batcher) Submit(ctx context.Context, item Item) (Result, error) {
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	if err := validateItem(item); err != nil {
+		return Result{}, err
+	}
+	conversationID := item.Row.ConversationId
+
+	b.mu.Lock()
+	conversation := b.convs[conversationID]
+	if conversation == nil {
+		conversation = &collector{wake: make(chan struct{}, 1)}
+		b.convs[conversationID] = conversation
+	}
+	req := &request{item: item, done: make(chan struct{})}
+	conversation.pending = append(conversation.pending, req)
+	start := !conversation.running
+	if start {
+		conversation.running = true
+	}
+	b.mu.Unlock()
+
+	// Wake a run that is growing its first batch. Buffered + non-blocking: a stale
+	// token only costs one extra loop iteration.
+	select {
+	case conversation.wake <- struct{}{}:
+	default:
+	}
+
+	if start {
+		// The run must not live in this caller's goroutine: under sustained load the
+		// queue is never empty, and a synchronous run would hold this caller's RPC
+		// open until a lull even though its own message is already committed.
+		go b.run(conversationID, conversation)
+	}
+
+	select {
+	case <-req.done:
+	case <-ctx.Done():
+		// The request can still be withdrawn if the run has not taken it yet; if
+		// it is already inside a transaction, wait for the committed outcome.
+		if b.removePending(conversationID, conversation, req) {
+			return Result{}, ctx.Err()
+		}
+		<-req.done
+	}
+	if req.err != nil {
+		return Result{}, req.err
+	}
+	return req.result, nil
+}
+
+// run drains one conversation's queue until it is empty, then marks the
+// collector idle and evicts it. The first batch of a run may wait briefly to grow
+// (only when ≥2 requests are already queued); later batches are already the
+// accumulation produced by the previous transaction and execute immediately.
+// It runs in its own goroutine and exits with the queue (no lifecycle to manage).
+func (b *Batcher) run(conversationID string, conversation *collector) {
+	first := true
+	for {
+		b.mu.Lock()
+		batch := takePendingLocked(conversation, b.cfg.MaxBatch)
+		if len(batch) == 0 {
+			if b.convs[conversationID] == conversation {
+				delete(b.convs, conversationID)
+			}
+			conversation.running = false
+			b.mu.Unlock()
+			return
+		}
+		b.mu.Unlock()
+
+		if first && len(batch) > 1 && b.cfg.Window > 0 && len(batch) < b.cfg.MaxBatch {
+			batch = b.grow(conversation, batch)
+		}
+		first = false
+
+		b.execute(conversationID, batch)
+		for _, req := range batch {
+			close(req.done)
+		}
+	}
+}
+
+// grow waits for more requests of the same conversation, bounded by the window
+// and the batch size. Callers only reach it when concurrency is already visible,
+// so the idle path never waits.
+func (b *Batcher) grow(conversation *collector, batch []*request) []*request {
+	deadline := time.Now().Add(b.cfg.Window)
+	for len(batch) < b.cfg.MaxBatch {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			break
+		}
+		timer := time.NewTimer(remaining)
+		select {
+		case <-conversation.wake:
+			timer.Stop()
+		case <-timer.C:
+			timer.Stop()
+			return b.takePending(conversation, batch)
+		}
+		batch = b.takePending(conversation, batch)
+	}
+	return batch
+}
+
+func (b *Batcher) takePending(conversation *collector, batch []*request) []*request {
+	b.mu.Lock()
+	batch = append(batch, takePendingLocked(conversation, b.cfg.MaxBatch-len(batch))...)
+	b.mu.Unlock()
+	return batch
+}
+
+// takePendingLocked removes at most limit queued requests. The caller must hold
+// b.mu. The returned slice never aliases the remaining queue, so later appends
+// cannot overwrite it.
+func takePendingLocked(conversation *collector, limit int) []*request {
+	if limit <= 0 || len(conversation.pending) == 0 {
+		return nil
+	}
+	taken := limit
+	if taken > len(conversation.pending) {
+		taken = len(conversation.pending)
+	}
+	batch := conversation.pending[:taken]
+	rest := conversation.pending[taken:]
+	if len(rest) == 0 {
+		conversation.pending = nil
+		return batch
+	}
+	conversation.pending = append([]*request(nil), rest...)
+	return batch
+}
+
+// removePending withdraws a request that is still queued. It returns false when
+// the run already took the request (then its outcome must be awaited).
+func (b *Batcher) removePending(conversationID string, conversation *collector, req *request) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.convs[conversationID] != conversation {
+		return false
+	}
+	for i, candidate := range conversation.pending {
+		if candidate == req {
+			conversation.pending = append(conversation.pending[:i], conversation.pending[i+1:]...)
+			return true
+		}
+	}
+	return false
+}
+
+// execute commits one batch, retrying the part that is still unresolved after a
+// duplicate race or a serialization failure.
+func (b *Batcher) execute(conversationID string, batch []*request) {
+	pending := batch
+	for attempt := 1; attempt <= b.cfg.Attempts; attempt++ {
+		// A rolled-back transaction leaves no valid per-request outcome.
+		for _, req := range pending {
+			req.result = Result{}
+			req.err = nil
+			req.duplicateOf = nil
+		}
+
+		err := b.executeOnce(conversationID, pending)
+		if err == nil {
+			return
+		}
+		if model.IsPostgresUniqueViolation(err) {
+			rest, resolveErr := b.resolveDuplicates(pending)
+			if resolveErr != nil {
+				failAll(pending, err)
+				return
+			}
+			if len(rest) == 0 {
+				return
+			}
+			pending = rest
+			if attempt == b.cfg.Attempts {
+				failAll(pending, err)
+				return
+			}
+			continue
+		}
+		if !isRetryableTransactionError(err) {
+			failAll(pending, err)
+			return
+		}
+		if attempt == b.cfg.Attempts {
+			failAll(pending, err)
+			return
+		}
+		time.Sleep(retryBackoff * time.Duration(attempt))
+	}
+}
+
+// executeOnce runs the whole batch in one transaction.
+func (b *Batcher) executeOnce(conversationID string, batch []*request) error {
+	ctx, cancel := context.WithTimeout(context.Background(), b.cfg.TxTimeout)
+	defer cancel()
+
+	keys := make([]model.IdempotencyKey, len(batch))
+	for i, req := range batch {
+		keys[i] = model.IdempotencyKey{
+			SenderID:    req.item.Row.SenderAccountId,
+			ClientMsgID: req.item.Row.ClientMsgId,
+		}
+	}
+	if err := checkConversationConsistency(batch); err != nil {
+		return err
+	}
+	conversation := batch[0].item.Conversation
+
+	written := 0
+	err := b.messages.Transact(ctx, func(ctx context.Context, session sqlx.Session) error {
+		msgs := b.messages.WithSession(session)
+		threads := b.threads.WithSession(session)
+
+		existing, err := msgs.FindByIdempotencyKeys(ctx, keys)
+		if err != nil {
+			return err
+		}
+
+		// One inserted row per idempotency key: two concurrent sends carrying the
+		// same key must not collide with each other inside the same INSERT.
+		leaders := make(map[model.IdempotencyKey]*request, len(batch))
+		fresh := make([]*request, 0, len(batch))
+		for i, req := range batch {
+			key := keys[i]
+			if row, ok := existing[key]; ok {
+				applyExisting(req, row)
+				continue
+			}
+			if leader, ok := leaders[key]; ok {
+				req.duplicateOf = leader
+				continue
+			}
+			leaders[key] = req
+			fresh = append(fresh, req)
+		}
+		if len(fresh) == 0 {
+			return nil
+		}
+
+		lastSeq, err := threads.AllocateSeqRange(ctx, conversationID, conversation, len(fresh))
+		if err != nil {
+			return err
+		}
+		firstSeq := lastSeq - int64(len(fresh)) + 1
+
+		rows := make([]*model.Messages, len(fresh))
+		for i, req := range fresh {
+			row := *req.item.Row
+			row.Seq = firstSeq + int64(i)
+			rows[i] = &row
+		}
+		inserted, err := msgs.InsertBatchReturning(ctx, rows)
+		if err != nil {
+			return err
+		}
+		byMessageID := make(map[int64]*model.Messages, len(inserted))
+		for _, row := range inserted {
+			byMessageID[row.MessageId] = row
+		}
+		for _, req := range fresh {
+			row, ok := byMessageID[req.item.Row.MessageId]
+			if !ok {
+				return fmt.Errorf("insert batch returned no row for message_id=%d", req.item.Row.MessageId)
+			}
+			req.result = Result{Row: row}
+			written++
+		}
+
+		// Siblings of an inserted leader share its committed row.
+		for _, req := range batch {
+			if req.duplicateOf == nil {
+				continue
+			}
+			leader := req.duplicateOf
+			if leader.err != nil {
+				req.err = leader.err
+				continue
+			}
+			if req.item.Row.PayloadHash != leader.item.Row.PayloadHash {
+				req.err = apperror.AlreadyExists("idempotency conflict")
+				continue
+			}
+			req.result = Result{Row: leader.result.Row, Deduplicated: true}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	observability.ObserveWriteBatch(written)
+	return nil
+}
+
+// resolveDuplicates re-reads the batch's idempotency keys after a 23505: the keys
+// that now exist are resolved (replay or conflict) and only the rest is retried.
+func (b *Batcher) resolveDuplicates(pending []*request) ([]*request, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), b.cfg.TxTimeout)
+	defer cancel()
+
+	keys := make([]model.IdempotencyKey, len(pending))
+	for i, req := range pending {
+		keys[i] = model.IdempotencyKey{
+			SenderID:    req.item.Row.SenderAccountId,
+			ClientMsgID: req.item.Row.ClientMsgId,
+		}
+	}
+	existing, err := b.messages.FindByIdempotencyKeys(ctx, keys)
+	if err != nil {
+		return nil, err
+	}
+	rest := make([]*request, 0, len(pending))
+	for i, req := range pending {
+		if row, ok := existing[keys[i]]; ok {
+			applyExisting(req, row)
+			continue
+		}
+		rest = append(rest, req)
+	}
+	return rest, nil
+}
+
+// applyExisting resolves a request whose idempotency key is already committed.
+func applyExisting(req *request, row *model.Messages) {
+	if row.PayloadHash != req.item.Row.PayloadHash {
+		req.err = apperror.AlreadyExists("idempotency conflict")
+		return
+	}
+	req.result = Result{Row: row, Deduplicated: true}
+}
+
+func failAll(batch []*request, err error) {
+	for _, req := range batch {
+		req.err = err
+	}
+}
+
+// validateItem rejects a row that cannot be inserted (a programming error at the
+// call site, returned rather than written).
+func validateItem(item Item) error {
+	row := item.Row
+	switch {
+	case row == nil:
+		return errors.New("writebatch item requires a row")
+	case row.MessageId == 0:
+		return errors.New("writebatch item requires a message_id")
+	case row.ConversationId == "":
+		return errors.New("writebatch item requires a conversation_id")
+	case row.SenderAccountId == "":
+		return errors.New("writebatch item requires a sender_account_id")
+	case row.ClientMsgId == "":
+		return errors.New("writebatch item requires a client_msg_id")
+	case row.PayloadHash == "":
+		return errors.New("writebatch item requires a payload_hash")
+	}
+	return nil
+}
+
+// checkConversationConsistency guarantees the whole batch describes one
+// conversation (single-chat user order is normalised by the model, so it is not
+// compared).
+func checkConversationConsistency(batch []*request) error {
+	first := batch[0].item.Conversation
+	for _, req := range batch[1:] {
+		conversation := req.item.Conversation
+		if conversation.ChatType != first.ChatType {
+			return fmt.Errorf("writebatch batch mixes chat types %q and %q", first.ChatType, conversation.ChatType)
+		}
+		if conversation.GroupID != first.GroupID {
+			return fmt.Errorf("writebatch batch mixes group ids %q and %q", first.GroupID, conversation.GroupID)
+		}
+	}
+	return nil
+}
+
+// isRetryableTransactionError reports serialization failures and deadlocks, which
+// are safe to retry as a whole batch (the transaction rolled back completely).
+func isRetryableTransactionError(err error) bool {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) {
+		return false
+	}
+	return pgErr.Code == pgSerializationFailure || pgErr.Code == pgDeadlockDetected
+}

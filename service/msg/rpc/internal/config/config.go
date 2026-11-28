@@ -27,12 +27,17 @@ type Config struct {
 	FriendsRPC zrpc.RpcClientConf `json:",optional"`
 
 	// Gateway 是进程内投递管道的下行推送目标（target-architecture-v2 §5.2）：
-	// worker 调 gateway.v1.GatewayService/BatchPushOneMsg，headless Service 全实例广播。
+	// worker 每批调一次 gateway.v1.GatewayService/BatchPushEvents（一批事件 = 每实例 1 次 RPC），
+	// headless Service 全实例广播。
 	// 缺失时启动失败（失败优先）；env MESSAGES_GATEWAY_TARGET 可覆盖。
 	Gateway GatewayConfig `json:",optional"`
 
 	// Pipeline 是进程内异步投递管道参数；零值走 pipeline 包默认值（4096/8/2s/10s）。
 	Pipeline PipelineConfig `json:",optional"`
+
+	// WriteBatch 配置 SendMessage 关键路径的同会话组提交（issue #704 P1 剩余项：
+	// 批量 seq 区间分配 + 多行 insert）。零值走 writebatch 包默认值（1ms/32/5s/3）。
+	WriteBatch WriteBatchConfig `json:",optional"`
 
 	// CacheRedis 是 msg-rpc 进程内共享的 Redis 连接（群成员 / 单聊关系缓存用）。
 	// 缺省时缓存自动禁用（每次 SendMessage 仍走 RPC）。REDIS_ADDR/REDIS_PASSWORD/
@@ -63,7 +68,7 @@ type GatewayConfig struct {
 	RefreshSeconds int `json:",optional"`
 	// DialTimeoutSeconds 是单实例建连超时（默认 5s）。
 	DialTimeoutSeconds int `json:",optional"`
-	// PushTimeoutSeconds 是单次 BatchPushOneMsg 超时（默认 5s）。
+	// PushTimeoutSeconds 是单次 BatchPushEvents 超时（默认 5s）。
 	PushTimeoutSeconds int `json:",optional"`
 }
 
@@ -82,6 +87,21 @@ type PipelineConfig struct {
 	StateWorkers          int `json:",optional"`
 	StateBatchSize        int `json:",optional"`
 	StateEnqueueTimeoutMs int `json:",optional"`
+}
+
+// WriteBatchConfig 配置同会话组提交（批量 seq 区间 + 多行 insert，issue #704 P1）。
+// 全部字段可用 env 覆盖：MESSAGES_WRITE_BATCH_WINDOW_MS / _MAX / _TX_TIMEOUT_MS / _ATTEMPTS。
+type WriteBatchConfig struct {
+	// WindowMillis 是「首批发散」等待更多同会话请求的最长时间：0=默认 1ms，
+	// 负值=不等待（退化为逐条，作为回滚开关）。契约要求单条消息额外延迟 ≤2ms，
+	// 且无并发时必须走快路径（代码在只有 1 条排队时根本不等窗口）。
+	WindowMillis int `json:",optional"`
+	// MaxBatch 是一批写入的最大条数；0=默认 32，1=逐条（回滚开关）。
+	MaxBatch int `json:",optional"`
+	// TxTimeoutMillis 是单批事务超时；0=默认 5s。
+	TxTimeoutMillis int `json:",optional"`
+	// Attempts 是一批的最大尝试次数（幂等竞态/死锁重试）；0=默认 3。
+	Attempts int `json:",optional"`
 }
 
 // GroupMemberCacheConfig 配置群成员校验的 Redis 缓存（issue #704 P0-2）。

@@ -21,6 +21,7 @@ import (
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/rediscache"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/relationcache"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/stateapply"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/writebatch"
 	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
 	"github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
 	"github.com/wujunhui99/agents_im/service/social/rpc/groupsclient"
@@ -77,6 +78,10 @@ type ServiceContext struct {
 	// state lane 后端，同时在 state lane 排不进时被 logic 同步调用（fail-safe）。
 	StateApplier *stateapply.Applier
 
+	// WriteBatcher 是写关键路径的同会话组提交实现（issue #704 P1 剩余项）：
+	// 一批并发发送共用一次 seq 区间分配 + 一条多行 insert。
+	WriteBatcher *writebatch.Batcher
+
 	// 进程内共享的 Redis 连接（群成员 / 单聊关系缓存）。未配置时为 nil，缓存禁用。
 	RedisClient *redis.Client
 }
@@ -126,7 +131,7 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	mediaClient := mediaclient.NewMedia(mediaRPCClient)
 	mediaValidator := newResourceRPCMessageValidator(mediaClient)
 
-	// 下行投递：gateway 客户端（BatchPushOneMsg 全实例广播）。缺 target 启动失败（失败优先），
+	// 下行投递：gateway 客户端（BatchPushEvents 批量全实例广播）。缺 target 启动失败（失败优先），
 	// 不再回退到任何 Kafka/离线链路。
 	gatewayTarget := resolveGatewayTarget(c.Gateway)
 	if gatewayTarget == "" {
@@ -149,6 +154,12 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	threadsModel := model.NewConversationThreadsModel(conn)
 	statesModel := model.NewUserConversationStatesModel(conn)
 	stateApplier := stateapply.New(messagesModel, threadsModel, statesModel)
+
+	// 写关键路径：同会话组提交（批量 seq 区间 + 多行 insert，issue #704 P1）。
+	writeBatcher, err := writebatch.New(messagesModel, threadsModel, resolveWriteBatchConfig(c.WriteBatch))
+	if err != nil {
+		log.Fatalf("build message write batcher: %v", err)
+	}
 
 	pipe, err := pipeline.New(resolvePipelineConfig(c.Pipeline), gatewayPusher{client: gateway}, stateApplier)
 	if err != nil {
@@ -184,6 +195,7 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		Gateway:      gateway,
 		Pipeline:     pipe,
 		StateApplier: stateApplier,
+		WriteBatcher: writeBatcher,
 		RedisClient:  redisClient,
 	}
 }
@@ -246,17 +258,27 @@ func cacheTTL(seconds int, fallback time.Duration) time.Duration {
 	return time.Duration(seconds) * time.Second
 }
 
-// gatewayPusher adapts gatewayclient.Client to pipeline.Pusher.
+// gatewayPusher adapts gatewayclient.Client to pipeline.Pusher: one pipeline
+// batch becomes ONE BatchPushEvents RPC per gateway instance (issue #704 P1).
 type gatewayPusher struct {
 	client *gatewayclient.Client
 }
 
-func (p gatewayPusher) Push(ctx context.Context, conversationID string, recipientIDs []string, payload []byte) error {
-	_, err := p.client.Broadcast(ctx, gatewayclient.Request{
-		ConversationID: conversationID,
-		RecipientIDs:   recipientIDs,
-		EventJSON:      payload,
-	})
+func (p gatewayPusher) PushBatch(ctx context.Context, events []pipeline.Event) error {
+	if len(events) == 0 {
+		return nil
+	}
+	requests := make([]gatewayclient.Request, len(events))
+	for i, event := range events {
+		requests[i] = gatewayclient.Request{
+			ConversationID: event.ConversationID,
+			RecipientIDs:   event.RecipientIDs,
+			EventJSON:      event.Payload,
+			EventType:      event.EventType,
+			TraceID:        event.TraceID,
+		}
+	}
+	_, err := p.client.BroadcastBatch(ctx, requests)
 	return err
 }
 
@@ -292,6 +314,52 @@ func resolvePipelineConfig(cfg config.PipelineConfig) pipeline.Config {
 	}
 	if cfg.DrainTimeoutMillis > 0 {
 		out.DrainTimeout = time.Duration(cfg.DrainTimeoutMillis) * time.Millisecond
+	}
+	return out
+}
+
+// resolveWriteBatchConfig 解析同会话组提交参数；env 覆盖 yaml（非法值启动失败）。
+// 回滚开关：MESSAGES_WRITE_BATCH_MAX=1（逐条）与 MESSAGES_WRITE_BATCH_WINDOW_MS=-1
+// （不等窗口）可以分开使用，两者都只影响批量，不改变 SQL 语义。
+func resolveWriteBatchConfig(cfg config.WriteBatchConfig) writebatch.Config {
+	out := writebatch.Config{
+		MaxBatch: cfg.MaxBatch,
+		Attempts: cfg.Attempts,
+	}
+	if cfg.WindowMillis != 0 {
+		out.Window = time.Duration(cfg.WindowMillis) * time.Millisecond
+	}
+	if cfg.TxTimeoutMillis > 0 {
+		out.TxTimeout = time.Duration(cfg.TxTimeoutMillis) * time.Millisecond
+	}
+
+	if value := strings.TrimSpace(os.Getenv("MESSAGES_WRITE_BATCH_WINDOW_MS")); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil {
+			log.Fatalf("invalid MESSAGES_WRITE_BATCH_WINDOW_MS %q: must be an integer (negative disables waiting)", value)
+		}
+		out.Window = time.Duration(parsed) * time.Millisecond
+	}
+	if value := strings.TrimSpace(os.Getenv("MESSAGES_WRITE_BATCH_MAX")); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil || parsed <= 0 {
+			log.Fatalf("invalid MESSAGES_WRITE_BATCH_MAX %q: must be a positive integer", value)
+		}
+		out.MaxBatch = parsed
+	}
+	if value := strings.TrimSpace(os.Getenv("MESSAGES_WRITE_BATCH_TX_TIMEOUT_MS")); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil || parsed <= 0 {
+			log.Fatalf("invalid MESSAGES_WRITE_BATCH_TX_TIMEOUT_MS %q: must be a positive integer", value)
+		}
+		out.TxTimeout = time.Duration(parsed) * time.Millisecond
+	}
+	if value := strings.TrimSpace(os.Getenv("MESSAGES_WRITE_BATCH_ATTEMPTS")); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil || parsed <= 0 {
+			log.Fatalf("invalid MESSAGES_WRITE_BATCH_ATTEMPTS %q: must be a positive integer", value)
+		}
+		out.Attempts = parsed
 	}
 	return out
 }

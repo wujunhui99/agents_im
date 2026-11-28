@@ -50,4 +50,10 @@ func TestDeployMsgRPCConfigBinds(t *testing.T) {
 	if c.Pipeline.Buffer != 4096 || c.Pipeline.Workers != 8 {
 		t.Fatalf("pipeline delivery lane = %+v, want 4096/8", c.Pipeline)
 	}
+	// #704 P1 批量写：组提交窗口/批量上限/事务超时/重试次数必须随部署 yaml 下发，
+	// 否则线上会静默退回 writebatch 包默认值（同样是 1ms/32/5s/3，但不可观测）。
+	if c.WriteBatch.WindowMillis != 1 || c.WriteBatch.MaxBatch != 32 ||
+		c.WriteBatch.TxTimeoutMillis != 5000 || c.WriteBatch.Attempts != 3 {
+		t.Fatalf("write batch = %+v, want 1ms/32/5000ms/3 attempts", c.WriteBatch)
+	}
 }

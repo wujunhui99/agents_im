@@ -53,15 +53,14 @@ func TestSingleTextReadPathRoundtrip(t *testing.T) {
 		threads := svcCtx.Threads.WithSession(session)
 		states := svcCtx.States.WithSession(session)
 
-		maxSeq, err := threads.UpsertAndLock(ctx, convID, model.UpsertConversationParams{
+		nextSeq, err := threads.AllocateSeqRange(ctx, convID, model.UpsertConversationParams{
 			ChatType:    model.ChatTypeSingle,
 			SingleUserA: sender,
 			SingleUserB: receiver,
-		})
+		}, 1)
 		if err != nil {
 			return err
 		}
-		nextSeq := maxSeq + 1
 		sendTime := time.Now().UTC()
 		contentJSON, err := model.EncodeMessageContent("text", "hello msg-rpc read path")
 		if err != nil {

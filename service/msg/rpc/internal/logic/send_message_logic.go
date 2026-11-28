@@ -17,10 +17,10 @@ import (
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/model"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/pipeline"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/svc"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/writebatch"
 	"github.com/wujunhui99/agents_im_protocol/msg/v1"
 
 	"github.com/zeromicro/go-zero/core/logx"
-	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
 type SendMessageLogic struct {
@@ -100,98 +100,83 @@ func (l *SendMessageLogic) SendMessage(in *msg.SendMessageRequest) (*msg.SendMes
 	return &msg.SendMessageResponse{Message: messageToPB(stored), Deduplicated: false}, nil
 }
 
-// persist 在单事务内完成幂等写入的关键路径（issue #704 P1 两阶段写）：
-// 查重 → 会话行锁内分配 seq → 写 messages。事务提交后返回真实落库行。
+// persist 完成幂等写入的关键路径（issue #704 P1 两阶段写 + 同会话组提交）：
+// 幂等查重 → 会话行锁内分配 seq 区间 → 多行 insert。
 //
-// 原先同事务内的"补可见/已读状态 + 推进 conversation_threads"三件事已移入管道
-// 异步执行（见 enqueueState）：它们只服务于读投影，不是 ACK 的必要条件，却把每次
-// 发送从 2 条 SQL 拉到 8+ 条，并让事务持有会话行锁的时间变长（同会话并发全堵在
-// 这里）。现在锁只覆盖"分配 seq + 插消息"，同会话串行段最短。
+// 写入本身交给 writebatch.Batcher：同一会话的并发请求会被合并成一次事务
+// （一次 `update ... max_seq + N returning max_seq` 拿区间 + 一条多行 insert），
+// 单条请求在没有并发时走零等待快路径。事务边界、幂等、回滚语义都在 batcher 内，
+// 这里只负责把消息投影成一行（seq 由 batcher 填）。
 func (l *SendMessageLogic) persist(ns normalizedSend, payloadHash string) (*model.Messages, bool, error) {
-	var stored *model.Messages
-	deduplicated := false
-	err := l.svcCtx.Messages.Transact(l.ctx, func(ctx context.Context, session sqlx.Session) error {
-		msgs := l.svcCtx.Messages.WithSession(session)
-		threads := l.svcCtx.Threads.WithSession(session)
-
-		existing, err := msgs.FindBySenderClient(ctx, ns.SenderID, ns.ClientMsgID)
-		if err == nil {
-			if existing.PayloadHash != payloadHash {
-				return apperror.AlreadyExists("idempotency conflict")
-			}
-			stored = existing
-			deduplicated = true
-			return nil
-		}
-		if !errors.Is(err, model.ErrNotFound) {
-			return err
-		}
-
-		// seq 分配与行锁是同一条 UPDATE ... RETURNING：并发事务在行锁上串行，
-		// 各自读到上一个已提交的 max_seq，因此 seq 严格单调、无空洞；事务回滚会
-		// 连自增一起回滚，失败的发送不消耗 seq。
-		nextSeq, err := threads.AllocateSeq(ctx, ns.ConversationID, model.UpsertConversationParams{
+	row, err := l.buildMessageRow(ns, payloadHash)
+	if err != nil {
+		return nil, false, err
+	}
+	if l.svcCtx.WriteBatcher == nil {
+		// 启动期 svc.NewServiceContext 已构造；这里防手工构造的 svcCtx 误用。
+		return nil, false, apperror.Internal("message write batcher is not configured")
+	}
+	result, err := l.svcCtx.WriteBatcher.Submit(l.ctx, writebatch.Item{
+		Row: row,
+		Conversation: model.UpsertConversationParams{
 			ChatType:    ns.ChatType,
 			SingleUserA: ns.SenderID,
 			SingleUserB: ns.ReceiverID,
 			GroupID:     ns.GroupID,
-		})
-		if err != nil {
-			return err
-		}
-		sendTime := time.Now().UTC()
-
-		messageID, err := l.svcCtx.MsgIDGen.Next(int64(svc.MsgHintForChatType(ns.ChatType)))
-		if err != nil {
-			return err
-		}
-		contentJSON, err := model.EncodeMessageContent(ns.ContentType, ns.Content)
-		if err != nil {
-			return err
-		}
-		conversationType, err := model.ConversationTypeValue(ns.ChatType)
-		if err != nil {
-			return err
-		}
-		contentType, err := model.ContentTypeValue(ns.ContentType)
-		if err != nil {
-			return err
-		}
-		messageOrigin, err := model.MessageOriginValue(ns.MessageOrigin)
-		if err != nil {
-			return err
-		}
-
-		inserted, err := msgs.InsertReturning(ctx, &model.Messages{
-			MessageId:             messageID,
-			ClientMsgId:           ns.ClientMsgID,
-			SenderAccountId:       ns.SenderID,
-			ConversationId:        ns.ConversationID,
-			Seq:                   nextSeq,
-			ConversationType:      conversationType,
-			ReceiverAccountId:     ns.ReceiverID,
-			GroupId:               ns.GroupID,
-			ContentType:           contentType,
-			Content:               contentJSON,
-			MessageOrigin:         messageOrigin,
-			AgentAccountId:        ns.AgentAccountID,
-			TriggerMessageId:      ns.TriggerServerMsgID,
-			AgentRunId:            ns.AgentRunID,
-			AllowRecursiveTrigger: ns.AllowRecursiveTrigger,
-			PayloadHash:           payloadHash,
-			ClientSendTime:        sql.NullTime{Time: sendTime, Valid: true},
-		})
-		if err != nil {
-			return err
-		}
-
-		stored = inserted
-		return nil
+		},
 	})
 	if err != nil {
 		return nil, false, err
 	}
-	return stored, deduplicated, nil
+	if result.Row == nil {
+		return nil, false, apperror.Internal("message persistence returned no row")
+	}
+	return result.Row, result.Deduplicated, nil
+}
+
+// buildMessageRow 把已归一化的发送请求投影成 messages 行：除 seq（由 batcher 从
+// 保留区间里分配）外的所有列都在这里确定，包括 message_id 雪花与存库 JSON。
+func (l *SendMessageLogic) buildMessageRow(ns normalizedSend, payloadHash string) (*model.Messages, error) {
+	messageID, err := l.svcCtx.MsgIDGen.Next(int64(svc.MsgHintForChatType(ns.ChatType)))
+	if err != nil {
+		return nil, err
+	}
+	contentJSON, err := model.EncodeMessageContent(ns.ContentType, ns.Content)
+	if err != nil {
+		return nil, err
+	}
+	conversationType, err := model.ConversationTypeValue(ns.ChatType)
+	if err != nil {
+		return nil, err
+	}
+	contentType, err := model.ContentTypeValue(ns.ContentType)
+	if err != nil {
+		return nil, err
+	}
+	messageOrigin, err := model.MessageOriginValue(ns.MessageOrigin)
+	if err != nil {
+		return nil, err
+	}
+	sendTime := time.Now().UTC()
+
+	return &model.Messages{
+		MessageId:             messageID,
+		ClientMsgId:           ns.ClientMsgID,
+		SenderAccountId:       ns.SenderID,
+		ConversationId:        ns.ConversationID,
+		ConversationType:      conversationType,
+		ReceiverAccountId:     ns.ReceiverID,
+		GroupId:               ns.GroupID,
+		ContentType:           contentType,
+		Content:               contentJSON,
+		MessageOrigin:         messageOrigin,
+		AgentAccountId:        ns.AgentAccountID,
+		TriggerMessageId:      ns.TriggerServerMsgID,
+		AgentRunId:            ns.AgentRunID,
+		AllowRecursiveTrigger: ns.AllowRecursiveTrigger,
+		PayloadHash:           payloadHash,
+		ClientSendTime:        sql.NullTime{Time: sendTime, Valid: true},
+	}, nil
 }
 
 // enqueueState 把"可见态/已读态/会话末条消息"三件派生写入交给管道异步执行
@@ -259,6 +244,8 @@ func (l *SendMessageLogic) enqueueDelivery(ns normalizedSend, stored *model.Mess
 		ConversationID: ns.ConversationID,
 		RecipientIDs:   recipients,
 		Payload:        payload,
+		EventType:      delivery.EventMessageReceived,
+		TraceID:        observability.TraceContextFromContext(l.ctx).TraceID,
 		ServerMsgID:    strconv.FormatInt(stored.MessageId, 10),
 	})
 	if err == nil {

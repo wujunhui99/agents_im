@@ -3,6 +3,7 @@ package logic
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/pipeline"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/stateapply"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/svc"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/writebatch"
 	"github.com/wujunhui99/agents_im_protocol/msg/v1"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
@@ -65,6 +67,28 @@ func newSendTestStore() *sendTestStore {
 	}
 }
 
+// snapshot / restore emulate the real transaction boundary: a batch that fails
+// (unique violation, inject error) must leave no rows and must give the seq range
+// back, exactly like the Postgres transaction the writebatch package uses.
+func (s *sendTestStore) snapshot() (map[string]*model.Messages, map[string]int64, int) {
+	rows := make(map[string]*model.Messages, len(s.rows))
+	for key, row := range s.rows {
+		copied := *row
+		rows[key] = &copied
+	}
+	maxSeq := make(map[string]int64, len(s.maxSeq))
+	for key, value := range s.maxSeq {
+		maxSeq[key] = value
+	}
+	return rows, maxSeq, s.inserts
+}
+
+func (s *sendTestStore) restore(rows map[string]*model.Messages, maxSeq map[string]int64, inserts int) {
+	s.rows = rows
+	s.maxSeq = maxSeq
+	s.inserts = inserts
+}
+
 func idempotencyKey(senderID, clientMsgID string) string {
 	return senderID + "\x00" + clientMsgID
 }
@@ -75,7 +99,17 @@ type sendFakeMessages struct {
 }
 
 func (f sendFakeMessages) Transact(ctx context.Context, fn func(context.Context, sqlx.Session) error) error {
-	return fn(ctx, nil)
+	f.store.mu.Lock()
+	rows, maxSeq, inserts := f.store.snapshot()
+	f.store.mu.Unlock()
+
+	err := fn(ctx, nil)
+	if err != nil {
+		f.store.mu.Lock()
+		f.store.restore(rows, maxSeq, inserts)
+		f.store.mu.Unlock()
+	}
+	return err
 }
 
 func (f sendFakeMessages) WithSession(sqlx.Session) model.MessagesModel { return f }
@@ -96,19 +130,63 @@ func (f sendFakeMessages) FindBySenderClient(_ context.Context, senderID, client
 }
 
 func (f sendFakeMessages) InsertReturning(_ context.Context, data *model.Messages) (*model.Messages, error) {
+	inserted, err := f.InsertBatchReturning(context.Background(), []*model.Messages{data})
+	if err != nil {
+		return nil, err
+	}
+	return inserted[0], nil
+}
+
+// FindByIdempotencyKeys mirrors the single SELECT ... where (sender, client) in (...).
+func (f sendFakeMessages) FindByIdempotencyKeys(_ context.Context, keys []model.IdempotencyKey) (map[model.IdempotencyKey]*model.Messages, error) {
 	f.store.mu.Lock()
 	defer f.store.mu.Unlock()
-	key := idempotencyKey(data.SenderAccountId, data.ClientMsgId)
-	if _, exists := f.store.rows[key]; exists {
-		return nil, &pgconn.PgError{Code: "23505", Message: "duplicate key"}
+	f.store.findCalls++
+	found := make(map[model.IdempotencyKey]*model.Messages, len(keys))
+	if f.store.hideExistingOnce && f.store.findCalls == 1 {
+		return found, nil
 	}
-	row := *data
-	if row.ServerReceivedAt.IsZero() {
-		row.ServerReceivedAt = time.Now().UTC()
+	for _, key := range keys {
+		row, ok := f.store.rows[idempotencyKey(key.SenderID, key.ClientMsgID)]
+		if !ok {
+			continue
+		}
+		copied := *row
+		found[key] = &copied
 	}
-	f.store.rows[key] = &row
-	f.store.inserts++
-	return &row, nil
+	return found, nil
+}
+
+// InsertBatchReturning mirrors one multi-row INSERT ... RETURNING: any duplicate
+// key fails the whole statement (the surrounding transaction then rolls back).
+func (f sendFakeMessages) InsertBatchReturning(_ context.Context, rows []*model.Messages) ([]*model.Messages, error) {
+	f.store.mu.Lock()
+	defer f.store.mu.Unlock()
+
+	seen := make(map[string]struct{}, len(rows))
+	for _, data := range rows {
+		key := idempotencyKey(data.SenderAccountId, data.ClientMsgId)
+		if _, exists := f.store.rows[key]; exists {
+			return nil, &pgconn.PgError{Code: "23505", Message: "duplicate key"}
+		}
+		if _, duplicate := seen[key]; duplicate {
+			return nil, &pgconn.PgError{Code: "23505", Message: "duplicate key"}
+		}
+		seen[key] = struct{}{}
+	}
+
+	inserted := make([]*model.Messages, 0, len(rows))
+	for _, data := range rows {
+		row := *data
+		if row.ServerReceivedAt.IsZero() {
+			row.ServerReceivedAt = time.Now().UTC()
+		}
+		cp := row
+		f.store.rows[idempotencyKey(row.SenderAccountId, row.ClientMsgId)] = &cp
+		inserted = append(inserted, &cp)
+		f.store.inserts++
+	}
+	return inserted, nil
 }
 
 type sendFakeThreads struct {
@@ -118,13 +196,13 @@ type sendFakeThreads struct {
 
 func (f sendFakeThreads) WithSession(sqlx.Session) model.ConversationThreadsModel { return f }
 
-// AllocateSeq mirrors `update conversation_threads set max_seq = max_seq + 1
-// returning max_seq`: the seq is handed out under the model's lock and is what
-// the write path commits with.
-func (f sendFakeThreads) AllocateSeq(_ context.Context, conversationID string, _ model.UpsertConversationParams) (int64, error) {
+// AllocateSeqRange mirrors `update conversation_threads set max_seq = max_seq + $2
+// returning max_seq`: a whole [last-count+1, last] range is reserved under the
+// model's lock and is what the write path commits.
+func (f sendFakeThreads) AllocateSeqRange(_ context.Context, conversationID string, _ model.UpsertConversationParams, count int) (int64, error) {
 	f.store.mu.Lock()
 	defer f.store.mu.Unlock()
-	f.store.maxSeq[conversationID]++
+	f.store.maxSeq[conversationID] += int64(count)
 	return f.store.maxSeq[conversationID], nil
 }
 
@@ -178,14 +256,16 @@ type fakePusher struct {
 	events []deliveredEvent
 }
 
-func (p *fakePusher) Push(_ context.Context, conversationID string, recipientIDs []string, payload []byte) error {
+func (p *fakePusher) PushBatch(_ context.Context, events []pipeline.Event) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.events = append(p.events, deliveredEvent{
-		conversationID: conversationID,
-		recipientIDs:   append([]string(nil), recipientIDs...),
-		payload:        append([]byte(nil), payload...),
-	})
+	for _, event := range events {
+		p.events = append(p.events, deliveredEvent{
+			conversationID: event.ConversationID,
+			recipientIDs:   append([]string(nil), event.RecipientIDs...),
+			payload:        append([]byte(nil), event.Payload...),
+		})
+	}
 	return nil
 }
 
@@ -196,6 +276,15 @@ func (p *fakePusher) snapshot() []deliveredEvent {
 }
 
 // ---- helpers ---------------------------------------------------------------
+
+func mustTestWriteBatcher(t *testing.T, messages model.MessagesModel, threads model.ConversationThreadsModel) *writebatch.Batcher {
+	t.Helper()
+	batcher, err := writebatch.New(messages, threads, writebatch.Config{MaxBatch: 32})
+	if err != nil {
+		t.Fatalf("build write batcher: %v", err)
+	}
+	return batcher
+}
 
 func mustTestMsgIDGen(t *testing.T) *idgen.RoutedFlake {
 	t.Helper()
@@ -255,6 +344,7 @@ func newSendTestEnvWithFriends(t *testing.T, buffer int, friends bool) *sendTest
 	threads := sendFakeThreads{store: store}
 	states := sendFakeStates{store: store}
 	applier := stateapply.New(messages, threads, states)
+	batcher := mustTestWriteBatcher(t, messages, threads)
 
 	pipe, err := pipeline.New(pipeline.Config{Buffer: buffer, Workers: 1, EnqueueTimeout: time.Second}, pusher, applier)
 	if err != nil {
@@ -271,6 +361,7 @@ func newSendTestEnvWithFriends(t *testing.T, buffer int, friends bool) *sendTest
 			MsgIDGen:     mustTestMsgIDGen(t),
 			Pipeline:     pipe,
 			StateApplier: applier,
+			WriteBatcher: batcher,
 			Friends:      friendship,
 		},
 		store:   store,
@@ -432,6 +523,63 @@ func TestSendMessageAssignsMonotonicSeqPerConversation(t *testing.T) {
 	}
 	if first.GetMessage().GetServerMsgId() == second.GetMessage().GetServerMsgId() {
 		t.Fatal("server_msg_id must be unique per message")
+	}
+}
+
+// TestSendMessageConcurrentSameConversationSeqIsUniqueAndContiguous is the
+// group-commit guarantee end to end (issue #704 P1 批量 seq 分配）：N concurrent
+// sends on ONE conversation - folded into a batch of per-conversation group
+// commits - must still receive distinct, gap-free seqs, and the conversation's
+// final max_seq must equal the number of committed messages.
+func TestSendMessageConcurrentSameConversationSeqIsUniqueAndContiguous(t *testing.T) {
+	const total = 24
+	env := newSendTestEnv(t, 256)
+	logic := NewSendMessageLogic(context.Background(), env.svcCtx)
+
+	seqs := make([]int64, total)
+	errs := make([]error, total)
+	var wg sync.WaitGroup
+	for i := 0; i < total; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			resp, err := logic.SendMessage(singleTextRequest(fmt.Sprintf("cmid-concurrent-%d", i), "hello"))
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			seqs[i] = resp.GetMessage().GetSeq()
+		}(i)
+	}
+	wg.Wait()
+
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent send %d: %v", i, err)
+		}
+	}
+	seen := make(map[int64]struct{}, total)
+	for _, seq := range seqs {
+		if seq <= 0 {
+			t.Fatalf("send returned invalid seq %d (all: %v)", seq, seqs)
+		}
+		if _, duplicate := seen[seq]; duplicate {
+			t.Fatalf("duplicate seq %d (all: %v)", seq, seqs)
+		}
+		seen[seq] = struct{}{}
+	}
+	for seq := int64(1); seq <= total; seq++ {
+		if _, ok := seen[seq]; !ok {
+			t.Fatalf("missing seq %d, seqs are not contiguous: %v", seq, seqs)
+		}
+	}
+
+	env.store.mu.Lock()
+	maxSeq := env.store.maxSeq["single:usr_alice:usr_bob"]
+	inserts := env.store.inserts
+	env.store.mu.Unlock()
+	if maxSeq != total || inserts != total {
+		t.Fatalf("committed max_seq=%d inserts=%d, want %d/%d (no gap, no lost row)", maxSeq, inserts, total, total)
 	}
 }
 
@@ -627,13 +775,16 @@ func TestSendMessageDroppedDeliveryStillAcksSuccess(t *testing.T) {
 	if err := pipe.Close(context.Background()); err != nil {
 		t.Fatalf("close pipeline: %v", err)
 	}
+	messages := sendFakeMessages{store: store}
+	threads := sendFakeThreads{store: store}
 	svcCtx := &svc.ServiceContext{
-		Messages:     sendFakeMessages{store: store},
-		Threads:      sendFakeThreads{store: store},
+		Messages:     messages,
+		Threads:      threads,
 		States:       sendFakeStates{store: store},
 		MsgIDGen:     mustTestMsgIDGen(t),
 		Pipeline:     pipe,
-		StateApplier: stateapply.New(sendFakeMessages{store: store}, sendFakeThreads{store: store}, sendFakeStates{store: store}),
+		StateApplier: stateapply.New(messages, threads, sendFakeStates{store: store}),
+		WriteBatcher: mustTestWriteBatcher(t, messages, threads),
 		Friends:      &fakeFriendshipChecker{friends: true},
 	}
 

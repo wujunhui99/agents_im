@@ -35,6 +35,7 @@ import (
 
 	"github.com/zeromicro/go-zero/core/logx"
 
+	"github.com/wujunhui99/agents_im/pkg/gateway/delivery"
 	"github.com/wujunhui99/agents_im/pkg/observability"
 )
 
@@ -70,9 +71,17 @@ const (
 	// StateApplyTimeout bounds one ApplyBatch call.
 	StateApplyTimeout = 5 * time.Second
 	// deliveryBatchSize is how many consecutive delivery events a worker drains
-	// before pushing them. BatchPushOneMsg accepts exactly one event per RPC, so
-	// this only removes per-message dispatch/channel overhead.
+	// before pushing them. One batch becomes exactly one BatchPushEvents RPC per
+	// gateway instance (issue #704 P1), so this is also the RPC batch size.
 	deliveryBatchSize = 16
+	// deliveryPushAttempts is how many times one delivery batch is pushed before
+	// it is counted as failed. Delivery is at-least-once: a retried batch may
+	// duplicate a frame, and clients dedupe by server_msg_id.
+	deliveryPushAttempts = 2
+	// deliveryPushBackoff is the pause between two push attempts of one batch.
+	deliveryPushBackoff = 20 * time.Millisecond
+	// deliveryPushTimeout bounds one BatchPushEvents RPC.
+	deliveryPushTimeout = 5 * time.Second
 )
 
 var (
@@ -99,6 +108,12 @@ type Event struct {
 	RecipientIDs   []string
 	// Payload is the pre-marshalled gateway delivery event (delivery.Event JSON).
 	Payload []byte
+	// EventType is the delivery event type (delivery.EventMessageReceived);
+	// empty defaults to that value on enqueue.
+	EventType string
+	// TraceID only feeds the gateway's logs/tracing (the payload already carries
+	// the client-visible trace fields).
+	TraceID string
 	// ServerMsgID is kept for error logs only.
 	ServerMsgID string
 }
@@ -138,10 +153,11 @@ func (e StateEvent) Validate() error {
 	return nil
 }
 
-// Pusher delivers one event to the gateway fan-out. Concrete implementation:
-// svc's gatewayclient adapter.
+// Pusher delivers a batch of events to the gateway fan-out in one call. Concrete
+// implementation: svc's gatewayclient adapter (one BatchPushEvents RPC per
+// gateway instance for the whole slice).
 type Pusher interface {
-	Push(ctx context.Context, conversationID string, recipientIDs []string, payload []byte) error
+	PushBatch(ctx context.Context, events []Event) error
 }
 
 // StateApplier applies a batch of deferred state events atomically. The batch may
@@ -306,6 +322,9 @@ func (p *Pipeline) Enqueue(ctx context.Context, event Event) error {
 	if len(event.Payload) == 0 {
 		return errors.New("messages pipeline event requires a payload")
 	}
+	if event.EventType == "" {
+		event.EventType = delivery.EventMessageReceived
+	}
 
 	p.sendMu.RLock()
 	defer p.sendMu.RUnlock()
@@ -419,9 +438,9 @@ func (p *Pipeline) dispatchState() {
 }
 
 // workDelivery pushes one shard's events in FIFO order, draining up to
-// deliveryBatchSize consecutive events per pass to amortise channel overhead.
-// BatchPushOneMsg accepts exactly one event per RPC, so a "batch" here is a loop
-// over events sharing one worker turn, not one multi-message RPC.
+// deliveryBatchSize consecutive events per pass. Each pass is exactly one
+// gateway push call carrying all of those events (issue #704 P1 批量推送), so the
+// per-message RPC cost disappears instead of being merely amortised.
 func (p *Pipeline) workDelivery(shard <-chan Event) {
 	defer p.workers.Done()
 	batch := make([]Event, 0, deliveryBatchSize)
@@ -448,16 +467,38 @@ func (p *Pipeline) workDelivery(shard <-chan Event) {
 	}
 }
 
-// deliverBatch pushes each event of the batch to the gateway fan-out.
+// deliverBatch pushes one batch with bounded retries. The whole batch is retried
+// as a unit (at-least-once): a gateway that reverts mid-batch may see a few
+// duplicate frames, which the client dedupes by server_msg_id.
 func (p *Pipeline) deliverBatch(batch []Event) {
-	for _, event := range batch {
-		err := p.pusher.Push(context.Background(), event.ConversationID, event.RecipientIDs, event.Payload)
-		if err != nil {
+	if len(batch) == 0 {
+		return
+	}
+	observability.ObservePushBatch(len(batch))
+
+	var err error
+	for attempt := 1; attempt <= deliveryPushAttempts; attempt++ {
+		pushCtx, cancel := context.WithTimeout(context.Background(), deliveryPushTimeout)
+		err = p.pusher.PushBatch(pushCtx, batch)
+		cancel()
+		if err == nil {
+			break
+		}
+		if attempt < deliveryPushAttempts {
+			logx.Errorf("messages pipeline: push batch of %d events attempt %d/%d failed, retrying in %s: %v",
+				len(batch), attempt, deliveryPushAttempts, deliveryPushBackoff, err)
+			time.Sleep(deliveryPushBackoff)
+		}
+	}
+	if err != nil {
+		for _, event := range batch {
 			observability.RecordMessageDelivery("failed")
 			logx.Errorf("messages pipeline: deliver server_msg_id=%s conversation_id=%s failed: %v",
 				event.ServerMsgID, event.ConversationID, err)
-			continue
 		}
+		return
+	}
+	for range batch {
 		observability.RecordMessageDelivery("delivered")
 	}
 }
