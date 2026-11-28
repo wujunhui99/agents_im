@@ -77,13 +77,13 @@ done
 
 # 所有域路由都在唯一的 apigateway 进程里注册（原 8 个 *-api 已合并）。
 api_register_patterns=(
-  "service/gateway/gateway.go:userhandler.RegisterHandlers"
-  "service/gateway/gateway.go:authhandler.RegisterHandlers"
-  "service/gateway/gateway.go:friendshandler.RegisterHandlers"
-  "service/gateway/gateway.go:groupshandler.RegisterHandlers"
-  "service/gateway/gateway.go:adminhandler.RegisterHandlers"
-  "service/gateway/gateway.go:msghandler.RegisterHandlers"
-  "service/gateway/gateway.go:mediahandler.RegisterHandlers"
+  "service/gateway/http_routes.go:user.get_me"
+  "service/gateway/http_routes.go:auth.login"
+  "service/gateway/http_routes.go:friends.add_friend"
+  "service/gateway/http_routes.go:groups.create_group"
+  "service/gateway/http_routes.go:msg.send_message"
+  "service/gateway/http_routes.go:media.create_upload_intent"
+  "service/gateway/http_routes.go:admin.dashboard"
 )
 for entry_spec in "${api_register_patterns[@]}"; do
   rg -q "${entry_spec##*:}" "${entry_spec%%:*}"
