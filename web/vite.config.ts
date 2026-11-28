@@ -6,7 +6,10 @@ const httpTarget = (portEnvName: string, fallbackPort: number) =>
   `http://${proxyHost}:${process.env[portEnvName] ?? String(fallbackPort)}`;
 const wsTarget = (portEnvName: string, fallbackPort: number) => `ws://${proxyHost}:${process.env[portEnvName] ?? String(fallbackPort)}`;
 
+const assetBase = process.env.WEB_ASSET_BASE?.trim() || '/';
+
 export default defineConfig({
+  base: assetBase,
   plugins: [react()],
   server: {
     proxy: {

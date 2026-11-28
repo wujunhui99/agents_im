@@ -46,6 +46,8 @@ RUN --mount=type=cache,target=/root/.npm npm ci
 COPY web ./
 ARG VITE_API_BASE_URL=/
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
+ARG WEB_ASSET_BASE=/
+ENV WEB_ASSET_BASE=$WEB_ASSET_BASE
 RUN npm run build
 
 FROM nginx:1.29-alpine AS web
