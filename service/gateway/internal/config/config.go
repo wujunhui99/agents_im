@@ -1,0 +1,55 @@
+// Package config 是 gateway 单一进程的聚合配置。
+//
+// 合并后一个进程同时承载三张面：
+//   - HTTP（RestConf.Host:RestConf.Port，8080）：原 apigateway 的全部域路由；
+//   - WebSocket（RestConf.Host:WSPort，8084）：/ws 升级、连接表、presence、内部下行；
+//   - 下行推送 gRPC（GatewayGRPC.ListenOn，9101）：gateway.v1.GatewayService。
+//
+// 鉴权与 Redis 在顶层共享：HTTP 中间件与 WS 握手使用同一份 Auth 与同一个 Redis
+// 会话存储（见 internal/auth）。各 HTTP 域只保留自己的下游 RPC 客户端配置。
+package config
+
+import (
+	"github.com/zeromicro/go-zero/rest"
+	"github.com/zeromicro/go-zero/zrpc"
+
+	appconfig "github.com/wujunhui99/agents_im/pkg/config"
+	"github.com/wujunhui99/agents_im/pkg/observability"
+	adminconfig "github.com/wujunhui99/agents_im/service/gateway/internal/http/admin/config"
+	authconfig "github.com/wujunhui99/agents_im/service/gateway/internal/http/auth/config"
+	friendsconfig "github.com/wujunhui99/agents_im/service/gateway/internal/http/friends/config"
+	groupsconfig "github.com/wujunhui99/agents_im/service/gateway/internal/http/groups/config"
+	mediaconfig "github.com/wujunhui99/agents_im/service/gateway/internal/http/media/config"
+	msgconfig "github.com/wujunhui99/agents_im/service/gateway/internal/http/msg/config"
+	userconfig "github.com/wujunhui99/agents_im/service/gateway/internal/http/user/config"
+)
+
+type Config struct {
+	rest.RestConf
+
+	// WSPort 是 WebSocket 面（含 /healthz /readyz /metrics 与内部下行路由）的监听端口，
+	// 与原 msggateway 的 8084 对齐；Host 复用 RestConf.Host。
+	WSPort int `json:",default=8084"`
+
+	// Auth / Redis 由 HTTP 与 WS 共享：一套 JWT 校验 + 一个 Redis 会话存储。
+	Auth  appconfig.JWTAuthConfig
+	Redis appconfig.RedisConfig `json:",optional"`
+
+	// Tracing 由 ConfigMap 注入的 AGENTS_IM_* 环境变量驱动，yaml 可不带 Tracing 块。
+	Tracing observability.TracingConfig `json:",optional"`
+
+	// WS / 下行链路配置。
+	Presence    appconfig.PresenceConfig
+	MsgRPC      zrpc.RpcClientConf
+	GatewayWS   GatewayWSConfig
+	GatewayGRPC GatewayGRPCConfig
+
+	// HTTP 域配置（下游 RPC 客户端）。
+	User    userconfig.Config
+	AuthAPI authconfig.Config
+	Friends friendsconfig.Config
+	Groups  groupsconfig.Config
+	Msg     msgconfig.Config
+	Admin   adminconfig.Config
+	Media   mediaconfig.Config
+}
