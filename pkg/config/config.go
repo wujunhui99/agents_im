@@ -53,6 +53,10 @@ type ObjectStorageConfig struct {
 	ExternalUseSSL   *bool
 	AccessKeyID      string
 	SecretAccessKey  string
+	// BucketLookup 选择 S3 寻址方式：""/"auto" 交给 SDK， "path" 强制
+	// <endpoint>/<bucket>/<key>（自建 RustFS/MinIO 常用），"virtual" 强制
+	// <bucket>.<endpoint>/<key>（腾讯云 COS 只接受 virtual-host 形式）。
+	BucketLookup string `json:",optional"`
 }
 
 type PythonExecutorConfig struct {
@@ -652,6 +656,16 @@ func ResolveObjectStorageConfig(cfg ObjectStorageConfig, storageDriver string) (
 	cfg.Region = FirstNonEmpty(strings.TrimSpace(os.ExpandEnv(cfg.Region)), os.Getenv("OBJECT_STORAGE_REGION"), os.Getenv("AGENTS_IM_OBJECT_STORAGE_REGION"), defaultObjectStorageRegion)
 	cfg.AccessKeyID = FirstNonEmpty(strings.TrimSpace(os.ExpandEnv(cfg.AccessKeyID)), os.Getenv("OBJECT_STORAGE_ACCESS_KEY_ID"), os.Getenv("AGENTS_IM_OBJECT_STORAGE_ACCESS_KEY_ID"), os.Getenv("OSS_ROOT_USER"), os.Getenv("MINIO_ROOT_USER"))
 	cfg.SecretAccessKey = FirstNonEmpty(strings.TrimSpace(os.ExpandEnv(cfg.SecretAccessKey)), os.Getenv("OBJECT_STORAGE_SECRET_ACCESS_KEY"), os.Getenv("AGENTS_IM_OBJECT_STORAGE_SECRET_ACCESS_KEY"), os.Getenv("OSS_ROOT_PASSWORD"), os.Getenv("MINIO_ROOT_PASSWORD"))
+	cfg.BucketLookup = strings.ToLower(FirstNonEmpty(strings.TrimSpace(os.ExpandEnv(cfg.BucketLookup)), os.Getenv("OBJECT_STORAGE_BUCKET_LOOKUP"), os.Getenv("AGENTS_IM_OBJECT_STORAGE_BUCKET_LOOKUP")))
+	switch cfg.BucketLookup {
+	case "", "auto":
+		cfg.BucketLookup = ""
+	case "path", "virtual":
+	case "dns":
+		cfg.BucketLookup = "virtual"
+	default:
+		return cfg, fmt.Errorf("unsupported object storage bucket lookup %q; use \"path\" or \"virtual\"", cfg.BucketLookup)
+	}
 
 	useSSL, err := ResolveBool(cfg.UseSSL, os.Getenv("OBJECT_STORAGE_USE_SSL"), os.Getenv("AGENTS_IM_OBJECT_STORAGE_USE_SSL"))
 	if err != nil {

@@ -3,6 +3,8 @@ package logic
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/objectstorage"
@@ -106,13 +108,23 @@ func (l *CompleteUploadLogic) checkObject(info objectstorage.ObjectInfo, sha256 
 	if info.SizeBytes != wantSize {
 		return apperror.InvalidArgument("uploaded object size does not match upload intent")
 	}
-	if info.ChecksumSHA256 == "" {
-		// OSS 未返回 server-side checksum：要么对象未带 x-amz-checksum-sha256 入库，要么 OSS 版本
-		// 不支持。media 不回算兜底（职责划分），显式失败、报告根因（EPIC #527 §3 gating）。
-		return apperror.Internal("object storage returned no sha256 checksum; cannot confirm integrity")
+	want := strings.ToLower(strings.TrimSpace(sha256))
+	if info.ChecksumSHA256 != "" {
+		if !sha256ChecksumMatches(info.ChecksumSHA256, want) {
+			return apperror.InvalidArgument("uploaded object sha256 does not match upload intent")
+		}
+		return nil
 	}
-	if !sha256ChecksumMatches(info.ChecksumSHA256, sha256) {
+	// 后端不返回 server-side checksum（腾讯云 COS 的 S3 兼容层即如此）：回读对象重算一次
+	// SHA-256，保证完成上传仍然校验字节完整性。仅在缺少 OSS 校验值时发生，正常 S3/RustFS
+	// 路径不会走到这里。
+	computed, err := l.svcCtx.Store.HashObjectSHA256(l.ctx, info.ObjectKey)
+	if err != nil {
+		return apperror.Internal(fmt.Sprintf("cannot confirm uploaded object integrity: %v", err))
+	}
+	if strings.ToLower(computed) != want {
 		return apperror.InvalidArgument("uploaded object sha256 does not match upload intent")
 	}
+	logx.WithContext(l.ctx).Infof("complete upload: recomputed sha256 for %q (backend returned no checksum)", info.ObjectKey)
 	return nil
 }

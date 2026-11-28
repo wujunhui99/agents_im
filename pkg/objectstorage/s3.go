@@ -2,10 +2,12 @@ package objectstorage
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -25,6 +27,8 @@ type Config struct {
 	ExternalUseSSL   *bool
 	AccessKeyID      string
 	SecretAccessKey  string
+	// BucketLookup: "" (auto), "path" or "virtual". COS requires "virtual".
+	BucketLookup string
 }
 
 type S3Store struct {
@@ -51,10 +55,18 @@ func NewS3Store(cfg Config) (*S3Store, error) {
 		return nil, errors.New("object storage secret key is required")
 	}
 
+	lookup := minio.BucketLookupAuto
+	switch strings.ToLower(strings.TrimSpace(cfg.BucketLookup)) {
+	case "path":
+		lookup = minio.BucketLookupPath
+	case "virtual", "dns":
+		lookup = minio.BucketLookupDNS
+	}
 	client, err := minio.New(endpoint, &minio.Options{
-		Creds:  credentials.NewStaticV4(accessKey, secretKey, ""),
-		Secure: cfg.UseSSL,
-		Region: strings.TrimSpace(cfg.Region),
+		Creds:        credentials.NewStaticV4(accessKey, secretKey, ""),
+		Secure:       cfg.UseSSL,
+		Region:       strings.TrimSpace(cfg.Region),
+		BucketLookup: lookup,
 	})
 	if err != nil {
 		return nil, err
@@ -144,6 +156,26 @@ func (s *S3Store) StatObject(ctx context.Context, objectKey string) (ObjectInfo,
 		LastModified:   info.LastModified,
 		ChecksumSHA256: info.ChecksumSHA256,
 	}, nil
+}
+
+// HashObjectSHA256 streams the object and returns its lowercase hex SHA-256. This is
+// the fallback verification path for backends that do not expose a server-side
+// checksum (COS's S3-compatible HEAD returns none), so the completion step still
+// proves the stored bytes match the upload intent.
+func (s *S3Store) HashObjectSHA256(ctx context.Context, objectKey string) (string, error) {
+	obj, err := s.client.GetObject(ctx, s.bucket, objectKey, minio.GetObjectOptions{})
+	if err != nil {
+		return "", err
+	}
+	defer obj.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, obj); err != nil {
+		if minio.ToErrorResponse(err).Code == "NoSuchKey" || minio.ToErrorResponse(err).StatusCode == 404 {
+			return "", ErrObjectNotFound
+		}
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // CopyObject performs a server-side copy (no external traffic) — used to rename

@@ -21,6 +21,7 @@ func NewStore(cfg appconfig.ObjectStorageConfig) (ObjectStore, error) {
 			ExternalUseSSL:   cfg.ExternalUseSSL,
 			AccessKeyID:      cfg.AccessKeyID,
 			SecretAccessKey:  cfg.SecretAccessKey,
+			BucketLookup:     cfg.BucketLookup,
 		})
 	default:
 		return nil, fmt.Errorf("unsupported object storage driver %q", cfg.Driver)
