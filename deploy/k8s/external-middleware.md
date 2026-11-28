@@ -1,101 +1,138 @@
-# 中间件外置（云 PG / Redis / Kafka / COS）准备
+# 精简 in-cluster 中间件（PostgreSQL + Redis + Loki + Alloy）
 
-目标机器是 2C4G Ubuntu + 单节点 k3s，集群只跑应用和日志链路（Loki/Alloy/Grafana）。
-PostgreSQL、Redis、Kafka、对象存储改用云服务，`deploy/k8s/middleware/*` 保留在仓库里
-（回滚 / 本地参考），但外置部署时不再 apply。
+目标机器是 2C4G Ubuntu + 单节点 k3s。集群内只保留四件中间件，全部单实例：
 
-脚本 `scripts/bootstrap-server.sh` 支持 `EXTERNAL_MIDDLEWARE=1`：跳过
-`deploy/k8s/middleware/*` 的 apply/rollout，跳过依赖集群内 PG/RustFS 的 langfuse 库与
-media bucket 初始化，并使用外部 `DATABASE_URL` 跑迁移。不带该变量时行为和以前一致。
+| 组件 | 形态 | 持久化 | 资源 requests |
+| --- | --- | --- | --- |
+| PostgreSQL | StatefulSet `postgres`，Service `postgres:5432` | `local-path` PVC 5Gi | 50m / 192Mi |
+| Redis | StatefulSet `redis`（AOF），Service `redis:6379` | `local-path` PVC 1Gi | 25m / 64Mi |
+| Loki | Deployment `loki`，单进程 / filesystem / `retention_period: 168h` + compactor | `local-path` PVC 8Gi | 50m / 192Mi |
+| Alloy | DaemonSet，经 k8s API 采集所有 namespace 容器 stdout 写 Loki | emptyDir | 30m / 64Mi |
 
-## 环境变量清单
+**已移除**：Grafana、Prometheus、OTel Collector、Tempo、Langfuse、Kafka/Redpanda、RustFS、
+`postgres-replica`。没有消息队列；对象存储改用腾讯云 COS（S3 兼容，集群外）。日志只保留 7 天，
+查询直接用 Loki HTTP API（`http://loki.agents-im.svc.cluster.local:3100`），不再有 Grafana UI。
 
-`agents-im-config` ConfigMap（`deploy/k8s/configmap.yaml`）里的占位值上线前必须改：
+## 部署
 
-| 变量 | 当前值 | 说明 |
+`deploy/k8s/kustomization.yaml` 已包含 `middleware/postgres.yaml`、`middleware/redis.yaml` 和
+`observability-logs.yaml`，因此可以整体渲染。**应用 Deployment 不在本轮范围**，只 apply 中间件与日志栈：
+
+```bash
+kubectl apply -f deploy/k8s/namespace.yaml
+kubectl apply -f deploy/k8s/middleware/postgres.yaml
+kubectl apply -f deploy/k8s/middleware/redis.yaml
+kubectl apply -f deploy/k8s/observability-logs.yaml
+kubectl -n agents-im rollout status statefulset/postgres --timeout=300s
+kubectl -n agents-im rollout status statefulset/redis --timeout=300s
+kubectl -n agents-im rollout status deployment/loki --timeout=300s
+kubectl -n agents-im rollout status daemonset/alloy --timeout=300s
+```
+
+新服务器由 `scripts/bootstrap-server.sh` 按同样顺序 apply，并调用 `scripts/migrate-postgres.sh`
+跑迁移。所有 PVC 使用 k3s 自带 `local-path` StorageClass（默认）。
+
+### 镜像拉取（腾讯云 CVM）
+
+这些镜像来自 Docker Hub（`postgres:16-alpine`、`redis:7-alpine`、`grafana/loki:3.3.2`、
+`grafana/alloy:v1.5.1`）；腾讯云 CVM 直连 `registry-1.docker.io` 会 i/o timeout。节点上需配置
+Docker Hub mirror（实测 `mirror.ccs.tencentyun.com` 可用）：
+
+```yaml
+# /etc/rancher/k3s/registries.yaml
+mirrors:
+  docker.io:
+    endpoint:
+      - "https://mirror.ccs.tencentyun.com"
+```
+
+改完 `sudo systemctl restart k3s`（单节点会重启 kube-system Pod；有应用时需评估中断）。
+
+## 环境变量
+
+`agents-im-config` ConfigMap（`deploy/k8s/configmap.yaml`）：
+
+| 变量 | 值 | 说明 |
 | --- | --- | --- |
-| `REDIS_ADDR` | `CHANGE_ME-redis:6379` | 云 Redis 的 **VPC 内**地址（host:port） |
+| `REDIS_ADDR` | `redis.agents-im.svc.cluster.local:6379` | 集群内 Redis Service |
 | `REDIS_DB` | `0` | Redis 逻辑库编号 |
-| `KAFKA_BROKERS` | `CHANGE_ME-kafka:9092` | Kafka bootstrap brokers，逗号分隔；各服务 `deploy/k8s/etc/*.yaml` 的 `Kafka.Brokers` 读取该变量 |
+| `OBJECT_STORAGE_BUCKET_LOOKUP` | `virtual` | COS 需要 virtual-hosted-style bucket 寻址 |
 
-`agents-im-secrets` Secret（`deploy/k8s/secrets.example.yaml` 是结构参考，真实值不要提交）：
+`DATABASE_URL` 含口令，只能放 Secret，值固定为：
+
+```
+postgres://agents_im:<POSTGRES_PASSWORD>@postgres.agents-im.svc.cluster.local:5432/agents_im?sslmode=disable
+```
+
+库名/用户与 `deploy/k8s/middleware/postgres.yaml` 读取的 `agents-im-secrets` keys 对齐：
+
+| Secret key | 用途 |
+| --- | --- |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | postgres 容器 initdb 与就绪探针 |
+| `DATABASE_URL` | 应用与 `scripts/migrate-postgres.sh` 的 DSN（与上面三个值一致） |
+| `REDIS_PASSWORD` | redis `--requirepass` 与就绪探针 |
+
+`agents-im-secrets` 其余对象存储变量（真实值不要提交，`deploy/k8s/secrets.example.yaml` 只是结构参考）：
 
 | 变量 | 说明 |
 | --- | --- |
-| `DATABASE_URL` | 云 PG DSN，`postgres://user:pass@host:5432/agents_im?sslmode=require`；迁移与应用共用 |
-| `REDIS_PASSWORD` | 云 Redis 密码；无密码实例留空字符串 |
-| `OBJECT_STORAGE_DRIVER` | `s3`（S3 兼容，含腾讯云 COS）；`memory` 只用于本地测试 |
+| `OBJECT_STORAGE_DRIVER` | `s3`（腾讯云 COS 走 S3 兼容协议） |
 | `OBJECT_STORAGE_ENDPOINT` | 服务端访问地址，如 `cos.ap-guangzhou.myqcloud.com`（不带 `https://`） |
-| `OBJECT_STORAGE_EXTERNAL_ENDPOINT` | 浏览器预签名 URL 的地址；可与内网 endpoint 不同（如 CDN 域名） |
+| `OBJECT_STORAGE_EXTERNAL_ENDPOINT` | 浏览器预签名 URL 地址（COS 默认域名或 CDN 域名） |
 | `OBJECT_STORAGE_BUCKET` | COS 存储桶名，格式 `<bucket>-<APPID>` |
 | `OBJECT_STORAGE_REGION` | 如 `ap-guangzhou` |
-| `OBJECT_STORAGE_USE_SSL` | 服务端到 COS 是否 HTTPS，公网 endpoint 用 `true` |
-| `OBJECT_STORAGE_EXTERNAL_USE_SSL` | 预签名 URL 是否 HTTPS，公网域名用 `true` |
-| `OBJECT_STORAGE_ACCESS_KEY_ID` / `OBJECT_STORAGE_SECRET_ACCESS_KEY` | COS 的 SecretId / SecretKey（最小权限：仅该 bucket 读写） |
+| `OBJECT_STORAGE_USE_SSL` / `OBJECT_STORAGE_EXTERNAL_USE_SSL` | 公网 endpoint 用 `true` |
+| `OBJECT_STORAGE_ACCESS_KEY_ID` / `OBJECT_STORAGE_SECRET_ACCESS_KEY` | COS SecretId / SecretKey（最小权限：仅该 bucket 读写） |
 
-`DATABASE_URL` 同时用于 `scripts/migrate-postgres.sh`。使用外置中间件时把上述值写进
-`/opt/agents-im/secrets.env`（0600）或部署环境变量，再执行：
+迁移：
 
 ```bash
-EXTERNAL_MIDDLEWARE=1 ADMIN_BOOTSTRAP_PASSWORD='[REDACTED]' ./scripts/bootstrap-server.sh
-# 或跳过 bootstrap 的迁移步骤，手工：
-DATABASE_URL='postgres://...' bash scripts/migrate-postgres.sh --host-psql
+# bootstrap 内部已调用；手工重跑：
+DATABASE_URL='postgres://agents_im:...@postgres.agents-im.svc.cluster.local:5432/agents_im?sslmode=disable' \
+  bash scripts/migrate-postgres.sh --host-psql
 ```
 
-`deploy/k8s/middleware/*` 下的 PG/Redis/Redpanda/RustFS 清单**没有**被删除，回滚到集群内
-中间件时去掉 `EXTERNAL_MIDDLEWARE=1` 重新 bootstrap 即可。
+## 客户端能力限制
 
-## 客户端能力限制（选型前必读）
+### 无消息队列
 
-当前代码的客户端只实现了最基础的连接方式，很多云厂商默认接入方式**直接用不了**：
-
-### Kafka：没有 SASL / TLS
-
-`pkg/messaging/kafka.go` 的 franz-go 客户端只传了 `kgo.SeedBrokers(...)`，没有
-`kgo.SASL(...)` / `kgo.DialTLSConfig(...)` 选项，也没有对应的配置字段或环境变量。
-
-- 可选：VPC 内 PLAINTEXT、免认证的 Kafka 接入（例如腾讯云 CKafka 的 VPC 内网
-  `PLAINTEXT` 访问方式）。
-- 不可用：需要 SASL/SCRAM、SASL/PLAIN 或 TLS（含 mTLS）的接入方式。要么让云厂商关闭认证
-  并走 VPC 内网，要么先改代码给 franz-go 加 SASL/TLS 配置（属于代码变更，不在本次部署清单内）。
+Kafka/Redpanda 已从清单和 `deploy/k8s/etc/*.yaml` 中删除，代码侧消息链路直连
+PostgreSQL/Redis（下一轮 7 单元部署）。不要再把 `Kafka:` 配置段或 `KAFKA_BROKERS` 加回来。
 
 ### Redis：没有 TLS、没有用户名
 
-`pkg/config/config.go` 的 `RedisConfig` 只有 `Addr` / `Password` / `DB` 三个字段，
-go-redis 客户端也没有开启 TLS 或 ACL username 的位置。
+`pkg/config/config.go` 的 `RedisConfig` 只有 `Addr` / `Password` / `DB`，go-redis 客户端没有
+TLS / ACL username 配置位。本形态使用 ClusterIP 明文 + `requirepass`，仅限单租户集群内访问。
 
-- 可选：VPC 内网、明文 TCP、仅密码（或免密）的 Redis 接入。
-- 不可用：强制 TLS、Redis 6 ACL 用户名 + 密码、需要 TLS 证书校验的实例。需要时先改代码
-  （给 `RedisConfig` 加 `TLS`/`Username` 并接到 `redis.Options`），或选择云厂商提供的
-  免 TLS VPC 内网接入。
+### PostgreSQL：单实例、标准 DSN
 
-### PostgreSQL：只支持标准 DSN
-
-`DATABASE_URL` 走 pgx，`sslmode=require` / `verify-full` 可用；连接池参数由应用侧控制。
-云 PG 需放通 k3s 节点到 5432 的安全组，并在迁移前创建 `agents_im` 库。
+`DATABASE_URL` 走 pgx，`sslmode=disable` 仅限集群内 Service 访问。单实例无 HA；数据在节点
+`local-path` PVC 上，重建节点前必须备份。
 
 ### 对象存储（腾讯云 COS）
 
-`OBJECT_STORAGE_DRIVER=s3` 与 `rustfs` 走同一个 minio-go S3 客户端（SigV4）。COS 按
-S3 兼容方式接入：
+`OBJECT_STORAGE_DRIVER=s3` 与旧 RustFS 走同一个 minio-go S3 客户端（SigV4）：
 
 - 服务端 `OBJECT_STORAGE_ENDPOINT=cos.<region>.myqcloud.com`，`OBJECT_STORAGE_USE_SSL=true`；
   k3s 节点需能访问该域名（或使用同地域内网 endpoint）。
-- 浏览器上传/下载走预签名 URL：`OBJECT_STORAGE_EXTERNAL_ENDPOINT` 填对外可访问的域名
-  （COS 默认域名或 CDN），并给 bucket 配好 CORS（允许站点 origin 的 PUT/GET）。
-- `OBJECT_STORAGE_BUCKET` 必须是 `<bucket>-<APPID>`，Region 与 bucket 所在地域一致。
+- 浏览器上传/下载走预签名 URL：`OBJECT_STORAGE_EXTERNAL_ENDPOINT` 填对外可访问域名，
+  bucket 配好 CORS（允许站点 origin 的 PUT/GET）。
+- `OBJECT_STORAGE_BUCKET` 必须是 `<bucket>-<APPID>`，Region 与 bucket 地域一致。
 - bucket 保持私有读，鉴权靠预签名；不要把 AK/SK 写进 ConfigMap 或镜像。
-- 迁到 COS 后，ingress 里的 `rustfs.agenticim.xyz` 控制台和 `/agents-im-media` → `agents-im-oss`
-  路由不再有后端；确认媒体改走预签名 URL 后可以删除这两条规则（本次未删，避免影响主域名路由）。
 
 ## 上线检查
 
 ```bash
-kubectl kustomize deploy/k8s > /tmp/rendered.yaml   # 渲染通过
-kubectl -n agents-im get configmap agents-im-config -o yaml   # REDIS_ADDR / KAFKA_BROKERS 已替换
-kubectl -n agents-im get secret agents-im-secrets -o jsonpath='{.data.DATABASE_URL}' | base64 -d   # 不打印真实值
+kubectl kustomize deploy/k8s > /tmp/rendered.yaml             # 渲染通过
+kubectl -n agents-im get pods                                 # postgres/redis/loki/alloy Running
+kubectl -n agents-im get pvc                                  # 全部 Bound（local-path）
+kubectl -n agents-im exec statefulset/postgres -- \
+  sh -c 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"'    # 就绪
+kubectl -n agents-im exec statefulset/redis -- \
+  sh -c 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning ping'  # PONG
+kubectl -n agents-im logs deployment/loki --tail=20
+kubectl -n agents-im logs daemonset/alloy --tail=20
 ```
 
-日志链路只保留 Loki + Alloy + Grafana（7 天），metrics/tracing/LLM 观测已从
-`deploy/k8s/kustomization.yaml` 移除；不要再把 `prometheus-grafana.yaml` / `tempo.yaml` /
-`otel-collector.yaml` / `langfuse.yaml` 加回来。
+日志保留 168h 由 Loki `limits_config.retention_period` + `compactor.retention_enabled`
+共同生效（`delete_request_store: filesystem`）；metrics/tracing/LLM 观测入口不再存在。

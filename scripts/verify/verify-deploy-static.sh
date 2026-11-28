@@ -98,8 +98,8 @@ if grep -q '^Dispatcher:' deploy/k8s/etc/msgtransfer.yaml; then
   echo "msgtransfer no longer dispatches to gateway (03 §9 C2 moved push to service/push)" >&2
   exit 1
 fi
-if ! grep -A3 '^Kafka:' deploy/k8s/etc/msgtransfer.yaml | grep -q 'Enabled: true'; then
-  echo "production msgtransfer must run the kafka chain (sole consume path after 03 §9 B3b)" >&2
+if grep -q '^Kafka:' deploy/k8s/etc/msgtransfer.yaml; then
+  echo "production msgtransfer must not configure Kafka (MQ removed; message pipeline is PG/Redis direct)" >&2
   exit 1
 fi
 
@@ -109,8 +109,8 @@ if ! grep -A4 '^Gateway:' deploy/k8s/etc/push.yaml | grep -q 'Target: msggateway
   echo "production push must broadcast via the msggateway headless service" >&2
   exit 1
 fi
-if ! grep -A2 '^Kafka:' deploy/k8s/etc/push.yaml | grep -q 'Brokers:'; then
-  echo "production push must configure kafka brokers (consumes toPush/toOfflinePush)" >&2
+if grep -q '^Kafka:' deploy/k8s/etc/push.yaml; then
+  echo "production push must not configure Kafka (MQ removed; push receives via msggateway gRPC)" >&2
   exit 1
 fi
 if ! grep -A2 '^GatewayGRPC:' deploy/k8s/etc/msggateway.yaml | grep -q 'ListenOn: 0\.0\.0\.0:9101'; then
@@ -190,6 +190,33 @@ if "observability-logs.yaml" not in resources:
     print("deploy/k8s/kustomization.yaml: missing observability-logs.yaml", file=sys.stderr)
     sys.exit(1)
 
+# Slim in-cluster middleware: single-instance PostgreSQL + Redis must render; the
+# Kafka/RustFS/replica manifests are retired.
+for required_resource in ("middleware/postgres.yaml", "middleware/redis.yaml"):
+    if required_resource not in resources:
+        print(f"deploy/k8s/kustomization.yaml: missing {required_resource}", file=sys.stderr)
+        sys.exit(1)
+for retired_resource in (
+    "middleware/redpanda.yaml",
+    "middleware/rustfs.yaml",
+    "middleware/postgres-replica.yaml",
+):
+    if retired_resource in resources:
+        print(f"deploy/k8s/kustomization.yaml: {retired_resource} must be retired (slim middleware)", file=sys.stderr)
+        sys.exit(1)
+
+with open("deploy/k8s/configmap.yaml", encoding="utf-8") as f:
+    configmap = (yaml.safe_load(f) or {}).get("data") or {}
+if configmap.get("REDIS_ADDR") != "redis.agents-im.svc.cluster.local:6379":
+    print(f"deploy/k8s/configmap.yaml: REDIS_ADDR = {configmap.get('REDIS_ADDR')!r}, want in-cluster redis service", file=sys.stderr)
+    sys.exit(1)
+if "KAFKA_BROKERS" in configmap:
+    print("deploy/k8s/configmap.yaml: KAFKA_BROKERS must be removed (no MQ)", file=sys.stderr)
+    sys.exit(1)
+if configmap.get("OBJECT_STORAGE_BUCKET_LOOKUP") != "virtual":
+    print("deploy/k8s/configmap.yaml: OBJECT_STORAGE_BUCKET_LOOKUP must be virtual for COS", file=sys.stderr)
+    sys.exit(1)
+
 with open("deploy/k8s/observability-logs.yaml", encoding="utf-8") as f:
     obs_docs = [doc for doc in yaml.safe_load_all(f) if doc]
 obs = {(doc.get("kind"), doc.get("metadata", {}).get("name")): doc for doc in obs_docs}
@@ -204,10 +231,6 @@ required = (
     ("ClusterRoleBinding", "agents-im-alloy"),
     ("ConfigMap", "alloy-config"),
     ("DaemonSet", "alloy"),
-    ("ConfigMap", "grafana-provisioning"),
-    ("PersistentVolumeClaim", "grafana-data"),
-    ("Deployment", "grafana"),
-    ("Service", "grafana"),
 )
 for key in required:
     if key not in obs:
@@ -257,23 +280,16 @@ for required_fragment in (
         print(f"deploy/k8s/observability-logs.yaml: Alloy config missing {required_fragment!r}", file=sys.stderr)
         sys.exit(1)
 
-datasource_config = yaml.safe_load((obs[("ConfigMap", "grafana-provisioning")].get("data") or {}).get("datasource.yml") or "") or {}
-datasources = datasource_config.get("datasources") or []
-if [item.get("name") for item in datasources] != ["Loki"]:
-    print("deploy/k8s/observability-logs.yaml: Grafana must provision Loki as its only datasource", file=sys.stderr)
-    sys.exit(1)
-loki_datasource = datasources[0]
-if loki_datasource.get("uid") != "loki" or loki_datasource.get("type") != "loki":
-    print("deploy/k8s/observability-logs.yaml: Grafana Loki datasource must use uid/type loki", file=sys.stderr)
-    sys.exit(1)
-if loki_datasource.get("url") != "http://loki.agents-im.svc.cluster.local:3100":
-    print("deploy/k8s/observability-logs.yaml: Grafana Loki datasource must point at the in-cluster Loki service", file=sys.stderr)
-    sys.exit(1)
+# Grafana（UI / datasource / 凭据）已整体移除，日志直接用 Loki HTTP API 查询。
+for key in (("Deployment", "grafana"), ("Service", "grafana"), ("ConfigMap", "grafana-provisioning")):
+    if key in obs:
+        print(f"deploy/k8s/observability-logs.yaml: {key[0]} {key[1]} must be removed (no Grafana)", file=sys.stderr)
+        sys.exit(1)
 
-# Every logs-stack pod must carry requests/limits; the whole stack's memory requests stay <=400Mi.
+# Every logs-stack pod must carry requests/limits; loki <=192Mi, alloy <=64Mi, total <=300Mi.
 memory_requests_mib = 0
 memory_units = {"Mi": 1, "Gi": 1024}
-for key in (("Deployment", "loki"), ("DaemonSet", "alloy"), ("Deployment", "grafana")):
+for key in (("Deployment", "loki"), ("DaemonSet", "alloy")):
     containers = obs[key].get("spec", {}).get("template", {}).get("spec", {}).get("containers") or []
     if not containers:
         print(f"deploy/k8s/observability-logs.yaml: {key[1]} has no containers", file=sys.stderr)
@@ -298,9 +314,21 @@ for key in (("Deployment", "loki"), ("DaemonSet", "alloy"), ("Deployment", "graf
         else:
             print(f"deploy/k8s/observability-logs.yaml: unsupported memory unit in {memory!r}", file=sys.stderr)
             sys.exit(1)
-if memory_requests_mib > 400:
-    print(f"deploy/k8s/observability-logs.yaml: logs stack memory requests {memory_requests_mib}Mi exceed the 400Mi budget", file=sys.stderr)
+if memory_requests_mib > 300:
+    print(f"deploy/k8s/observability-logs.yaml: logs stack memory requests {memory_requests_mib}Mi exceed the 300Mi budget", file=sys.stderr)
     sys.exit(1)
+
+# Per-component request caps: loki <=192Mi, alloy <=64Mi.
+for key, cap_mib in ((("Deployment", "loki"), 192), (("DaemonSet", "alloy"), 64)):
+    container = (obs[key].get("spec", {}).get("template", {}).get("spec", {}).get("containers") or [{}])[0]
+    memory = str((container.get("resources", {}).get("requests") or {}).get("memory", ""))
+    if not memory.endswith("Mi"):
+        print(f"deploy/k8s/observability-logs.yaml: {key[1]} memory request must use Mi", file=sys.stderr)
+        sys.exit(1)
+    request_mib = int(memory[:-2])
+    if request_mib > cap_mib:
+        print(f"deploy/k8s/observability-logs.yaml: {key[1]} memory request {request_mib}Mi exceeds {cap_mib}Mi", file=sys.stderr)
+        sys.exit(1)
 
 with open("deploy/k8s/ingress.yaml", encoding="utf-8") as f:
     docs = [doc for doc in yaml.safe_load_all(f) if doc]

@@ -5,18 +5,21 @@ metadata:
   namespace: agents-im
 data:
   AGENTS_IM_ENV: "production"
-  # 中间件外置（4GB 单机 k3s）：Redis 走云服务，上线前把占位地址换成 VPC 内地址。
-  # 完整环境变量清单与限制见 deploy/k8s/external-middleware.md。
-  REDIS_ADDR: "CHANGE_ME-redis:6379"
+  # 精简中间件全部在集群内（4GB 单机 k3s）：PostgreSQL + Redis + Loki + Alloy。
+  # DATABASE_URL 含密码，因此放在 agents-im-secrets（configmap 重复定义会被 secretRef 覆盖），
+  # 值固定为 postgres://agents_im:<password>@postgres.agents-im.svc.cluster.local:5432/agents_im?sslmode=disable
+  # 库名/用户与 deploy/k8s/middleware/postgres.yaml 读取的 secret keys 对齐。
+  REDIS_ADDR: "redis.agents-im.svc.cluster.local:6379"
   REDIS_DB: "0"
-  # Kafka 走云服务；各服务 etc/*.yaml 的 Kafka.Brokers 读取该变量。
-  KAFKA_BROKERS: "CHANGE_ME-kafka:9092"
-  # 可观测性只保留日志（Loki + Grafana + Alloy，7 天保留）；tracing/metrics/LLM 观测关闭。
+  # 对象存储走腾讯云 COS（S3 兼容）；endpoint/bucket/AK 等敏感值在 agents-im-secrets。
+  # COS 需要 virtual-hosted-style bucket 寻址。
+  OBJECT_STORAGE_BUCKET_LOOKUP: "virtual"
+  # 可观测性只保留日志（Loki + Alloy，7 天保留）；tracing/metrics/LLM 观测关闭。
   AGENTS_IM_TRACING_ENABLED: "false"
   AGENTS_IM_OTLP_ENDPOINT: ""
   AGENTS_IM_OTLP_PROTOCOL: "grpc"
   AGENTS_IM_TRACING_SAMPLER_RATIO: "1.0"
-  # Grafana 仍保留（仅 Loki 日志查询）；trace UI 链接基线保持原值，trace 本身不采集。
+  # Grafana 已移除（无日志 UI）；该变量仅为 tracing 关闭状态下的历史兼容，不会生成 trace 链接。
   AGENTS_IM_TRACE_UI_BASE_URL: "https://grafana.agenticim.xyz"
   # Per-environment exact browser origins. Gray/staging overlays should set their own comma-separated origins.
   GATEWAY_WS_ALLOWED_ORIGINS: "https://agenticim.xyz"

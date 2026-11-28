@@ -29,7 +29,7 @@ CONFIG_ROLLOUT_SERVICES = [*ALL_IMAGE_SERVICES, *_INFRA_SERVICES]
 
 OBSERVABILITY_MANIFEST_ROLLOUTS = {
     # Logs-only stack (4GB k3s): metrics/tracing/LLM observability are retired.
-    "deploy/k8s/observability-logs.yaml": ["grafana", "loki"],
+    "deploy/k8s/observability-logs.yaml": ["loki", "alloy"],
 }
 
 # k8s resources that take effect immediately on kubectl apply — no pod restart needed.

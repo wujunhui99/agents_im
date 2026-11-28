@@ -3,8 +3,8 @@
   "web": "web",
   "infra": [
     "agents-im-minio-proxy",
-    "grafana",
-    "loki"
+    "loki",
+    "alloy"
   ],
   "backend": [
     {

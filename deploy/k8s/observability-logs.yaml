@@ -1,10 +1,10 @@
-# 4GB 单机 k3s 的观测链路：只保留日志。
+# 4GB 单机 k3s 的观测链路：只保留日志（Grafana 已移除）。
 #
-# 组件（requests 合计 352Mi，留出宿主机余量）：
+# 组件（requests 合计 256Mi，留出宿主机余量）：
 #   - loki     单进程 / filesystem，retention 168h（7 天），compactor 开启删除
-#   - alloy    DaemonSet，经 k8s API 采集所有 namespace 的容器 stdout
-#   - grafana  只配 Loki 数据源（无 Prometheus/Tempo/metrics）
+#   - alloy    DaemonSet，经 k8s API 采集所有 namespace 的容器 stdout，写入 Loki
 #
+# 日志查询直接用 Loki HTTP API（无 Grafana UI / datasource / 凭据）。
 # metrics / tracing / LLM 观测已从 kustomization 移除，不要再把
 # prometheus-grafana.yaml / tempo.yaml / otel-collector.yaml / langfuse.yaml 加回来。
 apiVersion: v1
@@ -271,121 +271,3 @@ spec:
             name: alloy-config
         - name: data
           emptyDir: {}
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: grafana-provisioning
-  namespace: agents-im
-data:
-  datasource.yml: |
-    apiVersion: 1
-    datasources:
-      - name: Loki
-        uid: loki
-        type: loki
-        access: proxy
-        url: http://loki.agents-im.svc.cluster.local:3100
-        isDefault: true
-        editable: false
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: grafana-data
-  namespace: agents-im
-spec:
-  accessModes: ["ReadWriteOnce"]
-  resources:
-    requests:
-      storage: 2Gi
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: grafana
-  namespace: agents-im
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels: { app: grafana }
-  template:
-    metadata:
-      labels: { app: grafana }
-    spec:
-      securityContext:
-        fsGroup: 472
-      containers:
-        - name: grafana
-          image: grafana/grafana:11.3.1
-          ports:
-            - name: http
-              containerPort: 3000
-          env:
-            - name: GF_SERVER_ROOT_URL
-              value: https://grafana.agenticim.xyz/
-            - name: GF_SECURITY_ADMIN_USER
-              valueFrom:
-                secretKeyRef:
-                  name: grafana-admin
-                  key: admin-user
-            - name: GF_SECURITY_ADMIN_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: grafana-admin
-                  key: admin-password
-            - name: GF_AUTH_ANONYMOUS_ENABLED
-              value: "false"
-            - name: GF_USERS_ALLOW_SIGN_UP
-              value: "false"
-            - name: GF_ANALYTICS_REPORTING_ENABLED
-              value: "false"
-            - name: GF_ANALYTICS_CHECK_FOR_UPDATES
-              value: "false"
-          resources:
-            requests:
-              cpu: 20m
-              memory: 96Mi
-            limits:
-              cpu: 300m
-              memory: 256Mi
-          readinessProbe:
-            httpGet:
-              path: /api/health
-              port: http
-            initialDelaySeconds: 20
-            periodSeconds: 15
-          livenessProbe:
-            httpGet:
-              path: /api/health
-              port: http
-            initialDelaySeconds: 60
-            periodSeconds: 30
-          volumeMounts:
-            - name: data
-              mountPath: /var/lib/grafana
-            - name: provisioning
-              mountPath: /etc/grafana/provisioning/datasources/datasource.yml
-              subPath: datasource.yml
-              readOnly: true
-      volumes:
-        - name: data
-          persistentVolumeClaim:
-            claimName: grafana-data
-        - name: provisioning
-          configMap:
-            name: grafana-provisioning
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: grafana
-  namespace: agents-im
-spec:
-  selector: { app: grafana }
-  ports:
-    - name: http
-      port: 3000
-      targetPort: 3000

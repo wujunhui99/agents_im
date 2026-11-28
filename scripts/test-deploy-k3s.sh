@@ -183,9 +183,9 @@ DETECT_OUTPUT="$(python3 "${ROOT_DIR}/scripts/detect-deploy-changes.py" \
   --ref refs/heads/main \
   deploy/k8s/observability-logs.yaml)"
 if ! grep -Fq "config_only=true" <<<"${DETECT_OUTPUT}" || \
-  ! grep -Fq "rollout_services='grafana loki'" <<<"${DETECT_OUTPUT}" || \
-  ! grep -Fq "restart_services='grafana loki'" <<<"${DETECT_OUTPUT}"; then
-  echo "expected logs-only observability manifest change to restart grafana and loki" >&2
+  ! grep -Fq "rollout_services='loki alloy'" <<<"${DETECT_OUTPUT}" || \
+  ! grep -Fq "restart_services='loki alloy'" <<<"${DETECT_OUTPUT}"; then
+  echo "expected logs-only observability manifest change to restart loki and alloy" >&2
   printf '%s\n' "${DETECT_OUTPUT}" >&2
   exit 1
 fi
@@ -361,32 +361,32 @@ if grep -Fq "user-rpc=new-web-sha" "${CALL_LOG}"; then
   exit 1
 fi
 
-# Config-only deploys must be able to restart observability deployments that do
-# not use application images. Grafana datasource ConfigMap changes depend on this
-# restart so newly provisioned datasources such as Tempo are loaded.
+# Config-only deploys must be able to restart observability workloads that do
+# not use application images. Alloy is a DaemonSet, so restart/status must use
+# the daemonset kind; Loki stays a Deployment.
 : >"${CALL_LOG}"
 FAKE_KUBECTL_LOG="${CALL_LOG}" \
 NAMESPACE=agents-im \
 KUBECTL="${FAKE_KUBECTL}" \
 SKIP_MIGRATIONS=true \
 SKIP_SET_IMAGE=true \
-ROLLOUT_SERVICES=grafana \
-RESTART_SERVICES=grafana \
-"${ROOT_DIR}/scripts/deploy-k3s.sh" >/tmp/deploy-k3s-test-grafana-restart.out
+ROLLOUT_SERVICES=alloy \
+RESTART_SERVICES=alloy \
+"${ROOT_DIR}/scripts/deploy-k3s.sh" >/tmp/deploy-k3s-test-alloy-restart.out
 
-if ! grep -Fq "rollout restart deployment/grafana" "${CALL_LOG}"; then
-  echo "expected config-only deploy to restart grafana" >&2
+if ! grep -Fq "rollout restart daemonset/alloy" "${CALL_LOG}"; then
+  echo "expected config-only deploy to restart the alloy daemonset" >&2
   cat "${CALL_LOG}" >&2
   exit 1
 fi
 
-if ! grep -Fq "rollout status deployment/grafana --timeout=180s" "${CALL_LOG}"; then
-  echo "expected config-only deploy to wait for grafana rollout" >&2
+if ! grep -Fq "rollout status daemonset/alloy --timeout=180s" "${CALL_LOG}"; then
+  echo "expected config-only deploy to wait for alloy daemonset rollout" >&2
   cat "${CALL_LOG}" >&2
   exit 1
 fi
 
-if grep -Fq "grafana=ghcr.io/wujunhui99/agents_im/grafana" "${CALL_LOG}"; then
+if grep -Fq "alloy=ghcr.io/wujunhui99/agents_im/alloy" "${CALL_LOG}"; then
   echo "observability deploys must not receive application image overrides" >&2
   cat "${CALL_LOG}" >&2
   exit 1

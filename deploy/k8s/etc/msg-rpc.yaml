@@ -24,9 +24,4 @@ Telemetry:
 
 # AI 托管（运行时 + 开关 CRUD）已整体迁出至属主 agent-rpc（#340）：msg-rpc 不再持
 # UserRPC/DeepSeek/LLMObservability/PythonExecutor。
-
-# Kafka 是唯一写链路（03 §9 B3b：旧 PG 同步写已退役，缺 brokers 启动失败）：SendMessage 只 publish msg.toTransfer.v1，
-# ACK seq=0 占位。回滚：给 deployment 加 MSG_DIRECT_KAFKA=false（env 优先，秒级）。
-Kafka:
-  Enabled: true
-  Brokers: ${KAFKA_BROKERS}
+# 消息写链路直连 PostgreSQL/Redis；Kafka/MQ 已整体移除。
