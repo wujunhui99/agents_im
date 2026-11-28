@@ -25,8 +25,7 @@
 
 .admin-sidebar h1,
 .admin-page-header h2,
-.admin-detail-panel h3,
-.admin-grid-two h3 {
+.admin-detail-panel h3 {
   margin: 0;
   letter-spacing: 0;
 }
@@ -118,15 +117,13 @@
   font-size: 1.8rem;
 }
 
-.admin-grid-two {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 16px;
-}
-
-.admin-grid-two > section {
+.admin-dashboard-recent {
   display: grid;
   gap: 10px;
+}
+
+.admin-dashboard-recent h3 {
+  margin: 0;
 }
 
 .admin-table {
@@ -577,7 +574,6 @@
   }
 
   .admin-stat-grid,
-  .admin-grid-two,
   .admin-observability-grid {
     grid-template-columns: 1fr;
   }

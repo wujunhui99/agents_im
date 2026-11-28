@@ -8,7 +8,6 @@ describe('Vite local backend proxy', () => {
     // 单一 HTTP 入口：所有域前缀都指向 apigateway（默认 8080）。
     for (const prefix of [
       '/admin/dashboard',
-      '/admin/llm-traces',
       '/admin/conversations',
       '/admin/users',
       '/admin/test-accounts',
@@ -24,7 +23,6 @@ describe('Vite local backend proxy', () => {
       '/messages',
       '/conversations',
       '/groups',
-      '/agents',
     ]) {
       expect(proxy[prefix]).toMatchObject({ target: 'http://127.0.0.1:8080' });
     }
