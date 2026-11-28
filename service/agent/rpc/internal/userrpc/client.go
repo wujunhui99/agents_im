@@ -13,7 +13,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/model"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
-	friendsclient "github.com/wujunhui99/agents_im/service/friends/rpc/friendsclient"
+	friendsclient "github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
 	"github.com/wujunhui99/agents_im/service/user/rpc/userclient"
 )
 

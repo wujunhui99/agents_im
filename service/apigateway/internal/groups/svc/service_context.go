@@ -8,7 +8,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/middleware"
 	"github.com/wujunhui99/agents_im/service/apigateway/internal/groups/config"
-	"github.com/wujunhui99/agents_im/service/groups/rpc/groupsclient"
+	"github.com/wujunhui99/agents_im/service/social/rpc/groupsclient"
 	"github.com/wujunhui99/agents_im/service/user/rpc/userclient"
 	"github.com/zeromicro/go-zero/rest"
 	"github.com/zeromicro/go-zero/zrpc"
