@@ -11,10 +11,12 @@ import (
 // 仅本服务消费）。#664：标量字段的默认值/env 覆盖改用 go-zero struct tag（default=/env=），
 // 在 conf.MustLoad 时声明式生效，不再手写 Resolve。两处例外见 NormalizeGatewayWSConfig。
 const (
-	defaultGatewayWSPingSeconds      = 30
-	defaultGatewayWSHeartbeatSeconds = 75
-	defaultGatewayWSCommandRate      = 20
-	defaultGatewayWSCommandBurst     = 40
+	defaultGatewayWSPingSeconds       = 30
+	defaultGatewayWSHeartbeatSeconds  = 75
+	defaultGatewayWSCommandRate       = 20
+	defaultGatewayWSCommandBurst      = 40
+	defaultGatewayWSCoalesceWindowMS  = 10
+	defaultGatewayWSCoalesceMaxEvents = 128
 )
 
 type GatewayWSConfig struct {
@@ -26,6 +28,12 @@ type GatewayWSConfig struct {
 	HeartbeatTimeoutSeconds   int64    `json:",default=75,env=GATEWAY_WS_HEARTBEAT_TIMEOUT_SECONDS"`
 	CommandRateLimitPerSecond int      `json:",default=20,env=GATEWAY_WS_COMMAND_RATE_LIMIT_PER_SECOND"`
 	CommandRateLimitBurst     int      `json:",default=40,env=GATEWAY_WS_COMMAND_RATE_LIMIT_BURST"`
+	// 二进制下行合并窗口（issue #704 P2）：同一连接的事件先在内存队列累积，
+	// 窗口内的事件合并成一个 ServerFrame 一次写出。0 回落到 10ms；单条且连接
+	// 空闲时立即 flush，不额外等窗口（见 ws/outbound.go）。
+	CoalesceWindowMS int64 `json:",default=10,env=GATEWAY_WS_COALESCE_WINDOW_MS"`
+	// 单帧最多携带的事件数；超过则拆成多帧，避免一个超大帧长时间占用写锁。
+	CoalesceMaxEvents int `json:",default=128,env=GATEWAY_WS_COALESCE_MAX_EVENTS"`
 }
 
 type GatewayGRPCConfig struct {
@@ -43,6 +51,8 @@ func DefaultGatewayWSConfig() GatewayWSConfig {
 		HeartbeatTimeoutSeconds:   defaultGatewayWSHeartbeatSeconds,
 		CommandRateLimitPerSecond: defaultGatewayWSCommandRate,
 		CommandRateLimitBurst:     defaultGatewayWSCommandBurst,
+		CoalesceWindowMS:          defaultGatewayWSCoalesceWindowMS,
+		CoalesceMaxEvents:         defaultGatewayWSCoalesceMaxEvents,
 	}
 }
 

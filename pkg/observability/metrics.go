@@ -37,6 +37,11 @@ const (
 	MetricPushBatchSize  = "agents_im_messages_push_batch_size"
 	MetricWriteBatchSize = "agents_im_messages_write_batch_size"
 
+	// WebSocket 二进制协议（issue #704 P2）：帧计数按方向/编码拆分，
+	// events_per_frame 直方图验证下行合并窗口的实际批大小。
+	MetricWSFrames         = "agents_im_ws_frames_total"
+	MetricWSEventsPerFrame = "agents_im_ws_events_per_frame"
+
 	defaultUnknownLabelValue = "unknown"
 )
 
@@ -132,6 +137,17 @@ var (
 		Help:    "Messages rows committed by one write-path transaction (per-conversation group commit).",
 		Buckets: []float64{1, 2, 4, 8, 16, 32, 64},
 	})
+
+	wsFrames = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: MetricWSFrames,
+		Help: "WebSocket frames by direction (inbound/outbound) and wire encoding (json/pb).",
+	}, []string{"direction", "encoding"})
+
+	wsEventsPerFrame = prometheus.NewHistogram(prometheus.HistogramOpts{
+		Name:    MetricWSEventsPerFrame,
+		Help:    "Server events carried by one WebSocket frame (binary frames coalesce a flush window).",
+		Buckets: []float64{1, 2, 3, 4, 8, 16, 32, 64, 128},
+	})
 )
 
 func init() {
@@ -153,6 +169,8 @@ func init() {
 		relationCache,
 		pushBatchSize,
 		writeBatchSize,
+		wsFrames,
+		wsEventsPerFrame,
 	)
 }
 
@@ -230,6 +248,21 @@ func ObserveWriteBatch(size int) {
 		return
 	}
 	writeBatchSize.Observe(float64(size))
+}
+
+// RecordWSFrame counts one WebSocket frame by direction (inbound/outbound) and
+// wire encoding (json legacy text / pb binary protobuf).
+func RecordWSFrame(direction, encoding string) {
+	wsFrames.WithLabelValues(labelValue(direction), labelValue(encoding)).Inc()
+}
+
+// ObserveWSEventsPerFrame records how many server events one outbound frame
+// carried; JSON frames always carry one, binary frames carry a coalesced batch.
+func ObserveWSEventsPerFrame(size int) {
+	if size <= 0 {
+		return
+	}
+	wsEventsPerFrame.Observe(float64(size))
 }
 
 // RecordPushOnline counts online push recipients by broadcast result

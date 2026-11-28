@@ -75,12 +75,15 @@ function pendingResponse() {
 class FakeWebSocket implements WebSocketLike {
   readyState = 1;
   onopen: ((event: Event) => void) | null = null;
-  onmessage: ((event: MessageEvent<string>) => void) | null = null;
+  onmessage: ((event: MessageEvent<string | ArrayBuffer>) => void) | null = null;
   onerror: ((event: Event) => void) | null = null;
   onclose: ((event: CloseEvent) => void) | null = null;
   sent: string[] = [];
 
-  send(data: string) {
+  send(data: string | ArrayBuffer) {
+    if (typeof data !== 'string') {
+      throw new Error('JSON test socket received a binary frame');
+    }
     this.sent.push(data);
   }
 

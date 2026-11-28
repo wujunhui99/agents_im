@@ -5,7 +5,8 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    ignores: ['dist', 'coverage'],
+    // 生成产物：由 scripts/gen-ws-protocol.sh 从契约仓库生成，不手改、不 lint。
+    ignores: ['dist', 'coverage', 'src/api/generated'],
   },
   {
     files: ['**/*.{ts,tsx}'],

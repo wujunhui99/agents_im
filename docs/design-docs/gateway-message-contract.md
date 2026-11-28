@@ -60,6 +60,15 @@ The first-phase command envelope is transport-level and stable across commands:
 
 `requestId` is client-generated and scoped to one connection. It is used only to correlate command ACKs. It is not the message idempotency key. Message idempotency uses `clientMsgId` inside `send_message.payload`.
 
+The JSON envelope above is the legacy/fallback transport. The current wire contract is
+the binary `ws.v1` protobuf frame (`agents_im_protocol/proto/ws/v1/ws.proto`): a
+4-byte big-endian length prefix followed by `ws.v1.ClientFrame` / `ws.v1.ServerFrame`,
+negotiated with the `agents-im.ws.v1` WebSocket subprotocol. Field names map 1:1 to
+this JSON envelope; `ServerFrame.events` may carry several events per connection
+flush. See [`../qa/msg-write-optimization.md`](../qa/msg-write-optimization.md) §16
+for the coalescing and removal plan. Clients that do not offer the subprotocol keep
+receiving this JSON envelope unchanged.
+
 ## ACK envelope
 
 Gateway replies with one ACK per command:
