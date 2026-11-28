@@ -1,4 +1,4 @@
-package gateway
+package gatewayclient
 
 import (
 	"context"
@@ -34,18 +34,18 @@ func offline(userID string) *gatewaypb.RecipientDeliveryResult {
 	return &gatewaypb.RecipientDeliveryResult{UserId: userID, Status: delivery.StatusOffline}
 }
 
-func newTestBroadcaster(conns map[string]conn) *Broadcaster {
-	return &Broadcaster{conns: conns}
+func newTestClient(conns map[string]conn) *Client {
+	return &Client{conns: conns}
 }
 
 func TestBroadcastAggregatesDeliveredAcrossGateways(t *testing.T) {
 	// userA delivered on gw1, userB delivered on gw2, userC nowhere → offline.
-	b := newTestBroadcaster(map[string]conn{
+	c := newTestClient(map[string]conn{
 		"gw1": fakeConn{recipients: []*gatewaypb.RecipientDeliveryResult{delivered("userA"), offline("userB"), offline("userC")}},
 		"gw2": fakeConn{recipients: []*gatewaypb.RecipientDeliveryResult{offline("userA"), delivered("userB"), offline("userC")}},
 	})
 
-	result, err := b.Broadcast(context.Background(), PushRequest{
+	result, err := c.Broadcast(context.Background(), Request{
 		ConversationID: "conv1",
 		RecipientIDs:   []string{"userA", "userB", "userC"},
 	})
@@ -67,32 +67,32 @@ func TestBroadcastAggregatesDeliveredAcrossGateways(t *testing.T) {
 func TestBroadcastErrorsWhenAnyGatewayFails(t *testing.T) {
 	// A gateway RPC failure must fail the whole call: the user might be on that
 	// unreachable instance — declaring false offline would mis-route the push.
-	b := newTestBroadcaster(map[string]conn{
+	c := newTestClient(map[string]conn{
 		"gw1": fakeConn{recipients: []*gatewaypb.RecipientDeliveryResult{delivered("userA")}},
 		"gw2": fakeConn{err: errors.New("gw2 down")},
 	})
-	if _, err := b.Broadcast(context.Background(), PushRequest{RecipientIDs: []string{"userA"}}); err == nil {
+	if _, err := c.Broadcast(context.Background(), Request{RecipientIDs: []string{"userA"}}); err == nil {
 		t.Fatal("expected error when a gateway fails")
 	}
 }
 
 func TestBroadcastNoConns(t *testing.T) {
-	b := newTestBroadcaster(map[string]conn{})
-	if _, err := b.Broadcast(context.Background(), PushRequest{RecipientIDs: []string{"userA"}}); err == nil {
+	c := newTestClient(map[string]conn{})
+	if _, err := c.Broadcast(context.Background(), Request{RecipientIDs: []string{"userA"}}); err == nil {
 		t.Fatal("expected error with no gateway conns")
 	}
 }
 
-func TestNewBroadcasterTargetParsing(t *testing.T) {
-	single, err := NewBroadcaster("msggateway-headless:9100", 0, 0, 0)
+func TestNewTargetParsing(t *testing.T) {
+	single, err := New(Config{Target: "msggateway-headless:9101"})
 	if err != nil {
 		t.Fatalf("single target: %v", err)
 	}
-	if single.host != "msggateway-headless" || single.port != "9100" || len(single.static) != 0 {
+	if single.host != "msggateway-headless" || single.port != "9101" || len(single.static) != 0 {
 		t.Fatalf("unexpected single parse: host=%q port=%q static=%v", single.host, single.port, single.static)
 	}
 
-	list, err := NewBroadcaster("10.0.0.1:9100, 10.0.0.2:9100", 0, 0, 0)
+	list, err := New(Config{Target: "10.0.0.1:9101, 10.0.0.2:9101"})
 	if err != nil {
 		t.Fatalf("list target: %v", err)
 	}
@@ -100,7 +100,7 @@ func TestNewBroadcasterTargetParsing(t *testing.T) {
 		t.Fatalf("expected 2 static targets, got %v", list.static)
 	}
 
-	if _, err := NewBroadcaster("", 0, 0, 0); err == nil {
+	if _, err := New(Config{Target: "  "}); err == nil {
 		t.Fatal("expected error for empty target")
 	}
 }

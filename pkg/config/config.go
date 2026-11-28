@@ -59,62 +59,6 @@ type ObjectStorageConfig struct {
 	BucketLookup string `json:",optional"`
 }
 
-type MessageTransferConfig struct {
-	Name          string
-	WorkerID      string
-	DryRun        bool
-	StorageDriver string
-	DataSource    string
-	Tracing       observability.TracingConfig
-	Consumer      TransferConsumerConfig
-	Dispatcher    TransferDispatcherConfig
-	Worker        TransferWorkerConfig
-	Observability ObservabilityHTTPConfig
-	Kafka         TransferKafkaConfig
-}
-
-// TransferKafkaConfig enables the Kafka write pipeline (03-message-pipeline §9 B1):
-// consume msg.toTransfer.v1, allocate seq in Redis, persist to PG via
-// msg.toPostgres.v1 and fan out via msg.toPush.v1. Coexists with the legacy
-// outbox consumer until 03 §9 B3 retires it.
-type TransferKafkaConfig struct {
-	Enabled bool
-	// Brokers is a comma-separated bootstrap list, e.g. "redpanda.agents-im.svc.cluster.local:9092".
-	Brokers string
-	Redis   RedisConfig
-	// Workers bounds parallel per-conversation batch processing (default 8).
-	Workers int
-	// TypedAccountIDs turns on the D16 toPush filter: receivers whose account id
-	// carries the agent type bits are dropped from push fanout (D15 migration
-	// step ②). MUST stay false until the D16 account-id switch + data reset
-	// (step ①) has happened — legacy snowflake ids decode the type bits as noise
-	// and would randomly lose pushes. Env override: MESSAGE_TRANSFER_TYPED_ACCOUNT_IDS.
-	TypedAccountIDs bool
-}
-
-type TransferConsumerConfig struct {
-	Driver string
-	Topic  string
-	Group  string
-}
-
-type TransferDispatcherConfig struct {
-	Driver          string
-	GatewayEndpoint string
-}
-
-type TransferWorkerConfig struct {
-	PollIntervalMillis int64
-	RetryBackoffMillis int64
-	MaxAttempts        int
-}
-
-type ObservabilityHTTPConfig struct {
-	Enabled bool
-	Host    string
-	Port    int
-}
-
 const (
 	StorageDriverMemory       = "memory"
 	StorageDriverPostgres     = "postgres"
@@ -125,10 +69,6 @@ const (
 	ObjectStorageDriverRustFS = "rustfs"
 	PresenceDriverMemory      = "memory"
 	PresenceDriverRedis       = "redis"
-	TransferConsumerMemory    = "memory"
-	TransferConsumerOutbox    = "outbox"
-	TransferDispatcherNoop    = "noop"
-	TransferDispatcherGateway = "gateway"
 )
 
 const (
@@ -137,13 +77,6 @@ const (
 	defaultPresenceRedisKeyPrefix      = "agents_im:presence"
 	defaultObjectStorageBucket         = "agents-im-media"
 	defaultObjectStorageRegion         = "us-east-1"
-	defaultTransferTopic               = "message.events.v1"
-	defaultTransferGroup               = "msgtransfer-worker"
-	defaultTransferPollIntervalMillis  = 100
-	defaultTransferRetryBackoffMillis  = 1000
-	defaultTransferMaxAttempts         = 5
-	defaultTransferObservabilityHost   = "0.0.0.0"
-	defaultTransferObservabilityPort   = 8085
 )
 
 var ErrObjectStorageExternalEndpointLoopback = errors.New("object storage external endpoint cannot be loopback in production")
@@ -168,150 +101,6 @@ func DefaultPresenceConfig() PresenceConfig {
 		HeartbeatTTLSeconds: defaultPresenceHeartbeatTTLSeconds,
 		KeyPrefix:           defaultPresenceRedisKeyPrefix,
 	}
-}
-
-func DefaultMessageTransferConfig() MessageTransferConfig {
-	return MessageTransferConfig{
-		Name:          "msgtransfer",
-		WorkerID:      defaultWorkerID(),
-		DryRun:        true,
-		StorageDriver: StorageDriverMemory,
-		Tracing:       observability.TracingConfig{},
-		Consumer: TransferConsumerConfig{
-			Driver: TransferConsumerMemory,
-			Topic:  defaultTransferTopic,
-			Group:  defaultTransferGroup,
-		},
-		Dispatcher: TransferDispatcherConfig{
-			Driver: TransferDispatcherNoop,
-		},
-		Worker: TransferWorkerConfig{
-			PollIntervalMillis: defaultTransferPollIntervalMillis,
-			RetryBackoffMillis: defaultTransferRetryBackoffMillis,
-			MaxAttempts:        defaultTransferMaxAttempts,
-		},
-		Observability: ObservabilityHTTPConfig{
-			Enabled: true,
-			Host:    defaultTransferObservabilityHost,
-			Port:    defaultTransferObservabilityPort,
-		},
-	}
-}
-
-func LoadMessageTransferConfig(path string) (MessageTransferConfig, error) {
-	cfg := DefaultMessageTransferConfig()
-	values, err := readFlatYAML(path)
-	if err != nil {
-		return cfg, err
-	}
-
-	if value := values["Name"]; value != "" {
-		cfg.Name = value
-	}
-	cfg.WorkerID = FirstNonEmpty(values["Worker.ID"], values["WorkerID"], os.Getenv("MESSAGE_TRANSFER_WORKER_ID"), cfg.WorkerID)
-	if value := FirstNonEmpty(values["StorageDriver"], values["Repository"]); value != "" {
-		cfg.StorageDriver = ResolveStorageDriver(value)
-	} else {
-		cfg.StorageDriver = ResolveStorageDriver(cfg.StorageDriver)
-	}
-	cfg.DataSource = ResolveDataSource(values["DataSource"])
-	cfg.Tracing, err = tracingConfigFromValues(values, cfg.Tracing, cfg.Name)
-	if err != nil {
-		return cfg, err
-	}
-	if value := FirstNonEmpty(values["Consumer.Driver"], values["ConsumerDriver"]); value != "" {
-		cfg.Consumer.Driver = ResolveTransferConsumerDriver(value)
-	} else {
-		cfg.Consumer.Driver = ResolveTransferConsumerDriver(cfg.Consumer.Driver)
-	}
-	if value := FirstNonEmpty(values["Consumer.Topic"], values["Topic"]); value != "" {
-		cfg.Consumer.Topic = strings.TrimSpace(os.ExpandEnv(value))
-	} else {
-		cfg.Consumer.Topic = ""
-	}
-	if value := FirstNonEmpty(values["Consumer.Group"], values["ConsumerGroup"]); value != "" {
-		cfg.Consumer.Group = strings.TrimSpace(os.ExpandEnv(value))
-	} else {
-		cfg.Consumer.Group = ""
-	}
-	if value := FirstNonEmpty(values["Dispatcher.Driver"], values["DispatcherDriver"]); value != "" {
-		cfg.Dispatcher.Driver = ResolveTransferDispatcherDriver(value)
-	} else {
-		cfg.Dispatcher.Driver = ResolveTransferDispatcherDriver(cfg.Dispatcher.Driver)
-	}
-	cfg.Dispatcher.GatewayEndpoint = FirstNonEmpty(
-		strings.TrimSpace(os.ExpandEnv(values["Dispatcher.GatewayEndpoint"])),
-		strings.TrimSpace(os.ExpandEnv(values["Dispatcher.Endpoint"])),
-		os.Getenv("MESSAGE_TRANSFER_GATEWAY_ENDPOINT"),
-		cfg.Dispatcher.GatewayEndpoint,
-	)
-	if value := FirstNonEmpty(values["Worker.PollIntervalMillis"], values["PollIntervalMillis"]); value != "" {
-		interval, err := strconv.ParseInt(strings.TrimSpace(os.ExpandEnv(value)), 10, 64)
-		if err != nil {
-			return cfg, err
-		}
-		cfg.Worker.PollIntervalMillis = interval
-	}
-	if value := FirstNonEmpty(values["Worker.RetryBackoffMillis"], values["RetryBackoffMillis"]); value != "" {
-		backoff, err := strconv.ParseInt(strings.TrimSpace(os.ExpandEnv(value)), 10, 64)
-		if err != nil {
-			return cfg, err
-		}
-		cfg.Worker.RetryBackoffMillis = backoff
-	}
-	if value := FirstNonEmpty(values["Worker.MaxAttempts"], values["MaxAttempts"]); value != "" {
-		maxAttempts, err := strconv.Atoi(strings.TrimSpace(os.ExpandEnv(value)))
-		if err != nil {
-			return cfg, err
-		}
-		cfg.Worker.MaxAttempts = maxAttempts
-	}
-	if value := values["DryRun"]; value != "" {
-		dryRun, err := strconv.ParseBool(strings.TrimSpace(os.ExpandEnv(value)))
-		if err != nil {
-			return cfg, err
-		}
-		cfg.DryRun = dryRun
-	}
-	cfg.Observability, err = observabilityHTTPConfigFromValues(values, cfg.Observability)
-	if err != nil {
-		return cfg, err
-	}
-	// Kafka 写链路（03 §9 B1/B2）。注意本加载器是 flat-YAML 白名单制：新增配置段
-	// 必须在这里显式读取，否则 yaml 配置会被静默丢弃（#480 教训）。
-	if value := values["Kafka.Enabled"]; value != "" {
-		enabled, err := strconv.ParseBool(strings.TrimSpace(os.ExpandEnv(value)))
-		if err != nil {
-			return cfg, err
-		}
-		cfg.Kafka.Enabled = enabled
-	}
-	cfg.Kafka.Brokers = FirstNonEmpty(strings.TrimSpace(os.ExpandEnv(values["Kafka.Brokers"])), cfg.Kafka.Brokers)
-	if value := values["Kafka.Workers"]; value != "" {
-		workers, err := strconv.Atoi(strings.TrimSpace(os.ExpandEnv(value)))
-		if err != nil {
-			return cfg, err
-		}
-		cfg.Kafka.Workers = workers
-	}
-	cfg.Kafka.Redis.Addr = FirstNonEmpty(strings.TrimSpace(os.ExpandEnv(values["Kafka.Redis.Addr"])), cfg.Kafka.Redis.Addr)
-	cfg.Kafka.Redis.Password = FirstNonEmpty(strings.TrimSpace(os.ExpandEnv(values["Kafka.Redis.Password"])), cfg.Kafka.Redis.Password)
-	if value := values["Kafka.Redis.DB"]; value != "" {
-		db, err := strconv.Atoi(strings.TrimSpace(os.ExpandEnv(value)))
-		if err != nil {
-			return cfg, err
-		}
-		cfg.Kafka.Redis.DB = db
-	}
-	if value := values["Kafka.TypedAccountIds"]; value != "" {
-		typed, err := strconv.ParseBool(strings.TrimSpace(os.ExpandEnv(value)))
-		if err != nil {
-			return cfg, err
-		}
-		cfg.Kafka.TypedAccountIDs = typed
-	}
-	cfg = ResolveMessageTransferConfig(cfg)
-	return cfg, nil
 }
 
 func ResolveStorageDriver(value string) string {
@@ -340,115 +129,6 @@ func ResolvePresenceDriver(value string) string {
 	default:
 		return PresenceDriverMemory
 	}
-}
-
-func ResolveTransferConsumerDriver(value string) string {
-	value = strings.ToLower(strings.TrimSpace(os.ExpandEnv(value)))
-	if value == "" {
-		value = strings.ToLower(strings.TrimSpace(os.Getenv("MESSAGE_TRANSFER_CONSUMER_DRIVER")))
-	}
-	switch value {
-	case TransferConsumerOutbox, "postgres_outbox", "postgres-outbox":
-		return TransferConsumerOutbox
-	default:
-		return TransferConsumerMemory
-	}
-}
-
-func ResolveTransferDispatcherDriver(value string) string {
-	value = strings.ToLower(strings.TrimSpace(os.ExpandEnv(value)))
-	if value == "" {
-		value = strings.ToLower(strings.TrimSpace(os.Getenv("MESSAGE_TRANSFER_DISPATCHER_DRIVER")))
-	}
-	switch value {
-	case TransferDispatcherGateway, "gateway-http", "http":
-		return TransferDispatcherGateway
-	default:
-		return TransferDispatcherNoop
-	}
-}
-
-func ResolveMessageTransferConfig(cfg MessageTransferConfig) MessageTransferConfig {
-	cfg.Name = FirstNonEmpty(strings.TrimSpace(os.ExpandEnv(cfg.Name)), "msgtransfer")
-	cfg.WorkerID = FirstNonEmpty(strings.TrimSpace(os.ExpandEnv(cfg.WorkerID)), os.Getenv("MESSAGE_TRANSFER_WORKER_ID"), defaultWorkerID())
-	cfg.StorageDriver = ResolveStorageDriver(cfg.StorageDriver)
-	cfg.DataSource = ResolveDataSource(cfg.DataSource)
-	if tracing, err := observability.ResolveTracingConfig(cfg.Tracing, cfg.Name); err == nil {
-		cfg.Tracing = tracing
-	}
-	cfg.Consumer.Driver = ResolveTransferConsumerDriver(cfg.Consumer.Driver)
-	cfg.Consumer.Topic = FirstNonEmpty(strings.TrimSpace(os.ExpandEnv(cfg.Consumer.Topic)), os.Getenv("MESSAGE_TRANSFER_TOPIC"), defaultTransferTopic)
-	cfg.Consumer.Group = FirstNonEmpty(strings.TrimSpace(os.ExpandEnv(cfg.Consumer.Group)), os.Getenv("MESSAGE_TRANSFER_CONSUMER_GROUP"), defaultTransferGroup)
-	cfg.Dispatcher.Driver = ResolveTransferDispatcherDriver(cfg.Dispatcher.Driver)
-	cfg.Dispatcher.GatewayEndpoint = FirstNonEmpty(strings.TrimSpace(os.ExpandEnv(cfg.Dispatcher.GatewayEndpoint)), os.Getenv("MESSAGE_TRANSFER_GATEWAY_ENDPOINT"))
-	if cfg.Worker.PollIntervalMillis <= 0 {
-		cfg.Worker.PollIntervalMillis = defaultTransferPollIntervalMillis
-	}
-	if cfg.Worker.RetryBackoffMillis <= 0 {
-		cfg.Worker.RetryBackoffMillis = defaultTransferRetryBackoffMillis
-	}
-	if cfg.Worker.MaxAttempts <= 0 {
-		cfg.Worker.MaxAttempts = defaultTransferMaxAttempts
-	}
-	resolvedObservability, err := ResolveObservabilityHTTPConfig(cfg.Observability)
-	if err == nil {
-		cfg.Observability = resolvedObservability
-	}
-	cfg.Kafka = resolveTransferKafkaConfig(cfg.Kafka)
-	return cfg
-}
-
-func resolveTransferKafkaConfig(cfg TransferKafkaConfig) TransferKafkaConfig {
-	if value := strings.TrimSpace(os.Getenv("MESSAGE_TRANSFER_KAFKA_ENABLED")); value != "" {
-		if enabled, err := strconv.ParseBool(value); err == nil {
-			cfg.Enabled = enabled
-		}
-	}
-	cfg.Brokers = FirstNonEmpty(strings.TrimSpace(os.ExpandEnv(cfg.Brokers)), os.Getenv("KAFKA_BROKERS"))
-	if value := strings.TrimSpace(os.Getenv("MESSAGE_TRANSFER_TYPED_ACCOUNT_IDS")); value != "" {
-		if typed, err := strconv.ParseBool(value); err == nil {
-			cfg.TypedAccountIDs = typed
-		}
-	}
-	if resolved, err := ResolveRedisConfig(cfg.Redis); err == nil {
-		cfg.Redis = resolved
-	}
-	if cfg.Workers <= 0 {
-		cfg.Workers = 8
-	}
-	return cfg
-}
-
-// KafkaBrokerList splits the comma-separated broker string.
-func KafkaBrokerList(brokers string) []string {
-	parts := strings.Split(brokers, ",")
-	list := make([]string, 0, len(parts))
-	for _, part := range parts {
-		if trimmed := strings.TrimSpace(part); trimmed != "" {
-			list = append(list, trimmed)
-		}
-	}
-	return list
-}
-
-func ResolveObservabilityHTTPConfig(cfg ObservabilityHTTPConfig) (ObservabilityHTTPConfig, error) {
-	if value := FirstNonEmpty(os.Getenv("MESSAGE_TRANSFER_OBSERVABILITY_ENABLED"), os.Getenv("AGENTS_IM_OBSERVABILITY_ENABLED")); value != "" {
-		enabled, err := strconv.ParseBool(strings.TrimSpace(value))
-		if err != nil {
-			return cfg, err
-		}
-		cfg.Enabled = enabled
-	}
-	cfg.Host = FirstNonEmpty(strings.TrimSpace(os.ExpandEnv(cfg.Host)), os.Getenv("MESSAGE_TRANSFER_OBSERVABILITY_HOST"), defaultTransferObservabilityHost)
-	port, err := ResolveInt(cfg.Port, os.Getenv("MESSAGE_TRANSFER_OBSERVABILITY_PORT"))
-	if err != nil {
-		return cfg, err
-	}
-	if port <= 0 {
-		port = defaultTransferObservabilityPort
-	}
-	cfg.Port = port
-	return cfg, nil
 }
 
 func ResolveDataSource(value string) string {
@@ -680,28 +360,6 @@ func ResolveUserRPCConfig(cfg zrpc.RpcClientConf) zrpc.RpcClientConf {
 	return resolveRPCClientConfig(cfg, userRPCSpec)
 }
 
-func observabilityHTTPConfigFromValues(values map[string]string, current ObservabilityHTTPConfig) (ObservabilityHTTPConfig, error) {
-	cfg := current
-	if value := FirstNonEmpty(values["Observability.Enabled"], values["ObservabilityHTTP.Enabled"]); strings.TrimSpace(value) != "" {
-		enabled, err := strconv.ParseBool(strings.TrimSpace(os.ExpandEnv(value)))
-		if err != nil {
-			return cfg, err
-		}
-		cfg.Enabled = enabled
-	}
-	if value := FirstNonEmpty(values["Observability.Host"], values["ObservabilityHTTP.Host"]); strings.TrimSpace(value) != "" {
-		cfg.Host = strings.TrimSpace(os.ExpandEnv(value))
-	}
-	if value := FirstNonEmpty(values["Observability.Port"], values["ObservabilityHTTP.Port"]); strings.TrimSpace(value) != "" {
-		port, err := strconv.Atoi(strings.TrimSpace(os.ExpandEnv(value)))
-		if err != nil {
-			return cfg, err
-		}
-		cfg.Port = port
-	}
-	return ResolveObservabilityHTTPConfig(cfg)
-}
-
 func brokerListFromValue(value string) []string {
 	value = strings.TrimSpace(os.ExpandEnv(value))
 	if value == "" {
@@ -900,11 +558,4 @@ func FirstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
-}
-
-func defaultWorkerID() string {
-	if hostname := strings.TrimSpace(os.Getenv("HOSTNAME")); hostname != "" {
-		return hostname
-	}
-	return "msgtransfer-local"
 }

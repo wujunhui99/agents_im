@@ -1,6 +1,6 @@
 // msggateway（03 §9 A3，原 service/gateway-ws）：纯连接层——WebSocket 长连接 +
 // JWT/session 鉴权 + presence + 下行推送 gRPC 面（GatewayService.BatchPushOneMsg，
-// 03 §6.2，由 service/push 经 k8s headless DNS 广播）。4 个 ws command 经 msg-rpc
+// 03 §6.2，由 messages 进程内投递管道经 k8s headless DNS 广播）。4 个 ws command 经 msg-rpc
 // gRPC 转发，不再装配 monolith repository / AI runtime。
 package main
 
@@ -100,7 +100,7 @@ func main() {
 		errCh <- server.ListenAndServe()
 	}()
 
-	// 下行推送 gRPC server（03 §6.2）：service/push 经 k8s headless DNS 广播
+	// 下行推送 gRPC server（03 §6.2）：messages 进程内投递管道经 k8s headless DNS 广播
 	// BatchPushOneMsg，本实例只投递给自己持有的连接。空 ListenOn = 不启用。
 	grpcServer, grpcErrCh := startGatewayGRPC(cfg.GatewayGRPC.ListenOn, wsServer)
 

@@ -19,9 +19,9 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-// 读路径 roundtrip：写路径已 Kafka 化（03 §9 B2/B3b，落库归 msgtransfer，
-// 链路覆盖见 service/msgtransfer/internal/chain 集成测试），这里按 msgtransfer
-// persist 的落库形状直接用 goctl model 播种，再验证拉历史 → seq 状态 → 已读。
+// 读路径 roundtrip：写路径已改为同步持久化 + 进程内投递（target-architecture-v2
+// §5）；写路径的 seq/幂等/背压由 send_message_logic_test.go 覆盖，这里按同一事务
+// 形状直接用 goctl model 播种，再验证拉历史 → seq 状态 → 已读。
 func TestSingleTextReadPathRoundtrip(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
@@ -47,7 +47,7 @@ func TestSingleTextReadPathRoundtrip(t *testing.T) {
 	serverMsgIDInt := uniq
 	serverMsgID := strconv.FormatInt(serverMsgIDInt, 10)
 
-	// 播种一条 seq=1 的单聊消息（事务形状对齐 msgtransfer persist consumer）。
+	// 播种一条 seq=1 的单聊消息（事务形状对齐 SendMessage 的同步写事务）。
 	err := svcCtx.Messages.Transact(ctx, func(ctx context.Context, session sqlx.Session) error {
 		msgs := svcCtx.Messages.WithSession(session)
 		threads := svcCtx.Threads.WithSession(session)

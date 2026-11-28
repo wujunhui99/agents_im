@@ -12,6 +12,11 @@ func TestMetricsHandlerExposesPrometheusText(t *testing.T) {
 	RecordDeliveryAttempt("delivered")
 	RecordDeliveryAttempt("delivered")
 	SetWebSocketConnections(3)
+	SetPipelineDepth(42)
+	RecordPipelineEnqueued()
+	RecordPipelineDropped()
+	RecordMessageDelivery("delivered")
+	RecordMessageDelivery("failed")
 
 	rec := httptest.NewRecorder()
 	MetricsHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
@@ -22,6 +27,12 @@ func TestMetricsHandlerExposesPrometheusText(t *testing.T) {
 		`agents_im_message_sends_total{chat_type="single",status="accepted"} 1`,
 		`agents_im_delivery_attempts_total{status="delivered"} 2`,
 		"agents_im_websocket_connections 3",
+		"# TYPE agents_im_messages_pipeline_depth gauge",
+		"agents_im_messages_pipeline_depth 42",
+		"agents_im_messages_pipeline_enqueued_total 1",
+		"agents_im_messages_pipeline_dropped_total 1",
+		`agents_im_messages_delivery_total{result="delivered"} 1`,
+		`agents_im_messages_delivery_total{result="failed"} 1`,
 	} {
 		if !strings.Contains(body, expected) {
 			t.Fatalf("metrics output missing %q:\n%s", expected, body)

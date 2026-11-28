@@ -343,8 +343,8 @@ func TestGatewayInternalUserPresenceEndpointReportsOnlineState(t *testing.T) {
 }
 
 func TestSendMessageCommandReturnsACKWithoutLocalFanout(t *testing.T) {
-	// 03 §9 A3：send 后 gateway 不做本地 fanout——message_received 由
-	// msgtransfer 经 /internal/delivery/conversation 下发，包括 sender 自己。
+	// send 后 gateway 不做本地 fanout——message_received 由 messages 投递管道经
+	// BatchPushOneMsg 下发，包括 sender 自己。
 	server, recorder := newCommandTestServer()
 	resp := dispatchSendCommand(t, server, "usr_sender", "req-single-push", map[string]interface{}{
 		"chatType":    "single",
