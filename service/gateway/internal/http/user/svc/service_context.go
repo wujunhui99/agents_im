@@ -10,12 +10,15 @@ import (
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 	"github.com/zeromicro/go-zero/rest"
 	"github.com/zeromicro/go-zero/zrpc"
+
+	"google.golang.org/grpc"
 )
 
 var ErrUserRPCConfigRequired = errors.New("user rpc client config is required")
 
 type ServiceContext struct {
 	Config     config.Config
+	UserConn   *grpc.ClientConn
 	UserRPC    userclient.User
 	DeviceAuth rest.Middleware
 }
@@ -29,6 +32,7 @@ func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceCon
 		return nil, err
 	}
 	return &ServiceContext{
+		UserConn:   cli.Conn(),
 		Config:     c,
 		UserRPC:    userclient.NewUser(cli),
 		DeviceAuth: deviceAuth,

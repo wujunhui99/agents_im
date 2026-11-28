@@ -3,6 +3,9 @@ Host: 0.0.0.0
 Port: 8080
 WSPort: 8084
 
+# HTTP 路由表：ConfigMap agents-im-routes 挂载在 /config，改表即热加载。
+RoutesFile: /config/routes.yaml
+
 # 一套 JWT + 一个 Redis 会话存储，HTTP 与 WS 共享（internal/auth）。
 Auth:
   AccessSecret: ${JWT_ACCESS_SECRET}

@@ -161,6 +161,7 @@ load_env() {
   # rendered with plain ${VAR} expansion (no per-template :- defaults).
   export GATEWAY_HTTP_PORT="${GATEWAY_HTTP_PORT:-8080}"
   export GATEWAY_WS_PORT="${GATEWAY_WS_PORT:-8084}"
+  export GATEWAY_ROUTES_FILE="${GATEWAY_ROUTES_FILE:-${ROOT_DIR}/deploy/k8s/etc/routes.yaml}"
   export USER_RPC_PORT="${USER_RPC_PORT:-9090}"
   export AUTH_RPC_PORT="${AUTH_RPC_PORT:-9091}"
   export FRIENDS_RPC_PORT="${FRIENDS_RPC_PORT:-9092}"

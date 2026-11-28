@@ -7,10 +7,12 @@ import (
 	"errors"
 
 	"github.com/wujunhui99/agents_im/service/gateway/internal/http/friends/config"
-	"github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
+	"github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
 	"github.com/zeromicro/go-zero/rest"
 	"github.com/zeromicro/go-zero/zrpc"
+
+	"google.golang.org/grpc"
 )
 
 var (
@@ -19,10 +21,11 @@ var (
 )
 
 type ServiceContext struct {
-	Config     config.Config
-	FriendsRPC friendsclient.Friends
-	UserRPC    userclient.User
-	DeviceAuth rest.Middleware
+	Config      config.Config
+	FriendsConn *grpc.ClientConn
+	FriendsRPC  friendsclient.Friends
+	UserRPC     userclient.User
+	DeviceAuth  rest.Middleware
 }
 
 func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceContext, error) {
@@ -41,10 +44,11 @@ func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceCon
 		return nil, err
 	}
 	return &ServiceContext{
-		Config:     c,
-		FriendsRPC: friendsclient.NewFriends(cli),
-		UserRPC:    userclient.NewUser(userCli),
-		DeviceAuth: deviceAuth,
+		FriendsConn: cli.Conn(),
+		Config:      c,
+		FriendsRPC:  friendsclient.NewFriends(cli),
+		UserRPC:     userclient.NewUser(userCli),
+		DeviceAuth:  deviceAuth,
 	}, nil
 }
 

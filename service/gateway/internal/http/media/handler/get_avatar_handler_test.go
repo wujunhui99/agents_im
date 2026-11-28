@@ -8,8 +8,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/service/gateway/internal/http/media/svc"
 	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
-	"github.com/zeromicro/go-zero/core/service"
-	"github.com/zeromicro/go-zero/rest"
+	"github.com/zeromicro/go-zero/rest/pathvar"
 	"google.golang.org/grpc"
 )
 
@@ -57,22 +56,10 @@ func TestGetAvatarHandlerRedirects(t *testing.T) {
 		DeviceAuth:  allowAllMiddleware,
 	}
 
-	server := rest.MustNewServer(rest.RestConf{
-		ServiceConf: service.ServiceConf{Name: "media-route-test"},
-		Host:        "127.0.0.1",
-		Port:        8899,
-	})
-	t.Cleanup(server.Stop)
-	RegisterHandlers(server, svcCtx)
-	serverless, err := rest.NewServerless(server)
-	if err != nil {
-		t.Fatalf("build media route test router: %v", err)
-	}
-	router := http.HandlerFunc(serverless.Serve)
-
 	resp := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/media/avatars/med_y", nil)
-	router.ServeHTTP(resp, req)
+	req = pathvar.WithVars(req, map[string]string{"media_id": "med_y"})
+	GetAvatarHandler(svcCtx)(resp, req)
 	if resp.Code != http.StatusTemporaryRedirect {
 		t.Fatalf("avatar status = %d, body = %s", resp.Code, resp.Body.String())
 	}

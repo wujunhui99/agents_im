@@ -11,6 +11,8 @@ import (
 	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
 	"github.com/zeromicro/go-zero/rest"
 	"github.com/zeromicro/go-zero/zrpc"
+
+	"google.golang.org/grpc"
 )
 
 var (
@@ -21,6 +23,8 @@ var (
 
 type ServiceContext struct {
 	Config     config.Config
+	MsgConn    *grpc.ClientConn
+	AdminConn  *grpc.ClientConn
 	MsgRPC     msgclient.Msg
 	AdminRPC   adminclient.Admin
 	DeviceAuth rest.Middleware
@@ -43,6 +47,8 @@ func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceCon
 		return nil, err
 	}
 	return &ServiceContext{
+		MsgConn:    msgCli.Conn(),
+		AdminConn:  adminCli.Conn(),
 		Config:     c,
 		MsgRPC:     msgclient.NewMsg(msgCli),
 		AdminRPC:   adminclient.NewAdmin(adminCli),

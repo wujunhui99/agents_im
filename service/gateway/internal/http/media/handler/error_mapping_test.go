@@ -10,9 +10,8 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/response"
 	"github.com/wujunhui99/agents_im/service/gateway/internal/http/media/svc"
 	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
-	"github.com/zeromicro/go-zero/core/service"
-	"github.com/zeromicro/go-zero/rest"
 	"github.com/zeromicro/go-zero/rest/httpx"
+	"github.com/zeromicro/go-zero/rest/pathvar"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -66,24 +65,13 @@ func TestGetAvatarHandlerMapsRPCNotFoundTo404(t *testing.T) {
 		DeviceAuth:  allowAllMiddleware,
 	}
 
-	// Production wires this in media.go; httpx error handler is process-global.
+	// Production wires this in gateway.go; httpx error handler is process-global.
 	httpx.SetErrorHandlerCtx(response.GoZeroErrorHandlerCtx)
-	server := rest.MustNewServer(rest.RestConf{
-		ServiceConf: service.ServiceConf{Name: "media-error-test"},
-		Host:        "127.0.0.1",
-		Port:        8898,
-	})
-	t.Cleanup(server.Stop)
-	RegisterHandlers(server, svcCtx)
-	serverless, err := rest.NewServerless(server)
-	if err != nil {
-		t.Fatalf("build media route test router: %v", err)
-	}
-	router := http.HandlerFunc(serverless.Serve)
 
 	resp := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/media/avatars/med_missing", nil)
-	router.ServeHTTP(resp, req)
+	req = pathvar.WithVars(req, map[string]string{"media_id": "med_missing"})
+	GetAvatarHandler(svcCtx)(resp, req)
 
 	if resp.Code != http.StatusNotFound {
 		t.Fatalf("avatar not-found status = %d, want 404; body = %s", resp.Code, resp.Body.String())

@@ -424,7 +424,9 @@ spec:
             limits:
               cpu: 500m
               memory: 512Mi
-          args: ["-f", "/config/gateway.yaml"]
+          # 路由表独立挂载在 /config/routes.yaml（ConfigMap agents-im-routes），
+          # 其余配置在 /config/etc/ 下；改路由表即可热加载，无需重建镜像。
+          args: ["-f", "/config/etc/gateway.yaml"]
           envFrom:
             - configMapRef:
                 name: agents-im-config
@@ -432,6 +434,9 @@ spec:
                 name: agents-im-secrets
           volumeMounts:
             - name: etc-config
+              mountPath: /config/etc
+              readOnly: true
+            - name: routes-config
               mountPath: /config
               readOnly: true
           ports:
@@ -457,3 +462,6 @@ spec:
         - name: etc-config
           configMap:
             name: agents-im-etc
+        - name: routes-config
+          configMap:
+            name: agents-im-routes
