@@ -5,12 +5,10 @@ import { Avatar } from '../../../components/ui/Avatar';
 import { Button } from '../../../components/ui/Button';
 import { MessageBubble } from '../../../components/ui/MessageBubble';
 import type { ChatMessage, Conversation } from '../../../models/messages';
-import type { AIHostingPanelState, AttachmentKind, MediaDownloadHandler, MentionTarget } from '../types';
+import type { AttachmentKind, MediaDownloadHandler, MentionTarget } from '../types';
 import { authoritativeSeq, formatMessageDate, formatMessageTime, orderedChatMessages, shouldRenderDateSeparator } from '../utils/messageOrdering';
 import { messageDisplayText } from '../utils/mediaUtils';
 import { parseAtMessagePayload } from '../utils/atMessage';
-import { conversationSupportsAIHosting } from '../utils/conversationUtils';
-import { AIHostingControl } from './AIHostingControl';
 import { FileMessageBubble, ImageMessageBubble } from './MessageBubbles';
 import { SendMessageComposer } from './SendMessageComposer';
 
@@ -128,9 +126,6 @@ export function ChatWindow({
   onStatus,
   status,
   sending,
-  aiHosting,
-  onToggleAIHosting,
-  onRetryAIHosting,
   currentUserId,
 }: {
   conversation: Conversation;
@@ -143,9 +138,6 @@ export function ChatWindow({
   onStatus: (status: string) => void;
   status: string;
   sending: boolean;
-  aiHosting?: AIHostingPanelState;
-  onToggleAIHosting: (enabled: boolean) => void;
-  onRetryAIHosting: () => void;
   currentUserId: string;
 }) {
   const sortedMessages = useMemo(() => orderedChatMessages(conversation.messages), [conversation.messages]);
@@ -201,9 +193,6 @@ export function ChatWindow({
           <div className="chat-header-title">{headerTitleContent}</div>
         )}
       </header>
-      {conversationSupportsAIHosting(conversation) ? (
-        <AIHostingControl hosting={aiHosting} onToggle={onToggleAIHosting} onRetry={onRetryAIHosting} />
-      ) : null}
       <p className="inline-status" role="status">{status}</p>
       <div
         className="message-thread"

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Activity, Bot, CheckSquare, Database, Filter, Inbox, LineChart, MessageSquareText, RefreshCw, Search, Users } from 'lucide-react';
+import { CheckSquare, Database, Filter, Inbox, LineChart, MessageSquareText, RefreshCw, Search, Users } from 'lucide-react';
 import {
   createAdminApi,
   type AdminApi,
@@ -7,7 +7,6 @@ import {
   type AdminConversationMessagesResponse,
   type AdminDashboard,
   type AdminFeedback,
-  type AdminLLMTrace,
   type AdminTaskReport,
   type AdminTestAccountCreateResponse,
   type AdminUser,
@@ -21,7 +20,7 @@ import {
   type MediaApi,
 } from '../api/media';
 
-type AdminView = 'dashboard' | 'traces' | 'conversation' | 'users' | 'feedback' | 'taskReports' | 'observability';
+type AdminView = 'dashboard' | 'conversation' | 'users' | 'feedback' | 'taskReports' | 'observability';
 
 type FeedbackAttachment = {
   mediaId: string;
@@ -37,7 +36,6 @@ type AdminConsoleProps = {
 
 const navItems: Array<{ key: AdminView; label: string }> = [
   { key: 'dashboard', label: 'Dashboard' },
-  { key: 'traces', label: 'LLM Traces' },
   { key: 'conversation', label: 'Conversation' },
   { key: 'users', label: 'Users' },
   { key: 'feedback', label: 'Feedback' },
@@ -52,10 +50,6 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
   const [dashboard, setDashboard] = useState<AdminDashboard | null>(null);
   const [dashboardLoading, setDashboardLoading] = useState(true);
   const [dashboardError, setDashboardError] = useState('');
-  const [traceList, setTraceList] = useState<AdminLLMTrace[]>([]);
-  const [traceLoading, setTraceLoading] = useState(false);
-  const [traceError, setTraceError] = useState('');
-  const [selectedTrace, setSelectedTrace] = useState<AdminLLMTrace | null>(null);
   const [conversationID, setConversationID] = useState('');
   const [conversation, setConversation] = useState<AdminConversationMessagesResponse | null>(null);
   const [conversationLoading, setConversationLoading] = useState(false);
@@ -153,29 +147,6 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
       void loadTaskReports(taskReportOutcomeFilter);
     }
   }, []);
-
-  async function loadTraces() {
-    setTraceLoading(true);
-    setTraceError('');
-    try {
-      const data = await api.listLLMTraces();
-      setTraceList(data.traces);
-    } catch {
-      setTraceError('Could not load LLM traces');
-    } finally {
-      setTraceLoading(false);
-    }
-  }
-
-  async function openTrace(trace: AdminLLMTrace) {
-    setTraceError('');
-    try {
-      const detail = await api.getLLMTraceDetail(trace.traceId);
-      setSelectedTrace(detail.trace);
-    } catch {
-      setTraceError('Could not load trace detail');
-    }
-  }
 
   async function loadConversation(nextConversationID = conversationID) {
     const trimmed = nextConversationID.trim();
@@ -334,9 +305,6 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
 
   function switchView(view: AdminView) {
     setActiveView(view);
-    if (view === 'traces' && traceList.length === 0 && !traceLoading) {
-      void loadTraces();
-    }
     if (view === 'users' && userResults === null && !userLoading) {
       void loadUsers('');
     }
@@ -371,15 +339,6 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
 
       <section className="admin-main">
         {activeView === 'dashboard' && renderDashboard(dashboard, dashboardLoading, dashboardError, loadConversation)}
-        {activeView === 'traces' &&
-          renderTraces({
-            traces: traceList,
-            loading: traceLoading,
-            error: traceError,
-            selectedTrace,
-            onOpenTrace: openTrace,
-            onOpenConversation: loadConversation,
-          })}
         {activeView === 'conversation' &&
           renderConversation({
             conversationID,
@@ -563,8 +522,6 @@ function renderDashboard(
     { label: 'Total users', value: dashboard.totals.users, icon: Users },
     { label: 'Conversations', value: dashboard.totals.conversations, icon: MessageSquareText },
     { label: 'Messages', value: dashboard.totals.messages, icon: Database },
-    { label: 'AI runs', value: dashboard.totals.aiRuns, icon: Bot },
-    { label: 'Failed AI runs', value: dashboard.totals.failedAiRuns, icon: Activity },
   ];
 
   return (
@@ -584,101 +541,27 @@ function renderDashboard(
           );
         })}
       </section>
-      <section className="admin-grid-two">
-        <section>
-          <h3>Recent traces</h3>
-          {dashboard.recentTraces.length === 0 ? (
-            <p className="admin-empty">No traces found</p>
-          ) : (
-            <div className="admin-table" role="table" aria-label="Recent traces">
-              <TableHeader labels={['Trace ID', 'Status', 'Conversation']} />
-              {dashboard.recentTraces.map((trace) => (
-                <button type="button" className="admin-row" key={trace.traceId} onClick={() => trace.conversationId && onOpenConversation(trace.conversationId)}>
-                  <span>{trace.traceId}</span>
-                  <span>{trace.status}</span>
-                  <span>{trace.conversationId || 'No conversation'}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </section>
-        <section>
-          <h3>Recent conversations</h3>
-          {dashboard.recentConversations.length === 0 ? (
-            <p className="admin-empty">No active conversations</p>
-          ) : (
-            <div className="admin-table" role="table" aria-label="Recent conversations">
-              <TableHeader labels={['Conversation ID', 'Max seq']} />
-              {dashboard.recentConversations.map((conversation) => (
-                <button
-                  type="button"
-                  className="admin-row"
-                  key={conversation.conversationId}
-                  onClick={() => onOpenConversation(conversation.conversationId)}
-                >
-                  <span>{conversation.conversationId}</span>
-                  <span>max seq {conversation.maxSeq}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </section>
+      <section className="admin-dashboard-recent">
+        <h3>Recent conversations</h3>
+        {dashboard.recentConversations.length === 0 ? (
+          <p className="admin-empty">No active conversations</p>
+        ) : (
+          <div className="admin-table" role="table" aria-label="Recent conversations">
+            <TableHeader labels={['Conversation ID', 'Max seq']} />
+            {dashboard.recentConversations.map((conversation) => (
+              <button
+                type="button"
+                className="admin-row"
+                key={conversation.conversationId}
+                onClick={() => onOpenConversation(conversation.conversationId)}
+              >
+                <span>{conversation.conversationId}</span>
+                <span>max seq {conversation.maxSeq}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </section>
-    </div>
-  );
-}
-
-function renderTraces({
-  traces,
-  loading,
-  error,
-  selectedTrace,
-  onOpenTrace,
-  onOpenConversation,
-}: {
-  traces: AdminLLMTrace[];
-  loading: boolean;
-  error: string;
-  selectedTrace: AdminLLMTrace | null;
-  onOpenTrace: (trace: AdminLLMTrace) => void;
-  onOpenConversation: (conversationID: string) => void;
-}) {
-  return (
-    <div className="admin-page">
-      <header className="admin-page-header">
-        <h2>LLM Traces</h2>
-      </header>
-      {loading && <p className="admin-status">Loading LLM traces</p>}
-      {error && <p className="admin-error">{error}</p>}
-      {!loading && traces.length === 0 && <p className="admin-empty">No traces found</p>}
-      <div className="admin-table" role="table" aria-label="LLM trace list">
-        <TableHeader labels={['Trace ID', 'Status', 'Model / Provider', 'Conversation']} />
-        {traces.map((trace) => (
-          <button type="button" className="admin-row" key={trace.traceId} onClick={() => onOpenTrace(trace)}>
-            <span>{trace.traceId}</span>
-            <span>{trace.status}</span>
-            <span>{trace.model || trace.provider || 'model unknown'}</span>
-            <span>{trace.conversationId || 'No conversation'}</span>
-          </button>
-        ))}
-      </div>
-      {selectedTrace && (
-        <section className="admin-detail-panel">
-          <h3>{selectedTrace.traceId}</h3>
-          <p>{selectedTrace.runId}</p>
-          <p>{selectedTrace.errorMessage || selectedTrace.status}</p>
-          {selectedTrace.traceUrl && (
-            <a className="admin-secondary-button" href={selectedTrace.traceUrl} target="_blank" rel="noreferrer">
-              Open in Tempo
-            </a>
-          )}
-          {selectedTrace.conversationId && (
-            <button type="button" className="admin-secondary-button" onClick={() => onOpenConversation(selectedTrace.conversationId!)}>
-              Open conversation
-            </button>
-          )}
-        </section>
-      )}
     </div>
   );
 }

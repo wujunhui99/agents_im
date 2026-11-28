@@ -4,8 +4,6 @@ export type AdminDashboardTotals = {
   users: number;
   conversations: number;
   messages: number;
-  aiRuns: number;
-  failedAiRuns: number;
 };
 
 export type AdminMessage = {
@@ -63,70 +61,8 @@ export type AdminFriend = {
   updatedAt: string;
 };
 
-export type AdminLLMTrace = {
-  traceId: string;
-  traceUrl?: string;
-  runId: string;
-  agentId: string;
-  conversationId?: string;
-  triggerMessageId?: string;
-  responseMessageId?: string;
-  requestingUserId?: string;
-  status: string;
-  provider?: string;
-  model?: string;
-  promptHash?: string;
-  promptVersion?: string;
-  latencyMs?: number;
-  totalTokens?: number;
-  errorCode?: string;
-  errorMessage?: string;
-  startedAt?: string;
-  finishedAt?: string;
-  createdAt?: string;
-};
-
-export type AdminAgentToolCall = {
-  toolCallId: string;
-  runId: string;
-  toolName: string;
-  status: string;
-  durationMs?: number;
-  errorCode?: string;
-  errorMessage?: string;
-  startedAt?: string;
-  finishedAt?: string;
-  createdAt?: string;
-};
-
-export type AdminAgentFileRead = {
-  fileReadId: string;
-  runId: string;
-  skillId?: string;
-  fileId?: string;
-  status: string;
-  byteCount?: number;
-  errorCode?: string;
-  errorMessage?: string;
-  startedAt?: string;
-  finishedAt?: string;
-  createdAt?: string;
-};
-
-export type AdminAgentPythonExec = {
-  pythonExecId: string;
-  runId: string;
-  status: string;
-  errorCode?: string;
-  errorMessage?: string;
-  startedAt?: string;
-  finishedAt?: string;
-  createdAt?: string;
-};
-
 export type AdminDashboard = {
   totals: AdminDashboardTotals;
-  recentTraces: AdminLLMTrace[];
   recentConversations: AdminConversation[];
 };
 
@@ -166,17 +102,6 @@ export type AdminUserFriendsResponse = {
 
 export type AdminUserConversationsResponse = {
   conversations: AdminConversation[];
-};
-
-export type AdminLLMTraceListResponse = {
-  traces: AdminLLMTrace[];
-};
-
-export type AdminLLMTraceDetailResponse = {
-  trace: AdminLLMTrace;
-  toolCalls: AdminAgentToolCall[];
-  fileReads: AdminAgentFileRead[];
-  pythonExecs: AdminAgentPythonExec[];
 };
 
 export type AdminFeedback = {
@@ -257,8 +182,6 @@ export type AdminTaskReportDetailResponse = {
 
 export type AdminApi = {
   getDashboard: () => Promise<AdminDashboard>;
-  listLLMTraces: () => Promise<AdminLLMTraceListResponse>;
-  getLLMTraceDetail: (traceId: string) => Promise<AdminLLMTraceDetailResponse>;
   getConversationMessages: (conversationId: string) => Promise<AdminConversationMessagesResponse>;
   searchUsers: (query: string) => Promise<AdminUserSearchResponse>;
   createTestAccount: (request: AdminTestAccountCreateRequest) => Promise<AdminTestAccountCreateResponse>;
@@ -278,12 +201,6 @@ export function createAdminApi(api: ApiClient = createApiClient()): AdminApi {
   return {
     getDashboard() {
       return api.get<AdminDashboard>('/admin/dashboard');
-    },
-    listLLMTraces() {
-      return api.get<AdminLLMTraceListResponse>('/admin/llm-traces');
-    },
-    getLLMTraceDetail(traceId) {
-      return api.get<AdminLLMTraceDetailResponse>(`/admin/llm-traces/${encodeURIComponent(traceId)}`);
     },
     getConversationMessages(conversationId) {
       const params = new URLSearchParams({ fromSeq: '1', limit: '200', order: 'asc' });

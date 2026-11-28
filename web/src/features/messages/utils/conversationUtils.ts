@@ -43,10 +43,6 @@ export function conversationHasInFlightSend(conversation: Conversation) {
   return conversation.messages.some((message) => message.status === 'sending' && !hasAuthoritativeSeq(message));
 }
 
-export function conversationSupportsAIHosting(conversation: Conversation) {
-  return conversation.chatType === 'single' && !conversation.id.startsWith('draft-single:') && conversation.id.startsWith('single:');
-}
-
 export function conversationsRepresentSameThread(left: Conversation, right: Conversation) {
   if (left.id === right.id) return true;
   if (left.chatType === 'single' && right.chatType === 'single') {

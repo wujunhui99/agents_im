@@ -10,24 +10,7 @@ const dashboard: AdminDashboard = {
     users: 3,
     conversations: 2,
     messages: 4,
-    aiRuns: 1,
-    failedAiRuns: 1,
   },
-  recentTraces: [
-    {
-      traceId: 'trace_admin_1',
-      runId: 'run_admin_1',
-      traceUrl: 'https://grafana.agenticim.xyz/explore?left=tempo-trace-4bf92f3577b34da6a3ce929d0e0e4736',
-      status: 'failed',
-      conversationId: 'single:1001:2002',
-      agentId: 'agent_1',
-      model: 'deepseek-chat',
-      provider: 'deepseek',
-      promptHash: 'prompt-hash-1',
-      startedAt: '2026-05-18T08:00:00Z',
-      createdAt: '2026-05-18T08:00:00Z',
-    },
-  ],
   recentConversations: [
     {
       conversationId: 'single:1001:2002',
@@ -119,7 +102,7 @@ const bobSearch: AdminUserSearchResponse = {
       gender: '',
       birthDate: '',
       region: 'Hangzhou',
-      accountType: 'agent',
+      accountType: 'user',
       createdAt: '2026-05-02T00:00:00Z',
       updatedAt: '2026-05-03T00:00:00Z',
     },
@@ -141,13 +124,6 @@ function createMediaApi(): MediaApi {
 function createAdminApi(overrides?: Partial<AdminApi>): AdminApi {
   return {
     getDashboard: vi.fn(async () => dashboard),
-    listLLMTraces: vi.fn(async () => ({ traces: dashboard.recentTraces })),
-    getLLMTraceDetail: vi.fn(async () => ({
-      trace: dashboard.recentTraces[0],
-      toolCalls: [],
-      fileReads: [],
-      pythonExecs: [],
-    })),
     getConversationMessages: vi.fn(async () => conversationMessages),
     searchUsers: vi.fn(async () => userSearch),
     createTestAccount: vi.fn(async () => ({
@@ -278,31 +254,21 @@ function createAdminApi(overrides?: Partial<AdminApi>): AdminApi {
 }
 
 describe('AdminConsole', () => {
-  it('renders dashboard overview cards, trace table, and navigation', async () => {
+  it('renders dashboard overview cards, recent conversations, and navigation', async () => {
     render(<AdminConsole adminApi={createAdminApi()} />);
 
     expect(screen.getByText('Loading admin dashboard')).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'AgenticIM Management' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Dashboard' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'LLM Traces' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Conversation' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Users' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Feedback' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'LLM Traces' })).not.toBeInTheDocument();
     expect(screen.getByText('Users')).toBeInTheDocument();
     expect(screen.getByText('3')).toBeInTheDocument();
-    expect(screen.getByText('Failed AI runs')).toBeInTheDocument();
-    expect(screen.getByText('trace_admin_1')).toBeInTheDocument();
-  });
-
-  it('shows Tempo span graph link on LLM trace detail when provided', async () => {
-    const user = userEvent.setup();
-    render(<AdminConsole adminApi={createAdminApi()} />);
-
-    await user.click(await screen.findByRole('button', { name: 'LLM Traces' }));
-    await user.click(await screen.findByRole('button', { name: /trace_admin_1/ }));
-
-    const link = await screen.findByRole('link', { name: 'Open in Tempo' });
-    expect(link).toHaveAttribute('href', 'https://grafana.agenticim.xyz/explore?left=tempo-trace-4bf92f3577b34da6a3ce929d0e0e4736');
+    expect(screen.queryByText('Failed AI runs')).not.toBeInTheDocument();
+    expect(await screen.findByRole('table', { name: 'Recent conversations' })).toBeInTheDocument();
+    expect(screen.getByText('single:1001:2002')).toBeInTheDocument();
   });
 
   it('loads messages after entering a conversation id', async () => {
