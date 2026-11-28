@@ -36,7 +36,7 @@ type Config struct {
 	Pipeline PipelineConfig `json:",optional"`
 
 	// WriteBatch 配置 SendMessage 关键路径的同会话组提交（issue #704 P1 剩余项：
-	// 批量 seq 区间分配 + 多行 insert）。零值走 writebatch 包默认值（1ms/32/5s/3）。
+	// 批量 seq 区间分配 + 多行 insert）。零值走 writebatch 包默认值（3ms/32/5s/3）。
 	WriteBatch WriteBatchConfig `json:",optional"`
 
 	// CacheRedis 是 msg-rpc 进程内共享的 Redis 连接（群成员 / 单聊关系缓存用）。
@@ -92,9 +92,9 @@ type PipelineConfig struct {
 // WriteBatchConfig 配置同会话组提交（批量 seq 区间 + 多行 insert，issue #704 P1）。
 // 全部字段可用 env 覆盖：MESSAGES_WRITE_BATCH_WINDOW_MS / _MAX / _TX_TIMEOUT_MS / _ATTEMPTS。
 type WriteBatchConfig struct {
-	// WindowMillis 是「首批发散」等待更多同会话请求的最长时间：0=默认 1ms，
-	// 负值=不等待（退化为逐条，作为回滚开关）。契约要求单条消息额外延迟 ≤2ms，
-	// 且无并发时必须走快路径（代码在只有 1 条排队时根本不等窗口）。
+	// WindowMillis 是「首批发散」等待更多同会话请求的最长时间：0=默认 3ms，
+	// 负值=不等待（退化为逐条，作为回滚开关）。只有已经存在 ≥2 条同会话排队时
+	// 才等窗口，单条消息不额外等待；回滚用 1 或 -1（perf round2：1ms -> 3ms）。
 	WindowMillis int `json:",optional"`
 	// MaxBatch 是一批写入的最大条数；0=默认 32，1=逐条（回滚开关）。
 	MaxBatch int `json:",optional"`
