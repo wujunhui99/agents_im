@@ -30,7 +30,7 @@ func NewSendMessageLogic(ctx context.Context, svcCtx *svc.ServiceContext) *SendM
 
 // SendMessage 唯一写原语 = publish Kafka（03 §9 B2/B3b）：旧「PG 事务内分配 seq +
 // 写消息/会话/已读/outbox」同步路径已退役——seq 分配与落库归 msgtransfer，
-// dedup 收敛在 msgtransfer，AI 触发经 agent.trigger.v1 回流。
+// dedup 收敛在 msgtransfer。
 func (l *SendMessageLogic) SendMessage(in *msg.SendMessageRequest) (*msg.SendMessageResponse, error) {
 	ns, err := l.normalize(in)
 	if err != nil {

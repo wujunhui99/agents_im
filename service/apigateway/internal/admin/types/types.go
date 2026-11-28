@@ -3,44 +3,6 @@
 
 package types
 
-type AdminAgentFileRead struct {
-	FileReadID   string `json:"fileReadId"`
-	RunID        string `json:"runId"`
-	SkillID      string `json:"skillId,omitempty"`
-	FileID       string `json:"fileId,omitempty"`
-	Status       string `json:"status"`
-	ByteCount    int64  `json:"byteCount,omitempty"`
-	ErrorCode    string `json:"errorCode,omitempty"`
-	ErrorMessage string `json:"errorMessage,omitempty"`
-	StartedAt    string `json:"startedAt,omitempty"`
-	FinishedAt   string `json:"finishedAt,omitempty"`
-	CreatedAt    string `json:"createdAt,omitempty"`
-}
-
-type AdminAgentPythonExec struct {
-	PythonExecID string `json:"pythonExecId"`
-	RunID        string `json:"runId"`
-	Status       string `json:"status"`
-	ErrorCode    string `json:"errorCode,omitempty"`
-	ErrorMessage string `json:"errorMessage,omitempty"`
-	StartedAt    string `json:"startedAt,omitempty"`
-	FinishedAt   string `json:"finishedAt,omitempty"`
-	CreatedAt    string `json:"createdAt,omitempty"`
-}
-
-type AdminAgentToolCall struct {
-	ToolCallID   string `json:"toolCallId"`
-	RunID        string `json:"runId"`
-	ToolName     string `json:"toolName"`
-	Status       string `json:"status"`
-	DurationMs   int64  `json:"durationMs,omitempty"`
-	ErrorCode    string `json:"errorCode,omitempty"`
-	ErrorMessage string `json:"errorMessage,omitempty"`
-	StartedAt    string `json:"startedAt,omitempty"`
-	FinishedAt   string `json:"finishedAt,omitempty"`
-	CreatedAt    string `json:"createdAt,omitempty"`
-}
-
 type AdminConversation struct {
 	ConversationID string        `json:"conversationId"`
 	MaxSeq         int64         `json:"maxSeq"`
@@ -73,7 +35,6 @@ type AdminConversationMessagesResp struct {
 
 type AdminDashboardData struct {
 	Totals              AdminDashboardTotals `json:"totals"`
-	RecentTraces        []AdminLLMTrace      `json:"recentTraces"`
 	RecentConversations []AdminConversation  `json:"recentConversations"`
 }
 
@@ -91,8 +52,6 @@ type AdminDashboardTotals struct {
 	Users         int64 `json:"users"`
 	Conversations int64 `json:"conversations"`
 	Messages      int64 `json:"messages"`
-	AIRuns        int64 `json:"aiRuns"`
-	FailedAIRuns  int64 `json:"failedAiRuns"`
 }
 
 type AdminFeedback struct {
@@ -157,62 +116,6 @@ type AdminFriend struct {
 	UpdatedAt string     `json:"updatedAt"`
 }
 
-type AdminLLMTrace struct {
-	TraceID           string `json:"traceId"`
-	TraceURL          string `json:"traceUrl,omitempty"`
-	RunID             string `json:"runId"`
-	AgentID           string `json:"agentId"`
-	ConversationID    string `json:"conversationId,omitempty"`
-	TriggerMessageID  string `json:"triggerMessageId,omitempty"`
-	ResponseMessageID string `json:"responseMessageId,omitempty"`
-	RequestingUserID  string `json:"requestingUserId,omitempty"`
-	Status            string `json:"status"`
-	Provider          string `json:"provider,omitempty"`
-	Model             string `json:"model,omitempty"`
-	PromptHash        string `json:"promptHash,omitempty"`
-	PromptVersion     string `json:"promptVersion,omitempty"`
-	LatencyMs         int64  `json:"latencyMs,omitempty"`
-	TotalTokens       int64  `json:"totalTokens,omitempty"`
-	ErrorCode         string `json:"errorCode,omitempty"`
-	ErrorMessage      string `json:"errorMessage,omitempty"`
-	StartedAt         string `json:"startedAt,omitempty"`
-	FinishedAt        string `json:"finishedAt,omitempty"`
-	CreatedAt         string `json:"createdAt,omitempty"`
-}
-
-type AdminLLMTraceDetailData struct {
-	Trace       AdminLLMTrace          `json:"trace"`
-	ToolCalls   []AdminAgentToolCall   `json:"toolCalls"`
-	FileReads   []AdminAgentFileRead   `json:"fileReads"`
-	PythonExecs []AdminAgentPythonExec `json:"pythonExecs"`
-}
-
-type AdminLLMTraceDetailResp struct {
-	Code    string                  `json:"code"`
-	Message string                  `json:"message"`
-	Data    AdminLLMTraceDetailData `json:"data"`
-}
-
-type AdminLLMTraceListData struct {
-	Traces []AdminLLMTrace `json:"traces"`
-}
-
-type AdminLLMTraceListReq struct {
-	Status string `form:"status,optional"`
-	Limit  int64  `form:"limit,optional"`
-	Offset int64  `form:"offset,optional"`
-}
-
-type AdminLLMTraceListResp struct {
-	Code    string                `json:"code"`
-	Message string                `json:"message"`
-	Data    AdminLLMTraceListData `json:"data"`
-}
-
-type AdminLLMTraceReq struct {
-	TraceID string `path:"trace_id"`
-}
-
 type AdminMessage struct {
 	ServerMsgID           string `json:"serverMsgId"`
 	ClientMsgID           string `json:"clientMsgId"`
@@ -231,26 +134,6 @@ type AdminMessage struct {
 	AllowRecursiveTrigger bool   `json:"allowRecursiveTrigger,omitempty"`
 	SendTime              int64  `json:"sendTime"`
 	CreatedAt             int64  `json:"createdAt"`
-}
-
-type AdminReplayAgentMessageData struct {
-	ConversationID string       `json:"conversationId"`
-	ServerMsgID    string       `json:"serverMsgId"`
-	Triggered      bool         `json:"triggered"`
-	Skipped        bool         `json:"skipped"`
-	Reason         string       `json:"reason,omitempty"`
-	Message        AdminMessage `json:"message"`
-}
-
-type AdminReplayAgentMessageReq struct {
-	ConversationID string `path:"conversation_id"`
-	ServerMsgID    string `path:"server_msg_id"`
-}
-
-type AdminReplayAgentMessageResp struct {
-	Code    string                      `json:"code"`
-	Message string                      `json:"message"`
-	Data    AdminReplayAgentMessageData `json:"data"`
 }
 
 type AdminTaskReport struct {

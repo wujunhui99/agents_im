@@ -17,11 +17,6 @@ const (
 	// service/push produces it for recipients online delivery missed, and its own
 	// offline consumer re-reads it to drive the vendor pusher (FCM/APNs/…).
 	TopicToOfflinePush = "msg.toOfflinePush.v1"
-	// TopicAgentTrigger carries message.accepted events that may trigger AI hosting.
-	// Consumed by msg-rpc's hosting runtime for now; moves to the agent domain with
-	// 04-agent.md. Hosting/recursion filtering stays on the consumer side to keep
-	// msgtransfer free of agent-domain logic.
-	TopicAgentTrigger = "agent.trigger.v1"
 )
 
 const (
@@ -31,20 +26,4 @@ const (
 	GroupPushOnline = "push-online"
 	// GroupPushOffline consumes msg.toOfflinePush.v1 in service/push (D5): vendor push.
 	GroupPushOffline = "push-offline"
-	// GroupAgentTrigger is the transitional consumer group inside msg-rpc (B2
-	// 回流): retires at D15 migration step ④ once GroupAgentService owns the topic.
-	GroupAgentTrigger = "msg-rpc-agent-trigger"
-	// GroupAgentService is service/agent's consumer group on agent.trigger.v1
-	// (D15 final judgment lives there; 04-agent §4.2 step ③).
-	GroupAgentService = "agent-trigger"
 )
-
-// TopicUserCreated carries user.created.v1: a new account (user/test) was created
-// and needs its cross-domain provisioning. Consumed by agent-rpc, which owns the
-// default-assistant binding (agent row + friendship). user-rpc only publishes —
-// it never calls agent-rpc/friends-rpc, which is what breaks the historical
-// user <-> agent / user <-> friends call cycles.
-const TopicUserCreated = "user.created.v1"
-
-// GroupAgentUserCreated is agent-rpc's consumer group on user.created.v1.
-const GroupAgentUserCreated = "agent-user-created"

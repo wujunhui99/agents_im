@@ -97,7 +97,7 @@ func (c *Chain) Start(ctx context.Context) error {
 	ensureCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if err := messaging.EnsureTopics(ensureCtx, c.brokers,
-		messaging.TopicToTransfer, messaging.TopicToPostgres, messaging.TopicToPush, messaging.TopicAgentTrigger); err != nil {
+		messaging.TopicToTransfer, messaging.TopicToPostgres, messaging.TopicToPush); err != nil {
 		return err
 	}
 

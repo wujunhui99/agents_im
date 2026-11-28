@@ -5,14 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/wujunhui99/agents_im/pkg/agentaudit"
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/model"
-	"github.com/wujunhui99/agents_im/pkg/observability"
 	dbmodel "github.com/wujunhui99/agents_im/service/admin/rpc/internal/model"
 	"github.com/wujunhui99/agents_im_protocol/admin/v1"
 	msgpb "github.com/wujunhui99/agents_im_protocol/msg/v1"
@@ -94,91 +91,6 @@ func adminConversationsPB(states []*msgpb.ConversationSeqState) []*admin.AdminCo
 			conversation.LastMessage = adminMessagePB(state.GetLastMessage())
 		}
 		out = append(out, conversation)
-	}
-	return out
-}
-
-func adminTracePB(run agentaudit.AgentRun) *admin.AdminLLMTrace {
-	traceID := strings.TrimSpace(run.TraceID)
-	if traceID == "" {
-		traceID = run.RunID
-	}
-	return &admin.AdminLLMTrace{
-		TraceId:           traceID,
-		TraceUrl:          observability.TraceUIURL(observability.TraceUIBaseURLFromEnv(), traceID),
-		RunId:             run.RunID,
-		AgentId:           run.AgentID,
-		ConversationId:    run.ConversationID,
-		TriggerMessageId:  run.TriggerMessageID,
-		ResponseMessageId: run.OutputMessageID,
-		RequestingUserId:  run.RequestingUserID,
-		Status:            string(run.Status),
-		Provider:          summaryString(run.InputSummary, "provider"),
-		Model:             summaryString(run.InputSummary, "model"),
-		PromptHash:        summaryString(run.InputSummary, "prompt_hash", "promptHash"),
-		PromptVersion:     summaryString(run.InputSummary, "prompt_version", "promptVersion", "prompt_ver"),
-		LatencyMs:         summaryInt64(run.OutputSummary, "latency_ms", "latencyMs"),
-		TotalTokens:       summaryInt64(run.OutputSummary, "total_tokens", "totalTokens"),
-		ErrorCode:         sanitizeAdminText(run.ErrorCode),
-		ErrorMessage:      sanitizeAdminText(run.ErrorMessage),
-		StartedAt:         formatAdminTime(run.StartedAt),
-		FinishedAt:        formatAdminTime(run.FinishedAt),
-		CreatedAt:         formatAdminTime(run.CreatedAt),
-	}
-}
-
-func adminToolCallsPB(calls []agentaudit.AgentToolCall) []*admin.AdminAgentToolCall {
-	out := make([]*admin.AdminAgentToolCall, 0, len(calls))
-	for _, call := range calls {
-		out = append(out, &admin.AdminAgentToolCall{
-			ToolCallId:   call.ToolCallID,
-			RunId:        call.RunID,
-			ToolName:     call.ToolName,
-			Status:       string(call.Status),
-			DurationMs:   call.DurationMs,
-			ErrorCode:    sanitizeAdminText(call.ErrorCode),
-			ErrorMessage: sanitizeAdminText(call.ErrorMessage),
-			StartedAt:    formatAdminTime(call.StartedAt),
-			FinishedAt:   formatAdminTime(call.FinishedAt),
-			CreatedAt:    formatAdminTime(call.CreatedAt),
-		})
-	}
-	return out
-}
-
-func adminFileReadsPB(reads []agentaudit.AgentFileRead) []*admin.AdminAgentFileRead {
-	out := make([]*admin.AdminAgentFileRead, 0, len(reads))
-	for _, read := range reads {
-		out = append(out, &admin.AdminAgentFileRead{
-			FileReadId:   read.FileReadID,
-			RunId:        read.RunID,
-			SkillId:      read.SkillID,
-			FileId:       read.FileID,
-			Status:       string(read.Status),
-			ByteCount:    read.ByteCount,
-			ErrorCode:    sanitizeAdminText(read.ErrorCode),
-			ErrorMessage: sanitizeAdminText(read.ErrorMessage),
-			StartedAt:    formatAdminTime(read.StartedAt),
-			FinishedAt:   formatAdminTime(read.FinishedAt),
-			CreatedAt:    formatAdminTime(read.CreatedAt),
-		})
-	}
-	return out
-}
-
-func adminPythonExecsPB(execs []agentaudit.AgentPythonExec) []*admin.AdminAgentPythonExec {
-	out := make([]*admin.AdminAgentPythonExec, 0, len(execs))
-	for _, exec := range execs {
-		out = append(out, &admin.AdminAgentPythonExec{
-			PythonExecId: exec.PythonExecID,
-			RunId:        exec.RunID,
-			Status:       string(exec.Status),
-			ErrorCode:    sanitizeAdminText(exec.ErrorCode),
-			ErrorMessage: sanitizeAdminText(exec.ErrorMessage),
-			StartedAt:    formatAdminTime(exec.StartedAt),
-			FinishedAt:   formatAdminTime(exec.FinishedAt),
-			CreatedAt:    formatAdminTime(exec.CreatedAt),
-		})
 	}
 	return out
 }
@@ -411,47 +323,8 @@ func encodeStringSlice(values []string) (string, error) {
 	return string(raw), nil
 }
 
-func summaryString(summary agentaudit.Summary, keys ...string) string {
-	for _, key := range keys {
-		value, ok := summary[key]
-		if !ok {
-			continue
-		}
-		text := strings.TrimSpace(fmt.Sprint(value))
-		if text != "" && text != agentaudit.RedactedValue {
-			return sanitizeAdminText(text)
-		}
-	}
-	return ""
-}
-
-func summaryInt64(summary agentaudit.Summary, keys ...string) int64 {
-	for _, key := range keys {
-		value, ok := summary[key]
-		if !ok {
-			continue
-		}
-		switch v := value.(type) {
-		case int:
-			return int64(v)
-		case int64:
-			return v
-		case float64:
-			return int64(v)
-		case jsonNumber:
-			parsed, _ := strconv.ParseInt(v.String(), 10, 64)
-			return parsed
-		case string:
-			parsed, _ := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
-			return parsed
-		}
-	}
-	return 0
-}
-
-type jsonNumber interface {
-	String() string
-}
+// redactedValue is the placeholder substituted for detected secrets.
+const redactedValue = "[REDACTED]"
 
 var adminSensitiveInlinePatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\bbearer\s+[a-z0-9._~+/=-]+`),
@@ -464,7 +337,7 @@ func sanitizeAdminText(value string) string {
 		return ""
 	}
 	for _, pattern := range adminSensitiveInlinePatterns {
-		value = pattern.ReplaceAllString(value, agentaudit.RedactedValue)
+		value = pattern.ReplaceAllString(value, redactedValue)
 	}
 	return value
 }

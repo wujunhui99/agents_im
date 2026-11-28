@@ -9,60 +9,11 @@ import (
 	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"
 )
 
-func newTestSvc(store *fakeStore, prov *fakeProvisioner, val *fakeAvatarValidator) *svc.ServiceContext {
+func newTestSvc(store *fakeStore, val *fakeAvatarValidator) *svc.ServiceContext {
 	return &svc.ServiceContext{
 		Accounts:        newFakeAccountsModel(store),
 		Profiles:        newFakeProfilesModel(store),
-		Events:          prov,
 		AvatarValidator: val,
-	}
-}
-
-func TestCreateUserPublishesUserCreatedForUser(t *testing.T) {
-	ctx := context.Background()
-	store := newFakeStore()
-	prov := &fakeProvisioner{}
-	svcCtx := newTestSvc(store, prov, &fakeAvatarValidator{})
-
-	resp, err := NewCreateUserLogic(ctx, svcCtx).CreateUser(&userpb.CreateUserRequest{
-		Identifier:  "Rpc_User", // 应被小写化为唯一键
-		DisplayName: "RPC User",
-		Gender:      "male",
-		AccountType: "user",
-		Email:       " a@b.com ",
-	})
-	if err != nil {
-		t.Fatalf("CreateUser: %v", err)
-	}
-	if got := resp.GetUser().GetIdentifier(); got != "rpc_user" {
-		t.Fatalf("identifier = %q, want lowercased rpc_user", got)
-	}
-	if got := resp.GetUser().GetName(); got != "RPC User" {
-		t.Fatalf("name = %q, want mirrored from display_name", got)
-	}
-	if got := resp.GetUser().GetEmail(); got != "a@b.com" {
-		t.Fatalf("email = %q, want trimmed", got)
-	}
-	if len(prov.ensuredFor) != 1 || prov.ensuredFor[0] != resp.GetUser().GetUserId() {
-		t.Fatalf("expected user.created published once for new user, got %v", prov.ensuredFor)
-	}
-}
-
-func TestCreateUserSkipsUserCreatedForAgentAccount(t *testing.T) {
-	ctx := context.Background()
-	store := newFakeStore()
-	prov := &fakeProvisioner{}
-	svcCtx := newTestSvc(store, prov, &fakeAvatarValidator{})
-
-	if _, err := NewCreateUserLogic(ctx, svcCtx).CreateUser(&userpb.CreateUserRequest{
-		Identifier:  "agent_acct",
-		DisplayName: "Agent",
-		AccountType: "agent",
-	}); err != nil {
-		t.Fatalf("CreateUser: %v", err)
-	}
-	if len(prov.ensuredFor) != 0 {
-		t.Fatalf("expected no assistant provisioning for agent account, got %v", prov.ensuredFor)
 	}
 }
 
@@ -71,7 +22,7 @@ func TestUpdateUserAvatarValidatesThenUpdates(t *testing.T) {
 	store := newFakeStore()
 	store.byID["acct1"] = &model.AccountProfile{AccountID: "acct1", Identifier: "acct1"}
 	val := &fakeAvatarValidator{}
-	svcCtx := newTestSvc(store, &fakeProvisioner{}, val)
+	svcCtx := newTestSvc(store, val)
 
 	// media id 现为雪花 bigint(#550),wire 走十进制串;校验 string↔int64 边界往返。
 	const mediaID = "1930000000000000001"
@@ -97,7 +48,7 @@ func TestUpdateUserProfileMirrorsDisplayNameToName(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
 	store.byID["acct1"] = &model.AccountProfile{AccountID: "acct1", Identifier: "acct1", DisplayName: "old", Name: "old"}
-	svcCtx := newTestSvc(store, &fakeProvisioner{}, &fakeAvatarValidator{})
+	svcCtx := newTestSvc(store, &fakeAvatarValidator{})
 
 	display := "New Name"
 	resp, err := NewUpdateUserProfileLogic(ctx, svcCtx).UpdateUserProfile(&userpb.UpdateUserProfileRequest{
@@ -118,7 +69,7 @@ func TestGetUsersByIDsReturnsFoundSubset(t *testing.T) {
 	store := newFakeStore()
 	store.byID["a"] = &model.AccountProfile{AccountID: "a", Identifier: "a"}
 	store.byID["b"] = &model.AccountProfile{AccountID: "b", Identifier: "b"}
-	svcCtx := newTestSvc(store, &fakeProvisioner{}, &fakeAvatarValidator{})
+	svcCtx := newTestSvc(store, &fakeAvatarValidator{})
 
 	resp, err := NewGetUsersByIDsLogic(ctx, svcCtx).GetUsersByIDs(&userpb.GetUsersByIDsRequest{
 		UserIds: []string{"a", " ", "missing", "a"},

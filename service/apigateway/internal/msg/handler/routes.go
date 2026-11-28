@@ -24,16 +24,6 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodGet,
-					Path:    "/conversations/:conversation_id/ai-hosting",
-					Handler: msg.GetConversationAIHostingHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodPut,
-					Path:    "/conversations/:conversation_id/ai-hosting",
-					Handler: msg.UpdateConversationAIHostingHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodGet,
 					Path:    "/conversations/:conversation_id/messages",
 					Handler: msg.PullMessagesHandler(serverCtx),
 				},

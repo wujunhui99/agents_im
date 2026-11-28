@@ -157,10 +157,8 @@ func TestHandleBatchAssignsSequentialSeqsAndFansOut(t *testing.T) {
 			t.Fatalf("expected receiver_ids [user-a user-b], got %v", event.Payload.ReceiverIDs)
 		}
 	}
-	for _, topic := range []string{messaging.TopicToPush, messaging.TopicAgentTrigger} {
-		if len(producer.events[topic]) != 3 {
-			t.Fatalf("expected 3 events on %s, got %d", topic, len(producer.events[topic]))
-		}
+	if len(producer.events[messaging.TopicToPush]) != 3 {
+		t.Fatalf("expected 3 events on %s, got %d", messaging.TopicToPush, len(producer.events[messaging.TopicToPush]))
 	}
 	if len(store.cached[conv]) != 3 {
 		t.Fatalf("expected 3 cached messages, got %d", len(store.cached[conv]))
@@ -291,8 +289,8 @@ func TestHandleBatchFiltersAgentReceiversFromPush(t *testing.T) {
 		t.Fatalf("handle batch: %v", err)
 	}
 
-	// Archive and trigger stay full-fanout/branch-free (D15).
-	for _, topic := range []string{messaging.TopicToPostgres, messaging.TopicAgentTrigger} {
+	// Archive stays full-fanout/branch-free (D15).
+	for _, topic := range []string{messaging.TopicToPostgres} {
 		events := producer.events[topic]
 		if len(events) != 1 {
 			t.Fatalf("expected 1 event on %s, got %d", topic, len(events))
@@ -341,7 +339,7 @@ func TestHandleBatchSkipsPushWhenAllReceiversAreAgents(t *testing.T) {
 	if got := len(producer.events[messaging.TopicToPush]); got != 0 {
 		t.Fatalf("expected no toPush events, got %d", got)
 	}
-	for _, topic := range []string{messaging.TopicToPostgres, messaging.TopicAgentTrigger} {
+	for _, topic := range []string{messaging.TopicToPostgres} {
 		if got := len(producer.events[topic]); got != 1 {
 			t.Fatalf("expected 1 event on %s, got %d", topic, got)
 		}

@@ -34,9 +34,6 @@ func run(configFile string) {
 	ctx := svc.NewServiceContext(c)
 
 	// Kafka 唯一写链路（03 §9 B2/B3b）：SendMessage 只 publish msg.toTransfer.v1。
-	// AI 触发/运行/写回已整体迁出至 agent-rpc（#340，D15 step ④）：agent-rpc 以独立
-	// consumer group 消费 agent.trigger.v1，AI 回复经 imadapter→msg-rpc gRPC SendMessage
-	// 写回——本进程不再消费 agent.trigger.v1、不再跑 agent runtime。
 	ensureCtx, cancelEnsure := context.WithTimeout(context.Background(), 30*time.Second)
 	if err := messaging.EnsureTopics(ensureCtx, ctx.KafkaBrokers, messaging.TopicToTransfer); err != nil {
 		cancelEnsure()

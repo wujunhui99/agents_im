@@ -8,11 +8,10 @@ import (
 	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"
 )
 
-func TestCreateTestAccountCreatesTestTypeAndPublishesUserCreated(t *testing.T) {
+func TestCreateTestAccountCreatesTestType(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
-	prov := &fakeProvisioner{}
-	svcCtx := newTestSvc(store, prov, &fakeAvatarValidator{})
+	svcCtx := newTestSvc(store, &fakeAvatarValidator{})
 
 	resp, err := NewCreateTestAccountLogic(ctx, svcCtx).CreateTestAccount(&userpb.CreateTestAccountRequest{
 		Identifier:  "Test_User1",
@@ -34,9 +33,6 @@ func TestCreateTestAccountCreatesTestTypeAndPublishesUserCreated(t *testing.T) {
 	if got := user.GetEmail(); got != "" {
 		t.Fatalf("email = %q, want empty (test accounts bind no email)", got)
 	}
-	if len(prov.ensuredFor) != 1 || prov.ensuredFor[0] != user.GetUserId() {
-		t.Fatalf("expected assistant provisioned once for test account, got %v", prov.ensuredFor)
-	}
 	if rec := store.byID[user.GetUserId()]; rec == nil || rec.AccountType != model.AccountTypeTest {
 		t.Fatalf("stored account_type should be %d (test)", model.AccountTypeTest)
 	}
@@ -45,8 +41,7 @@ func TestCreateTestAccountCreatesTestTypeAndPublishesUserCreated(t *testing.T) {
 func TestCreateTestAccountIsIdempotentForExistingTestAccount(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
-	prov := &fakeProvisioner{}
-	svcCtx := newTestSvc(store, prov, &fakeAvatarValidator{})
+	svcCtx := newTestSvc(store, &fakeAvatarValidator{})
 
 	first, err := NewCreateTestAccountLogic(ctx, svcCtx).CreateTestAccount(&userpb.CreateTestAccountRequest{Identifier: "tester"})
 	if err != nil {
@@ -62,16 +57,12 @@ func TestCreateTestAccountIsIdempotentForExistingTestAccount(t *testing.T) {
 	if first.GetUser().GetUserId() != second.GetUser().GetUserId() {
 		t.Fatal("second create should return the same account")
 	}
-	if len(prov.ensuredFor) != 1 {
-		t.Fatalf("assistant should be provisioned only on first create, got %v", prov.ensuredFor)
-	}
 }
 
 func TestCreateTestAccountRejectsNonTestIdentifierConflict(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
-	prov := &fakeProvisioner{}
-	svcCtx := newTestSvc(store, prov, &fakeAvatarValidator{})
+	svcCtx := newTestSvc(store, &fakeAvatarValidator{})
 
 	if _, err := NewCreateUserLogic(ctx, svcCtx).CreateUser(&userpb.CreateUserRequest{
 		Identifier:  "normal_user",
@@ -88,7 +79,7 @@ func TestCreateTestAccountRejectsNonTestIdentifierConflict(t *testing.T) {
 func TestCreateTestAccountDefaultsDisplayNameToIdentifier(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
-	svcCtx := newTestSvc(store, &fakeProvisioner{}, &fakeAvatarValidator{})
+	svcCtx := newTestSvc(store, &fakeAvatarValidator{})
 
 	resp, err := NewCreateTestAccountLogic(ctx, svcCtx).CreateTestAccount(&userpb.CreateTestAccountRequest{Identifier: "tester2"})
 	if err != nil {
