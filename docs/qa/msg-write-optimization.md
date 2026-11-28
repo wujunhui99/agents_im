@@ -930,3 +930,18 @@ cd /tmp/wt-protocol-ws && make verify && go build ./...
 | 二进制下行背压上限 | 仅有 4096 事件队列上限 | 超限按写失败处理（unregister），沿用旧路径的失败语义 |
 | 单帧 >1 MiB | 拆帧 | writer 按 half 递归拆成多帧；单条事件仍超限才判失败 |
 | 移动端/其他语言客户端 | 未接 | 契约已提供 Go/TS；Rust 绑定在契约仓库 `rust/build.rs` 已加入 `ws.proto` |
+
+## 17. 二进制 WS + 合并帧（部署验证，lead）
+
+镜像：`gateway:wsbatch-msgopt`、`web:wsbatch-msgopt`（commit `8204ebc9`），契约 `agents_im_protocol v0.5.0`。
+
+已验证：
+- WebSocket 子协议协商：`101 Switching Protocols` + `Sec-WebSocket-Protocol: agents-im.ws.v1`；
+- 旧 JSON 路径保留（未协商或 `binary:false` 时回退）；
+- HTTP 发送吞吐与上一版持平：**388.3 msg/s @ 10 并发，0 错误，P50 21.9ms**（合并帧只影响下行 fanout，不改变写路径）；
+- web 产物：398KB raw / **112KB gzip**，index.html 由服务器返回、JS/CSS 从 COS 加载（已重新上传并开 gzip + immutable）。
+
+未做：**带 N 个二进制 WS 客户端订阅的 fanout 压测**（需要二进制 WS 压测客户端；单测已覆盖合并帧顺序/优先级/拆帧）。因此 §16 的「WS 下行 CPU -30%~50%」仍是设计预期，未实测。
+
+镜像归档：`/opt/agents-im/images/{gateway,web}-wsbatch-msgopt.tar`。
+回滚：web 先切回 `web:local-e9331aa2`（或构建期 `VITE_WS_BINARY=false`），gateway 回 `gateway:batch-msgopt`。
