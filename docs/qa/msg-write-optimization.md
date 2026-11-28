@@ -538,3 +538,44 @@ sudo k3s kubectl -n agents-im set image deploy/msg-rpc \
 5. **`Redis` 键名易踩坑**：msg-rpc 的配置键必须是 `CacheRedis`，写成 `Redis` 会被
    `zrpc.RpcServerConf` 内嵌的 go-zero 缓存配置校验拦下（`field "redis.Host" is not set`），
    已在 `config_test.go` 里加了部署 yaml 的绑定测试防回归。
+
+## 12. 实测结果（真实集群，lead 执行）
+
+环境：腾讯云 2C4G 单机 k3s，`msg-rpc` 前后两版镜像，压测从本机 loopback 发起，10 秒/轮。
+基线镜像 `baseline-msgopt`，优化镜像 `optimized-msgopt`。
+
+| 场景 | 并发 | 优化前 msg/s | 优化后 msg/s | 优化前 P50 | 优化后 P50 | 优化后错误 |
+|---|---|---|---|---|---|---|
+| 群聊·单群 | 10 | 58.2 | **216.0** | 167 ms | 43 ms | 241×500, 27×503（CPU shedding） |
+| 群聊·10 群 | 30 | 74.6 | **202.8** | 398 ms | 106 ms | 701×429, 1647×500, 350×503 |
+| 单聊·同会话（好友） | 10 | 119.6 | **208.8**（冷缓存） | 83 ms | 45 ms | 0（冷缓存轮） |
+| 单聊·同会话（好友，热缓存） | 10 | — | 212.9 | — | 43 ms | 315×429 |
+| 单聊·多会话 | 30 | 165.2 | 183.4 | 177 ms | 104 ms | 1361×429, 620×500, 354×503 |
+
+说明：
+- 优化后吞吐按「成功 200」计；错误来自 go-zero adaptive shedder（日志 `dropreq, cpu: 882`），是 2 核打满后的主动拒绝，不是数据错误。
+- 群聊收益来自：群成员缓存（命中不调 social）+ SQL 日志关闭 + 关键路径 SQL 5→2 条（状态更新移入 state lane）。
+- 单聊收益来自：好友关系缓存 + 同一条精简写路径；单聊仍强制好友校验（非好友 403）。
+- 优化后单群 10 并发已超过这台机器的稳定上限，所以出现 shedding；稳定可用容量约 **200–220 msg/s**（2 核）。
+
+## 13. 镜像与切换
+
+| 用途 | tag | digest |
+|---|---|---|
+| 优化前 | `ghcr.io/wujunhui99/agents_im/msg-rpc:baseline-msgopt` | `sha256:5b83ac07d9ba…` |
+| 优化后 | `ghcr.io/wujunhui99/agents_im/msg-rpc:optimized-msgopt` | `sha256:e207d797c971…` |
+
+归档：`/opt/agents-im/images/msg-rpc-baseline-msgopt.tar`、`msg-rpc-optimized-msgopt.tar`。
+
+```bash
+# 回滚
+sudo k3s kubectl -n agents-im set image deploy/msg-rpc \
+  msg-rpc=ghcr.io/wujunhui99/agents_im/msg-rpc:baseline-msgopt
+# 恢复优化版
+sudo k3s kubectl -n agents-im set image deploy/msg-rpc \
+  msg-rpc=ghcr.io/wujunhui99/agents_im/msg-rpc:optimized-msgopt
+# 镜像丢失时
+sudo k3s ctr images import /opt/agents-im/images/msg-rpc-baseline-msgopt.tar
+```
+
+紧急关闭单聊好友校验（无需重建镜像）：给 `agents-im-secrets` 加 `MESSAGES_ALLOW_NON_FRIEND_SINGLE=true` 后滚动重启 msg-rpc。
