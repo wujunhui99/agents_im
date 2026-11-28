@@ -151,20 +151,6 @@ spec:
                 name: apigateway
                 port:
                   number: 8080
-          - path: /agents
-            pathType: Prefix
-            backend:
-              service:
-                name: apigateway
-                port:
-                  number: 8080
-          - path: /agents-im-media
-            pathType: Prefix
-            backend:
-              service:
-                name: agents-im-oss
-                port:
-                  number: 9000
           - path: /ws
             pathType: Prefix
             backend:
@@ -253,13 +239,6 @@ spec:
                 name: apigateway
                 port:
                   number: 8080
-          - path: /agents-im-media
-            pathType: Prefix
-            backend:
-              service:
-                name: agents-im-oss
-                port:
-                  number: 9000
           - path: /
             pathType: Prefix
             backend:
@@ -304,93 +283,3 @@ spec:
                 name: web
                 port:
                   number: 80
----
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: agents-im-oss-console
-  namespace: agents-im
-  # 不加 Traefik basicAuth：RustFS 控制台登录用自身 Authorization 头调 API，basicAuth 会与之冲突
-  # 致登录死循环（#575）。控制台鉴权由 RustFS 自带 AK/SK 登录承担。
-  annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-prod
-spec:
-  ingressClassName: traefik
-  tls:
-    # RustFS 控制台 host（*.agenticim.xyz 泛解析到服务器，cert-manager HTTP-01 自动签发）。
-    - hosts:
-        - rustfs.agenticim.xyz
-      secretName: rustfs-agenticim-xyz-tls
-  rules:
-    - host: rustfs.agenticim.xyz
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: oss
-                port:
-                  number: 9001
----
-apiVersion: traefik.io/v1alpha1
-kind: Middleware
-metadata:
-  name: observability-logs-redirect
-  namespace: agents-im
-spec:
-  redirectRegex:
-    regex: '^https?://ms\.agenticim\.xyz/observability/logs/?(.*)'
-    replacement: 'https://grafana.agenticim.xyz/explore?orgId=1&schemaVersion=1&panes=%7B%22agenticim%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bnamespace%3D%5C%22agents-im%5C%22%7D%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D'
-    permanent: false
----
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: agents-im-observability-logs
-  namespace: agents-im
-  annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-prod
-    traefik.ingress.kubernetes.io/router.middlewares: agents-im-observability-logs-redirect@kubernetescrd
-spec:
-  ingressClassName: traefik
-  tls:
-    - hosts:
-        - ms.agenticim.xyz
-      secretName: ms-agenticim-xyz-tls
-  rules:
-    - host: ms.agenticim.xyz
-      http:
-        paths:
-          - path: /observability/logs
-            pathType: Prefix
-            backend:
-              service:
-                name: web
-                port:
-                  number: 80
----
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: agents-im-grafana
-  namespace: agents-im
-  annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-prod
-spec:
-  ingressClassName: traefik
-  tls:
-    - hosts:
-        - grafana.agenticim.xyz
-      secretName: grafana-agenticim-xyz-tls
-  rules:
-    - host: grafana.agenticim.xyz
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: grafana
-                port:
-                  number: 3000

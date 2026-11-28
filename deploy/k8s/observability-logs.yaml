@@ -244,7 +244,7 @@ spec:
               memory: 64Mi
             limits:
               cpu: 300m
-              memory: 256Mi
+              memory: 384Mi
           readinessProbe:
             httpGet:
               path: /-/ready

@@ -20,7 +20,6 @@ data:
   AGENTS_IM_OTLP_PROTOCOL: "grpc"
   AGENTS_IM_TRACING_SAMPLER_RATIO: "1.0"
   # Grafana 已移除（无日志 UI）；该变量仅为 tracing 关闭状态下的历史兼容，不会生成 trace 链接。
-  AGENTS_IM_TRACE_UI_BASE_URL: "https://grafana.agenticim.xyz"
   # Per-environment exact browser origins. Gray/staging overlays should set their own comma-separated origins.
   GATEWAY_WS_ALLOWED_ORIGINS: "https://agenticim.xyz"
   # Browser-native WebSocket uses /ws?token=[REDACTED] on the configured production origin.

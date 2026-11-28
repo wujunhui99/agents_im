@@ -406,44 +406,11 @@ for host in ("langfuse.agenticim.xyz", "tempo.agenticim.xyz", "jaeger.agenticim.
         print(f"deploy/k8s/ingress.yaml: retired observability ingress for {host} must be removed", file=sys.stderr)
         sys.exit(1)
 
-grafana_ingress, grafana_rule = ingress_by_host("grafana.agenticim.xyz")
-if not grafana_ingress:
-    print("deploy/k8s/ingress.yaml: missing grafana.agenticim.xyz ingress (logs query UI)", file=sys.stderr)
-    sys.exit(1)
-grafana_tls_hosts = {
-    tls_host: tls.get("secretName")
-    for tls in grafana_ingress.get("spec", {}).get("tls", []) or []
-    for tls_host in tls.get("hosts", []) or []
-}
-if grafana_tls_hosts.get("grafana.agenticim.xyz") != "grafana-agenticim-xyz-tls":
-    print("deploy/k8s/ingress.yaml: grafana must use TLS secret grafana-agenticim-xyz-tls", file=sys.stderr)
-    sys.exit(1)
-if backend_for(grafana_rule, "/") != ("grafana", 3000):
-    print("deploy/k8s/ingress.yaml: grafana.agenticim.xyz/ must route to grafana:3000", file=sys.stderr)
-    sys.exit(1)
-
-rustfs_ingress, rustfs_rule = ingress_by_host("rustfs.agenticim.xyz")
-if not rustfs_ingress:
-    print("deploy/k8s/ingress.yaml: missing ingress rule for rustfs.agenticim.xyz", file=sys.stderr)
-    sys.exit(1)
-rustfs_tls_hosts = {
-    tls_host: tls.get("secretName")
-    for tls in rustfs_ingress.get("spec", {}).get("tls", []) or []
-    for tls_host in tls.get("hosts", []) or []
-}
-if rustfs_tls_hosts.get("rustfs.agenticim.xyz") != "rustfs-agenticim-xyz-tls":
-    print("deploy/k8s/ingress.yaml: rustfs must use TLS secret rustfs-agenticim-xyz-tls", file=sys.stderr)
-    sys.exit(1)
-if backend_for(rustfs_rule, "/") != ("oss", 9001):
-    print("deploy/k8s/ingress.yaml: rustfs.agenticim.xyz/ must route to oss:9001", file=sys.stderr)
-    sys.exit(1)
-# RustFS 控制台不能挂 Traefik basicAuth：控制台登录用自身 Authorization 头调 API，与 basicAuth
-# 冲突致登录死循环（#575）。鉴权由 RustFS 自带 AK/SK 登录承担，故此处必须无 basicAuth 中间件。
-rustfs_middlewares = rustfs_ingress.get("metadata", {}).get("annotations", {}).get("traefik.ingress.kubernetes.io/router.middlewares", "")
-if "basic-auth" in rustfs_middlewares:
-    print("deploy/k8s/ingress.yaml: rustfs.agenticim.xyz must NOT use basic auth (conflicts with console login, #575)", file=sys.stderr)
-    sys.exit(1)
-
+for retired_host in ("grafana.agenticim.xyz", "rustfs.agenticim.xyz"):
+    retired_doc, _ = ingress_by_host(retired_host)
+    if retired_doc:
+        print(f"deploy/k8s/ingress.yaml: retired ingress {retired_host} must be removed", file=sys.stderr)
+        sys.exit(1)
 
 def backend_for_host_path(host, path):
     for doc in docs:
@@ -462,23 +429,13 @@ for retired_path in ("/observability/traces", "/observability/llm", "/observabil
         print(f"deploy/k8s/ingress.yaml: {retired_path} ingress must be retired (logs-only observability)", file=sys.stderr)
         sys.exit(1)
 
-logs_ingress, _, _ = backend_for_host_path("ms.agenticim.xyz", "/observability/logs")
-if not logs_ingress:
-    print("deploy/k8s/ingress.yaml: missing ms.agenticim.xyz/observability/logs redirect ingress", file=sys.stderr)
+retired_logs_ingress, _, _ = backend_for_host_path("ms.agenticim.xyz", "/observability/logs")
+if retired_logs_ingress:
+    print("deploy/k8s/ingress.yaml: /observability/logs redirect must be retired (no Grafana)", file=sys.stderr)
     sys.exit(1)
-logs_middlewares = logs_ingress.get("metadata", {}).get("annotations", {}).get("traefik.ingress.kubernetes.io/router.middlewares", "")
-if "agents-im-observability-logs-redirect@kubernetescrd" not in logs_middlewares:
-    print("deploy/k8s/ingress.yaml: /observability/logs must use agents-im-observability-logs-redirect", file=sys.stderr)
-    sys.exit(1)
-logs_replacement = middleware_by_name("observability-logs-redirect").get("spec", {}).get("redirectRegex", {}).get("replacement", "")
-for required_part in ("schemaVersion=1", "%22type%22%3A%22loki%22", "%22uid%22%3A%22loki%22"):
-    if required_part not in logs_replacement:
-        print(f"deploy/k8s/ingress.yaml: observability-logs-redirect must target Grafana Explore Loki (missing {required_part})", file=sys.stderr)
-        sys.exit(1)
 
 ms_media_expectations = {
     "/media": ("apigateway", 8080),
-    "/agents-im-media": ("agents-im-oss", 9000),
 }
 for path, expected_backend in ms_media_expectations.items():
     _, service_name, service_port = backend_for_host_path("ms.agenticim.xyz", path)
