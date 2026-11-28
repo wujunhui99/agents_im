@@ -304,7 +304,7 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: friends-rpc
+  name: social-rpc
   namespace: agents-im
 spec:
   replicas: 1
@@ -312,17 +312,17 @@ spec:
     type: Recreate
   selector:
     matchLabels:
-      app: friends-rpc
+      app: social-rpc
   template:
     metadata:
       labels:
-        app: friends-rpc
+        app: social-rpc
     spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       containers:
-        - name: friends-rpc
-          image: ghcr.io/wujunhui99/agents_im/friends-rpc:__IMAGE_TAG_REQUIRED__
+        - name: social-rpc
+          image: ghcr.io/wujunhui99/agents_im/social-rpc:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
           resources:
             requests:
@@ -331,7 +331,7 @@ spec:
             limits:
               cpu: 300m
               memory: 256Mi
-          args: ["-f", "/config/friends-rpc.yaml"]
+          args: ["-f", "/config/social-rpc.yaml"]
           envFrom:
             - configMapRef:
                 name: agents-im-config
@@ -344,64 +344,6 @@ spec:
           ports:
             - name: grpc
               containerPort: 9092
-          livenessProbe:
-            tcpSocket:
-              port: grpc
-            initialDelaySeconds: 10
-            periodSeconds: 10
-          readinessProbe:
-            tcpSocket:
-              port: grpc
-            initialDelaySeconds: 5
-            periodSeconds: 10
-      volumes:
-        - name: etc-config
-          configMap:
-            name: agents-im-etc
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: groups-rpc
-  namespace: agents-im
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: groups-rpc
-  template:
-    metadata:
-      labels:
-        app: groups-rpc
-    spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
-      containers:
-        - name: groups-rpc
-          image: ghcr.io/wujunhui99/agents_im/groups-rpc:__IMAGE_TAG_REQUIRED__
-          imagePullPolicy: IfNotPresent
-          resources:
-            requests:
-              cpu: 20m
-              memory: 48Mi
-            limits:
-              cpu: 300m
-              memory: 256Mi
-          args: ["-f", "/config/groups-rpc.yaml"]
-          envFrom:
-            - configMapRef:
-                name: agents-im-config
-            - secretRef:
-                name: agents-im-secrets
-          volumeMounts:
-            - name: etc-config
-              mountPath: /config
-              readOnly: true
-          ports:
-            - name: grpc
-              containerPort: 9103
           livenessProbe:
             tcpSocket:
               port: grpc

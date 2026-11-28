@@ -121,14 +121,14 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: groups-rpc
+  name: social-rpc
   namespace: agents-im
 spec:
   template:
     spec:
       containers:
-        - image: ghcr.io/wujunhui99/agents_im/groups-rpc:__IMAGE_TAG_REQUIRED__
-          name: groups-rpc
+        - image: ghcr.io/wujunhui99/agents_im/social-rpc:__IMAGE_TAG_REQUIRED__
+          name: social-rpc
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -222,7 +222,7 @@ DETECT_OUTPUT="$(python3 "${ROOT_DIR}/scripts/detect-deploy-changes.py" \
   --ref refs/heads/main \
   db/migrations/202605260001_example.sql)"
 if ! grep -Fq "migration_required=true" <<<"${DETECT_OUTPUT}" || \
-  ! grep -Fq "backend_services='[\"apigateway\",\"resource-rpc\",\"msggateway\",\"msgtransfer\",\"push\",\"user-rpc\",\"auth-rpc\",\"friends-rpc\",\"groups-rpc\",\"msg-rpc\",\"agent-rpc\",\"admin-rpc\"]'" <<<"${DETECT_OUTPUT}"; then
+  ! grep -Fq "backend_services='[\"apigateway\",\"resource-rpc\",\"msggateway\",\"msgtransfer\",\"push\",\"user-rpc\",\"auth-rpc\",\"social-rpc\",\"msg-rpc\",\"agent-rpc\",\"admin-rpc\"]'" <<<"${DETECT_OUTPUT}"; then
   echo "expected executable migration changes to require migrations and rebuild all backends" >&2
   printf '%s\n' "${DETECT_OUTPUT}" >&2
   exit 1
@@ -319,8 +319,8 @@ NAMESPACE=agents-im \
 KUBECTL="${FAKE_KUBECTL}" \
 SKIP_MIGRATIONS=true \
 SKIP_SET_IMAGE=true \
-ROLLOUT_SERVICES=groups-rpc \
-RESTART_SERVICES=groups-rpc \
+ROLLOUT_SERVICES=social-rpc \
+RESTART_SERVICES=social-rpc \
 "${ROOT_DIR}/scripts/deploy-k3s.sh" >/tmp/deploy-k3s-test-config-only.out
 
 # Config-only deploy checks must run before the next scenario resets CALL_LOG.
@@ -342,19 +342,19 @@ if grep -Fq "set image deployment/user-rpc" "${CALL_LOG}"; then
   exit 1
 fi
 
-if ! grep -Fq "rollout restart deployment/groups-rpc" "${CALL_LOG}"; then
-  echo "expected config-only deploy to restart the selected groups-rpc deployment" >&2
+if ! grep -Fq "rollout restart deployment/social-rpc" "${CALL_LOG}"; then
+  echo "expected config-only deploy to restart the selected social-rpc deployment" >&2
   cat "${CALL_LOG}" >&2
   exit 1
 fi
 
-if ! grep -Fq "rollout status deployment/groups-rpc --timeout=180s" "${CALL_LOG}"; then
-  echo "expected config-only deploy to wait for the selected groups-rpc rollout" >&2
+if ! grep -Fq "rollout status deployment/social-rpc --timeout=180s" "${CALL_LOG}"; then
+  echo "expected config-only deploy to wait for the selected social-rpc rollout" >&2
   cat "${CALL_LOG}" >&2
   exit 1
 fi
 
-if grep -Fq "get pods -l app=groups-rpc -o json" "${CALL_LOG}"; then
+if grep -Fq "get pods -l app=social-rpc -o json" "${CALL_LOG}"; then
   echo "config-only deploy must not verify image tag for restart-only services" >&2
   cat "${CALL_LOG}" >&2
   exit 1
@@ -537,8 +537,8 @@ if FAKE_KUBECTL_LOG="${CALL_LOG}" \
   KUBECTL="${FAKE_KUBECTL}" \
   SKIP_MIGRATIONS=true \
   SKIP_SET_IMAGE=true \
-  ROLLOUT_SERVICES=groups-rpc \
-  RESTART_SERVICES=groups-rpc \
+  ROLLOUT_SERVICES=social-rpc \
+  RESTART_SERVICES=social-rpc \
   "${ROOT_DIR}/scripts/deploy-k3s.sh" >/tmp/deploy-k3s-test-placeholder-guard.out 2>/tmp/deploy-k3s-test-placeholder-guard.err; then
   echo "expected deploy with an unrendered placeholder to fail" >&2
   cat "${CALL_LOG}" >&2

@@ -53,13 +53,12 @@ check_rpc_scaffold() {
 }
 check_rpc_scaffold service/user/rpc server logic svc
 check_rpc_scaffold service/auth/rpc server logic svc
-check_rpc_scaffold service/friends/rpc server logic svc
-check_rpc_scaffold service/groups/rpc server logic svc
+check_rpc_scaffold service/social/rpc friends/server friends/logic friends/svc groups/server groups/logic groups/svc
 check_rpc_scaffold service/msg/rpc server logic svc
 check_rpc_scaffold service/resource/rpc media/server media/logic media/svc mail/server mail/logic mail/svc
 
 # rpc mains must not re-import the old handwritten rpc wrapper.
-for main_file in service/user/rpc/user.go service/auth/rpc/auth.go service/friends/rpc/friends.go service/groups/rpc/groups.go service/resource/rpc/resource.go service/msg/rpc/msg.go; do
+for main_file in service/user/rpc/user.go service/auth/rpc/auth.go service/social/rpc/social.go service/resource/rpc/resource.go service/msg/rpc/msg.go; do
   if rg -n '"github.com/wujunhui99/agents_im/internal/(auth/)?rpc"' "$main_file"; then
     echo "rpc entrypoint imports old handwritten rpc wrapper: $main_file" >&2
     exit 1
@@ -69,7 +68,7 @@ done
 # rpc mains must not own business wiring (deps stay behind generated rpc service contexts).
 forbid_match "rpc service mains must not own business wiring; keep dependencies behind generated rpc service contexts" \
   -n '"github.com/wujunhui99/agents_im/internal/(logic|repository|auth/logic|auth/repository)"' \
-  service/msg/rpc/msg.go service/user/rpc/user.go service/auth/rpc/auth.go service/friends/rpc/friends.go service/groups/rpc/groups.go service/resource/rpc/resource.go
+  service/msg/rpc/msg.go service/user/rpc/user.go service/auth/rpc/auth.go service/social/rpc/social.go service/resource/rpc/resource.go
 
 # api services own no data access — they call rpc/BFF instead.
 for api_spec in \
@@ -102,7 +101,7 @@ forbid_match "generated rpc logic still contains empty scaffold behavior" \
 rpc_logic_markers=(
   "service/user/rpc/internal/logic:Accounts"
   "service/auth/rpc/internal/logic:Credentials"
-  "service/friends/rpc/internal/logic:FriendshipModel"
+  "service/social/rpc/internal/friends/logic:FriendshipModel"
   "service/msg/rpc/internal/logic:Messages"
   "service/resource/rpc/internal/mail/logic:MailProvider"
 )

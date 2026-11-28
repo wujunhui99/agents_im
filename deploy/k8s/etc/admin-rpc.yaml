@@ -27,7 +27,7 @@ MsgRPC:
 # FriendsRPC：好友关系只读经属主 friends-rpc gRPC（#618，脱 internal/repository FriendshipRepository）。
 FriendsRPC:
   Endpoints:
-    - friends-rpc:9092
+    - social-rpc:9092
   Timeout: 5000
 
 # go-zero 自带 tracing：endpoint 由 ConfigMap 注入的 AGENTS_IM_OTLP_ENDPOINT 提供（空则关闭）。

@@ -63,8 +63,8 @@ forbid_match "agent orchestrator must write responses through MessageLogic/Messa
 rpc_generated_servers=(
   "service/user/rpc/internal/server/userserver.go:UserServer"
   "service/auth/rpc/internal/server/authserver.go:AuthServer"
-  "service/friends/rpc/internal/server/friendsserver.go:FriendsServer"
-  "service/groups/rpc/internal/server/groupsserver.go:GroupsServer"
+  "service/social/rpc/internal/friends/server/friendsserver.go:FriendsServer"
+  "service/social/rpc/internal/groups/server/groupsserver.go:GroupsServer"
   "service/admin/rpc/internal/server/adminserver.go:AdminServer"
   "service/msg/rpc/internal/server/msgserver.go:MsgServer"
   "service/resource/rpc/internal/mail/server/mailserver.go:MailServer"
@@ -80,8 +80,8 @@ done
 rpc_generated_entrypoints=(
   "service/user/rpc/user.go:RegisterUserServer"
   "service/auth/rpc/auth.go:RegisterAuthServer"
-  "service/friends/rpc/friends.go:RegisterFriendsServer"
-  "service/groups/rpc/groups.go:RegisterGroupsServer"
+  "service/social/rpc/social.go:RegisterFriendsServer"
+  "service/social/rpc/social.go:RegisterGroupsServer"
   "service/admin/rpc/admin.go:RegisterAdminServer"
   "service/msg/rpc/msg.go:RegisterMsgServer"
   "service/resource/rpc/resource.go:RegisterMailServer"
@@ -197,7 +197,7 @@ rg -q "PasswordHash" service/auth/rpc/internal/model/auth_credentials_model.go
 
 # --- social MVP authorization contract（#617/#618：发送/群鉴权迁 msg-rpc/groups-rpc，脱 internal；
 #     群发活跃成员 recipient/visibility 覆盖由 msg-rpc + msgtransfer fanout 单测承接）---
-assert_present "-q" pkg/rpcerror service/msg/rpc/internal/logic service/groups/rpc/internal/logic -- \
+assert_present "-q" pkg/rpcerror service/msg/rpc/internal/logic service/social/rpc/internal/groups/logic -- \
   "CodeForbidden" "sender is not a group member" "group membership validator is not configured" \
   "group owner cannot leave as the only active member"
 

@@ -34,7 +34,7 @@ Friends:
     AccessSecret: ${JWT_ACCESS_SECRET}
     AccessExpire: 86400
   FriendsRPC:
-    Target: dns:///friends-rpc:9092
+    Target: dns:///social-rpc:9092
     Timeout: 5000
   UserRPC:
     Endpoints:
@@ -50,7 +50,7 @@ Groups:
     AccessSecret: ${JWT_ACCESS_SECRET}
     AccessExpire: 86400
   GroupsRPC:
-    Target: dns:///groups-rpc:9103
+    Target: dns:///social-rpc:9092
     Timeout: 5000
   UserRPC:
     Endpoints:
@@ -126,11 +126,11 @@ Media:
     Timeout: 5000
   FriendsRPC:
     Endpoints:
-      - friends-rpc:9092
+      - social-rpc:9092
     Timeout: 5000
   GroupsRPC:
     Endpoints:
-      - groups-rpc:9103
+      - social-rpc:9092
     Timeout: 5000
 
 Telemetry:

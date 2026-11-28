@@ -18,8 +18,7 @@ configMapGenerator:
       - etc/push.yaml
       - etc/user-rpc.yaml
       - etc/auth-rpc.yaml
-      - etc/friends-rpc.yaml
-      - etc/groups-rpc.yaml
+      - etc/social-rpc.yaml
       - etc/apigateway.yaml
       - etc/msg-rpc.yaml
       - etc/agent-rpc.yaml

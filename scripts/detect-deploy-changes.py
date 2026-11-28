@@ -244,7 +244,7 @@ def classify_path(path: str, selection: DeploySelection) -> None:
     if path == "deploy/README.md":
         # Deployment runbook changes should exercise the config-only deploy path
         # so CI/CD maintenance can validate Drone deploy credentials and rollout.
-        selection.add_rollout("groups-rpc")
+        selection.add_rollout("social-rpc")
         return
 
     if is_doc_only(path):
@@ -268,7 +268,7 @@ def classify_path(path: str, selection: DeploySelection) -> None:
         # without rebuilding every service image on each deploy-script fix.
         # services.json/services.sh are the deploy-time service registry read by
         # deploy-k3s.sh, so they take the same config-only path.
-        selection.add_rollout("groups-rpc")
+        selection.add_rollout("social-rpc")
         return
 
     if path in {
@@ -311,7 +311,7 @@ def classify_path(path: str, selection: DeploySelection) -> None:
         elif path in K8S_APPLY_ONLY_MANIFESTS:
             # Routing/RBAC/ingress resources take effect on apply — use canary rollout
             # so the deploy step runs without restarting infra middleware.
-            selection.add_rollout("groups-rpc", restart=False)
+            selection.add_rollout("social-rpc", restart=False)
         else:
             selection.add_all_rollouts()
         return

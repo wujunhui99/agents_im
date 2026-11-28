@@ -143,7 +143,7 @@ class DetectDeployChangesTest(unittest.TestCase):
     def test_ci_verification_scripts_do_not_deploy(self):
         # Verification-only CI scripts run inside the pipeline; the deploy
         # orchestration trio (drone-build-images/drone-deploy/drone-detect-deploy)
-        # keeps its groups-rpc canary instead (#488).
+        # keeps its social-rpc canary instead (#488).
         for path in [
             "scripts/ci/drone-backend-verify.sh",
             "scripts/ci/drone-detect-changes.sh",
@@ -174,7 +174,7 @@ class DetectDeployChangesTest(unittest.TestCase):
 
     def test_k8s_apply_only_manifests_deploy_without_infra_restart(self):
         # Routing/RBAC/ingress manifests take effect on kubectl apply — deploy runs
-        # but no infra middleware restart (groups-rpc canary, restart=False).
+        # but no infra middleware restart (social-rpc canary, restart=False).
         for path in [
             "deploy/k8s/kustomization.yaml",
             "deploy/k8s/namespace.yaml",
@@ -186,7 +186,7 @@ class DetectDeployChangesTest(unittest.TestCase):
             self.assertEqual(out["build_required"], "false", path)
             self.assertEqual(out["deploy_required"], "true", path)
             self.assertEqual(out["config_only"], "true", path)
-            self.assertIn("groups-rpc", out["rollout_services"], path)
+            self.assertIn("social-rpc", out["rollout_services"], path)
             # No explicit restart — infra middleware not in restart_services.
             self.assertEqual(out["restart_services"], "''", path)
 
