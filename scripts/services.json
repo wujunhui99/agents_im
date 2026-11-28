@@ -44,10 +44,6 @@
       "package": "./service/msg/rpc"
     },
     {
-      "name": "agent-rpc",
-      "package": "./service/agent/rpc"
-    },
-    {
       "name": "admin-rpc",
       "package": "./service/admin/rpc"
     }

@@ -78,26 +78,8 @@ class DetectDeployChangesTest(unittest.TestCase):
         self.assertEqual(out["web_required"], "true")
         self.assertEqual(out["migration_required"], "true")
 
-    def test_shared_pkg_package_uses_import_graph(self):
-        # Shared packages are routed by go list -deps when the package is present;
-        # this keeps deploys narrower than the old fail-safe all-backends path.
-        # #618 retired the top-level internal/ god-package; shared code now lives in
-        # pkg/. pkg/authruntime (the AuthRuntime moved out of internal/servicecontext/
-        # common) is imported only by agent-api + agent-rpc, so a change there must
-        # route to exactly those two and no other backend.
-        out = self.detect(["pkg/authruntime/auth.go"])
-        self.assertEqual(out["build_required"], "true")
-        # authruntime 现在只被 agent-rpc 与 apigateway（agent 域）引用。
-        self.assertIn("agent-rpc", out["backend_services"])
-        self.assertIn("apigateway", out["backend_services"])
-        self.assertNotIn("msg-rpc", out["backend_services"])
-        self.assertNotIn("user-rpc", out["backend_services"])
-        self.assertNotIn("admin-rpc", out["backend_services"])
-        self.assertNotIn("msg-rpc", out["backend_services"])
-        self.assertNotIn("msg-api", out["backend_services"])
-
     def test_go_test_files_do_not_deploy(self):
-        out = self.detect(["service/agent/rpc/internal/aihosting/service_context_test.go"])
+        out = self.detect(["service/social/rpc/internal/friends/logic/friendship_test.go"])
         self.assertEqual(out["build_required"], "false")
         self.assertEqual(out["deploy_required"], "false")
 

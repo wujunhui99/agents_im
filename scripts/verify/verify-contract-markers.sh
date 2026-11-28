@@ -20,7 +20,6 @@ assert_present "-q" service/apigateway/api/groups.api -- \
 assert_present "-q" service/apigateway/api/msg.api -- \
   "post /messages" "get /conversations/:conversation_id/messages" \
   "get /conversations/seqs" "post /conversations/:conversation_id/read" \
-  "get /conversations/:conversation_id/ai-hosting" "put /conversations/:conversation_id/ai-hosting" \
   "post /api/feedback"
 
 # --- message ordering contract (schema + code + tests, backend & web) ---
@@ -45,20 +44,6 @@ assert_present "-q" db/migrations/003_agent_conversation_hosting.sql service/msg
   "message_origin" "agent_account_id" "trigger_server_msg_id" "agent_run_id" "allow_recursive_trigger"
 assert_present "-q" service/apigateway/api/msg.api web/src/api/messages.ts web/src/models/messages.ts web/src/features/messages/MessagesPage.tsx -- \
   "messageOrigin" "agentAccountId" "triggerServerMsgId" "agentRunId" "allowRecursiveTrigger"
-# AI 托管编排已迁出至属主 service/agent/rpc/internal/{orchestrator,aihosting}（#340）；
-# 进程内 MessageCreatedHook/SetMessageCreatedHook 随 internal/logic 删（#618，触发改经 Kafka agent.trigger.v1）。
-assert_present "-q" service/agent/rpc/internal/orchestrator service/agent/rpc/internal/aihosting db/migrations/003_agent_conversation_hosting.sql -- \
-  "message.created:" "NewConversationHostingService" "OnMessageCreated" \
-  "TryStartAgentTrigger" "FinishAgentTrigger" "agent_conversation_hosting" "agent_trigger_idempotency" \
-  "MessageServiceResponseWriter" "SendMessage\(ctx"
-# #617：agent-rpc 托管测试改由 HandleMessageCreated 驱动（不再走 internal MessageLogic 的
-# SetMessageCreatedHook 进程内钩子；runtime message/groups 读经 owner gRPC + fake 替身）。
-assert_present "-q" service/agent/rpc/internal/orchestrator/hosting_test.go web/src/features/messages/MessagesPage.test.tsx -- \
-  "TestConversationHostingWritesAIResponseThroughMessageServiceAndDeduplicates" "HandleMessageCreated" \
-  "AI Agent" "messageOrigin: 'ai'" "deterministic-test"
-forbid_match "agent orchestrator must write responses through MessageLogic/Message Service, not message repository or direct DB insert" \
-  -n "CreateMessageIdempotent|insert into messages|insertMessage" service/agent/rpc/internal/orchestrator --glob '*.go'
-
 # --- generated rpc/proto artifacts present and correct ---
 rpc_generated_servers=(
   "service/user/rpc/internal/server/userserver.go:UserServer"
@@ -96,7 +81,6 @@ api_register_patterns=(
   "service/apigateway/apigateway.go:authhandler.RegisterHandlers"
   "service/apigateway/apigateway.go:friendshandler.RegisterHandlers"
   "service/apigateway/apigateway.go:groupshandler.RegisterHandlers"
-  "service/apigateway/apigateway.go:agenthandler.RegisterHandlers"
   "service/apigateway/apigateway.go:adminhandler.RegisterHandlers"
   "service/apigateway/apigateway.go:msghandler.RegisterHandlers"
   "service/apigateway/apigateway.go:mediahandler.RegisterHandlers"
@@ -171,7 +155,7 @@ assert_present "-q" pkg/messaging/event.go pkg/messaging/event_test.go -- \
   "chat_type" "created_at" "payload" "message.accepted" "message.read"
 
 # --- JWT auth contract ---
-for file in service/apigateway/api/user.api service/apigateway/api/friends.api service/apigateway/api/groups.api service/apigateway/api/msg.api service/apigateway/api/media.api service/apigateway/api/agent.api; do
+for file in service/apigateway/api/user.api service/apigateway/api/friends.api service/apigateway/api/groups.api service/apigateway/api/msg.api service/apigateway/api/media.api; do
   rg -q "jwt:\s+Auth" "$file"
 done
 for file in service/apigateway/etc/apigateway.yaml etc/auth-rpc.yaml; do
@@ -208,8 +192,6 @@ assert_present "-qF" db/migrations/001_init_postgres.sql -- \
 # #617：msg-rpc 群成员鉴权、agent-rpc runtime message 历史/已读读改走 owner gRPC
 # （msg-rpc PullMessages·MarkConversationAsRead、groups-rpc ListMembers），脱 internal 直读。
 rg -q "groupsrpc.NewClient" service/msg/rpc/internal/svc/servicecontext.go
-rg -q "MessageHistory" service/agent/rpc/internal/aihosting/service_context.go
-rg -q "msgrpc.NewMessageHistory" service/agent/rpc/internal/svc/servicecontext.go
 assert_present "-q" db/migrations/001_init_postgres.sql -- \
   "accounts" "profiles" "auth_credentials" "friendships" "groups" "group_members" \
   "media_objects" "messages" "conversation_threads" "user_conversation_states" "message_outbox"
@@ -248,7 +230,3 @@ rg -q "Observability:" etc/msgtransfer.yaml etc/push.yaml
 rg -q "MESSAGE_TRANSFER_OBSERVABILITY_PORT" .env.example
 rg -q "agents_im_message_sends_total" pkg/observability/metrics.go
 rg -q "trace_id" service/msggateway/internal/ws/server.go
-assert_present "-q" pkg/llmobs service/agent/rpc/internal/orchestrator service/agent/rpc/internal/runtime/eino pkg/config .env.example -- \
-  "RuntimeModeAIHostingAutoReply" "NewEinoCallbackHandler" "ErrLangfuseConfigMissing" "langfuseIngestionPath" \
-  "LLMObservability" "LANGFUSE_PUBLIC_KEY"
-rg -q "LLM_OBSERVABILITY_BACKEND=noop" .env.example

@@ -30,7 +30,6 @@ required_files=(
   "service/apigateway/api/auth.api"
   "service/apigateway/api/friends.api"
   "service/apigateway/api/groups.api"
-  "service/apigateway/api/agent.api"
   "service/apigateway/api/msg.api"
   "etc/msggateway.yaml"
   "etc/msgtransfer.yaml"

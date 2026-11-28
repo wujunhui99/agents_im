@@ -368,9 +368,6 @@ main() {
   start_service "social-rpc"
   start_service "admin-rpc"
   start_service "auth-rpc"
-  # user-rpc 启动只 ensure 默认助手「账号」（本地），不再同步调 agent-rpc/social-rpc；
-  # 新账号的助手绑定 + 好友关系由 agent-rpc 消费 user.created.v1 完成（断双向环）。
-  start_service "agent-rpc"
   start_service "user-rpc"
   start_service "msggateway"
   start_service "msgtransfer"

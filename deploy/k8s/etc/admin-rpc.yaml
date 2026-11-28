@@ -11,11 +11,6 @@ UserRPC:
     - user-rpc:9090
   Timeout: 5000
 
-# AgentRPC：agent 审计 traces/dashboard 只读经属主 agent-rpc gRPC（#616，脱 internal/repository agent_audit 直读）。
-AgentRPC:
-  Endpoints:
-    - agent-rpc:9099
-  Timeout: 5000
 
 # MsgRPC：会话消息只读(会话消息列表/用户会话/仪表盘总量) + AI 重放经属主 msg-rpc gRPC
 # （#618，脱 internal/repository AdminMessageRepository + 休眠的 MessageCreatedHook）。

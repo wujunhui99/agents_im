@@ -205,24 +205,13 @@ if ! grep -Fq "backend_services='[\"apigateway\"]'" <<<"${DETECT_OUTPUT}" || \
   exit 1
 fi
 
-DETECT_OUTPUT="$(python3 "${ROOT_DIR}/scripts/detect-deploy-changes.py" \
-  --event-name push \
-  --ref refs/heads/main \
-  service/agent/rpc/internal/aihosting/service_context.go)"
-if ! grep -Fq "backend_services='[\"agent-rpc\"]'" <<<"${DETECT_OUTPUT}" || \
-  grep -Fq 'user-api' <<<"${DETECT_OUTPUT}" || \
-  ! grep -Fq "migration_required=false" <<<"${DETECT_OUTPUT}"; then
-  echo "expected AI hosting runtime changes to rebuild agent-rpc only without migrations" >&2
-  printf '%s\n' "${DETECT_OUTPUT}" >&2
-  exit 1
-fi
 
 DETECT_OUTPUT="$(python3 "${ROOT_DIR}/scripts/detect-deploy-changes.py" \
   --event-name push \
   --ref refs/heads/main \
   db/migrations/202605260001_example.sql)"
 if ! grep -Fq "migration_required=true" <<<"${DETECT_OUTPUT}" || \
-  ! grep -Fq "backend_services='[\"apigateway\",\"resource-rpc\",\"msggateway\",\"msgtransfer\",\"push\",\"user-rpc\",\"auth-rpc\",\"social-rpc\",\"msg-rpc\",\"agent-rpc\",\"admin-rpc\"]'" <<<"${DETECT_OUTPUT}"; then
+  ! grep -Fq "backend_services='[\"apigateway\",\"resource-rpc\",\"msggateway\",\"msgtransfer\",\"push\",\"user-rpc\",\"auth-rpc\",\"social-rpc\",\"msg-rpc\",\"admin-rpc\"]'" <<<"${DETECT_OUTPUT}"; then
   echo "expected executable migration changes to require migrations and rebuild all backends" >&2
   printf '%s\n' "${DETECT_OUTPUT}" >&2
   exit 1

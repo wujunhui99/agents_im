@@ -21,7 +21,6 @@ configMapGenerator:
       - etc/social-rpc.yaml
       - etc/apigateway.yaml
       - etc/msg-rpc.yaml
-      - etc/agent-rpc.yaml
       - etc/resource-rpc.yaml
       - etc/admin-rpc.yaml
 generatorOptions:

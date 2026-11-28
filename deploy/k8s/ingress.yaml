@@ -101,20 +101,6 @@ spec:
                 name: apigateway
                 port:
                   number: 8080
-          - path: /admin/llm-traces
-            pathType: Prefix
-            backend:
-              service:
-                name: apigateway
-                port:
-                  number: 8080
-          - path: /admin/conversations
-            pathType: Prefix
-            backend:
-              service:
-                name: apigateway
-                port:
-                  number: 8080
           - path: /admin/users
             pathType: Prefix
             backend:
@@ -218,20 +204,6 @@ spec:
                 port:
                   number: 8080
           - path: /admin/dashboard
-            pathType: Prefix
-            backend:
-              service:
-                name: apigateway
-                port:
-                  number: 8080
-          - path: /admin/llm-traces
-            pathType: Prefix
-            backend:
-              service:
-                name: apigateway
-                port:
-                  number: 8080
-          - path: /admin/conversations
             pathType: Prefix
             backend:
               service:

@@ -49,7 +49,6 @@ API_SERVICES = {
     "friends": "friends-api",
     "groups": "groups-api",
     "msg": "msg-api",
-    "agent": "agent-api",
     "admin": "admin-api",
     "media": "media-api",
 }

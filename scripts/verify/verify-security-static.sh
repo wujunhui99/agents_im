@@ -29,7 +29,7 @@ forbid_match "production Go code must not directly execute shell or python comma
 
 # Header-based current-user auth is forbidden; tests must use Bearer JWT or an explicit reject helper.
 forbid_match "production API/code still contains header-based current user auth" \
-  -n "X-User-Id|CurrentUserID|currentUserID" service/msggateway service/msgtransfer service/msg service/agent
+  -n "X-User-Id|CurrentUserID|currentUserID" service/msggateway service/msgtransfer service/msg
 
 legacy_x_user_id_sets="$(rg -n 'Header\.Set\("X-User-Id"' tests || true)"
 if [[ -n "$legacy_x_user_id_sets" ]]; then
@@ -51,7 +51,7 @@ forbid_match "observability helpers must not log or inspect secrets, auth header
 forbid_match "forbidden auth secret field found in service source" \
   -n "password|password_hash|verification_code|oauth_token|credential" \
   service/apigateway/api/user.api service/apigateway/apigateway.go \
-  service/user/rpc pkg/authruntime
+  service/user/rpc
 
 forbid_match "forbidden auth secret field found in data-layer source" \
   -n "password|password_hash|verification_code|oauth_token|credential" \

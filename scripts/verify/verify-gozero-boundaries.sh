@@ -75,8 +75,7 @@ for api_spec in \
   "service/apigateway/internal/user:(repository|model|objectstorage|servicecontext/user)" \
   "service/apigateway/internal/auth:(repository|model|objectstorage|auth/repository|servicecontext/auth)" \
   "service/apigateway/internal/groups:(repository|model|objectstorage|servicecontext/groups)" \
-  "service/apigateway/internal/friends:(repository|model|objectstorage|servicecontext/friends)" \
-  "service/apigateway/internal/agent:(repository|model|objectstorage|servicecontext/agent)"; do
+  "service/apigateway/internal/friends:(repository|model|objectstorage|servicecontext/friends)"; do
   api_dir="${api_spec%%:*}"
   api_pkgs="${api_spec##*:}"
   forbid_match "${api_dir} must not own data access; use RPC/BFF calls" \
@@ -88,8 +87,7 @@ done
 for logic_dir in \
   service/apigateway/internal/user/logic \
   service/apigateway/internal/auth/logic \
-  service/apigateway/internal/friends/logic \
-  service/apigateway/internal/agent/logic; do
+  service/apigateway/internal/friends/logic; do
   forbid_match "generated API logic still contains empty scaffold behavior: ${logic_dir}" \
     -n "todo: add your logic here|return &.*Response\{\}, nil" "${logic_dir}"
 done
