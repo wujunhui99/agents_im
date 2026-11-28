@@ -23,6 +23,16 @@ source "$(dirname "${BASH_SOURCE[0]}")/services.sh"
 WEB_DEPLOYMENT="$(services_web_name)"
 mapfile -t IMAGE_DEPLOYMENTS < <(services_backend_names; printf '%s\n' "${WEB_DEPLOYMENT}")
 mapfile -t RESTARTABLE_DEPLOYMENTS < <(printf '%s\n' "${IMAGE_DEPLOYMENTS[@]}"; services_infra_names)
+# Infra services that are DaemonSets (not Deployments). Restart/status them by kind;
+# alloy runs on every node and is updated by the rendered observability manifest.
+INFRA_DAEMONSETS=(alloy)
+workload_kind() {
+  if array_contains "$1" "${INFRA_DAEMONSETS[@]}"; then
+    printf 'daemonset'
+  else
+    printf 'deployment'
+  fi
+}
 
 # Recreate rollouts must respect startup dependencies. identity-rpc performs a
 # startup backfill through agent-rpc, while APIs/workers depend on RPCs. Keep
@@ -261,12 +271,12 @@ run_rollout_wave() {
     for service in "${batch[@]}"; do
       if array_contains "${service}" "${restart_services_ref[@]}" && \
         ! array_contains "${service}" "${selected_images_ref[@]}"; then
-        ${KUBECTL} -n "${NAMESPACE}" rollout restart "deployment/${service}"
+        ${KUBECTL} -n "${NAMESPACE}" rollout restart "$(workload_kind "${service}")/${service}"
       fi
     done
 
     for service in "${batch[@]}"; do
-      ${KUBECTL} -n "${NAMESPACE}" rollout status "deployment/${service}" --timeout=180s &
+      ${KUBECTL} -n "${NAMESPACE}" rollout status "$(workload_kind "${service}")/${service}" --timeout=180s &
       rollout_pids+=("$!")
     done
     local rollout_failed=0

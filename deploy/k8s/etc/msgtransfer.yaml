@@ -14,8 +14,4 @@ Observability:
   Host: 0.0.0.0
   Port: ${MESSAGE_TRANSFER_OBSERVABILITY_PORT}
 
-# Kafka 链路是唯一消费路径（03 §9 B3b：legacy outbox consumer 已退役）；
-# Redis 经 REDIS_ADDR/REDIS_PASSWORD env 解析。
-Kafka:
-  Enabled: true
-  Brokers: ${KAFKA_BROKERS}
+# Redis 经 REDIS_ADDR/REDIS_PASSWORD env 解析；不再有 Kafka/MQ 消费链路。
