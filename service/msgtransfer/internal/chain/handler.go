@@ -34,7 +34,7 @@ type ChainStore interface {
 
 // TransferHandler is the msg.toTransfer.v1 hot path (03 §5): per polled batch,
 // group by conversation, then per conversation — dedup → seq Malloc → Redis
-// cache/has-read → produce toPostgres + toPush + agent.trigger. The caller
+// cache/has-read → produce toPostgres + toPush. The caller
 // commits offsets only after the whole batch returns nil (at-least-once;
 // replays converge through the dedup record).
 type TransferHandler struct {
@@ -44,7 +44,7 @@ type TransferHandler struct {
 	workers  int
 	// typedAccountIDs enables the D16 toPush filter (agent-typed receivers are
 	// dropped from push fanout). Gated by config until the D16 account-id
-	// switch + data reset; agent.trigger.v1 stays unconditional either way.
+	// switch + data reset.
 	typedAccountIDs bool
 }
 
@@ -143,13 +143,9 @@ func (h *TransferHandler) handleConversation(ctx context.Context, conversationID
 		}
 	}
 	for _, event := range accepted {
-		// toPostgres + agent.trigger carry the full event: archive is complete and
-		// the trigger topic is unconditional/branch-free by design (D15 — all
-		// judgment lives in the consumer).
-		for _, topic := range []string{messaging.TopicToPostgres, messaging.TopicAgentTrigger} {
-			if err := h.producer.PublishEvent(ctx, topic, event); err != nil {
-				return fmt.Errorf("produce %s: %w", topic, err)
-			}
+		// toPostgres carries the full event: archive is complete.
+		if err := h.producer.PublishEvent(ctx, messaging.TopicToPostgres, event); err != nil {
+			return fmt.Errorf("produce %s: %w", messaging.TopicToPostgres, err)
 		}
 		pushEvent, hasRecipients := h.pushFanoutEvent(event)
 		if !hasRecipients {
@@ -179,7 +175,7 @@ func (h *TransferHandler) handleConversation(ctx context.Context, conversationID
 // dropped from fanout (agent accounts have no connection surface and never
 // receive pushes — D15); a fanout that filters down to empty skips the topic
 // entirely. The returned event owns its payload (Clone) so the mutation never
-// leaks into the toPostgres / agent.trigger copies.
+// leaks into the toPostgres copy.
 func (h *TransferHandler) pushFanoutEvent(event messaging.MessageEvent) (messaging.MessageEvent, bool) {
 	if !h.typedAccountIDs {
 		return event, len(event.Payload.ReceiverIDs) > 0

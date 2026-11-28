@@ -16,7 +16,6 @@ const (
 	MetricWebSocketCurrent = "agents_im_websocket_connections"
 	MetricWebSocketEvents  = "agents_im_websocket_connection_events_total"
 	MetricHTTPRequests     = "agents_im_http_requests_total"
-	MetricLLMObsDropped    = "agents_im_llmobs_events_dropped_total"
 	MetricPushOnline       = "agents_im_push_online_total"
 	MetricPushOffline      = "agents_im_push_offline_total"
 
@@ -59,11 +58,6 @@ var (
 		Help: "HTTP requests by method, path, and status code.",
 	}, []string{"method", "path", "status"})
 
-	llmObsDropped = prometheus.NewCounterVec(prometheus.CounterOpts{
-		Name: MetricLLMObsDropped,
-		Help: "LLM observability events dropped due to async sink backpressure, by backend.",
-	}, []string{"backend"})
-
 	pushOnline = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: MetricPushOnline,
 		Help: "Online push recipients by gateway broadcast result (delivered/offline).",
@@ -83,7 +77,6 @@ func init() {
 		websocketConnections,
 		websocketEvents,
 		httpRequests,
-		llmObsDropped,
 		pushOnline,
 		pushOffline,
 	)
@@ -104,10 +97,6 @@ func RecordPushOffline(channel, result string, n int) {
 		return
 	}
 	pushOffline.WithLabelValues(labelValue(channel), labelValue(result)).Add(float64(n))
-}
-
-func RecordLLMObservabilityDrop(backend string) {
-	llmObsDropped.WithLabelValues(labelValue(backend)).Inc()
 }
 
 func MetricsHandler() http.HandlerFunc {

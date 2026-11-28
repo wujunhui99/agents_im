@@ -63,8 +63,8 @@ func main() {
 			log.Printf("close kafka chain: %v", err)
 		}
 	}()
-	log.Printf("%s kafka chain started brokers=%s topics=%s,%s,%s,%s", cfg.Name, cfg.Kafka.Brokers,
-		messaging.TopicToTransfer, messaging.TopicToPostgres, messaging.TopicToPush, messaging.TopicAgentTrigger)
+	log.Printf("%s kafka chain started brokers=%s topics=%s,%s,%s", cfg.Name, cfg.Kafka.Brokers,
+		messaging.TopicToTransfer, messaging.TopicToPostgres, messaging.TopicToPush)
 
 	observabilityServer := startObservabilityHTTP(ctx, cfg, kafkaChain)
 	defer shutdownObservabilityHTTP(observabilityServer)

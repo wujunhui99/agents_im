@@ -6,7 +6,6 @@ import (
 	"github.com/zeromicro/go-zero/rest"
 
 	adminconfig "github.com/wujunhui99/agents_im/service/apigateway/internal/admin/config"
-	agentconfig "github.com/wujunhui99/agents_im/service/apigateway/internal/agent/config"
 	authconfig "github.com/wujunhui99/agents_im/service/apigateway/internal/auth/config"
 	friendsconfig "github.com/wujunhui99/agents_im/service/apigateway/internal/friends/config"
 	groupsconfig "github.com/wujunhui99/agents_im/service/apigateway/internal/groups/config"
@@ -23,7 +22,6 @@ type Config struct {
 	Friends friendsconfig.Config
 	Groups  groupsconfig.Config
 	Msg     msgconfig.Config
-	Agent   agentconfig.Config
 	Admin   adminconfig.Config
 	Media   mediaconfig.Config
 }

@@ -59,9 +59,6 @@ type ServiceContext struct {
 
 	// Kafka 写路径（03 §9 B2/B3b）：SendMessage 只 publish msg.toTransfer.v1。
 	// B3b 起旧 PG 同步写路径已退役，Kafka 是唯一写链路（缺配置启动失败）。
-	// AI 托管已整体迁出至属主 agent-rpc（#340，D15 step ④）：msg-rpc 不再跑 agent
-	// runtime、不消费 agent.trigger.v1、不持 AI 托管开关——AI 消息经 agent-rpc 的
-	// imadapter 以普通 SendMessage gRPC 写回，走与人类消息完全相同的本写路径。
 	KafkaBrokers []string
 	Producer     EventPublisher
 }

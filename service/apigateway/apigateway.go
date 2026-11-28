@@ -1,5 +1,5 @@
 // apigateway 是 agents_im 唯一的 HTTP 入口：一个进程承载原 user/auth/friends/groups/
-// msg/agent/admin/media 八个 API 域的 handler，对外只暴露一个端口。JWT 校验、jti 会话
+// msg/admin/media 七个 API 域的 handler，对外只暴露一个端口。JWT 校验、jti 会话
 // 校验、限流与身份注入都在这一层完成；下游只有内部 gRPC 服务（*-rpc）。
 //
 // 与 msggateway 的分工：msggateway 负责 WebSocket 长连接与下行广播，独立部署；两者共享
@@ -22,8 +22,6 @@ import (
 
 	adminhandler "github.com/wujunhui99/agents_im/service/apigateway/internal/admin/handler"
 	adminsvc "github.com/wujunhui99/agents_im/service/apigateway/internal/admin/svc"
-	agenthandler "github.com/wujunhui99/agents_im/service/apigateway/internal/agent/handler"
-	agentsvc "github.com/wujunhui99/agents_im/service/apigateway/internal/agent/svc"
 	authhandler "github.com/wujunhui99/agents_im/service/apigateway/internal/auth/handler"
 	authsvc "github.com/wujunhui99/agents_im/service/apigateway/internal/auth/svc"
 	friendshandler "github.com/wujunhui99/agents_im/service/apigateway/internal/friends/handler"
@@ -70,10 +68,6 @@ func run(configFile string) {
 	if err != nil {
 		log.Fatalf("build msg api context: %v", err)
 	}
-	agentCtx, err := agentsvc.NewServiceContextFromConfig(c.Agent)
-	if err != nil {
-		log.Fatalf("build agent api context: %v", err)
-	}
 	adminCtx, err := adminsvc.NewServiceContext(c.Admin)
 	if err != nil {
 		log.Fatalf("build admin api context: %v", err)
@@ -93,7 +87,6 @@ func run(configFile string) {
 	friendshandler.RegisterHandlers(server, friendsCtx)
 	groupshandler.RegisterHandlers(server, groupsCtx)
 	msghandler.RegisterHandlers(server, msgCtx)
-	agenthandler.RegisterHandlers(server, agentCtx)
 	adminhandler.RegisterHandlers(server, adminCtx)
 	mediahandler.RegisterHandlers(server, mediaCtx)
 

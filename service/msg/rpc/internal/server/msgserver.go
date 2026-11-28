@@ -101,11 +101,6 @@ func (s *MsgServer) AdminGetConversationMessages(ctx context.Context, in *msg.Ad
 	return l.AdminGetConversationMessages(in)
 }
 
-func (s *MsgServer) AdminReplayAgentMessage(ctx context.Context, in *msg.AdminReplayAgentMessageRequest) (*msg.AdminReplayAgentMessageResponse, error) {
-	l := logic.NewAdminReplayAgentMessageLogic(ctx, s.svcCtx)
-	return l.AdminReplayAgentMessage(in)
-}
-
 func (s *MsgServer) AdminGetMessageStats(ctx context.Context, in *msg.AdminGetMessageStatsRequest) (*msg.AdminGetMessageStatsResponse, error) {
 	l := logic.NewAdminGetMessageStatsLogic(ctx, s.svcCtx)
 	return l.AdminGetMessageStats(in)

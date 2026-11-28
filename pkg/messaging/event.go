@@ -25,8 +25,8 @@ const (
 )
 
 // Message origin values carried in payload.message_origin (mirrors the
-// messages.message_origin enum). Consumers branch on MessageOriginAI for the
-// recursion gate (D15 step ① of the agent-rpc final judgment).
+// messages.message_origin enum). MessageOriginAI is retained for the message
+// contract and historical rows; no consumer currently branches on it.
 const (
 	MessageOriginHuman  = "human"
 	MessageOriginAI     = "ai"
@@ -66,9 +66,8 @@ type MessageEventPayload struct {
 	VisibleUserIDs []string `json:"visible_user_ids,omitempty"`
 	// AtUserIDs are the account ids explicitly @-mentioned by an `at` content-type
 	// message (OpenIM AtText semantics: mentions live in the payload, not parsed
-	// from text). msg-rpc extracts them from content.atUserList at send time; the
-	// agent trigger judge uses them to gate group-chat agent wakeups — only @-ed
-	// agents run. Empty for non-`at` messages.
+	// from text). msg-rpc extracts them from content.atUserList at send time and
+	// carries them through the pipeline. Empty for non-`at` messages.
 	AtUserIDs []string `json:"at_user_ids,omitempty"`
 	// PayloadHash is msg-rpc's idempotency-conflict fingerprint, persisted to
 	// messages.payload_hash so PG-path dedup semantics survive the Kafka path.
@@ -183,35 +182,6 @@ func UnmarshalMessageEvent(data []byte) (MessageEvent, error) {
 	}
 	if err := event.Validate(); err != nil {
 		return MessageEvent{}, err
-	}
-	return event, nil
-}
-
-// UserCreatedEvent is the user.created.v1 payload. Keyed by account_id so the
-// per-account provisioning order is stable within a partition.
-type UserCreatedEvent struct {
-	EventID     string `json:"event_id"`
-	AccountID   string `json:"account_id"`
-	AccountType string `json:"account_type"`
-	CreatedAt   int64  `json:"created_at"`
-}
-
-func (e UserCreatedEvent) PartitionKey() string { return e.AccountID }
-
-func MarshalUserCreatedEvent(event UserCreatedEvent) ([]byte, error) {
-	if event.AccountID == "" {
-		return nil, errors.New("user created event: account_id is required")
-	}
-	return json.Marshal(event)
-}
-
-func UnmarshalUserCreatedEvent(data []byte) (UserCreatedEvent, error) {
-	var event UserCreatedEvent
-	if err := json.Unmarshal(data, &event); err != nil {
-		return UserCreatedEvent{}, err
-	}
-	if event.AccountID == "" {
-		return UserCreatedEvent{}, errors.New("user created event: account_id is required")
 	}
 	return event, nil
 }

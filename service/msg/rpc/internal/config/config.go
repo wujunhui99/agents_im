@@ -18,8 +18,8 @@ type Config struct {
 	// groups-rpc ListMembers（#617，脱 internal GroupsLogic 直读；单向叶子调用，不成环）。
 	GroupsRPC zrpc.RpcClientConf `json:",optional"`
 
-	// AI 托管（运行时 + 开关 CRUD）已整体迁出至属主 agent-rpc（#340，D15 step ④）：
-	// msg-rpc 不再持 UserRPC/DeepSeek/LLMObservability/PythonExecutor 等 agent 运行时配置。
+	// agent 域（AI 托管运行时 / 注册表 / python 工具 / LLM runtime）已删除：
+	// msg-rpc 只保留消息写链路配置。
 
 	// Kafka 唯一写链路（03 §9 B3b）：见 KafkaConfig。
 	Kafka KafkaConfig `json:",optional"`
@@ -40,7 +40,7 @@ type SnowflakeConfig struct {
 
 // KafkaConfig 是 Kafka 写链路配置（03-message-pipeline §9 B2/B3b）：SendMessage
 // 只 publish message.submitted 到 msg.toTransfer.v1（不写 PG、ACK 不带 seq），
-// AI 触发经 agent.trigger.v1 consumer 回流。B3b 起旧 PG 同步写已退役：brokers
+// B3b 起旧 PG 同步写已退役：brokers
 // 必填（缺失启动失败），MSG_DIRECT_KAFKA=false 显式拒绝；Enabled 字段仅作兼容保留。
 type KafkaConfig struct {
 	Enabled bool   `json:",optional"`

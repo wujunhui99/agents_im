@@ -23,24 +23,9 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Handler: admin.GetConversationMessagesHandler(serverCtx),
 				},
 				{
-					Method:  http.MethodPost,
-					Path:    "/admin/conversations/:conversation_id/messages/:server_msg_id/replay-agent",
-					Handler: admin.ReplayAgentMessageHandler(serverCtx),
-				},
-				{
 					Method:  http.MethodGet,
 					Path:    "/admin/dashboard",
 					Handler: admin.DashboardHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodGet,
-					Path:    "/admin/llm-traces",
-					Handler: admin.ListLLMTracesHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodGet,
-					Path:    "/admin/llm-traces/:trace_id",
-					Handler: admin.GetLLMTraceHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,

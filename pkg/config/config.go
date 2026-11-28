@@ -59,23 +59,6 @@ type ObjectStorageConfig struct {
 	BucketLookup string `json:",optional"`
 }
 
-type PythonExecutorConfig struct {
-	Backend               string
-	DefaultTimeoutSeconds int
-	MaxTimeoutSeconds     int
-	DefaultMemoryMiB      int
-	MaxMemoryMiB          int
-	MaxOutputBytes        int64
-	K8S                   PythonExecutorK8SConfig
-}
-
-type PythonExecutorK8SConfig struct {
-	Namespace          string
-	Image              string
-	ServiceAccountName string
-	RuntimeClassName   string
-}
-
 type MessageTransferConfig struct {
 	Name          string
 	WorkerID      string
@@ -139,15 +122,13 @@ const (
 	// ObjectStorageDriverRustFS 是 S3 兼容对象存储（RustFS，替代退役的 MinIO，见 #569）。旧值
 	// "minio"/"s3" 作 legacy 别名仍被接受、归一化到本值（见 ResolveObjectStorageConfig），使存量
 	// secret/配置在切换期不中断。
-	ObjectStorageDriverRustFS     = "rustfs"
-	PresenceDriverMemory          = "memory"
-	PresenceDriverRedis           = "redis"
-	TransferConsumerMemory        = "memory"
-	TransferConsumerOutbox        = "outbox"
-	TransferDispatcherNoop        = "noop"
-	TransferDispatcherGateway     = "gateway"
-	PythonExecutorBackendDisabled = "disabled"
-	PythonExecutorBackendK8S      = "k8s"
+	ObjectStorageDriverRustFS = "rustfs"
+	PresenceDriverMemory      = "memory"
+	PresenceDriverRedis       = "redis"
+	TransferConsumerMemory    = "memory"
+	TransferConsumerOutbox    = "outbox"
+	TransferDispatcherNoop    = "noop"
+	TransferDispatcherGateway = "gateway"
 )
 
 const (
@@ -163,10 +144,6 @@ const (
 	defaultTransferMaxAttempts         = 5
 	defaultTransferObservabilityHost   = "0.0.0.0"
 	defaultTransferObservabilityPort   = 8085
-	defaultPythonExecutorTimeout       = 10
-	defaultPythonExecutorMaxTimeout    = 30
-	defaultPythonExecutorMemoryMiB     = 256
-	defaultPythonExecutorMaxOutput     = 64 * 1024
 )
 
 var ErrObjectStorageExternalEndpointLoopback = errors.New("object storage external endpoint cannot be loopback in production")
@@ -190,17 +167,6 @@ func DefaultPresenceConfig() PresenceConfig {
 		Driver:              PresenceDriverMemory,
 		HeartbeatTTLSeconds: defaultPresenceHeartbeatTTLSeconds,
 		KeyPrefix:           defaultPresenceRedisKeyPrefix,
-	}
-}
-
-func DefaultPythonExecutorConfig() PythonExecutorConfig {
-	return PythonExecutorConfig{
-		Backend:               PythonExecutorBackendDisabled,
-		DefaultTimeoutSeconds: defaultPythonExecutorTimeout,
-		MaxTimeoutSeconds:     defaultPythonExecutorMaxTimeout,
-		DefaultMemoryMiB:      defaultPythonExecutorMemoryMiB,
-		MaxMemoryMiB:          defaultPythonExecutorMemoryMiB,
-		MaxOutputBytes:        defaultPythonExecutorMaxOutput,
 	}
 }
 
@@ -525,109 +491,6 @@ func ResolvePresenceConfig(cfg PresenceConfig) (PresenceConfig, error) {
 	return cfg, nil
 }
 
-func ResolvePythonExecutorConfig(cfg PythonExecutorConfig) (PythonExecutorConfig, error) {
-	defaults := DefaultPythonExecutorConfig()
-	backend := strings.ToLower(strings.TrimSpace(os.ExpandEnv(cfg.Backend)))
-	if backend == "" {
-		backend = strings.ToLower(strings.TrimSpace(FirstNonEmpty(os.Getenv("PYTHON_EXECUTOR_BACKEND"), os.Getenv("AGENTS_IM_PYTHON_EXECUTOR_BACKEND"))))
-	}
-	if backend == "" {
-		backend = PythonExecutorBackendDisabled
-	}
-	switch backend {
-	case PythonExecutorBackendDisabled, PythonExecutorBackendK8S:
-		cfg.Backend = backend
-	default:
-		return cfg, fmt.Errorf("unsupported python executor backend %q; use %q or %q", backend, PythonExecutorBackendDisabled, PythonExecutorBackendK8S)
-	}
-
-	cfg.K8S.Namespace = FirstNonEmpty(
-		strings.TrimSpace(os.ExpandEnv(cfg.K8S.Namespace)),
-		os.Getenv("PYTHON_EXECUTOR_K8S_NAMESPACE"),
-		os.Getenv("AGENTS_IM_PYTHON_EXECUTOR_K8S_NAMESPACE"),
-	)
-	cfg.K8S.Image = FirstNonEmpty(
-		strings.TrimSpace(os.ExpandEnv(cfg.K8S.Image)),
-		os.Getenv("PYTHON_EXECUTOR_K8S_IMAGE"),
-		os.Getenv("AGENTS_IM_PYTHON_EXECUTOR_K8S_IMAGE"),
-	)
-	cfg.K8S.ServiceAccountName = FirstNonEmpty(
-		strings.TrimSpace(os.ExpandEnv(cfg.K8S.ServiceAccountName)),
-		os.Getenv("PYTHON_EXECUTOR_K8S_SERVICE_ACCOUNT_NAME"),
-		os.Getenv("AGENTS_IM_PYTHON_EXECUTOR_K8S_SERVICE_ACCOUNT_NAME"),
-	)
-	cfg.K8S.RuntimeClassName = FirstNonEmpty(
-		strings.TrimSpace(os.ExpandEnv(cfg.K8S.RuntimeClassName)),
-		os.Getenv("PYTHON_EXECUTOR_K8S_RUNTIME_CLASS_NAME"),
-		os.Getenv("AGENTS_IM_PYTHON_EXECUTOR_K8S_RUNTIME_CLASS_NAME"),
-	)
-
-	defaultTimeout, err := ResolveInt(cfg.DefaultTimeoutSeconds, os.Getenv("PYTHON_EXECUTOR_DEFAULT_TIMEOUT_SECONDS"), os.Getenv("AGENTS_IM_PYTHON_EXECUTOR_DEFAULT_TIMEOUT_SECONDS"))
-	if err != nil {
-		return cfg, err
-	}
-	if defaultTimeout <= 0 {
-		defaultTimeout = defaults.DefaultTimeoutSeconds
-	}
-	cfg.DefaultTimeoutSeconds = defaultTimeout
-
-	maxTimeout, err := ResolveInt(cfg.MaxTimeoutSeconds, os.Getenv("PYTHON_EXECUTOR_MAX_TIMEOUT_SECONDS"), os.Getenv("AGENTS_IM_PYTHON_EXECUTOR_MAX_TIMEOUT_SECONDS"))
-	if err != nil {
-		return cfg, err
-	}
-	if maxTimeout <= 0 {
-		maxTimeout = defaults.MaxTimeoutSeconds
-	}
-	if maxTimeout < cfg.DefaultTimeoutSeconds {
-		return cfg, fmt.Errorf("python executor max timeout must be greater than or equal to default timeout")
-	}
-	cfg.MaxTimeoutSeconds = maxTimeout
-
-	defaultMemoryMiB, err := ResolveInt(cfg.DefaultMemoryMiB, os.Getenv("PYTHON_EXECUTOR_DEFAULT_MEMORY_MIB"), os.Getenv("AGENTS_IM_PYTHON_EXECUTOR_DEFAULT_MEMORY_MIB"))
-	if err != nil {
-		return cfg, err
-	}
-	if defaultMemoryMiB <= 0 {
-		defaultMemoryMiB = defaults.DefaultMemoryMiB
-	}
-	cfg.DefaultMemoryMiB = defaultMemoryMiB
-
-	maxMemoryMiB, err := ResolveInt(cfg.MaxMemoryMiB, os.Getenv("PYTHON_EXECUTOR_MAX_MEMORY_MIB"), os.Getenv("AGENTS_IM_PYTHON_EXECUTOR_MAX_MEMORY_MIB"))
-	if err != nil {
-		return cfg, err
-	}
-	if maxMemoryMiB <= 0 {
-		maxMemoryMiB = cfg.DefaultMemoryMiB
-	}
-	if maxMemoryMiB < cfg.DefaultMemoryMiB {
-		return cfg, fmt.Errorf("python executor max memory must be greater than or equal to default memory")
-	}
-	cfg.MaxMemoryMiB = maxMemoryMiB
-
-	maxOutputBytes, err := ResolveInt64(cfg.MaxOutputBytes, os.Getenv("PYTHON_EXECUTOR_MAX_OUTPUT_BYTES"), os.Getenv("AGENTS_IM_PYTHON_EXECUTOR_MAX_OUTPUT_BYTES"))
-	if err != nil {
-		return cfg, err
-	}
-	if maxOutputBytes <= 0 {
-		maxOutputBytes = defaults.MaxOutputBytes
-	}
-	cfg.MaxOutputBytes = maxOutputBytes
-
-	if cfg.Backend == PythonExecutorBackendK8S {
-		missing := make([]string, 0, 2)
-		if strings.TrimSpace(cfg.K8S.Namespace) == "" {
-			missing = append(missing, "namespace")
-		}
-		if strings.TrimSpace(cfg.K8S.Image) == "" {
-			missing = append(missing, "image")
-		}
-		if len(missing) > 0 {
-			return cfg, fmt.Errorf("python executor k8s backend requires %s", strings.Join(missing, " and "))
-		}
-	}
-	return cfg, nil
-}
-
 func ResolveObjectStorageConfig(cfg ObjectStorageConfig, storageDriver string) (ObjectStorageConfig, error) {
 	driver := strings.ToLower(strings.TrimSpace(os.ExpandEnv(cfg.Driver)))
 	if driver == "" {
@@ -744,7 +607,7 @@ func tracingConfigFromValues(values map[string]string, current observability.Tra
 }
 
 // rpcClientConfigSpec 描述某个 RPC 客户端配置的差异点：YAML key 前缀、env 兜底 key、
-// 默认 timeout。mail/msg/user/agent 四组 zrpc 客户端配置结构一致，仅这些参数不同，
+// 默认 timeout。mail/msg/user 三组 zrpc 客户端配置结构一致，仅这些参数不同，
 // 共用 resolveRPCClientConfig，避免逐域复制粘贴。
 type rpcClientConfigSpec struct {
 	prefix          string
@@ -770,12 +633,6 @@ var (
 		prefix:          "UserRPC",
 		targetEnvKeys:   []string{"AGENTS_IM_USER_RPC_TARGET", "USER_RPC_TARGET"},
 		endpointEnvKeys: []string{"AGENTS_IM_USER_RPC_ENDPOINTS", "USER_RPC_ENDPOINTS"},
-		defaultTimeout:  5000,
-	}
-	agentRPCSpec = rpcClientConfigSpec{
-		prefix:          "AgentRPC",
-		targetEnvKeys:   []string{"AGENTS_IM_AGENT_RPC_TARGET", "AGENT_RPC_TARGET"},
-		endpointEnvKeys: []string{"AGENTS_IM_AGENT_RPC_ENDPOINTS", "AGENT_RPC_ENDPOINTS"},
 		defaultTimeout:  5000,
 	}
 )
@@ -821,12 +678,6 @@ func ResolveMsgRPCConfig(cfg zrpc.RpcClientConf) zrpc.RpcClientConf {
 // AGENTS_IM_USER_RPC_TARGET。
 func ResolveUserRPCConfig(cfg zrpc.RpcClientConf) zrpc.RpcClientConf {
 	return resolveRPCClientConfig(cfg, userRPCSpec)
-}
-
-// ResolveAgentRPCConfig 解析 agent-api（纯 BFF，#606）→ 属主 agent-rpc 客户端配置；env 兜底
-// AGENT_RPC_TARGET / AGENTS_IM_AGENT_RPC_TARGET。
-func ResolveAgentRPCConfig(cfg zrpc.RpcClientConf) zrpc.RpcClientConf {
-	return resolveRPCClientConfig(cfg, agentRPCSpec)
 }
 
 func observabilityHTTPConfigFromValues(values map[string]string, current ObservabilityHTTPConfig) (ObservabilityHTTPConfig, error) {

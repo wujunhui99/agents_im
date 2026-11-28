@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"github.com/wujunhui99/agents_im/service/apigateway/internal/msg/types"
-	agentpb "github.com/wujunhui99/agents_im_protocol/agent/v1"
 	msgpb "github.com/wujunhui99/agents_im_protocol/msg/v1"
 )
 
@@ -63,20 +62,4 @@ func pbToSeqState(s *msgpb.ConversationSeqState) types.ConversationSeqState {
 		state.LastMessage = &last
 	}
 	return state
-}
-
-func pbToAIHostingData(s *agentpb.ConversationAIHostingState) types.ConversationAIHostingData {
-	if s == nil {
-		return types.ConversationAIHostingData{}
-	}
-	return types.ConversationAIHostingData{
-		ConversationID:    s.GetConversationId(),
-		ChatType:          s.GetChatType(),
-		Enabled:           s.GetEnabled(),
-		Available:         s.GetAvailable(),
-		PeerEnabled:       s.GetPeerEnabled(),
-		UnavailableReason: s.GetUnavailableReason(),
-		MaxRecentMessages: s.GetMaxRecentMessages(),
-		SummaryEnabled:    s.GetSummaryEnabled(),
-	}
 }

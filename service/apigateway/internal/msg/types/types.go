@@ -3,27 +3,6 @@
 
 package types
 
-type ConversationAIHostingData struct {
-	ConversationID    string `json:"conversationId"`
-	ChatType          string `json:"chatType"`
-	Enabled           bool   `json:"enabled"`
-	Available         bool   `json:"available"`
-	PeerEnabled       bool   `json:"peerEnabled"`
-	UnavailableReason string `json:"unavailableReason,optional"`
-	MaxRecentMessages int64  `json:"maxRecentMessages"`
-	SummaryEnabled    bool   `json:"summaryEnabled"`
-}
-
-type ConversationAIHostingReq struct {
-	ConversationID string `path:"conversation_id"`
-}
-
-type ConversationAIHostingResp struct {
-	Code    string                    `json:"code"`
-	Message string                    `json:"message"`
-	Data    ConversationAIHostingData `json:"data"`
-}
-
 type ConversationSeqState struct {
 	ConversationID string   `json:"conversationId"`
 	MaxSeq         int64    `json:"maxSeq"`
@@ -153,9 +132,4 @@ type SendMessageResp struct {
 	Code    string          `json:"code"`
 	Message string          `json:"message"`
 	Data    SendMessageData `json:"data"`
-}
-
-type UpdateConversationAIHostingReq struct {
-	ConversationID string `path:"conversation_id"`
-	Enabled        bool   `json:"enabled"`
 }

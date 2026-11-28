@@ -16,7 +16,7 @@ func TestSearchAccountsMatchesQueryAcrossColumns(t *testing.T) {
 	store.byID["a1"] = &model.AccountProfile{AccountID: "a1", Identifier: "alice", DisplayName: "Alice A", Name: "Alice"}
 	store.byID["b2"] = &model.AccountProfile{AccountID: "b2", Identifier: "bob", DisplayName: "Bob B", Name: "Bob"}
 	store.byID["c3"] = &model.AccountProfile{AccountID: "c3", Identifier: "carol", DisplayName: "Alicia", Name: "Carol"}
-	svcCtx := newTestSvc(store, &fakeProvisioner{}, &fakeAvatarValidator{})
+	svcCtx := newTestSvc(store, &fakeAvatarValidator{})
 
 	// 大小写不敏感，命中 display_name 的 "Alic" -> Alice A + Alicia。
 	resp, err := NewSearchAccountsLogic(ctx, svcCtx).SearchAccounts(&userpb.SearchAccountsRequest{Query: "ALIC"})
@@ -40,7 +40,7 @@ func TestSearchAccountsEmptyQueryReturnsAllUpToDefaultLimit(t *testing.T) {
 		id := "acct" + strconv.Itoa(i)
 		store.byID[id] = &model.AccountProfile{AccountID: id, Identifier: id}
 	}
-	svcCtx := newTestSvc(store, &fakeProvisioner{}, &fakeAvatarValidator{})
+	svcCtx := newTestSvc(store, &fakeAvatarValidator{})
 
 	resp, err := NewSearchAccountsLogic(ctx, svcCtx).SearchAccounts(&userpb.SearchAccountsRequest{})
 	if err != nil {
@@ -58,7 +58,7 @@ func TestSearchAccountsRespectsExplicitLimit(t *testing.T) {
 		id := "acct" + strconv.Itoa(i)
 		store.byID[id] = &model.AccountProfile{AccountID: id, Identifier: id}
 	}
-	svcCtx := newTestSvc(store, &fakeProvisioner{}, &fakeAvatarValidator{})
+	svcCtx := newTestSvc(store, &fakeAvatarValidator{})
 
 	resp, err := NewSearchAccountsLogic(ctx, svcCtx).SearchAccounts(&userpb.SearchAccountsRequest{Limit: 2})
 	if err != nil {
@@ -74,7 +74,7 @@ func TestSearchAccountsOrdersByCreatedAtDesc(t *testing.T) {
 	store := newFakeStore()
 	store.byID["old"] = &model.AccountProfile{AccountID: "old", Identifier: "old", AccountCreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
 	store.byID["new"] = &model.AccountProfile{AccountID: "new", Identifier: "new", AccountCreatedAt: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)}
-	svcCtx := newTestSvc(store, &fakeProvisioner{}, &fakeAvatarValidator{})
+	svcCtx := newTestSvc(store, &fakeAvatarValidator{})
 
 	resp, err := NewSearchAccountsLogic(ctx, svcCtx).SearchAccounts(&userpb.SearchAccountsRequest{})
 	if err != nil {
@@ -90,7 +90,7 @@ func TestCountAccounts(t *testing.T) {
 	store := newFakeStore()
 	store.byID["a"] = &model.AccountProfile{AccountID: "a", Identifier: "a"}
 	store.byID["b"] = &model.AccountProfile{AccountID: "b", Identifier: "b"}
-	svcCtx := newTestSvc(store, &fakeProvisioner{}, &fakeAvatarValidator{})
+	svcCtx := newTestSvc(store, &fakeAvatarValidator{})
 
 	resp, err := NewCountAccountsLogic(ctx, svcCtx).CountAccounts(&userpb.CountAccountsRequest{})
 	if err != nil {

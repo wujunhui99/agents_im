@@ -53,16 +53,6 @@ func (s *AdminServer) GetUserConversations(ctx context.Context, in *admin.UserCo
 	return l.GetUserConversations(in)
 }
 
-func (s *AdminServer) ListLLMTraces(ctx context.Context, in *admin.LLMTraceListRequest) (*admin.LLMTraceListResponse, error) {
-	l := logic.NewListLLMTracesLogic(ctx, s.svcCtx)
-	return l.ListLLMTraces(in)
-}
-
-func (s *AdminServer) GetLLMTraceDetail(ctx context.Context, in *admin.LLMTraceDetailRequest) (*admin.LLMTraceDetailResponse, error) {
-	l := logic.NewGetLLMTraceDetailLogic(ctx, s.svcCtx)
-	return l.GetLLMTraceDetail(in)
-}
-
 func (s *AdminServer) ListFeedback(ctx context.Context, in *admin.FeedbackListRequest) (*admin.FeedbackListResponse, error) {
 	l := logic.NewListFeedbackLogic(ctx, s.svcCtx)
 	return l.ListFeedback(in)
@@ -91,9 +81,4 @@ func (s *AdminServer) ListTaskReports(ctx context.Context, in *admin.TaskReportL
 func (s *AdminServer) UpsertTaskReport(ctx context.Context, in *admin.TaskReportUpsertRequest) (*admin.TaskReportDetailResponse, error) {
 	l := logic.NewUpsertTaskReportLogic(ctx, s.svcCtx)
 	return l.UpsertTaskReport(in)
-}
-
-func (s *AdminServer) ReplayAgentMessage(ctx context.Context, in *admin.ReplayAgentMessageRequest) (*admin.ReplayAgentMessageResponse, error) {
-	l := logic.NewReplayAgentMessageLogic(ctx, s.svcCtx)
-	return l.ReplayAgentMessage(in)
 }

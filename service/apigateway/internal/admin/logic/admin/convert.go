@@ -16,7 +16,6 @@ var (
 func adminDashboardData(data *adminpb.DashboardResponse) types.AdminDashboardData {
 	return types.AdminDashboardData{
 		Totals:              adminDashboardTotals(data.GetTotals()),
-		RecentTraces:        adminTraces(data.GetRecentTraces()),
 		RecentConversations: adminConversations(data.GetRecentConversations()),
 	}
 }
@@ -26,8 +25,6 @@ func adminDashboardTotals(t *adminpb.AdminDashboardTotals) types.AdminDashboardT
 		Users:         t.GetUsers(),
 		Conversations: t.GetConversations(),
 		Messages:      t.GetMessages(),
-		AIRuns:        t.GetAiRuns(),
-		FailedAIRuns:  t.GetFailedAiRuns(),
 	}
 }
 
@@ -129,95 +126,6 @@ func adminConversations(conversations []*adminpb.AdminConversation) []types.Admi
 			UnreadCount:    conversation.GetUnreadCount(),
 			MaxSeqTime:     conversation.GetMaxSeqTime(),
 			LastMessage:    adminMessagePtr(conversation.GetLastMessage()),
-		})
-	}
-	return out
-}
-
-func adminTraces(traces []*adminpb.AdminLLMTrace) []types.AdminLLMTrace {
-	out := make([]types.AdminLLMTrace, 0, len(traces))
-	for _, trace := range traces {
-		out = append(out, adminTrace(trace))
-	}
-	return out
-}
-
-func adminTrace(trace *adminpb.AdminLLMTrace) types.AdminLLMTrace {
-	return types.AdminLLMTrace{
-		TraceID:           trace.GetTraceId(),
-		TraceURL:          trace.GetTraceUrl(),
-		RunID:             trace.GetRunId(),
-		AgentID:           trace.GetAgentId(),
-		ConversationID:    trace.GetConversationId(),
-		TriggerMessageID:  trace.GetTriggerMessageId(),
-		ResponseMessageID: trace.GetResponseMessageId(),
-		RequestingUserID:  trace.GetRequestingUserId(),
-		Status:            trace.GetStatus(),
-		Provider:          trace.GetProvider(),
-		Model:             trace.GetModel(),
-		PromptHash:        trace.GetPromptHash(),
-		PromptVersion:     trace.GetPromptVersion(),
-		LatencyMs:         trace.GetLatencyMs(),
-		TotalTokens:       trace.GetTotalTokens(),
-		ErrorCode:         trace.GetErrorCode(),
-		ErrorMessage:      trace.GetErrorMessage(),
-		StartedAt:         trace.GetStartedAt(),
-		FinishedAt:        trace.GetFinishedAt(),
-		CreatedAt:         trace.GetCreatedAt(),
-	}
-}
-
-func adminToolCalls(calls []*adminpb.AdminAgentToolCall) []types.AdminAgentToolCall {
-	out := make([]types.AdminAgentToolCall, 0, len(calls))
-	for _, call := range calls {
-		out = append(out, types.AdminAgentToolCall{
-			ToolCallID:   call.GetToolCallId(),
-			RunID:        call.GetRunId(),
-			ToolName:     call.GetToolName(),
-			Status:       call.GetStatus(),
-			DurationMs:   call.GetDurationMs(),
-			ErrorCode:    call.GetErrorCode(),
-			ErrorMessage: call.GetErrorMessage(),
-			StartedAt:    call.GetStartedAt(),
-			FinishedAt:   call.GetFinishedAt(),
-			CreatedAt:    call.GetCreatedAt(),
-		})
-	}
-	return out
-}
-
-func adminFileReads(reads []*adminpb.AdminAgentFileRead) []types.AdminAgentFileRead {
-	out := make([]types.AdminAgentFileRead, 0, len(reads))
-	for _, read := range reads {
-		out = append(out, types.AdminAgentFileRead{
-			FileReadID:   read.GetFileReadId(),
-			RunID:        read.GetRunId(),
-			SkillID:      read.GetSkillId(),
-			FileID:       read.GetFileId(),
-			Status:       read.GetStatus(),
-			ByteCount:    read.GetByteCount(),
-			ErrorCode:    read.GetErrorCode(),
-			ErrorMessage: read.GetErrorMessage(),
-			StartedAt:    read.GetStartedAt(),
-			FinishedAt:   read.GetFinishedAt(),
-			CreatedAt:    read.GetCreatedAt(),
-		})
-	}
-	return out
-}
-
-func adminPythonExecs(execs []*adminpb.AdminAgentPythonExec) []types.AdminAgentPythonExec {
-	out := make([]types.AdminAgentPythonExec, 0, len(execs))
-	for _, exec := range execs {
-		out = append(out, types.AdminAgentPythonExec{
-			PythonExecID: exec.GetPythonExecId(),
-			RunID:        exec.GetRunId(),
-			Status:       exec.GetStatus(),
-			ErrorCode:    exec.GetErrorCode(),
-			ErrorMessage: exec.GetErrorMessage(),
-			StartedAt:    exec.GetStartedAt(),
-			FinishedAt:   exec.GetFinishedAt(),
-			CreatedAt:    exec.GetCreatedAt(),
 		})
 	}
 	return out

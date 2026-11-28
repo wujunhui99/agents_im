@@ -19,7 +19,7 @@ import (
 // sendDirectKafka 是 MSG_DIRECT_KAFKA 开启时的写路径（03 §4.2 / §9 B2）：
 // 校验与 normalize 不变，但唯一写原语是 publish message.submitted 到
 // msg.toTransfer.v1（MsgToMQ，对齐 OpenIM send.go）。不写 PG、不分配 seq、
-// 不触发 in-process AI hook（触发经 msgtransfer → agent.trigger.v1 回流）。
+// 不触发任何 in-process AI hook。
 // ACK 仅代表 Kafka acks=all 接受；seq 由客户端经自己的 message_received
 // push 异步回填。Deduplicated 恒为 false（dedup 收敛在 msgtransfer）。
 func (l *SendMessageLogic) sendDirectKafka(ns normalizedSend, payloadHash string) (*msg.SendMessageResponse, error) {
