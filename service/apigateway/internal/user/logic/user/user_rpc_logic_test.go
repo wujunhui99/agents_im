@@ -8,7 +8,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/ctxuser"
 	"github.com/wujunhui99/agents_im/service/apigateway/internal/user/svc"
 	"github.com/wujunhui99/agents_im/service/apigateway/internal/user/types"
-	"github.com/wujunhui99/agents_im/service/user/rpc/userclient"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"
 	"google.golang.org/grpc"
 )

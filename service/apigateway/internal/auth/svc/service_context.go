@@ -7,7 +7,7 @@ import (
 	"errors"
 
 	"github.com/wujunhui99/agents_im/service/apigateway/internal/auth/config"
-	"github.com/wujunhui99/agents_im/service/auth/rpc/authclient"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/authclient"
 	"github.com/zeromicro/go-zero/zrpc"
 )
 
