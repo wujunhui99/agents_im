@@ -1,0 +1,10 @@
+Name: social-rpc
+ListenOn: 0.0.0.0:9092
+# friends 与 groups 共用同一个 Postgres：friendships 与 groups/group_members 同库不同表。
+DataSource: ${DATABASE_URL}
+# go-zero 自带 tracing：本地上报到 docker-compose 的 tempo（OTLP gRPC）；生产见 deploy/k8s/etc/。
+Telemetry:
+  Name: social-rpc
+  Endpoint: 127.0.0.1:4317
+  Sampler: 1.0
+  Batcher: otlpgrpc

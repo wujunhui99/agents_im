@@ -13,8 +13,8 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
 	"github.com/wujunhui99/agents_im/service/agent/rpc/internal/orchestrator"
-	"github.com/wujunhui99/agents_im/service/groups/rpc/groupsclient"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
+	"github.com/wujunhui99/agents_im/service/social/rpc/groupsclient"
 	groupspb "github.com/wujunhui99/agents_im_protocol/groups/v1"
 	msgpb "github.com/wujunhui99/agents_im_protocol/msg/v1"
 )

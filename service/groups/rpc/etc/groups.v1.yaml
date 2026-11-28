@@ -1,9 +1,0 @@
-Name: groups-rpc
-ListenOn: 0.0.0.0:9093
-DataSource: ${DATABASE_URL}
-# go-zero 自带 tracing：本地上报到 docker-compose 的 tempo（OTLP gRPC）；生产见 deploy/k8s/etc/。
-Telemetry:
-  Name: groups-rpc
-  Endpoint: 127.0.0.1:4317
-  Sampler: 1.0
-  Batcher: otlpgrpc

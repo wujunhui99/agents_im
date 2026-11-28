@@ -36,12 +36,8 @@
       "package": "./service/auth/rpc"
     },
     {
-      "name": "friends-rpc",
-      "package": "./service/friends/rpc"
-    },
-    {
-      "name": "groups-rpc",
-      "package": "./service/groups/rpc"
+      "name": "social-rpc",
+      "package": "./service/social/rpc"
     },
     {
       "name": "msg-rpc",

@@ -27,9 +27,9 @@ import (
 	runtimetools "github.com/wujunhui99/agents_im/service/agent/rpc/internal/runtime/tools"
 	"github.com/wujunhui99/agents_im/service/agent/rpc/internal/trigger"
 	"github.com/wujunhui99/agents_im/service/agent/rpc/internal/userrpc"
-	friendsclient "github.com/wujunhui99/agents_im/service/friends/rpc/friendsclient"
-	"github.com/wujunhui99/agents_im/service/groups/rpc/groupsclient"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
+	friendsclient "github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
+	"github.com/wujunhui99/agents_im/service/social/rpc/groupsclient"
 	"github.com/wujunhui99/agents_im/service/user/rpc/userclient"
 	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"
 )
