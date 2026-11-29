@@ -29,6 +29,10 @@ type (
 		// returning max_seq` 持有行锁，并发事务在 READ COMMITTED 下串行重读最新值，
 		// 因此同一会话的 seq 严格单调、无空洞；事务回滚会一并回滚整段自增，失败的
 		// 批次不消耗 seq。count=1 即旧的逐条分配语义。
+		//
+		// 调用方也可以一次多领（writebatch.Config.SegmentSize 号段预分配会传
+		// SegmentSize）：每次返回的区间本身仍连续，但号段没用完就被丢弃时，seq 流上
+		// 会出现空洞（见 writebatch 包注释）；这是调用方的语义选择，model 不感知。
 		AllocateSeqRange(ctx context.Context, conversationID string, params UpsertConversationParams, count int) (lastSeq int64, err error)
 		// UpdateAfterMessage 用 seq 守卫推进 last_message_id / last_message_at（幂等）。
 		// 仅当该消息仍是会话末条（max_seq = seq）时才写，因此乱序/重复执行都不会把

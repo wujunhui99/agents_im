@@ -65,4 +65,9 @@ func TestDeployMsgRPCConfigBinds(t *testing.T) {
 		c.WriteBatch.TxTimeoutMillis != 5000 || c.WriteBatch.Attempts != 3 {
 		t.Fatalf("write batch = %+v, want 3ms/32/5000ms/3 attempts", c.WriteBatch)
 	}
+	// Postgres seq 号段预分配必须默认关闭：开启会改变 max_seq 的语义（预留水位，
+	// 可能出现空洞），只能作为 A/B 显式打开。yaml 漏写会静默退回 0，这里锁定。
+	if c.WriteBatch.SegmentSize != 0 {
+		t.Fatalf("WriteBatch.SegmentSize = %d, want 0 (seq segments are opt-in)", c.WriteBatch.SegmentSize)
+	}
 }

@@ -347,10 +347,12 @@ func resolvePipelineConfig(cfg config.PipelineConfig) pipeline.Config {
 // resolveWriteBatchConfig 解析同会话组提交参数；env 覆盖 yaml（非法值启动失败）。
 // 回滚开关：MESSAGES_WRITE_BATCH_MAX=1（逐条）与 MESSAGES_WRITE_BATCH_WINDOW_MS=-1
 // （不等窗口）可以分开使用，两者都只影响批量，不改变 SQL 语义。
+// 号段开关：MESSAGES_WRITE_BATCH_SEGMENT_SIZE（0=关闭，默认；>0 必须 ≥ MaxBatch）。
 func resolveWriteBatchConfig(cfg config.WriteBatchConfig) writebatch.Config {
 	out := writebatch.Config{
-		MaxBatch: cfg.MaxBatch,
-		Attempts: cfg.Attempts,
+		MaxBatch:    cfg.MaxBatch,
+		Attempts:    cfg.Attempts,
+		SegmentSize: cfg.SegmentSize,
 	}
 	if cfg.WindowMillis != 0 {
 		out.Window = time.Duration(cfg.WindowMillis) * time.Millisecond
@@ -386,6 +388,24 @@ func resolveWriteBatchConfig(cfg config.WriteBatchConfig) writebatch.Config {
 			log.Fatalf("invalid MESSAGES_WRITE_BATCH_ATTEMPTS %q: must be a positive integer", value)
 		}
 		out.Attempts = parsed
+	}
+	if value := strings.TrimSpace(os.Getenv("MESSAGES_WRITE_BATCH_SEGMENT_SIZE")); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil || parsed < 0 {
+			log.Fatalf("invalid MESSAGES_WRITE_BATCH_SEGMENT_SIZE %q: must be a non-negative integer (0 disables seq segments)", value)
+		}
+		out.SegmentSize = parsed
+	}
+	// 校验必须在所有 env 覆盖之后：MaxBatch 可能来自 yaml、env 或包默认值。
+	if out.SegmentSize < 0 {
+		log.Fatalf("invalid WriteBatch.SegmentSize %d: must be 0 (disabled) or a positive integer", out.SegmentSize)
+	}
+	maxBatch := out.MaxBatch
+	if maxBatch <= 0 {
+		maxBatch = writebatch.DefaultMaxBatch
+	}
+	if out.SegmentSize > 0 && out.SegmentSize < maxBatch {
+		log.Fatalf("invalid WriteBatch.SegmentSize %d (MESSAGES_WRITE_BATCH_SEGMENT_SIZE): must be 0 (disabled) or >= MaxBatch %d", out.SegmentSize, maxBatch)
 	}
 	return out
 }

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -38,10 +39,6 @@ type fakeStore struct {
 	findCalls    int
 	maxBatch     int
 
-	inTx       bool
-	txInserted []string
-	txSeqRange map[string]int64
-
 	// insertStarted is closed when the first insert begins (test sync point).
 	insertStarted chan struct{}
 	startOnce     sync.Once
@@ -70,16 +67,19 @@ func newFakeStore() *fakeStore {
 
 func fakeRowKey(senderID, clientMsgID string) string { return senderID + "\x00" + clientMsgID }
 
-func (s *fakeStore) beginTx() {
-	s.inTx = true
-	s.txInserted = nil
-	s.txSeqRange = map[string]int64{}
+// fakeTx holds the per-transaction bookkeeping the fake needs for rollback.
+// Transactions may run concurrently (the batcher runs one per conversation), so
+// this state must not live on the store.
+type fakeTx struct {
+	inserted []string
+	seqRange map[string]int64
 }
 
-func (s *fakeStore) endTx() {
-	s.inTx = false
-	s.txInserted = nil
-	s.txSeqRange = nil
+type fakeTxKey struct{}
+
+func txFromContext(ctx context.Context) *fakeTx {
+	tx, _ := ctx.Value(fakeTxKey{}).(*fakeTx)
+	return tx
 }
 
 func (s *fakeStore) copyMaxSeq() map[string]int64 {
@@ -119,27 +119,24 @@ type fakeMessages struct {
 func (f *fakeMessages) WithSession(sqlx.Session) model.MessagesModel { return f }
 
 func (f *fakeMessages) Transact(ctx context.Context, fn func(context.Context, sqlx.Session) error) error {
-	f.store.mu.Lock()
-	insertedRows := f.store.insertedRows
-	f.store.beginTx()
-	f.store.mu.Unlock()
+	tx := &fakeTx{seqRange: map[string]int64{}}
+	txctx := context.WithValue(ctx, fakeTxKey{}, tx)
 
-	err := fn(ctx, nil)
+	err := fn(txctx, nil)
 
-	f.store.mu.Lock()
 	if err != nil {
-		for _, key := range f.store.txInserted {
+		f.store.mu.Lock()
+		for _, key := range tx.inserted {
 			delete(f.store.rows, key)
+			f.store.insertedRows--
 		}
-		f.store.insertedRows = insertedRows
 		// Give back only this transaction's reservation; a row committed by
 		// another transaction (seedExternal) keeps its seq.
-		for conversationID, reserved := range f.store.txSeqRange {
+		for conversationID, reserved := range tx.seqRange {
 			f.store.maxSeq[conversationID] -= reserved
 		}
+		f.store.mu.Unlock()
 	}
-	f.store.endTx()
-	f.store.mu.Unlock()
 	return err
 }
 
@@ -164,7 +161,7 @@ func (f *fakeMessages) FindByIdempotencyKeys(_ context.Context, keys []model.Ide
 	return found, nil
 }
 
-func (f *fakeMessages) InsertBatchReturning(_ context.Context, rows []*model.Messages) ([]*model.Messages, error) {
+func (f *fakeMessages) InsertBatchReturning(ctx context.Context, rows []*model.Messages) ([]*model.Messages, error) {
 	f.store.mu.Lock()
 	f.store.insertCalls++
 	call := f.store.insertCalls
@@ -216,7 +213,9 @@ func (f *fakeMessages) InsertBatchReturning(_ context.Context, rows []*model.Mes
 		key := fakeRowKey(copied.SenderAccountId, copied.ClientMsgId)
 		stored := copied
 		f.store.rows[key] = &stored
-		f.store.txInserted = append(f.store.txInserted, key)
+		if tx := txFromContext(ctx); tx != nil {
+			tx.inserted = append(tx.inserted, key)
+		}
 		f.store.insertedRows++
 		inserted = append(inserted, &stored)
 	}
@@ -230,7 +229,7 @@ type fakeThreads struct {
 
 func (f *fakeThreads) WithSession(sqlx.Session) model.ConversationThreadsModel { return f }
 
-func (f *fakeThreads) AllocateSeqRange(_ context.Context, conversationID string, _ model.UpsertConversationParams, count int) (int64, error) {
+func (f *fakeThreads) AllocateSeqRange(ctx context.Context, conversationID string, _ model.UpsertConversationParams, count int) (int64, error) {
 	if count <= 0 {
 		return 0, errors.New("count must be positive")
 	}
@@ -238,7 +237,9 @@ func (f *fakeThreads) AllocateSeqRange(_ context.Context, conversationID string,
 	defer f.store.mu.Unlock()
 	f.store.seqAllocCall++
 	f.store.maxSeq[conversationID] += int64(count)
-	f.store.txSeqRange[conversationID] += int64(count)
+	if tx := txFromContext(ctx); tx != nil {
+		tx.seqRange[conversationID] += int64(count)
+	}
 	return f.store.maxSeq[conversationID], nil
 }
 
@@ -784,5 +785,282 @@ func TestRunDoesNotHoldLeaderUntilQueueDrains(t *testing.T) {
 	}
 	if store.maxSeqFor("group:g1") != 2 {
 		t.Fatalf("max_seq = %d, want 2", store.maxSeqFor("group:g1"))
+	}
+}
+
+// ---- seq segments (issue #704, WriteBatch.SegmentSize) ---------------------
+
+// executeTestBatches writes count messages as explicit batches of batchSize
+// through the normal execute path (no goroutines, so seq order is
+// deterministic). Message/client-msg ids start at from.
+func executeTestBatches(t *testing.T, batcher *Batcher, conversationID string, from, count, batchSize int) []Result {
+	t.Helper()
+	results := make([]Result, 0, count)
+	for start := 0; start < count; start += batchSize {
+		end := start + batchSize
+		if end > count {
+			end = count
+		}
+		batch := make([]*request, 0, end-start)
+		for i := start; i < end; i++ {
+			batch = append(batch, &request{
+				item: testItem(conversationID, "alice",
+					fmt.Sprintf("cmid-%d", from+i), fmt.Sprintf("hash-%d", from+i)),
+				done: make(chan struct{}),
+			})
+		}
+		batcher.execute(conversationID, batch)
+		for i, req := range batch {
+			if req.err != nil {
+				t.Fatalf("batch request %d (from %d): %v", i, from, req.err)
+			}
+			results = append(results, req.result)
+		}
+	}
+	return results
+}
+
+func (s *fakeStore) seqAllocCalls() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.seqAllocCall
+}
+
+// seqsFor returns the seqs committed for a conversation, ascending.
+func (s *fakeStore) seqsFor(conversationID string) []int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	seqs := make([]int64, 0, len(s.rows))
+	for _, row := range s.rows {
+		if row.ConversationId == conversationID {
+			seqs = append(seqs, row.Seq)
+		}
+	}
+	sort.Slice(seqs, func(i, j int) bool { return seqs[i] < seqs[j] })
+	return seqs
+}
+
+// TestSegmentAllocationCoversManyBatches: with SegmentSize=100 three batches of
+// 10 need ONE seq allocation, and the ACKs carry the real contiguous seqs 1..30.
+func TestSegmentAllocationCoversManyBatches(t *testing.T) {
+	store := newFakeStore()
+	batcher := newTestBatcher(t, store, Config{SegmentSize: 100, MaxBatch: 32})
+
+	results := executeTestBatches(t, batcher, "group:seg", 0, 30, 10)
+
+	if got := store.seqAllocCalls(); got != 1 {
+		t.Fatalf("AllocateSeqRange calls = %d, want 1 (one 100-seq segment covers 30 messages)", got)
+	}
+	if got := store.insertCalls; got != 3 {
+		t.Fatalf("insert calls = %d, want 3 (one multi-row insert per batch)", got)
+	}
+	for i, result := range results {
+		if want := int64(i + 1); result.Row.Seq != want {
+			t.Fatalf("message %d seq = %d, want %d", i, result.Row.Seq, want)
+		}
+	}
+	// max_seq is the reserved high-water mark (1..100), not the last written seq.
+	if got := store.maxSeqFor("group:seg"); got != 100 {
+		t.Fatalf("max_seq = %d, want 100 (reserved segment high)", got)
+	}
+	if got := store.countRows(); got != 30 {
+		t.Fatalf("rows = %d, want 30", got)
+	}
+}
+
+// TestSegmentRefillsAfterExhaustion: filling all 100 seqs of the first segment
+// closes it; the next batch allocates a second segment and continues at 101.
+func TestSegmentRefillsAfterExhaustion(t *testing.T) {
+	store := newFakeStore()
+	batcher := newTestBatcher(t, store, Config{SegmentSize: 100, MaxBatch: 32})
+
+	first := executeTestBatches(t, batcher, "group:seg", 0, 100, 10)
+	if got := store.seqAllocCalls(); got != 1 {
+		t.Fatalf("AllocateSeqRange calls after 100 messages = %d, want 1", got)
+	}
+	second := executeTestBatches(t, batcher, "group:seg", 100, 10, 10)
+
+	if got := store.seqAllocCalls(); got != 2 {
+		t.Fatalf("AllocateSeqRange calls after 110 messages = %d, want 2 (second segment)", got)
+	}
+	if got := first[99].Row.Seq; got != 100 {
+		t.Fatalf("last seq of the first segment = %d, want 100", got)
+	}
+	for i, result := range second {
+		if want := int64(101 + i); result.Row.Seq != want {
+			t.Fatalf("second segment message %d seq = %d, want %d", i, result.Row.Seq, want)
+		}
+	}
+	if got := store.maxSeqFor("group:seg"); got != 200 {
+		t.Fatalf("max_seq = %d, want 200", got)
+	}
+}
+
+// TestSegmentsDisabledAllocatesPerBatch: SegmentSize=0 keeps the pre-segment
+// behaviour byte-for-byte: one allocation per batch, contiguous seqs, max_seq =
+// last written seq.
+func TestSegmentsDisabledAllocatesPerBatch(t *testing.T) {
+	store := newFakeStore()
+	batcher := newTestBatcher(t, store, Config{MaxBatch: 32}) // SegmentSize defaults to 0
+
+	results := executeTestBatches(t, batcher, "group:off", 0, 30, 10)
+
+	if got := store.seqAllocCalls(); got != 3 {
+		t.Fatalf("AllocateSeqRange calls = %d, want 3 (one per batch when segments are off)", got)
+	}
+	for i, result := range results {
+		if want := int64(i + 1); result.Row.Seq != want {
+			t.Fatalf("message %d seq = %d, want %d", i, result.Row.Seq, want)
+		}
+	}
+	if got := store.maxSeqFor("group:off"); got != 30 {
+		t.Fatalf("max_seq = %d, want 30 (no reservation beyond the last batch)", got)
+	}
+}
+
+// TestSegmentRestartLeavesHoles simulates a process exit with an unconsumed
+// segment: the in-memory block (31..100) is dropped, the restart reserves a new
+// segment and writes 101..110. Seqs are unique and increasing, with a hole.
+func TestSegmentRestartLeavesHoles(t *testing.T) {
+	store := newFakeStore()
+	beforeRestart := newTestBatcher(t, store, Config{SegmentSize: 100, MaxBatch: 32})
+	first := executeTestBatches(t, beforeRestart, "group:restart", 0, 30, 10)
+	if first[len(first)-1].Row.Seq != 30 {
+		t.Fatalf("last seq before restart = %d, want 30", first[len(first)-1].Row.Seq)
+	}
+
+	// A new Batcher over the same store: the old process's in-memory segment is
+	// gone, exactly as after a crash (seq state lives only in this process).
+	afterRestart := newTestBatcher(t, store, Config{SegmentSize: 100, MaxBatch: 32})
+	second := executeTestBatches(t, afterRestart, "group:restart", 30, 10, 10)
+
+	if got := store.seqAllocCalls(); got != 2 {
+		t.Fatalf("AllocateSeqRange calls = %d, want 2 (a new segment after restart)", got)
+	}
+	for i, result := range second {
+		if want := int64(101 + i); result.Row.Seq != want {
+			t.Fatalf("post-restart message %d seq = %d, want %d", i, result.Row.Seq, want)
+		}
+	}
+	seqs := store.seqsFor("group:restart")
+	if len(seqs) != 40 {
+		t.Fatalf("committed rows = %d, want 40", len(seqs))
+	}
+	unique := make(map[int64]struct{}, len(seqs))
+	for i, seq := range seqs {
+		if i > 0 && seq <= seqs[i-1] {
+			t.Fatalf("seqs not increasing: %v", seqs)
+		}
+		unique[seq] = struct{}{}
+	}
+	if len(unique) != len(seqs) {
+		t.Fatalf("duplicate seq in %v", seqs)
+	}
+	for seq := int64(31); seq <= 100; seq++ {
+		if _, ok := unique[seq]; ok {
+			t.Fatalf("seq %d must have been wasted by the restart (hole)", seq)
+		}
+	}
+	if got := store.maxSeqFor("group:restart"); got != 200 {
+		t.Fatalf("max_seq = %d, want 200", got)
+	}
+}
+
+// TestSegmentLeftoverIsAbandoned: when the block's remainder cannot cover the
+// next batch it is abandoned (holes) instead of splitting the batch across two
+// blocks, so every batch still gets contiguous seqs.
+func TestSegmentLeftoverIsAbandoned(t *testing.T) {
+	store := newFakeStore()
+	batcher := newTestBatcher(t, store, Config{SegmentSize: 10, MaxBatch: 10})
+
+	first := executeTestBatches(t, batcher, "group:leftover", 0, 6, 6)
+	second := executeTestBatches(t, batcher, "group:leftover", 6, 6, 6)
+
+	if got := store.seqAllocCalls(); got != 2 {
+		t.Fatalf("AllocateSeqRange calls = %d, want 2 (6 does not fit the 4 left)", got)
+	}
+	if first[5].Row.Seq != 6 || second[0].Row.Seq != 11 {
+		t.Fatalf("seqs = %d..%d then %d.., want 1..6 then 11..", first[0].Row.Seq, first[5].Row.Seq, second[0].Row.Seq)
+	}
+	if got := store.seqsFor("group:leftover"); len(got) != 12 {
+		t.Fatalf("rows = %v, want 12 rows", got)
+	}
+}
+
+// TestSegmentSmallerThanBatchFallsBack is the defence for a misconfigured size
+// (the service config rejects SegmentSize < MaxBatch, the package still works):
+// a batch that does not fit one block uses the per-batch allocation.
+func TestSegmentSmallerThanBatchFallsBack(t *testing.T) {
+	store := newFakeStore()
+	batcher := newTestBatcher(t, store, Config{SegmentSize: 4, MaxBatch: 32})
+
+	results := executeTestBatches(t, batcher, "group:tiny", 0, 10, 10)
+
+	if got := store.seqAllocCalls(); got != 1 {
+		t.Fatalf("AllocateSeqRange calls = %d, want 1 (per-batch fallback)", got)
+	}
+	for i, result := range results {
+		if want := int64(i + 1); result.Row.Seq != want {
+			t.Fatalf("message %d seq = %d, want %d", i, result.Row.Seq, want)
+		}
+	}
+	if got := store.maxSeqFor("group:tiny"); got != 10 {
+		t.Fatalf("max_seq = %d, want 10", got)
+	}
+}
+
+// TestSegmentsAreIndependentPerConversation: concurrent writers of different
+// conversations each reserve their own segment; no seq leaks across
+// conversations and each one still gets 1..N.
+func TestSegmentsAreIndependentPerConversation(t *testing.T) {
+	store := newFakeStore()
+	batcher := newTestBatcher(t, store, Config{SegmentSize: 100, MaxBatch: 32, Window: time.Millisecond})
+
+	const conversations = 4
+	const perConversation = 9
+	seqs := make([][]int64, conversations)
+	errs := make([][]error, conversations)
+	var wg sync.WaitGroup
+	for c := 0; c < conversations; c++ {
+		conversationID := fmt.Sprintf("group:seg-%d", c)
+		seqs[c] = make([]int64, perConversation)
+		errs[c] = make([]error, perConversation)
+		for i := 0; i < perConversation; i++ {
+			wg.Add(1)
+			go func(c, i int, conversationID string) {
+				defer wg.Done()
+				result, err := batcher.Submit(context.Background(), testItem(
+					conversationID, "alice",
+					fmt.Sprintf("cmid-%d-%d", c, i), fmt.Sprintf("hash-%d-%d", c, i)))
+				if err != nil {
+					errs[c][i] = err
+					return
+				}
+				seqs[c][i] = result.Row.Seq
+			}(c, i, conversationID)
+		}
+	}
+	wg.Wait()
+
+	for c := 0; c < conversations; c++ {
+		conversationID := fmt.Sprintf("group:seg-%d", c)
+		seen := make(map[int64]struct{}, perConversation)
+		for i, err := range errs[c] {
+			if err != nil {
+				t.Fatalf("conversation %d submit %d: %v", c, i, err)
+			}
+			seen[seqs[c][i]] = struct{}{}
+		}
+		for seq := int64(1); seq <= perConversation; seq++ {
+			if _, ok := seen[seq]; !ok {
+				t.Fatalf("conversation %d missing seq %d in %v", c, seq, seqs[c])
+			}
+		}
+		if got := store.maxSeqFor(conversationID); got != 100 {
+			t.Fatalf("conversation %d max_seq = %d, want 100", c, got)
+		}
+	}
+	if got := store.seqAllocCalls(); got != conversations {
+		t.Fatalf("AllocateSeqRange calls = %d, want %d (one segment per conversation)", got, conversations)
 	}
 }

@@ -20,6 +20,7 @@ func TestMetricsHandlerExposesPrometheusText(t *testing.T) {
 	RecordLocalCache(LocalCacheKindGroup, "hit")
 	RecordLocalCache(LocalCacheKindGroup, "hit")
 	RecordLocalCache(LocalCacheKindRelation, "miss")
+	RecordSeqSegmentAlloc()
 
 	rec := httptest.NewRecorder()
 	MetricsHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
@@ -39,6 +40,8 @@ func TestMetricsHandlerExposesPrometheusText(t *testing.T) {
 		"# TYPE agents_im_msg_cache_l1_total counter",
 		`agents_im_msg_cache_l1_total{kind="group",result="hit"} 2`,
 		`agents_im_msg_cache_l1_total{kind="relation",result="miss"} 1`,
+		"# TYPE agents_im_messages_seq_segment_alloc_total counter",
+		"agents_im_messages_seq_segment_alloc_total 1",
 	} {
 		if !strings.Contains(body, expected) {
 			t.Fatalf("metrics output missing %q:\n%s", expected, body)
