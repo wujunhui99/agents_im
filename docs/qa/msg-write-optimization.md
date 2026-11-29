@@ -1280,3 +1280,21 @@ kubectl kustomize deploy/k8s >/dev/null
 | L1 命中率 / 内存的进程内自监控 | 未做 | 指标已能从 Prometheus 算命中率；容量有界，不需要额外 gauge |
 | singleflight 合并并发 miss | 未做 | 同一 key 的并发 miss 只会多几次 Redis GET（毫秒级），合并会引入额外同步与错误传播复杂度 |
 | 真实集群压测与 A/B | **待 lead** | 本分支只写代码/单测/文档，禁止 SSH/部署/压测；§19.4 是预期不是测量 |
+
+## 20. msg-rpc L1 缓存实测（lead，2026-11-29）
+
+镜像 `msg-rpc:l1-msgopt`（commit 合并后），同参数 30s：
+
+| 指标 | round2 | +L1 | 变化 |
+|---|---|---|---|
+| 群聊单群 10 并发 | 341.0 msg/s | **380.9 msg/s** | **+11.7%** |
+| P50 | 24.7 ms | **21.3 ms** | -14% |
+| msg-rpc CPU 均值 | 24.3% | **21.9%** | -10% |
+| Redis CPU 均值 | 4.8% | **3.6%** | -25% |
+| postgres CPU 均值 | 18.6% | 17.7% | -5% |
+| 10 群 30 并发 | 348.6 msg/s | 351.3 msg/s | 持平（25×500） |
+
+- L1：群成员/好友关系各 1s TTL、10000 条容量，只缓存正向结果；
+- 回滚：`GroupMemberCache.LocalTTLMillis: 0` + `RelationCache.LocalTTLMillis: 0`，重启 msg-rpc，不换镜像；
+- 归档：`/opt/agents-im/images/msg-rpc-l1-msgopt.tar`；
+- 语义：踢人/删好友在热实例上最多 1s 陈旧。
