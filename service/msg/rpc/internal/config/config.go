@@ -102,6 +102,13 @@ type WriteBatchConfig struct {
 	TxTimeoutMillis int `json:",optional"`
 	// Attempts 是一批的最大尝试次数（幂等竞态/死锁重试）；0=默认 3。
 	Attempts int `json:",optional"`
+	// SegmentSize 开启 Postgres seq 号段预分配（issue #704，默认 0=关闭）：
+	// >0 时每个会话一次领 SegmentSize 个 seq 放在进程内，后续批次从号段切分，
+	// 把「每批一次 update ... max_seq + N」降到「每号段一次」。必须 ≥ MaxBatch
+	// （建议 100）；小于 MaxBatch 时启动失败，包内另有按批分配的防御回退。
+	// 开启后 seq 可能出现空洞（崩溃/重启浪费未用完的号段），客户端须按 seq
+	// 拉取、不假设连续。env：MESSAGES_WRITE_BATCH_SEGMENT_SIZE。
+	SegmentSize int `json:",optional"`
 }
 
 // GroupMemberCacheConfig 配置群成员校验的 Redis 缓存（issue #704 P0-2）。

@@ -39,6 +39,10 @@ const (
 	// 前者验证下行 RPC 合并效果（1 批 = 1 次 BatchPushEvents），后者验证同会话组提交。
 	MetricPushBatchSize  = "agents_im_messages_push_batch_size"
 	MetricWriteBatchSize = "agents_im_messages_write_batch_size"
+	// Postgres seq 号段预分配（issue #704，writebatch.Config.SegmentSize）：每成功
+	// 领到一个新号段 +1。关闭时恒为 0；开启后 ≈ 消息数 / SegmentSize，也就是每
+	// SegmentSize 条消息才做一次 `update ... max_seq + N returning max_seq`。
+	MetricSeqSegmentAlloc = "agents_im_messages_seq_segment_alloc_total"
 
 	// WebSocket 二进制协议（issue #704 P2）：帧计数按方向/编码拆分，
 	// events_per_frame 直方图验证下行合并窗口的实际批大小。
@@ -160,6 +164,11 @@ var (
 		Buckets: []float64{1, 2, 4, 8, 16, 32, 64},
 	})
 
+	seqSegmentAlloc = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: MetricSeqSegmentAlloc,
+		Help: "Seq segments reserved from Postgres by the messages write path (writebatch.Config.SegmentSize; one update per segment).",
+	})
+
 	wsFrames = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: MetricWSFrames,
 		Help: "WebSocket frames by direction (inbound/outbound) and wire encoding (json/pb).",
@@ -193,6 +202,7 @@ func init() {
 		gatewaySessionCache,
 		pushBatchSize,
 		writeBatchSize,
+		seqSegmentAlloc,
 		wsFrames,
 		wsEventsPerFrame,
 	)
@@ -284,6 +294,17 @@ func ObserveWriteBatch(size int) {
 		return
 	}
 	writeBatchSize.Observe(float64(size))
+}
+
+// RecordSeqSegmentAlloc counts one Postgres seq segment reservation (the
+// allocation statement succeeded; a later rollback of the batch does not
+// decrement it).
+// With writebatch.Config.SegmentSize = 100 it grows roughly once per 100
+// messages instead of once per batch; a process that is restarted before
+// exhausting a segment reserves a new one on its first write (the unused seqs of
+// the old segment become holes).
+func RecordSeqSegmentAlloc() {
+	seqSegmentAlloc.Inc()
 }
 
 // RecordWSFrame counts one WebSocket frame by direction (inbound/outbound) and

@@ -13,9 +13,12 @@
 //
 // Guarantees (all covered by tests):
 //
-//   - seq is contiguous and gap-free per conversation: the range is reserved by a
-//     single row-locking UPDATE inside the insert transaction, so a failed batch
-//     rolls the reservation back and the next batch reuses those numbers;
+//   - seq is unique and strictly increasing per conversation. With the default
+//     Config.SegmentSize = 0 the seq stream is also contiguous and gap-free: the
+//     range is reserved by a single row-locking UPDATE inside the insert
+//     transaction, so a failed batch rolls the reservation back and the next
+//     batch reuses those numbers. With SegmentSize > 0 seqs are pre-allocated in
+//     blocks and holes become possible (see below);
 //   - the idempotency key (sender_account_id, client_msg_id) stays unique: a
 //     replay is resolved by one batched SELECT and returns the ORIGINAL row; a
 //     duplicate that races past the SELECT is resolved after the 23505 and the
@@ -27,6 +30,26 @@
 //     window. Only a batch that already holds ≥2 requests is grown, for at most
 //     Config.Window (default 3ms; the single-message path never waits) or
 //     Config.MaxBatch.
+//
+// Optional seq segments (Config.SegmentSize, default 0 = off). Every batch
+// normally runs `update conversation_threads set max_seq = max_seq + N returning
+// max_seq`, which serialises all writes of one conversation on that row lock.
+// With SegmentSize > 0 the batcher reserves a block of SegmentSize seqs once and
+// hands later batches out of it from memory (one block per conversation, mutex
+// protected), so the allocation UPDATE runs once per block instead of once per
+// batch. No API change: the ACK still carries the real seq of every row and the
+// multi-row INSERT still shares the batch transaction.
+//
+// The cost is holes. A process that exits with an unconsumed block wastes its
+// remainder (at most SegmentSize-1 seqs), and a batch larger than the block's
+// remainder abandons that remainder and starts a new block, so clients must pull
+// by seq and tolerate missing numbers. Seqs stay unique (each block is disjoint);
+// with several replicas commits of different instances may interleave, and
+// conversation_threads.max_seq becomes the reserved high-water mark rather than
+// the last written seq. The block reservation runs inside the same transaction
+// as the rows it serves: a rolled-back batch also rolls back the block it just
+// reserved, and the block only becomes visible to later batches after that
+// transaction commits.
 //
 // The batch transaction runs on its own bounded context rather than the caller's:
 // one client disconnecting must not abort rows that other callers' requests in
@@ -96,6 +119,13 @@ type Config struct {
 	MaxBatch  int
 	TxTimeout time.Duration
 	Attempts  int
+	// SegmentSize enables Postgres seq segment pre-allocation. 0 (default) keeps
+	// the per-batch `update ... max_seq + N` exact behaviour. >0 reserves one
+	// block of SegmentSize seqs per conversation and hands batches out of it, so
+	// the UPDATE runs once per block. It should be >= MaxBatch (the service config
+	// rejects smaller values); a batch that does not fit the configured size
+	// falls back to the per-batch allocation as a defence.
+	SegmentSize int
 }
 
 func (c Config) withDefaults() Config {
@@ -114,6 +144,11 @@ func (c Config) withDefaults() Config {
 	if c.Attempts <= 0 {
 		c.Attempts = DefaultAttempts
 	}
+	// A negative block size is meaningless; the service config rejects it before
+	// this point, tests may construct it directly.
+	if c.SegmentSize < 0 {
+		c.SegmentSize = 0
+	}
 	return c
 }
 
@@ -128,6 +163,32 @@ type Batcher struct {
 
 	mu    sync.Mutex
 	convs map[string]*collector
+
+	// segments holds the unconsumed part of each conversation's reserved seq
+	// block. It is nil when SegmentSize is 0. Only the conversation's single run
+	// goroutine takes from a segment, so the mutex protects the map against
+	// concurrent conversations, not two batches of the same conversation.
+	segmentsMu sync.Mutex
+	segments   map[string]*seqSegment
+}
+
+// seqSegment is the unconsumed part of one reserved block of seqs.
+// [next, high] are still unused; next > high means the block is exhausted.
+type seqSegment struct {
+	next int64
+	high int64
+}
+
+// seqReservation is one batch's first seq plus the segment state that becomes
+// valid after the batch transaction commits. Publishing it before the commit
+// would hand out seqs from a block the database rolled back.
+type seqReservation struct {
+	first int64
+	// segment is false for the per-batch fallback (SegmentSize = 0 or a batch
+	// larger than the block), whose in-memory state must not change.
+	segment bool
+	next    int64
+	high    int64
 }
 
 // collector holds one conversation's queued requests and its run state.
@@ -158,12 +219,16 @@ func New(messages model.MessagesModel, threads model.ConversationThreadsModel, c
 	if threads == nil {
 		return nil, errors.New("writebatch requires a conversation threads model")
 	}
-	return &Batcher{
+	batcher := &Batcher{
 		messages: messages,
 		threads:  threads,
 		cfg:      cfg.withDefaults(),
 		convs:    make(map[string]*collector),
-	}, nil
+	}
+	if batcher.cfg.SegmentSize > 0 {
+		batcher.segments = make(map[string]*seqSegment)
+	}
+	return batcher, nil
 }
 
 // Submit persists one message and returns its committed row (or the original row
@@ -383,6 +448,7 @@ func (b *Batcher) executeOnce(conversationID string, batch []*request) error {
 	conversation := batch[0].item.Conversation
 
 	written := 0
+	var reservation *seqReservation
 	err := b.messages.Transact(ctx, func(ctx context.Context, session sqlx.Session) error {
 		msgs := b.messages.WithSession(session)
 		threads := b.threads.WithSession(session)
@@ -413,11 +479,11 @@ func (b *Batcher) executeOnce(conversationID string, batch []*request) error {
 			return nil
 		}
 
-		lastSeq, err := threads.AllocateSeqRange(ctx, conversationID, conversation, len(fresh))
+		reservation, err = b.reserveSeq(ctx, threads, conversationID, conversation, len(fresh))
 		if err != nil {
 			return err
 		}
-		firstSeq := lastSeq - int64(len(fresh)) + 1
+		firstSeq := reservation.first
 
 		rows := make([]*model.Messages, len(fresh))
 		for i, req := range fresh {
@@ -463,8 +529,73 @@ func (b *Batcher) executeOnce(conversationID string, batch []*request) error {
 	if err != nil {
 		return err
 	}
+	b.installSeqReservation(conversationID, reservation)
 	observability.ObserveWriteBatch(written)
 	return nil
+}
+
+// reserveSeq hands out count consecutive seqs for one batch and must be called
+// inside the batch transaction. With segments enabled it serves the batch from
+// the conversation's in-memory block, reserving a new block (one UPDATE) only
+// when the current one cannot cover the batch. The returned reservation is
+// installed by the caller after commit, so a rolled-back transaction cannot
+// publish a block the database did not reserve.
+func (b *Batcher) reserveSeq(ctx context.Context, threads model.ConversationThreadsModel, conversationID string, conversation model.UpsertConversationParams, count int) (*seqReservation, error) {
+	if b.cfg.SegmentSize > 0 && count <= b.cfg.SegmentSize {
+		b.segmentsMu.Lock()
+		segment := b.segments[conversationID]
+		if segment != nil && segment.high-segment.next+1 >= int64(count) {
+			reservation := &seqReservation{
+				first:   segment.next,
+				segment: true,
+				next:    segment.next + int64(count),
+				high:    segment.high,
+			}
+			b.segmentsMu.Unlock()
+			return reservation, nil
+		}
+		b.segmentsMu.Unlock()
+
+		lastSeq, err := threads.AllocateSeqRange(ctx, conversationID, conversation, b.cfg.SegmentSize)
+		if err != nil {
+			return nil, err
+		}
+		observability.RecordSeqSegmentAlloc()
+		first := lastSeq - int64(b.cfg.SegmentSize) + 1
+		return &seqReservation{
+			first:   first,
+			segment: true,
+			next:    first + int64(count),
+			high:    lastSeq,
+		}, nil
+	}
+
+	// Segments disabled (the default, byte-for-byte the old behaviour) or a batch
+	// larger than the configured block (defence): one allocation per batch.
+	lastSeq, err := threads.AllocateSeqRange(ctx, conversationID, conversation, count)
+	if err != nil {
+		return nil, err
+	}
+	return &seqReservation{first: lastSeq - int64(count) + 1}, nil
+}
+
+// installSeqReservation publishes a block after its transaction committed. A
+// nil or fallback reservation is a no-op. The whole block may be exhausted by
+// this batch, in which case nothing is kept for later batches.
+func (b *Batcher) installSeqReservation(conversationID string, reservation *seqReservation) {
+	if reservation == nil || !reservation.segment {
+		return
+	}
+	b.segmentsMu.Lock()
+	defer b.segmentsMu.Unlock()
+	if b.segments == nil {
+		b.segments = make(map[string]*seqSegment)
+	}
+	if reservation.next > reservation.high {
+		delete(b.segments, conversationID)
+		return
+	}
+	b.segments[conversationID] = &seqSegment{next: reservation.next, high: reservation.high}
 }
 
 // resolveDuplicates re-reads the batch's idempotency keys after a 23505: the keys

@@ -1298,3 +1298,141 @@ kubectl kustomize deploy/k8s >/dev/null
 - 回滚：`GroupMemberCache.LocalTTLMillis: 0` + `RelationCache.LocalTTLMillis: 0`，重启 msg-rpc，不换镜像；
 - 归档：`/opt/agents-im/images/msg-rpc-l1-msgopt.tar`；
 - 语义：踢人/删好友在热实例上最多 1s 陈旧。
+
+## 21. msg-rpc Postgres seq 号段预分配（issue #704，默认关闭）
+
+分支 `refactor/claude/issue-704-segment`（从 `8f783e0c` 创建）。§14 的写批量路径每个
+批次都要执行一次
+
+```sql
+update conversation_threads set max_seq = max_seq + $n, updated_at = now()
+where conversation_id = $1 returning max_seq
+```
+
+这条语句持有会话行的行锁，是同一会话所有写批次唯一的串行点。本节把这次分配从
+**每批一次**降到**每号段一次**：进程一次领 `SegmentSize` 个 seq 放在内存，后续批次
+直接从号段里切。思路同 OpenIM 的 Redis 号段，但分配器是内联在写事务里的 Postgres
+`update`。**默认关闭（`SegmentSize: 0`）；关闭时 SQL、事务边界与 ACK 语义和 §14
+逐字节一致。**
+
+### 21.1 原理
+
+配置项 `WriteBatch.SegmentSize`（`0` = 关闭，默认；`>0` = 开启，必须 `>= MaxBatch`，
+建议 `100`）。开启后 `Batcher` 为每个会话维护一份内存号段 `{next, high}`（互斥保护；
+同一会话同一时刻只有一个 run goroutine 消费，所以不存在两个批次抢同一段）：
+
+1. 批次需要 `n` 个 seq（`n <= MaxBatch`）时，先看该会话号段的剩余
+   `high - next + 1`；够 `n` 就直接切出 `[next, next+n-1]`，**这一批不碰
+   `conversation_threads`**。
+2. 不够（或第一次写）时，在**本批事务内**调用一次
+   `AllocateSeqRange(SegmentSize)`，拿到 `[last-SegmentSize+1, last]`，切出前 `n` 个，
+   剩下的留给后续批次。分配和其它写操作同事务：批次回滚，号段分配也一起回滚。
+3. 只有批次事务提交成功后，新的 `{next, high}` 才写回内存；回滚的号段绝不对外可见，
+   避免发出数据库并未预留的 seq。
+4. 号段用完（`next > high`）即从内存删除，下一批重新领段。
+5. 防御分支：`n > SegmentSize`（配置层会拒绝这种组合，包内仍兜底）时退回按批分配，
+   SQL 与关闭号段时完全一致。
+
+ACK 仍然返回每条消息的真实 seq；`InsertBatchReturning` 的多行插入、幂等键处理、
+重试/去重路径都没有改变。新增指标
+`agents_im_messages_seq_segment_alloc_total`：每领到一个号段 +1（分配语句成功即计；
+批次事务随后回滚不会回减，关闭号段时恒为 0）。
+
+### 21.2 开启方式
+
+yaml（`deploy/k8s/etc/msg-rpc.yaml`、`etc/msg-rpc.yaml`、`scripts/dev/etc/msg-rpc.yaml.tmpl`
+都下发默认 0）：
+
+```yaml
+WriteBatch:
+  WindowMillis: 3
+  MaxBatch: 32
+  TxTimeoutMillis: 5000
+  Attempts: 3
+  SegmentSize: 100      # 0=关闭；>0 必须 >= MaxBatch
+```
+
+不重建镜像的 A/B 用 env 覆盖 yaml：
+
+```bash
+kubectl -n agents-im set env deploy/msg-rpc MESSAGES_WRITE_BATCH_SEGMENT_SIZE=100
+# 回滚
+kubectl -n agents-im set env deploy/msg-rpc MESSAGES_WRITE_BATCH_SEGMENT_SIZE=0
+```
+
+env 在 yaml 之后解析，校验也在 env 覆盖之后：`MESSAGES_WRITE_BATCH_SEGMENT_SIZE`
+必须是 >= 0 的整数，且开启时 `>= MaxBatch`（默认 32；`MESSAGES_WRITE_BATCH_MAX`
+可覆盖），否则进程启动失败（`log.Fatalf`），不会带着半开状态跑。
+
+### 21.3 空洞语义（开启前必读）
+
+号段分配后，这些 seq 已经记在 `conversation_threads.max_seq` 上，但消息行要等批次
+提交才存在。因此开启后：
+
+- **崩溃/重启会浪费当前号段未用的 seq**：例如号段 `1..100`、写了 `1..30` 后进程退出，
+  新进程从 `100` 继续领段，写出 `101..130`，`31..100` 永远不会存在。单次浪费最多
+  `SegmentSize-1` 个 seq。
+- **正常运行时也可能留小段空洞**：当号段剩余不够下一批（例如剩 4 个、下一批 10 条）时，
+  不能把一批拆到两段（会破坏批内 seq 连续），剩余部分直接放弃并领新段，浪费最多
+  `MaxBatch-1` 个 seq。
+- **多副本**：每个副本各自领段，各段互不重叠，seq 仍唯一；但不同副本的提交顺序可能
+  交错，所以「按 seq 排序」和「按提交时间排序」在同会话内不保证一致（未开启时同会话
+  的 seq 与提交顺序一致）。
+- **客户端必须按 seq 拉取，不假设连续**：ACK / 下行事件里的 seq 都是真实的，但可能
+  跳过一段；客户端增量同步用「已拿到的最大 seq」做游标即可，不要用「seq+1 必须存在」
+  或「条数 = max_seq」之类的假设。
+- **`max_seq` 变成「已预留上界」而不是「最大已写 seq」**。这会直接影响仍按
+  `conversation_threads.max_seq` 计算的读路径：未读数（`max_seq - last_read_seq`）
+  可能偏大；`UpdateAfterMessage` 的 `max_seq = seq` 守卫可能一直不命中，导致会话列表的
+  末条消息/时间停在旧值（新会话甚至没有末条）。`mark_conversation_as_read` 的
+  `has_read_seq <= max_seq` 校验、响应里的 `MaxSeq`/`UnreadCount` 也都按这个水位算；
+  客户端如果把 `MaxSeq` 当「已见末条」回传，会把尚未写入的预留 seq 标成已读，这些
+  消息之后真正写入时不会再计入未读。**本分支只改写入分配，没有改这些读路径**，所以
+  `SegmentSize > 0` 目前只适合做吞吐/CPU 的 A/B，不适合直接对用户面开启；A/B 时不要
+  让真实客户端参与。若要在生产长期开启，后续需要把「分配水位」拆到独立的计数（新列
+  或新表），让 `max_seq` 继续表示最大已写 seq——那是另一个改动，不在本分支。
+- **内存**：每个用过号段的会话常驻一条 `{next, high}`（几十字节），号段用尽即删除；
+  长期存活且写不满一段的会话会各留一条。
+
+### 21.4 预期与测量
+
+- `update ... max_seq + N` 的调用次数从「每批一次」降到「每号段一次」：按批大小 `b`
+  折算，约每 `SegmentSize` 条消息一次（`SegmentSize=100`、每批 10 条时是 1/100）。
+  用 `rate(agents_im_messages_seq_segment_alloc_total[1m])` 对照消息速率验证；
+  `pg_stat_statements` 里这条 UPDATE 的 `calls` 应同比下降。
+- 同会话批次不再每批抢 `conversation_threads` 行锁，热会话的锁等待应减少；预期
+  postgres CPU 小幅下降，msg-rpc CPU 小幅下降（少一次往返/加锁），吞吐不保证明显
+  变化（写路径还受 insert、鉴权校验、管道等支配）。
+- A/B 方法同 §19/§20：同一镜像，只切换 `MESSAGES_WRITE_BATCH_SEGMENT_SIZE`，相同
+  压测参数各跑 30s，记录吞吐、P50/P99、msg-rpc/postgres CPU、以及两个 seq 指标。
+
+### 21.5 回滚
+
+`WriteBatch.SegmentSize: 0`（或 env `MESSAGES_WRITE_BATCH_SEGMENT_SIZE=0`）重启
+msg-rpc 即回到 §14 的逐批分配，无 schema 迁移、无数据修复。已经产生的空洞不需要
+处理：它们只是「不存在的 seq」，`max_seq` 仍是预留上界，回滚后的第一批从它继续
+分配，不会复用已发过的号段。
+
+### 21.6 测试
+
+`service/msg/rpc/internal/writebatch/batch_test.go`（fake model 统计
+`AllocateSeqRange` 调用次数）：
+
+- `SegmentSize=100`、每批 10 条、共 30 条 → `AllocateSeqRange` 只调用 1 次，
+  seq 连续 `1..30`，`max_seq=100`；
+- 写满 100 条后第 11 批 → 第 2 次分配，seq 从 `101` 开始；
+- `SegmentSize=0` → 每批一次分配、seq 连续、`max_seq` 等于最后写入 seq（与现状一致）；
+- 模拟进程退出（丢弃内存号段后新建 Batcher）→ 重启后领新段，`31..100` 成为空洞，
+  seq 仍唯一、递增；
+- 号段剩余不足下一批 → 放弃余量领新段（`1..6` 后 `11..16`）；
+- `SegmentSize < MaxBatch` 的防御分支 → 退回按批分配；
+- 4 个会话并发写 → 各自独立号段、各自 `1..9`，`-race` 通过；
+- 原有 writebatch 测试全部保留并通过。
+
+验收命令：
+
+```bash
+go build ./... && go test ./... -count=1 && go vet ./...
+go test -race ./service/msg/rpc/internal/writebatch -count=1
+kubectl kustomize deploy/k8s >/dev/null
+```
