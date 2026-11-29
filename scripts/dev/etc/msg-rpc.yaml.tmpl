@@ -58,8 +58,12 @@ WriteBatch:
   # Postgres seq 号段预分配（issue #704，默认 0=关闭，行为与逐批分配完全一致）。
   # >0 时每个会话一次领 SegmentSize 个 seq 放在进程内，后续批次从号段切分，
   # 「每批一次 update ... max_seq + N」降到「每号段一次」；必须 ≥ MaxBatch，建议 100。
-  # 开启后崩溃/重启会浪费未用完的号段，seq 出现空洞（客户端须按 seq 拉取、不假设
-  # 连续）；回滚：SegmentSize: 0（或 env MESSAGES_WRITE_BATCH_SEGMENT_SIZE=0）。
+  # 号段只推进 conversation_threads.reserved_seq（已预留上界）；max_seq 仍由每批在
+  # 同一事务内推进到本批最大已写 seq，所以 unreadCount / maxSeq / 末条 / markRead
+  # 上界都不受预留影响。崩溃/重启只会浪费未用完的号段，seq 流出现空洞（reserved_seq
+  # 有空洞、max_seq 连续）；客户端按 seq 拉取、不假设连续即可。
+  # 前提：数据库已应用 db/migrations/029_conversation_threads_reserved_seq.sql。
+  # 回滚：SegmentSize: 0（或 env MESSAGES_WRITE_BATCH_SEGMENT_SIZE=0）。
   SegmentSize: 0
 Kafka:
   Enabled: true

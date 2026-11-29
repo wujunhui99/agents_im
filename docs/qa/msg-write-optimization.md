@@ -1457,6 +1457,173 @@ kubectl kustomize deploy/k8s >/dev/null
 
 - 当前**默认关闭**（`SegmentSize: 0`），仅用于压测；
 - 生产启用前，必须把"预留水位"拆到独立列（如 `reserved_seq`），让 `max_seq` 继续表示"最大已写 seq"；
+  该拆分已由 §23（分支 `refactor/claude/issue-704-reserved-seq`）实现；
 - 回滚：`MESSAGES_WRITE_BATCH_SEGMENT_SIZE=0`，无需换镜像。
 
 镜像归档：`/opt/agents-im/images/msg-rpc-segment-msgopt.tar`。
+
+
+## 23. reserved_seq 与 max_seq 拆分（issue #704 读路径修复）
+
+分支 `refactor/claude/issue-704-reserved-seq`（从 `f7575bd0` 创建）。§21/§22 的号段
+预分配把 `conversation_threads.max_seq` 变成了「已预留上界」，而读路径全部按它计算：
+未读数虚高（实测 13200 vs 实际 12880）、`UpdateAfterMessage` 的 `max_seq = seq` 守卫
+打不中导致会话末条/时间停滞、markRead 的上界被放宽。本节把「预留水位」拆到独立列，
+**`max_seq` 恢复为「最大已写 seq」**，号段继续只负责吞吐。
+
+### 23.1 拆分原理
+
+`conversation_threads` 现在有两个水位：
+
+| 列 | 含义 | 谁推进 |
+|---|---|---|
+| `max_seq` | **最大已写 seq**（读路径唯一依据） | 未开启号段：`AllocateSeqRange`；开启号段：每批写完后在同一事务内 `AdvanceMaxSeq(本批最大 seq)` |
+| `reserved_seq` | **已预留上界**（每次预留后 `>= max_seq`），只给下一次分配定位 | 开启号段：`ReserveSeqRange`；未开启号段：不推进（可能暂时落后，下次预留用 `greatest` 补齐） |
+
+写路径（`WriteBatch.SegmentSize > 0`）：
+
+1. 号段用尽/首次写：`EnsureConversation`（幂等建行，`ON CONFLICT DO NOTHING`）+
+   `ReserveSeqRange(SegmentSize)`，一条
+   `update ... set reserved_seq = greatest(reserved_seq, max_seq) + $2 ... returning reserved_seq`
+   领段；把 `[reserved-SegmentSize+1, reserved]` 放进进程内。**这一步不碰 `max_seq`。**
+2. 后续批次从内存号段切出 `n` 个 seq，这一批不碰 `conversation_threads`。
+3. 每个批次在**同一个事务内**写完多行消息后调用
+   `AdvanceMaxSeq(本批最大 seq)`（`max_seq = greatest(max_seq, $2)`）。事务提交才生效：
+   回滚时本批的 `max_seq` 推进（以及同事务内刚领的号段）一起回滚，失败的批次不消耗
+   已写水位，进程内号段指针也只在提交后才前移（`installSeqReservation`）。
+4. 号段剩余不够下一批：放弃余量领新段（seq 空洞留在 `reserved_seq` 里）；批次比
+   `SegmentSize` 还大（配置层已拒绝，包内兜底）时按批预留 `count` 个，仍然只推进
+   `reserved_seq`，写完再 `AdvanceMaxSeq`。
+
+未开启号段（默认）时走原来的 `AllocateSeqRange(n)`：一条语句推进 `max_seq`，
+SQL、事务边界、ACK 语义与 §14 逐字节一致；`reserved_seq` 这一列此时不参与分配，
+可能暂时小于 `max_seq`，下次开启号段时 `ReserveSeqRange` 的
+`greatest(reserved_seq, max_seq)` 会补齐（不需要修数据）。
+
+读路径**没有改动**，继续只读 `max_seq`：`unreadCount = max_seq - last_read_seq`、
+`ConversationSeqState.MaxSeq/LastMessage`、`mark_conversation_as_read` 的
+`has_read_seq <= max_seq` 校验。`UpdateAfterMessage` 的守卫也保持 `max_seq = seq`：
+号段开启后本批末条能命中（这正是之前失效的末条更新）；更晚的批次已推进 `max_seq`
+时，旧事件不命中是正确行为（最后一批的末条会覆盖，乱序/重放不会让预览回退）。
+
+### 23.2 迁移
+
+`db/migrations/029_conversation_threads_reserved_seq.sql`：
+
+```sql
+ALTER TABLE conversation_threads
+    ADD COLUMN IF NOT EXISTS reserved_seq bigint NOT NULL DEFAULT 0;
+
+UPDATE conversation_threads
+SET reserved_seq = greatest(reserved_seq, max_seq)
+WHERE reserved_seq < max_seq;
+
+COMMENT ON COLUMN conversation_threads.reserved_seq IS
+    'seq 号段预分配的已预留上界（每次预留后 >= max_seq）；max_seq 仍表示最大已写 seq';
+```
+
+- **在线安全（生产 PG16）**：`add column` 带常量默认值只改元数据、不重写表；
+  回填是一条 `where reserved_seq < max_seq` 的条件 UPDATE，存量行各更新一次，
+  重跑影响 0 行。
+- **幂等**：`if not exists` + 条件回填 + `comment on column` 均可重复执行
+  （本地 PG16 集成测试连跑多次验证）。
+- **上线顺序**：先迁移再加配置。旧代码不读写 `reserved_seq`，迁移可以先于镜像
+  发布；开启 `SegmentSize > 0` 前必须确认列已存在，否则号段分配的 SQL 会报
+  `column "reserved_seq" does not exist`。
+
+### 23.3 开关
+
+`WriteBatch.SegmentSize` 默认仍是 `0`（关闭，先压测再决定是否改默认 100）：
+
+```yaml
+WriteBatch:
+  WindowMillis: 3
+  MaxBatch: 32
+  TxTimeoutMillis: 5000
+  Attempts: 3
+  SegmentSize: 0        # 0=关闭；>0 必须 >= MaxBatch
+```
+
+A/B 不重建镜像用 env：
+
+```bash
+kubectl -n agents-im set env deploy/msg-rpc MESSAGES_WRITE_BATCH_SEGMENT_SIZE=100
+# 回滚
+kubectl -n agents-im set env deploy/msg-rpc MESSAGES_WRITE_BATCH_SEGMENT_SIZE=0
+```
+
+语义差异只在「预留」这一步：开启后 `reserved_seq` 会超前于 `max_seq`，读路径
+不受影响；关闭后两个水位重新同步推进，`max_seq` 依旧等于最后写入的 seq。
+
+### 23.4 空洞语义（reserved 有空洞、max_seq 连续）
+
+- **seq 流有空洞**：号段没用完就退出（崩溃/重启）或剩余不够下一批时，那部分 seq
+  永远不会写出。单次浪费最多 `SegmentSize-1`（崩溃）或 `MaxBatch-1`（放弃余量）。
+- **`reserved_seq` 有空洞**：同理，预留上界会跳过这些号；它只用于下次分配定位。
+- **`max_seq` 连续**：每批提交后都推进到**本批最大已写 seq**，所以
+  `max_seq == max(messages.seq)`。客户端按 `seq < max_seq` 增量拉取不会漏消息；
+  `pull_messages`/ACK 里的 seq 仍是真实值，可能跳过一段。
+- **不做「条数 = max_seq」假设**：空洞是真实的缺失 seq，客户端用「已拿到的最大
+  seq」做游标即可。
+- **多副本**：各副本号段互不重叠，seq 唯一；提交顺序可能与 seq 顺序交错。旧号段
+  的迟到批次仍会写入自己的行，但 `AdvanceMaxSeq` 用 `greatest` 不会把 `max_seq`
+  回退，也不会把会话预览回退到更旧的末条（`UpdateAfterMessage` 的 `max_seq = seq`
+  守卫只让真正的最大已写 seq 命中）。
+- **内存**：每个用过号段的会话常驻 `{next, high}`（几十字节），用完即删。
+
+### 23.5 预期
+
+- 读路径恢复未开启号段时的语义：`unreadCount` 不再包含预留 headroom；会话列表
+  末条/时间正常更新；`markRead` 上界回到「最大已写 seq」（客户端传预留上界会被拒）。
+- 写路径与 §22 完全一致：预分配仍把 seq 分配的 DB 往返从「每批一次」降到「每
+  号段一次」，吞吐 +10% 的收益保留；每批多一条 `AdvanceMaxSeq` UPDATE（同一事务
+  内、命中同一行，无额外锁等待），预期对 §22 的 A/B 数字影响在噪声内。
+- 指标不变：`agents_im_messages_seq_segment_alloc_total` 仍按领段计数；
+  `pg_stat_statements` 里号段 UPDATE 仍是每号段一次，新增的是每批一次的
+  `update ... set max_seq = greatest(...)`。
+
+### 23.6 回滚
+
+`WriteBatch.SegmentSize: 0`（或 env `MESSAGES_WRITE_BATCH_SEGMENT_SIZE=0`）重启
+msg-rpc 即回到逐批分配：`AllocateSeqRange` 同时推进两个水位。已产生的空洞不需要
+处理（不存在的 seq 不会复活，`max_seq` 已等于最大已写 seq，新批次从它继续）。
+`reserved_seq` 列可以先保留（默认 0，旧代码不读它）；回滚后 `max_seq` 照旧推进、
+`reserved_seq` 不再变化（可能暂时小于 `max_seq`，没有读路径依赖它），再次开启号段时
+`ReserveSeqRange` 的 `greatest(reserved_seq, max_seq)` 会自愈，无需数据修复。
+确认不再启用号段后可以 `alter table conversation_threads drop column reserved_seq`。
+
+### 23.7 测试
+
+单元（fake model，统计两个水位的调用与取值）：
+
+- `SegmentSize=100`、每批 10 条、共 30 条 → 1 次 `ReserveSeqRange`、
+  0 次 `AllocateSeqRange`、`max_seq=30`、`reserved_seq=100`；
+- 每批之后立即断言 `max_seq == 本批末条 seq`（`TestSegmentMaxSeqTracksEveryBatch`）；
+- 号段用尽领第二段 → `max_seq=110`、`reserved_seq=200`；
+- 关闭号段 → 每批一次 `AllocateSeqRange`、两个水位同步（`max_seq=reserved_seq=30`）；
+- 模拟重启 → 新号段 `101..110`，`max_seq=110` 连续，`reserved_seq=200`，
+  `31..100` 只是 reserved/seq 空洞；
+- 批次失败（insert 注入错误）→ `max_seq`/`reserved_seq` 都不动，重试仍拿到 `1`；
+- 4 个会话并发 → 各自独立号段、各自 `1..9`。
+
+集成（`-tags integration`，真实 Postgres 16 + 已应用迁移）：
+
+- 迁移 `029` 重复执行幂等；`max_seq=42/reserved_seq=0` 的存量行回填为 42，
+  再跑不变；新行默认 0；
+- `SegmentSize=100` 写 30 条 → `max_seq=30`、`reserved_seq=100`、seq 连续；
+  `UpdateAfterMessage(末条)` 命中，重放旧 seq 不改变末条；
+- 重启后（新 Batcher）写 5 条 → seq `101..105`、`max_seq=105`、`reserved_seq=200`，
+  `max_seq == max(messages.seq)`；
+- 读路径：`GetConversationsSeqState` 的 `MaxSeq=7`、`UnreadCount=7`、末条为第 7 条；
+  `MarkConversationAsRead(has_read_seq=100)` 被拒，`has_read_seq=7` 成功后未读归零。
+
+验收命令：
+
+```bash
+go build ./... && go test ./... -count=1 && go vet ./...
+go test -race ./service/msg/rpc/internal/writebatch ./service/msg/rpc/internal/stateapply -count=1
+kubectl kustomize deploy/k8s >/dev/null
+# 集成（需本地 Postgres 16 + db/migrations，见 §23.7 的 DSN 约定）
+DATABASE_URL=postgres://agents_im:agents_im@127.0.0.1:55432/agents_im \
+  go test -tags integration ./db/ ./service/msg/rpc/internal/writebatch/ ./service/msg/rpc/internal/logic/ -count=1
+```

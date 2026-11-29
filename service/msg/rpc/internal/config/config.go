@@ -106,8 +106,12 @@ type WriteBatchConfig struct {
 	// >0 时每个会话一次领 SegmentSize 个 seq 放在进程内，后续批次从号段切分，
 	// 把「每批一次 update ... max_seq + N」降到「每号段一次」。必须 ≥ MaxBatch
 	// （建议 100）；小于 MaxBatch 时启动失败，包内另有按批分配的防御回退。
-	// 开启后 seq 可能出现空洞（崩溃/重启浪费未用完的号段），客户端须按 seq
-	// 拉取、不假设连续。env：MESSAGES_WRITE_BATCH_SEGMENT_SIZE。
+	// 号段只推进 conversation_threads.reserved_seq（已预留上界）；每批写完后在
+	// 同一事务内把 max_seq 推进到本批最大**已写** seq，所以开启后 max_seq 仍是
+	// 已写水位，unreadCount / maxSeq / 末条 / markRead 上界语义不变。崩溃/重启只
+	// 会浪费未用完的号段：seq 流（和 reserved_seq）出现空洞，max_seq 连续。
+	// 前提：数据库已应用 029 迁移（新增 reserved_seq 列）。
+	// env：MESSAGES_WRITE_BATCH_SEGMENT_SIZE。
 	SegmentSize int `json:",optional"`
 }
 

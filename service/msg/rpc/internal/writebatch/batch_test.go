@@ -23,7 +23,15 @@ import (
 // fakeStore emulates the two properties the batcher depends on:
 //   - the conversation row lock serialises seq allocation (here: one mutex);
 //   - a failed transaction leaves no row and gives the seq range back (here:
-//     rows inserted inside the transaction are deleted and max_seq restored).
+//     rows inserted inside the transaction are deleted and both watermarks
+//     restored).
+//
+// It keeps the two columns the real schema has: maxSeq is the greatest WRITTEN
+// seq (advanced by AdvanceMaxSeq / AllocateSeqRange inside the batch
+// transaction) and reservedSeq is the reserved upper bound (advanced by
+// ReserveSeqRange). The fake also bumps reservedSeq in AllocateSeqRange so the
+// "reserved >= max" assertion holds even for the legacy path; the real
+// AllocateSeqRange only moves max_seq.
 //
 // Externally committed rows (the "concurrent duplicate" in the idempotency-race
 // test) are injected through seedExternal and survive the rollback, exactly like
@@ -33,9 +41,13 @@ type fakeStore struct {
 	mu           sync.Mutex
 	rows         map[string]*model.Messages
 	maxSeq       map[string]int64
+	reservedSeq  map[string]int64
 	insertCalls  int
 	insertedRows int
 	seqAllocCall int
+	reserveCalls int
+	advanceCalls int
+	ensureCalls  int
 	findCalls    int
 	maxBatch     int
 
@@ -60,8 +72,9 @@ type fakeStore struct {
 
 func newFakeStore() *fakeStore {
 	return &fakeStore{
-		rows:   map[string]*model.Messages{},
-		maxSeq: map[string]int64{},
+		rows:        map[string]*model.Messages{},
+		maxSeq:      map[string]int64{},
+		reservedSeq: map[string]int64{},
 	}
 }
 
@@ -72,7 +85,13 @@ func fakeRowKey(senderID, clientMsgID string) string { return senderID + "\x00" 
 // this state must not live on the store.
 type fakeTx struct {
 	inserted []string
+	// seqRange records AllocateSeqRange increments: they advance BOTH watermarks.
 	seqRange map[string]int64
+	// reserved records ReserveSeqRange increments: reserved_seq only.
+	reserved map[string]int64
+	// advanced records AdvanceMaxSeq: the value it set, plus the prior value.
+	advanced     map[string]int64
+	advancedPrev map[string]int64
 }
 
 type fakeTxKey struct{}
@@ -97,6 +116,9 @@ func (s *fakeStore) seedExternal(row *model.Messages) {
 	if row.Seq > s.maxSeq[row.ConversationId] {
 		s.maxSeq[row.ConversationId] = row.Seq
 	}
+	if s.maxSeq[row.ConversationId] > s.reservedSeq[row.ConversationId] {
+		s.reservedSeq[row.ConversationId] = s.maxSeq[row.ConversationId]
+	}
 }
 
 func (s *fakeStore) countRows() int {
@@ -119,7 +141,12 @@ type fakeMessages struct {
 func (f *fakeMessages) WithSession(sqlx.Session) model.MessagesModel { return f }
 
 func (f *fakeMessages) Transact(ctx context.Context, fn func(context.Context, sqlx.Session) error) error {
-	tx := &fakeTx{seqRange: map[string]int64{}}
+	tx := &fakeTx{
+		seqRange:     map[string]int64{},
+		reserved:     map[string]int64{},
+		advanced:     map[string]int64{},
+		advancedPrev: map[string]int64{},
+	}
 	txctx := context.WithValue(ctx, fakeTxKey{}, tx)
 
 	err := fn(txctx, nil)
@@ -131,9 +158,20 @@ func (f *fakeMessages) Transact(ctx context.Context, fn func(context.Context, sq
 			f.store.insertedRows--
 		}
 		// Give back only this transaction's reservation; a row committed by
-		// another transaction (seedExternal) keeps its seq.
-		for conversationID, reserved := range tx.seqRange {
-			f.store.maxSeq[conversationID] -= reserved
+		// another transaction (seedExternal) keeps its seq. AllocateSeqRange
+		// advanced max_seq and reserved_seq together, ReserveSeqRange advanced
+		// reserved_seq only, AdvanceMaxSeq moved max_seq to its greatest value.
+		for conversationID, allocated := range tx.seqRange {
+			f.store.maxSeq[conversationID] -= allocated
+			f.store.reservedSeq[conversationID] -= allocated
+		}
+		for conversationID, reserved := range tx.reserved {
+			f.store.reservedSeq[conversationID] -= reserved
+		}
+		for conversationID, advanced := range tx.advanced {
+			if f.store.maxSeq[conversationID] == advanced {
+				f.store.maxSeq[conversationID] = tx.advancedPrev[conversationID]
+			}
 		}
 		f.store.mu.Unlock()
 	}
@@ -229,6 +267,15 @@ type fakeThreads struct {
 
 func (f *fakeThreads) WithSession(sqlx.Session) model.ConversationThreadsModel { return f }
 
+// EnsureConversation mirrors `insert ... on conflict do nothing`.
+func (f *fakeThreads) EnsureConversation(context.Context, string, model.UpsertConversationParams) error {
+	f.store.mu.Lock()
+	defer f.store.mu.Unlock()
+	f.store.ensureCalls++
+	return nil
+}
+
+// AllocateSeqRange (segments off, or the legacy path) advances max_seq by count.
 func (f *fakeThreads) AllocateSeqRange(ctx context.Context, conversationID string, _ model.UpsertConversationParams, count int) (int64, error) {
 	if count <= 0 {
 		return 0, errors.New("count must be positive")
@@ -237,10 +284,51 @@ func (f *fakeThreads) AllocateSeqRange(ctx context.Context, conversationID strin
 	defer f.store.mu.Unlock()
 	f.store.seqAllocCall++
 	f.store.maxSeq[conversationID] += int64(count)
+	if f.store.maxSeq[conversationID] > f.store.reservedSeq[conversationID] {
+		f.store.reservedSeq[conversationID] = f.store.maxSeq[conversationID]
+	}
 	if tx := txFromContext(ctx); tx != nil {
 		tx.seqRange[conversationID] += int64(count)
 	}
 	return f.store.maxSeq[conversationID], nil
+}
+
+// ReserveSeqRange mirrors `reserved_seq = greatest(reserved_seq, max_seq) + count`
+// and returns the new reserved upper bound. It does NOT touch max_seq.
+func (f *fakeThreads) ReserveSeqRange(ctx context.Context, conversationID string, count int) (int64, error) {
+	if count <= 0 {
+		return 0, errors.New("count must be positive")
+	}
+	f.store.mu.Lock()
+	defer f.store.mu.Unlock()
+	f.store.reserveCalls++
+	if f.store.maxSeq[conversationID] > f.store.reservedSeq[conversationID] {
+		f.store.reservedSeq[conversationID] = f.store.maxSeq[conversationID]
+	}
+	f.store.reservedSeq[conversationID] += int64(count)
+	if tx := txFromContext(ctx); tx != nil {
+		tx.reserved[conversationID] += int64(count)
+	}
+	return f.store.reservedSeq[conversationID], nil
+}
+
+// AdvanceMaxSeq mirrors `max_seq = greatest(max_seq, $2)`.
+func (f *fakeThreads) AdvanceMaxSeq(ctx context.Context, conversationID string, seq int64) error {
+	f.store.mu.Lock()
+	defer f.store.mu.Unlock()
+	f.store.advanceCalls++
+	if tx := txFromContext(ctx); tx != nil {
+		if _, recorded := tx.advanced[conversationID]; !recorded {
+			tx.advancedPrev[conversationID] = f.store.maxSeq[conversationID]
+		}
+	}
+	if seq > f.store.maxSeq[conversationID] {
+		f.store.maxSeq[conversationID] = seq
+	}
+	if tx := txFromContext(ctx); tx != nil {
+		tx.advanced[conversationID] = f.store.maxSeq[conversationID]
+	}
+	return nil
 }
 
 // ---- helpers --------------------------------------------------------------
@@ -826,6 +914,38 @@ func (s *fakeStore) seqAllocCalls() int {
 	return s.seqAllocCall
 }
 
+func (s *fakeStore) reserveSeqCalls() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reserveCalls
+}
+
+// reservedSeqFor returns the reserved upper bound (may exceed the last written
+// seq; it is the segment high-water mark).
+func (s *fakeStore) reservedSeqFor(conversationID string) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reservedSeq[conversationID]
+}
+
+// requireWrittenWatermark asserts the invariant the read paths depend on:
+// max_seq is the greatest committed seq of the conversation (no reserved
+// headroom) and reserved_seq never falls below it.
+func (s *fakeStore) requireWrittenWatermark(t *testing.T, conversationID string) {
+	t.Helper()
+	seqs := s.seqsFor(conversationID)
+	var want int64
+	if len(seqs) > 0 {
+		want = seqs[len(seqs)-1]
+	}
+	if got := s.maxSeqFor(conversationID); got != want {
+		t.Fatalf("max_seq = %d, want %d (greatest written seq, no reserved headroom)", got, want)
+	}
+	if got := s.reservedSeqFor(conversationID); got < want {
+		t.Fatalf("reserved_seq = %d, want >= max_seq %d", got, want)
+	}
+}
+
 // seqsFor returns the seqs committed for a conversation, ascending.
 func (s *fakeStore) seqsFor(conversationID string) []int64 {
 	s.mu.Lock()
@@ -841,15 +961,19 @@ func (s *fakeStore) seqsFor(conversationID string) []int64 {
 }
 
 // TestSegmentAllocationCoversManyBatches: with SegmentSize=100 three batches of
-// 10 need ONE seq allocation, and the ACKs carry the real contiguous seqs 1..30.
+// 10 need ONE seq reservation, and the ACKs carry the real contiguous seqs
+// 1..30. max_seq is the last WRITTEN seq (30), reserved_seq the block high (100).
 func TestSegmentAllocationCoversManyBatches(t *testing.T) {
 	store := newFakeStore()
 	batcher := newTestBatcher(t, store, Config{SegmentSize: 100, MaxBatch: 32})
 
 	results := executeTestBatches(t, batcher, "group:seg", 0, 30, 10)
 
-	if got := store.seqAllocCalls(); got != 1 {
-		t.Fatalf("AllocateSeqRange calls = %d, want 1 (one 100-seq segment covers 30 messages)", got)
+	if got := store.reserveSeqCalls(); got != 1 {
+		t.Fatalf("ReserveSeqRange calls = %d, want 1 (one 100-seq segment covers 30 messages)", got)
+	}
+	if got := store.seqAllocCalls(); got != 0 {
+		t.Fatalf("AllocateSeqRange calls = %d, want 0 (segments must not advance max_seq directly)", got)
 	}
 	if got := store.insertCalls; got != 3 {
 		t.Fatalf("insert calls = %d, want 3 (one multi-row insert per batch)", got)
@@ -859,13 +983,76 @@ func TestSegmentAllocationCoversManyBatches(t *testing.T) {
 			t.Fatalf("message %d seq = %d, want %d", i, result.Row.Seq, want)
 		}
 	}
-	// max_seq is the reserved high-water mark (1..100), not the last written seq.
-	if got := store.maxSeqFor("group:seg"); got != 100 {
-		t.Fatalf("max_seq = %d, want 100 (reserved segment high)", got)
+	// max_seq stays the written watermark (30); the reserved headroom lives in
+	// reserved_seq (100) and must never be read as "last message".
+	if got := store.maxSeqFor("group:seg"); got != 30 {
+		t.Fatalf("max_seq = %d, want 30 (greatest written seq, not the reserved high)", got)
 	}
+	if got := store.reservedSeqFor("group:seg"); got != 100 {
+		t.Fatalf("reserved_seq = %d, want 100 (reserved segment high)", got)
+	}
+	store.requireWrittenWatermark(t, "group:seg")
 	if got := store.countRows(); got != 30 {
 		t.Fatalf("rows = %d, want 30", got)
 	}
+}
+
+// TestSegmentMaxSeqTracksEveryBatch checks the invariant after EVERY batch while
+// a block is still open: max_seq equals that batch's greatest written seq, so
+// unreadCount / lastMessage / markRead never see reserved headroom.
+func TestSegmentMaxSeqTracksEveryBatch(t *testing.T) {
+	store := newFakeStore()
+	batcher := newTestBatcher(t, store, Config{SegmentSize: 100, MaxBatch: 32})
+
+	for batch := 1; batch <= 5; batch++ {
+		results := executeTestBatches(t, batcher, "group:track", (batch-1)*7, 7, 7)
+		if got := store.maxSeqFor("group:track"); got != results[len(results)-1].Row.Seq {
+			t.Fatalf("batch %d: max_seq = %d, want %d (batch tail)", batch, got, results[len(results)-1].Row.Seq)
+		}
+		if got := store.reservedSeqFor("group:track"); got != 100 {
+			t.Fatalf("batch %d: reserved_seq = %d, want 100", batch, got)
+		}
+		store.requireWrittenWatermark(t, "group:track")
+	}
+}
+
+// TestSegmentFailedBatchRestoresBothWatermarks: a batch that reserved a block and
+// then failed to insert must roll the reservation back too, so max_seq does not
+// move, reserved_seq does not leak a block, and the retry gets the same seqs.
+func TestSegmentFailedBatchRestoresBothWatermarks(t *testing.T) {
+	store := newFakeStore()
+	store.failInsertCall = 1
+	store.failInsertErr = errors.New("injected insert failure")
+	batcher := newTestBatcher(t, store, Config{SegmentSize: 100, MaxBatch: 32, Attempts: 1})
+
+	if _, err := batcher.Submit(context.Background(), testItem("group:rb", "alice", "cmid-rb-1", "hash-rb-1")); err == nil {
+		t.Fatal("first submit must fail with the injected insert error")
+	}
+	if got := store.maxSeqFor("group:rb"); got != 0 {
+		t.Fatalf("max_seq = %d, want 0: a rolled-back batch must not advance the written watermark", got)
+	}
+	if got := store.reservedSeqFor("group:rb"); got != 0 {
+		t.Fatalf("reserved_seq = %d, want 0: a rolled-back batch must return its block", got)
+	}
+	if got := store.countRows(); got != 0 {
+		t.Fatalf("rows = %d, want 0", got)
+	}
+
+	// The retry reserves again from the same point: the failed block is not lost.
+	result, err := batcher.Submit(context.Background(), testItem("group:rb", "alice", "cmid-rb-2", "hash-rb-2"))
+	if err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if result.Row.Seq != 1 {
+		t.Fatalf("retry seq = %d, want 1 (the failed reservation was released)", result.Row.Seq)
+	}
+	if got := store.maxSeqFor("group:rb"); got != 1 {
+		t.Fatalf("max_seq = %d, want 1", got)
+	}
+	if got := store.reservedSeqFor("group:rb"); got != 100 {
+		t.Fatalf("reserved_seq = %d, want 100", got)
+	}
+	store.requireWrittenWatermark(t, "group:rb")
 }
 
 // TestSegmentRefillsAfterExhaustion: filling all 100 seqs of the first segment
@@ -875,13 +1062,13 @@ func TestSegmentRefillsAfterExhaustion(t *testing.T) {
 	batcher := newTestBatcher(t, store, Config{SegmentSize: 100, MaxBatch: 32})
 
 	first := executeTestBatches(t, batcher, "group:seg", 0, 100, 10)
-	if got := store.seqAllocCalls(); got != 1 {
-		t.Fatalf("AllocateSeqRange calls after 100 messages = %d, want 1", got)
+	if got := store.reserveSeqCalls(); got != 1 {
+		t.Fatalf("ReserveSeqRange calls after 100 messages = %d, want 1", got)
 	}
 	second := executeTestBatches(t, batcher, "group:seg", 100, 10, 10)
 
-	if got := store.seqAllocCalls(); got != 2 {
-		t.Fatalf("AllocateSeqRange calls after 110 messages = %d, want 2 (second segment)", got)
+	if got := store.reserveSeqCalls(); got != 2 {
+		t.Fatalf("ReserveSeqRange calls after 110 messages = %d, want 2 (second segment)", got)
 	}
 	if got := first[99].Row.Seq; got != 100 {
 		t.Fatalf("last seq of the first segment = %d, want 100", got)
@@ -891,8 +1078,11 @@ func TestSegmentRefillsAfterExhaustion(t *testing.T) {
 			t.Fatalf("second segment message %d seq = %d, want %d", i, result.Row.Seq, want)
 		}
 	}
-	if got := store.maxSeqFor("group:seg"); got != 200 {
-		t.Fatalf("max_seq = %d, want 200", got)
+	if got := store.maxSeqFor("group:seg"); got != 110 {
+		t.Fatalf("max_seq = %d, want 110 (last written seq)", got)
+	}
+	if got := store.reservedSeqFor("group:seg"); got != 200 {
+		t.Fatalf("reserved_seq = %d, want 200", got)
 	}
 }
 
@@ -916,6 +1106,12 @@ func TestSegmentsDisabledAllocatesPerBatch(t *testing.T) {
 	if got := store.maxSeqFor("group:off"); got != 30 {
 		t.Fatalf("max_seq = %d, want 30 (no reservation beyond the last batch)", got)
 	}
+	if got := store.reservedSeqFor("group:off"); got != 30 {
+		t.Fatalf("reserved_seq = %d, want 30 (segments off: both watermarks move together)", got)
+	}
+	if got := store.reserveSeqCalls(); got != 0 {
+		t.Fatalf("ReserveSeqRange calls = %d, want 0 when segments are off", got)
+	}
 }
 
 // TestSegmentRestartLeavesHoles simulates a process exit with an unconsumed
@@ -934,8 +1130,8 @@ func TestSegmentRestartLeavesHoles(t *testing.T) {
 	afterRestart := newTestBatcher(t, store, Config{SegmentSize: 100, MaxBatch: 32})
 	second := executeTestBatches(t, afterRestart, "group:restart", 30, 10, 10)
 
-	if got := store.seqAllocCalls(); got != 2 {
-		t.Fatalf("AllocateSeqRange calls = %d, want 2 (a new segment after restart)", got)
+	if got := store.reserveSeqCalls(); got != 2 {
+		t.Fatalf("ReserveSeqRange calls = %d, want 2 (a new segment after restart)", got)
 	}
 	for i, result := range second {
 		if want := int64(101 + i); result.Row.Seq != want {
@@ -961,9 +1157,16 @@ func TestSegmentRestartLeavesHoles(t *testing.T) {
 			t.Fatalf("seq %d must have been wasted by the restart (hole)", seq)
 		}
 	}
-	if got := store.maxSeqFor("group:restart"); got != 200 {
-		t.Fatalf("max_seq = %d, want 200", got)
+	// The hole lives in the seq stream (and in reserved_seq); max_seq still
+	// tracks the greatest written seq, so read paths are unaffected by the
+	// wasted block.
+	if got := store.maxSeqFor("group:restart"); got != 110 {
+		t.Fatalf("max_seq = %d, want 110 (last written seq after restart)", got)
 	}
+	if got := store.reservedSeqFor("group:restart"); got != 200 {
+		t.Fatalf("reserved_seq = %d, want 200 (both blocks reserved)", got)
+	}
+	store.requireWrittenWatermark(t, "group:restart")
 }
 
 // TestSegmentLeftoverIsAbandoned: when the block's remainder cannot cover the
@@ -976,14 +1179,20 @@ func TestSegmentLeftoverIsAbandoned(t *testing.T) {
 	first := executeTestBatches(t, batcher, "group:leftover", 0, 6, 6)
 	second := executeTestBatches(t, batcher, "group:leftover", 6, 6, 6)
 
-	if got := store.seqAllocCalls(); got != 2 {
-		t.Fatalf("AllocateSeqRange calls = %d, want 2 (6 does not fit the 4 left)", got)
+	if got := store.reserveSeqCalls(); got != 2 {
+		t.Fatalf("ReserveSeqRange calls = %d, want 2 (6 does not fit the 4 left)", got)
 	}
 	if first[5].Row.Seq != 6 || second[0].Row.Seq != 11 {
 		t.Fatalf("seqs = %d..%d then %d.., want 1..6 then 11..", first[0].Row.Seq, first[5].Row.Seq, second[0].Row.Seq)
 	}
 	if got := store.seqsFor("group:leftover"); len(got) != 12 {
 		t.Fatalf("rows = %v, want 12 rows", got)
+	}
+	if got := store.maxSeqFor("group:leftover"); got != 16 {
+		t.Fatalf("max_seq = %d, want 16 (last written seq; the abandoned 7..10 are a reserved hole)", got)
+	}
+	if got := store.reservedSeqFor("group:leftover"); got != 20 {
+		t.Fatalf("reserved_seq = %d, want 20", got)
 	}
 }
 
@@ -996,8 +1205,11 @@ func TestSegmentSmallerThanBatchFallsBack(t *testing.T) {
 
 	results := executeTestBatches(t, batcher, "group:tiny", 0, 10, 10)
 
-	if got := store.seqAllocCalls(); got != 1 {
-		t.Fatalf("AllocateSeqRange calls = %d, want 1 (per-batch fallback)", got)
+	if got := store.reserveSeqCalls(); got != 1 {
+		t.Fatalf("ReserveSeqRange calls = %d, want 1 (per-batch fallback reserves exactly one batch)", got)
+	}
+	if got := store.seqAllocCalls(); got != 0 {
+		t.Fatalf("AllocateSeqRange calls = %d, want 0 (the fallback still keeps max_seq written-only)", got)
 	}
 	for i, result := range results {
 		if want := int64(i + 1); result.Row.Seq != want {
@@ -1006,6 +1218,9 @@ func TestSegmentSmallerThanBatchFallsBack(t *testing.T) {
 	}
 	if got := store.maxSeqFor("group:tiny"); got != 10 {
 		t.Fatalf("max_seq = %d, want 10", got)
+	}
+	if got := store.reservedSeqFor("group:tiny"); got != 10 {
+		t.Fatalf("reserved_seq = %d, want 10 (per-batch reservation equals the batch)", got)
 	}
 }
 
@@ -1056,11 +1271,14 @@ func TestSegmentsAreIndependentPerConversation(t *testing.T) {
 				t.Fatalf("conversation %d missing seq %d in %v", c, seq, seqs[c])
 			}
 		}
-		if got := store.maxSeqFor(conversationID); got != 100 {
-			t.Fatalf("conversation %d max_seq = %d, want 100", c, got)
+		if got := store.maxSeqFor(conversationID); got != perConversation {
+			t.Fatalf("conversation %d max_seq = %d, want %d (last written seq)", c, got, perConversation)
+		}
+		if got := store.reservedSeqFor(conversationID); got != 100 {
+			t.Fatalf("conversation %d reserved_seq = %d, want 100", c, got)
 		}
 	}
-	if got := store.seqAllocCalls(); got != conversations {
-		t.Fatalf("AllocateSeqRange calls = %d, want %d (one segment per conversation)", got, conversations)
+	if got := store.reserveSeqCalls(); got != conversations {
+		t.Fatalf("ReserveSeqRange calls = %d, want %d (one segment per conversation)", got, conversations)
 	}
 }

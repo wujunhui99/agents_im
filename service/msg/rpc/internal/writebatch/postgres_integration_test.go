@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -412,5 +413,163 @@ func TestPostgresFindByIdempotencyKeys(t *testing.T) {
 	if found[model.IdempotencyKey{SenderID: "alice", ClientMsgID: "cmid-0"}].Seq != 1 ||
 		found[model.IdempotencyKey{SenderID: "alice", ClientMsgID: "cmid-1"}].Seq != 2 {
 		t.Fatalf("unexpected seqs in %+v", found)
+	}
+}
+
+// ---- seq 号段：reserved_seq 与 max_seq 拆分（issue #704 读路径修复） ----------
+
+// threadWatermarks reads both seq watermarks of a conversation row.
+func threadWatermarks(t *testing.T, env *integrationEnv, conversationID string) (maxSeq, reservedSeq int64) {
+	t.Helper()
+	ctx := context.Background()
+	if err := env.store.QueryRowCtx(ctx, &maxSeq,
+		`select max_seq from conversation_threads where conversation_id = $1`, conversationID); err != nil {
+		t.Fatalf("thread max_seq: %v", err)
+	}
+	if err := env.store.QueryRowCtx(ctx, &reservedSeq,
+		`select reserved_seq from conversation_threads where conversation_id = $1`, conversationID); err != nil {
+		t.Fatalf("thread reserved_seq: %v", err)
+	}
+	return maxSeq, reservedSeq
+}
+
+// requireWrittenMaxSeq asserts the invariant the read paths rely on: max_seq is
+// the greatest seq actually present in messages (reserved headroom stays in
+// reserved_seq), and reserved_seq is never behind it.
+func requireWrittenMaxSeq(t *testing.T, env *integrationEnv, conversationID string) {
+	t.Helper()
+	var writtenMax int64
+	if err := env.store.QueryRowCtx(context.Background(), &writtenMax,
+		`select coalesce(max(seq), 0) from messages where conversation_id = $1`, conversationID); err != nil {
+		t.Fatalf("max(seq): %v", err)
+	}
+	maxSeq, reservedSeq := threadWatermarks(t, env, conversationID)
+	if maxSeq != writtenMax {
+		t.Fatalf("conversation_threads.max_seq = %d, want %d (greatest written seq; reserved headroom must not leak into it)", maxSeq, writtenMax)
+	}
+	if reservedSeq < maxSeq {
+		t.Fatalf("reserved_seq = %d, want >= max_seq %d", reservedSeq, maxSeq)
+	}
+}
+
+// TestPostgresSegmentKeepsMaxSeqAsWrittenWatermark drives SegmentSize=100 with
+// three batches of 10 and checks the real columns: one 100-seq reservation,
+// contiguous written seqs 1..30, reserved_seq=100 and max_seq=30. It also checks
+// that UpdateAfterMessage's max_seq = seq guard still hits the batch tail (the
+// sync-preview regression this fix removes) and ignores an older seq.
+func TestPostgresSegmentKeepsMaxSeqAsWrittenWatermark(t *testing.T) {
+	env := newIntegrationEnv(t, nil)
+	batcher := newIntegrationBatcher(t, env, Config{SegmentSize: 100, MaxBatch: 32, Window: time.Millisecond})
+	conversationID := fmt.Sprintf("%s%d", integrationConversationPrefix, time.Now().UnixNano())
+	ctx := context.Background()
+
+	var results []Result
+	for i := 0; i < 30; i++ {
+		result, err := batcher.Submit(ctx, integrationItem(conversationID, "alice",
+			fmt.Sprintf("cmid-seg-%d", i), fmt.Sprintf("hash-seg-%d", i)))
+		if err != nil {
+			t.Fatalf("submit %d: %v", i, err)
+		}
+		results = append(results, result)
+	}
+	for i, result := range results {
+		if want := int64(i + 1); result.Row.Seq != want {
+			t.Fatalf("message %d seq = %d, want %d", i, result.Row.Seq, want)
+		}
+	}
+	maxSeq, reservedSeq := threadWatermarks(t, env, conversationID)
+	if maxSeq != 30 {
+		t.Fatalf("max_seq = %d, want 30 (greatest written seq, not the reserved high)", maxSeq)
+	}
+	if reservedSeq != 100 {
+		t.Fatalf("reserved_seq = %d, want 100 (one 100-seq block)", reservedSeq)
+	}
+	requireWrittenMaxSeq(t, env, conversationID)
+
+	tail := results[len(results)-1].Row
+	older := results[0].Row
+	tailID := strconv.FormatInt(tail.MessageId, 10)
+	if err := env.threads.UpdateAfterMessage(ctx, conversationID, tailID, tail.Seq, tail.ClientSendTime.Time); err != nil {
+		t.Fatalf("UpdateAfterMessage(tail): %v", err)
+	}
+	var lastMessageID string
+	if err := env.store.QueryRowCtx(ctx, &lastMessageID,
+		`select last_message_id from conversation_threads where conversation_id = $1`, conversationID); err != nil {
+		t.Fatalf("last_message_id: %v", err)
+	}
+	if lastMessageID != tailID {
+		t.Fatalf("last_message_id = %q, want the batch tail %q: max_seq must be the written watermark", lastMessageID, tailID)
+	}
+
+	// An older message replayed after the tail must not move the preview back:
+	// max_seq is 30, so the max_seq = seq guard does not match seq 1.
+	if err := env.threads.UpdateAfterMessage(ctx, conversationID, strconv.FormatInt(older.MessageId, 10), older.Seq, older.ClientSendTime.Time); err != nil {
+		t.Fatalf("UpdateAfterMessage(older): %v", err)
+	}
+	if err := env.store.QueryRowCtx(ctx, &lastMessageID,
+		`select last_message_id from conversation_threads where conversation_id = $1`, conversationID); err != nil {
+		t.Fatalf("last_message_id after replay: %v", err)
+	}
+	if lastMessageID != tailID {
+		t.Fatalf("last_message_id = %q after replaying seq 1, want %q", lastMessageID, tailID)
+	}
+}
+
+// TestPostgresSegmentRestartHolesStayOutOfMaxSeq simulates a process exit with an
+// unconsumed block: the next Batcher reserves a NEW block, so the seq stream has a
+// hole (31..100), while max_seq stays continuous with the written rows and the
+// preview guard keeps working after the restart.
+func TestPostgresSegmentRestartHolesStayOutOfMaxSeq(t *testing.T) {
+	env := newIntegrationEnv(t, nil)
+	conversationID := fmt.Sprintf("%s%d", integrationConversationPrefix, time.Now().UnixNano())
+	ctx := context.Background()
+
+	before := newIntegrationBatcher(t, env, Config{SegmentSize: 100, MaxBatch: 32})
+	for i := 0; i < 30; i++ {
+		if _, err := before.Submit(ctx, integrationItem(conversationID, "alice",
+			fmt.Sprintf("cmid-restart-%d", i), fmt.Sprintf("hash-restart-%d", i))); err != nil {
+			t.Fatalf("submit before restart %d: %v", i, err)
+		}
+	}
+	if maxSeq, reservedSeq := threadWatermarks(t, env, conversationID); maxSeq != 30 || reservedSeq != 100 {
+		t.Fatalf("before restart: max_seq/reserved_seq = %d/%d, want 30/100", maxSeq, reservedSeq)
+	}
+
+	// A fresh Batcher over the same database: the old process's in-memory block
+	// (31..100) is gone, exactly as after a crash.
+	after := newIntegrationBatcher(t, env, Config{SegmentSize: 100, MaxBatch: 32})
+	var last Result
+	for i := 0; i < 5; i++ {
+		result, err := after.Submit(ctx, integrationItem(conversationID, "alice",
+			fmt.Sprintf("cmid-restart2-%d", i), fmt.Sprintf("hash-restart2-%d", i)))
+		if err != nil {
+			t.Fatalf("submit after restart %d: %v", i, err)
+		}
+		if want := int64(101 + i); result.Row.Seq != want {
+			t.Fatalf("post-restart seq = %d, want %d (the wasted 31..100 stay a hole)", result.Row.Seq, want)
+		}
+		last = result
+	}
+
+	maxSeq, reservedSeq := threadWatermarks(t, env, conversationID)
+	if maxSeq != 105 {
+		t.Fatalf("max_seq = %d, want 105 (last written seq after restart)", maxSeq)
+	}
+	if reservedSeq != 200 {
+		t.Fatalf("reserved_seq = %d, want 200 (two blocks reserved)", reservedSeq)
+	}
+	requireWrittenMaxSeq(t, env, conversationID)
+
+	tailID := strconv.FormatInt(last.Row.MessageId, 10)
+	if err := env.threads.UpdateAfterMessage(ctx, conversationID, tailID, last.Row.Seq, last.Row.ClientSendTime.Time); err != nil {
+		t.Fatalf("UpdateAfterMessage after restart: %v", err)
+	}
+	var lastMessageID string
+	if err := env.store.QueryRowCtx(ctx, &lastMessageID,
+		`select last_message_id from conversation_threads where conversation_id = $1`, conversationID); err != nil {
+		t.Fatalf("last_message_id after restart: %v", err)
+	}
+	if lastMessageID != tailID {
+		t.Fatalf("last_message_id = %q after restart, want %q", lastMessageID, tailID)
 	}
 }

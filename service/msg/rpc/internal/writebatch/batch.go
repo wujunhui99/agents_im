@@ -40,16 +40,30 @@
 // batch. No API change: the ACK still carries the real seq of every row and the
 // multi-row INSERT still shares the batch transaction.
 //
-// The cost is holes. A process that exits with an unconsumed block wastes its
-// remainder (at most SegmentSize-1 seqs), and a batch larger than the block's
-// remainder abandons that remainder and starts a new block, so clients must pull
-// by seq and tolerate missing numbers. Seqs stay unique (each block is disjoint);
-// with several replicas commits of different instances may interleave, and
-// conversation_threads.max_seq becomes the reserved high-water mark rather than
-// the last written seq. The block reservation runs inside the same transaction
-// as the rows it serves: a rolled-back batch also rolls back the block it just
-// reserved, and the block only becomes visible to later batches after that
-// transaction commits.
+// The reserved block lives in its own column. conversation_threads has two
+// watermarks: reserved_seq (the reserved upper bound, advanced only by
+// ReserveSeqRange) and max_seq (the greatest WRITTEN seq, advanced in the batch
+// transaction by AdvanceMaxSeq after the rows are inserted). Read paths
+// (unreadCount, maxSeq, lastMessage, markRead's upper bound) keep reading
+// max_seq, so turning segments on no longer inflates unread counts or freezes
+// the conversation preview. Without segments AllocateSeqRange advances max_seq
+// directly, so max_seq continues to equal the last written seq.
+//
+// The cost is holes: a process that exits with an unconsumed block wastes its
+// remainder (at most SegmentSize-1 seqs) and a batch larger than the block's
+// remainder abandons that remainder and starts a new block, so some seq numbers
+// (and the reserved watermark) skip ahead. Seqs stay unique (each block is
+// disjoint) while max_seq stays continuous with the written rows: every
+// committed batch advances it to its own greatest written seq, so clients that
+// pull by seq < max_seq never miss a message. With several
+// replicas commits of different instances may interleave; a late batch from an
+// older block still writes its rows but cannot move max_seq backwards
+// (greatest), which is exactly the same "seq order may differ from commit order"
+// caveat as before.
+//
+// The block reservation runs inside the same transaction as the rows it serves:
+// a rolled-back batch also rolls back the block it just reserved, and the block
+// only becomes visible to later batches after that transaction commits.
 //
 // The batch transaction runs on its own bounded context rather than the caller's:
 // one client disconnecting must not abort rows that other callers' requests in
@@ -122,9 +136,12 @@ type Config struct {
 	// SegmentSize enables Postgres seq segment pre-allocation. 0 (default) keeps
 	// the per-batch `update ... max_seq + N` exact behaviour. >0 reserves one
 	// block of SegmentSize seqs per conversation and hands batches out of it, so
-	// the UPDATE runs once per block. It should be >= MaxBatch (the service config
-	// rejects smaller values); a batch that does not fit the configured size
-	// falls back to the per-batch allocation as a defence.
+	// the reservation UPDATE runs once per block. It should be >= MaxBatch (the
+	// service config rejects smaller values); a batch that does not fit the
+	// configured size falls back to the per-batch allocation as a defence.
+	// Either way the segment only advances reserved_seq: max_seq is advanced in
+	// the same transaction to the greatest seq this batch actually wrote, so the
+	// read paths keep seeing the last written seq (see the package comment).
 	SegmentSize int
 }
 
@@ -508,6 +525,18 @@ func (b *Batcher) executeOnce(conversationID string, batch []*request) error {
 			written++
 		}
 
+		// The rows are in: move the WRITTEN watermark to this batch's greatest seq.
+		// Segments only ever advanced reserved_seq, so without this max_seq would
+		// lag behind and read paths (unread / preview / markRead bound) would stop
+		// at the previous batch. Same transaction as the insert: a rollback takes
+		// the max_seq bump with it, and a late batch from an older block cannot
+		// move the watermark backwards (greatest in AdvanceMaxSeq).
+		if b.cfg.SegmentSize > 0 {
+			if err := threads.AdvanceMaxSeq(ctx, conversationID, firstSeq+int64(len(fresh))-1); err != nil {
+				return err
+			}
+		}
+
 		// Siblings of an inserted leader share its committed row.
 		for _, req := range batch {
 			if req.duplicateOf == nil {
@@ -536,10 +565,13 @@ func (b *Batcher) executeOnce(conversationID string, batch []*request) error {
 
 // reserveSeq hands out count consecutive seqs for one batch and must be called
 // inside the batch transaction. With segments enabled it serves the batch from
-// the conversation's in-memory block, reserving a new block (one UPDATE) only
-// when the current one cannot cover the batch. The returned reservation is
-// installed by the caller after commit, so a rolled-back transaction cannot
-// publish a block the database did not reserve.
+// the conversation's in-memory block, reserving a new block (one ReserveSeqRange
+// UPDATE) only when the current one cannot cover the batch. The returned
+// reservation is installed by the caller after commit, so a rolled-back
+// transaction cannot publish a block the database did not reserve.
+//
+// Reservation never advances max_seq; the caller advances the written watermark
+// with AdvanceMaxSeq once the rows are inserted (see executeOnce).
 func (b *Batcher) reserveSeq(ctx context.Context, threads model.ConversationThreadsModel, conversationID string, conversation model.UpsertConversationParams, count int) (*seqReservation, error) {
 	if b.cfg.SegmentSize > 0 && count <= b.cfg.SegmentSize {
 		b.segmentsMu.Lock()
@@ -556,27 +588,46 @@ func (b *Batcher) reserveSeq(ctx context.Context, threads model.ConversationThre
 		}
 		b.segmentsMu.Unlock()
 
-		lastSeq, err := threads.AllocateSeqRange(ctx, conversationID, conversation, b.cfg.SegmentSize)
+		// First write of the conversation (or a stale block): make sure the row
+		// exists, then reserve a fresh block. This is the only allocation
+		// statement per block; later batches of the block touch no thread row.
+		if err := threads.EnsureConversation(ctx, conversationID, conversation); err != nil {
+			return nil, err
+		}
+		upper, err := threads.ReserveSeqRange(ctx, conversationID, b.cfg.SegmentSize)
 		if err != nil {
 			return nil, err
 		}
 		observability.RecordSeqSegmentAlloc()
-		first := lastSeq - int64(b.cfg.SegmentSize) + 1
+		first := upper - int64(b.cfg.SegmentSize) + 1
 		return &seqReservation{
 			first:   first,
 			segment: true,
 			next:    first + int64(count),
-			high:    lastSeq,
+			high:    upper,
 		}, nil
 	}
 
-	// Segments disabled (the default, byte-for-byte the old behaviour) or a batch
-	// larger than the configured block (defence): one allocation per batch.
-	lastSeq, err := threads.AllocateSeqRange(ctx, conversationID, conversation, count)
+	// Segments disabled (the default, byte-for-byte the old behaviour) ...
+	if b.cfg.SegmentSize == 0 {
+		lastSeq, err := threads.AllocateSeqRange(ctx, conversationID, conversation, count)
+		if err != nil {
+			return nil, err
+		}
+		return &seqReservation{first: lastSeq - int64(count) + 1}, nil
+	}
+
+	// ... or a batch larger than the configured block (defence): reserve exactly
+	// this batch. It still only advances reserved_seq, and AdvanceMaxSeq after
+	// the insert keeps max_seq equal to the written watermark.
+	if err := threads.EnsureConversation(ctx, conversationID, conversation); err != nil {
+		return nil, err
+	}
+	upper, err := threads.ReserveSeqRange(ctx, conversationID, count)
 	if err != nil {
 		return nil, err
 	}
-	return &seqReservation{first: lastSeq - int64(count) + 1}, nil
+	return &seqReservation{first: upper - int64(count) + 1}, nil
 }
 
 // installSeqReservation publishes a block after its transaction committed. A
