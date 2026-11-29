@@ -1436,3 +1436,27 @@ go build ./... && go test ./... -count=1 && go vet ./...
 go test -race ./service/msg/rpc/internal/writebatch -count=1
 kubectl kustomize deploy/k8s >/dev/null
 ```
+
+## 22. PG 号段 A/B 实测（lead，2026-11-29）
+
+镜像 `msg-rpc:segment-msgopt`，同一脚本 30s、10 并发、单群：
+
+| 指标 | SegmentSize=0（关） | SegmentSize=100（开） | 变化 |
+|---|---|---|---|
+| 吞吐 | 389.6 msg/s | **429.1 msg/s** | **+10.1%** |
+| P50 | 21.7 ms | **19.5 ms** | -10% |
+| P95/P99 | 39.0 / 48.1 | 35.9 / 44.5 | 略降 |
+| 500/503 | 364 / 225 | **44 / 24** | 大幅减少 |
+| msg-rpc CPU | 22.5% | 22.4% | 持平 |
+| postgres CPU | 19.9% | 17.9% | -10% |
+| maxSeq vs 成功数 | 11696 / 11696（连续） | **13200 / 12880（差 320）** | 出现预留空洞 |
+
+结论：号段把 seq 分配的 DB 往返从"每批一次"降到"每 100 条一次"，吞吐 +10%、PG CPU -10%、shedding 减少。
+
+**但读路径语义被破坏**（子任务已警告）：`conversation_threads.max_seq` 变成"已预留上界"，`unreadCount = maxSeq - last_read_seq` 会偏大（实测 13200 vs 实际 12880），会话列表末条/时间可能停滞，`markRead` 上界放宽。因此：
+
+- 当前**默认关闭**（`SegmentSize: 0`），仅用于压测；
+- 生产启用前，必须把"预留水位"拆到独立列（如 `reserved_seq`），让 `max_seq` 继续表示"最大已写 seq"；
+- 回滚：`MESSAGES_WRITE_BATCH_SEGMENT_SIZE=0`，无需换镜像。
+
+镜像归档：`/opt/agents-im/images/msg-rpc-segment-msgopt.tar`。
