@@ -13,6 +13,8 @@ import (
 type fakeStore struct {
 	mu     sync.Mutex
 	values map[string]string
+	gets   int
+	sets   int
 	getErr error
 	setErr error
 	ttl    time.Duration
@@ -23,6 +25,7 @@ func newFakeStore() *fakeStore { return &fakeStore{values: map[string]string{}} 
 func (s *fakeStore) Get(_ context.Context, key string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.gets++
 	if s.getErr != nil {
 		return "", s.getErr
 	}
@@ -36,6 +39,7 @@ func (s *fakeStore) Get(_ context.Context, key string) (string, error) {
 func (s *fakeStore) Set(_ context.Context, key, value string, ttl time.Duration) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.sets++
 	if s.setErr != nil {
 		return s.setErr
 	}
@@ -150,4 +154,150 @@ func TestInvalidateDropsEntry(t *testing.T) {
 	if _, ok := cache.Get(ctx, "usr_alice", "usr_bob"); ok {
 		t.Fatal("expected a miss after invalidate")
 	}
+}
+
+// --- L1 (process-local) coverage -------------------------------------------
+
+// TestLocalCacheSkipsRedisForFriend: a warm positive relation is answered without
+// touching Redis.
+func TestLocalCacheSkipsRedisForFriend(t *testing.T) {
+	store := newFakeStore()
+	cache := New(store, "", 0, WithLocalCache(time.Minute, 16))
+	ctx := context.Background()
+
+	cache.Set(ctx, "usr_alice", "usr_bob", true)
+	for i := 0; i < 10; i++ {
+		if friends, ok := cache.Get(ctx, "usr_bob", "usr_alice"); !ok || !friends {
+			t.Fatalf("lookup %d = (%v,%v), want (true,true)", i, friends, ok)
+		}
+	}
+	if store.gets != 0 {
+		t.Fatalf("L1 hits issued %d Redis GETs, want 0", store.gets)
+	}
+}
+
+// TestLocalCacheDoesNotCacheNonFriend pins the positive-only rule: a "not
+// friends" answer is never stored in L1, so it keeps going to Redis (which does
+// cache it as "0").
+func TestLocalCacheDoesNotCacheNonFriend(t *testing.T) {
+	store := newFakeStore()
+	cache := New(store, "", 0, WithLocalCache(time.Minute, 16))
+	ctx := context.Background()
+
+	cache.Set(ctx, "usr_alice", "usr_bob", false)
+	if cache.local.Len() != 0 {
+		t.Fatal("a negative relation must not be written to L1")
+	}
+	for i := 0; i < 3; i++ {
+		friends, ok := cache.Get(ctx, "usr_alice", "usr_bob")
+		if !ok || friends {
+			t.Fatalf("lookup %d = (%v,%v), want (false,true)", i, friends, ok)
+		}
+	}
+	if store.gets != 3 {
+		t.Fatalf("negative lookups hit Redis %d times, want 3 (never served by L1)", store.gets)
+	}
+}
+
+func TestLocalCacheDisabledByDefault(t *testing.T) {
+	store := newFakeStore()
+	cache := New(store, "", 0)
+	if cache.local != nil {
+		t.Fatal("L1 must be disabled unless WithLocalCache is passed")
+	}
+	ctx := context.Background()
+	cache.Set(ctx, "usr_alice", "usr_bob", true)
+	if _, ok := cache.Get(ctx, "usr_alice", "usr_bob"); !ok {
+		t.Fatal("expected a Redis hit")
+	}
+	if store.gets != 1 {
+		t.Fatalf("Redis GETs = %d, want 1", store.gets)
+	}
+}
+
+func TestLocalCacheTTLExpiryReturnsToRedis(t *testing.T) {
+	store := newFakeStore()
+	cache := New(store, "", 0, WithLocalCache(20*time.Millisecond, 16))
+	ctx := context.Background()
+
+	cache.Set(ctx, "usr_alice", "usr_bob", true)
+	if friends, ok := cache.Get(ctx, "usr_alice", "usr_bob"); !ok || !friends {
+		t.Fatalf("warm lookup = (%v,%v), want (true,true)", friends, ok)
+	}
+	if store.gets != 0 {
+		t.Fatalf("warm L1 GETs = %d, want 0", store.gets)
+	}
+	time.Sleep(60 * time.Millisecond)
+	if friends, ok := cache.Get(ctx, "usr_alice", "usr_bob"); !ok || !friends {
+		t.Fatalf("post-expiry lookup = (%v,%v), want (true,true)", friends, ok)
+	}
+	if store.gets != 1 {
+		t.Fatalf("post-expiry Redis GETs = %d, want 1", store.gets)
+	}
+}
+
+func TestLocalCacheCapacityEviction(t *testing.T) {
+	store := newFakeStore()
+	cache := New(store, "", 0, WithLocalCache(time.Minute, 2))
+	ctx := context.Background()
+
+	cache.Set(ctx, "usr_1", "usr_2", true)
+	cache.Set(ctx, "usr_1", "usr_3", true)
+	if _, ok := cache.Get(ctx, "usr_1", "usr_2"); !ok { // touch usr_1/usr_2
+		t.Fatal("expected an L1 hit")
+	}
+	cache.Set(ctx, "usr_1", "usr_4", true) // evicts usr_1/usr_3
+
+	if _, ok := cache.local.Get(pairKey("usr_1", "usr_3")); ok {
+		t.Fatal("usr_1/usr_3 must have been evicted as the LRU entry")
+	}
+	if _, ok := cache.local.Get(pairKey("usr_1", "usr_2")); !ok {
+		t.Fatal("the recently used pair must survive")
+	}
+	if store.gets != 0 {
+		t.Fatalf("eviction test issued %d Redis GETs, want 0", store.gets)
+	}
+}
+
+func TestLocalCacheInvalidateDropsBothLayers(t *testing.T) {
+	store := newFakeStore()
+	cache := New(store, "", 0, WithLocalCache(time.Minute, 16))
+	ctx := context.Background()
+
+	cache.Set(ctx, "usr_alice", "usr_bob", true)
+	if _, ok := cache.Get(ctx, "usr_alice", "usr_bob"); !ok {
+		t.Fatal("expected an L1 hit")
+	}
+	cache.Invalidate(ctx, "usr_bob", "usr_alice")
+	if cache.local.Len() != 0 {
+		t.Fatal("Invalidate must drop the L1 entry")
+	}
+	if _, ok := cache.Get(ctx, "usr_alice", "usr_bob"); ok {
+		t.Fatal("expected a miss after invalidate")
+	}
+}
+
+func TestLocalCacheConcurrentAccess(t *testing.T) {
+	store := newFakeStore()
+	cache := New(store, "", 0, WithLocalCache(2*time.Millisecond, 8))
+	ctx := context.Background()
+	cache.Set(ctx, "usr_alice", "usr_bob", true)
+
+	var wg sync.WaitGroup
+	for worker := 0; worker < 8; worker++ {
+		wg.Add(1)
+		go func(worker int) {
+			defer wg.Done()
+			for i := 0; i < 200; i++ {
+				userB := "usr_" + string(rune('a'+(worker*3+i)%16))
+				cache.Set(ctx, "usr_alice", userB, true)
+				// No hit assertion: another worker may invalidate/expire the pair.
+				_, _ = cache.Get(ctx, "usr_alice", userB)
+				if i%5 == 0 {
+					cache.Invalidate(ctx, "usr_alice", userB)
+				}
+			}
+		}(worker)
+	}
+	wg.Wait()
 }

@@ -113,6 +113,12 @@ type GroupMemberCacheConfig struct {
 	TTLSeconds int `json:",optional"`
 	// KeyPrefix 是缓存 key 前缀，默认 agents_im:group_members。
 	KeyPrefix string `json:",optional"`
+	// LocalTTLMillis 是进程内 L1 的复用窗口（部署 yaml 默认下发 1000ms）。
+	// 0 关闭 L1（回滚开关，之后每次查询都回源 Redis）；L1 无跨副本失效，
+	// 所以该值应远小于 TTLSeconds。
+	LocalTTLMillis int `json:",optional"`
+	// LocalCapacity 是 L1 的最大条目数；0 用默认 10000。
+	LocalCapacity int `json:",optional"`
 }
 
 // RelationCacheConfig 配置单聊好友关系缓存（issue #704 P0-3）。
@@ -123,6 +129,11 @@ type RelationCacheConfig struct {
 	TTLSeconds int `json:",optional"`
 	// KeyPrefix 是缓存 key 前缀，默认 agents_im:relation。
 	KeyPrefix string `json:",optional"`
+	// LocalTTLMillis 是进程内 L1 的复用窗口（部署 yaml 默认下发 1000ms）。
+	// 0 关闭 L1（回滚开关）；L1 只缓存"是好友"，非好友结果不写 L1。
+	LocalTTLMillis int `json:",optional"`
+	// LocalCapacity 是 L1 的最大条目数；0 用默认 10000。
+	LocalCapacity int `json:",optional"`
 }
 
 // SnowflakeConfig 配置 message_id 的 RoutedFlake 生成器。msg HintBits=1（中段最高位单/群区分）。

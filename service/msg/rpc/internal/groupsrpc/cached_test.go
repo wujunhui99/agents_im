@@ -5,8 +5,11 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/membercache"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/rediscache"
 )
 
 // countingLister wraps a ListMembers answer and counts RPCs.
@@ -201,3 +204,92 @@ func TestActiveMemberIDsFiltersAndDeduplicates(t *testing.T) {
 var _ MemberSetCache = (*fakeMemberCache)(nil)
 var _ GroupMemberLister = (*countingLister)(nil)
 var _ = errors.New
+
+// countingRedisStore is a rediscache.Store that records traffic so a test can
+// prove an L1 hit reached neither Redis nor groups-rpc.
+type countingRedisStore struct {
+	mu     sync.Mutex
+	values map[string]string
+	gets   int
+	sets   int
+}
+
+func newCountingRedisStore() *countingRedisStore {
+	return &countingRedisStore{values: map[string]string{}}
+}
+
+func (s *countingRedisStore) Get(_ context.Context, key string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.gets++
+	value, ok := s.values[key]
+	if !ok {
+		return "", rediscache.ErrMiss
+	}
+	return value, nil
+}
+
+func (s *countingRedisStore) Set(_ context.Context, key, value string, _ time.Duration) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sets++
+	s.values[key] = value
+	return nil
+}
+
+func (s *countingRedisStore) Del(_ context.Context, keys ...string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, key := range keys {
+		delete(s.values, key)
+	}
+	return nil
+}
+
+func (s *countingRedisStore) counts() (gets, sets int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.gets, s.sets
+}
+
+// TestCachedListerServedByL1WithoutRedisOrRPC is the end-to-end L1 contract: after
+// the first RPC, repeated sends for a hot group hit neither Redis nor groups-rpc.
+func TestCachedListerServedByL1WithoutRedisOrRPC(t *testing.T) {
+	store := newCountingRedisStore()
+	lister := &countingLister{members: []GroupMemberInfo{
+		{UserID: "usr_alice", State: "active"},
+		{UserID: "usr_bob", State: "active"},
+	}}
+	cache := membercache.New(store, "", 0, membercache.WithLocalCache(time.Minute, 16))
+	cached := NewCachedMemberLister(lister, cache)
+	ctx := context.Background()
+
+	if _, err := cached.ListMembers(ctx, ListMembersRequest{GroupID: "grp_1", RequesterUserID: "usr_alice"}); err != nil {
+		t.Fatalf("warm the caches: %v", err)
+	}
+	if got := lister.callCount(); got != 1 {
+		t.Fatalf("rpc calls = %d, want 1", got)
+	}
+	// The cold lookup is exactly one Redis GET (miss) + one back-fill SET.
+	if gets, sets := store.counts(); gets != 1 || sets != 1 {
+		t.Fatalf("cold redis traffic = %d GET / %d SET, want 1 / 1", gets, sets)
+	}
+
+	for i := 0; i < 10; i++ {
+		resp, err := cached.ListMembers(ctx, ListMembersRequest{GroupID: "grp_1", RequesterUserID: "usr_bob"})
+		if err != nil {
+			t.Fatalf("warm ListMembers: %v", err)
+		}
+		if len(resp.Members) != 2 {
+			t.Fatalf("warm response members = %d, want 2", len(resp.Members))
+		}
+	}
+	if got := lister.callCount(); got != 1 {
+		t.Fatalf("rpc calls after warm reads = %d, want 1", got)
+	}
+	if gets, _ := store.counts(); gets != 1 {
+		t.Fatalf("warm L1 reads issued Redis GETs, total = %d, want the single cold GET", gets)
+	}
+}
+
+var _ rediscache.Store = (*countingRedisStore)(nil)

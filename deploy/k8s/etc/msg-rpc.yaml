@@ -42,11 +42,20 @@ CacheRedis:
 GroupMemberCache:
   TTLSeconds: 45
   Disabled: false
+  # 进程内 L1（issue #704 L1）：热群直接命中本进程 LRU，不再每条消息一次 Redis GET。
+  # 1s 是本地失效窗口（无跨副本 Pub/Sub），Redis 的 45s 语义不变；0 = 关闭 L1（回滚）。
+  LocalTTLMillis: 1000
+  # L1 最大条目数；0 用默认 10000。容量满按 LRU 淘汰。
+  LocalCapacity: 10000
 
 # 单聊好友关系缓存（issue #704 P0-3）：加好友后最迟 60s 才能发单聊（TTL 兜底）。
 RelationCache:
   TTLSeconds: 60
   Disabled: false
+  # 进程内 L1：只缓存"是好友"（非好友不写 L1，避免加好友后被本地负缓存多挡 1s）。
+  # 1s 本地窗口 + Redis 60s；0 = 关闭 L1（回滚）。
+  LocalTTLMillis: 1000
+  LocalCapacity: 10000
 
 # go-zero 自带 tracing：endpoint 由 OTLP collector 注入（空则关闭）。
 Telemetry:

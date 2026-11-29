@@ -32,6 +32,9 @@ const (
 	MetricMessageStateApply = "agents_im_messages_state_apply_total"
 	// 单聊好友关系缓存（msg-rpc SendMessage）：hit/miss/error。
 	MetricRelationCache = "agents_im_relation_cache_total"
+	// msg-rpc 群成员 / 单聊关系的进程内 L1 缓存：kind=group|relation，result=hit|miss。
+	// miss 表示该次查询回源 Redis（L2），因此 hit/miss 直接反映被省掉的 Redis GET。
+	MetricLocalCache = "agents_im_msg_cache_l1_total"
 	// 批量推送（issue #704 P1）每一批的事件数：push batch size / write batch size。
 	// 前者验证下行 RPC 合并效果（1 批 = 1 次 BatchPushEvents），后者验证同会话组提交。
 	MetricPushBatchSize  = "agents_im_messages_push_batch_size"
@@ -47,6 +50,11 @@ const (
 	MetricGatewaySessionCache = "gateway_session_cache_total"
 
 	defaultUnknownLabelValue = "unknown"
+
+	// LocalCacheKindGroup / LocalCacheKindRelation are the "kind" label values of
+	// MetricLocalCache, one per msg-rpc L1 cache.
+	LocalCacheKindGroup    = "group"
+	LocalCacheKindRelation = "relation"
 )
 
 // registry holds only the agents_im business metrics so /metrics output stays
@@ -130,6 +138,11 @@ var (
 		Help: "Single-chat friendship cache lookups by result (hit/miss/error).",
 	}, []string{"result"})
 
+	localCache = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: MetricLocalCache,
+		Help: "In-process L1 cache lookups for membership and relation checks by kind and result (hit/miss).",
+	}, []string{"kind", "result"})
+
 	gatewaySessionCache = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: MetricGatewaySessionCache,
 		Help: "Gateway jti session validation cache lookups by result (hit/miss).",
@@ -176,6 +189,7 @@ func init() {
 		groupMemberCache,
 		messageStateApply,
 		relationCache,
+		localCache,
 		gatewaySessionCache,
 		pushBatchSize,
 		writeBatchSize,
@@ -228,6 +242,12 @@ func RecordGroupMemberCache(result string) {
 // back to friends-rpc.
 func RecordRelationCache(result string) {
 	relationCache.WithLabelValues(labelValue(result)).Inc()
+}
+
+// RecordLocalCache counts one process-local L1 lookup for kind (group / relation)
+// by result (hit / miss). miss means membership/relation was read from Redis.
+func RecordLocalCache(kind, result string) {
+	localCache.WithLabelValues(labelValue(kind), labelValue(result)).Inc()
 }
 
 // RecordGatewaySessionCache counts one jti session validation cache lookup by
