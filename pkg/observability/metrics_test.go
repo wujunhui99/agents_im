@@ -17,6 +17,9 @@ func TestMetricsHandlerExposesPrometheusText(t *testing.T) {
 	RecordPipelineDropped()
 	RecordMessageDelivery("delivered")
 	RecordMessageDelivery("failed")
+	RecordLocalCache(LocalCacheKindGroup, "hit")
+	RecordLocalCache(LocalCacheKindGroup, "hit")
+	RecordLocalCache(LocalCacheKindRelation, "miss")
 
 	rec := httptest.NewRecorder()
 	MetricsHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
@@ -33,6 +36,9 @@ func TestMetricsHandlerExposesPrometheusText(t *testing.T) {
 		"agents_im_messages_pipeline_dropped_total 1",
 		`agents_im_messages_delivery_total{result="delivered"} 1`,
 		`agents_im_messages_delivery_total{result="failed"} 1`,
+		"# TYPE agents_im_msg_cache_l1_total counter",
+		`agents_im_msg_cache_l1_total{kind="group",result="hit"} 2`,
+		`agents_im_msg_cache_l1_total{kind="relation",result="miss"} 1`,
 	} {
 		if !strings.Contains(body, expected) {
 			t.Fatalf("metrics output missing %q:\n%s", expected, body)

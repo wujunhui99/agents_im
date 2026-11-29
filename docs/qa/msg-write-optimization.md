@@ -1125,3 +1125,158 @@ kubectl kustomize deploy/k8s >/dev/null
 DATABASE_URL='postgres://postgres:pg@127.0.0.1:55499/postgres?sslmode=disable' \
   go test -tags integration ./service/msg/rpc/internal/model/ -run TestUpsertStatesPostgres -count=1
 ```
+
+## 19. msg-rpc 群成员 / 单聊关系的进程内 L1 缓存
+
+分支 `refactor/claude/issue-704-l1cache`（从 `d5913159` 创建）。上一轮（§18 之前）给
+msg-rpc 的 SendMessage 加了两层 Redis 缓存：群成员集合
+`agents_im:group_members:{group_id}`（TTL 45s）和单聊好友关系
+`agents_im:relation:{min}:{max}`（TTL 60s）。它们省掉的是 groups-rpc / friends-rpc 的
+RPC，但**每条消息仍然要一次 Redis GET**；在热群、热好友对的压测里这仍是 msg-rpc 写
+路径上固定的网络往返。本节在这两层 Redis（L2）前面再加一层**进程内 L1**，目标是让
+热 key 的消息不再走 Redis。
+
+### 19.1 设计
+
+新增 `service/msg/rpc/internal/localcache`：泛型 `Cache[V]`，`container/list` 实现的
+有界 LRU + 统一 TTL，`sync.Mutex` 保护，无新依赖、无后台 goroutine/定时器。
+
+- `New[V](ttl, capacity)`：`ttl <= 0` 返回 `nil`（L1 关闭）；`capacity <= 0` 用
+  `DefaultCapacity = 10000`。
+- `Get(key) (V, bool)`：命中时把条目移到 LRU 队首；`now >= expiresAt` 视为未命中并
+  就地删除（懒过期，不扫全表）。
+- `Put(key, value)`：已存在则刷新值、TTL 与 LRU 位置；否则插入队首，条目数超过容量
+  时从队尾淘汰最久未使用的条目。
+- `Delete(key)`：给失效钩子用；`Len()/TTL()/Capacity()` 供测试与运维观察。
+- `nil *Cache` 是合法的空缓存：`Get` 恒 miss，`Put/Delete` 是 no-op，调用方无需判空。
+
+**接线**（接口不变，仍是 `groupsrpc.MemberSetCache` / `friendsrpc.RelationCache`）：
+
+- `membercache.Cache`：`New(..., WithLocalCache(ttl, capacity))`。`GetMembers` 先查
+  L1（key = `group_id`，value = 成员 id 集合）；L1 miss 才查 Redis；Redis 命中会**回填
+  L1**；Redis miss 时上层仍调 groups-rpc，成功后 `SetMembers` 同时写 Redis 与 L1。
+  L1 命中的返回切片是共享只读的（唯一调用方只遍历），写入时做一次拷贝，避免调用方
+  持有原始切片后改坏缓存。
+- `relationcache.Cache`：`New(..., WithLocalCache(ttl, capacity))`。key 仍是
+  order-independent 的 `min:max`，value 为 `bool`；L1 miss 查 Redis，Redis 命中
+  `"1"` 回填 L1；`Set` 只在 `friends == true` 时写 L1。
+- `Invalidate`（两个 cache 都有，本轮仍未接 groups/friends 侧钩子）：同时删 L1 与
+  Redis，保证将来接钩子时不会漏掉本地层。
+- 进程内单一 L1 实例吗？不是：成员与关系各一个 `localcache.Cache`，容量/ TTL 各自独
+  立配置，互不挤占。
+
+**只缓存正向结果**：
+
+- 群成员：空集合不写 L1（也不写 Redis，沿用原逻辑）。空集合会拒绝群里所有人，宁可不
+  缓存。错误（Redis 报错、payload 损坏）同样不写 L1。
+- 单聊关系：只缓存 `true`。非好友（`false`）**不写 L1**；Redis 仍按原语义缓存 `"0"`
+  60s。这样"刚加好友"的请求最多只受 Redis 的 60s 窗口影响，不会被本地负缓存再额外
+  多挡 1s。
+- L1 命中只计 `agents_im_msg_cache_l1_total`，不再计 L2 的
+  `agents_im_group_member_cache_total` / `agents_im_relation_cache_total`：后两者现在
+  只统计**真正发生**的 Redis 查询，因此它们的 hit/miss 比例与次数就是 L2 的真实负载。
+
+### 19.2 TTL 与容量
+
+| 项 | 默认 | 配置 | 说明 |
+|---|---|---|---|
+| 群成员 L1 TTL | 1000ms | `GroupMemberCache.LocalTTLMillis` | `0` 关闭 L1 |
+| 单聊关系 L1 TTL | 1000ms | `RelationCache.LocalTTLMillis` | `0` 关闭 L1 |
+| 群成员 L1 容量 | 10000 | `GroupMemberCache.LocalCapacity` | `0` 用默认值 |
+| 单聊关系 L1 容量 | 10000 | `RelationCache.LocalCapacity` | `0` 用默认值 |
+| 群成员 Redis TTL | 45s | `GroupMemberCache.TTLSeconds` | 30–60s 收敛，语义不变 |
+| 单聊 Redis TTL | 60s | `RelationCache.TTLSeconds` | 30–300s 收敛，语义不变 |
+
+三份配置均下发：`deploy/k8s/etc/msg-rpc.yaml`、`etc/msg-rpc.yaml`、
+`scripts/dev/etc/msg-rpc.yaml.tmpl`。**`LocalTTLMillis` 缺省（不写）等于 0，即 L1 关
+闭**——这是有意的：旧 yaml 不会因为升级镜像而悄悄启用新缓存；部署 yaml 显式写 1000。
+`config_test` 会加载 k8s yaml 并锁定 1000ms/10000，防止"struct 加了字段但部署 yaml
+没下发"导致 L1 静默失效。
+
+容量 10000 条按单条 value 估算（成员集合 key 数十字节 + id 切片）在 10MB 量级以内，
+对 msg-rpc 256Mi 的 limit 安全；即便某个实例瞬间出现大量唯一 key，LRU 也会把内存压在
+上限内。
+
+### 19.3 失效语义（重要）
+
+L1 是**纯进程内**缓存，没有 Pub/Sub、没有版本号、没有跨副本失效。因此：
+
+- 群成员变更（加群/退群/被踢）：**本实例**最多 `LocalTTLMillis`（默认 1s）内仍可能命
+  中旧成员集合；L1 过期后回源 Redis，Redis 最长再旧 45s（原有语义）。多副本各自独立，
+  各自的最坏窗口相同。
+- 删好友：同上，L1 最多 1s 旧；而 Redis 里"是好友"的正向条目仍可能保留到 60s（原有
+  语义，未改变）。非好友结果不写 L1，所以**加好友**方向没有额外的 1s 延迟。
+- 不改变鉴权结论的计算方式：命中缓存只是"少回源"，成员/好友校验仍用缓存里的集合/布
+  尔值做判断；缓存不可用（Redis down / L1 关）时依旧 fail-open 回源 RPC，不会因为缓
+  存故障拒消息。
+- 重启进程 = L1 清空，行为退化为"只有 Redis"，无数据迁移问题。
+
+这是明确的取舍：用"变更后最多 1s 的本地陈旧窗口"换掉热 key 每条消息一次 Redis 往返。
+
+### 19.4 指标与预期
+
+新增 `agents_im_msg_cache_l1_total{kind="group|relation",result="hit|miss"}`：
+
+- `hit`：本次查询由 L1 回答，没有 Redis GET。
+- `miss`：L1 未命中，回源 Redis（miss 率同时也近似"被保留的 Redis GET 比例"）。
+
+预期（设计预期，**非实测**；真实 A/B 由 lead 执行，本分支禁止 SSH/部署/压测）：
+
+- 40s 持续压测下，同一批热群 / 热好友对的 L1 命中率应 **>90%**（1s 窗口，客户端持续
+  发消息的间隔远小于 1s；冷启动、成员集合首次加载、L1 过期后的第一次仍会 miss）。
+- Redis GET（群成员 + 关系两类 key）预期下降 **80%+**；对应 msg-rpc 的 Redis 客户端
+  CPU 与网络 syscall 下降。
+- msg-rpc CPU 预期 **-3%~-8%**，吞吐小幅上升，P50 不变或略降（命中路径是 map 查找 +
+  list 移动，无网络）。对 2C4G 的基线（§18：24.9% CPU、310 msg/s）而言，属于"消除
+  固定小开销"的优化，不会改变 PG 仍为瓶颈的结论。
+- 观察项：`agents_im_msg_cache_l1_total` 的 hit 比例、`agents_im_group_member_cache_total`
+  与 `agents_im_relation_cache_total` 的绝对速率（应明显下降）、msg-rpc RSS（应基本
+  不变，容量有界）。
+
+### 19.5 回滚
+
+| 粒度 | 动作 | 效果 |
+|---|---|---|
+| 只关 L1 | `GroupMemberCache.LocalTTLMillis: 0` 与 `RelationCache.LocalTTLMillis: 0`（或只关其中一个）→ 重启 msg-rpc | 立即退回"只走 Redis + RPC"的旧行为，无需回镜像 |
+| 整层缓存 | `GroupMemberCache.Disabled: true` / `RelationCache.Disabled: true` | 连 Redis 层一起关，每条消息回源 RPC |
+| 代码 | revert 本 commit | 接口未变，`WithLocalCache` 不传即旧行为 |
+
+`LocalTTLMillis: 0` 是首选回滚：它只关 L1，Redis 45s/60s 语义与命中率保持不变，可用
+来单独验证 L1 的收益/异常。
+
+### 19.6 测试与验证（本分支实际执行）
+
+```bash
+go build ./... && go test ./... -count=1 && go vet ./...
+go test -race ./service/msg/rpc/internal/{localcache,membercache,relationcache} -count=1
+kubectl kustomize deploy/k8s >/dev/null
+```
+
+单测覆盖：
+
+- `localcache`：Get/Put、TTL 到点即 miss 且删除、Put 刷新 TTL、LRU 淘汰（按"最近使
+  用"而非插入顺序）、容量上限、Delete、`ttl=0` 返回 nil、nil cache 安全、并发读写
+  （-race）。
+- `membercache`：L1 命中后 Redis GET 为 0；默认（不传 `WithLocalCache`）仍逐次走
+  Redis；TTL 过期回源 Redis；容量 2 时第三个群按 LRU 淘汰并在下次访问回源；空集合/
+  Redis 错误/损坏 payload 都不写 L1；Invalidate 同时清两层；并发 Get/Set/Invalidate
+  （-race）。
+- `relationcache`：好友命中不再查 Redis；`false` 不写 L1 且每次都经 Redis（L2 缓存
+  `"0"`）；TTL 过期回源；LRU 淘汰；Invalidate 清两层；并发（-race）。
+- `groupsrpc`：用真实 `membercache` + 计数 Redis fake + 计数 lister 断言"首次 1 次
+  RPC、1 次 Redis GET/SET，之后 10 次热读 0 RPC、0 Redis GET"。
+- `friendsrpc`：用真实 `relationcache` + 计数 fake 断言热好友对 0 RPC / 0 Redis GET，
+  且 friends-rpc 错误不被任何一层缓存。
+- `observability`：新指标 `agents_im_msg_cache_l1_total` 的 kind/result 标签与计数。
+- `config`：k8s yaml 下发 `LocalTTLMillis: 1000` / `LocalCapacity: 10000`（两个 cache
+  各一组）。
+
+### 19.7 未做项
+
+| 项 | 状态 | 原因 |
+|---|---|---|
+| 主动失效（Pub/Sub / 版本号） | 未做 | 需要新增跨服务通道；本轮用 1s TTL 兜底，和 §18.2 的取舍一致 |
+| 负结果短 TTL 本地缓存（非好友） | 未做 | 会让"刚加好友"多等一个本地 TTL；收益（陌生人重试）小于一致性代价，且 Redis 已缓存 `"0"` |
+| L1 命中率 / 内存的进程内自监控 | 未做 | 指标已能从 Prometheus 算命中率；容量有界，不需要额外 gauge |
+| singleflight 合并并发 miss | 未做 | 同一 key 的并发 miss 只会多几次 Redis GET（毫秒级），合并会引入额外同步与错误传播复杂度 |
+| 真实集群压测与 A/B | **待 lead** | 本分支只写代码/单测/文档，禁止 SSH/部署/压测；§19.4 是预期不是测量 |

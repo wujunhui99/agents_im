@@ -35,11 +35,20 @@ func TestDeployMsgRPCConfigBinds(t *testing.T) {
 	if c.GroupMemberCache.TTLSeconds != 45 {
 		t.Fatalf("GroupMemberCache.TTLSeconds = %d, want 45", c.GroupMemberCache.TTLSeconds)
 	}
+	// L1 必须随部署 yaml 下发；0 会静默关闭 L1（回滚开关），所以这里锁定默认值。
+	if c.GroupMemberCache.LocalTTLMillis != 1000 || c.GroupMemberCache.LocalCapacity != 10000 {
+		t.Fatalf("GroupMemberCache L1 = %dms/%d, want 1000ms/10000",
+			c.GroupMemberCache.LocalTTLMillis, c.GroupMemberCache.LocalCapacity)
+	}
 	if c.RelationCache.Disabled {
 		t.Fatal("RelationCache.Disabled = true, want the cache enabled by default")
 	}
 	if c.RelationCache.TTLSeconds != 60 {
 		t.Fatalf("RelationCache.TTLSeconds = %d, want 60", c.RelationCache.TTLSeconds)
+	}
+	if c.RelationCache.LocalTTLMillis != 1000 || c.RelationCache.LocalCapacity != 10000 {
+		t.Fatalf("RelationCache L1 = %dms/%d, want 1000ms/10000",
+			c.RelationCache.LocalTTLMillis, c.RelationCache.LocalCapacity)
 	}
 	if c.FriendsRPC.Target == "" && len(c.FriendsRPC.Endpoints) == 0 {
 		t.Fatal("FriendsRPC is unset in the deploy yaml (single-chat friendship check would fail at boot)")

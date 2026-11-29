@@ -179,9 +179,15 @@ func NewServiceContext(c config.Config) *ServiceContext {
 
 	// Redis 缓存（群成员集合 / 单聊好友关系）：连不上或未配置时缓存自动禁用并
 	// fail-open 回源 RPC，绝不让缓存故障拒绝消息（issue #704 P0-2 / P0-3）。
+	// 前置的进程内 L1（默认 1s / 10000 条）让热群、热好友对不再每条消息一次 Redis GET；
+	// LocalTTLMillis=0 时 L1 关闭，退回纯 Redis 行为（回滚开关）。
 	redisClient := newCacheRedisClient(c.CacheRedis)
-	groupCache := membercache.New(redisStoreOrNil(redisClient), c.GroupMemberCache.KeyPrefix, cacheTTL(c.GroupMemberCache.TTLSeconds, membercache.DefaultTTL))
-	relationCache := relationcache.New(redisStoreOrNil(redisClient), c.RelationCache.KeyPrefix, cacheTTL(c.RelationCache.TTLSeconds, relationcache.DefaultTTL))
+	groupCache := membercache.New(redisStoreOrNil(redisClient), c.GroupMemberCache.KeyPrefix,
+		cacheTTL(c.GroupMemberCache.TTLSeconds, membercache.DefaultTTL),
+		membercache.WithLocalCache(localCacheTTL(c.GroupMemberCache.LocalTTLMillis), c.GroupMemberCache.LocalCapacity))
+	relationCache := relationcache.New(redisStoreOrNil(redisClient), c.RelationCache.KeyPrefix,
+		cacheTTL(c.RelationCache.TTLSeconds, relationcache.DefaultTTL),
+		relationcache.WithLocalCache(localCacheTTL(c.RelationCache.LocalTTLMillis), c.RelationCache.LocalCapacity))
 
 	groupLister := groupsrpc.GroupMemberLister(groupsClient)
 	if !c.GroupMemberCache.Disabled && groupCache.Enabled() {
@@ -266,6 +272,16 @@ func cacheTTL(seconds int, fallback time.Duration) time.Duration {
 		return fallback
 	}
 	return time.Duration(seconds) * time.Second
+}
+
+// localCacheTTL converts the L1 TTL knob (milliseconds) into a duration. <=0 means
+// L1 is off — that is the documented rollback switch, so no default is applied
+// here; the deployed yaml ships 1000ms explicitly.
+func localCacheTTL(millis int) time.Duration {
+	if millis <= 0 {
+		return 0
+	}
+	return time.Duration(millis) * time.Millisecond
 }
 
 // gatewayPusher adapts gatewayclient.Client to pipeline.Pusher: one pipeline

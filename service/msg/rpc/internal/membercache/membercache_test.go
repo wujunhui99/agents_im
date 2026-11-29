@@ -184,3 +184,188 @@ func TestInvalidateDropsEntry(t *testing.T) {
 		t.Fatal("expected a miss after invalidate")
 	}
 }
+
+// --- L1 (process-local) coverage -------------------------------------------
+
+// TestLocalCacheServesRepeatLookupsWithoutRedis: once the member set is warm, an
+// L1 hit must not touch Redis at all (the whole point of the L1 layer).
+func TestLocalCacheServesRepeatLookupsWithoutRedis(t *testing.T) {
+	store := newFakeStore()
+	cache := New(store, "", 0, WithLocalCache(time.Minute, 16))
+	ctx := context.Background()
+
+	cache.SetMembers(ctx, "grp_1", []string{"usr_a", "usr_b"})
+	getsBefore, _, _ := store.counts()
+
+	for i := 0; i < 10; i++ {
+		members, ok := cache.GetMembers(ctx, "grp_1")
+		if !ok || len(members) != 2 {
+			t.Fatalf("lookup %d: members = %v, ok = %v", i, members, ok)
+		}
+	}
+	if gets, _, _ := store.counts(); gets != getsBefore {
+		t.Fatalf("L1 hits issued %d Redis GETs, want 0", gets-getsBefore)
+	}
+}
+
+// TestLocalCacheDisabledByDefault keeps the pre-L1 behavior: without an explicit
+// WithLocalCache every lookup goes to Redis.
+func TestLocalCacheDisabledByDefault(t *testing.T) {
+	store := newFakeStore()
+	cache := New(store, "", 0)
+	if cache.local != nil {
+		t.Fatal("L1 must be disabled unless WithLocalCache is passed")
+	}
+	ctx := context.Background()
+	cache.SetMembers(ctx, "grp_1", []string{"usr_a"})
+	for i := 0; i < 3; i++ {
+		if _, ok := cache.GetMembers(ctx, "grp_1"); !ok {
+			t.Fatal("expected a Redis hit")
+		}
+	}
+	if gets, _, _ := store.counts(); gets != 3 {
+		t.Fatalf("Redis GETs = %d, want 3", gets)
+	}
+}
+
+// TestLocalCacheTTLExpiryReturnsToRedis: after the L1 TTL the entry is gone and
+// the next lookup re-reads Redis (which back-fills L1 again).
+func TestLocalCacheTTLExpiryReturnsToRedis(t *testing.T) {
+	store := newFakeStore()
+	cache := New(store, "", 0, WithLocalCache(20*time.Millisecond, 16))
+	ctx := context.Background()
+
+	cache.SetMembers(ctx, "grp_1", []string{"usr_a"})
+	if _, ok := cache.GetMembers(ctx, "grp_1"); !ok {
+		t.Fatal("expected an L1 hit")
+	}
+	if gets, _, _ := store.counts(); gets != 0 {
+		t.Fatalf("warm L1 GETs = %d, want 0", gets)
+	}
+
+	time.Sleep(60 * time.Millisecond)
+	if _, ok := cache.GetMembers(ctx, "grp_1"); !ok {
+		t.Fatal("expected a Redis hit after the L1 TTL expired")
+	}
+	if gets, _, _ := store.counts(); gets != 1 {
+		t.Fatalf("post-expiry Redis GETs = %d, want 1", gets)
+	}
+}
+
+// TestLocalCacheCapacityEviction: with capacity 2 and three groups, the least
+// recently used group is evicted and must fall back to Redis.
+func TestLocalCacheCapacityEviction(t *testing.T) {
+	store := newFakeStore()
+	cache := New(store, "", 0, WithLocalCache(time.Minute, 2))
+	ctx := context.Background()
+
+	cache.SetMembers(ctx, "grp_1", []string{"usr_a"})
+	cache.SetMembers(ctx, "grp_2", []string{"usr_b"})
+	if _, ok := cache.GetMembers(ctx, "grp_1"); !ok { // touch grp_1, so grp_2 is LRU
+		t.Fatal("expected an L1 hit for grp_1")
+	}
+	cache.SetMembers(ctx, "grp_3", []string{"usr_c"}) // evicts grp_2
+
+	getsBefore, _, _ := store.counts()
+	if _, ok := cache.GetMembers(ctx, "grp_2"); !ok {
+		t.Fatal("expected a Redis hit for the evicted group")
+	}
+	if gets, _, _ := store.counts(); gets != getsBefore+1 {
+		t.Fatalf("evicted group GETs = %d, want %d", gets-getsBefore, 1)
+	}
+	// Back-filling grp_2 evicted the next LRU entry (grp_1), while grp_3 (just
+	// written, never read) stays warm: both prove the LRU order, not just the size.
+	if _, ok := cache.GetMembers(ctx, "grp_3"); !ok {
+		t.Fatal("grp_3 must still be in L1")
+	}
+	if gets, _, _ := store.counts(); gets != getsBefore+1 {
+		t.Fatalf("surviving L1 hit issued a Redis GET: delta = %d", gets-getsBefore)
+	}
+	if _, ok := cache.GetMembers(ctx, "grp_1"); !ok {
+		t.Fatal("expected a Redis hit for grp_1 after it became the LRU entry")
+	}
+	if gets, _, _ := store.counts(); gets != getsBefore+2 {
+		t.Fatalf("grp_1 GETs = %d, want %d", gets-getsBefore, 2)
+	}
+}
+
+// TestLocalCacheDoesNotStoreEmptyOrBrokenAnswers: only a positive, decodable,
+// non-empty member set may reach L1.
+func TestLocalCacheDoesNotStoreEmptyOrBrokenAnswers(t *testing.T) {
+	ctx := context.Background()
+
+	emptyStore := newFakeStore()
+	empty := New(emptyStore, "", 0, WithLocalCache(time.Minute, 16))
+	empty.SetMembers(ctx, "grp_1", nil)
+	if empty.local.Len() != 0 {
+		t.Fatal("an empty member set must not be written to L1")
+	}
+	if _, ok := empty.GetMembers(ctx, "grp_1"); ok {
+		t.Fatal("an empty member set must not become an L1 hit")
+	}
+
+	errStore := newFakeStore()
+	errStore.getErr = errors.New("redis: connection refused")
+	withErr := New(errStore, "", 0, WithLocalCache(time.Minute, 16))
+	if _, ok := withErr.GetMembers(ctx, "grp_1"); ok {
+		t.Fatal("a Redis error must be a miss")
+	}
+	if withErr.local.Len() != 0 {
+		t.Fatal("a Redis error must not be cached in L1")
+	}
+
+	corruptStore := newFakeStore()
+	corruptStore.values["agents_im:group_members:grp_1"] = "{not json"
+	corrupt := New(corruptStore, "", 0, WithLocalCache(time.Minute, 16))
+	if _, ok := corrupt.GetMembers(ctx, "grp_1"); ok {
+		t.Fatal("a corrupt payload must be a miss")
+	}
+	if corrupt.local.Len() != 0 {
+		t.Fatal("a corrupt payload must not be cached in L1")
+	}
+}
+
+func TestLocalCacheInvalidateDropsBothLayers(t *testing.T) {
+	store := newFakeStore()
+	cache := New(store, "", 0, WithLocalCache(time.Minute, 16))
+	ctx := context.Background()
+
+	cache.SetMembers(ctx, "grp_1", []string{"usr_a"})
+	if _, ok := cache.GetMembers(ctx, "grp_1"); !ok {
+		t.Fatal("expected an L1 hit")
+	}
+	cache.Invalidate(ctx, "grp_1")
+	if cache.local.Len() != 0 {
+		t.Fatal("Invalidate must drop the L1 entry")
+	}
+	if _, ok := cache.GetMembers(ctx, "grp_1"); ok {
+		t.Fatal("expected a miss after invalidate")
+	}
+}
+
+// TestLocalCacheConcurrentAccess is the -race guard for the L1 layer.
+func TestLocalCacheConcurrentAccess(t *testing.T) {
+	store := newFakeStore()
+	cache := New(store, "", 0, WithLocalCache(2*time.Millisecond, 8))
+	ctx := context.Background()
+	cache.SetMembers(ctx, "grp_1", []string{"usr_a"})
+
+	var wg sync.WaitGroup
+	for worker := 0; worker < 8; worker++ {
+		wg.Add(1)
+		go func(worker int) {
+			defer wg.Done()
+			for i := 0; i < 200; i++ {
+				groupID := "grp_" + string(rune('a'+(worker*3+i)%16))
+				cache.SetMembers(ctx, groupID, []string{"usr_a", "usr_b"})
+				// No hit assertion: another worker may invalidate the group
+				// between Set and Get. Only the -race detector matters here.
+				_, _ = cache.GetMembers(ctx, groupID)
+				if i%7 == 0 {
+					cache.Invalidate(ctx, groupID)
+				}
+			}
+		}(worker)
+	}
+	wg.Wait()
+}

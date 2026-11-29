@@ -32,8 +32,14 @@ CacheRedis:
   DB: ${REDIS_DB}
 GroupMemberCache:
   TTLSeconds: 45
+  # 进程内 L1（1s / 10000 条）：热群不再每条消息一次 Redis GET；0 = 关闭 L1。
+  LocalTTLMillis: 1000
+  LocalCapacity: 10000
 RelationCache:
   TTLSeconds: 60
+  # 进程内 L1（1s / 10000 条，仅缓存"是好友"）；0 = 关闭 L1。
+  LocalTTLMillis: 1000
+  LocalCapacity: 10000
 Pipeline:
   Buffer: 4096
   Workers: 8
