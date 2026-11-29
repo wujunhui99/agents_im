@@ -1627,3 +1627,30 @@ kubectl kustomize deploy/k8s >/dev/null
 DATABASE_URL=postgres://agents_im:agents_im@127.0.0.1:55432/agents_im \
   go test -tags integration ./db/ ./service/msg/rpc/internal/writebatch/ ./service/msg/rpc/internal/logic/ -count=1
 ```
+
+## 24. reserved_seq 拆分后 A/B（lead，2026-11-29）
+
+迁移 `029_conversation_threads_reserved_seq.sql` 已在生产执行（104 行回填）；镜像 `msg-rpc:reserved-msgopt`。
+
+| 指标 | SegmentSize=0 | SegmentSize=100 | 变化 |
+|---|---|---|---|
+| 吞吐 | 382.5 msg/s | **400.5 msg/s** | +4.7% |
+| P50 | 22.1 ms | 20.6 ms | -7% |
+| maxSeq vs 成功数 | 11478 / 11478 | **12344 / 12019** | 325 个空洞（2.7%） |
+| unreadCount | 11478（正确） | 12344（含空洞） | 虚高 2.7% |
+| reserved_seq | 0 | 12400（> max_seq 12344） | 拆分生效 |
+
+结论：
+
+- `reserved_seq` 拆分**生效**：`max_seq` 只反映已写水位（12344），预留水位独立（12400）；
+- 但号段开启后，失败/超时的批次会**烧掉**已发出的 seq，形成 325 个空洞，`unreadCount = max_seq - last_read` 仍会把空洞算进去；
+- 吞吐提升只有 +4.7%（上一轮未拆分时 +10%，本轮受 667×500/376×503 影响）；
+- 因此 **仍默认关闭**（`SegmentSize: 0`），`reserved_seq` 列保留（旧代码不读、可随时再开）。
+
+要安全启用，还需要在以下方案中选一个：
+
+1. 接受空洞，并把未读数改成"按实际消息计数"（需要额外计数列或查询）；
+2. 失败批次回收 seq（仅当确定未提交时安全，否则会重复 seq，不建议）；
+3. 只对低价值/高吞吐场景开启（如大群广播），单聊保持逐批分配。
+
+镜像归档：`/opt/agents-im/images/msg-rpc-reserved-msgopt.tar`。
