@@ -2,9 +2,8 @@ package logic
 
 import (
 	"context"
-	"encoding/json"
 
-	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/model"
+	domainmodel "github.com/wujunhui99/agents_im/service/msg/rpc/internal/domain/model"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/svc"
 	"github.com/zeromicro/go-zero/core/logx"
 
@@ -14,7 +13,7 @@ import (
 // attachMediaURLs 为图片/文件消息批量签发 presigned GET（一次 RPC 签齐整页附件），
 // 客户端拿到 media_url 后直连对象存储，不再逐条调下载鉴权端点。签发失败不影响拉取：
 // 消息照常返回，media_url 为空时客户端回退到 /media/{id}/download-url。
-func attachMediaURLs(ctx context.Context, signer svc.MediaURLSigner, rows []*model.Messages, out []*msgpb.Message) {
+func attachMediaURLs(ctx context.Context, signer svc.MediaURLSigner, rows []*domainmodel.Message, out []*msgpb.Message) {
 	if signer == nil || len(rows) == 0 {
 		return
 	}
@@ -43,20 +42,11 @@ func attachMediaURLs(ctx context.Context, signer svc.MediaURLSigner, rows []*mod
 	}
 }
 
-// mediaIDFromMessage 从 image/file 消息的 content JSON 里取 mediaId。
-func mediaIDFromMessage(m *model.Messages) string {
-	if m == nil || (m.ContentType != model.ContentTypeImageValue && m.ContentType != model.ContentTypeFileValue) {
+// mediaIDFromMessage 从 image/file 消息的 content JSON 里取 mediaId（领域值对象
+// Content.MediaID 同时接受 mediaId / media_id 两种字段名）。
+func mediaIDFromMessage(m *domainmodel.Message) string {
+	if m == nil {
 		return ""
 	}
-	var payload struct {
-		MediaID    string `json:"mediaId"`
-		MediaIDAlt string `json:"media_id"`
-	}
-	if err := json.Unmarshal([]byte(m.Content), &payload); err != nil {
-		return ""
-	}
-	if payload.MediaID != "" {
-		return payload.MediaID
-	}
-	return payload.MediaIDAlt
+	return m.Content.MediaID()
 }

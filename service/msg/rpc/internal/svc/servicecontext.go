@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -84,6 +85,10 @@ type ServiceContext struct {
 
 	// 进程内共享的 Redis 连接（群成员 / 单聊关系缓存）。未配置时为 nil，缓存禁用。
 	RedisClient *redis.Client
+
+	// app 是懒组装的 application 层（composition root，见 App）。
+	appMu sync.Mutex
+	app   *Application
 }
 
 func NewServiceContext(c config.Config) *ServiceContext {

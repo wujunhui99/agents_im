@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/model"
+	domainmodel "github.com/wujunhui99/agents_im/service/msg/rpc/internal/domain/model"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/svc"
 	msgpb "github.com/wujunhui99/agents_im_protocol/msg/v1"
 )
@@ -20,11 +20,21 @@ func (f *fakeMediaURLSigner) SignDownloadURLs(_ context.Context, mediaIDs []stri
 	return f.urls, f.err
 }
 
+// testStoredMessage 构造一条只用于附件 URL 签发的存库消息（content type code 与
+// 落库值一致：1=text, 2=image, 3=file）。
+func testStoredMessage(t *testing.T, contentType int64, content string) *domainmodel.Message {
+	t.Helper()
+	return &domainmodel.Message{
+		ID:      domainmodel.MessageID(contentType),
+		Content: domainmodel.StoredContent(domainmodel.ContentTypeFromValue(contentType), content),
+	}
+}
+
 func TestAttachMediaURLsSignsImageAndFileOnly(t *testing.T) {
-	rows := []*model.Messages{
-		{ContentType: model.ContentTypeTextValue, Content: `{"text":"hi"}`},
-		{ContentType: model.ContentTypeImageValue, Content: `{"mediaId":"med_img_1"}`},
-		{ContentType: model.ContentTypeFileValue, Content: `{"media_id":"med_doc_1"}`},
+	rows := []*domainmodel.Message{
+		testStoredMessage(t, 1, `{"text":"hi"}`),
+		testStoredMessage(t, 2, `{"mediaId":"med_img_1"}`),
+		testStoredMessage(t, 3, `{"media_id":"med_doc_1"}`),
 	}
 	out := []*msgpb.Message{{}, {}, {}}
 	signer := &fakeMediaURLSigner{urls: map[string]svc.MediaURL{
@@ -49,7 +59,7 @@ func TestAttachMediaURLsSignsImageAndFileOnly(t *testing.T) {
 }
 
 func TestAttachMediaURLsKeepsMessagesWhenSigningFails(t *testing.T) {
-	rows := []*model.Messages{{ContentType: model.ContentTypeImageValue, Content: `{"mediaId":"med_1"}`}}
+	rows := []*domainmodel.Message{testStoredMessage(t, 2, `{"mediaId":"med_1"}`)}
 	out := []*msgpb.Message{{}}
 	attachMediaURLs(context.Background(), &fakeMediaURLSigner{err: context.DeadlineExceeded}, rows, out)
 	if out[0].GetMediaUrl() != "" {

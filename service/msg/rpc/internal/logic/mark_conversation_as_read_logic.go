@@ -2,16 +2,13 @@ package logic
 
 import (
 	"context"
-	"errors"
 
-	"github.com/wujunhui99/agents_im/pkg/apperror"
-	"github.com/wujunhui99/agents_im/pkg/rpcerror"
-	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/model"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/application/command"
+	grpcapi "github.com/wujunhui99/agents_im/service/msg/rpc/internal/interfaces/grpc"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/svc"
 	"github.com/wujunhui99/agents_im_protocol/msg/v1"
 
 	"github.com/zeromicro/go-zero/core/logx"
-	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
 type MarkConversationAsReadLogic struct {
@@ -28,72 +25,22 @@ func NewMarkConversationAsReadLogic(ctx context.Context, svcCtx *svc.ServiceCont
 	}
 }
 
-// MarkConversationAsRead 把整会话已读推进到 has_read_seq（移植自 messagelogic + repo.SetUserHasReadSeqMax）。
+// MarkConversationAsRead 把整会话已读推进到 has_read_seq。
+// 访问控制、seq 上界校验与 FOR UPDATE 事务都在 application/command 里；本层只做映射。
 func (l *MarkConversationAsReadLogic) MarkConversationAsRead(in *msg.MarkConversationAsReadRequest) (*msg.MarkConversationAsReadResponse, error) {
-	userID, err := normalizeMessageRequiredID(in.GetUserId(), "user_id")
-	if err != nil {
-		return nil, rpcerror.ToStatus(err)
-	}
-	conversationID, err := normalizeConversationID(in.GetConversationId())
-	if err != nil {
-		return nil, rpcerror.ToStatus(err)
-	}
-	if err := ensureConversationReadAccess(l.ctx, l.svcCtx.Groups, userID, conversationID); err != nil {
-		return nil, rpcerror.ToStatus(err)
-	}
-	if in.GetHasReadSeq() < 0 {
-		return nil, rpcerror.ToStatus(apperror.InvalidArgument("has_read_seq must be greater than or equal to 0"))
-	}
-
-	state, updated, err := l.setHasReadSeqMax(userID, conversationID, in.GetHasReadSeq())
-	if err != nil {
-		return nil, rpcerror.ToStatus(err)
-	}
-	return &msg.MarkConversationAsReadResponse{
-		ConversationId: state.ConversationID,
-		HasReadSeq:     state.HasReadSeq,
-		MaxSeq:         state.MaxSeq,
-		UnreadCount:    state.UnreadCount,
-		Updated:        updated,
-	}, nil
-}
-
-// setHasReadSeqMax 在 FOR UPDATE 事务内推进已读 seq（移植自 internal/repository.SetUserHasReadSeqMax）。
-func (l *MarkConversationAsReadLogic) setHasReadSeqMax(userID, conversationID string, seq int64) (model.ConversationSeqState, bool, error) {
-	if err := l.svcCtx.States.RepairDirect(l.ctx, userID, conversationID); err != nil {
-		return model.ConversationSeqState{}, false, err
-	}
-
-	var state model.ConversationSeqState
-	updated := false
-	err := l.svcCtx.States.Transact(l.ctx, func(ctx context.Context, session sqlx.Session) error {
-		states := l.svcCtx.States.WithSession(session)
-		bounds, err := states.LockReadState(ctx, userID, conversationID)
-		if err != nil {
-			return err
-		}
-		if seq > bounds.MaxSeq {
-			return apperror.InvalidArgument("has_read_seq cannot exceed max_seq")
-		}
-		if seq < bounds.VisibleStartSeq {
-			seq = bounds.VisibleStartSeq
-		}
-		updated = seq > bounds.HasReadSeq
-		if err := states.AdvanceLastReadSeq(ctx, userID, conversationID, seq); err != nil {
-			return err
-		}
-		next, err := states.QuerySeqState(ctx, userID, conversationID)
-		if err != nil {
-			return err
-		}
-		state = next
-		return nil
+	result, err := l.svcCtx.App().MarkRead.Handle(l.ctx, command.MarkRead{
+		UserID:         in.GetUserId(),
+		ConversationID: in.GetConversationId(),
+		HasReadSeq:     in.GetHasReadSeq(),
 	})
 	if err != nil {
-		if errors.Is(err, model.ErrNotFound) {
-			return model.ConversationSeqState{}, false, apperror.NotFound("conversation not found")
-		}
-		return model.ConversationSeqState{}, false, err
+		return nil, grpcapi.MapError(err)
 	}
-	return state.Clone(), updated, nil
+	return &msg.MarkConversationAsReadResponse{
+		ConversationId: result.State.ConversationID.String(),
+		HasReadSeq:     result.State.HasReadSeq.Int64(),
+		MaxSeq:         result.State.MaxSeq.Int64(),
+		UnreadCount:    result.State.UnreadCount,
+		Updated:        result.Updated,
+	}, nil
 }

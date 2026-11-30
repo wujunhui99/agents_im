@@ -12,6 +12,7 @@
 - [account-service-terminology.md](./account-service-terminology.md)：Account Service 术语与 V0 compatibility、account_type
 - [user-auth-friends-groups-boundaries.md](./user-auth-friends-groups-boundaries.md)：Account/Auth/Friends/Groups 微服务边界
 - [rest-service-context-boundaries.md](./rest-service-context-boundaries.md)：REST/Gateway focused ServiceContext 边界（**Superseded/历史存档**：顶层 `internal/` 已于 #618 完全退役）
+- [ddd-context-map.md](./ddd-context-map.md)：限界上下文地图、messages 四层样板、依赖规则、Phase 1–4 计划、跨上下文事件与 ACL 约定
 - [jwt-auth-middleware.md](./jwt-auth-middleware.md)：统一 JWT 鉴权中间件与 context user 规则
 - [user-service-go-zero.md](./user-service-go-zero.md)：Account Service go-zero 实现设计
 - [message-chain-contract.md](./message-chain-contract.md)：消息链路接口契约与 OpenIM 借鉴设计

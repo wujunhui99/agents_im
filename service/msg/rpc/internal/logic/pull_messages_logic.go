@@ -3,7 +3,8 @@ package logic
 import (
 	"context"
 
-	"github.com/wujunhui99/agents_im/pkg/rpcerror"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/application/query"
+	grpcapi "github.com/wujunhui99/agents_im/service/msg/rpc/internal/interfaces/grpc"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/svc"
 	"github.com/wujunhui99/agents_im_protocol/msg/v1"
 
@@ -24,44 +25,30 @@ func NewPullMessagesLogic(ctx context.Context, svcCtx *svc.ServiceContext) *Pull
 	}
 }
 
-// PullMessages 按用户视角拉历史（Redis 优先留待 Phase 2；Phase 0 走 PG，行为对齐旧实现）。
+// PullMessages 按用户视角拉历史（Redis 优先留待 Phase 2；Phase 1 走 PG，行为对齐旧实现）。
+// 校验、访问控制与可见边界都在 application/query 里；本层只做 proto 映射和附件 URL 签发。
 func (l *PullMessagesLogic) PullMessages(in *msg.PullMessagesRequest) (*msg.PullMessagesResponse, error) {
-	userID, err := normalizeMessageRequiredID(in.GetUserId(), "user_id")
+	result, err := l.svcCtx.App().ListMessages.Handle(l.ctx, query.ListMessagesQuery{
+		UserID:         in.GetUserId(),
+		ConversationID: in.GetConversationId(),
+		FromSeq:        in.GetFromSeq(),
+		ToSeq:          in.GetToSeq(),
+		Limit:          int(in.GetLimit()),
+		Order:          in.GetOrder(),
+	})
 	if err != nil {
-		return nil, rpcerror.ToStatus(err)
-	}
-	conversationID, err := normalizeConversationID(in.GetConversationId())
-	if err != nil {
-		return nil, rpcerror.ToStatus(err)
-	}
-	if err := ensureConversationReadAccess(l.ctx, l.svcCtx.Groups, userID, conversationID); err != nil {
-		return nil, rpcerror.ToStatus(err)
-	}
-	fromSeq, toSeq, limit, order, err := normalizePullRange(in.GetFromSeq(), in.GetToSeq(), int(in.GetLimit()), in.GetOrder())
-	if err != nil {
-		return nil, rpcerror.ToStatus(err)
+		return nil, grpcapi.MapError(err)
 	}
 
-	states, err := loadConversationSeqStates(l.ctx, l.svcCtx, userID, []string{conversationID})
-	if err != nil {
-		return nil, rpcerror.ToStatus(err)
-	}
-	if len(states) == 1 {
-		if toSeq == 0 || toSeq > states[0].MaxSeq {
-			toSeq = states[0].MaxSeq
-		}
-	}
-
-	messages, isEnd, nextSeq, err := loadMessagesForUser(l.ctx, l.svcCtx, userID, conversationID, fromSeq, toSeq, limit, order)
-	if err != nil {
-		return nil, rpcerror.ToStatus(err)
-	}
-
-	out := make([]*msg.Message, 0, len(messages))
-	for _, m := range messages {
-		out = append(out, messageToPB(m))
+	out := make([]*msg.Message, 0, len(result.Messages))
+	for _, message := range result.Messages {
+		out = append(out, domainMessageToPB(message))
 	}
 	// 附件 URL 由属主域一次签齐（短 TTL presigned GET，客户端直连 RustFS）。
-	attachMediaURLs(l.ctx, l.svcCtx.MediaURLs, messages, out)
-	return &msg.PullMessagesResponse{Messages: out, IsEnd: isEnd, NextSeq: nextSeq}, nil
+	attachMediaURLs(l.ctx, l.svcCtx.MediaURLs, result.Messages, out)
+	return &msg.PullMessagesResponse{
+		Messages: out,
+		IsEnd:    result.IsEnd,
+		NextSeq:  result.NextSeq.Int64(),
+	}, nil
 }
