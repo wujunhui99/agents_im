@@ -1654,3 +1654,160 @@ DATABASE_URL=postgres://agents_im:agents_im@127.0.0.1:55432/agents_im \
 3. 只对低价值/高吞吐场景开启（如大群广播），单聊保持逐批分配。
 
 镜像归档：`/opt/agents-im/images/msg-rpc-reserved-msgopt.tar`。
+
+## 25. DDD 分层改造（Phase 1，issue #704 样板）
+
+### 25.1 范围
+
+- 只改 `service/msg/rpc/internal/` 的内部分层：新增 `domain` / `application` / `infrastructure`，
+  `logic/` 退化为 gRPC 适配器；
+- **行为不变**：proto、DB schema/迁移、`send_message`（批量、seq 号段、幂等）、`pull_messages`、
+  `mark_read`、`conversation_seqs` 的语义、错误码、SQL 结果全部保持；现有单测/集成测试通过；
+- **不接 outbox / 不发事件**：`domain/event` 只定义 `MessageSent` / `MessageRead`，
+  组合根接 `NoopPublisher`；
+- **不重写 SQL**：`writebatch`（同会话组提交）、`stateapply`（派生状态合并）、goctl `model`
+  原样复用，只是藏到 `infrastructure` 端口后面；
+- 设计文档：[ddd-context-map.md](../design-docs/ddd-context-map.md)。
+
+### 25.2 目录（in-place，无大规模移动）
+
+```
+service/msg/rpc/internal/
+├── domain/                          # 纯领域（无 proto/go-zero/pgx/redis/database/sql）
+│   ├── model/                       # Message/Content/Conversation/ConversationID/
+│   │                                #   MessageID/Seq/SeqRange/ReadProgress/ConversationState
+│   ├── repository/                  # MessageRepository/ConversationRepository/StateRepository
+│   ├── event/                       # MessageSent / MessageRead（仅定义）
+│   ├── service/                     # SeqAllocator 端口 + AssignSeqs 纯逻辑
+│   └── errors/                      # Code + ErrNotFound/ErrForbidden/ErrIdempotentConflict
+├── application/
+│   ├── command/                     # SendMessage / MarkRead
+│   ├── query/                       # ListMessages / ConversationSeqs
+│   └── port/                        # Clock/IDGenerator/EventPublisher/UnitOfWork/
+│                                    #   Admission/StateProjector/DeliveryPublisher/Access
+├── infrastructure/
+│   ├── persistence/postgres/        # 三个 repository + Store(UnitOfWork) + SeqAllocator
+│   ├── cache/                       # L1 适配器（Phase 1 不改变既有缓存行为）
+│   ├── rpc/                         # 群成员读访问 ACL 适配器
+│   ├── queue/                       # admission / 派生状态投影 / 下行投递适配器
+│   ├── idgen/, clock/, event/, errormap/
+│   └── ...
+├── interfaces/grpc/                 # 领域错误 → gRPC 错误映射（MapError）
+├── logic/                           # gRPC 适配器（proto ↔ application，无 SQL/事务）
+└── svc/                             # composition root（App() 懒组装）
+```
+
+新增/修改文件数量：`domain` 9 个（含测试）、`application` 11 个（含测试）、
+`infrastructure` 17 个（含集成测试）、`interfaces` 1 个、`svc` 1 个；`logic` 删除
+`access.go` / `reads.go`，其余为改写。
+
+### 25.3 旧路径 → 新路径映射
+
+| 旧位置 | 新位置 | 说明 |
+|---|---|---|
+| `logic/send_message_logic.go` 的 normalize + ACL | 仍留在 `logic`（proto/ACL 适配） | 好友 / 群成员 / 附件预检仍走既有 fail-open 缓存客户端；Phase 3 随 identity/social 下沉 |
+| `logic/send_message_logic.go` 的 persist/pipeline | `application/command/send_message.go` + `infrastructure/{persistence/postgres,queue}` | 准入 → 幂等写 → 状态投影 →（仅新消息）下行；顺序不变 |
+| `logic/mark_conversation_as_read_logic.go` + `reads.go` 的 `setHasReadSeqMax` | `application/command/mark_read.go` + `persistence/postgres.StateRepository` | FOR UPDATE 事务改由 `UnitOfWork` 回调持有，不在 logic |
+| `logic/pull_messages_logic.go` + `reads.go` 的 `loadMessagesForUser` | `application/query/list_messages.go` + `query/states.go` | visible_start / max_seq 裁剪语义不变 |
+| `logic/get_conversations_seq_state_logic.go` + `reads.go` 的 `loadConversationSeqStates` | `application/query/conversation_seqs.go` | 定向修复 / 全量修复 / 无权过滤不变 |
+| `logic/access.go` | `infrastructure/rpc/access.go`（实现 `port.ConversationAccessChecker`） | 单聊参与人判定在领域 `ConversationID` |
+| `logic/message_rules.go` 的校验规则 | `domain/model/{content,message,conversation,seq}.go` | 文案/错误类别逐条对齐；logic 只留薄封装 |
+| `model.IsPostgresUniqueViolation` 分支 | `infrastructure/persistence/postgres/message_repository.go` | 23505 → 重读比对 hash；23514 → InvalidArgument("invalid message") |
+| `svc.ServiceContext` 手工 wiring | `svc.Application` + `svc.ServiceContext.App()` | 组合根唯一入口 |
+| `logic/message_rules.go messagePayloadHash` | `domain/model.Message.ComputePayloadHash()` | JSON 形状（字段名/顺序/omitempty）保持，历史行 sha256 可继续比对 |
+
+保留的兼容 shim：
+
+- `logic/message_rules.go` 仍保留 `normalizeMessageRequiredID` / `normalizeConversationID` /
+  `normalizeMessageContent` / `applyMessageOriginMetadata` / `normalizePullRange`，
+  它们只委派给领域值对象（`normalizePullRange` 仅供 admin 只读投影）。
+- `logic/convert.go` 仍保留 `messageToPB` / `seqStateToPB`（admin / `get_message_ref` 两个只读投影
+  仍直接读 goctl model，无 SQL/事务）；新读写路径用 `domainMessageToPB` / `domainStateToPB`。
+
+### 25.4 依赖门禁
+
+新增 `scripts/verify/verify-ddd-boundaries.sh`，已接入 `scripts/verify-static.sh`：
+
+- `domain/` 禁止 proto / go-zero / pgx / redis / `database/sql` / gRPC / apperror/rpcerror /
+  observability / gateway / 任何外向层；
+- `application/` 禁止 adapter / framework / DB 驱动 / writebatch / pipeline；
+- `infrastructure/` 禁止 import `logic` / `svc` / `interfaces`；
+- `logic/` 禁止 `database/sql`、`go-zero/core/stores`、pgx、`Transact(`、`QueryRowCtx` 等，
+  也禁止直接 wiring `writebatch` / `stateapply`。
+
+结果：
+
+```
+$ bash scripts/verify/verify-ddd-boundaries.sh
+ddd boundaries passed (messages context)
+
+$ bash scripts/verify-static.sh
+layout verification passed
+ddd boundaries passed (messages context)
+Migration immutability check passed.
+static verification passed
+```
+
+### 25.5 测试与验收
+
+新增测试：
+
+- domain：`domain/model/{message,conversation,seq}_test.go` — 空内容、非法 seq、越权、
+  单/群形状、`ReadProgress.Advance` 边界、payload_hash 稳定性；
+- application：`application/command/{send_message,mark_read}_test.go` — fake repository 下的
+  幂等重放/冲突、seq 连续、准入失败、错误映射；mark_read 的 clamp/更新标记/上界/负数/NotFound/Forbidden；
+  `application/query/query_test.go` — 可见窗口裁剪、无权过滤；
+- 错误映射：`interfaces/grpc/errors_test.go`（domain → gRPC 的 code/message 逐条对齐、
+  Internal cause 不泄露）、`infrastructure/errormap/errormap_test.go`（存储/apperror → domain）；
+- infrastructure：`infrastructure/cache/l1_test.go`；`infrastructure/persistence/postgres/
+  repository_integration_test.go`（`-tags integration`，无 DSN 自动 skip）覆盖 Append/幂等/冲突/
+  分页/状态/已读事务/SeqAllocator。
+
+本机执行结果（无本地 Postgres，集成测试 skip）：
+
+```
+$ go build ./... && go test ./... -count=1 && go vet ./...
+EXIT 0（全量包通过；集成测试因无 DATABASE_URL 而 skip）
+
+$ go test -race ./service/msg/rpc/internal/... -count=1
+ok  .../application/command  1.026s
+ok  .../application/query    1.024s
+ok  .../domain/model         1.021s
+ok  .../infrastructure/cache 1.058s
+ok  .../logic                1.107s
+ok  .../writebatch           1.051s
+...（全部 ok，含 pipeline/stateapply/svc）
+
+$ kubectl kustomize deploy/k8s >/dev/null
+KUSTOMIZE_OK
+```
+
+集成测试运行方式：
+
+```bash
+DATABASE_URL=postgres://agents_im:agents_im@127.0.0.1:55432/agents_im \
+  go test -tags integration ./service/msg/rpc/internal/infrastructure/persistence/postgres/ -count=1
+```
+
+### 25.6 未做项（留到 Phase 2/3）
+
+1. **outbox / 事件发布**：`domain/event` 只有类型，`EventPublisher` 接的是 `NoopPublisher`；
+   没有 `message_outbox` 表、没有 relay、没有 Kafka 事件；
+2. **`RecallMessage`**：proto 已固定但无既有用例，仍返回 `Unimplemented`（不造空 handler）；
+3. **读路径缓存**：`infrastructure/cache` 只提供 L1 适配器与单测，既有 member/relation 缓存 wiring
+   不变（避免行为变化）；
+4. **identity / social / resource / admin / gateway / agent**：不在本阶段；
+5. **`logic` 的两处保留**：proto 规范化 + 写路径 ACL 预检（Phase 3 随端口下沉）；
+   admin / `get_message_ref` 仍读 goctl model（Phase 4 迁到 query 层）。
+
+### 25.7 风险
+
+- **幂等指纹**：`payload_hash` 的 JSON 形状是跨版本契约，已用测试钉住；改动字段顺序/omitempty
+  会让历史消息的幂等重放被判成冲突；
+- **懒组装**：`svc.App()` 首次调用构建 adapter（mutex + 构造，微秒级）；测试中若在第一次调用后
+  再替换 `svcCtx` 依赖不会生效（现有测试均在首次调用前注入）；
+- **错误文案**：domain errors 到 apperror 的映射逐条对齐，新增错误码时必须同时改
+  `interfaces/grpc.MapError` 与 `infrastructure/errormap`，否则会出现“服务端有类别、客户端被兜底成
+  Internal”的漂移；
+- **Phase 2 迁移路径**：outbox publisher 替换 Noop 时，注意 `SendMessage` 的 dedup 分支不应重复发事件
+  （Phase 1 已只在 !Deduplicated 时调用 publisher）。

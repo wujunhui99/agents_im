@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
+	grpcapi "github.com/wujunhui99/agents_im/service/msg/rpc/internal/interfaces/grpc"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/model"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/svc"
 	"github.com/wujunhui99/agents_im_protocol/msg/v1"
@@ -32,11 +33,11 @@ func NewAdminGetConversationMessagesLogic(ctx context.Context, svcCtx *svc.Servi
 func (l *AdminGetConversationMessagesLogic) AdminGetConversationMessages(in *msg.AdminGetConversationMessagesRequest) (*msg.AdminGetConversationMessagesResponse, error) {
 	conversationID, err := normalizeConversationID(in.GetConversationId())
 	if err != nil {
-		return nil, rpcerror.ToStatus(err)
+		return nil, grpcapi.MapError(err)
 	}
 	fromSeq, toSeq, limit, order, err := normalizePullRange(in.GetFromSeq(), in.GetToSeq(), int(in.GetLimit()), in.GetOrder())
 	if err != nil {
-		return nil, rpcerror.ToStatus(err)
+		return nil, grpcapi.MapError(err)
 	}
 
 	maxSeq, err := l.svcCtx.Threads.GetMaxSeq(l.ctx, conversationID)
