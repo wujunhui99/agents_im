@@ -1811,3 +1811,27 @@ DATABASE_URL=postgres://agents_im:agents_im@127.0.0.1:55432/agents_im \
   Internal”的漂移；
 - **Phase 2 迁移路径**：outbox publisher 替换 Noop 时，注意 `SendMessage` 的 dedup 分支不应重复发事件
   （Phase 1 已只在 !Deduplicated 时调用 publisher）。
+
+## 26. `-tags no_k8s` 前后对比（lead，2026-11-30）
+
+背景：go-zero 默认注册 Kubernetes resolver（`zrpc/resolver/internal/register.go` 的 `no_k8s` 反向 tag），会引入 `k8s.io/client-go`。我们全部用 `Target`/`Endpoints` 直连 DNS，不使用 k8s/etcd 服务发现，可安全排除。
+
+| 指标 | 之前（默认 tags） | 之后（`-tags no_k8s`） | 变化 |
+|---|---|---|---|
+| gateway 镜像 | 100 MB | **53.3 MB** | **-47%** |
+| msg-rpc 镜像 | 107 MB | **60 MB** | **-44%** |
+| gateway 空闲内存 | 38.9 MB | **13.7 MB** | **-65%** |
+| msg-rpc 空闲内存 | 21.8 MB | **13.2 MB** | -39% |
+| gateway 压测内存峰值 | 42.3 MB | **19.7 MB** | -53% |
+| msg-rpc 压测内存峰值 | 31.0 MB | **27.1 MB** | -13% |
+| 吞吐（30s/10 并发） | 382.6 msg/s | 396.0 msg/s | +3.5%（噪声范围） |
+| P50 | 22.1 ms | 21.8 ms | 持平 |
+| 429 削峰 | 2295 | 2527 | 持平 |
+
+结论：
+
+- 镜像体积约减半，容器空闲内存 gateway 降 65%、msg-rpc 降 39%；
+- 吞吐/延迟在噪声范围内，**这不是吞吐优化**；
+- 前提：不使用 k8s/etcd 服务发现；将来若启用，去掉 tag 重新构建即可回滚。
+
+镜像归档：`/opt/agents-im/images/{gateway,msg-rpc}-nok8s-msgopt.tar`。
