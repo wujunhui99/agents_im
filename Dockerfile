@@ -28,7 +28,7 @@ else:
 PY
 )"
 echo "building ${SERVICE} from ${pkg}"
-CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags='-s -w' -o /out/service "${pkg}"
+CGO_ENABLED=0 GOOS=linux go build -tags no_k8s -trimpath -ldflags='-s -w' -o /out/service "${pkg}"
 EOF
 
 FROM alpine:3.22 AS backend
