@@ -2429,3 +2429,30 @@ DATABASE_URL='postgres://agents_im:agents_im@127.0.0.1:55432/agents_im?sslmode=d
   - 多行 INSERT 仍会为批内每个成员带一行参与冲突判断（CPU ≈ 成员数×批大小），
     但没有行版本产生；进一步优化需要「成员集合 diff / 只插入新成员」，留待下一轮。
   - 真实集群 A/B（吞吐、PG CPU、WAL 量）由 lead 执行；本节数字是本机实测与设计预期。
+
+## 31. P0–P3 写放大优化实测
+
+镜像 `msg-rpc:p0-msgopt`（懒状态 + BatchSize 512），PG：`wal_compression=zstd`、`fillfactor=100`、`checkpoint_completion_target=0.9`。
+
+### 写入量（10s 压测，6,006 条）
+
+| 指标 | 优化前 | 优化后 |
+|---|---|---|
+| `user_conversation_states` 更新 | ~3.6 次/消息 | **0.26 次/消息（-93%）** |
+| WAL 生成 | — | 4.93 MB / 6,006 条 ≈ **820 B/条** |
+| 收件人 `updated_at` | 每条消息推进 | 不再推进（列表改按 `conversation_threads.last_message_at` 排序） |
+
+### 吞吐
+
+| 场景 | 优化前 | 优化后 |
+|---|---|---|
+| 30s / 10 并发 | 483.4 msg/s | 478.6 msg/s（噪声内） |
+| 10s / 10 并发（无削峰） | — | **599.8 msg/s，0 错误，P50 15.5ms** |
+
+### 结论
+
+- 写放大从 ~5 行/消息降到 ~1.3 行/消息，状态表更新降 93%，WAL 约 820B/条；
+- **吞吐没有明显提升**：PG 已不是瓶颈，瓶颈转到 CPU（gateway 序列化/推送、msg-rpc 消费与编码）；
+- 下一步优化应针对 CPU（pprof），而不是继续压 DB。
+
+回滚：`git revert` 对应 commit；无迁移。
