@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -51,16 +52,20 @@ type (
 		Transact(ctx context.Context, fn func(ctx context.Context, session sqlx.Session) error) error
 
 		// UpsertVisible 为可见成员建/补 user_conversation_states 行（首建写 visible_start_seq）。
-		// Deprecated: 写路径改用 UpsertStates，一次同时写可见位与已读位。
+		// Deprecated: 写路径改用 InsertStates + AdvanceReadSeq（首建 + 发送者推进）。
 		UpsertVisible(ctx context.Context, userIDs []string, conversationID string, visibleStartSeq int64) error
 		// UpsertSenderRead 把发送者的已读 seq 推进到刚写入的 seq（首建 visible_start=0）。
-		// Deprecated: 写路径改用 UpsertStates，一次同时写可见位与已读位。
+		// Deprecated: 写路径改用 InsertStates + AdvanceReadSeq（首建 + 发送者推进）。
 		UpsertSenderRead(ctx context.Context, senderID, conversationID string, seq int64) error
-		// UpsertStates 写入一批已合并的 (account_id, conversation_id) 状态行：
-		// 每个键只执行一次 INSERT ... ON CONFLICT，同时写 last_read_seq 与
-		// visible_start_seq（见 StateUpsert 的语义说明）。rows 必须按
+		// InsertStates 用一条多行 INSERT ... ON CONFLICT DO NOTHING 为一批
+		// (account_id, conversation_id) 建首批状态行（issue #704 P1 lazy-state）。
+		// 已存在的行保持原样：不写新版本、不产生新 WAL。rows 必须按
 		// (account_id, conversation_id) 去重。
-		UpsertStates(ctx context.Context, rows []StateUpsert) error
+		InsertStates(ctx context.Context, rows []StateInsert) error
+		// AdvanceReadSeq 把发送者的已读水位推进到 max(last_read_seq, seq)。
+		// 只更新已存在的行（发送者行由 InsertStates 同事务保证存在）；greatest
+		// 使重复/乱序调用天然幂等，不会回退。
+		AdvanceReadSeq(ctx context.Context, userID, conversationID string, seq int64) error
 		// RepairDirect 为单聊补建当前用户的可见状态行（visible_start 归零修复）。
 		RepairDirect(ctx context.Context, userID, conversationID string) error
 		// RepairAllDirect 为当前用户所有单聊会话补建可见状态行。
@@ -77,29 +82,21 @@ type (
 		QuerySeqState(ctx context.Context, userID, conversationID string) (ConversationSeqState, error)
 	}
 
-	// StateUpsert 是一条已合并的用户会话状态行（issue #704 perf round2）。
+	// StateInsert 是待首建的一条用户会话状态行（issue #704 P1 lazy-state）。
 	//
-	// 它同时携带两个写路径字段，因此每个 (AccountID, ConversationID) 只需要
-	// 一条 INSERT ... ON CONFLICT：
+	// 写路径只为「本批第一次出现」的 (account_id, conversation_id) 建行：
 	//
-	//   - 插入时：last_read_seq = LastReadSeq，visible_start_seq = VisibleStartSeq；
-	//   - 冲突时：visible_start_seq 永不回退（保持首次建行值）；last_read_seq 只在
-	//     ReadAdvanceSeq > 0 时取 greatest(existing, ReadAdvanceSeq)，否则保持原值。
+	//   - last_read_seq 恒为 0（发送者的已读推进由 AdvanceReadSeq 单独完成）；
+	//   - visible_start_seq 取该用户在本批首次出现事件之前的最大 seq（群聊
+	//     seq-1、单聊 0），也就是「该用户从哪条开始可见」：新成员不计入历史
+	//     未读，但本批消息仍在可见边界之内。
 	//
-	// ReadAdvanceSeq 是「该用户作为发送者时的最大 seq」：纯可见成员为 0（冲突时
-	// 不推进已读位，和原先 UpsertVisible「冲突只 bump updated_at」一致）；发送者为
-	// 批内最大 seq（greatest 保证重放/乱序不回退）。插入值 LastReadSeq 取
-	// max(首个可见边界, ReadAdvanceSeq)，与旧「先 UpsertVisible 插入、再
-	// UpsertSenderRead 推进」的新行终值完全一致。
-	//
-	// 调用方负责把同一批内同一用户的多次出现合并为一行，并保证 VisibleStartSeq
-	// 取首次出现值（新行可见边界不能因为批内后面的消息而后移）。
-	StateUpsert struct {
+	// 已存在的行不会因为后续消息再被写一次（ON CONFLICT DO NOTHING），这是消除
+	// 「每条消息 N 行状态更新」写放大的关键。
+	StateInsert struct {
 		UserID          string
 		ConversationID  string
-		LastReadSeq     int64
 		VisibleStartSeq int64
-		ReadAdvanceSeq  int64
 	}
 
 	// ReadStateBounds 聚合一次读取里需要的 seq 边界。
@@ -154,35 +151,76 @@ set last_read_seq = greatest(user_conversation_states.last_read_seq, excluded.la
 	return err
 }
 
-// upsertStateQuery writes BOTH state columns in one statement per
-// (account_id, conversation_id). $5 (ReadAdvanceSeq) is 0 for a pure visible
-// member, so the CASE leaves last_read_seq untouched on conflict; the sender's
-// advance is folded with greatest(...), which is what keeps replays and
-// out-of-order batches from rewinding it. visible_start_seq is never assigned on
-// conflict: a row's visibility boundary must not move once set.
-const upsertStateQuery = `
-insert into user_conversation_states (account_id, conversation_id, last_read_seq, visible_start_seq)
-values ($1, $2, $3, $4)
-on conflict (account_id, conversation_id) do update
-set last_read_seq = case
-      when $5::bigint > 0 then greatest(user_conversation_states.last_read_seq, $5::bigint)
-      else user_conversation_states.last_read_seq
-    end,
+// insertStatesPrefix / insertStatesSuffix bracket the generated multi-row VALUES
+// list. The statement never updates an existing row: a recipient's state row is
+// written once (first message) and then left alone, which is what removes the
+// per-message N-row write amplification.
+const (
+	insertStatesPrefix = `insert into user_conversation_states (account_id, conversation_id, last_read_seq, visible_start_seq) values `
+	insertStatesSuffix = ` on conflict (account_id, conversation_id) do nothing`
+)
+
+// stateInsertChunkRows caps how many rows go into one INSERT statement. Every row
+// carries 3 bind parameters, so 5000 rows = 15000 parameters, comfortably below
+// Postgres' 65535 parameter limit even for batches that contain a very large
+// group. A batch larger than this is split into several statements inside the
+// same transaction (still O(rows/5000) round trips instead of O(rows)).
+const stateInsertChunkRows = 5000
+
+// buildInsertStatesQuery generates `($1,$2,0,$3), ($4,$5,0,$6), ...` for rowCount
+// rows. Only the row count is interpolated, never caller data.
+func buildInsertStatesQuery(rowCount int) string {
+	var b strings.Builder
+	b.Grow(len(insertStatesPrefix) + len(insertStatesSuffix) + rowCount*18)
+	b.WriteString(insertStatesPrefix)
+	for i := 0; i < rowCount; i++ {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		fmt.Fprintf(&b, "($%d, $%d, 0, $%d)", i*3+1, i*3+2, i*3+3)
+	}
+	b.WriteString(insertStatesSuffix)
+	return b.String()
+}
+
+// advanceReadSeqQuery advances a sender's read pointer. greatest(...) makes the
+// write monotonic, so replaying an old batch can never rewind it. Only an
+// existing row is updated; the sender's row was created by InsertStates in the
+// same transaction.
+const advanceReadSeqQuery = `
+update user_conversation_states
+set last_read_seq = greatest(last_read_seq, $3),
     updated_at = now()
+where account_id = $1 and conversation_id = $2
 `
 
-// UpsertStates writes one row per (account_id, conversation_id). Compared with
-// the old pair of upserts per message it removes the sender's second statement
-// and, together with stateapply's batch coalescing, every duplicate write for a
-// user who appears in several events of the same batch.
-func (m *customUserConversationStatesModel) UpsertStates(ctx context.Context, rows []StateUpsert) error {
-	for _, row := range rows {
-		if _, err := m.conn.ExecCtx(ctx, upsertStateQuery,
-			row.UserID, row.ConversationID, row.LastReadSeq, row.VisibleStartSeq, row.ReadAdvanceSeq); err != nil {
+// InsertStates writes the batch's first-insert state rows. Rows are chunked to
+// stay under the bind-parameter limit; every statement is ON CONFLICT DO NOTHING,
+// so an existing row costs no row version and no WAL.
+func (m *customUserConversationStatesModel) InsertStates(ctx context.Context, rows []StateInsert) error {
+	for start := 0; start < len(rows); start += stateInsertChunkRows {
+		end := start + stateInsertChunkRows
+		if end > len(rows) {
+			end = len(rows)
+		}
+		chunk := rows[start:end]
+		args := make([]any, 0, len(chunk)*3)
+		for _, row := range chunk {
+			args = append(args, row.UserID, row.ConversationID, row.VisibleStartSeq)
+		}
+		if _, err := m.conn.ExecCtx(ctx, buildInsertStatesQuery(len(chunk)), args...); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// AdvanceReadSeq advances one sender's read pointer. updated_at is bumped so the
+// sender's own conversation-list recency still reflects their sends; recipients'
+// updated_at is intentionally not rewritten anymore.
+func (m *customUserConversationStatesModel) AdvanceReadSeq(ctx context.Context, userID, conversationID string, seq int64) error {
+	_, err := m.conn.ExecCtx(ctx, advanceReadSeqQuery, userID, conversationID, seq)
+	return err
 }
 
 func (m *customUserConversationStatesModel) RepairDirect(ctx context.Context, userID, conversationID string) error {

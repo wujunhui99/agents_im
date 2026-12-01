@@ -32,7 +32,7 @@ import (
 // surface.
 //
 // Since #704 the write path only touches FindBySenderClient / AllocateSeq /
-// InsertReturning; UpsertStates / UpdateAfterMessage are reached exclusively
+// InsertReturning; InsertStates / AdvanceReadSeq / UpdateAfterMessage are reached exclusively
 // through stateapply.Applier (the async state lane).
 
 type sendTestStore struct {
@@ -226,11 +226,11 @@ type sendFakeStates struct {
 
 func (f sendFakeStates) WithSession(sqlx.Session) model.UserConversationStatesModel { return f }
 
-// UpsertStates mirrors the merged state write: one row carries the visible marker
-// and (for the sender) the read pointer. The counters keep the old observable
-// shape so the tests can still assert "one visible write for both participants"
-// and "sender read advanced to seq".
-func (f sendFakeStates) UpsertStates(_ context.Context, rows []model.StateUpsert) error {
+// InsertStates mirrors the lazy first-insert write: one statement carries the
+// visible marker for every participant, and existing rows are left untouched.
+// The counters keep the observable shape so the tests can assert "one visible
+// write for both participants".
+func (f sendFakeStates) InsertStates(_ context.Context, rows []model.StateInsert) error {
 	f.store.mu.Lock()
 	defer f.store.mu.Unlock()
 	if len(rows) == 0 {
@@ -244,11 +244,17 @@ func (f sendFakeStates) UpsertStates(_ context.Context, rows []model.StateUpsert
 			seen[row.UserID] = struct{}{}
 			f.store.visibleIDs = append(f.store.visibleIDs, row.UserID)
 		}
-		if row.ReadAdvanceSeq > 0 {
-			f.store.readCall++
-			f.store.readSeqs = append(f.store.readSeqs, row.ReadAdvanceSeq)
-		}
 	}
+	return nil
+}
+
+// AdvanceReadSeq mirrors `last_read_seq = greatest(last_read_seq, seq)`: it is
+// issued once per sender, and the observer records the seq for assertions.
+func (f sendFakeStates) AdvanceReadSeq(_ context.Context, _ string, _ string, seq int64) error {
+	f.store.mu.Lock()
+	defer f.store.mu.Unlock()
+	f.store.readCall++
+	f.store.readSeqs = append(f.store.readSeqs, seq)
 	return nil
 }
 
