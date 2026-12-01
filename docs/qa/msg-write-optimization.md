@@ -2243,3 +2243,30 @@ $ npm --prefix web run lint
 - `accepted` 消息若推送丢失且用户不重新加载会话，会一直停留在"已发送"；不会
   重复渲染或误判已读，但也不会自动变成 `sent`。
 - 未改后端/proto，也未做 SSH/部署/压测（由 lead 负责）。
+
+## 29. 异步写实测（Redis Stream，seq-less ACK）
+
+镜像：`msg-rpc:async2-msgopt`、`web:async-msgopt`；开关 `MESSAGES_ASYNC_WRITE=redis-stream`（已开启）。
+
+| 指标 | 同步写 | 异步写 | 变化 |
+|---|---|---|---|
+| ACK P50（顺序 200 条） | 4.27 ms | **3.0 ms** | -30% |
+| ACK P95 / P99（顺序） | 15.8 / 33.5 ms | 13.4 / 19.1 ms | -15% / -43% |
+| 30s/10 并发吞吐 | ~382–400 msg/s | **483.4 msg/s** | **+21~26%** |
+| P50（并发） | 21–22 ms | **15.5 ms** | -27% |
+| ACK seq=0 | 0 | **200/200** | 符合设计 |
+| 后台落库 | 同步 | 200 条全部落库，等待 0.32s | — |
+| stream 残留 | — | **0** | 消费干净 |
+| seq 一致性 | 连续 | **14509 行 = 14509 distinct seq** | 无空洞/重复 |
+
+实现要点：
+
+- Redis Stream 16 分片（按 conversation 哈希），每分片一个 consumer，批量 ≤128；
+- ACK 返回 `{server_msg_id, client_msg_id, send_time, seq:0}`；
+- 真实 seq 由 consumer 在 PG 事务里分配，随后走 state/delivery lane 推送（含发送者，多端回显）；
+- 幂等：`(sender_id, client_msg_id)` + Redis dedupe（重试返回首次 server_msg_id）；
+- 修复：Redis 连接池默认 10×GOMAXPROCS，容器 CPU limit 下 GOMAXPROCS=1 导致 16 个 BLOCK 消费者占满池、producer EVAL 超时；显式 `PoolSize=128` 解决。
+
+回滚：`kubectl set env deploy/msg-rpc MESSAGES_ASYNC_WRITE=` 并重启；客户端兼容两种模式，无需回滚 web。
+
+镜像归档：`/opt/agents-im/images/msg-rpc-async2-msgopt.tar`。
