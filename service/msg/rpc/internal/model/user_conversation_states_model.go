@@ -263,10 +263,11 @@ where user_conversation_states.visible_start_seq <> 0
 func (m *customUserConversationStatesModel) ListConversationIDs(ctx context.Context, userID string) ([]string, error) {
 	var ids []string
 	if err := m.conn.QueryRowsCtx(ctx, &ids, `
-select conversation_id
-from user_conversation_states
-where account_id = $1
-order by updated_at desc, conversation_id asc
+select s.conversation_id
+from user_conversation_states s
+join conversation_threads t on t.conversation_id = s.conversation_id
+where s.account_id = $1
+order by coalesce(t.last_message_at, t.updated_at) desc, s.conversation_id asc
 `, userID); err != nil {
 		return nil, err
 	}
