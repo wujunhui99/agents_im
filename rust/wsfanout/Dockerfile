@@ -23,13 +23,15 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --locked --bin wsfanout \
     && cp target/release/wsfanout /usr/local/bin/wsfanout
 
-FROM gcr.io/distroless/cc-debian12:nonroot
+FROM debian:bookworm-slim
 
 LABEL org.opencontainers.image.title="agents-im wsfanout" \
       org.opencontainers.image.description="Rust WebSocket fanout prototype (Phase 1, downlink only)" \
       org.opencontainers.image.source="https://github.com/wujunhui99/agents_im"
 
 COPY --from=builder /usr/local/bin/wsfanout /usr/local/bin/wsfanout
+
+USER 65532:65532
 
 EXPOSE 8085 9102
 ENTRYPOINT ["/usr/local/bin/wsfanout"]
