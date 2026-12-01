@@ -1835,3 +1835,149 @@ DATABASE_URL=postgres://agents_im:agents_im@127.0.0.1:55432/agents_im \
 - 前提：不使用 k8s/etcd 服务发现；将来若启用，去掉 tag 重新构建即可回滚。
 
 镜像归档：`/opt/agents-im/images/{gateway,msg-rpc}-nok8s-msgopt.tar`。
+
+## 28. Web 客户端异步写状态机（issue #704，seq-less ACK + 推送回填）
+
+分支 `refactor/claude/issue-704-async-client`（从 `a3308488` 创建，只改 `web/`；
+编号按 lead 的切片约定，§27 留给服务端异步写）。
+服务端异步写上线后，发送 ACK 可能不再带权威 seq：`seq=0` 或直接缺失，真实 seq
+由 WS `message_received` 推送（发送者也会收到自己的消息）或之后的 `pull_messages`
+回填。客户端因此需要一条显式的本地消息状态机，同时**保持同步模式（ACK 带真实
+seq）行为不变**，便于服务端开关随时切回。
+
+### 28.1 本地消息模型
+
+```ts
+type MessageStatus = 'sending' | 'accepted' | 'sent' | 'failed';
+
+type ChatMessage = {
+  clientMsgId?: string;   // 本地占位/重试的稳定身份
+  serverMsgId?: string;   // ACK/推送/拉取带回的服务端身份
+  seq?: number;           // 只有 >0 才是权威 seq；0/缺失归一为 undefined
+  status: MessageStatus;
+  // ...
+};
+```
+
+| 状态 | 含义 | seq | 是否参与已读/排序水位 |
+|---|---|---|---|
+| `sending` | 已插入本地占位，HTTP 发送未返回 | 无 | 否 |
+| `accepted` | 服务端已受理（ACK 到达），但还没有权威 seq | 无 | 否 |
+| `sent` | 已拿到权威 seq（同步 ACK / WS 推送 / pull） | >0 | 是 |
+| `failed` | 发送失败；保留 `clientMsgId`，可用同一 id 重试 | 无 | 否 |
+
+### 28.2 状态机
+
+```
+发送        → sending        appendMessage(createPendingMessage)
+ACK(seq>0)  → sent           confirmSentMessage(acknowledgedChatMessage)
+ACK(seq=0/缺失) → accepted   confirmSentMessage：写 serverMsgId，不写 seq
+推送         → sent          upsertLiveServerMessage：按 clientMsgId/serverMsgId
+                             命中占位 → 回填 seq + status=sent；否则按新消息插入
+pull        → sent          loadConversation → mergeConversation（按身份键合并）
+发送失败     → failed         updateMessage(pending → failed)
+重试         → sending       复用同一 clientMsgId 再发（幂等由服务端保证）
+```
+
+关键点：
+
+- ACK 只负责"服务端已受理"。`seq=0`/缺失**不写入**本地 seq，也不推进
+  `maxSeq`/已读水位；占位保持 `accepted` 并排在末尾，等待推送或之后的 pull。
+- 推送/拉取到达时，`messageIdentityKeys` 同时用 `server:<id>` / `client:<id>` /
+  `local:<id>` 做别名合并，任一身份命中都会收敛成一条。
+- 推送可能**先于** HTTP ACK 到达（同一发送者 fanout）。`chooseCanonicalMessage`
+  把权威 seq 当成单向水位：已 `sent` 的消息不会被迟到的 `accepted` ACK 降级，
+  也不会丢掉 seq / 让 `maxSeq` 回退。
+
+### 28.3 两种服务端兼容
+
+| 服务端模式 | 发送 ACK | 本地落点 | 行为 |
+|---|---|---|---|
+| 同步（现状） | `seq > 0` | `sent` | 与改造前逐字节一致：占位被 ACK 消息替换、按 seq 排序、单勾/已读逻辑不变 |
+| 异步（新） | `seq = 0` 或缺失 | `accepted` | 占位留在末尾，气泡显示单勾"已发送"；真实 seq 由推送/pull 回填后变 `sent` |
+
+`serverMessageToChatMessage` 是所有入口（ACK/推送/pull）共用的归一化点：
+
+- `seq` 只在 `> 0` 时保留，`0`/缺失变成 `undefined`（`authoritativeSeq` 因此不会
+  把它当权威序号）；
+- `id` 优先 `serverMsgId`，其次 `clientMsgId`（异步 ACK 可能暂时没有 server id），
+  最后才用 `conversationId:sendTime` 兜底，避免空 id 破坏 React key/合并；
+- `serverMsgId`/`clientMsgId` 的空串归一成 `undefined`。
+
+### 28.4 去重与合并
+
+- `canonicalMessageEntries` / `upsertCanonicalMessage` 以身份键去重：同一
+  `clientMsgId` 或同一 `serverMsgId` 只保留一条；重复推送、推送与 pull 重叠都不会
+  重复渲染。
+- `chooseCanonicalMessage` 的优先级：有权威 seq > 无 seq；`sent` > `accepted` >
+  `sending`；`failed` 只在没有服务端记录时保留。
+- `upsertLiveServerMessage` 对发送者自己的推送：`direction=outgoing`，不增加未读；
+  对方消息仍按原逻辑 +1。
+- `confirmSentMessage` 改为走 `upsertCanonicalMessage`（原先是按 `id` 的 map），
+  这样 ACK 晚到、推送已把占位替换成 server id 时也能正确收敛到同一条。
+
+### 28.5 排序与补洞
+
+- `orderedChatMessages`：有 seq 按 seq 升序；无 seq 的本地占位（`sending`/
+  `accepted`）统一排末尾、彼此按插入顺序，不阻塞之后到达的 seq 消息。
+- **pull 逻辑保持不变**：仍然只在会话加载时 `pullMessages(fromSeq=1, limit=50,
+  order=asc)`，没有新增轮询/重连拉取。seq 空洞沿用现状——用"已拿到的最大 seq"
+  做游标、下次加载时按 seq 合并；不假设 seq 连续，也不按条数推断 max_seq。
+- 接受"空洞"是真实缺失 seq：异步 ACK 期间本地没有 seq 的消息只按占位排序，
+  不会被误认为历史中间消息。
+
+### 28.6 UI 状态
+
+`ChatWindow.renderOutgoingMessageStatus`：
+
+- `sending` → 文案"发送中"；
+- `accepted` → 单勾，`aria-label="已发送"`（服务端已受理，seq 待回填）；
+- `sent` + 权威 seq → `aria-label="发送成功"`；`seq <= hasReadSeq` 时双勾"对方已读"；
+- `failed` → 文案"发送失败"。
+
+`accepted` 仍允许继续发送下一条（`conversationHasInFlightSend` 只挡 `sending`），
+因此异步写不会像旧实现那样"等 seq 才解锁输入"。
+
+### 28.7 测试
+
+新增/更新：
+
+- `web/src/features/messages/utils/asyncSend.test.ts`（9 个用例）：
+  seq=0/缺失 ACK → `accepted` 且无 seq；同步 ACK → `sent` 不变；ACK 后推送回填
+  seq/status 且只有一条；推送先于 ACK 不降级；仅 serverMsgId 命中也能去重；
+  推送 + pull 合并只有一条；无 seq 占位排末尾；失败保留 clientMsgId 且推送可恢复。
+- `web/src/features/messages/MessagesPage.test.tsx`：
+  更新原 seq=0 用例为"ACK 后 accepted（单勾已发送）→ 推送后 sent（发送成功）、
+  按 seq 排序、只有一条气泡"；新增"推送先于 ACK 时不降级"的集成用例。
+
+执行结果（本地，2026-12-01）：
+
+```bash
+$ npm --prefix web run build
+✓ built in 284ms
+
+$ npm --prefix web run test:run
+Test Files  22 passed (22)
+     Tests  179 passed (179)
+
+$ npm --prefix web run lint
+# eslint . --max-warnings=0，无输出（通过）
+```
+
+### 28.8 回滚
+
+**无需客户端回滚**：改造向后兼容。
+
+- 服务端切回同步写（ACK 带真实 seq）→ ACK 落点仍是 `sent`，与改造前行为一致；
+- 客户端不做增量 pull、不改 proto/后端，`accepted` 只是新增的中间态；
+- 如需彻底回退本次前端改动：`git revert <commit>` 即可，无 schema/配置/迁移依赖
+  （本次不涉及 `VITE_WS_BINARY` 等既有开关）。
+
+### 28.9 未做项 / 边界
+
+- **没有新增增量/重连 pull 触发**：按"现有 pull 逻辑保持不变"，只在会话加载时
+  拉取；WS 断线期间漏掉的推送要等下一次加载/刷新才补。若后续要"重连即补洞"，
+  应复用 `pullMessages` 以 `maxReadableSeq+1` 为游标，属于独立改动。
+- `accepted` 消息若推送丢失且用户不重新加载会话，会一直停留在"已发送"；不会
+  重复渲染或误判已读，但也不会自动变成 `sent`。
+- 未改后端/proto，也未做 SSH/部署/压测（由 lead 负责）。

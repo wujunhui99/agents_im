@@ -68,6 +68,7 @@ export const allowedImageMimeTypes = new Set(['image/jpeg', 'image/png', 'image/
 
 export const statusLabels: Record<Exclude<MessageStatus, 'sent'>, string> = {
   sending: '发送中',
+  accepted: '已发送',
   failed: '发送失败',
 };
 
