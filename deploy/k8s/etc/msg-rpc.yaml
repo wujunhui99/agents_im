@@ -93,7 +93,7 @@ Pipeline:
 AsyncWrite:
   Mode: ""
   StreamShards: 16
-  BatchSize: 128
+  BatchSize: 512
   MaxLen: 100000
   Group: msg-persist
   # 消费者崩溃后，PEL 中消息的空闲阈值（ms）到了才由 XAUTOCLAIM 接管重投。

@@ -64,6 +64,10 @@ spec:
             - "max_wal_size=2GB"
             - "-c"
             - "wal_buffers=16MB"
+            - "-c"
+            - "wal_compression=zstd"
+            - "-c"
+            - "checkpoint_completion_target=0.9"
           env:
             # Initializes the primary superuser + the agents_im database to match
             # the existing docker middleware contract. The langfuse database, the
