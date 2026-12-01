@@ -7,6 +7,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -113,8 +114,16 @@ func main() {
 				if err != nil {
 					return
 				}
+				// Server frames are u32 big-endian length + protobuf body.
+				if len(msg) < 4 {
+					continue
+				}
+				size := int(binary.BigEndian.Uint32(msg[:4]))
+				if size <= 0 || 4+size > len(msg) {
+					continue
+				}
 				var frame wspb.ServerFrame
-				if err := proto.Unmarshal(msg, &frame); err != nil {
+				if err := proto.Unmarshal(msg[4:4+size], &frame); err != nil {
 					continue
 				}
 				n := int64(len(frame.Events))

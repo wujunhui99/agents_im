@@ -357,3 +357,30 @@ Phase 1 的边界是**同一份 proto、同一份 Redis 会话约定、不同的
 - 复制文件：`proto/ws/v1/ws.proto`、`proto/gateway/v1/gateway.proto` 到 `rust/wsfanout/proto/`，由 `build.rs` 用 `tonic-build` 生成 `ws.v1` 与 `gateway.v1` 同名消息/服务。
 - 为什么没有直接用上游 Rust crate：`agents_im_protocol/rust` 的 crate 名为 `agents-im-protocol` v0.1.0，`build.rs` 确实编译了 `ws.proto`，但 `src/lib.rs` 没有 `pub mod ws;`，因此 `ws.v1` 类型不可用；该 crate 也尚未发布到 crates.io。为保证 `ws.v1` 可用且 Docker 构建自包含，本原型 vendored 两份 proto 并用 `tonic-build` 生成。若上游补上 `pub mod ws` 并发布，可改为 git/tag 依赖，删除 vendored proto。
 - 兼容性验证：`protocol` 单测 round-trip；`tests/e2e.rs` 用真实 WS 客户端解码 `ServerFrame` 并断言 `message_received` 字段；bench 客户端也走同一解码路径。
+
+## 实测对比（Phase 1，loopback）
+
+客户端：`cmd/wsbench`（N 个用户各 1 条 WS 连接，直接调 `BatchPushEvents` 推 M 条事件，每条事件 fanout 给全部 N 个用户）。
+
+| 场景 | Rust wsfanout | Go gateway | 倍数 |
+|---|---|---|---|
+| 100 用户 × 200 事件 = 20,000 次投递 | **71 ms（281,042 events/s）** | 649 ms（30,806 events/s） | **9.1x** |
+| 200 用户 × 500 事件 = 100,000 次投递 | **437 ms（228,774 events/s）** | 3,011 ms（33,213 events/s） | **6.9x** |
+
+- 两边都 0 丢失（`received == want`）；
+- Rust 进程内存 ~2.5 MB、镜像 128 MB（debian-slim 运行时）；
+- Rust 每帧合并约 40 个事件（20,000/500 帧），写耗时 < 0.5 ms。
+
+### 口径说明
+
+- Rust 是 Phase 1，只做下行 fanout，不含客户端命令/TLS/鉴权之外的路由；
+- Go gateway 的推送路径包含 presence/路由查询与每连接锁，且同时承担 HTTP/WS 全量职责；
+- 该对比说明的是"纯 fanout 路径"的差距，不等于整体替换后 gateway 的吞吐。
+
+### 结论
+
+Rust fanout 在纯下行场景快 7–9 倍，值得进入 Phase 2：
+
+1. 命令代理（上行帧转发给 Go gateway 内部接口）；
+2. 接入 `wsfanout-headless` 作为 msg-rpc 推送目标之一，灰度分流；
+3. 影子对比后再决定是否接管 `/ws`。
