@@ -30,7 +30,8 @@ function renderMessageMetadata(message: ChatMessage, hasReadSeq: number | undefi
 
 function renderOutgoingMessageStatus(message: ChatMessage, hasReadSeq: number | undefined): ReactNode {
   if (message.status === 'sent') {
-    // seq=0 是 Kafka 写路径的占位 ACK（异步分配，03 §9 B2），不得参与已读比较。
+    // 只有权威 seq 才参与已读比较；异步写 ACK 的 seq=0/缺失已在 parser 归一成
+    // undefined（issue #704），不会把占位误判成"对方已读"。
     const seq = authoritativeSeq(message);
     const read = seq !== undefined && seq <= (hasReadSeq ?? 0);
     return (
@@ -40,6 +41,14 @@ function renderOutgoingMessageStatus(message: ChatMessage, hasReadSeq: number | 
         aria-label={read ? '对方已读' : '发送成功'}
       >
         {read ? '✔✔' : '✔'}
+      </span>
+    );
+  }
+  if (message.status === 'accepted') {
+    // 服务端已受理、seq 还没回填：显示单勾但不等于"发送成功"（更不等于已读）。
+    return (
+      <span className="message-status message-status-accepted message-status-check" role="img" aria-label="已发送">
+        ✔
       </span>
     );
   }

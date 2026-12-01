@@ -36,9 +36,10 @@ const bobProfile: UserProfile = {
 
 function serverMessage(overrides: Partial<ServerMessage> & Pick<ServerMessage, 'seq' | 'content'>): ServerMessage {
   const { seq, content, ...rest } = overrides;
+  const sequence = seq ?? 0;
   return {
-    serverMsgId: `srv_${seq}`,
-    clientMsgId: `client_${seq}`,
+    serverMsgId: `srv_${sequence}`,
+    clientMsgId: `client_${sequence}`,
     conversationId,
     seq,
     senderId: peerUserId,
@@ -47,8 +48,8 @@ function serverMessage(overrides: Partial<ServerMessage> & Pick<ServerMessage, '
     chatType: 'single',
     contentType: 'text',
     content,
-    sendTime: 1777464000000 + seq * 1000,
-    createdAt: 1777464000000 + seq * 1000,
+    sendTime: 1777464000000 + sequence * 1000,
+    createdAt: 1777464000000 + sequence * 1000,
     ...rest,
   };
 }
@@ -1338,9 +1339,13 @@ describe('MessagesPage real API mode', () => {
     const sentRequest = sendMessage.mock.calls[0][0] as SendMessageRequest;
     const log = screen.getByRole('log', { name: '聊天消息' });
     const outgoingMessage = within(log).getByRole('article', { name: '我发送的消息：kafka 占位消息' });
-    expect(within(outgoingMessage).getByLabelText('发送成功').textContent).toBe('✔');
+    // seq=0 ACK 只代表服务端已受理：占位是 accepted（单勾"已发送"），
+    // 不能显示成"发送成功"，也不能当成已读/权威 seq。
+    expect(within(outgoingMessage).getByLabelText('已发送').textContent).toBe('✔');
+    expect(within(outgoingMessage).queryByLabelText('发送成功')).not.toBeInTheDocument();
+    expectTextOrder(log, ['真实后端会话消息', 'kafka 占位消息']);
 
-    // 自己的 push 回填 seq（同 clientMsgId）→ 仍只有一条气泡。
+    // 自己的 push 回填 seq（同 clientMsgId）→ 状态 sent、按 seq 排序、仍只有一条气泡。
     act(() => {
       sockets[0].receive(
         messageReceivedEvent({
@@ -1361,7 +1366,76 @@ describe('MessagesPage real API mode', () => {
         name: '我发送的消息：kafka 占位消息',
       });
       expect(bubbles).toHaveLength(1);
+      expect(within(bubbles[0]).getByLabelText('发送成功').textContent).toBe('✔');
+      expect(within(bubbles[0]).queryByLabelText('已发送')).not.toBeInTheDocument();
     });
+    expectTextOrder(screen.getByRole('log', { name: '聊天消息' }), ['真实后端会话消息', 'kafka 占位消息']);
+  });
+
+  it('keeps the pushed seq when the async ACK arrives after the own echo', async () => {
+    const user = userEvent.setup();
+    const sendDeferred = deferred<SendMessageResponse>();
+    const sendMessage = vi.fn((request: SendMessageRequest) => {
+      void request;
+      return sendDeferred.promise;
+    });
+    const messageApi = createMessageApi([serverMessage({ seq: 1, content: 'seq one' })], sendMessage);
+    const { sockets, factory } = createFakeWebSocketFactory();
+
+    render(
+      <MessagesPage
+        currentUserId={currentUserId}
+        messageApi={messageApi}
+        webSocketFactory={factory}
+        webSocketUrl="ws://127.0.0.1/ws"
+        webSocketToken="test-token"
+      />,
+    );
+
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    act(() => sockets[0].open());
+    await user.click(await screen.findByRole('button', { name: /未知联系人/ }));
+    await user.type(screen.getByRole('textbox', { name: '输入消息' }), 'push before ack');
+    await user.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+
+    const sentRequest = sendMessage.mock.calls[0][0] as SendMessageRequest;
+    act(() => {
+      sockets[0].receive(
+        messageReceivedEvent({
+          serverMsgId: 'srv_push_first',
+          clientMsgId: sentRequest.clientMsgId,
+          seq: 2,
+          senderId: currentUserId,
+          receiverId: peerUserId,
+          content: 'push before ack',
+        }),
+      );
+    });
+    await waitFor(() => expect(screen.getByLabelText('发送成功')).toHaveTextContent('✔'));
+
+    // 迟到的 seq=0 ACK 不能把已回填的 seq 覆盖掉或把状态降级。
+    sendDeferred.resolve({
+      deduplicated: false,
+      message: serverMessage({
+        serverMsgId: 'srv_push_first',
+        clientMsgId: sentRequest.clientMsgId,
+        seq: 0,
+        senderId: currentUserId,
+        receiverId: peerUserId,
+        content: 'push before ack',
+        sendTime: 1777464300000,
+        createdAt: 1777464300000,
+      }),
+    });
+
+    await waitFor(() => {
+      const log = screen.getByRole('log', { name: '聊天消息' });
+      const bubbles = within(log).getAllByRole('article', { name: '我发送的消息：push before ack' });
+      expect(bubbles).toHaveLength(1);
+      expect(within(bubbles[0]).getByLabelText('发送成功').textContent).toBe('✔');
+    });
+    expectTextOrder(screen.getByRole('log', { name: '聊天消息' }), ['seq one', 'push before ack']);
   });
 
   it('blocks oversized images locally before upload or send', async () => {

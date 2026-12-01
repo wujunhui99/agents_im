@@ -5,7 +5,13 @@ export type ServerMessage = {
   serverMsgId: string;
   clientMsgId: string;
   conversationId: string;
-  seq: number;
+  /**
+   * 权威会话序号。同步写模式下 ACK/pull/push 都带真实 seq（>0）；异步写模式
+   * （issue #704）下发送 ACK 可能是 `0` 或直接缺失，真实 seq 之后由 WS
+   * `message_received` 推送（发送者也会收到自己的消息）或 pull 回填。
+   * `0`/缺失都不代表权威 seq，不能用于已读比较或排序水位。
+   */
+  seq?: number;
   senderId: string;
   receiverId?: string;
   groupId?: string;
