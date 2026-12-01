@@ -22,19 +22,24 @@ type fakeState struct {
 	lastID  map[string]string
 	maxSeq  map[string]int64
 	txns    int
-	// stateCalls counts UpsertStates invocations; stateRows counts the rows they
-	// carried (the real model issues one INSERT per row). Round2 requires one row
-	// per user per batch, down from two statements per visible member + sender.
-	stateCalls int
-	stateRows  int
+	// stateCalls counts InsertStates invocations; stateRows counts the rows they
+	// carried. insertedRows counts rows that actually created a state row;
+	// updatedRows / updatesByUser count sender read advances that changed a row.
+	// A second send must leave every recipient at zero inserted/updated.
+	stateCalls    int
+	stateRows     int
+	insertedRows  int
+	updatedRows   int
+	updatesByUser map[string]int
 }
 
 func newFakeState() *fakeState {
 	return &fakeState{
-		visible: map[string]map[string]int64{},
-		read:    map[string]int64{},
-		lastID:  map[string]string{},
-		maxSeq:  map[string]int64{},
+		visible:       map[string]map[string]int64{},
+		read:          map[string]int64{},
+		lastID:        map[string]string{},
+		maxSeq:        map[string]int64{},
+		updatesByUser: map[string]int{},
 	}
 }
 
@@ -78,30 +83,45 @@ type fakeStates struct {
 
 func (s fakeStates) WithSession(sqlx.Session) model.UserConversationStatesModel { return s }
 
-// UpsertStates mirrors the merged SQL: one statement writes both the visible
-// marker and the read pointer. On conflict visible_start_seq never moves, and
-// last_read_seq advances only when ReadAdvanceSeq > 0 via greatest(existing, ...).
-func (s fakeStates) UpsertStates(_ context.Context, rows []model.StateUpsert) error {
+// InsertStates mirrors the lazy insert SQL: one statement, ON CONFLICT DO
+// NOTHING. An existing (user, conversation) keeps both its visible_start_seq and
+// its last_read_seq untouched.
+func (s fakeStates) InsertStates(_ context.Context, rows []model.StateInsert) error {
 	s.state.mu.Lock()
 	defer s.state.mu.Unlock()
 	s.state.stateCalls++
 	s.state.stateRows += len(rows)
 	for _, row := range rows {
 		key := row.UserID + "\x00" + row.ConversationID
-		if _, exists := s.state.read[key]; !exists {
-			byConversation, ok := s.state.visible[row.ConversationID]
-			if !ok {
-				byConversation = map[string]int64{}
-				s.state.visible[row.ConversationID] = byConversation
-			}
-			byConversation[row.UserID] = row.VisibleStartSeq
-			s.state.read[key] = row.LastReadSeq
+		if _, exists := s.state.read[key]; exists {
 			continue
 		}
-		if row.ReadAdvanceSeq > 0 && row.ReadAdvanceSeq > s.state.read[key] {
-			s.state.read[key] = row.ReadAdvanceSeq
+		byConversation, ok := s.state.visible[row.ConversationID]
+		if !ok {
+			byConversation = map[string]int64{}
+			s.state.visible[row.ConversationID] = byConversation
 		}
+		byConversation[row.UserID] = row.VisibleStartSeq
+		s.state.read[key] = 0
+		s.state.insertedRows++
 	}
+	return nil
+}
+
+// AdvanceReadSeq mirrors `set last_read_seq = greatest(last_read_seq, $3) where
+// account_id = $1 and conversation_id = $2`: monotonic, and a no-op when the row
+// does not exist.
+func (s fakeStates) AdvanceReadSeq(_ context.Context, userID, conversationID string, seq int64) error {
+	s.state.mu.Lock()
+	defer s.state.mu.Unlock()
+	key := userID + "\x00" + conversationID
+	current, exists := s.state.read[key]
+	if !exists || seq <= current {
+		return nil
+	}
+	s.state.read[key] = seq
+	s.state.updatedRows++
+	s.state.updatesByUser[userID]++
 	return nil
 }
 
@@ -295,11 +315,10 @@ func TestSeqContinuityAcrossBatch(t *testing.T) {
 	}
 }
 
-// TestBatchFoldsVisibleAndReadIntoOneRow pins round2's core change: one message
-// used to cost two user_conversation_states upserts per participant (visible, then
-// the sender's read). Now every (user, conversation) is one VALUES row in ONE
-// statement, carrying both columns.
-func TestBatchFoldsVisibleAndReadIntoOneRow(t *testing.T) {
+// TestBatchFirstInsertThenSenderAdvance pins the lazy-state shape: a send costs
+// one multi-row INSERT (one VALUES row per participant) plus exactly one UPDATE
+// for the sender's read pointer.
+func TestBatchFirstInsertThenSenderAdvance(t *testing.T) {
 	applier, state := newApplier()
 	const conversationID = "group:grp_1"
 	seedMaxSeq(state, conversationID, 1)
@@ -311,16 +330,67 @@ func TestBatchFoldsVisibleAndReadIntoOneRow(t *testing.T) {
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	if state.stateCalls != 1 {
-		t.Fatalf("UpsertStates calls = %d, want 1", state.stateCalls)
+		t.Fatalf("InsertStates calls = %d, want 1", state.stateCalls)
 	}
 	if state.stateRows != 2 {
-		t.Fatalf("state INSERT statements = %d, want 2 (one per user; the old path issued 3)", state.stateRows)
+		t.Fatalf("state INSERT rows = %d, want 2 (one per user)", state.stateRows)
+	}
+	if state.insertedRows != 2 {
+		t.Fatalf("inserted rows = %d, want 2", state.insertedRows)
+	}
+	if state.updatedRows != 1 || state.updatesByUser["usr_a"] != 1 {
+		t.Fatalf("read advances = %d (users %v), want exactly the sender", state.updatedRows, state.updatesByUser)
 	}
 	if got := state.read["usr_a\x00"+conversationID]; got != 1 {
 		t.Fatalf("sender last_read_seq = %d, want 1", got)
 	}
 	if got := state.read["usr_b\x00"+conversationID]; got != 0 {
 		t.Fatalf("peer last_read_seq = %d, want 0 (visible seed, never advanced)", got)
+	}
+}
+
+// TestSecondSendDoesNotRewriteRecipientRows is the write-amplification
+// regression test: after the first message created the rows, the next send must
+// create no new row and must not update any recipient row. Only the sender's read
+// pointer moves.
+func TestSecondSendDoesNotRewriteRecipientRows(t *testing.T) {
+	applier, state := newApplier()
+	const conversationID = "group:grp_1"
+	seedMaxSeq(state, conversationID, 2)
+
+	if err := applier.ApplyOne(context.Background(), groupEvent(conversationID, 1, "usr_a", "usr_b", "usr_c")); err != nil {
+		t.Fatalf("apply seq 1: %v", err)
+	}
+	if err := applier.ApplyOne(context.Background(), groupEvent(conversationID, 2, "usr_a", "usr_b", "usr_c")); err != nil {
+		t.Fatalf("apply seq 2: %v", err)
+	}
+
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.stateCalls != 2 {
+		t.Fatalf("InsertStates calls = %d, want 2 (one per batch)", state.stateCalls)
+	}
+	// The second batch still carries the rows (the SQL needs the keys), but every
+	// one of them is an ON CONFLICT DO NOTHING hit: no row is created or rewritten.
+	if state.stateRows != 6 {
+		t.Fatalf("rows carried = %d, want 6", state.stateRows)
+	}
+	if state.insertedRows != 3 {
+		t.Fatalf("inserted rows = %d, want 3 (only the first send creates rows)", state.insertedRows)
+	}
+	if state.updatedRows != 2 || len(state.updatesByUser) != 1 || state.updatesByUser["usr_a"] != 2 {
+		t.Fatalf("read advances = %d (users %v), want only the sender twice", state.updatedRows, state.updatesByUser)
+	}
+	if got := state.read["usr_a\x00"+conversationID]; got != 2 {
+		t.Fatalf("sender last_read_seq = %d, want 2", got)
+	}
+	for _, peer := range []string{"usr_b", "usr_c"} {
+		if got := state.read[peer+"\x00"+conversationID]; got != 0 {
+			t.Fatalf("%s last_read_seq = %d, want 0", peer, got)
+		}
+		if got := state.visible[conversationID][peer]; got != 0 {
+			t.Fatalf("%s visible_start_seq = %d, want 0 (never rewritten)", peer, got)
+		}
 	}
 }
 
@@ -345,7 +415,7 @@ func TestBatchCoalescesRepeatedUserToLatestRead(t *testing.T) {
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	if state.stateCalls != 1 {
-		t.Fatalf("UpsertStates calls = %d, want 1 for the whole batch", state.stateCalls)
+		t.Fatalf("InsertStates calls = %d, want 1 for the whole batch", state.stateCalls)
 	}
 	if state.stateRows != 2 {
 		t.Fatalf("state INSERT statements = %d, want 2 (one per user, not one per event)", state.stateRows)
@@ -382,8 +452,8 @@ func TestCoalescedVisibleStartUsesFirstEvent(t *testing.T) {
 	if got := state.visible[conversationID]["usr_b"]; got != 2 {
 		t.Fatalf("peer visible_start_seq = %d, want 2 (first event seq-1, not latest 4)", got)
 	}
-	if got := state.read["usr_b\x00"+conversationID]; got != 2 {
-		t.Fatalf("peer last_read_seq = %d, want 2 (insert seed)", got)
+	if got := state.read["usr_b\x00"+conversationID]; got != 0 {
+		t.Fatalf("peer last_read_seq = %d, want 0 (lazy insert never seeds the read pointer)", got)
 	}
 }
 

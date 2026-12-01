@@ -90,7 +90,7 @@ func TestMessageRepositoryAppendReadAndState(t *testing.T) {
 	}
 
 	// The seq stream stays contiguous.
-	second := newDomainMessage(t, conversation, uniq, fmt.Sprintf("ddd-cmid-2-%d", uniq), "world")
+	second := newDomainMessage(t, conversation, uniq+1, fmt.Sprintf("ddd-cmid-2-%d", uniq), "world")
 	appended, err = store.Messages().Append(ctx, second, conversation)
 	if err != nil {
 		t.Fatalf("Append(second): %v", err)

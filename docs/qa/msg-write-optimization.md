@@ -2270,3 +2270,162 @@ $ npm --prefix web run lint
 回滚：`kubectl set env deploy/msg-rpc MESSAGES_ASYNC_WRITE=` 并重启；客户端兼容两种模式，无需回滚 web。
 
 镜像归档：`/opt/agents-im/images/msg-rpc-async2-msgopt.tar`。
+
+## 30. 收件人状态行懒写（lazy state，issue #704）
+
+分支 `refactor/claude/issue-704-state-lazy`（从 `68fc9967` 创建）。本分支只改
+`service/msg/rpc` 的代码/测试与本文件；**未 SSH/部署/压测**，集群 A/B 由 lead 执行。
+
+### 30.1 写放大与目标
+
+生产实测（lead）：每条消息平均写 **1 行 `messages` + 3.6 行 `user_conversation_states`
+更新 + 0.35 行 `conversation_threads`**，写放大约 **5×**；群聊更差——N 个成员就是
+每条消息 N 行状态更新。
+
+根因是 §18.1 的 round2 形状：每个可见成员每批一条
+`insert ... on conflict do update`。行已存在时 `DO UPDATE` 仍然写一个**新元组**
+（`updated_at = now()`），所以收件人即使没读、没变，也每条消息被重写一次。
+
+本轮目标：**发消息不再更新所有收件人的状态行**，只做两件事：
+
+1. 首次插入（`ON CONFLICT DO NOTHING`）；
+2. 发送者已读推进（一条 `UPDATE`）。
+
+未读数仍从同样的列、同样的公式计算。
+
+### 30.2 新写入规则
+
+`stateapply.ApplyBatch` 在一个事务里按顺序执行：
+
+1. `UserConversationStatesModel.InsertStates`：一条**多行**
+   `insert into user_conversation_states (account_id, conversation_id, last_read_seq,
+   visible_start_seq) values (...), (...), ... on conflict (account_id, conversation_id)
+   do nothing`。值固定为 `(account, conversation, 0, visible_start_seed)`：
+   - `last_read_seq` 插入恒为 0（发送者随后由第 2 步推进）；
+   - 已存在的行**不更新**——没有新元组、没有新 WAL、没有 `updated_at` churn。
+   - 每条语句最多 5000 行（3 个绑定参数/行 ≈ 15000，远低于 Postgres 65535 上限），
+     超出的批在同一事务里拆成多条语句；仍从 O(rows) 条语句降到 O(rows/5000)。
+2. `AdvanceReadSeq`：每个 `(conversation, sender)` 一条
+   `update ... set last_read_seq = greatest(last_read_seq, $seq), updated_at = now()
+   where account_id = $sender and conversation_id = $conv`。
+   `greatest` 保证重放/乱序不回退；保留 `updated_at` 只是让**发送者自己**的会话列表
+   最近活跃时间继续前进（收件人的不再重写）。
+3. 批内合并（保留 round2 的 coalesce）：同一 `(conversation, user)` 只保留一行；
+   `visible_start_seq` 取该用户在本批**首次出现**事件的种子（群聊 `seq-1`、单聊 0），
+   发送者已读取批内该用户作为发送者的**最大 seq**。
+4. 仍是每条事件一次 `UpdateAfterMessage`（`max_seq = seq` 守卫），与状态行同事务提交。
+
+**为什么 `visible_start_seq` 不用「批内最大 seq」**：设计草稿里写过「新行设为当前批次
+最大 seq」，但那样会把**同一批内更早的消息**划出可见边界。例：群聊批内 seq 3/4/5，
+新成员若从 3 开始可见，`visible_start = 2` 才是「从哪条开始可见」；取 5 会让 unread
+从 3 条变 1 条，属于未读语义回退（§18.1 已明确记录过这个回归）。因此这里取
+「该用户首次出现事件之前的最大 seq」（群聊 `seq-1`、单聊 0），与线上现有语义一致：
+**新成员不计入历史未读，但本批消息仍在其可见窗口内**。
+
+### 30.3 未读语义（读路径不变）
+
+- 公式仍是 `unread = max_seq - greatest(last_read_seq, visible_start_seq)`，下限 0；
+  `QuerySeqState` / `LockReadState` / `AdvanceLastReadSeq` / `UserScopedBounds` 一字未改。
+- **老成员**：`last_read_seq` 是已读水位，未读从它起算。
+- **新成员**：首次被某条消息纳入 `VisibleUserIDs` 时建行，`visible_start_seq` =
+  该消息 `seq-1`（群聊）；因此只把「加他进群的那条」算未读，不继承历史。
+- **发送者**：同一事务里 `last_read_seq` 推进到本条 seq，未读为 0。
+- 会话列表查询未改：首次消息仍会为所有参与者建行；只是后续消息不再重写这些行。
+
+### 30.4 markRead 对缺失行
+
+读路径没有新增分支，沿用现有行为：
+
+- 单聊：`RepairDirect` 先按 `conversation_threads` 补建 `(last_read_seq=0,
+  visible_start_seq=0)` 行，再 `FOR UPDATE` 读 + `AdvanceLastReadSeq`，未读归零；
+- 群聊：状态行由发送路径保证存在；若因历史数据缺失，`markRead` 仍按原逻辑返回
+  `NotFound`（与改动前一致，不在本轮扩大范围）。
+
+集成测试 `TestMarkReadCreatesMissingStateRow` 覆盖「单聊缺失行 → markRead 建行并归零」。
+
+### 30.5 迁移
+
+**无**。复用现有列（`last_read_seq` / `visible_start_seq`），无 DDL、无回填、无新迁移。
+已有行（包括历史 `visible_start_seq`）保持原值；新代码只跳过对它们的写入。
+
+### 30.6 回滚
+
+- 代码级回滚：revert 本分支 commit 即可。没有 schema/数据迁移需要撤销。
+- 新旧代码**读写同一张表、同一组列**：新路径写入的行就是普通状态行
+  （`last_read_seq` 为已读水位、`visible_start_seq` 为可见边界），旧代码可正常读取；
+  旧代码回滚后会恢复「每条消息重写收件人行」的行为，但不会产生错误数据。
+- 镜像级回滚：按 §11 回退 `msg-rpc` 镜像 tag；无需回滚 web / 其它服务。
+
+### 30.7 验证与实测
+
+单测（全绿）：
+
+```bash
+go test ./service/msg/... -count=1
+go test -race ./service/msg/... -count=1
+```
+
+新增/加强的单测：
+
+- `stateapply`：一次发送 = 1 条 `InsertStates`（每个参与者一行）+ 1 条发送者
+  `AdvanceReadSeq`；**第二次发送不新增/不更新任何收件人行**（fake 计数
+  `insertedRows` / `updatesByUser`）；批内同一用户合并、首发 `visible_start`、
+  乱序不回退、重放幂等、单事务。
+- `model`：多行 INSERT 占位符、`last_read_seq=0`、`ON CONFLICT DO NOTHING`
+  （不含 `DO UPDATE`）、`greatest` 已读推进 SQL、5000 行分块边界。
+- `logic`：发送路径的 fake 改为 `InsertStates` + `AdvanceReadSeq`，原有
+  「两个参与者只写一次可见位 / 发送者推进到 seq」断言保留。
+
+集成测试（本地 `postgres:16`，非集群）：
+
+```bash
+DATABASE_URL='postgres://agents_im:agents_im@127.0.0.1:55432/agents_im?sslmode=disable' \
+  go test -tags integration ./service/msg/... -count=1
+```
+
+`TestApplyBatchLazyStatePostgres`（`stateapply`）断言：
+
+| 断言 | 结果 |
+|---|---|
+| 首次发送建行 | 每个参与者 1 行，群聊 `visible_start=seq-1`、单聊 0 |
+| 第二次发送收件人行 | **xmin 不变**（无新元组）、audit 触发器无收件人更新 |
+| 第二次发送 `pg_stat` 增量 | `n_tup_ins = 0`、`n_tup_upd = 1`（仅发送者） |
+| 发送者已读 | 第二次发送后 `last_read_seq = 2` |
+| 未读 | 老成员 = 2；新成员（seq 3 加入，`visible_start=2`）= 1；发送者 0 |
+| 重放同一事件 | 不新增行、新成员行 `xmin` 不变 |
+| 一个批内 3 条事件 | 每个用户 1 行、发送者只 UPDATE 1 次 |
+| 5001 行分块 | 一次 `InsertStates` 全部写入（2 条语句） |
+
+`TestInsertStatesPostgres`（`model`）另外验证 SQL 形状：冲突行 `DO NOTHING` 后
+`xmin` 不变、`AdvanceReadSeq` 单调且不创建缺失行、分块边界。
+
+`TestMarkReadCreatesMissingStateRow`（`logic`）验证缺失行 markRead 建行并归零。
+
+**写量对比（本地实测，100 人收件群的第 2 条消息）**：
+
+| 形状 | `n_tup_ins` | `n_tup_upd` |
+|---|---|---|
+| 新（lazy）：多行 INSERT DO NOTHING + 发送者 UPDATE | 0 | **1** |
+| 旧（round2）：每个收件人一条 `ON CONFLICT DO UPDATE` | 0 | **100** |
+
+（同一脚本、同一张表；`pg_stat_force_next_flush()` 后读 `pg_stat_user_tables`。
+集成测试里 3 人群的第 2 条消息同样断言 `ins=0 / upd=1`。）
+
+**注意**：`service/msg/rpc/internal/infrastructure/persistence/postgres/` 的既有集成
+测试 helper 原来给第 1、2 条消息用了同一个 `message_id`（主键冲突），在基线上也会
+失败；本分支顺手改为第二条用 `uniq+1`，未改动被测逻辑。
+
+### 30.8 预期收益与风险
+
+- 每条消息的 `user_conversation_states` 元组写入：从「N 个收件人各 1 行」
+  降为「0 行（行已存在）+ 1 行发送者」；WAL、autovacuum、PG CPU 随群规模从
+  O(N)/消息降到 O(1)/消息。按生产 3.6 行/消息的均值，稳态约 **1 行/消息**，
+  写放大从 ~5× 降到 ~2.35×（messages + threads + 1 状态行）。
+- 风险/未做：
+  - 收件人的 `updated_at` 不再前进，`ListConversationIDs`（按 `updated_at desc`）
+    对「不带 conversation_ids 的全量列表」排序会停在首次建行时间；客户端带显式 id
+    的同步路径不受影响，发送者自己的行仍会前进。若需要全量列表也按最新活跃排序，
+    后续可改成按 `conversation_threads.last_message_at` 排序（本轮不改读路径）。
+  - 多行 INSERT 仍会为批内每个成员带一行参与冲突判断（CPU ≈ 成员数×批大小），
+    但没有行版本产生；进一步优化需要「成员集合 diff / 只插入新成员」，留待下一轮。
+  - 真实集群 A/B（吞吐、PG CPU、WAL 量）由 lead 执行；本节数字是本机实测与设计预期。
