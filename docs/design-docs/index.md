@@ -48,6 +48,8 @@
 - [email-verification-mail-service.md](./email-verification-mail-service.md)：注册邮箱验证码发信方案调研、DNS/SMTP 部署清单与 Auth 侧验证码约束
 
 - [backend-mvp-contract.md](./backend-mvp-contract.md)：前端开工前后端 MVP 接口契约、WebSocket 命令和投递语义
+- [rust-ws-fanout.md](./rust-ws-fanout.md)：Rust WebSocket fanout Phase 1 原型（ws.v1 二进制、gateway.v1 推送、10ms 合并、jti 鉴权、与 Go gateway 的边界及 Phase 2 方案）
+
 ## 状态说明
 
 - Draft：草案，尚未实现或未评审

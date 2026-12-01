@@ -1,0 +1,142 @@
+# wsfanout Phase 1 prototype: WebSocket connection management + downlink fanout.
+#
+# Ports deliberately avoid the gateway's 8080/8084/9101:
+#   8085 — WebSocket (/ws) + HTTP (/metrics, /healthz, /readyz)
+#   9102 — gateway.v1.GatewayService/BatchPushEvents (gRPC)
+#
+# Not exposed through Traefik/Ingress in Phase 1; the bench client and a future
+# msg-rpc push path reach it through the cluster-internal Service.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wsfanout
+  namespace: agents-im
+  labels:
+    app: wsfanout
+    app.kubernetes.io/part-of: agents-im
+spec:
+  replicas: 1
+  # One process holds the in-memory connection registry; a rolling update would
+  # need a second replica and cross-instance routing (Phase 2).
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: wsfanout
+  template:
+    metadata:
+      labels:
+        app: wsfanout
+    spec:
+      terminationGracePeriodSeconds: 30
+      imagePullSecrets:
+        - name: ghcr-pull-secret
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+      containers:
+        - name: wsfanout
+          image: ghcr.io/wujunhui99/agents_im/wsfanout:__IMAGE_TAG_REQUIRED__
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8085
+            - name: grpc
+              containerPort: 9102
+          env:
+            # Listener ports (must stay off the gateway's 8080/8084/9101).
+            - name: WSFANOUT_LISTEN
+              value: "0.0.0.0:8085"
+            - name: WSFANOUT_GRPC_LISTEN
+              value: "0.0.0.0:9102"
+            # Shared JWT secret, same key the Go gateway uses.
+            - name: WSFANOUT_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: agents-im-secrets
+                  key: JWT_ACCESS_SECRET
+            # Same Redis instance/config as the Go gateway.
+            - name: WSFANOUT_REDIS_ADDR
+              valueFrom:
+                configMapKeyRef:
+                  name: agents-im-config
+                  key: REDIS_ADDR
+            - name: WSFANOUT_REDIS_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: agents-im-config
+                  key: REDIS_DB
+            - name: WSFANOUT_REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: agents-im-secrets
+                  key: REDIS_PASSWORD
+            - name: WSFANOUT_REDIS_FAIL_OPEN
+              value: "true"
+            # Fanout contract: 10 ms window, 128 events/frame, 4096 events/conn.
+            - name: WSFANOUT_COALESCE_WINDOW_MS
+              value: "10"
+            - name: WSFANOUT_MAX_EVENTS_PER_FRAME
+              value: "128"
+            - name: WSFANOUT_QUEUE_CAPACITY
+              value: "4096"
+            - name: WSFANOUT_OVERFLOW_POLICY
+              value: "disconnect"
+            - name: WSFANOUT_PING_INTERVAL_SECONDS
+              value: "30"
+            - name: WSFANOUT_HEARTBEAT_TIMEOUT_SECONDS
+              value: "75"
+            - name: WSFANOUT_LOG_FORMAT
+              value: "json"
+            - name: RUST_LOG
+              value: "info,wsfanout=debug"
+          resources:
+            # Same envelope as the gateway container.
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wsfanout
+  namespace: agents-im
+  labels:
+    app: wsfanout
+    app.kubernetes.io/part-of: agents-im
+spec:
+  type: ClusterIP
+  selector:
+    app: wsfanout
+  ports:
+    # 8085 is both the WebSocket upgrade endpoint and the HTTP metrics/probe
+    # endpoint; one named port keeps the Service list unambiguous.
+    - name: http
+      port: 8085
+      targetPort: http
+    - name: grpc
+      port: 9102
+      targetPort: grpc
