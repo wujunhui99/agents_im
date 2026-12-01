@@ -2,6 +2,7 @@ package svc
 
 import (
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/application/command"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/application/port"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/application/query"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/infrastructure/clock"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/infrastructure/event"
@@ -48,6 +49,13 @@ func (c *ServiceContext) App() *Application {
 	projector := queue.NewStateProjector(c.Pipeline, c.StateApplier)
 	delivery := queue.NewDeliveryPublisher(c.Pipeline)
 
+	// A nil *asyncwrite.Producer must stay a nil port.AsyncWriter: a typed nil in
+	// the interface would switch the write path to async and panic on first use.
+	var asyncWriter port.AsyncWriter
+	if c.AsyncProducer != nil {
+		asyncWriter = c.AsyncProducer
+	}
+
 	c.app = &Application{
 		SendMessage: command.NewSendMessageHandler(command.SendMessageDeps{
 			Clock:     systemClock,
@@ -57,6 +65,7 @@ func (c *ServiceContext) App() *Application {
 			Projector: projector,
 			Delivery:  delivery,
 			Events:    events,
+			Async:     asyncWriter,
 		}),
 		MarkRead: command.NewMarkReadHandler(command.MarkReadDeps{
 			States:     store.States(),

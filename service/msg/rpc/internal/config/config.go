@@ -57,6 +57,12 @@ type Config struct {
 
 	// Snowflake 配置 message_id 雪花生成器的机器位（EPIC #527 §0：多副本同毫秒不碰撞）。
 	Snowflake SnowflakeConfig `json:",optional"`
+
+	// AsyncWrite 配置可选的 Redis-Stream 异步写链路（issue #704，默认关闭）。
+	// Mode 为空时走现有同步写路径，行为不变；redis-stream 时 SendMessage 校验后
+	// 只做 XADD 并立即 ACK（seq=0），由进程内 consumer 落库 + 推送。
+	// env MESSAGES_ASYNC_WRITE 覆盖 Mode（回滚：置空或删除该 env）。
+	AsyncWrite AsyncWriteConfig `json:",optional"`
 }
 
 // GatewayConfig 配置 gateway 下行推送客户端（target-architecture-v2 §5.2）。
@@ -145,6 +151,41 @@ type RelationCacheConfig struct {
 	LocalTTLMillis int `json:",optional"`
 	// LocalCapacity 是 L1 的最大条目数；0 用默认 10000。
 	LocalCapacity int `json:",optional"`
+}
+
+// AsyncWriteConfig 配置 Redis-Stream 异步写链路（issue #704，默认关闭）。
+// 全部容量参数 0 表示使用 asyncwrite 包默认值（16 分片 / 128 批 / 100000 上限）。
+type AsyncWriteConfig struct {
+	// Mode 是开关："" = 同步写（默认，行为不变）；"redis-stream" = 异步写。
+	// 打开时 Redis（CacheRedis / REDIS_ADDR）为必需依赖，缺配置直接启动失败。
+	Mode string `json:",optional"`
+	// StreamShards 是按 conversation_id 哈希的 persist stream 数量（默认 16）。
+	// 每个分片一个 consumer goroutine，保证同会话串行。
+	StreamShards int `json:",optional"`
+	// BatchSize 是单次 XREADGROUP 的最大条数，也是单个 consumer pass 的消息上限
+	// （默认 128）。
+	BatchSize int `json:",optional"`
+	// MaxLen 是单分片 stream 的积压阈值：达到后 produce 直接 503（默认 100000）。
+	// stream 不做 MAXLEN 裁剪——裁剪会静默丢掉已 ACK 但尚未落库的消息。
+	MaxLen int `json:",optional"`
+	// Group 是 consumer group 名（默认 msg-persist）。
+	Group string `json:",optional"`
+	// ClaimMinIdleMillis 是 XAUTOCLAIM 的 min-idle（默认 30000）：消费者崩溃后，
+	// 其 PEL 中的消息至少空闲这么久才会被接管重投。
+	ClaimMinIdleMillis int `json:",optional"`
+	// DedupeTTLSeconds 是 producer 侧 (sender_id, client_msg_id) → server_msg_id
+	// 重试映射的 TTL（默认 86400）。只影响重试 ACK 的 server_msg_id 稳定性；
+	// 真正的去重由数据库幂等键兜底。
+	DedupeTTLSeconds int `json:",optional"`
+	// ReadBlockMillis 是单次阻塞 XREADGROUP 的时长（默认 1000），也是关停的
+	// 取消粒度。
+	ReadBlockMillis int `json:",optional"`
+	// RetryAttempts / RetryBackoffMillis 是单会话组落库的即时重试次数/退避
+	// （默认 3 / 50ms）；仍失败时消息留在 PEL，由 XAUTOCLAIM 重投。
+	RetryAttempts      int `json:",optional"`
+	RetryBackoffMillis int `json:",optional"`
+	// DrainTimeoutMillis 是 consumer 优雅关停的等待上限（默认 20000）。
+	DrainTimeoutMillis int `json:",optional"`
 }
 
 // SnowflakeConfig 配置 message_id 的 RoutedFlake 生成器。msg HintBits=1（中段最高位单/群区分）。

@@ -1836,6 +1836,268 @@ DATABASE_URL=postgres://agents_im:agents_im@127.0.0.1:55432/agents_im \
 
 镜像归档：`/opt/agents-im/images/{gateway,msg-rpc}-nok8s-msgopt.tar`。
 
+## 27. Redis-Stream 异步写链路（issue #704，默认关闭）
+
+### 27.1 目标与边界
+
+同步写路径的 ACK 延迟 = 一条会话行锁 UPDATE（分配 seq）+ 一条多行 INSERT 的提交时间。
+本节实现 OpenIM 形态的**异步写**：SendMessage 通过校验/准入后只做一次 Redis `XADD`，
+立即 ACK `{server_msg_id, client_msg_id, send_time, seq: 0}`；持久化、seq 分配、派生状态
+与下行推送由进程内 consumer 批量完成。
+
+- 默认关闭（`AsyncWrite.Mode: ""`），关闭时走原有同步路径，**行为逐字节不变**；
+- 不改 proto：`SendMessageResponse` 不变，`seq=0` 复用现有字段；
+- 不做 SSH/部署/压测（由 lead 执行）。
+
+### 27.2 链路
+
+```
+SendMessage (gRPC)
+  └─ normalize：单聊好友 / 群成员 / 附件校验（现有 logic.normalize，未改）
+  └─ application SendMessageHandler:
+       校验 → 雪花 server_msg_id + send_time → producer.Enqueue
+       （异步分支不碰 DB、不碰 pipeline admission）
+            │
+            ▼  Lua 脚本（1 次 Redis RTT，原子）
+       XADD msg.persist.{hash(conversation_id)%16}
+            │  · 同 (sender_id, client_msg_id) 重试：返回原 server_msg_id，不重复入队
+            │  · 分片 XLEN ≥ MaxLen：返回 backlog，调用方 503
+            ▼
+       ACK seq=0（producer 生成的 server_msg_id / send_time）
+
+persist consumer（每分片 1 个 goroutine）
+  XREADGROUP GROUP msg-persist {pod}-{shard} COUNT 128 BLOCK 1000
+    → 按 conversation_id 分组（保持 stream 顺序）
+    → 每组一次 transaction：writebatch.SubmitBatch
+         update conversation_threads set max_seq = max_seq + N returning max_seq
+         insert into messages ... values (...),(...)   -- 多行 + 幂等键
+    → 提交成功：现有 state lane（可见态/已读态/会话末条）+ delivery lane（BatchPushEvents，真实 seq）
+    → XACK
+    → 每 15s（min-idle ≥ ClaimMinIdle）XAUTOCLAIM 接管崩溃消费者的 PEL
+```
+
+关键点：
+
+- **同会话串行**：`hash(conversation_id) % 16` 固定分片，每分片只有一个 consumer goroutine；
+  同一会话的多条消息按 stream 顺序进入同一批/同一次事务，seq 顺序 = 入队顺序；
+- **复用现有持久化**：consumer 调用 `SendMessageHandler.PersistBatch` →
+  `repository.AppendBatch` → `writebatch.SubmitBatch`，SQL 与同步路径完全同一份
+  （seq 区间分配、多行 insert、幂等键、max_seq 推进），没有复制 SQL；
+- **ACK 不阻塞持久化**：producer 只依赖 Redis；DB 慢/抖动不会拉高 ACK 延迟。
+
+### 27.3 开关与配置
+
+```yaml
+AsyncWrite:
+  Mode: ""              # "" = 同步（默认）；"redis-stream" = 异步
+  StreamShards: 16
+  BatchSize: 128
+  MaxLen: 100000
+  Group: msg-persist
+  ClaimMinIdleMillis: 30000
+  DedupeTTLSeconds: 86400
+  ReadBlockMillis: 1000
+  RetryAttempts: 3
+  RetryBackoffMillis: 50
+  DrainTimeoutMillis: 20000
+```
+
+- env `MESSAGES_ASYNC_WRITE=redis-stream` 覆盖 yaml 的 `Mode`（yaml 保持空，回滚只改 env）；
+- 三份 yaml 都已加入该段且默认空：`etc/msg-rpc.yaml`、`deploy/k8s/etc/msg-rpc.yaml`、
+  `scripts/dev/etc/msg-rpc.yaml.tmpl`；
+- 打开时 Redis 是硬依赖：`CacheRedis`/`REDIS_ADDR` 缺失或 group 建不出来 → 启动失败；
+- `Mode` 只接受 `""` / `redis-stream`，拼错启动失败（不会静默走另一条路）；
+- 容量参数 0 表示包默认值（16 / 128 / 100000 / 30s / 24h）。
+
+### 27.4 ACK 语义（客户端契约）
+
+| 字段 | 同步路径 | 异步路径 |
+|---|---|---|
+| `server_msg_id` | 落库后返回 | **producer 侧生成并立即返回**（沿用现有 RoutedFlake） |
+| `client_msg_id` | 回显 | 回显 |
+| `send_time` | 落库的 client send time | producer 生成时间（落库后不变） |
+| `seq` | 真实 seq | **0** |
+| `conversation_id` / 内容 | 落库行 | 同左 |
+
+- `seq=0` 表示"尚未分配"，客户端不能拿它排序；真实 seq 随后的 `message_received`
+  推送（含发送者多端回显）和 `PullMessages` 到达；
+- **幂等重试**：同一 `(sender_id, client_msg_id)` 在 `DedupeTTLSeconds` 内重试时，
+  producer 不重复入队，并返回**第一次的 server_msg_id**（不会出现"ACK 了 B、
+  但库里只有 A"）；相同 key 不同内容 → `ALREADY_EXISTS`（幂等冲突），与同步路径一致；
+- 映射丢失（Redis AOF 窗口/过期）后重试会拿到新的 server_msg_id 并再次入队；
+  consumer 的数据库幂等键会把它解析为已存在行（不再写、不再推），此时最早那条
+  ACK 的 id 才是库里的 id——客户端按 `client_msg_id` 对账即可（见 27.8）。
+
+### 27.5 落库、seq 与幂等
+
+- 批量：一次 `XREADGROUP` ≤ 128 条，按 conversation 分组。每组通过
+  `writebatch.SubmitBatch` 一次性入队，`run` 用一次 `update ... max_seq + N` +
+  一条多行 `insert` 提交；组大于 `WriteBatch.MaxBatch`（默认 32）时拆成同一 run 的
+  连续事务，seq 仍连续且保序；
+- 幂等：`(sender_account_id, client_msg_id)` 唯一键 + `payload_hash`。重投/重放
+  （XAUTOCLAIM、XACK 丢失、进程重启）命中已存在行 → 返回原行、**不消耗 seq、
+  不重复推送**；内容不同 → 幂等冲突；
+- XACK 在**提交之后**，同一 pipeline 里再 `XDEL` 删除已落库条目（否则 XLEN 只增不减，
+  MaxLen 背压最终会把分片永久锁死）；XACK/XDEL 失败只会导致 PEL 重投，重投被幂等键吸收；
+- 失败重试：单组即时重试 `RetryAttempts` 次；仍失败则留在 PEL，由
+  `XAUTOCLAIM(min-idle=ClaimMinIdle)` 再次接管。永久性错误
+  （AlreadyExists / InvalidArgument / Forbidden / NotFound）以及无法解码的毒消息
+  会 ACK 并计入 failed——否则一条坏消息会永远卡住分片；
+- 关停顺序：`consumer.Close()`（等在途组落库）→ pipeline drain（state/delivery）→
+  gateway/Redis 关闭。落库使用 `context.WithoutCancel` + 超时：关停不会中止可能
+  正在提交的事务。
+
+### 27.6 推送与发送者回显
+
+持久化成功后，`PersistBatch` 对每条新消息调用现有 `StateProjector.Project` 与
+`DeliveryPublisher.PublishMessage`：
+
+- 事件里的 `seq` 是**真实 seq**（不是 0）；
+- `VisibleUserIDs()` 原本就包含发送者（`add(m.SenderID)`），因此
+  `BatchPushEvents` 的收件人集合包含发送者 → 发送端多端回显；单聊还包含对端，
+  群聊使用发送时解析出的成员集；
+- 幂等重放（`Deduplicated=true`）只重放 state（自愈），**不重复推送**。
+
+`service/msg/rpc/internal/application/command/send_message_test.go` 的
+`TestPersistBatchAssignsOrderedSeqsAndPushesSender` 直接断言了推送收件人
+`[usr_alice, usr_bob]`（sender 在前）。
+
+### 27.7 背压与指标
+
+- 每个分片独立检查 `XLEN ≥ MaxLen`（默认 100000）→ producer 返回 domain
+  Unavailable → gRPC Unavailable → gateway HTTP **503**；被拒绝的消息不写入 stream；
+- **不做 MAXLEN 裁剪**：裁剪会静默丢掉"已 ACK 但未落库"的消息；consumer 在 XACK 后
+  用 `XDEL` 删除已落库条目，所以 `XLEN` 就是真实积压（未读 + 未 ACK）；
+- 指标（`pkg/observability/metrics.go`，同一 `/metrics`）：
+
+| 指标 | 类型 | 含义 |
+|---|---|---|
+| `agents_im_async_write_enqueued_total` | counter | producer 接受（XADD 成功）的消息数 |
+| `agents_im_async_write_persisted_total` | counter | consumer 提交到 PG 的新消息数 |
+| `agents_im_async_write_deduplicated_total` | counter | 重投被幂等键吸收的消息数 |
+| `agents_im_async_write_failed_total` | counter | 落库失败/毒消息/Redis enqueue 失败条数 |
+| `agents_im_async_write_lag` | gauge | 16 个分片 `XINFO GROUPS lag` 之和；Redis 无法计算时退回 XLEN |
+| `agents_im_async_write_pending` | gauge | 16 个分片 PEL 条数之和（卡住/重试信号） |
+
+### 27.8 可靠性：空洞与丢消息窗口
+
+**已接受的前提**：Redis 使用 AOF `everysec`。因此存在最多约 1 秒的"已 ACK 未落盘"
+窗口；用户已接受该窗口。
+
+| 场景 | 结果 | 补偿 |
+|---|---|---|
+| XADD 成功、AOF 未刷盘时 Redis 崩溃 | 消息丢失（客户端已收到 seq=0 ACK） | 客户端把 ACK 视为"受理"而非"落库"，超时/重连后按 `client_msg_id` pull 对账并重发（重发是新消息或幂等冲突） |
+| XADD 后进程崩溃 | 消息在 stream 里，未落库 | 重启/其他副本 `XAUTOCLAIM`（min-idle 30s）后落库 |
+| DB 提交后、XACK 前崩溃 | 消息在 PEL | 重投 → 幂等键命中，不重复写/推 |
+| 毒消息 / 永久错误 | 该条被 ACK 丢弃（日志 + failed 指标） | 目前无 dead-letter（见 27.11） |
+| consumer 长时间不可用 | stream 持续增长（已落库条目会被 XDEL） | 达到 MaxLen 后 produce 503，客户端重试；不会静默丢 |
+| 多副本同时消费同一分片 | 同会话可能被不同 pod 并发落库 | seq 仍由行锁保证唯一/单调，但**分配顺序可能与入队顺序不同**；严格同会话串行要求单副本（当前 `deployments.yaml` replicas=1）或未做的分片亲和 |
+| 打开/回滚瞬间 | stream 中残留的旧消息会在下次开启时落库 | 回滚前把 lag/pending 排空；否则这些消息的客户端 ACK 已返回、落库延后 |
+
+**seq 空洞**：`SubmitBatch` 的 seq 区间与多行 insert 在同一事务，失败整批回滚，
+不会产生空洞；幂等重放不消耗 seq。开启 `WriteBatch.SegmentSize > 0` 时才有预分配
+空洞（与同步路径相同，见 §21/§23）。异步路径不会额外制造空洞。
+
+**顺序**：同一会话在 Redis 中的入队顺序 = 单 consumer 的读取顺序 = `SubmitBatch`
+的输入顺序 = seq 分配顺序。跨会话没有全局顺序（与同步路径一致）。
+
+### 27.9 回滚
+
+1. 把 `MESSAGES_ASYNC_WRITE` 置空（或删掉 env，或把 yaml `AsyncWrite.Mode` 改回 `""`），
+   滚动重启 msg-rpc；不需要数据库迁移、不需要改 proto；
+2. 回滚前建议观察 `agents_im_async_write_lag` / `pending` 归零，让已 ACK 的消息先落库；
+   若直接回滚，stream 里残留的消息会停留在 Redis，直到下次开启异步写才被消费
+   （不会丢，但也不会被同步路径写入）；
+3. 关闭时 `consumer.Close()` 先于 pipeline drain，已在途的组会完成落库与推送。
+
+同步路径本身不受影响：`AsyncWriter` 为 nil 时 `SendMessageHandler.Handle` 走原来的
+"admission → 分配 id → Append → state → delivery"分支，测试 `TestAppWithoutAsyncProducerKeepsSyncPath`
+覆盖了 typed-nil 陷阱。
+
+### 27.10 测试与验证（本分支实际执行）
+
+```bash
+go build ./...                       # 通过
+go test ./... -count=1               # 通过（integration tag 未开，PG 用例 skip）
+go vet ./...                         # 通过
+kubectl kustomize deploy/k8s >/dev/null   # 通过
+bash scripts/verify-static.sh        # passed（layout / ddd / migration / static）
+go test -race ./service/msg/rpc/internal/asyncwrite/ \
+  ./service/msg/rpc/internal/writebatch/ ./service/msg/rpc/internal/application/... \
+  ./service/msg/rpc/internal/logic/ ./service/msg/rpc/internal/pipeline/ -count=1   # 通过
+
+# 真实依赖集成（本机 Redis 6379/DB15、Postgres 55432）：
+DATABASE_URL=postgres://agents_im:agents_im@127.0.0.1:55432/agents_im \
+  go test -tags integration ./service/msg/rpc/internal/writebatch/ \
+  -run TestPostgresSubmitBatchCommitsGroupInOrder -count=1          # PASS（1 条 6 行 insert）
+ASYNC_WRITE_TEST_REDIS_ADDR=127.0.0.1:6379 ASYNC_WRITE_TEST_REDIS_DB=15 \
+  go test -tags integration ./service/msg/rpc/internal/asyncwrite/ \
+  -run TestRealRedisProducerConsumerDrains -count=1                  # PASS
+```
+
+新增用例：
+
+- `asyncwrite`（miniredis 起真实 go-redis 客户端，覆盖 XADD/XREADGROUP/XACK/
+  XAUTOCLAIM/XPENDING/XINFO GROUPS）：
+  - `TestProducerEnqueueIsShardedAndIdempotent`：分片路由、重试返回原 id、不重复入队、
+    entry 字段与 payload 可解码；
+  - `TestProducerRejectsWhenShardIsFull`：XLEN 达阈值 → domain Unavailable（503），
+    不追加；
+  - `TestConsumerPersistsContiguousSeqAndAcks`：同会话 3 条 → seq 1/2/3、单组一次
+    PersistBatch、XACK 后 pending=0、推送收件人含 sender；
+  - `TestConsumerPerConversationOrdering`：同分片交错 A/B 两条会话，各自 seq 保序；
+  - `TestConsumerReclaimsPendingWithoutDuplicates`：消费者崩溃后的 PEL 被
+    XAUTOCLAIM 接管，二次 sweep 不产生重复行/重复推送；
+  - `TestConsumerRedeliveryIsIdempotent`：同一批 entries 重放 → 不新增行、不重复推送、
+    seq 不变；
+  - `TestConsumerRetriesThenLeavesEntriesPending`：落库失败留在 PEL，随后 reclaim 成功；
+  - `TestConsumerAcksPermanentPersistenceFailure` / `TestConsumerAcksPoisonEntryWithoutBlockingShard`：
+    永久错误与毒消息被 ACK，不阻塞分片；
+  - `TestConsumerStartDrainsAndStops`：真实 run loop + Close 幂等；
+  - `-tags integration` 的 `TestRealRedisProducerConsumerDrains`：真实 Redis 全链路；
+  - `TestWireRoundTrip` / `TestParseModeAndShardRouting` / `TestNewProducerAndConsumerValidateConfig`。
+- `writebatch`：`TestSubmitBatchCommitsGroupInOrder`（一次事务、保序）、
+  `TestSubmitBatchIdempotentReplay`、`TestSubmitBatchRejectsMixedConversations`、
+  `TestSubmitBatchEmptyIsNoOp`；`-tags integration` 增加
+  `TestPostgresSubmitBatchCommitsGroupInOrder`（真实 PG：1 条多行 insert + 重放不写）。
+- `command`：`TestAsyncSendAcksWithoutPersisting`（seq=0 / id / send_time，不落库）、
+  `TestAsyncSendRejectsBackpressureAndDedupe`（503 透传、重试复用原 id）、
+  `TestPersistBatchAssignsOrderedSeqsAndPushesSender`、`TestPersistBatchRejectsCrossConversationBatches`。
+- `svc`：`TestResolveAsyncWriteConfig`（env/yaml 开关与参数映射）、
+  `TestAppWithoutAsyncProducerKeepsSyncPath`（typed-nil 安全）。
+
+说明：miniredis 不实现真实 Redis 7 的 `XINFO GROUPS lag`（返回 entries 总数），
+因此 lag 断言不在单测里；生产使用真实 Redis 时 lag 为真实未投递数，无法计算时
+自动退回 XLEN。`-tags integration` 的 `TestRealRedisProducerConsumerDrains` 在真实
+Redis 上跑通了 producer → consumer → 落库 → XACK+XDEL → Close 全链路；
+`TestPostgresSubmitBatchCommitsGroupInOrder` 在真实 Postgres 上验证了一条 6 行多行
+insert 与重放不写。
+
+### 27.11 未做项
+
+- **多副本分片亲和**：当前每个副本都消费全部分片；replicas ≥ 2 时同会话可能被
+  不同 pod 并发处理。严格同会话串行需要按副本数分配分片/重平衡（未做）；
+- **dead-letter stream**：永久失败/毒消息目前 ACK + 日志 + 指标，没有可回放的重试队列；
+- **生产级 Redis 拓扑**：未验证 cluster/sentinel、未压测 AOF 重写对 XADD 延迟的影响
+  （压测由 lead 负责）；
+- **producer 侧完整 payload 去重**：Redis 只存 `server_msg_id|payload_hash` 映射，
+  不存消息体；映射丢失后的重试依赖 DB 幂等键兜底；
+- **客户端适配**：seq=0 的乐观消息、按 client_msg_id 对账、推送到达前不可排序等
+  由另一个任务适配（本次只保证服务端返回契约）；
+- 每分片独立 lag/pending 指标、consumer group 的 consumer 级监控。
+
+### 27.12 改动文件
+
+- 新增：`service/msg/rpc/internal/asyncwrite/{config,wire,producer,consumer}.go`、
+  `asyncwrite_test.go`、`service/msg/rpc/internal/svc/servicecontext_asyncwrite_test.go`；
+- 应用层：`application/command/send_message.go`（prepare/persist 拆分 + 异步分支）、
+  `application/port/ports.go`（`AsyncWriter`）；
+- 持久化：`domain/repository/repository.go`、`infrastructure/persistence/postgres/message_repository.go`、
+  `writebatch/batch.go`（`SubmitBatch`；组批不等待增长窗口）；
+- 装配/配置：`svc/servicecontext.go`、`svc/application.go`、`config/config.go`、
+  三份 `msg-rpc.yaml`、`go.mod`（miniredis 测试依赖）；
+- 指标：`pkg/observability/metrics.go`。
+
 ## 28. Web 客户端异步写状态机（issue #704，seq-less ACK + 推送回填）
 
 分支 `refactor/claude/issue-704-async-client`（从 `a3308488` 创建，只改 `web/`；

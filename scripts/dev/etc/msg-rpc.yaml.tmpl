@@ -47,6 +47,29 @@ Pipeline:
   StateWorkers: 4
   StateBatchSize: 32
   StateEnqueueTimeoutMs: 2000
+# 可选的 Redis-Stream 异步写链路（issue #704，默认关闭）。
+# Mode: ""                 = 现有同步写路径（校验 → 事务落库 → ACK 带真实 seq），行为不变。
+# Mode: "redis-stream"     = 校验/准入 → XADD 到 16 个分片 stream → 立即 ACK
+#                            {server_msg_id, client_msg_id, send_time, seq: 0}；
+#                            进程内 consumer（每分片 1 个）批量落库后再走 state/delivery lane。
+# env MESSAGES_ASYNC_WRITE 覆盖 Mode；回滚只需清空该 env / Mode（已 ACK 未落库的消息
+# 由 consumer 在回滚前 drain 完，或留在 stream 里等下次开启时消费）。
+# 语义与风险见 docs/qa/msg-write-optimization.md §27。
+AsyncWrite:
+  Mode: ""
+  StreamShards: 16
+  BatchSize: 128
+  MaxLen: 100000
+  Group: msg-persist
+  # 消费者崩溃后，PEL 中消息的空闲阈值（ms）到了才由 XAUTOCLAIM 接管重投。
+  ClaimMinIdleMillis: 30000
+  # producer 侧重试去重映射 TTL（秒）；真正的去重由数据库幂等键兜底。
+  DedupeTTLSeconds: 86400
+  ReadBlockMillis: 1000
+  RetryAttempts: 3
+  RetryBackoffMillis: 50
+  DrainTimeoutMillis: 20000
+
 # 同会话组提交窗口（issue #704 perf round2：1ms -> 3ms）。单条消息不等窗口，
 # 只有已经存在 ≥2 条同会话排队时才继续聚拢；回滚：WindowMillis: -1 或
 # env MESSAGES_WRITE_BATCH_WINDOW_MS=-1。

@@ -68,3 +68,25 @@ type Repositories struct {
 type UnitOfWork interface {
 	WithinTransaction(ctx context.Context, fn func(ctx context.Context, repos Repositories) error) error
 }
+
+// AsyncEnqueueResult is the producer's outcome for one message.
+type AsyncEnqueueResult struct {
+	// Deduplicated means this (sender_id, client_msg_id) was already accepted (and
+	// the mapping still exists): nothing new was queued and the ACK must reuse
+	// ServerMsgID instead of the freshly generated one.
+	Deduplicated bool
+	// ServerMsgID is the id already assigned to this idempotency key. It equals
+	// the message's own id for a fresh enqueue.
+	ServerMsgID model.MessageID
+}
+
+// AsyncWriter is the optional seq-less write path (issue #704, behind
+// MESSAGES_ASYNC_WRITE). Enqueue accepts a fully validated message and returns
+// as soon as it is durably queued. It MUST reject with a domain Unavailable error
+// when the queue is over its backlog threshold, before accepting the message, and
+// with ErrIdempotentConflict when the same key is replayed with a different
+// payload. A non-nil AsyncWriter on the send use case switches the whole write
+// path to produce-only mode.
+type AsyncWriter interface {
+	Enqueue(ctx context.Context, message *model.Message) (AsyncEnqueueResult, error)
+}

@@ -1282,3 +1282,114 @@ func TestSegmentsAreIndependentPerConversation(t *testing.T) {
 		t.Fatalf("ReserveSeqRange calls = %d, want %d (one segment per conversation)", got, conversations)
 	}
 }
+
+// TestSubmitBatchCommitsGroupInOrder: one conversation's stream batch is queued
+// atomically and committed FIFO — a single multi-row transaction when it fits the
+// batch cap, seqs assigned in the order the entries were read.
+func TestSubmitBatchCommitsGroupInOrder(t *testing.T) {
+	store := newFakeStore()
+	batcher := newTestBatcher(t, store, Config{Window: 50 * time.Millisecond, MaxBatch: 32})
+
+	items := make([]Item, 5)
+	for i := range items {
+		items[i] = testItem("group:g1", "alice", fmt.Sprintf("cmid-%d", i), fmt.Sprintf("hash-%d", i))
+	}
+
+	start := time.Now()
+	results, err := batcher.SubmitBatch(context.Background(), items)
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("submit batch: %v", err)
+	}
+	if elapsed >= 25*time.Millisecond {
+		t.Fatalf("batch submitted alone waited %s; the growth window must not be paid by an idle group", elapsed)
+	}
+	if len(results) != len(items) {
+		t.Fatalf("results = %d, want %d", len(results), len(items))
+	}
+	for i, result := range results {
+		if result.Deduplicated {
+			t.Fatalf("result %d deduplicated on first submit", i)
+		}
+		if want := int64(i + 1); result.Row.Seq != want {
+			t.Fatalf("result %d seq = %d, want %d (input order)", i, result.Row.Seq, want)
+		}
+	}
+	if store.insertCalls != 1 || store.insertedRows != len(items) {
+		t.Fatalf("insertCalls=%d insertedRows=%d, want 1/%d (one multi-row insert)", store.insertCalls, store.insertedRows, len(items))
+	}
+	if got := store.maxSeqFor("group:g1"); got != int64(len(items)) {
+		t.Fatalf("max_seq = %d, want %d", got, len(items))
+	}
+}
+
+// TestSubmitBatchIdempotentReplay: replaying the same group (the stream's
+// at-least-once redelivery) returns the original rows with Deduplicated=true and
+// writes no new row or seq.
+func TestSubmitBatchIdempotentReplay(t *testing.T) {
+	store := newFakeStore()
+	batcher := newTestBatcher(t, store, Config{Window: time.Millisecond, MaxBatch: 32})
+
+	items := []Item{
+		testItem("group:g1", "alice", "cmid-1", "hash-1"),
+		testItem("group:g1", "alice", "cmid-2", "hash-2"),
+	}
+	first, err := batcher.SubmitBatch(context.Background(), items)
+	if err != nil {
+		t.Fatalf("first submit: %v", err)
+	}
+	originalIDs := []int64{first[0].Row.MessageId, first[1].Row.MessageId}
+
+	replayed, err := batcher.SubmitBatch(context.Background(), items)
+	if err != nil {
+		t.Fatalf("replay: %v", err)
+	}
+	if store.insertedRows != 2 {
+		t.Fatalf("insertedRows = %d, want 2 (replay must not insert)", store.insertedRows)
+	}
+	for i, result := range replayed {
+		if !result.Deduplicated {
+			t.Fatalf("replay %d not deduplicated", i)
+		}
+		if result.Row.MessageId != originalIDs[i] {
+			t.Fatalf("replay %d returned message_id %d, want original %d", i, result.Row.MessageId, originalIDs[i])
+		}
+		if result.Row.Seq != int64(i+1) {
+			t.Fatalf("replay %d seq = %d, want original %d", i, result.Row.Seq, i+1)
+		}
+	}
+	if got := store.maxSeqFor("group:g1"); got != 2 {
+		t.Fatalf("max_seq = %d, want 2 (replay must not consume seqs)", got)
+	}
+}
+
+// TestSubmitBatchRejectsMixedConversations: a batch must be one conversation, so
+// the seq range and the conversation lock are well defined.
+func TestSubmitBatchRejectsMixedConversations(t *testing.T) {
+	store := newFakeStore()
+	batcher := newTestBatcher(t, store, Config{})
+
+	_, err := batcher.SubmitBatch(context.Background(), []Item{
+		testItem("group:g1", "alice", "cmid-1", "hash-1"),
+		testItem("group:g2", "alice", "cmid-2", "hash-2"),
+	})
+	if err == nil {
+		t.Fatal("mixed-conversation batch must be rejected")
+	}
+	if store.insertedRows != 0 {
+		t.Fatalf("insertedRows = %d, want 0", store.insertedRows)
+	}
+}
+
+// TestSubmitBatchEmptyIsNoOp keeps the consumer's empty-group path free of SQL.
+func TestSubmitBatchEmptyIsNoOp(t *testing.T) {
+	store := newFakeStore()
+	batcher := newTestBatcher(t, store, Config{})
+	results, err := batcher.SubmitBatch(context.Background(), nil)
+	if err != nil || results != nil {
+		t.Fatalf("empty batch = (%v, %v), want (nil, nil)", results, err)
+	}
+	if store.insertCalls != 0 {
+		t.Fatalf("insertCalls = %d, want 0", store.insertCalls)
+	}
+}

@@ -573,3 +573,68 @@ func TestPostgresSegmentRestartHolesStayOutOfMaxSeq(t *testing.T) {
 		t.Fatalf("last_message_id = %q after restart, want %q", lastMessageID, tailID)
 	}
 }
+
+// TestPostgresSubmitBatchCommitsGroupInOrder is the async-write consumer's SQL
+// contract: one conversation's ordered group reaches Postgres as ONE multi-row
+// INSERT inside one seq-range transaction, and replaying the same group writes
+// nothing new (the stream is at-least-once).
+func TestPostgresSubmitBatchCommitsGroupInOrder(t *testing.T) {
+	counters := &insertCounters{}
+	env := newIntegrationEnv(t, counters)
+	batcher := newIntegrationBatcher(t, env, Config{Window: time.Millisecond, MaxBatch: 32})
+
+	conversationID := fmt.Sprintf("%s%d", integrationConversationPrefix, time.Now().UnixNano())
+	const total = 6
+	items := make([]Item, total)
+	for i := range items {
+		items[i] = integrationItem(conversationID, "alice", fmt.Sprintf("cmid-%d", i), fmt.Sprintf("hash-%d", i))
+	}
+
+	results, err := batcher.SubmitBatch(context.Background(), items)
+	if err != nil {
+		t.Fatalf("submit batch: %v", err)
+	}
+	if len(results) != total {
+		t.Fatalf("results = %d, want %d", len(results), total)
+	}
+	for i, result := range results {
+		if want := int64(i + 1); result.Row.Seq != want {
+			t.Fatalf("result %d seq = %d, want %d (input order)", i, result.Row.Seq, want)
+		}
+		if result.Deduplicated {
+			t.Fatalf("result %d deduplicated on first submit", i)
+		}
+	}
+	rows, minSeq, maxSeq, threadMaxSeq := conversationSeqState(t, env, conversationID)
+	if rows != total || minSeq != 1 || maxSeq != total {
+		t.Fatalf("messages rows=%d min=%d max=%d, want %d/1/%d", rows, minSeq, maxSeq, total, total)
+	}
+	if threadMaxSeq != total {
+		t.Fatalf("conversation_threads.max_seq = %d, want %d", threadMaxSeq, total)
+	}
+	calls, maxBatch, batches := counters.snapshot()
+	if calls != 1 || maxBatch != total {
+		t.Fatalf("insert calls=%d max_batch=%d batches=%v, want 1 insert of %d rows", calls, maxBatch, batches, total)
+	}
+
+	// At-least-once redelivery: same group, nothing new committed.
+	replayed, err := batcher.SubmitBatch(context.Background(), items)
+	if err != nil {
+		t.Fatalf("replay batch: %v", err)
+	}
+	for i, result := range replayed {
+		if !result.Deduplicated {
+			t.Fatalf("replay %d not deduplicated", i)
+		}
+		if result.Row.Seq != int64(i+1) {
+			t.Fatalf("replay %d seq = %d, want the original %d", i, result.Row.Seq, i+1)
+		}
+	}
+	rows, _, maxSeq, threadMaxSeq = conversationSeqState(t, env, conversationID)
+	if rows != total || maxSeq != total || threadMaxSeq != total {
+		t.Fatalf("after replay rows=%d max=%d thread_max=%d, want %d/%d/%d", rows, maxSeq, threadMaxSeq, total, total, total)
+	}
+	if calls, _, _ := counters.snapshot(); calls != 1 {
+		t.Fatalf("replay reached the database (%d inserts)", calls)
+	}
+}

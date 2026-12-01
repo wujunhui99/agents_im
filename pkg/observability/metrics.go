@@ -39,6 +39,17 @@ const (
 	// 前者验证下行 RPC 合并效果（1 批 = 1 次 BatchPushEvents），后者验证同会话组提交。
 	MetricPushBatchSize  = "agents_im_messages_push_batch_size"
 	MetricWriteBatchSize = "agents_im_messages_write_batch_size"
+	// 可选的 Redis-Stream 异步写链路（issue #704，MESSAGES_ASYNC_WRITE=redis-stream）。
+	// enqueued/persisted/failed 是消息条数；lag 是 16 个分片的 XINFO GROUPS lag 之和
+	// （无法计算时退回 XLEN；ack 后条目会被 XDEL，所以 XLEN 也是真实积压），
+	// pending 是各分片 PEL 条数之和。
+	MetricAsyncWriteEnqueued     = "agents_im_async_write_enqueued_total"
+	MetricAsyncWritePersisted    = "agents_im_async_write_persisted_total"
+	MetricAsyncWriteDeduplicated = "agents_im_async_write_deduplicated_total"
+	MetricAsyncWriteFailed       = "agents_im_async_write_failed_total"
+	MetricAsyncWriteLag          = "agents_im_async_write_lag"
+	MetricAsyncWritePending      = "agents_im_async_write_pending"
+
 	// Postgres seq 号段预分配（issue #704，writebatch.Config.SegmentSize）：每成功
 	// 领到一个新号段 +1。关闭时恒为 0；开启后 ≈ 消息数 / SegmentSize，也就是每
 	// SegmentSize 条消息才做一次 `update ... max_seq + N returning max_seq`。
@@ -169,6 +180,36 @@ var (
 		Help: "Seq segments reserved from Postgres by the messages write path (writebatch.Config.SegmentSize; one update per segment).",
 	})
 
+	asyncWriteEnqueued = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: MetricAsyncWriteEnqueued,
+		Help: "Messages accepted by the Redis-Stream async write producer (acked with seq 0).",
+	})
+
+	asyncWritePersisted = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: MetricAsyncWritePersisted,
+		Help: "Messages committed to Postgres by the Redis-Stream async write consumer.",
+	})
+
+	asyncWriteDeduplicated = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: MetricAsyncWriteDeduplicated,
+		Help: "Async write consumer deliveries resolved by the idempotency key (at-least-once replay, nothing written).",
+	})
+
+	asyncWriteFailed = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: MetricAsyncWriteFailed,
+		Help: "Messages the async write consumer could not persist (left pending for XAUTOCLAIM) or could not decode.",
+	})
+
+	asyncWriteLag = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: MetricAsyncWriteLag,
+		Help: "Approximate async write backlog: sum of XLEN over the per-conversation streams.",
+	})
+
+	asyncWritePending = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: MetricAsyncWritePending,
+		Help: "Async write consumer pending entries (PEL) across all stream shards.",
+	})
+
 	wsFrames = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: MetricWSFrames,
 		Help: "WebSocket frames by direction (inbound/outbound) and wire encoding (json/pb).",
@@ -203,6 +244,12 @@ func init() {
 		pushBatchSize,
 		writeBatchSize,
 		seqSegmentAlloc,
+		asyncWriteEnqueued,
+		asyncWritePersisted,
+		asyncWriteDeduplicated,
+		asyncWriteFailed,
+		asyncWriteLag,
+		asyncWritePending,
 		wsFrames,
 		wsEventsPerFrame,
 	)
@@ -305,6 +352,54 @@ func ObserveWriteBatch(size int) {
 // the old segment become holes).
 func RecordSeqSegmentAlloc() {
 	seqSegmentAlloc.Inc()
+}
+
+// RecordAsyncWriteEnqueued counts messages accepted by the async write producer.
+func RecordAsyncWriteEnqueued() {
+	asyncWriteEnqueued.Inc()
+}
+
+// RecordAsyncWritePersisted counts messages the async write consumer committed.
+func RecordAsyncWritePersisted(n int) {
+	if n <= 0 {
+		return
+	}
+	asyncWritePersisted.Add(float64(n))
+}
+
+// RecordAsyncWriteDeduplicated counts replayed async messages resolved by the
+// idempotency key (no new row written).
+func RecordAsyncWriteDeduplicated(n int) {
+	if n <= 0 {
+		return
+	}
+	asyncWriteDeduplicated.Add(float64(n))
+}
+
+// RecordAsyncWriteFailed counts async messages that could not be persisted or
+// decoded. Failed entries stay in the consumer group's PEL (except poison
+// entries, which are acked) and are retried by XAUTOCLAIM.
+func RecordAsyncWriteFailed(n int) {
+	if n <= 0 {
+		return
+	}
+	asyncWriteFailed.Add(float64(n))
+}
+
+// SetAsyncWriteLag publishes the approximate stream backlog (sum of XLEN).
+func SetAsyncWriteLag(lag int64) {
+	if lag < 0 {
+		lag = 0
+	}
+	asyncWriteLag.Set(float64(lag))
+}
+
+// SetAsyncWritePending publishes the consumer group's pending-entry count.
+func SetAsyncWritePending(pending int64) {
+	if pending < 0 {
+		pending = 0
+	}
+	asyncWritePending.Set(float64(pending))
 }
 
 // RecordWSFrame counts one WebSocket frame by direction (inbound/outbound) and

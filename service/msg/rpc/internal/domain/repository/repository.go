@@ -34,6 +34,12 @@ type MessageRepository interface {
 	// Deduplicated=true, a replay with a different payload returns
 	// ErrIdempotentConflict.
 	Append(ctx context.Context, message *model.Message, conversation model.Conversation) (AppendResult, error)
+	// AppendBatch persists an ordered group of messages that all belong to ONE
+	// conversation, committing them together (one seq range + one multi-row
+	// insert when the group fits the store's batch cap). Results are returned in
+	// input order; idempotency semantics are the same as Append, so replaying a
+	// stream batch never writes twice. The messages' Seq fields are ignored.
+	AppendBatch(ctx context.Context, messages []*model.Message, conversation model.Conversation) ([]AppendResult, error)
 	// FindBySenderClient reads a committed message by its idempotency key.
 	FindBySenderClient(ctx context.Context, senderID, clientMsgID string) (*model.Message, error)
 	// ListRange pages a conversation's messages by seq.

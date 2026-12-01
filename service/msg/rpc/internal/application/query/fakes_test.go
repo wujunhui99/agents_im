@@ -28,6 +28,10 @@ func (f *fakeMessages) Append(context.Context, *domainmodel.Message, domainmodel
 	return repository.AppendResult{}, nil
 }
 
+func (f *fakeMessages) AppendBatch(context.Context, []*domainmodel.Message, domainmodel.Conversation) ([]repository.AppendResult, error) {
+	return nil, nil
+}
+
 func (f *fakeMessages) FindBySenderClient(context.Context, string, string) (*domainmodel.Message, error) {
 	return nil, nil
 }

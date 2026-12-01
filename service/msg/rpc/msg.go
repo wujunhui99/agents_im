@@ -43,7 +43,11 @@ func run(configFile string) {
 	s.AddUnaryInterceptors(observability.ErrorLogUnaryServerInterceptor())
 	defer s.Stop()
 
-	fmt.Printf("messages write path: synchronous persistence + in-process delivery pipeline\n")
+	if ctx.AsyncProducer != nil {
+		fmt.Printf("messages write path: asynchronous (redis-stream, seq-less ACK) + in-process delivery pipeline\n")
+	} else {
+		fmt.Printf("messages write path: synchronous persistence + in-process delivery pipeline\n")
+	}
 	fmt.Printf("Starting rpc server at %s...\n", c.ListenOn)
 	s.Start()
 }
