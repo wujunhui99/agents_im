@@ -387,6 +387,11 @@ func newCacheRedisClient(cfg appconfig.RedisConfig) *redis.Client {
 		Addr:     addr,
 		Password: cfg.Password,
 		DB:       cfg.DB,
+		// 异步写的 16 个分片消费者会长期占用连接（XREADGROUP BLOCK），
+		// 默认池大小是 10×GOMAXPROCS；容器 CPU limit 下 GOMAXPROCS=1 时池只有 10，
+		// producer 的 EVAL 会因拿不到连接而超时。显式放大连接池。
+		PoolSize:     128,
+		MinIdleConns: 16,
 	})
 }
 
