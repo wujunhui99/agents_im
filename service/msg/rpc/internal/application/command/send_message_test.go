@@ -264,3 +264,187 @@ func (f *failingAppendMessages) Append(context.Context, *domainmodel.Message, do
 }
 
 var _ port.StateProjector = (*fakeProjector)(nil)
+
+// newAsyncSendEnv builds a handler whose optional async writer is enabled: sends
+// must validate, allocate the server id and enqueue, but never touch storage.
+func newAsyncSendEnv(t *testing.T) (*sendEnv, *fakeAsync) {
+	t.Helper()
+	env := &sendEnv{
+		messages:  newFakeMessages(),
+		projector: &fakeProjector{},
+		delivery:  &fakeDelivery{},
+		admission: &fakeAdmission{},
+	}
+	async := &fakeAsync{}
+	env.handler = command.NewSendMessageHandler(command.SendMessageDeps{
+		Clock:     fakeClock{now: time.UnixMilli(1700000000000).UTC()},
+		IDs:       &fakeIDs{},
+		Messages:  env.messages,
+		Admission: env.admission,
+		Projector: env.projector,
+		Delivery:  env.delivery,
+		Async:     async,
+	})
+	return env, async
+}
+
+// TestAsyncSendAcksWithoutPersisting pins the seq-less ACK contract: the message
+// is validated and carries a server_message_id/send_time, seq is 0, and nothing
+// is stored, projected or pushed on the produce path.
+func TestAsyncSendAcksWithoutPersisting(t *testing.T) {
+	env, async := newAsyncSendEnv(t)
+
+	result, err := env.handler.Handle(context.Background(), singleSend("cmid-async-1", "hello"))
+	if err != nil {
+		t.Fatalf("async send: %v", err)
+	}
+	if !result.Enqueued {
+		t.Fatal("async result must report Enqueued")
+	}
+	if result.Deduplicated {
+		t.Fatal("first async send must not be deduplicated")
+	}
+	if result.Message.Seq != 0 {
+		t.Fatalf("seq = %d, want 0 (assigned by the consumer)", result.Message.Seq.Int64())
+	}
+	if result.Message.ID <= 0 {
+		t.Fatalf("server message id = %d, want a generated id", result.Message.ID.Int64())
+	}
+	if got := result.Message.ServerReceivedAt; !got.Equal(time.UnixMilli(1700000000000).UTC()) {
+		t.Fatalf("created_at = %s, want the send time", got)
+	}
+	if len(async.messages) != 1 || async.messages[0].ID != result.Message.ID {
+		t.Fatalf("enqueued messages = %d, want the ACKed message", len(async.messages))
+	}
+	if env.messages.appendCount() != 0 {
+		t.Fatalf("appends = %d, want 0 on the produce path", env.messages.appendCount())
+	}
+	if len(env.projector.messages) != 0 || len(env.delivery.messages) != 0 {
+		t.Fatal("produce must not project state or push")
+	}
+}
+
+// TestAsyncSendRejectsBackpressureAndDedupe: a saturated queue surfaces the
+// producer's error unchanged (mapped to 503 by the gRPC adapter), a replay is
+// acknowledged as deduplicated.
+func TestAsyncSendRejectsBackpressureAndDedupe(t *testing.T) {
+	env, async := newAsyncSendEnv(t)
+	async.err = domainerrors.Unavailable("message backlog is full, retry later")
+
+	_, err := env.handler.Handle(context.Background(), singleSend("cmid-full", "hello"))
+	if domainerrors.CodeOf(err) != domainerrors.CodeUnavailable {
+		t.Fatalf("err = %v, want Unavailable", err)
+	}
+	if env.messages.appendCount() != 0 {
+		t.Fatal("a rejected enqueue must not persist")
+	}
+
+	async.err = nil
+	async.deduplicated = true
+	async.existingID = 424242
+	result, err := env.handler.Handle(context.Background(), singleSend("cmid-full", "hello"))
+	if err != nil {
+		t.Fatalf("deduplicated send: %v", err)
+	}
+	if !result.Deduplicated {
+		t.Fatal("producer dedupe must be surfaced as Deduplicated")
+	}
+	if result.Message.ID != 424242 {
+		t.Fatalf("deduplicated ACK server_msg_id = %d, want the original 424242", result.Message.ID.Int64())
+	}
+}
+
+// TestPersistBatchAssignsOrderedSeqsAndPushesSender exercises the consumer's
+// batch primitive: one conversation's ordered messages get contiguous seqs, the
+// sender is in the push recipients, and a replayed batch writes nothing new.
+func TestPersistBatchAssignsOrderedSeqsAndPushesSender(t *testing.T) {
+	env, _ := newAsyncSendEnv(t)
+	ctx := context.Background()
+
+	prepared := make([]*domainmodel.Message, 0, 3)
+	for i := 1; i <= 3; i++ {
+		result, err := env.handler.Handle(ctx, singleSend("cmid-batch-"+string(rune('0'+i)), "hello"))
+		if err != nil {
+			t.Fatalf("prepare %d: %v", i, err)
+		}
+		prepared = append(prepared, result.Message)
+	}
+
+	results, err := env.handler.PersistBatch(ctx, prepared)
+	if err != nil {
+		t.Fatalf("persist batch: %v", err)
+	}
+	if len(results) != 3 {
+		t.Fatalf("results = %d, want 3", len(results))
+	}
+	for i, result := range results {
+		if want := domainmodel.Seq(i + 1); result.Message.Seq != want {
+			t.Fatalf("result %d seq = %d, want %d", i, result.Message.Seq.Int64(), want)
+		}
+		if result.Deduplicated {
+			t.Fatalf("fresh batch result %d deduplicated", i)
+		}
+	}
+	if env.messages.appendCount() != 3 {
+		t.Fatalf("appends = %d, want 3", env.messages.appendCount())
+	}
+	if len(env.delivery.messages) != 3 {
+		t.Fatalf("deliveries = %d, want 3", len(env.delivery.messages))
+	}
+	for _, delivered := range env.delivery.messages {
+		visible := delivered.VisibleUserIDs()
+		if len(visible) != 2 || visible[0] != "usr_alice" || visible[1] != "usr_bob" {
+			t.Fatalf("push recipients = %v, want sender + peer", visible)
+		}
+	}
+
+	// At-least-once redelivery: the same batch is deduplicated, no new rows and
+	// no repeated push (the state projection is replayed to self-heal).
+	replayed, err := env.handler.PersistBatch(ctx, prepared)
+	if err != nil {
+		t.Fatalf("replay batch: %v", err)
+	}
+	for i, result := range replayed {
+		if !result.Deduplicated {
+			t.Fatalf("replay %d not deduplicated", i)
+		}
+		if result.Message.Seq != results[i].Message.Seq {
+			t.Fatalf("replay %d seq = %d, want %d", i, result.Message.Seq.Int64(), results[i].Message.Seq.Int64())
+		}
+	}
+	if env.messages.appendCount() != 3 {
+		t.Fatalf("appends after replay = %d, want 3", env.messages.appendCount())
+	}
+	if len(env.delivery.messages) != 3 {
+		t.Fatalf("deliveries after replay = %d, want no duplicate push", len(env.delivery.messages))
+	}
+	if len(env.projector.messages) != 6 {
+		t.Fatalf("state projections = %d, want 6 (replay self-heals)", len(env.projector.messages))
+	}
+}
+
+// TestPersistBatchRejectsCrossConversationBatches keeps the consumer's grouping
+// invariant: one seq range belongs to one conversation.
+func TestPersistBatchRejectsCrossConversationBatches(t *testing.T) {
+	env, _ := newAsyncSendEnv(t)
+	ctx := context.Background()
+
+	first, err := env.handler.Handle(ctx, singleSend("cmid-a", "hello"))
+	if err != nil {
+		t.Fatalf("prepare first: %v", err)
+	}
+	second, err := env.handler.Handle(ctx, command.SendMessage{
+		SenderID:    "usr_alice",
+		ReceiverID:  "usr_carol",
+		ChatType:    "single",
+		ClientMsgID: "cmid-b",
+		ContentType: "text",
+		Content:     "hello",
+	})
+	if err != nil {
+		t.Fatalf("prepare second: %v", err)
+	}
+	if _, err := env.handler.PersistBatch(ctx, []*domainmodel.Message{first.Message, second.Message}); err == nil {
+		t.Fatal("cross-conversation batch must be rejected")
+	}
+}

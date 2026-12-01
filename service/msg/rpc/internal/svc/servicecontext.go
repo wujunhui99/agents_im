@@ -13,7 +13,10 @@ import (
 	appconfig "github.com/wujunhui99/agents_im/pkg/config"
 	"github.com/wujunhui99/agents_im/pkg/idgen"
 	"github.com/wujunhui99/agents_im/service/gateway/gatewayclient"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/asyncwrite"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/config"
+	domainerrors "github.com/wujunhui99/agents_im/service/msg/rpc/internal/domain/errors"
+	domainmodel "github.com/wujunhui99/agents_im/service/msg/rpc/internal/domain/model"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/friendsrpc"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/groupsrpc"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/membercache"
@@ -86,6 +89,12 @@ type ServiceContext struct {
 	// 进程内共享的 Redis 连接（群成员 / 单聊关系缓存）。未配置时为 nil，缓存禁用。
 	RedisClient *redis.Client
 
+	// AsyncWrite（issue #704，MESSAGES_ASYNC_WRITE=redis-stream）：
+	// AsyncProducer 是 SendMessage 的 seq-less 生产端（nil = 同步路径）；
+	// AsyncConsumer 是每分片一个 goroutine 的落库/推送消费者。
+	AsyncProducer *asyncwrite.Producer
+	AsyncConsumer *asyncwrite.Consumer
+
 	// app 是懒组装的 application 层（composition root，见 App）。
 	appMu sync.Mutex
 	app   *Application
@@ -98,6 +107,10 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	if err != nil {
 		log.Fatalf("build message id generator: %v", err)
 	}
+
+	// 异步写开关（issue #704）：默认关闭。开关解析放在最前面，配置写错立即失败，
+	// 不会在连完 gateway / DB 之后才发现。
+	asyncConfig, asyncEnabled := resolveAsyncWriteConfig(c.AsyncWrite)
 
 	// 群成员鉴权经属主 groups-rpc ListMembers（#617，脱 internal GroupsLogic 直读 groups 表；
 	// 单向叶子调用，不成环）。
@@ -203,7 +216,7 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		friendshipChecker = friendsrpc.NewCachedChecker(friendshipChecker, relationCache)
 	}
 
-	return &ServiceContext{
+	svcCtx := &ServiceContext{
 		Config:       c,
 		Messages:     messagesModel,
 		MsgIDGen:     msgIDGen,
@@ -219,6 +232,116 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		WriteBatcher: writeBatcher,
 		RedisClient:  redisClient,
 	}
+
+	// 异步写链路：producer 把 SendMessage 变成 XADD + 立即 ACK；consumer 每分片一个
+	// goroutine，复用 App().SendMessage.PersistBatch 落库并走现有 state/delivery lane。
+	// Redis 是该模式的硬依赖：缺配置或 group 建不出来都启动失败（失败优先）。
+	if asyncEnabled {
+		if redisClient == nil {
+			log.Fatalf("MESSAGES_ASYNC_WRITE=redis-stream requires CacheRedis/REDIS_ADDR")
+		}
+		producer, err := asyncwrite.NewProducer(redisClient, asyncConfig)
+		if err != nil {
+			log.Fatalf("build async write producer: %v", err)
+		}
+		svcCtx.AsyncProducer = producer
+
+		consumer, err := asyncwrite.NewConsumer(redisClient, asyncConfig, asyncPersister{service: svcCtx})
+		if err != nil {
+			log.Fatalf("build async write consumer: %v", err)
+		}
+		if err := consumer.Start(context.Background()); err != nil {
+			log.Fatalf("start async write consumer: %v", err)
+		}
+		svcCtx.AsyncConsumer = consumer
+		log.Printf("messages write path: async (redis-stream, shards=%d batch=%d max_len=%d group=%q consumer=%q)",
+			producer.Config().Shards, producer.Config().BatchSize, producer.Config().MaxLen,
+			producer.Config().Group, producer.Config().ConsumerName)
+	}
+	return svcCtx
+}
+
+// asyncPersister adapts the application command to asyncwrite.Persister: the
+// consumer's conversation group becomes one PersistBatch call, so persistence,
+// state projection and delivery are the same code as the synchronous path.
+type asyncPersister struct {
+	service *ServiceContext
+}
+
+func (p asyncPersister) PersistBatch(ctx context.Context, messages []*domainmodel.Message) (asyncwrite.PersistResult, error) {
+	app := p.service.App()
+	if app == nil || app.SendMessage == nil {
+		return asyncwrite.PersistResult{}, domainerrors.Internal("messages application is not configured")
+	}
+	results, err := app.SendMessage.PersistBatch(ctx, messages)
+	if err != nil {
+		return asyncwrite.PersistResult{}, err
+	}
+	var out asyncwrite.PersistResult
+	for _, result := range results {
+		if result.Deduplicated {
+			out.Deduplicated++
+		} else {
+			out.Persisted++
+		}
+	}
+	return out, nil
+}
+
+// resolveAsyncWriteConfig reads the async write mode (env overrides yaml) and
+// maps the yaml knobs onto asyncwrite.Config. It returns enabled=false for the
+// default (empty) mode without validating the rest of the block, so an unused
+// AsyncWrite section can never change behaviour.
+func resolveAsyncWriteConfig(cfg config.AsyncWriteConfig) (asyncwrite.Config, bool) {
+	rawMode := strings.TrimSpace(os.Getenv("MESSAGES_ASYNC_WRITE"))
+	if rawMode == "" {
+		rawMode = strings.TrimSpace(cfg.Mode)
+	}
+	mode, err := asyncwrite.ParseMode(rawMode)
+	if err != nil {
+		log.Fatalf("messages async write: %v", err)
+	}
+	if !asyncwrite.Enabled(mode) {
+		return asyncwrite.Config{}, false
+	}
+	out := asyncwrite.Config{
+		Shards:       cfg.StreamShards,
+		BatchSize:    cfg.BatchSize,
+		MaxLen:       cfg.MaxLen,
+		Group:        strings.TrimSpace(cfg.Group),
+		ConsumerName: resolveAsyncConsumerName(),
+	}
+	if cfg.ClaimMinIdleMillis > 0 {
+		out.ClaimMinIdle = time.Duration(cfg.ClaimMinIdleMillis) * time.Millisecond
+	}
+	if cfg.DedupeTTLSeconds > 0 {
+		out.DedupeTTL = time.Duration(cfg.DedupeTTLSeconds) * time.Second
+	}
+	if cfg.ReadBlockMillis > 0 {
+		out.ReadBlock = time.Duration(cfg.ReadBlockMillis) * time.Millisecond
+	}
+	if cfg.RetryAttempts > 0 {
+		out.RetryAttempts = cfg.RetryAttempts
+	}
+	if cfg.RetryBackoffMillis > 0 {
+		out.RetryBackoff = time.Duration(cfg.RetryBackoffMillis) * time.Millisecond
+	}
+	if cfg.DrainTimeoutMillis > 0 {
+		out.DrainTimeout = time.Duration(cfg.DrainTimeoutMillis) * time.Millisecond
+	}
+	return out, true
+}
+
+// resolveAsyncConsumerName returns a stable per-process consumer identity: the
+// pod name when injected, the hostname otherwise. Restarting a process reuses
+// the name, which lets it reclaim its predecessor's PEL entries deterministically.
+func resolveAsyncConsumerName() string {
+	for _, key := range []string{"POD_NAME", "HOSTNAME"} {
+		if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+			return value
+		}
+	}
+	return "msg-rpc"
 }
 
 // Close drains the in-process delivery pipeline (bounded by its drain timeout) and
@@ -227,6 +350,13 @@ func NewServiceContext(c config.Config) *ServiceContext {
 func (c *ServiceContext) Close() {
 	if c == nil {
 		return
+	}
+	// Stop the persist consumers first: their in-flight groups must finish writing
+	// and enqueue state/delivery into the pipeline BEFORE the pipeline drains.
+	if c.AsyncConsumer != nil {
+		if err := c.AsyncConsumer.Close(); err != nil {
+			log.Printf("msg-rpc: async write consumer shutdown: %v", err)
+		}
 	}
 	if c.Pipeline != nil {
 		if err := c.Pipeline.Shutdown(); err != nil {

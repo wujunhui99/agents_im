@@ -225,6 +225,10 @@ type request struct {
 	// two concurrent identical sends share one inserted row.
 	duplicateOf *request
 	done        chan struct{}
+	// noGrow marks a request that arrived as part of an already-complete batch
+	// (SubmitBatch): the run must not wait for the growth window when the batch
+	// starts with one, because the caller already delivered the whole group.
+	noGrow bool
 }
 
 // New builds a Batcher. Both models are required: the seq range comes from the
@@ -303,6 +307,84 @@ func (b *Batcher) Submit(ctx context.Context, item Item) (Result, error) {
 	return req.result, nil
 }
 
+// SubmitBatch persists an ordered group of messages that all belong to ONE
+// conversation and waits for every result. It is the async-write consumer's
+// entry point: a stream batch is grouped by conversation, so the group is queued
+// under one lock and drained FIFO — the seqs are allocated in the same order the
+// entries were read from the stream, no foreign request can interleave inside the
+// group, and a group larger than the batch cap is committed as consecutive
+// transactions of the same run (seqs stay ordered and contiguous).
+//
+// The returned slice is in the same order as items. A replayed item (same
+// (sender_id, client_msg_id) and payload) resolves to the original row with
+// Deduplicated=true, so at-least-once stream delivery never writes twice.
+//
+// Cancellation: ctx is checked before the group is queued. Once queued, the
+// call waits for the committed outcome even if ctx is cancelled — a timeout must
+// never report failure for rows that are being committed (the caller's replay is
+// idempotent either way).
+func (b *Batcher) SubmitBatch(ctx context.Context, items []Item) ([]Result, error) {
+	if len(items) == 0 {
+		return nil, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	for _, item := range items {
+		if err := validateItem(item); err != nil {
+			return nil, err
+		}
+	}
+	conversationID := items[0].Row.ConversationId
+
+	requests := make([]*request, len(items))
+	for i := range items {
+		requests[i] = &request{item: items[i], done: make(chan struct{}), noGrow: true}
+	}
+	if err := checkConversationConsistency(requests); err != nil {
+		return nil, err
+	}
+	for _, req := range requests {
+		if req.item.Row.ConversationId != conversationID {
+			return nil, fmt.Errorf("writebatch batch mixes conversations %q and %q", conversationID, req.item.Row.ConversationId)
+		}
+	}
+
+	b.mu.Lock()
+	conversation := b.convs[conversationID]
+	if conversation == nil {
+		conversation = &collector{wake: make(chan struct{}, 1)}
+		b.convs[conversationID] = conversation
+	}
+	conversation.pending = append(conversation.pending, requests...)
+	start := !conversation.running
+	if start {
+		conversation.running = true
+	}
+	b.mu.Unlock()
+
+	select {
+	case conversation.wake <- struct{}{}:
+	default:
+	}
+	if start {
+		go b.run(conversationID, conversation)
+	}
+
+	for _, req := range requests {
+		<-req.done
+	}
+
+	results := make([]Result, len(requests))
+	for i, req := range requests {
+		if req.err != nil {
+			return nil, req.err
+		}
+		results[i] = req.result
+	}
+	return results, nil
+}
+
 // run drains one conversation's queue until it is empty, then marks the
 // collector idle and evicts it. The first batch of a run may wait briefly to grow
 // (only when ≥2 requests are already queued); later batches are already the
@@ -323,7 +405,7 @@ func (b *Batcher) run(conversationID string, conversation *collector) {
 		}
 		b.mu.Unlock()
 
-		if first && len(batch) > 1 && b.cfg.Window > 0 && len(batch) < b.cfg.MaxBatch {
+		if first && len(batch) > 1 && b.cfg.Window > 0 && len(batch) < b.cfg.MaxBatch && !batch[0].noGrow {
 			batch = b.grow(conversation, batch)
 		}
 		first = false

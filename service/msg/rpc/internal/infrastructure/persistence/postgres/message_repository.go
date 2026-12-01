@@ -43,6 +43,44 @@ func (r *messageRepository) Append(ctx context.Context, message *domainmodel.Mes
 	return repository.AppendResult{Message: fromRow(result.Row), Deduplicated: result.Deduplicated}, nil
 }
 
+// AppendBatch routes one conversation's ordered messages through the same
+// group-commit batcher, so the SQL (one seq-range reservation + one multi-row
+// insert) and the idempotency semantics are shared with the synchronous path.
+func (r *messageRepository) AppendBatch(ctx context.Context, messages []*domainmodel.Message, conversation domainmodel.Conversation) ([]repository.AppendResult, error) {
+	if r.batcher == nil {
+		return nil, domainerrors.Internal("message write batcher is not configured")
+	}
+	if len(messages) == 0 {
+		return nil, nil
+	}
+	items := make([]writebatch.Item, len(messages))
+	for i, message := range messages {
+		row, err := toRow(message)
+		if err != nil {
+			return nil, err
+		}
+		items[i] = writebatch.Item{
+			Row:          row,
+			Conversation: toUpsertParams(conversation),
+		}
+	}
+	results, err := r.batcher.SubmitBatch(ctx, items)
+	if err != nil {
+		if msgmodel.IsPostgresCheckViolation(err) {
+			return nil, domainerrors.InvalidArgument("invalid message")
+		}
+		return nil, errormap.FromStorageError(err)
+	}
+	out := make([]repository.AppendResult, len(results))
+	for i, result := range results {
+		if result.Row == nil {
+			return nil, domainerrors.Internal("message persistence returned no row")
+		}
+		out[i] = repository.AppendResult{Message: fromRow(result.Row), Deduplicated: result.Deduplicated}
+	}
+	return out, nil
+}
+
 // resolveAppendError keeps the pre-DDD error semantics for the two storage
 // failures the write path treats specially:
 //

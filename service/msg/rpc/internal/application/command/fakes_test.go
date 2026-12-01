@@ -49,6 +49,20 @@ func (f *fakeMessages) Append(_ context.Context, message *domainmodel.Message, c
 	return repository.AppendResult{Message: &copied}, nil
 }
 
+// AppendBatch keeps the fake's per-conversation seq/idempotency contract: rows
+// are committed in input order, a replay returns the original row.
+func (f *fakeMessages) AppendBatch(ctx context.Context, messages []*domainmodel.Message, conversation domainmodel.Conversation) ([]repository.AppendResult, error) {
+	results := make([]repository.AppendResult, len(messages))
+	for i, message := range messages {
+		result, err := f.Append(ctx, message, conversation)
+		if err != nil {
+			return nil, err
+		}
+		results[i] = result
+	}
+	return results, nil
+}
+
 func (f *fakeMessages) FindBySenderClient(_ context.Context, senderID, clientMsgID string) (*domainmodel.Message, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -209,3 +223,28 @@ func (f *fakeDelivery) PublishMessage(_ context.Context, message *domainmodel.Me
 }
 
 var errUnavailable = errors.New("pipeline saturated")
+
+// fakeAsync records the optional seq-less write path's accepted messages.
+type fakeAsync struct {
+	messages     []*domainmodel.Message
+	deduplicated bool
+	existingID   domainmodel.MessageID
+	err          error
+	calls        int
+}
+
+func (f *fakeAsync) Enqueue(_ context.Context, message *domainmodel.Message) (port.AsyncEnqueueResult, error) {
+	f.calls++
+	if f.err != nil {
+		return port.AsyncEnqueueResult{}, f.err
+	}
+	f.messages = append(f.messages, message)
+	result := port.AsyncEnqueueResult{ServerMsgID: message.ID}
+	if f.deduplicated {
+		result.Deduplicated = true
+		if f.existingID > 0 {
+			result.ServerMsgID = f.existingID
+		}
+	}
+	return result, nil
+}

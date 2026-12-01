@@ -39,6 +39,10 @@ type SendMessage struct {
 type SendMessageResult struct {
 	Message      *model.Message
 	Deduplicated bool
+	// Enqueued means the optional async path accepted the message (durably, in
+	// the Redis Stream) without persisting it yet: its seq is 0 and the consumer
+	// assigns the real seq later. Enqueued is never set on the synchronous path.
+	Enqueued bool
 }
 
 // SendMessageDeps are the handler's outbound ports.
@@ -50,6 +54,10 @@ type SendMessageDeps struct {
 	Projector port.StateProjector
 	Delivery  port.DeliveryPublisher
 	Events    port.EventPublisher
+	// Async is the optional seq-less write path (issue #704, behind
+	// MESSAGES_ASYNC_WRITE). A nil Async keeps the synchronous write path
+	// byte-for-byte unchanged.
+	Async port.AsyncWriter
 }
 
 // SendMessageHandler owns the send use case: validate, admit, persist
@@ -62,6 +70,7 @@ type SendMessageHandler struct {
 	projector port.StateProjector
 	delivery  port.DeliveryPublisher
 	events    port.EventPublisher
+	async     port.AsyncWriter
 }
 
 // NewSendMessageHandler builds the handler. Ports may be nil in tests; the
@@ -75,7 +84,25 @@ func NewSendMessageHandler(deps SendMessageDeps) *SendMessageHandler {
 		projector: deps.Projector,
 		delivery:  deps.Delivery,
 		events:    deps.Events,
+		async:     deps.Async,
 	}
+}
+
+// preparedSend is a validated, normalised send that has not been given an id or
+// a timestamp yet. Keeping validation separate from id allocation preserves the
+// synchronous path's ordering exactly: admission still runs before the snowflake
+// generator is touched, so a saturated or invalid request consumes no id.
+type preparedSend struct {
+	senderID     string
+	chatType     model.ChatType
+	clientMsgID  string
+	content      model.Content
+	origin       model.MessageOrigin
+	agent        model.AgentMetadata
+	conversation model.Conversation
+	participants []string
+	receiverID   string
+	groupID      string
 }
 
 // Handle executes the send use case.
@@ -87,43 +114,36 @@ func NewSendMessageHandler(deps SendMessageDeps) *SendMessageHandler {
 //  3. persist — the store allocates the seq and resolves idempotency;
 //  4. project the derived state (always, so a replayed idempotent send heals a
 //     previously failed state write), then push only a fresh message.
+//
+// With the optional async write path enabled the flow becomes: validate →
+// allocate the server message id → XADD to the sharded Redis Stream → ACK with
+// seq 0. Persistence, state projection and delivery then happen in the stream
+// consumer (see PersistBatch), which reuses the exact same persistence and
+// post-commit code.
 func (h *SendMessageHandler) Handle(ctx context.Context, cmd SendMessage) (SendMessageResult, error) {
-	senderID, err := model.NormalizeRequiredID(cmd.SenderID, "sender_id")
+	prepared, err := prepareSend(cmd)
 	if err != nil {
 		return SendMessageResult{}, err
 	}
-	chatType, err := model.ParseChatType(cmd.ChatType)
-	if err != nil {
-		return SendMessageResult{}, err
-	}
-	clientMsgID, err := model.NormalizeRequiredID(cmd.ClientMsgID, "client_msg_id")
-	if err != nil {
-		return SendMessageResult{}, err
-	}
-	content, err := model.NewContent(cmd.ContentType, cmd.Content)
-	if err != nil {
-		return SendMessageResult{}, err
-	}
-	origin, err := model.ParseMessageOrigin(cmd.MessageOrigin)
-	if err != nil {
-		return SendMessageResult{}, err
-	}
-	agent, err := model.NewAgentMetadata(origin, senderID, model.AgentMetadata{
-		AgentAccountID:        cmd.AgentAccountID,
-		TriggerMessageID:      cmd.TriggerServerMsgID,
-		AgentRunID:            cmd.AgentRunID,
-		AllowRecursiveTrigger: cmd.AllowRecursiveTrigger,
-	})
-	if err != nil {
-		return SendMessageResult{}, err
-	}
-	conversation, err := model.NewConversation(chatType, senderID, cmd.ReceiverID, cmd.GroupID)
-	if err != nil {
-		return SendMessageResult{}, err
-	}
-	participants, err := resolveParticipants(chatType, senderID, conversation, cmd.ParticipantUserIDs)
-	if err != nil {
-		return SendMessageResult{}, err
+
+	if h.async != nil {
+		if h.messages == nil {
+			return SendMessageResult{}, domainerrors.Internal("message repository is not configured")
+		}
+		message, err := h.newMessage(ctx, prepared)
+		if err != nil {
+			return SendMessageResult{}, err
+		}
+		enqueued, err := h.async.Enqueue(ctx, message)
+		if err != nil {
+			return SendMessageResult{}, err
+		}
+		if enqueued.Deduplicated && enqueued.ServerMsgID > 0 {
+			// Reuse the original id so a retried send's ACK matches the row that
+			// the consumer will persist (the producer generated a throwaway id).
+			message.ID = enqueued.ServerMsgID
+		}
+		return SendMessageResult{Message: message, Deduplicated: enqueued.Deduplicated, Enqueued: true}, nil
 	}
 
 	if h.admission == nil {
@@ -139,44 +159,79 @@ func (h *SendMessageHandler) Handle(ctx context.Context, cmd SendMessage) (SendM
 		return SendMessageResult{}, domainerrors.Internal("message id generator is not configured")
 	}
 
-	messageID, err := h.ids.NextMessageID(ctx, chatType)
+	message, err := h.newMessage(ctx, prepared)
 	if err != nil {
 		return SendMessageResult{}, err
 	}
-	sendTime := time.Now().UTC()
-	if h.clock != nil {
-		sendTime = h.clock.Now().UTC()
-	}
-	message, err := model.NewMessage(model.NewMessageParams{
-		ID:             messageID,
-		ClientMsgID:    clientMsgID,
-		SenderID:       senderID,
-		ReceiverID:     conversation.SingleUserB,
-		GroupID:        conversation.GroupID,
-		ChatType:       chatType,
-		ConversationID: conversation.ID,
-		Content:        content,
-		Origin:         origin,
-		Agent:          agent,
-		ClientSendTime: sendTime,
-		Participants:   participants,
-	})
-	if err != nil {
-		return SendMessageResult{}, err
-	}
+	return h.Persist(ctx, message)
+}
 
+// Persist commits one prepared message, then projects its derived state and
+// pushes it. It is the synchronous path's storage step and the async consumer's
+// per-group batch primitive (PersistBatch wraps it).
+func (h *SendMessageHandler) Persist(ctx context.Context, message *model.Message) (SendMessageResult, error) {
+	if h.messages == nil {
+		return SendMessageResult{}, domainerrors.Internal("message repository is not configured")
+	}
+	conversation, err := conversationOf(message)
+	if err != nil {
+		return SendMessageResult{}, err
+	}
 	result, err := h.messages.Append(ctx, message, conversation)
 	if err != nil {
 		return SendMessageResult{}, err
 	}
+	return h.afterCommit(ctx, message, result)
+}
+
+// PersistBatch commits one conversation's ordered messages (the async consumer
+// groups a stream batch by conversation) in one store transaction, then projects
+// state and pushes each fresh row. The returned results follow the input order
+// and carry the real seqs assigned by the store.
+func (h *SendMessageHandler) PersistBatch(ctx context.Context, messages []*model.Message) ([]SendMessageResult, error) {
+	if len(messages) == 0 {
+		return nil, nil
+	}
+	if h.messages == nil {
+		return nil, domainerrors.Internal("message repository is not configured")
+	}
+	conversation, err := conversationOf(messages[0])
+	if err != nil {
+		return nil, err
+	}
+	for _, message := range messages[1:] {
+		if message.ConversationID != messages[0].ConversationID {
+			return nil, domainerrors.Internal("message persist batch spans multiple conversations")
+		}
+	}
+	appended, err := h.messages.AppendBatch(ctx, messages, conversation)
+	if err != nil {
+		return nil, err
+	}
+	if len(appended) != len(messages) {
+		return nil, domainerrors.Internal("message persist batch returned a mismatched row count")
+	}
+	results := make([]SendMessageResult, len(appended))
+	for i := range appended {
+		result, err := h.afterCommit(ctx, messages[i], appended[i])
+		if err != nil {
+			return nil, err
+		}
+		results[i] = result
+	}
+	return results, nil
+}
+
+// afterCommit applies the post-persistence effects shared by the synchronous and
+// async paths. The derived state is idempotent: replaying it on a deduplicated
+// send self-heals a conversation whose post-commit state write failed.
+func (h *SendMessageHandler) afterCommit(ctx context.Context, message *model.Message, result repository.AppendResult) (SendMessageResult, error) {
 	if result.Message == nil {
 		return SendMessageResult{}, domainerrors.Internal("message persistence returned no row")
 	}
 	stored := result.Message
-	stored.Participants = participants
+	stored.Participants = message.Participants
 
-	// Derived state is idempotent: replaying it on a deduplicated send self-heals
-	// a conversation whose post-commit state write failed.
 	if h.projector != nil {
 		h.projector.Project(ctx, stored)
 	}
@@ -197,6 +252,113 @@ func (h *SendMessageHandler) Handle(ctx context.Context, cmd SendMessage) (SendM
 		})
 	}
 	return SendMessageResult{Message: stored, Deduplicated: result.Deduplicated}, nil
+}
+
+// newMessage allocates the server message id and send time and builds the domain
+// message. The server receive time is seeded with the send time: on the async
+// path it is what the seq-less ACK reports as created_at (the store overwrites it
+// with the database default on the synchronous path).
+func (h *SendMessageHandler) newMessage(ctx context.Context, prepared preparedSend) (*model.Message, error) {
+	if h.ids == nil {
+		return nil, domainerrors.Internal("message id generator is not configured")
+	}
+	messageID, err := h.ids.NextMessageID(ctx, prepared.chatType)
+	if err != nil {
+		return nil, err
+	}
+	sendTime := time.Now().UTC()
+	if h.clock != nil {
+		sendTime = h.clock.Now().UTC()
+	}
+	message, err := model.NewMessage(model.NewMessageParams{
+		ID:             messageID,
+		ClientMsgID:    prepared.clientMsgID,
+		SenderID:       prepared.senderID,
+		ReceiverID:     prepared.receiverID,
+		GroupID:        prepared.groupID,
+		ChatType:       prepared.chatType,
+		ConversationID: prepared.conversation.ID,
+		Content:        prepared.content,
+		Origin:         prepared.origin,
+		Agent:          prepared.agent,
+		ClientSendTime: sendTime,
+		Participants:   prepared.participants,
+	})
+	if err != nil {
+		return nil, err
+	}
+	message.ServerReceivedAt = sendTime
+	return message, nil
+}
+
+// conversationOf rebuilds the conversation a stored message belongs to (the
+// async consumer only has the stored domain message, not the original command).
+func conversationOf(message *model.Message) (model.Conversation, error) {
+	if message == nil {
+		return model.Conversation{}, domainerrors.InvalidArgument("message is required")
+	}
+	conversation, err := model.NewConversation(message.ChatType, message.SenderID, message.ReceiverID, message.GroupID)
+	if err != nil {
+		return model.Conversation{}, err
+	}
+	if conversation.ID != message.ConversationID {
+		return model.Conversation{}, domainerrors.Internal("message conversation_id does not match its chat shape")
+	}
+	return conversation, nil
+}
+
+// prepareSend normalises and validates the command through the domain model. It
+// writes nothing and allocates no id.
+func prepareSend(cmd SendMessage) (preparedSend, error) {
+	senderID, err := model.NormalizeRequiredID(cmd.SenderID, "sender_id")
+	if err != nil {
+		return preparedSend{}, err
+	}
+	chatType, err := model.ParseChatType(cmd.ChatType)
+	if err != nil {
+		return preparedSend{}, err
+	}
+	clientMsgID, err := model.NormalizeRequiredID(cmd.ClientMsgID, "client_msg_id")
+	if err != nil {
+		return preparedSend{}, err
+	}
+	content, err := model.NewContent(cmd.ContentType, cmd.Content)
+	if err != nil {
+		return preparedSend{}, err
+	}
+	origin, err := model.ParseMessageOrigin(cmd.MessageOrigin)
+	if err != nil {
+		return preparedSend{}, err
+	}
+	agent, err := model.NewAgentMetadata(origin, senderID, model.AgentMetadata{
+		AgentAccountID:        cmd.AgentAccountID,
+		TriggerMessageID:      cmd.TriggerServerMsgID,
+		AgentRunID:            cmd.AgentRunID,
+		AllowRecursiveTrigger: cmd.AllowRecursiveTrigger,
+	})
+	if err != nil {
+		return preparedSend{}, err
+	}
+	conversation, err := model.NewConversation(chatType, senderID, cmd.ReceiverID, cmd.GroupID)
+	if err != nil {
+		return preparedSend{}, err
+	}
+	participants, err := resolveParticipants(chatType, senderID, conversation, cmd.ParticipantUserIDs)
+	if err != nil {
+		return preparedSend{}, err
+	}
+	return preparedSend{
+		senderID:     senderID,
+		chatType:     chatType,
+		clientMsgID:  clientMsgID,
+		content:      content,
+		origin:       origin,
+		agent:        agent,
+		conversation: conversation,
+		participants: participants,
+		receiverID:   conversation.SingleUserB,
+		groupID:      conversation.GroupID,
+	}, nil
 }
 
 // resolveParticipants derives the fan-out member set of a conversation. A group

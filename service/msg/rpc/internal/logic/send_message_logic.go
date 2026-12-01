@@ -37,8 +37,12 @@ func NewSendMessageLogic(ctx context.Context, svcCtx *svc.ServiceContext) *SendM
 //   - application/command：准入背压、雪花 id、幂等持久化、派生状态投影、下行推送；
 //   - infrastructure：batcher / pipeline / stateapply 适配器。
 //
-// 关键路径仍只做两件事：会话行锁内分配 seq、写 messages；提交后 ACK 带真实 seq，
-// 派生状态与下行投递交给管道异步执行。
+// 默认（同步）路径的关键路径只做两件事：会话行锁内分配 seq、写 messages；提交后
+// ACK 带真实 seq，派生状态与下行投递交给管道异步执行。打开
+// MESSAGES_ASYNC_WRITE=redis-stream 后，application 层改为 XADD 后立即返回
+// seq=0 的 ACK（server_msg_id 由 producer 生成），落库/推送由 stream consumer
+// 完成；本适配层不感知模式，proto 契约不变。
+
 func (l *SendMessageLogic) SendMessage(in *msg.SendMessageRequest) (*msg.SendMessageResponse, error) {
 	normalized, err := l.normalize(in)
 	if err != nil {
