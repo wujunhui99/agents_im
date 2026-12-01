@@ -26,3 +26,6 @@ web/coverage/
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Rust build artifacts (wsfanout prototype)
+rust/wsfanout/target/

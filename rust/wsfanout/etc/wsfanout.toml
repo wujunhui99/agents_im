@@ -1,0 +1,59 @@
+# wsfanout — Rust WebSocket fanout prototype (Phase 1, downlink only).
+#
+# Every value can be overridden with an environment variable (see README).
+# In Kubernetes only environment variables are used; this file is the local
+# development default.
+
+[server]
+# WebSocket + HTTP (/metrics, /healthz, /readyz).
+listen = "0.0.0.0:8085"
+# Downlink-push gRPC (gateway.v1.GatewayService/BatchPushEvents).
+grpc_listen = "0.0.0.0:9102"
+
+# Server-initiated WebSocket ping interval and pong deadline.
+ping_interval_seconds = 30
+heartbeat_timeout_seconds = 75
+
+# One write must complete within this; a slower client is disconnected.
+write_timeout_seconds = 10
+
+# SIGTERM: stop accepting, flush queued frames, close connections.
+shutdown_timeout_seconds = 15
+shutdown_flush_timeout_ms = 5000
+
+# Protobuf payload cap per binary frame (Go gateway uses 1 MiB).
+max_frame_bytes = 1048576
+
+# 0 = unlimited. The Go gateway currently replaces an earlier connection for the
+# same user; this prototype fans out to every local connection.
+max_connections_per_user = 0
+
+[fanout]
+# 0 would disable coalescing; keep the Go gateway's 10 ms contract.
+coalesce_window_ms = 10
+# Maximum ServerEvents per ServerFrame.
+max_events_per_frame = 128
+# Per-connection event queue. 4096 matches the Go gateway.
+queue_capacity = 4096
+# "disconnect" (recommended: client reconnects and syncs) or "drop".
+overflow_policy = "disconnect"
+
+[auth]
+# Shared HS256 secret. Prefer WSFANOUT_JWT_SECRET / JWT_ACCESS_SECRET.
+jwt_secret = "dev-auth-secret-change-me"
+# Redis unreachable => allow the connection and record a metric.
+# A reachable Redis with a missing/mismatched jti still rejects.
+redis_fail_open = true
+redis_lookup_timeout_ms = 100
+
+[redis]
+# Empty disables the jti session check (local smoke/bench only).
+addr = "127.0.0.1:6379"
+password = ""
+db = 0
+# Same HASH layout as the Go gateway:
+# user_active_sessions:{user_id}  field=device_type  -> active jti
+key_prefix = "user_active_sessions"
+
+[metrics]
+enabled = true

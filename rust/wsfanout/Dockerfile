@@ -1,0 +1,35 @@
+# syntax=docker/dockerfile:1.7
+#
+# Build from the repository root:
+#   docker build -f rust/wsfanout/Dockerfile -t agents-im/wsfanout:dev .
+#
+# The runtime stage is distroless: no shell, no package manager, runs as the
+# non-root user. The binary is dynamically linked against glibc, which
+# cc-debian12 provides.
+FROM rust:1.88-bookworm AS builder
+
+WORKDIR /src
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends protobuf-compiler \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY rust/wsfanout/Cargo.toml rust/wsfanout/Cargo.lock ./
+COPY rust/wsfanout/build.rs ./
+COPY rust/wsfanout/proto ./proto
+COPY rust/wsfanout/src ./src
+
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/target \
+    cargo build --release --locked --bin wsfanout \
+    && cp target/release/wsfanout /usr/local/bin/wsfanout
+
+FROM gcr.io/distroless/cc-debian12:nonroot
+
+LABEL org.opencontainers.image.title="agents-im wsfanout" \
+      org.opencontainers.image.description="Rust WebSocket fanout prototype (Phase 1, downlink only)" \
+      org.opencontainers.image.source="https://github.com/wujunhui99/agents_im"
+
+COPY --from=builder /usr/local/bin/wsfanout /usr/local/bin/wsfanout
+
+EXPOSE 8085 9102
+ENTRYPOINT ["/usr/local/bin/wsfanout"]
