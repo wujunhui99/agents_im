@@ -108,6 +108,10 @@ var (
 		Help: "HTTP requests by method, path, and status code.",
 	}, []string{"method", "path", "status"})
 
+	shadowPush = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "agents_im_shadow_push_total",
+		Help: "Shadow fanout pushes by result (ok/error).",
+	}, []string{"result"})
 	pushOnline = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: MetricPushOnline,
 		Help: "Online push recipients by gateway broadcast result (delivered/offline).",
@@ -231,6 +235,7 @@ func init() {
 		websocketEvents,
 		httpRequests,
 		pushOnline,
+		shadowPush,
 		pushOffline,
 		pipelineDepth,
 		pipelineEnqueued,
@@ -321,6 +326,11 @@ func RecordMessageStateApply(result string) {
 
 // RecordMessageDelivery counts one pipeline delivery attempt by result
 // (delivered / failed).
+// RecordShadowPush counts a shadow fanout attempt (Phase C A/B).
+func RecordShadowPush(result string) {
+	shadowPush.WithLabelValues(labelValue(result)).Inc()
+}
+
 func RecordMessageDelivery(result string) {
 	messageDelivery.WithLabelValues(labelValue(result)).Inc()
 }

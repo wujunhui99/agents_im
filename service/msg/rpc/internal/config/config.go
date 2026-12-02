@@ -32,6 +32,11 @@ type Config struct {
 	// 缺失时启动失败（失败优先）；env MESSAGES_GATEWAY_TARGET 可覆盖。
 	Gateway GatewayConfig `json:",optional"`
 
+	// ShadowTarget 是 A/B 影子推送目标（Phase C）：非空时同一批下行事件在
+	// 主推之后异步再推一份到该 gRPC 地址（如 wsfanout:9102），失败只记指标，
+	// 永不影响主推送。env MESSAGES_GATEWAY_SHADOW_TARGET 可覆盖。
+	ShadowTarget string `json:",optional,env=MESSAGES_GATEWAY_SHADOW_TARGET"`
+
 	// Pipeline 是进程内异步投递管道参数；零值走 pipeline 包默认值（4096/8/2s/10s）。
 	Pipeline PipelineConfig `json:",optional"`
 

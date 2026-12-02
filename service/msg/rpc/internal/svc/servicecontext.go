@@ -12,6 +12,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	appconfig "github.com/wujunhui99/agents_im/pkg/config"
 	"github.com/wujunhui99/agents_im/pkg/idgen"
+	"github.com/wujunhui99/agents_im/pkg/observability"
 	"github.com/wujunhui99/agents_im/service/gateway/gatewayclient"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/asyncwrite"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/config"
@@ -189,7 +190,24 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		log.Fatalf("build message write batcher: %v", err)
 	}
 
-	pipe, err := pipeline.New(resolvePipelineConfig(c.Pipeline), gatewayPusher{client: gateway}, stateApplier)
+	var pusher pipeline.Pusher = gatewayPusher{client: gateway}
+	if shadowTarget := strings.TrimSpace(c.ShadowTarget); shadowTarget != "" {
+		shadow, err := gatewayclient.New(gatewayclient.Config{
+			Target:      shadowTarget,
+			Refresh:     secondsOrZero(c.Gateway.RefreshSeconds),
+			DialTimeout: secondsOrZero(c.Gateway.DialTimeoutSeconds),
+			PushTimeout: secondsOrZero(c.Gateway.PushTimeoutSeconds),
+		})
+		if err != nil {
+			log.Fatalf("build shadow push client: %v", err)
+		}
+		if err := shadow.Start(context.Background()); err != nil {
+			log.Fatalf("start shadow push client: %v", err)
+		}
+		pusher = shadowPusher{primary: pusher, shadow: gatewayPusher{client: shadow}}
+		log.Printf("shadow push enabled -> %s", shadowTarget)
+	}
+	pipe, err := pipeline.New(resolvePipelineConfig(c.Pipeline), pusher, stateApplier)
 	if err != nil {
 		log.Fatalf("build messages pipeline: %v", err)
 	}
@@ -422,6 +440,31 @@ func localCacheTTL(millis int) time.Duration {
 		return 0
 	}
 	return time.Duration(millis) * time.Millisecond
+}
+
+// shadowPusher mirrors every batch to a second fanout endpoint (Phase C A/B).
+// The primary result is returned untouched; the shadow call is fire-and-forget
+// so a slow or broken shadow can never add latency or fail a send.
+type shadowPusher struct {
+	primary pipeline.Pusher
+	shadow  pipeline.Pusher
+}
+
+func (p shadowPusher) PushBatch(ctx context.Context, events []pipeline.Event) error {
+	err := p.primary.PushBatch(ctx, events)
+	if p.shadow != nil && len(events) > 0 {
+		cp := append([]pipeline.Event(nil), events...)
+		go func() {
+			sctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			if serr := p.shadow.PushBatch(sctx, cp); serr != nil {
+				observability.RecordShadowPush("error")
+			} else {
+				observability.RecordShadowPush("ok")
+			}
+		}()
+	}
+	return err
 }
 
 // gatewayPusher adapts gatewayclient.Client to pipeline.Pusher: one pipeline
