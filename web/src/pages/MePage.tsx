@@ -116,7 +116,7 @@ export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdat
         </div>
         <div className="profile-main">
           <strong>{profileDisplayName(visibleProfile)}</strong>
-          <p>账号：{visibleProfile.identifier}</p>
+          <p>邮箱：{visibleProfile.email ?? '未绑定'}</p>
           <p>账号类型：{accountTypeLabel(visibleProfile.account_type)}</p>
           <p>地区：{visibleProfile.region}</p>
           {avatarStatus ? (
@@ -200,5 +200,5 @@ function createDraft(profile: UserProfile): ProfileDraft {
 }
 
 function profileInitial(profile: UserProfile) {
-  return avatarText(firstNonEmpty(profile.display_name, profile.name, profile.identifier) ?? '');
+  return avatarText(firstNonEmpty(profile.display_name, profile.name) ?? '');
 }

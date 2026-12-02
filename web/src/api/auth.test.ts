@@ -46,7 +46,7 @@ describe('auth API adapter', () => {
         message: 'ok',
         data: {
           user_id: '1001',
-          identifier: 'alice_email',
+          email: 'alice@example.com',
           display_name: 'Alice',
           token: 'register-token',
           expires_at: '2026-04-30T12:00:00Z',
@@ -57,7 +57,6 @@ describe('auth API adapter', () => {
     const api = createAuthApi(client);
 
     await api.register({
-      identifier: 'alice_email',
       email: 'alice@example.com',
       emailVerificationCode: '123456',
       password: 'test-password',
@@ -72,7 +71,6 @@ describe('auth API adapter', () => {
           Authorization: expect.any(String),
         }),
         body: JSON.stringify({
-          identifier: 'alice_email',
           email: 'alice@example.com',
           email_verification_code: '123456',
           password: 'test-password',

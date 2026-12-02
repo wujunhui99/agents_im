@@ -33,31 +33,19 @@ func normalizeEmail(email string) (string, error) {
 		return "", apperror.InvalidArgument("email is invalid")
 	}
 	normalized := strings.ToLower(strings.TrimSpace(address.Address))
-	if !strings.Contains(normalized, "@") {
+	if !strings.Contains(normalized, "@") || len(normalized) > 254 {
 		return "", apperror.InvalidArgument("email is invalid")
 	}
 	return normalized, nil
 }
 
-// normalizeIdentifier 校验并规范化登录标识符（小写、trim、3-32 长度、首字符字母/数字、
-// 仅字母数字下划线）。内联自旧 internal/auth/useradapter.NormalizeIdentifier。
-func normalizeIdentifier(identifier string) (string, error) {
-	normalized := strings.ToLower(strings.TrimSpace(identifier))
-	if len(normalized) < 3 || len(normalized) > 32 {
-		return "", apperror.InvalidArgument("identifier must be 3 to 32 characters")
-	}
-	for idx, r := range normalized {
-		isLetter := r >= 'a' && r <= 'z'
-		isDigit := r >= '0' && r <= '9'
-		isUnderscore := r == '_'
-		if idx == 0 && !isLetter && !isDigit {
-			return "", apperror.InvalidArgument("identifier must start with a letter or digit")
-		}
-		if !isLetter && !isDigit && !isUnderscore {
-			return "", apperror.InvalidArgument("identifier can only contain letters, digits, and underscore")
-		}
-	}
-	return normalized, nil
+// syntheticEmailDomain 是测试/历史无邮箱账号的保留域；公开注册不允许占用，
+// 避免普通用户注册出与测试账号相同的合成邮箱。
+const syntheticEmailDomain = "@test.local"
+
+// isSyntheticEmail 报告 email 是否落在保留的测试域名下。
+func isSyntheticEmail(email string) bool {
+	return strings.HasSuffix(strings.ToLower(strings.TrimSpace(email)), syntheticEmailDomain)
 }
 
 // validateVerificationCodeFormat 校验验证码为 6 位数字。

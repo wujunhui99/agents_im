@@ -79,7 +79,7 @@ const userSearch: AdminUserSearchResponse = {
   users: [
     {
       userId: '1001',
-      identifier: 'alice_001',
+      email: 'alice@example.test',
       displayName: 'Alice',
       name: 'Alice',
       gender: 'female',
@@ -96,7 +96,7 @@ const bobSearch: AdminUserSearchResponse = {
   users: [
     {
       userId: '2002',
-      identifier: 'bob_002',
+      email: 'bob@example.test',
       displayName: 'Bob',
       name: 'Bob Zhang',
       gender: '',
@@ -129,7 +129,7 @@ function createAdminApi(overrides?: Partial<AdminApi>): AdminApi {
     createTestAccount: vi.fn(async () => ({
       user: {
         userId: '3003',
-        identifier: 'test_user1',
+        email: 'test_user1@test.local',
         displayName: '测试账户',
         name: '测试账户',
         gender: '',
@@ -154,7 +154,7 @@ function createAdminApi(overrides?: Partial<AdminApi>): AdminApi {
           updatedAt: '2026-05-01T00:00:00Z',
           friend: {
             userId: '2002',
-            identifier: 'bob_002',
+            email: 'bob@example.test',
             displayName: 'Bob',
             name: 'Bob',
             gender: '',
@@ -321,15 +321,15 @@ describe('AdminConsole', () => {
     await waitFor(() => expect(adminApi.searchUsers).toHaveBeenCalledWith(''));
     const browseList = await screen.findByRole('table', { name: 'User browse results' });
     expect(within(browseList).getByText('Alice')).toBeInTheDocument();
-    expect(within(browseList).getByText('alice_001')).toBeInTheDocument();
+    expect(within(browseList).getByText('alice@example.test')).toBeInTheDocument();
     expect(within(browseList).getByText('user')).toBeInTheDocument();
     expect(within(browseList).getByText('Shanghai')).toBeInTheDocument();
     expect(within(browseList).getByText(/2026-05-01/)).toBeInTheDocument();
 
-    await user.click(within(browseList).getByRole('button', { name: 'Open alice_001' }));
+    await user.click(within(browseList).getByRole('button', { name: 'Open alice@example.test' }));
 
     expect(await screen.findByRole('heading', { name: 'Alice' })).toBeInTheDocument();
-    expect(screen.getByText('bob_002')).toBeInTheDocument();
+    expect(screen.getByText('bob@example.test')).toBeInTheDocument();
     expect(adminApi.getUserDetail).toHaveBeenCalledWith('1001');
     expect(adminApi.getUserFriends).toHaveBeenCalledWith('1001');
     expect(adminApi.getUserConversations).toHaveBeenCalledWith('1001');
@@ -350,13 +350,13 @@ describe('AdminConsole', () => {
     await user.click(screen.getByRole('button', { name: 'Search users' }));
     const searchList = await screen.findByRole('table', { name: 'User browse results' });
     expect(within(searchList).getByText('Bob')).toBeInTheDocument();
-    expect(within(searchList).getByText('bob_002')).toBeInTheDocument();
+    expect(within(searchList).getByText('bob@example.test')).toBeInTheDocument();
 
     await user.clear(screen.getByLabelText('User query'));
     await user.click(screen.getByRole('button', { name: 'Search users' }));
 
     expect(await screen.findByText('Alice')).toBeInTheDocument();
-    expect(screen.getByText('alice_001')).toBeInTheDocument();
+    expect(screen.getByText('alice@example.test')).toBeInTheDocument();
     await waitFor(() => expect(adminApi.searchUsers).toHaveBeenLastCalledWith(''));
   });
 
@@ -369,10 +369,10 @@ describe('AdminConsole', () => {
     await user.click(await screen.findByRole('button', { name: 'Users' }));
     await user.type(screen.getByLabelText('User query'), 'alice');
     await user.click(screen.getByRole('button', { name: 'Search users' }));
-    await user.click(await screen.findByRole('button', { name: 'Open alice_001' }));
+    await user.click(await screen.findByRole('button', { name: 'Open alice@example.test' }));
 
     expect(await screen.findByText('Alice')).toBeInTheDocument();
-    expect(screen.getByText('bob_002')).toBeInTheDocument();
+    expect(screen.getByText('bob@example.test')).toBeInTheDocument();
     const conversationsRegion = screen.getByRole('region', { name: 'User conversations' });
     await user.click(within(conversationsRegion).getByRole('button', { name: 'Open single:1001:2002' }));
 
@@ -448,12 +448,12 @@ describe('AdminConsole', () => {
     render(<AdminConsole adminApi={adminApi} />);
 
     await user.click(await screen.findByRole('button', { name: 'Users' }));
-    await user.type(screen.getByLabelText('Identifier'), 'test_user1');
+    await user.type(screen.getByLabelText('Email'), 'test_user1@test.local');
     await user.click(screen.getByRole('button', { name: 'Create test account' }));
 
     expect(await screen.findByText('GeneratedPw99')).toBeInTheDocument();
     expect(adminApi.createTestAccount).toHaveBeenCalledWith({
-      identifier: 'test_user1',
+      email: 'test_user1@test.local',
       displayName: undefined,
       password: undefined,
     });

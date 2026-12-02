@@ -18,8 +18,9 @@ func authResp(result *authpb.AuthResponse) (*types.AuthResp, error) {
 		Code:    string(apperror.CodeOK),
 		Message: "ok",
 		Data: types.AuthData{
-			UserID:        result.GetUserId(),
-			Identifier:    result.GetIdentifier(),
+			UserID: result.GetUserId(),
+			// Deprecated alias：一个发布周期内让旧客户端仍能显示账号（值 = email）。
+			Identifier:    result.GetEmail(),
 			Email:         result.GetEmail(),
 			DisplayName:   result.GetDisplayName(),
 			Name:          result.GetName(),

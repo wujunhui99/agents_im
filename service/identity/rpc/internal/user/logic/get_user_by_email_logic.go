@@ -10,26 +10,27 @@ import (
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
-type GetUserByIdentifierLogic struct {
+type GetUserByEmailLogic struct {
 	ctx    context.Context
 	svcCtx *svc.ServiceContext
 	logx.Logger
 }
 
-func NewGetUserByIdentifierLogic(ctx context.Context, svcCtx *svc.ServiceContext) *GetUserByIdentifierLogic {
-	return &GetUserByIdentifierLogic{
+func NewGetUserByEmailLogic(ctx context.Context, svcCtx *svc.ServiceContext) *GetUserByEmailLogic {
+	return &GetUserByEmailLogic{
 		ctx:    ctx,
 		svcCtx: svcCtx,
 		Logger: logx.WithContext(ctx),
 	}
 }
 
-func (l *GetUserByIdentifierLogic) GetUserByIdentifier(in *userpb.GetUserByIdentifierRequest) (*userpb.UserResponse, error) {
-	identifier, err := validateIdentifier(in.GetIdentifier())
+// GetUserByEmail 按唯一账号标识 email 取公开资料。
+func (l *GetUserByEmailLogic) GetUserByEmail(in *userpb.GetUserByEmailRequest) (*userpb.UserResponse, error) {
+	email, err := normalizeAccountEmail(in.GetEmail())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	ap, err := l.svcCtx.Accounts.FindAccountProfileByIdentifier(l.ctx, identifier)
+	ap, err := l.svcCtx.Accounts.FindAccountProfileByEmail(l.ctx, email)
 	if err != nil {
 		return nil, rpcerror.ToStatus(mapReadError(err))
 	}

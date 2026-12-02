@@ -187,13 +187,13 @@ function ensureWebSocketAvailable() {
 async function register(config, observations, prefix) {
   const suffix = crypto.randomUUID().replace(/-/g, '').slice(0, 12);
   const account = {
-    identifier: `${prefix}_${suffix}`,
+    email: `${prefix}_${suffix}@e2e.test`,
     displayName: `${prefix.toUpperCase()} ${suffix.slice(0, 4)}`,
     password: `Pw-${crypto.randomUUID()}!`,
   };
   secrets.add(account.password);
   const result = await postJson(config, observations, '/auth/register', null, {
-    identifier: account.identifier,
+    email: account.email,
     password: account.password,
     display_name: account.displayName,
   });
@@ -202,7 +202,7 @@ async function register(config, observations, prefix) {
     throw new Error(`register ${prefix} failed: ${result.body?.code ?? result.httpStatus}`);
   }
   return {
-    identifier: account.identifier,
+    email: account.email,
     displayName: account.displayName,
     userId: result.body.data.user_id,
     token: result.body.data.token,

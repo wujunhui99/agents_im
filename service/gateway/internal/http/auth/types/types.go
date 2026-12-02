@@ -5,7 +5,7 @@ package types
 
 type AuthData struct {
 	UserID        string `json:"user_id"`
-	Identifier    string `json:"identifier"`
+	Identifier    string `json:"identifier,optional"`
 	Email         string `json:"email,optional"`
 	DisplayName   string `json:"display_name,optional"`
 	Name          string `json:"name,optional"`
@@ -26,14 +26,15 @@ type AuthResp struct {
 }
 
 type LoginReq struct {
-	Identifier string `json:"identifier"`
+	Identifier string `json:"identifier,optional"`
+	Email      string `json:"email,optional"`
 	Password   string `json:"password"`
 	Device     string `json:"device,optional"`
 }
 
 type RegisterReq struct {
-	Identifier            string `json:"identifier"`
-	Email                 string `json:"email"`
+	Identifier            string `json:"identifier,optional"`
+	Email                 string `json:"email,optional"`
 	EmailVerificationCode string `json:"email_verification_code"`
 	Password              string `json:"password"`
 	DisplayName           string `json:"display_name,optional"`
@@ -62,7 +63,8 @@ type RegistrationEmailCodeResp struct {
 type ValidateTokenData struct {
 	Valid      bool   `json:"valid"`
 	UserID     string `json:"user_id"`
-	Identifier string `json:"identifier"`
+	Identifier string `json:"identifier,optional"`
+	Email      string `json:"email,optional"`
 	ExpiresAt  string `json:"expires_at"`
 }
 

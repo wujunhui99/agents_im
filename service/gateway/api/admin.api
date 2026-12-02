@@ -20,7 +20,6 @@ type AdminConversationMessagesReq {
 	Order          string `form:"order,optional"`
 }
 
-
 type AdminUserSearchReq {
 	Query string `form:"query,optional"`
 	Limit int64  `form:"limit,optional"`
@@ -31,13 +30,15 @@ type AdminUserReq {
 }
 
 type AdminTestAccountCreateReq {
-	Identifier  string `json:"identifier"`
+	// Email 是测试账号的唯一标识；为空时由 DisplayName 生成 "<name>@test.local"。
+	Email       string `json:"email,optional"`
 	DisplayName string `json:"displayName,optional"`
+	// Deprecated: 旧调用方（脚本/冒烟）仍传 identifier；仅当 Email 为空时
+	// 映射为 "<identifier>@test.local"（无 @ 时）。
+	Identifier string `json:"identifier,optional"`
 	// Password 缺省时由 BFF 自动生成，并在响应中一次性返回。
 	Password string `json:"password,optional"`
 }
-
-
 
 type AdminFeedbackListReq {
 	Status string `form:"status,optional"`
@@ -135,7 +136,7 @@ type AdminConversation {
 type AdminUser {
 	UserID        string `json:"userId"`
 	AccountID     string `json:"accountId,omitempty"`
-	Identifier    string `json:"identifier"`
+	Email         string `json:"email"`
 	DisplayName   string `json:"displayName"`
 	Name          string `json:"name"`
 	Gender        string `json:"gender"`
@@ -157,10 +158,6 @@ type AdminFriend {
 	CreatedAt string     `json:"createdAt"`
 	UpdatedAt string     `json:"updatedAt"`
 }
-
-
-
-
 
 type AdminFeedback {
 	FeedbackID string                 `json:"feedbackId"`
@@ -218,7 +215,6 @@ type AdminConversationMessagesData {
 	NextSeq        int64          `json:"nextSeq"`
 }
 
-
 type AdminUserSearchData {
 	Users []AdminUser `json:"users"`
 }
@@ -231,7 +227,7 @@ type AdminTestAccountData {
 	User AdminUser `json:"user"`
 	// Password 是生效的登录密码，仅本次响应返回（不落库明文，请妥善保存）。
 	Password string `json:"password"`
-	// AlreadyExisted=true 表示 identifier 已是 test 账户，本次操作为重置其密码。
+	// AlreadyExisted=true 表示 email 已是 test 账户，本次操作为重置其密码。
 	AlreadyExisted bool `json:"alreadyExisted"`
 }
 
@@ -242,8 +238,6 @@ type AdminUserFriendsData {
 type AdminUserConversationsData {
 	Conversations []AdminConversation `json:"conversations"`
 }
-
-
 
 type AdminFeedbackListData {
 	Items []AdminFeedback `json:"items"`
@@ -272,7 +266,6 @@ type AdminConversationMessagesResp {
 	Message string                        `json:"message"`
 	Data    AdminConversationMessagesData `json:"data"`
 }
-
 
 type AdminUserSearchResp {
 	Code    string              `json:"code"`
@@ -303,8 +296,6 @@ type AdminUserConversationsResp {
 	Message string                     `json:"message"`
 	Data    AdminUserConversationsData `json:"data"`
 }
-
-
 
 type AdminFeedbackListResp {
 	Code    string                `json:"code"`

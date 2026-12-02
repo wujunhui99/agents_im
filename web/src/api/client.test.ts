@@ -25,7 +25,7 @@ describe('REST API client', () => {
       jsonResponse({
         code: 'OK',
         message: 'ok',
-        data: { user_id: '1001', identifier: 'alice_001' },
+        data: { user_id: '1001', email: 'alice@example.test' },
       }),
     );
 
@@ -36,7 +36,7 @@ describe('REST API client', () => {
 
     await expect(client.get('/me')).resolves.toEqual({
       user_id: '1001',
-      identifier: 'alice_001',
+      email: 'alice@example.test',
     });
 
     expect(fetchMock).toHaveBeenCalledWith(
@@ -113,7 +113,7 @@ describe('REST API client', () => {
       jsonResponse(
         {
           code: 'UNAUTHENTICATED',
-          message: 'invalid identifier or password',
+          message: 'invalid email or password',
           data: null,
         },
         { status: 401 },
@@ -122,7 +122,7 @@ describe('REST API client', () => {
 
     const client = createApiClient({ onAuthFailure });
 
-    await expect(client.post('/auth/login', { identifier: 'alice_001', password: 'wrong-password' }, { auth: false })).rejects.toMatchObject({
+    await expect(client.post('/auth/login', { email: 'alice@example.test', password: 'wrong-password' }, { auth: false })).rejects.toMatchObject({
       code: 'UNAUTHENTICATED',
       status: 401,
     });

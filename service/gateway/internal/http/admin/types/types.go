@@ -225,8 +225,9 @@ type AdminTaskReportPermissionAnalysis struct {
 }
 
 type AdminTestAccountCreateReq struct {
-	Identifier  string `json:"identifier"`
+	Email       string `json:"email,optional"`
 	DisplayName string `json:"displayName,optional"`
+	Identifier  string `json:"identifier,optional"`
 	Password    string `json:"password,optional"`
 }
 
@@ -245,7 +246,7 @@ type AdminTestAccountData struct {
 type AdminUser struct {
 	UserID        string `json:"userId"`
 	AccountID     string `json:"accountId,omitempty"`
-	Identifier    string `json:"identifier"`
+	Email         string `json:"email"`
 	DisplayName   string `json:"displayName"`
 	Name          string `json:"name"`
 	Gender        string `json:"gender"`

@@ -59,8 +59,7 @@ func (l *EnsureAdminCredentialLogic) EnsureAdminCredential(in *auth.EnsureAdminC
 	}
 
 	return &auth.EnsureAdminCredentialResponse{
-		UserId:     userID,
-		Identifier: strings.TrimSpace(in.GetIdentifier()),
-		Created:    created,
+		UserId:  userID,
+		Created: created,
 	}, nil
 }

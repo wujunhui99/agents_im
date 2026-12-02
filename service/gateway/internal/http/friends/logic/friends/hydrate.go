@@ -96,7 +96,6 @@ func friendProfile(u *userpb.UserEntity) types.FriendProfile {
 	}
 	return types.FriendProfile{
 		UserID:        u.GetUserId(),
-		Identifier:    u.GetIdentifier(),
 		DisplayName:   u.GetDisplayName(),
 		Name:          u.GetName(),
 		Gender:        u.GetGender(),

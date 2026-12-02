@@ -29,11 +29,11 @@ func NewCreateUserLogic(ctx context.Context, svcCtx *svc.ServiceContext) *Create
 }
 
 func (l *CreateUserLogic) CreateUser(in *userpb.CreateUserRequest) (*userpb.UserResponse, error) {
-	identifier, err := validateIdentifier(in.GetIdentifier())
+	email, err := normalizeAccountEmail(in.GetEmail())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	displayName, name, err := resolveNames(in.GetDisplayName(), in.GetName(), identifier)
+	displayName, name, err := resolveNames(in.GetDisplayName(), in.GetName(), accountEmailPrefix(email))
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
@@ -67,11 +67,10 @@ func (l *CreateUserLogic) CreateUser(in *userpb.CreateUserRequest) (*userpb.User
 		accounts := l.svcCtx.Accounts.WithSession(session)
 		profiles := l.svcCtx.Profiles.WithSession(session)
 
-		if _, err := accounts.Insert(ctx, &model.Accounts{
+		if _, err := accounts.InsertAccount(ctx, &model.Accounts{
 			AccountId:       accountID,
-			Identifier:      identifier,
 			AccountType:     accountTypeDB,
-			EmailNormalized: strings.TrimSpace(in.GetEmail()),
+			EmailNormalized: email,
 			EmailVerifiedAt: emailVerifiedAt,
 		}); err != nil {
 			return err

@@ -23,7 +23,7 @@ func toGroup(g *model.Groups, currentUserRole string) *groups.Group {
 }
 
 // toGroupMember 把 group_members 行映射为 proto。
-// profile 字段（identifier/display_name/name/avatar_*）属 user 域，由 BFF 聚合 user-rpc 补全，rpc 留空。
+// profile 字段（display_name/name/avatar_*）属 user 域，由 BFF 聚合 user-rpc 补全，rpc 留空。
 func toGroupMember(m *model.GroupMembers) *groups.GroupMember {
 	member := &groups.GroupMember{
 		GroupId:  m.GroupId,

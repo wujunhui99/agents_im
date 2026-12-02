@@ -12,16 +12,16 @@ import (
 	"github.com/zeromicro/go-zero/rest/httpx"
 )
 
-func GetUserByIdentifierHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
+func GetAccountByEmailHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req types.GetUserByIdentifierReq
+		var req types.GetUserByEmailReq
 		if err := httpx.Parse(r, &req); err != nil {
 			httpx.ErrorCtx(r.Context(), w, err)
 			return
 		}
 
-		l := user.NewGetUserByIdentifierLogic(r.Context(), svcCtx)
-		resp, err := l.GetUserByIdentifier(&req)
+		l := user.NewGetAccountByEmailLogic(r.Context(), svcCtx)
+		resp, err := l.GetAccountByEmail(&req)
 		if err != nil {
 			httpx.ErrorCtx(r.Context(), w, err)
 		} else {

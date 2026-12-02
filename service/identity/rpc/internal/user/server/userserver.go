@@ -10,6 +10,8 @@ import (
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/user/logic"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/user/svc"
 	"github.com/wujunhui99/agents_im_protocol/user/v1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type UserServer struct {
@@ -28,14 +30,25 @@ func (s *UserServer) CreateUser(ctx context.Context, in *user.CreateUserRequest)
 	return l.CreateUser(in)
 }
 
-func (s *UserServer) GetUserByIdentifier(ctx context.Context, in *user.GetUserByIdentifierRequest) (*user.UserResponse, error) {
-	l := logic.NewGetUserByIdentifierLogic(ctx, s.svcCtx)
-	return l.GetUserByIdentifier(in)
+func (s *UserServer) GetUserByEmail(ctx context.Context, in *user.GetUserByEmailRequest) (*user.UserResponse, error) {
+	l := logic.NewGetUserByEmailLogic(ctx, s.svcCtx)
+	return l.GetUserByEmail(in)
 }
 
-func (s *UserServer) ExistsByIdentifier(ctx context.Context, in *user.ExistsByIdentifierRequest) (*user.ExistsByIdentifierResponse, error) {
-	l := logic.NewExistsByIdentifierLogic(ctx, s.svcCtx)
-	return l.ExistsByIdentifier(in)
+func (s *UserServer) ExistsByEmail(ctx context.Context, in *user.ExistsByEmailRequest) (*user.ExistsByEmailResponse, error) {
+	l := logic.NewExistsByEmailLogic(ctx, s.svcCtx)
+	return l.ExistsByEmail(in)
+}
+
+// GetUserByIdentifier 已废弃：identifier 不再是账号标识。保留方法只为让旧调用方
+// 拿到明确的 Unimplemented，而不是静默按其它字段查询。
+func (s *UserServer) GetUserByIdentifier(context.Context, *user.GetUserByIdentifierRequest) (*user.UserResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "identifier lookup removed; use email")
+}
+
+// ExistsByIdentifier 已废弃，见 GetUserByIdentifier。
+func (s *UserServer) ExistsByIdentifier(context.Context, *user.ExistsByIdentifierRequest) (*user.ExistsByIdentifierResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "identifier lookup removed; use email")
 }
 
 func (s *UserServer) GetUserByID(ctx context.Context, in *user.GetUserByIDRequest) (*user.UserResponse, error) {
@@ -68,7 +81,7 @@ func (s *UserServer) UpdateUserAvatar(ctx context.Context, in *user.UpdateUserAv
 	return l.UpdateUserAvatar(in)
 }
 
-// CreateTestAccount 创建管理后台用的测试账户（account_type=test，不绑定邮箱）。
+// CreateTestAccount 创建管理后台用的测试账户（account_type=test）。
 func (s *UserServer) CreateTestAccount(ctx context.Context, in *user.CreateTestAccountRequest) (*user.CreateTestAccountResponse, error) {
 	l := logic.NewCreateTestAccountLogic(ctx, s.svcCtx)
 	return l.CreateTestAccount(in)

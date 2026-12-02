@@ -107,8 +107,8 @@ var expectedEndpoints = []string{
 	"POST /accounts",
 	"GET /users/exists",
 	"GET /accounts/exists",
-	"GET /users/:identifier",
-	"GET /accounts/:identifier",
+	"GET /users/:email",
+	"GET /accounts/:email",
 	"POST /friends",
 	"GET /friends",
 	"GET /friends/requests",
@@ -245,7 +245,7 @@ func TestDefaultRouteTableKeepsPublicAllowlist(t *testing.T) {
 	sort.Strings(public)
 	want := []string{
 		"account-exists",
-		"account-get-by-identifier",
+		"account-get-by-email",
 		"auth-login",
 		"auth-register",
 		"auth-register-email-code",
@@ -257,7 +257,7 @@ func TestDefaultRouteTableKeepsPublicAllowlist(t *testing.T) {
 		"user-create-account",
 		"user-create-user",
 		"user-exists",
-		"user-get-by-identifier",
+		"user-get-by-email",
 	}
 	sort.Strings(want)
 	if strings.Join(public, ",") != strings.Join(want, ",") {

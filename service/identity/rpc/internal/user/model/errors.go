@@ -16,7 +16,7 @@ func isPostgresCode(err error, code string) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == code
 }
 
-// IsUniqueViolation 报告 err 是否为 postgres 唯一约束冲突（如 identifier 重复）。
+// IsUniqueViolation 报告 err 是否为 postgres 唯一约束冲突（如 email 重复）。
 // 由 Logic 层映射成 apperror.AlreadyExists。
 func IsUniqueViolation(err error) bool {
 	return isPostgresCode(err, pgUniqueViolationCode)

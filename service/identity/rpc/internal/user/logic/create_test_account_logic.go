@@ -29,24 +29,34 @@ func NewCreateTestAccountLogic(ctx context.Context, svcCtx *svc.ServiceContext) 
 	}
 }
 
-// CreateTestAccount 创建管理后台用的测试账户（account_type=test，不绑定邮箱）。
+// CreateTestAccount 创建管理后台用的测试账户（account_type=test）。
 // 只建 accounts+profiles；登录凭据是 auth 域数据，由 admin-api BFF 编排调用
 // auth 域 EnsureTestCredential 写入。
-// 幂等：identifier 已存在且为 test 账户时返回该账户（already_exists=true），便于
-// BFF 在「建号成功但设凭据失败」后重试，也支撑同名重复创建 = 重置密码的语义。
+// email 是唯一标识：为空时由 display_name 生成 "<slug>@test.local"。
+// 幂等：email 已存在且为 test 账户时返回该账户（already_exists=true），便于
+// BFF 在「建号成功但设凭据失败」后重试，也支撑同邮箱重复创建 = 重置密码的语义。
 func (l *CreateTestAccountLogic) CreateTestAccount(in *userpb.CreateTestAccountRequest) (*userpb.CreateTestAccountResponse, error) {
-	identifier, err := validateIdentifier(in.GetIdentifier())
+	displayName := in.GetDisplayName()
+	email := in.GetEmail()
+	if email == "" {
+		generated, err := syntheticTestEmail(displayName)
+		if err != nil {
+			return nil, rpcerror.ToStatus(err)
+		}
+		email = generated
+	}
+	normalizedEmail, err := normalizeAccountEmail(email)
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	displayName, name, err := resolveNames(in.GetDisplayName(), "", identifier)
+	displayName, name, err := resolveNames(displayName, "", accountEmailPrefix(normalizedEmail))
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
 
-	if existing, err := l.svcCtx.Accounts.FindAccountProfileByIdentifier(l.ctx, identifier); err == nil {
+	if existing, err := l.svcCtx.Accounts.FindAccountProfileByEmail(l.ctx, normalizedEmail); err == nil {
 		if existing.AccountType != model.AccountTypeTest {
-			return nil, rpcerror.ToStatus(apperror.AlreadyExists("identifier already exists as non-test account"))
+			return nil, rpcerror.ToStatus(apperror.AlreadyExists("email already exists as non-test account"))
 		}
 		return &userpb.CreateTestAccountResponse{User: toUserEntity(existing), AlreadyExists: true}, nil
 	} else if !errors.Is(err, model.ErrNotFound) {
@@ -64,10 +74,10 @@ func (l *CreateTestAccountLogic) CreateTestAccount(in *userpb.CreateTestAccountR
 		accounts := l.svcCtx.Accounts.WithSession(session)
 		profiles := l.svcCtx.Profiles.WithSession(session)
 
-		if _, err := accounts.Insert(ctx, &model.Accounts{
-			AccountId:   accountID,
-			Identifier:  identifier,
-			AccountType: model.AccountTypeTest,
+		if _, err := accounts.InsertAccount(ctx, &model.Accounts{
+			AccountId:       accountID,
+			AccountType:     model.AccountTypeTest,
+			EmailNormalized: normalizedEmail,
 		}); err != nil {
 			return err
 		}

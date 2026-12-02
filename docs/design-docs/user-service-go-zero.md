@@ -22,14 +22,15 @@ Account Service 是账号资料的权威边界。Account 可代表 human user、
 
 - 管理账号资料权威写入。
 - 提供内部服务依赖的 RPC 能力。
-- 供 `auth` 注册前检查 `identifier` 是否存在，并创建账号资料。
+- 供 `auth` 注册前检查 `email` 是否已被占用，并创建账号资料。
 - 供 `friends`、`groups` 后续查询账号存在性和公开资料。
 
 RPC 方法：
 
 - `CreateUser(CreateUserRequest) returns (UserResponse)`
-- `GetUserByIdentifier(GetUserByIdentifierRequest) returns (UserResponse)`
-- `ExistsByIdentifier(ExistsByIdentifierRequest) returns (ExistsByIdentifierResponse)`
+- `GetUserByEmail(GetUserByEmailRequest) returns (UserResponse)`
+- `ExistsByEmail(ExistsByEmailRequest) returns (ExistsByEmailResponse)`
+- `GetUserByIdentifier` / `ExistsByIdentifier`：已废弃（#704），返回 Unimplemented
 - `GetUserByID(GetUserByIDRequest) returns (UserResponse)`
 - `UpdateUserProfile(UpdateUserProfileRequest) returns (UserResponse)`
 
@@ -44,12 +45,12 @@ RPC 方法：
 HTTP 接口：
 
 - `GET /me`
-- `GET /users/:identifier`
-- `GET /users/exists?identifier=...`
+- `GET /users/:email`
+- `GET /users/exists?email=...`
 - `POST /users`
 - `PATCH /me`
-- `GET /accounts/:identifier`
-- `GET /accounts/exists?identifier=...`
+- `GET /accounts/:email`
+- `GET /accounts/exists?email=...`
 - `POST /accounts`
 
 `/accounts/*` 是 Account Service alias；`/users/*` 是 V0 compatibility path。
@@ -179,8 +180,8 @@ go run ./cmd/user-rpc -f etc/user-rpc.yaml
 关键测试用例：
 
 - 创建账号成功。
-- 重复 `identifier` 返回 `AlreadyExists`。
-- `ExistsByIdentifier` 返回存在和不存在两种结果。
+- 重复 `email` 返回 `AlreadyExists`。
+- `ExistsByEmail` 返回存在和不存在两种结果。
 - `/me` 缺少 Bearer token 返回未认证。
 - `PATCH /me` 只能更新允许字段。
 - `PATCH /me/avatar` 拒绝非 owner、非 avatar purpose 或 not-ready media。

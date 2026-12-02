@@ -8,8 +8,10 @@ info (
 )
 
 type AuthData {
-	UserID        string `json:"user_id"`
-	Identifier    string `json:"identifier"`
+	UserID string `json:"user_id"`
+	// Deprecated: identifier 已废弃，值恒等于 email；新客户端只用 email。
+	// 保留一个发布周期，方便未升级客户端过渡。
+	Identifier    string `json:"identifier,optional"`
 	Email         string `json:"email,optional"`
 	DisplayName   string `json:"display_name,optional"`
 	Name          string `json:"name,optional"`
@@ -24,8 +26,9 @@ type AuthData {
 }
 
 type RegisterReq {
-	Identifier            string `json:"identifier"`
-	Email                 string `json:"email"`
+	// Deprecated: 传了会被拒绝（400）；email 是唯一账号标识。
+	Identifier            string `json:"identifier,optional"`
+	Email                 string `json:"email,optional"`
 	EmailVerificationCode string `json:"email_verification_code"`
 	Password              string `json:"password"`
 	DisplayName           string `json:"display_name,optional"`
@@ -37,7 +40,9 @@ type RegisterReq {
 }
 
 type LoginReq {
-	Identifier string `json:"identifier"`
+	// Deprecated: 传了会被拒绝（400）；登录只接受 email。
+	Identifier string `json:"identifier,optional"`
+	Email      string `json:"email,optional"`
 	Password   string `json:"password"`
 	Device     string `json:"device,optional"`
 }
@@ -56,9 +61,10 @@ type ValidateTokenReq {
 }
 
 type ValidateTokenData {
-	Valid      bool   `json:"valid"`
-	UserID     string `json:"user_id"`
-	Identifier string `json:"identifier"`
+	Valid  bool   `json:"valid"`
+	UserID string `json:"user_id"`
+	// Deprecated: 不再赋值；新客户端应通过 /me 取资料。
+	Identifier string `json:"identifier,optional"`
 	ExpiresAt  string `json:"expires_at"`
 }
 

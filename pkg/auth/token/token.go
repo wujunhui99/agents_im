@@ -13,17 +13,19 @@ import (
 )
 
 type Claims struct {
-	UserID     string
-	Identifier string
-	JTI        string
-	Device     string
-	LoginIP    string
-	IssuedAt   time.Time
-	ExpiresAt  time.Time
+	UserID string
+	// Email 是账号唯一标识。旧 token 可能没有该 claim（只有已废弃的 identifier），
+	// 鉴权不依赖它，缺失时为空串。
+	Email     string
+	JTI       string
+	Device    string
+	LoginIP   string
+	IssuedAt  time.Time
+	ExpiresAt time.Time
 }
 
 type Manager interface {
-	Issue(userID string, identifier string, device string, loginIP string) (string, Claims, error)
+	Issue(userID string, email string, device string, loginIP string) (string, Claims, error)
 	Parse(raw string) (Claims, error)
 	Validate(raw string) (Claims, error)
 }
@@ -49,25 +51,22 @@ func NewHMACTokenManager(secret string, ttl time.Duration) *HMACTokenManager {
 	}
 }
 
-func (m *HMACTokenManager) Issue(userID string, identifier string, device string, loginIP string) (string, Claims, error) {
+func (m *HMACTokenManager) Issue(userID string, email string, device string, loginIP string) (string, Claims, error) {
 	userID = strings.TrimSpace(userID)
-	identifier = strings.TrimSpace(identifier)
+	email = strings.TrimSpace(email)
 	if userID == "" {
 		return "", Claims{}, apperror.InvalidArgument("user_id is required")
-	}
-	if identifier == "" {
-		return "", Claims{}, apperror.InvalidArgument("identifier is required")
 	}
 
 	issuedAt := m.now().UTC()
 	claims := Claims{
-		UserID:     userID,
-		Identifier: identifier,
-		JTI:        uuid.NewString(),
-		Device:     strings.TrimSpace(device),
-		LoginIP:    strings.TrimSpace(loginIP),
-		IssuedAt:   issuedAt,
-		ExpiresAt:  issuedAt.Add(m.ttl),
+		UserID:    userID,
+		Email:     email,
+		JTI:       uuid.NewString(),
+		Device:    strings.TrimSpace(device),
+		LoginIP:   strings.TrimSpace(loginIP),
+		IssuedAt:  issuedAt,
+		ExpiresAt: issuedAt.Add(m.ttl),
 	}
 
 	headerSegment, err := encodeJSON(tokenHeader{Algorithm: "HS256", Type: "JWT"})
@@ -75,15 +74,15 @@ func (m *HMACTokenManager) Issue(userID string, identifier string, device string
 		return "", Claims{}, err
 	}
 	payloadSegment, err := encodeJSON(tokenPayload{
-		Subject:    claims.UserID,
-		UserID:     claims.UserID,
-		Identifier: claims.Identifier,
-		JTI:        claims.JTI,
-		SessionID:  claims.JTI,
-		Device:     claims.Device,
-		LoginIP:    claims.LoginIP,
-		IssuedAt:   claims.IssuedAt.Unix(),
-		ExpiresAt:  claims.ExpiresAt.Unix(),
+		Subject:   claims.UserID,
+		UserID:    claims.UserID,
+		Email:     claims.Email,
+		JTI:       claims.JTI,
+		SessionID: claims.JTI,
+		Device:    claims.Device,
+		LoginIP:   claims.LoginIP,
+		IssuedAt:  claims.IssuedAt.Unix(),
+		ExpiresAt: claims.ExpiresAt.Unix(),
 	})
 	if err != nil {
 		return "", Claims{}, err
@@ -127,18 +126,19 @@ func (m *HMACTokenManager) Parse(raw string) (Claims, error) {
 	if err := decodeJSON(parts[1], &payload); err != nil {
 		return Claims{}, apperror.Unauthenticated("token payload is invalid")
 	}
-	if strings.TrimSpace(payload.Subject) == "" || strings.TrimSpace(payload.Identifier) == "" || payload.ExpiresAt <= 0 {
+	// 只强制 sub + exp：旧 token（只带已废弃的 identifier claim）在过期前继续可用。
+	if strings.TrimSpace(payload.Subject) == "" || payload.ExpiresAt <= 0 {
 		return Claims{}, apperror.Unauthenticated("token payload is invalid")
 	}
 
 	return Claims{
-		UserID:     payload.Subject,
-		Identifier: payload.Identifier,
-		JTI:        payload.JTI,
-		Device:     payload.Device,
-		LoginIP:    payload.LoginIP,
-		IssuedAt:   time.Unix(payload.IssuedAt, 0).UTC(),
-		ExpiresAt:  time.Unix(payload.ExpiresAt, 0).UTC(),
+		UserID:    payload.Subject,
+		Email:     payload.Email,
+		JTI:       payload.JTI,
+		Device:    payload.Device,
+		LoginIP:   payload.LoginIP,
+		IssuedAt:  time.Unix(payload.IssuedAt, 0).UTC(),
+		ExpiresAt: time.Unix(payload.ExpiresAt, 0).UTC(),
 	}, nil
 }
 
@@ -165,15 +165,16 @@ type tokenPayload struct {
 	// registered claims (sub/jti/iat/exp/...) from the request context, so each
 	// value the DeviceAuth middleware / handlers need is mirrored under a
 	// non-registered key (user_id / session_id / device_type) that go-zero copies.
-	Subject    string `json:"sub"`
-	UserID     string `json:"user_id"`
-	Identifier string `json:"identifier"`
-	JTI        string `json:"jti"`
-	SessionID  string `json:"session_id"`
-	Device     string `json:"device_type,omitempty"`
-	LoginIP    string `json:"login_ip,omitempty"`
-	IssuedAt   int64  `json:"iat"`
-	ExpiresAt  int64  `json:"exp"`
+	Subject string `json:"sub"`
+	UserID  string `json:"user_id"`
+	// Email 是账号唯一标识；旧 token 的 identifier claim 不再写入也不再读取。
+	Email     string `json:"email,omitempty"`
+	JTI       string `json:"jti"`
+	SessionID string `json:"session_id"`
+	Device    string `json:"device_type,omitempty"`
+	LoginIP   string `json:"login_ip,omitempty"`
+	IssuedAt  int64  `json:"iat"`
+	ExpiresAt int64  `json:"exp"`
 }
 
 func encodeJSON(value interface{}) (string, error) {

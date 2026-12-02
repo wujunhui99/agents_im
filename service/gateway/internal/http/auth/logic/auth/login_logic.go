@@ -5,7 +5,9 @@ package auth
 
 import (
 	"context"
+	"strings"
 
+	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/service/gateway/internal/http/auth/svc"
 	"github.com/wujunhui99/agents_im/service/gateway/internal/http/auth/types"
 	authpb "github.com/wujunhui99/agents_im_protocol/auth/v1"
@@ -28,11 +30,19 @@ func NewLoginLogic(ctx context.Context, svcCtx *svc.ServiceContext) *LoginLogic 
 }
 
 func (l *LoginLogic) Login(req *types.LoginReq) (resp *types.AuthResp, err error) {
+	// identifier 已废弃：明确 400，不做隐式映射，避免旧客户端把用户名当邮箱。
+	if strings.TrimSpace(req.Identifier) != "" {
+		return nil, apperror.InvalidArgument("identifier is no longer supported; use email")
+	}
+	email := strings.TrimSpace(req.Email)
+	if email == "" {
+		return nil, apperror.InvalidArgument("email is required")
+	}
 	result, err := l.svcCtx.AuthRPC.Login(l.ctx, &authpb.LoginRequest{
-		Identifier: req.Identifier,
-		Password:   req.Password,
-		Device:     req.Device,
-		LoginIp:    clientIP(l.ctx),
+		Email:    email,
+		Password: req.Password,
+		Device:   req.Device,
+		LoginIp:  clientIP(l.ctx),
 	})
 	if err != nil {
 		return nil, apiError(err)

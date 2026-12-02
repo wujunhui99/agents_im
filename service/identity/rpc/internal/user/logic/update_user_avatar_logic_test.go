@@ -20,7 +20,7 @@ func newTestSvc(store *fakeStore, val *fakeAvatarValidator) *svc.ServiceContext 
 func TestUpdateUserAvatarValidatesThenUpdates(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
-	store.byID["acct1"] = &model.AccountProfile{AccountID: "acct1", Identifier: "acct1"}
+	store.byID["acct1"] = &model.AccountProfile{AccountID: "acct1", EmailNormalized: "acct1@example.test"}
 	val := &fakeAvatarValidator{}
 	svcCtx := newTestSvc(store, val)
 
@@ -47,7 +47,7 @@ func TestUpdateUserAvatarValidatesThenUpdates(t *testing.T) {
 func TestUpdateUserProfileMirrorsDisplayNameToName(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
-	store.byID["acct1"] = &model.AccountProfile{AccountID: "acct1", Identifier: "acct1", DisplayName: "old", Name: "old"}
+	store.byID["acct1"] = &model.AccountProfile{AccountID: "acct1", EmailNormalized: "acct1@example.test", DisplayName: "old", Name: "old"}
 	svcCtx := newTestSvc(store, &fakeAvatarValidator{})
 
 	display := "New Name"
@@ -67,8 +67,8 @@ func TestUpdateUserProfileMirrorsDisplayNameToName(t *testing.T) {
 func TestGetUsersByIDsReturnsFoundSubset(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
-	store.byID["a"] = &model.AccountProfile{AccountID: "a", Identifier: "a"}
-	store.byID["b"] = &model.AccountProfile{AccountID: "b", Identifier: "b"}
+	store.byID["a"] = &model.AccountProfile{AccountID: "a", EmailNormalized: "a@example.test"}
+	store.byID["b"] = &model.AccountProfile{AccountID: "b", EmailNormalized: "b@example.test"}
 	svcCtx := newTestSvc(store, &fakeAvatarValidator{})
 
 	resp, err := NewGetUsersByIDsLogic(ctx, svcCtx).GetUsersByIDs(&userpb.GetUsersByIDsRequest{

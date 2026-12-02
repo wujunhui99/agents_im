@@ -12,7 +12,7 @@ export function groupMemberDisplayNameMap(members: GroupMember[]) {
 }
 
 export function groupMemberDisplayName(member: GroupMember) {
-  return firstNonEmpty(member.display_name, member.name, member.identifier) ?? '群成员';
+  return firstNonEmpty(member.display_name, member.name) ?? '群成员';
 }
 
 export function groupAnnouncement(group: Group | null | undefined) {

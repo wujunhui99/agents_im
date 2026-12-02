@@ -22,7 +22,6 @@ export type GroupMember = {
   state: string;
   joined_at: string;
   left_at: string;
-  identifier?: string;
   display_name?: string;
   name?: string;
   avatar_media_id?: string;

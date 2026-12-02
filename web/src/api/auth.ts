@@ -2,7 +2,7 @@ import { createApiClient, type ApiClient } from './client';
 
 export type AuthResponse = {
   user_id: string;
-  identifier: string;
+  email: string;
   display_name?: string;
   name?: string;
   gender?: string;
@@ -16,12 +16,11 @@ export type AuthResponse = {
 };
 
 export type LoginRequest = {
-  identifier: string;
+  email: string;
   password: string;
 };
 
 export type RegisterRequest = LoginRequest & {
-  email: string;
   emailVerificationCode: string;
   displayName: string;
 };
@@ -42,7 +41,7 @@ export function createAuthApi(api: ApiClient = createApiClient()): AuthApi {
     login(input) {
       return api.post<AuthResponse>(
         '/auth/login',
-        { identifier: input.identifier, password: input.password },
+        { email: input.email, password: input.password },
         { auth: false },
       );
     },
@@ -50,7 +49,6 @@ export function createAuthApi(api: ApiClient = createApiClient()): AuthApi {
       return api.post<AuthResponse>(
         '/auth/register',
         {
-          identifier: input.identifier,
           email: input.email,
           email_verification_code: input.emailVerificationCode,
           password: input.password,

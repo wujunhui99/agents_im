@@ -63,8 +63,7 @@ func (l *EnsureTestCredentialLogic) EnsureTestCredential(in *auth.EnsureTestCred
 	}
 
 	return &auth.EnsureTestCredentialResponse{
-		UserId:     userID,
-		Identifier: strings.TrimSpace(in.GetIdentifier()),
-		Rotated:    !created,
+		UserId:  userID,
+		Rotated: !created,
 	}, nil
 }

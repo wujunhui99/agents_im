@@ -44,8 +44,8 @@ func TestPostgresFeedbackStore(t *testing.T) {
 
 	// seed 账号（feedback.user_id FK），结束清理（feedback 经 ON DELETE CASCADE 一并清掉）。
 	if _, err := db.ExecContext(ctx,
-		`insert into accounts (account_id, identifier, email_normalized) values ($1, $2, '')`,
-		userID, fmt.Sprintf("fb-int-%d", base)); err != nil {
+		`insert into accounts (account_id, email_normalized) values ($1, $2)`,
+		userID, fmt.Sprintf("fb-int-%d@test.local", base)); err != nil {
 		t.Fatalf("seed account: %v", err)
 	}
 	defer db.ExecContext(ctx, `delete from accounts where account_id = $1`, userID)

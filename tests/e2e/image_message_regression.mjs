@@ -368,7 +368,7 @@ async function launchBrowser(playwright, config) {
 
 async function registerAccount(config, observations, role) {
   const suffix = `${base36Now()}${shortId(5)}`.toLowerCase();
-  const identifier = `qaimg_${role.toLowerCase()}_${suffix}`.slice(0, 32);
+  const email = `qaimg_${role.toLowerCase()}_${suffix}@e2e.test`;
   const displayName = `QA IMG ${role} ${suffix}`;
   const password = `QaImg-${suffix}-${crypto.randomBytes(8).toString('hex')}`;
   addSecret(password);
@@ -378,21 +378,21 @@ async function registerAccount(config, observations, role) {
     method: 'POST',
     path: '/auth/register',
     body: {
-      identifier,
+      email,
       password,
       display_name: displayName,
     },
   });
 
   const data = response.data;
-  if (!data?.user_id || !data?.identifier || !data?.token) {
+  if (!data?.user_id || !data?.email || !data?.token) {
     throw new HarnessError(`register account ${role} returned an invalid auth payload`);
   }
   addSecret(String(data.token));
   return {
     role,
     userId: String(data.user_id),
-    identifier: String(data.identifier),
+    email: String(data.email),
     displayName,
     token: String(data.token),
     expiresAt: data.expires_at ? String(data.expires_at) : undefined,
@@ -473,8 +473,8 @@ async function installBrowserSession(context, account) {
     expiresAt: account.expiresAt,
     user: {
       userId: account.userId,
-      identifier: account.identifier,
-      displayName: account.displayName || account.identifier,
+      email: account.email,
+      displayName: account.displayName || account.email,
     },
   };
 
@@ -886,7 +886,7 @@ function publicAccount(account) {
   return {
     role: account.role,
     userId: account.userId,
-    identifier: account.identifier,
+    email: account.email,
     displayName: account.displayName,
     expiresAt: account.expiresAt,
   };

@@ -27,7 +27,6 @@ type GroupMember {
 	State         string `json:"state"`
 	JoinedAt      string `json:"joined_at"`
 	LeftAt        string `json:"left_at"`
-	Identifier    string `json:"identifier,optional"`
 	DisplayName   string `json:"display_name,optional"`
 	Name          string `json:"name,optional"`
 	AvatarMediaID string `json:"avatar_media_id,optional"`

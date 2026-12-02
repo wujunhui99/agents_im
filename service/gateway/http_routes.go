@@ -93,8 +93,8 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 		{"user.create_account", user.CreateAccountHandler(userCtx)},
 		{"user.exists_user", user.ExistsUserHandler(userCtx)},
 		{"user.exists_account", user.ExistsAccountHandler(userCtx)},
-		{"user.get_user_by_identifier", user.GetUserByIdentifierHandler(userCtx)},
-		{"user.get_account_by_identifier", user.GetAccountByIdentifierHandler(userCtx)},
+		{"user.get_user_by_email", user.GetUserByEmailHandler(userCtx)},
+		{"user.get_account_by_email", user.GetAccountByEmailHandler(userCtx)},
 
 		// auth domain (all public: login/register/email-code/validate).
 		{"auth.login", auth.LoginHandler(authCtx)},

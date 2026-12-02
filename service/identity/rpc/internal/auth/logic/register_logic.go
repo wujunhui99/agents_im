@@ -38,18 +38,12 @@ func (l *RegisterLogic) Register(in *auth.RegisterRequest) (*auth.AuthResponse, 
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
+	if isSyntheticEmail(email) {
+		return nil, rpcerror.ToStatus(apperror.InvalidArgument("email domain is reserved"))
+	}
 	code := strings.TrimSpace(in.GetEmailVerificationCode())
 	if code == "" {
 		return nil, rpcerror.ToStatus(apperror.InvalidArgument("email verification code is required"))
-	}
-
-	// 标识符查重经 user 域（注册必须建 user，#551 既有 rpc 互调例外）。
-	exists, err := l.svcCtx.Users.ExistsByIdentifier(l.ctx, &userclient.ExistsByIdentifierRequest{Identifier: in.GetIdentifier()})
-	if err != nil {
-		return nil, rpcerror.ToStatus(rpcerror.FromStatus(err))
-	}
-	if exists.GetExists() {
-		return nil, rpcerror.ToStatus(apperror.AlreadyExists("identifier already exists"))
 	}
 
 	// 邮箱占用检查前置于消费验证码：邮箱已注册时直接返回 AlreadyExists，
@@ -63,7 +57,6 @@ func (l *RegisterLogic) Register(in *auth.RegisterRequest) (*auth.AuthResponse, 
 	}
 
 	created, err := l.svcCtx.Users.CreateUser(l.ctx, &userclient.CreateUserRequest{
-		Identifier:      exists.GetIdentifier(),
 		Email:           email,
 		EmailVerifiedAt: formatTime(verifiedAt),
 		DisplayName:     in.GetDisplayName(),
@@ -93,7 +86,7 @@ func (l *RegisterLogic) Register(in *auth.RegisterRequest) (*auth.AuthResponse, 
 	return resp, nil
 }
 
-// ensureEmailAvailable 注册前查邮箱是否已被现存凭据占用。
+// ensureEmailAvailable 注册前查邮箱是否已被现存账号占用。
 func (l *RegisterLogic) ensureEmailAvailable(email string) error {
 	exists, err := l.svcCtx.Credentials.EmailExists(l.ctx, email)
 	if err != nil {

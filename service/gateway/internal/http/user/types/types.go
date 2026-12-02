@@ -4,7 +4,7 @@
 package types
 
 type CreateUserReq struct {
-	Identifier  string `json:"identifier"`
+	Identifier  string `json:"identifier,optional"`
 	Email       string `json:"email,optional"`
 	DisplayName string `json:"display_name,optional"`
 	Name        string `json:"name,optional"`
@@ -14,12 +14,14 @@ type CreateUserReq struct {
 }
 
 type ExistsData struct {
-	Identifier string `json:"identifier"`
+	Email      string `json:"email"`
+	Identifier string `json:"identifier,optional"`
 	Exists     bool   `json:"exists"`
 }
 
 type ExistsReq struct {
-	Identifier string `form:"identifier"`
+	Identifier string `form:"identifier,optional"`
+	Email      string `form:"email,optional"`
 }
 
 type ExistsResp struct {
@@ -31,8 +33,8 @@ type ExistsResp struct {
 type GetMeReq struct {
 }
 
-type GetUserByIdentifierReq struct {
-	Identifier string `path:"identifier"`
+type GetUserByEmailReq struct {
+	Email string `path:"email"`
 }
 
 type UpdateMeAvatarReq struct {
@@ -51,7 +53,6 @@ type UpdateMeReq struct {
 
 type User struct {
 	UserID             string `json:"user_id"`
-	Identifier         string `json:"identifier"`
 	Email              string `json:"email"`
 	DisplayName        string `json:"display_name"`
 	Name               string `json:"name"`

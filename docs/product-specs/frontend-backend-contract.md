@@ -23,7 +23,7 @@ This document is the MVP frontend handoff for the Go backend. It describes the f
 ```json
 {
   "code": "INVALID_ARGUMENT",
-  "message": "identifier is required",
+  "message": "email is required",
   "data": null
 }
 ```
@@ -70,7 +70,7 @@ Content-Type: application/json
 
 ```json
 {
-  "identifier": "alice_001",
+  "email": "alice@example.com",
   "email": "alice@example.com",
   "email_verification_code": "123456",
   "password": "[REDACTED]",
@@ -89,7 +89,7 @@ Success:
   "message": "ok",
   "data": {
     "user_id": "1001",
-    "identifier": "alice_001",
+    "email": "alice@example.com",
     "display_name": "Alice",
     "name": "Alice",
     "gender": "female",
@@ -113,7 +113,7 @@ Content-Type: application/json
 
 ```json
 {
-  "identifier": "alice_001",
+  "email": "alice@example.com",
   "password": "[REDACTED]"
 }
 ```
@@ -148,7 +148,7 @@ Authorization: Bearer <access_token>
   "message": "ok",
   "data": {
     "user_id": "1001",
-    "identifier": "alice_001",
+    "email": "alice@example.com",
     "display_name": "Alice",
     "name": "Alice",
     "gender": "female",
@@ -180,7 +180,7 @@ Content-Type: application/json
 }
 ```
 
-The backend rejects attempts to patch immutable `user_id` or `identifier`.
+The backend rejects attempts to patch immutable `user_id` or `email` (and rejects the deprecated `identifier` field).
 
 ### Update Avatar
 
@@ -210,13 +210,13 @@ This stable image URL is suitable for `<img src>` and survives refresh/relogin b
 ### Identifier Exists
 
 ```http
-GET /users/exists?identifier=alice_001
+GET /users/exists?email=alice@example.com
 ```
 
 Account alias:
 
 ```http
-GET /accounts/exists?identifier=alice_001
+GET /accounts/exists?email=alice@example.com
 ```
 
 ### Public Profile By Identifier
@@ -235,7 +235,7 @@ GET /accounts/alice_001
 
 ### Current Gap
 
-A frontend-visible `GET /users/id/:user_id` public-profile endpoint is not present in this worktree. Message conversation IDs contain internal account IDs, so clients can only show a friendly conversation title when they already have profile data from `/users/:identifier` or another real source. Otherwise, clients must show `未知联系人` instead of exposing the internal account ID or inventing a lookup path.
+A frontend-visible `GET /users/id/:user_id` public-profile endpoint is not present in this worktree. Message conversation IDs contain internal account IDs, so clients can only show a friendly conversation title when they already have profile data from `/users/:email` or another real source. Otherwise, clients must show `未知联系人` instead of exposing the internal account ID or inventing a lookup path.
 
 ## Friends
 
@@ -411,7 +411,7 @@ GET /groups/grp_000001/members
 Authorization: Bearer <access_token>
 ```
 
-Member rows include `role` plus human-readable profile fields when available: `identifier`, `display_name`, `name`, `avatar_media_id`, and `avatar_url`. Frontend UI must prefer those fields over raw internal account IDs.
+Member rows include `role` plus human-readable profile fields when available: `display_name`, `name`, `avatar_media_id`, and `avatar_url`. Frontend UI must prefer those fields over raw internal account IDs.
 
 ### Kick Member
 

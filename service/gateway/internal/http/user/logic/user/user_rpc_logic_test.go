@@ -15,12 +15,11 @@ import (
 
 func TestCreateUserCallsUserRPCAndPreservesEmail(t *testing.T) {
 	client := &recordingUserRPC{
-		createResp: userResponse("usr_1", "alice", "alice@example.test", "Alice"),
+		createResp: userResponse("usr_1", "alice@example.test", "Alice"),
 	}
 	svcCtx := &svc.ServiceContext{UserRPC: client}
 
 	resp, err := NewCreateUserLogic(context.Background(), svcCtx).CreateUser(&types.CreateUserReq{
-		Identifier:  "alice",
 		Email:       "alice@example.test",
 		DisplayName: "Alice",
 	})
@@ -41,7 +40,7 @@ func TestCreateUserCallsUserRPCAndPreservesEmail(t *testing.T) {
 
 func TestUpdateMeCallsUserRPCWithAuthenticatedUser(t *testing.T) {
 	client := &recordingUserRPC{
-		updateProfileResp: userResponse("usr_1", "alice", "alice@example.test", "Alice Updated"),
+		updateProfileResp: userResponse("usr_1", "alice@example.test", "Alice Updated"),
 	}
 	svcCtx := &svc.ServiceContext{UserRPC: client}
 	ctx := context.WithValue(context.Background(), ctxuser.UserIDClaim, "usr_1")
@@ -88,7 +87,7 @@ func TestUpdateMeRejectsImmutableFieldsBeforeRPC(t *testing.T) {
 
 func TestUpdateMeAvatarCallsUserRPCWithAuthenticatedUser(t *testing.T) {
 	client := &recordingUserRPC{
-		updateAvatarResp: userResponse("usr_1", "alice", "alice@example.test", "Alice"),
+		updateAvatarResp: userResponse("usr_1", "alice@example.test", "Alice"),
 	}
 	svcCtx := &svc.ServiceContext{UserRPC: client}
 	ctx := context.WithValue(context.Background(), ctxuser.UserIDClaim, "usr_1")
@@ -123,6 +122,9 @@ type recordingUserRPC struct {
 	updateProfileResp *userpb.UserResponse
 	updateAvatarReq   *userpb.UpdateUserAvatarRequest
 	updateAvatarResp  *userpb.UserResponse
+
+	existsReq  *userpb.ExistsByEmailRequest
+	existsResp *userpb.ExistsByEmailResponse
 }
 
 func (c *recordingUserRPC) CreateUser(_ context.Context, in *userpb.CreateUserRequest, _ ...grpc.CallOption) (*userpb.UserResponse, error) {
@@ -135,16 +137,20 @@ func (c *recordingUserRPC) UpdateUserProfile(_ context.Context, in *userpb.Updat
 	return c.updateProfileResp, nil
 }
 
+func (c *recordingUserRPC) ExistsByEmail(_ context.Context, in *userpb.ExistsByEmailRequest, _ ...grpc.CallOption) (*userpb.ExistsByEmailResponse, error) {
+	c.existsReq = in
+	return c.existsResp, nil
+}
+
 func (c *recordingUserRPC) UpdateUserAvatar(_ context.Context, in *userpb.UpdateUserAvatarRequest, _ ...grpc.CallOption) (*userpb.UserResponse, error) {
 	c.updateAvatarReq = in
 	return c.updateAvatarResp, nil
 }
 
-func userResponse(userID string, identifier string, email string, displayName string) *userpb.UserResponse {
+func userResponse(userID string, email string, displayName string) *userpb.UserResponse {
 	return &userpb.UserResponse{
 		User: &userpb.UserEntity{
 			UserId:        userID,
-			Identifier:    identifier,
 			Email:         email,
 			DisplayName:   displayName,
 			Name:          displayName,
@@ -154,5 +160,31 @@ func userResponse(userID string, identifier string, email string, displayName st
 			CreatedAt:     1779840000000, // 2026-05-27T00:00:00Z 的 UnixMilli
 			UpdatedAt:     1779840000000,
 		},
+	}
+}
+
+func TestCreateUserRejectsLegacyIdentifier(t *testing.T) {
+	client := &recordingUserRPC{}
+	svcCtx := &svc.ServiceContext{UserRPC: client}
+	if _, err := NewCreateUserLogic(context.Background(), svcCtx).CreateUser(&types.CreateUserReq{
+		Identifier: "alice",
+		Email:      "alice@example.test",
+	}); err == nil || !strings.Contains(err.Error(), "use email") {
+		t.Fatalf("legacy identifier should be rejected with a use-email error, got %v", err)
+	}
+}
+
+func TestExistsUserUsesEmail(t *testing.T) {
+	client := &recordingUserRPC{existsResp: &userpb.ExistsByEmailResponse{Email: "alice@example.test", Exists: true}}
+	svcCtx := &svc.ServiceContext{UserRPC: client}
+	resp, err := NewExistsUserLogic(context.Background(), svcCtx).ExistsUser(&types.ExistsReq{Email: "Alice@Example.Test"})
+	if err != nil {
+		t.Fatalf("ExistsUser: %v", err)
+	}
+	if client.existsReq == nil || client.existsReq.GetEmail() != "Alice@Example.Test" {
+		t.Fatalf("exists request did not forward email: %+v", client.existsReq)
+	}
+	if !resp.Data.Exists || resp.Data.Email != "alice@example.test" || resp.Data.Identifier != "alice@example.test" {
+		t.Fatalf("unexpected exists response: %+v", resp.Data)
 	}
 }

@@ -48,7 +48,6 @@ func toGroupMember(member *groupspb.GroupMember) types.GroupMember {
 		State:         member.GetState(),
 		JoinedAt:      member.GetJoinedAt(),
 		LeftAt:        member.GetLeftAt(),
-		Identifier:    member.GetIdentifier(),
 		DisplayName:   member.GetDisplayName(),
 		Name:          member.GetName(),
 		AvatarMediaID: member.GetAvatarMediaId(),

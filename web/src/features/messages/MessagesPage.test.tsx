@@ -23,7 +23,7 @@ const groupConversationId = `group:${groupId}`;
 
 const bobProfile: UserProfile = {
   user_id: peerUserId,
-  identifier: 'bob_002',
+  email: 'bob@example.test',
   display_name: 'Bob Lin',
   name: 'Bob Lin',
   gender: '',
@@ -106,8 +106,8 @@ function createUserApi(profile: UserProfile = bobProfile): UserApi {
     getCurrentUser: vi.fn(async () => profile),
     patchCurrentUser: vi.fn(async (patch: UserProfilePatch) => ({ ...profile, ...patch })),
     patchCurrentUserAvatar: vi.fn(async () => profile),
-    identifierExists: vi.fn(async (identifier) => ({ identifier, exists: true })),
-    getPublicProfileByIdentifier: vi.fn(async () => profile),
+    emailExists: vi.fn(async (email) => ({ email, exists: true })),
+    getPublicProfileByEmail: vi.fn(async () => profile),
   };
 }
 
@@ -142,7 +142,6 @@ function createGroupsApi(overrides?: Partial<GroupsApi>): GroupsApi {
       role: 'owner',
       display_name: 'Alice Chen',
       name: 'Alice Chen',
-      identifier: 'alice_001',
       avatar_media_id: '',
       state: 'active',
       joined_at: '2026-05-05T12:00:00Z',
@@ -154,7 +153,6 @@ function createGroupsApi(overrides?: Partial<GroupsApi>): GroupsApi {
       role: 'member',
       display_name: 'Bob Lin',
       name: 'Bob Lin',
-      identifier: 'bob_002',
       avatar_media_id: bobProfile.avatar_media_id,
       avatar_url: bobProfile.avatar_url,
       avatar_url_expires_at: bobProfile.avatar_url_expires_at,
@@ -554,7 +552,6 @@ describe('MessagesPage real API mode', () => {
       role: 'owner',
       display_name: 'Alice Chen',
       name: 'Alice Chen',
-      identifier: 'alice_001',
       avatar_media_id: '',
       state: 'active',
       joined_at: '',
@@ -566,7 +563,6 @@ describe('MessagesPage real API mode', () => {
       role: 'member',
       display_name: 'Bob Lin',
       name: 'Bob Lin',
-      identifier: 'bob_002',
       avatar_media_id: '',
       state: 'active',
       joined_at: '',
@@ -653,8 +649,7 @@ describe('MessagesPage real API mode', () => {
             role: 'member',
             display_name: 'Alice Chen',
             name: 'Alice Chen',
-            identifier: 'alice_001',
-            avatar_media_id: '',
+                  avatar_media_id: '',
             state: 'active',
             joined_at: '',
             left_at: '',
@@ -703,7 +698,6 @@ describe('MessagesPage real API mode', () => {
             role: 'owner',
             display_name: 'Owner Wang',
             name: 'Owner Wang',
-            identifier: 'owner_999',
             avatar_media_id: '',
             state: 'active',
             joined_at: '',
@@ -715,8 +709,7 @@ describe('MessagesPage real API mode', () => {
             role: 'admin',
             display_name: 'Alice Admin',
             name: 'Alice Admin',
-            identifier: 'alice_001',
-            avatar_media_id: '',
+                  avatar_media_id: '',
             state: 'active',
             joined_at: '',
             left_at: '',
@@ -727,8 +720,7 @@ describe('MessagesPage real API mode', () => {
             role: 'member',
             display_name: 'Bob Lin',
             name: 'Bob Lin',
-            identifier: 'bob_002',
-            avatar_media_id: '',
+                  avatar_media_id: '',
             state: 'active',
             joined_at: '',
             left_at: '',
@@ -775,8 +767,7 @@ describe('MessagesPage real API mode', () => {
             role: 'owner',
             display_name: 'Alice Chen',
             name: 'Alice Chen',
-            identifier: 'alice_001',
-            avatar_media_id: '',
+                  avatar_media_id: '',
             state: 'active',
             joined_at: '',
             left_at: '',
@@ -830,8 +821,7 @@ describe('MessagesPage real API mode', () => {
             user_id: currentUserId,
             display_name: 'Alice Chen',
             name: 'Alice Chen',
-            identifier: 'alice_001',
-            avatar_media_id: '',
+                  avatar_media_id: '',
             state: 'active',
             joined_at: '',
             left_at: '',
@@ -841,7 +831,6 @@ describe('MessagesPage real API mode', () => {
             user_id: '3003',
             display_name: 'Carol Wu',
             name: 'Carol Wu',
-            identifier: 'carol_003',
             avatar_media_id: '',
             state: 'active',
             joined_at: '',
@@ -1045,12 +1034,12 @@ describe('MessagesPage real API mode', () => {
     render(<MessagesPage currentUserId={currentUserId} messageApi={messageApi} userApi={createUserApi()} />);
 
     await user.click(await screen.findByRole('button', { name: '发起聊天' }));
-    await user.type(screen.getByLabelText('按账号搜索聊天对象'), 'bob_002');
+    await user.type(screen.getByLabelText('按邮箱搜索聊天对象'), 'bob@example.test');
     await user.click(screen.getByRole('button', { name: '搜索聊天对象' }));
 
     const startChatRegion = screen.getByRole('region', { name: '发起聊天' });
     expect(await within(startChatRegion).findByText('Bob Lin')).toBeInTheDocument();
-    expect(within(startChatRegion).getByText('bob_002')).toBeInTheDocument();
+    expect(within(startChatRegion).getByText('bob')).toBeInTheDocument();
     expect(within(startChatRegion).queryByText(peerUserId)).not.toBeInTheDocument();
   });
 
@@ -2035,10 +2024,10 @@ describe('MessagesPage real API mode', () => {
     await user.click(screen.getByRole('button', { name: '发起聊天' }));
 
     expect(screen.getByRole('region', { name: '发起聊天' })).toBeInTheDocument();
-    expect(screen.getByLabelText('按账号搜索聊天对象')).toBeInTheDocument();
+    expect(screen.getByLabelText('按邮箱搜索聊天对象')).toBeInTheDocument();
   });
 
-  it('starts a single chat by identifier, keeps the friendly title, and sends the first message through the real adapter', async () => {
+  it('starts a single chat by email, keeps the friendly title, and sends the first message through the real adapter', async () => {
     const user = userEvent.setup();
     const messageApi = createMessageApi([]);
     const userApi = createUserApi();
@@ -2047,7 +2036,7 @@ describe('MessagesPage real API mode', () => {
       <MessagesPage currentUserId={currentUserId} messageApi={messageApi} userApi={userApi} startChatSignal={1} />,
     );
 
-    await user.type(await screen.findByLabelText('按账号搜索聊天对象'), 'bob_002');
+    await user.type(await screen.findByLabelText('按邮箱搜索聊天对象'), 'bob@example.test');
     await user.click(screen.getByRole('button', { name: '搜索聊天对象' }));
 
     expect(await screen.findByText('Bob Lin')).toBeInTheDocument();
@@ -2072,7 +2061,7 @@ describe('MessagesPage real API mode', () => {
     expect(screen.getByRole('heading', { name: 'Bob Lin' })).toBeInTheDocument();
   });
 
-  it('uses the identifier as the friendly conversation title when display name is unavailable', async () => {
+  it('uses the email handle as the friendly conversation title when display name is unavailable', async () => {
     const user = userEvent.setup();
     const messageApi = createMessageApi([]);
     const userApi = createUserApi({ ...bobProfile, display_name: '', name: '' });
@@ -2080,11 +2069,11 @@ describe('MessagesPage real API mode', () => {
     render(<MessagesPage currentUserId={currentUserId} messageApi={messageApi} userApi={userApi} />);
 
     await user.click(await screen.findByRole('button', { name: '发起聊天' }));
-    await user.type(screen.getByLabelText('按账号搜索聊天对象'), 'bob_002');
+    await user.type(screen.getByLabelText('按邮箱搜索聊天对象'), 'bob@example.test');
     await user.click(screen.getByRole('button', { name: '搜索聊天对象' }));
-    await user.click(await screen.findByRole('button', { name: '发起聊天 bob_002' }));
+    await user.click(await screen.findByRole('button', { name: '发起聊天 bob' }));
 
-    expect(screen.getByRole('heading', { name: 'bob_002' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'bob' })).toBeInTheDocument();
   });
 
   it('renders shuffled server messages by authoritative seq instead of arrival or send time', async () => {

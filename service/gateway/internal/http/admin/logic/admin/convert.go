@@ -78,7 +78,7 @@ func adminUser(user *adminpb.AdminUser) types.AdminUser {
 	return types.AdminUser{
 		UserID:        user.GetUserId(),
 		AccountID:     user.GetAccountId(),
-		Identifier:    user.GetIdentifier(),
+		Email:         user.GetEmail(),
 		DisplayName:   user.GetDisplayName(),
 		Name:          user.GetName(),
 		Gender:        user.GetGender(),

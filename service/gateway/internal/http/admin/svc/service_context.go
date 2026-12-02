@@ -73,7 +73,7 @@ func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceCon
 	if created, err := bootstrap.EnsureAdminAccount(context.Background(), c.AdminBootstrap, userRPC, authRPC); err != nil {
 		return nil, fmt.Errorf("bootstrap admin account: %w", err)
 	} else if created {
-		log.Printf("admin bootstrap account ensured for identifier %q", c.AdminBootstrap.Identifier)
+		log.Printf("admin bootstrap account ensured for email %q", c.AdminBootstrap.BootstrapEmail())
 	}
 	return &ServiceContext{
 		AdminConn:  cli.Conn(),

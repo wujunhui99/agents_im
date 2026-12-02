@@ -35,7 +35,6 @@ type FriendPathReq struct {
 
 type FriendProfile struct {
 	UserID             string `json:"user_id"`
-	Identifier         string `json:"identifier"`
 	DisplayName        string `json:"display_name"`
 	Name               string `json:"name"`
 	Gender             string `json:"gender"`

@@ -27,12 +27,12 @@ func (l *localUsers) CreateUser(ctx context.Context, in *userclient.CreateUserRe
 	return l.server.CreateUser(ctx, in)
 }
 
-func (l *localUsers) GetUserByIdentifier(ctx context.Context, in *userclient.GetUserByIdentifierRequest, _ ...grpc.CallOption) (*userclient.UserResponse, error) {
-	return l.server.GetUserByIdentifier(ctx, in)
+func (l *localUsers) GetUserByEmail(ctx context.Context, in *userclient.GetUserByEmailRequest, _ ...grpc.CallOption) (*userclient.UserResponse, error) {
+	return l.server.GetUserByEmail(ctx, in)
 }
 
-func (l *localUsers) ExistsByIdentifier(ctx context.Context, in *userclient.ExistsByIdentifierRequest, _ ...grpc.CallOption) (*userclient.ExistsByIdentifierResponse, error) {
-	return l.server.ExistsByIdentifier(ctx, in)
+func (l *localUsers) ExistsByEmail(ctx context.Context, in *userclient.ExistsByEmailRequest, _ ...grpc.CallOption) (*userclient.ExistsByEmailResponse, error) {
+	return l.server.ExistsByEmail(ctx, in)
 }
 
 func (l *localUsers) GetUserByID(ctx context.Context, in *userclient.GetUserByIDRequest, _ ...grpc.CallOption) (*userclient.UserResponse, error) {
