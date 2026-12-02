@@ -649,3 +649,27 @@ instance_id = "" # 空则 WSFANOUT_INSTANCE_ID → HOSTNAME → "wsfanout"
 7. **对齐项**：先决定 §15.5 的 `PermissionDenied` 映射；再决定是否实现 presence 刷新与
    `commands.enabled` 开关，然后才把 `/ws` 主入口切到 wsfanout。
 8. **多实例**：Phase B 之后再做 `wsfanout-headless` + presence 路由；当前仍是单实例本地注册表。
+
+## 端到端 msg/s 对比（Phase A 命令代理，loopback）
+
+客户端：`cmd/wsmsgbench`，每个用户一个 WS 连接，用 binary `ClientFrame.send_message` 发消息，统计 `command_ack.status=ok`。
+
+| 场景 | Rust wsfanout | Go gateway | 差异 |
+|---|---|---|---|
+| 50 用户 × 50 条，单会话 | **1,053 msg/s** | 964 msg/s | +9% |
+| 50 用户 × 50 条，每用户独立会话（限流关闭） | 669 msg/s | 680 msg/s | 持平 |
+| 同上，Rust 进程 CPU | **6.18%** | 34.24%（gateway） | 约 5.5x 更省 |
+
+结论：
+
+- **发送吞吐由 msg-rpc/DB 决定**，两个 gateway 的 msg/s 基本持平（±10% 噪声）；
+- Rust 的优势体现在 **fanout（7–9x）和 CPU/内存占用（约 5x 更低）**，不是发送路径；
+- 命令限流默认 20/s burst 40，未关闭时 Rust 会出现 `RATE_LIMITED`（实测 18 条），Phase B 需与 Go 对齐；
+- 影子推送开启时 msg-rpc 会推两份，测得的 gateway CPU 包含这部分成本。
+
+### 复现
+
+```bash
+/tmp/wsmsgbench -http http://127.0.0.1:8080 \
+  -ws "ws://<wsfanout-ip>:8085/ws" -users 50 -messages 50
+```
