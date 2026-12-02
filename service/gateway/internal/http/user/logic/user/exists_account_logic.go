@@ -5,6 +5,7 @@ package user
 
 import (
 	"context"
+	"strings"
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/service/gateway/internal/http/user/svc"
@@ -29,8 +30,15 @@ func NewExistsAccountLogic(ctx context.Context, svcCtx *svc.ServiceContext) *Exi
 }
 
 func (l *ExistsAccountLogic) ExistsAccount(req *types.ExistsReq) (resp *types.ExistsResp, err error) {
-	result, err := l.svcCtx.UserRPC.ExistsByIdentifier(l.ctx, &userpb.ExistsByIdentifierRequest{
-		Identifier: req.Identifier,
+	if strings.TrimSpace(req.Identifier) != "" {
+		return nil, apperror.InvalidArgument("identifier is no longer supported; use email")
+	}
+	email := strings.TrimSpace(req.Email)
+	if email == "" {
+		return nil, apperror.InvalidArgument("email is required")
+	}
+	result, err := l.svcCtx.UserRPC.ExistsByEmail(l.ctx, &userpb.ExistsByEmailRequest{
+		Email: email,
 	})
 	if err != nil {
 		return nil, apiError(err)
@@ -39,7 +47,9 @@ func (l *ExistsAccountLogic) ExistsAccount(req *types.ExistsReq) (resp *types.Ex
 		Code:    string(apperror.CodeOK),
 		Message: "ok",
 		Data: types.ExistsData{
-			Identifier: result.GetIdentifier(),
+			Email: result.GetEmail(),
+			// Deprecated alias：值恒等于 email。
+			Identifier: result.GetEmail(),
 			Exists:     result.GetExists(),
 		},
 	}, nil

@@ -13,7 +13,7 @@ The MVP backend must support a web frontend demo where users can register, log i
 - Register with username/password through Auth Service.
 - Login returns JWT access token.
 - Query `/me` and update basic profile.
-- Search users by unique identifier.
+- Search users by unique email.
 - Passwords and auth secrets remain owned by Auth Service.
 
 ### Friends MVP

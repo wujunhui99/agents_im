@@ -46,8 +46,8 @@ func (m *fakeCredentialsModel) InsertCredential(context.Context, string, string,
 	panic("fakeCredentialsModel.InsertCredential: unused")
 }
 
-func (m *fakeCredentialsModel) FindAuthByIdentifier(context.Context, string) (*model.CredentialAuth, error) {
-	panic("fakeCredentialsModel.FindAuthByIdentifier: unused")
+func (m *fakeCredentialsModel) FindAuthByEmail(context.Context, string) (*model.CredentialAuth, error) {
+	panic("fakeCredentialsModel.FindAuthByEmail: unused")
 }
 
 func (m *fakeCredentialsModel) EmailExists(context.Context, string) (bool, error) {
@@ -99,9 +99,8 @@ func TestEnsureTestCredentialCreatesBcryptCredential(t *testing.T) {
 	logic := NewEnsureTestCredentialLogic(context.Background(), newEnsureTestSvc(creds, guard))
 
 	resp, err := logic.EnsureTestCredential(&auth.EnsureTestCredentialRequest{
-		UserId:     "acct-1",
-		Identifier: "tester",
-		Password:   "super-secret-pw",
+		UserId:   "acct-1",
+		Password: "super-secret-pw",
 	})
 	if err != nil {
 		t.Fatalf("EnsureTestCredential: %v", err)
@@ -179,9 +178,8 @@ func TestEnsureAdminCredentialCreatesBcryptCredential(t *testing.T) {
 	logic := NewEnsureAdminCredentialLogic(context.Background(), newEnsureTestSvc(creds, guard))
 
 	resp, err := logic.EnsureAdminCredential(&auth.EnsureAdminCredentialRequest{
-		UserId:     "admin-1",
-		Identifier: "amin",
-		Password:   "admin-secret-pw",
+		UserId:   "admin-1",
+		Password: "admin-secret-pw",
 	})
 	if err != nil {
 		t.Fatalf("EnsureAdminCredential: %v", err)

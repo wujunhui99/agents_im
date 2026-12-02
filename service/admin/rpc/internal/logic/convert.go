@@ -28,7 +28,7 @@ func adminUserPB(u *userpb.UserEntity) *admin.AdminUser {
 	return &admin.AdminUser{
 		UserId:        u.GetUserId(),
 		AccountId:     u.GetUserId(),
-		Identifier:    u.GetIdentifier(),
+		Email:         u.GetEmail(),
 		DisplayName:   u.GetDisplayName(),
 		Name:          u.GetName(),
 		Gender:        u.GetGender(),

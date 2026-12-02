@@ -11,7 +11,7 @@ import (
 	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"
 )
 
-// hydrateMember 用 user-rpc 补全单个成员的资料字段（identifier/display_name/name/avatar）。
+// hydrateMember 用 user-rpc 补全单个成员的资料字段（display_name/name/avatar）。
 func hydrateMember(ctx context.Context, svcCtx *svc.ServiceContext, member *groupspb.GroupMember) (types.GroupMember, error) {
 	m := toGroupMember(member)
 	if member == nil || member.GetUserId() == "" {
@@ -71,7 +71,6 @@ func applyProfile(m *types.GroupMember, u *userpb.UserEntity) {
 	if u == nil {
 		return
 	}
-	m.Identifier = u.GetIdentifier()
 	m.DisplayName = humanReadableName(u)
 	m.Name = u.GetName()
 	m.AvatarMediaID = u.GetAvatarMediaId()
@@ -79,7 +78,7 @@ func applyProfile(m *types.GroupMember, u *userpb.UserEntity) {
 }
 
 func humanReadableName(u *userpb.UserEntity) string {
-	for _, v := range []string{u.GetDisplayName(), u.GetName(), u.GetIdentifier()} {
+	for _, v := range []string{u.GetDisplayName(), u.GetName()} {
 		if s := strings.TrimSpace(v); s != "" {
 			return s
 		}

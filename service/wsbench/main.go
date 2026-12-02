@@ -76,7 +76,7 @@ func main() {
 	flag.Parse()
 
 	adminPass2 := *adminPass
-	raw, err := postJSON(*httpBase+"/auth/login", map[string]any{"identifier": "amin", "password": adminPass2, "device": "wsbench-admin"}, "")
+	raw, err := postJSON(*httpBase+"/auth/login", map[string]any{"email": "amin@test.local", "password": adminPass2, "device": "wsbench-admin"}, "")
 	if err != nil {
 		panic(err)
 	}
@@ -86,9 +86,10 @@ func main() {
 	type user struct{ token, uid string }
 	us := make([]user, 0, *users)
 	for i := 0; i < *users; i++ {
-		ident := fmt.Sprintf("wsbench_%d", i)
-		_, _ = postJSON(*httpBase+"/admin/test-accounts", map[string]any{"identifier": ident, "displayName": ident, "password": *pass}, adm.Data.Token)
-		raw, err := postJSON(*httpBase+"/auth/login", map[string]any{"identifier": ident, "password": *pass, "device": "wsbench"}, "")
+		name := fmt.Sprintf("wsbench_%d", i)
+		email := name + "@test.local"
+		_, _ = postJSON(*httpBase+"/admin/test-accounts", map[string]any{"email": email, "displayName": name, "password": *pass}, adm.Data.Token)
+		raw, err := postJSON(*httpBase+"/auth/login", map[string]any{"email": email, "password": *pass, "device": "wsbench"}, "")
 		if err != nil {
 			panic(err)
 		}

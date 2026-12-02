@@ -61,7 +61,7 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
   const [userConversations, setUserConversations] = useState<AdminUserConversationsResponse | null>(null);
   const [userLoading, setUserLoading] = useState(false);
   const [userError, setUserError] = useState('');
-  const [testAccountIdentifier, setTestAccountIdentifier] = useState('');
+  const [testAccountEmail, setTestAccountEmail] = useState('');
   const [testAccountDisplayName, setTestAccountDisplayName] = useState('');
   const [testAccountPassword, setTestAccountPassword] = useState('');
   const [testAccountResult, setTestAccountResult] = useState<AdminTestAccountCreateResponse | null>(null);
@@ -212,9 +212,9 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
 
   async function createTestAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const identifier = testAccountIdentifier.trim();
-    if (!identifier) {
-      setTestAccountError('Identifier is required');
+    const email = testAccountEmail.trim();
+    if (!email) {
+      setTestAccountError('Email is required');
       return;
     }
     setTestAccountLoading(true);
@@ -222,12 +222,12 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
     setTestAccountResult(null);
     try {
       const data = await api.createTestAccount({
-        identifier,
+        email,
         displayName: testAccountDisplayName.trim() || undefined,
         password: testAccountPassword || undefined,
       });
       setTestAccountResult(data);
-      setTestAccountIdentifier('');
+      setTestAccountEmail('');
       setTestAccountDisplayName('');
       setTestAccountPassword('');
       await loadUsers(userQuery);
@@ -368,8 +368,8 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
             onSearch: searchUsers,
             onOpenUser: openUser,
             onOpenConversation: loadConversation,
-            testAccountIdentifier,
-            setTestAccountIdentifier,
+            testAccountEmail,
+            setTestAccountEmail,
             testAccountDisplayName,
             setTestAccountDisplayName,
             testAccountPassword,
@@ -665,8 +665,8 @@ function renderUsers({
   onSearch,
   onOpenUser,
   onOpenConversation,
-  testAccountIdentifier,
-  setTestAccountIdentifier,
+  testAccountEmail,
+  setTestAccountEmail,
   testAccountDisplayName,
   setTestAccountDisplayName,
   testAccountPassword,
@@ -687,8 +687,8 @@ function renderUsers({
   onSearch: (event: FormEvent<HTMLFormElement>) => void;
   onOpenUser: (user: AdminUser) => void;
   onOpenConversation: (conversationID: string) => void;
-  testAccountIdentifier: string;
-  setTestAccountIdentifier: (value: string) => void;
+  testAccountEmail: string;
+  setTestAccountEmail: (value: string) => void;
   testAccountDisplayName: string;
   setTestAccountDisplayName: (value: string) => void;
   testAccountPassword: string;
@@ -716,14 +716,14 @@ function renderUsers({
       <section className="admin-detail-panel" role="region" aria-label="Create test account">
         <h3>Create test account</h3>
         <p className="admin-hint">
-          测试账户不绑定邮箱，identifier+密码直接登录；同名重复创建会重置该测试账户的密码。
+          测试账户用邮箱+密码登录（也可只填 Display name，服务端生成 &lt;name&gt;@test.local）；同邮箱重复创建会重置该测试账户的密码。
         </p>
         <form className="admin-inline-form" onSubmit={onCreateTestAccount}>
           <label>
-            <span>Identifier</span>
+            <span>Email</span>
             <input
-              value={testAccountIdentifier}
-              onChange={(event) => setTestAccountIdentifier(event.target.value)}
+              value={testAccountEmail}
+              onChange={(event) => setTestAccountEmail(event.target.value)}
               placeholder="test_user1"
             />
           </label>
@@ -750,8 +750,8 @@ function renderUsers({
         {testAccountError && <p className="admin-error">{testAccountError}</p>}
         {testAccountResult && (
           <dl className="admin-definition-grid" aria-label="Test account credentials">
-            <dt>Identifier</dt>
-            <dd>{testAccountResult.user.identifier}</dd>
+            <dt>Email</dt>
+            <dd>{testAccountResult.user.email}</dd>
             <dt>Password</dt>
             <dd>
               <code>{testAccountResult.password}</code>（仅本次显示，请立即保存）
@@ -766,17 +766,17 @@ function renderUsers({
       {userResults && userResults.users.length === 0 && !userDetail && <p className="admin-empty">No users found</p>}
       {userResults && userResults.users.length > 0 && (
         <div className="admin-table" role="table" aria-label="User browse results">
-          <TableHeader className="admin-row-user" labels={['Display name', 'Identifier', 'Type', 'Profile', 'Created / Updated']} />
+          <TableHeader className="admin-row-user" labels={['Display name', 'Email', 'Type', 'Profile', 'Created / Updated']} />
           {userResults.users.map((user) => (
             <button
               type="button"
               className="admin-row admin-row-user"
               key={user.userId}
               onClick={() => onOpenUser(user)}
-              aria-label={`Open ${user.identifier}`}
+              aria-label={`Open ${user.email}`}
             >
               <span>{displayUserName(user)}</span>
-              <span>{user.identifier}</span>
+              <span>{user.email}</span>
               <span>{user.accountType}</span>
               <span>{user.region || user.gender || 'No profile metadata'}</span>
               <span>{user.createdAt || user.updatedAt || 'No timestamp'}</span>
@@ -786,10 +786,10 @@ function renderUsers({
       )}
       {userDetail && (
         <section className="admin-detail-panel">
-          <h3>{userDetail.user.displayName || userDetail.user.identifier}</h3>
+          <h3>{userDetail.user.displayName || userDetail.user.email}</h3>
           <dl className="admin-definition-grid">
-            <dt>Identifier</dt>
-            <dd>{userDetail.user.identifier}</dd>
+            <dt>Email</dt>
+            <dd>{userDetail.user.email}</dd>
             <dt>Type</dt>
             <dd>{userDetail.user.accountType}</dd>
             <dt>Region</dt>
@@ -807,7 +807,7 @@ function renderUsers({
               <TableHeader labels={['Friend', 'Status']} />
               {userFriends.friends.map((friend) => (
               <div className="admin-row-static" key={friend.friendId}>
-                <span>{friend.friend?.identifier || friend.friendId}</span>
+                <span>{friend.friend?.email || friend.friendId}</span>
                 <span>{friend.status}</span>
               </div>
               ))}
@@ -1161,7 +1161,7 @@ function statusLabel(status: string) {
 }
 
 function displayUserName(user: AdminUser) {
-  return user.displayName || user.name || user.identifier;
+  return user.displayName || user.name || user.email;
 }
 
 function conversationSummary(conversation: AdminConversation) {

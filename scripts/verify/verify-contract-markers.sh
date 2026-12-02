@@ -9,7 +9,7 @@ cd "$(git rev-parse --show-toplevel)"
 # --- REST API route surface ---
 assert_present "-q" service/gateway/api/user.api -- \
   "get /me" "patch /me" "post /users" "post /accounts" \
-  "get /users/exists" "get /accounts/exists" "get /users/:identifier" "get /accounts/:identifier"
+  "get /users/exists" "get /accounts/exists" "get /users/:email" "get /accounts/:email"
 assert_present "-q" service/gateway/api/auth.api -- \
   "post /auth/register" "post /auth/login" "post /auth/validate"
 assert_present "-q" service/gateway/api/friends.api -- \
@@ -150,7 +150,7 @@ assert_present "-q" service/gateway/internal/ws -- \
 assert_present "-q" service/gateway/internal/http/msg/logic/msg -- \
   "message sender did not use token user" "TestSendMessageUsesJWTUser" "TestSendMessageRejectsSenderMismatch"
 # auth-rpc 注册/登录直调下游 user-rpc（去 adapter，#563）；凭据数据层落 goctl model。
-rg -q "ExistsByIdentifier" service/identity/rpc/internal/auth/logic
+rg -q "FindAuthByEmail" service/identity/rpc/internal/auth/logic
 rg -q "CreateUser" service/identity/rpc/internal/auth/logic
 rg -q "PasswordHash" service/identity/rpc/internal/auth/model/auth_credentials_model.go
 

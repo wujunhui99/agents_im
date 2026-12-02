@@ -5,7 +5,7 @@ import { AVATAR_MAX_BYTES, prepareAvatarFile, uploadAvatarForProfile } from './a
 
 const profile: UserProfile = {
   user_id: '1001',
-  identifier: 'alice_001',
+  email: 'alice@example.test',
   display_name: 'Alice Chen',
   name: 'Alice Chen',
   gender: 'female',
@@ -57,8 +57,8 @@ function createUserApi(): UserApi {
     getCurrentUser: vi.fn(async () => profile),
     patchCurrentUser: vi.fn(async (patch: UserProfilePatch) => ({ ...profile, ...patch })),
     patchCurrentUserAvatar: vi.fn(async () => profile),
-    identifierExists: vi.fn(async (identifier) => ({ identifier, exists: true })),
-    getPublicProfileByIdentifier: vi.fn(async () => profile),
+    emailExists: vi.fn(async (email) => ({ email, exists: true })),
+    getPublicProfileByEmail: vi.fn(async () => profile),
   };
 }
 

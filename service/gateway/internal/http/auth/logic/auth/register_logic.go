@@ -5,7 +5,9 @@ package auth
 
 import (
 	"context"
+	"strings"
 
+	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/service/gateway/internal/http/auth/svc"
 	"github.com/wujunhui99/agents_im/service/gateway/internal/http/auth/types"
 	authpb "github.com/wujunhui99/agents_im_protocol/auth/v1"
@@ -28,8 +30,14 @@ func NewRegisterLogic(ctx context.Context, svcCtx *svc.ServiceContext) *Register
 }
 
 func (l *RegisterLogic) Register(req *types.RegisterReq) (resp *types.AuthResp, err error) {
+	// identifier 已废弃：明确 400；email 是唯一账号标识。
+	if strings.TrimSpace(req.Identifier) != "" {
+		return nil, apperror.InvalidArgument("identifier is no longer supported; use email")
+	}
+	if strings.TrimSpace(req.Email) == "" {
+		return nil, apperror.InvalidArgument("email is required")
+	}
 	result, err := l.svcCtx.AuthRPC.Register(l.ctx, &authpb.RegisterRequest{
-		Identifier:            req.Identifier,
 		Email:                 req.Email,
 		EmailVerificationCode: req.EmailVerificationCode,
 		Password:              req.Password,

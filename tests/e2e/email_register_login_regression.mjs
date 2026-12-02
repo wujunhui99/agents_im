@@ -85,7 +85,7 @@ async function main() {
   await mkdir(config.outputDir, { recursive: true });
   const suffix = `${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
   const account = {
-    identifier: `e2e_mail_${suffix}`,
+    email: `e2e_mail_${suffix}@e2e.test`,
     email: `e2e_${suffix}@example.test`,
     password: `QaMail-${suffix}-${crypto.randomBytes(6).toString('hex')}`,
     displayName: `E2E Mail ${suffix}`,
@@ -104,7 +104,7 @@ async function main() {
     record('capture-code-from-mock-ses', 'completed', { codeLength: code.length });
 
     const registerResult = await postJson('/auth/register', {
-      identifier: account.identifier,
+      email: account.email,
       email: account.email,
       email_verification_code: code,
       password: account.password,
@@ -113,7 +113,7 @@ async function main() {
     if (!ok(registerResult)) throw new Error(`register failed: status=${registerResult.status} body=${registerResult.raw.slice(0, 300)}`);
     record('register-with-email-code', 'completed', { userId: registerResult.body?.data?.user_id });
 
-    const loginResult = await postJson('/auth/login', { identifier: account.identifier, password: account.password });
+    const loginResult = await postJson('/auth/login', { email: account.email, password: account.password });
     if (!ok(loginResult)) throw new Error(`login failed: status=${loginResult.status} body=${loginResult.raw.slice(0, 300)}`);
     const token = loginResult.body?.data?.token ?? '';
     if (!token) throw new Error('login succeeded without token');
@@ -128,7 +128,7 @@ async function main() {
   const report = {
     classification,
     reason,
-    account: { identifier: account.identifier, email: account.email },
+    account: { email: account.email, email: account.email },
     config: { baseUrl: config.baseUrl, mockDir: config.mockDir },
     steps,
   };

@@ -28,7 +28,6 @@ type (
 		Insert(ctx context.Context, data *Accounts) (sql.Result, error)
 		FindOne(ctx context.Context, accountId string) (*Accounts, error)
 		FindOneByEmailNormalized(ctx context.Context, emailNormalized string) (*Accounts, error)
-		FindOneByIdentifier(ctx context.Context, identifier string) (*Accounts, error)
 		Update(ctx context.Context, data *Accounts) error
 		Delete(ctx context.Context, accountId string) error
 	}
@@ -39,13 +38,13 @@ type (
 	}
 
 	Accounts struct {
-		AccountId       string       `db:"account_id"`
-		Identifier      string       `db:"identifier"`
-		AccountType     int64        `db:"account_type"`
-		CreatedAt       time.Time    `db:"created_at"`
-		UpdatedAt       time.Time    `db:"updated_at"`
-		EmailNormalized string       `db:"email_normalized"`
-		EmailVerifiedAt sql.NullTime `db:"email_verified_at"`
+		AccountId       string         `db:"account_id"`
+		Identifier      sql.NullString `db:"identifier"` // Deprecated since #704: 不再读写，账号标识是 email_normalized。保留一版用于回滚，后续迁移删除。
+		AccountType     int64          `db:"account_type"`
+		CreatedAt       time.Time      `db:"created_at"`
+		UpdatedAt       time.Time      `db:"updated_at"`
+		EmailNormalized string         `db:"email_normalized"`
+		EmailVerifiedAt sql.NullTime   `db:"email_verified_at"`
 	}
 )
 
@@ -80,20 +79,6 @@ func (m *defaultAccountsModel) FindOneByEmailNormalized(ctx context.Context, ema
 	var resp Accounts
 	query := fmt.Sprintf("select %s from %s where email_normalized = $1 limit 1", accountsRows, m.table)
 	err := m.conn.QueryRowCtx(ctx, &resp, query, emailNormalized)
-	switch err {
-	case nil:
-		return &resp, nil
-	case sqlx.ErrNotFound:
-		return nil, ErrNotFound
-	default:
-		return nil, err
-	}
-}
-
-func (m *defaultAccountsModel) FindOneByIdentifier(ctx context.Context, identifier string) (*Accounts, error) {
-	var resp Accounts
-	query := fmt.Sprintf("select %s from %s where identifier = $1 limit 1", accountsRows, m.table)
-	err := m.conn.QueryRowCtx(ctx, &resp, query, identifier)
 	switch err {
 	case nil:
 		return &resp, nil

@@ -28,38 +28,38 @@
 
 ### 账号密码注册
 
-1. 客户端提交 `identifier`、`password`，可选提交 `display_name`、`name`、`gender`、`birth_date`、`region`。
-2. `auth` 调用或适配 Account Service 的 `ExistsByIdentifier`。
-3. 如果唯一标识符已存在，注册失败。
+1. 客户端提交 `email`、邮箱验证码和 `password`，可选提交 `display_name`、`name`、`gender`、`birth_date`、`region`。`identifier` 已废弃（#704），传了会被拒绝。
+2. `auth` 校验邮箱并检查 `accounts.email_normalized` 是否已被占用。
+3. 如果邮箱已存在，注册失败。
 4. 如果不存在，`auth` 调用或适配 Account Service 的 `CreateUser` 创建基础资料。
-5. `auth` 生成 salt 和 password_hash，并仅在 auth 内部保存认证记录。
-6. `auth` 签发 token 并返回 `user_id`、`identifier`、`token`、`expires_at`。
+5. `auth` 生成 password_hash，并仅在 auth 内部保存认证记录。
+6. `auth` 签发 token 并返回 `user_id`、`email`、`token`、`expires_at`。
 
 验收标准：
 
-- 重复 `identifier` 返回明确冲突错误。
+- 重复 `email` 返回明确冲突错误（大小写归一化后比较）。
 - 注册响应不包含明文密码、密码哈希或 salt。
 - Account profile 模型与 Account Service 响应不出现任何认证秘密字段。
 - 注册成功后可用返回 token 通过 auth token 校验。
 
 ### 账号密码登录
 
-1. 客户端提交 `identifier` 和 `password`。
-2. `auth` 查询内部认证记录。
-3. `auth` 使用保存的 salt 与 password_hash 校验密码。
+1. 客户端提交 `email`（trim + 小写归一化）和 `password`。
+2. `auth` 经 `accounts.email_normalized` 查询内部认证记录。
+3. `auth` 使用 password_hash 校验密码。
 4. 校验通过时签发新 token。
 
 验收标准：
 
-- 不存在账号或密码错误均返回认证失败。
-- 登录成功返回 `user_id`、`identifier`、`token`、`expires_at`。
+- 不存在账号或密码错误均返回同一条认证失败文案，不泄露账号是否存在。
+- 登录成功返回 `user_id`、`email`、`token`、`expires_at`。
 - 登录响应不包含明文密码、密码哈希或 salt。
 
 ### Token 校验
 
 1. 调用方提交 token。
 2. `auth` 校验 token 签名和过期时间。
-3. 校验成功时返回 `valid=true`、`user_id`、`identifier`、`expires_at`。
+3. 校验成功时返回 `valid=true`、`user_id`、`expires_at`。
 
 验收标准：
 
@@ -106,7 +106,6 @@
 
 ```json
 {
-  "identifier": "alice_001",
   "email": "alice@example.com",
   "email_verification_code": "123456",
   "password": "example-password",
@@ -128,7 +127,7 @@
   "message": "ok",
   "data": {
     "user_id": "443081672744960000",
-    "identifier": "alice_001",
+    "email": "alice@example.com",
     "token": "<token>",
     "expires_at": "2026-04-29T12:00:00Z"
   }
@@ -141,7 +140,7 @@
 
 ```json
 {
-  "identifier": "alice_001",
+  "email": "alice@example.com",
   "password": "example-password"
 }
 ```
@@ -167,7 +166,6 @@
   "data": {
     "valid": true,
     "user_id": "443081672744960000",
-    "identifier": "alice_001",
     "expires_at": "2026-04-29T12:00:00Z"
   }
 }
@@ -175,7 +173,7 @@
 
 ## 依赖关系
 
-- `auth` 依赖 `user` 的 `ExistsByIdentifier` 和 `CreateUser`。
+- `auth` 依赖 `user` 的 `CreateUser` 与 email 唯一约束（`ExistsByEmail` 用于查询）。
 - 当前无真实 RPC 网络时，允许通过接口 adapter 调用 user logic/repository。
 - 后续接入 go-zero RPC 后，将 adapter 实现替换为 `user-rpc` client，auth 业务逻辑不直接依赖 user repository。
 
@@ -183,7 +181,7 @@
 
 - 手机号验证码：后续新增验证码发送、校验、手机号绑定和手机号登录 adapter。
 - 微信扫码：后续新增扫码会话、二维码状态轮询、微信身份绑定和登录 adapter。
-- token：当前签发 JWT access token，payload 至少包含 `user_id`、`identifier`、`iat`、`exp`；后续支持刷新 token、登出吊销、密钥轮换和 gateway 统一鉴权。
+- token：当前签发 JWT access token，payload 至少包含 `user_id`、`email`、`iat`、`exp`；后续支持刷新 token、登出吊销、密钥轮换和 gateway 统一鉴权。
 - 密码哈希：第一阶段使用标准库实现的 salted iterative SHA-256；生产化前应切换为 Argon2id、bcrypt 或 scrypt。
 
 ## 风险与待决

@@ -7,8 +7,8 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/model"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/authclient"
 	commonconfig "github.com/wujunhui99/agents_im/service/gateway/internal/http/admin/config"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/authclient"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 	authpb "github.com/wujunhui99/agents_im_protocol/auth/v1"
 	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"
@@ -16,11 +16,12 @@ import (
 
 // EnsureAdminAccount ensures the configured admin account exists and has an
 // initial login credential. Existing admin credentials are never overwritten.
+// Email is the account identifier since #704.
 func EnsureAdminAccount(ctx context.Context, cfg commonconfig.AdminBootstrapConfig, users userclient.User, credentials authclient.Auth) (bool, error) {
-	// 默认值由 struct tag 在 conf.MustLoad 时填充（#664）；此处只去空白并判 disabled。
-	identifier := strings.TrimSpace(cfg.Identifier)
+	// email 缺省时回落到旧 ADMIN_BOOTSTRAP_IDENTIFIER 派生的 <id>@test.local；都为空即禁用。
+	email := cfg.BootstrapEmail()
 	password := cfg.Password
-	if identifier == "" || strings.TrimSpace(password) == "" {
+	if email == "" || strings.TrimSpace(password) == "" {
 		return false, nil
 	}
 	if users == nil {
@@ -32,17 +33,16 @@ func EnsureAdminAccount(ctx context.Context, cfg commonconfig.AdminBootstrapConf
 
 	displayName := strings.TrimSpace(cfg.DisplayName)
 	if displayName == "" {
-		displayName = identifier
+		displayName = email
 	}
 
-	user, created, err := ensureAdminUser(ctx, users, identifier, displayName)
+	user, created, err := ensureAdminUser(ctx, users, email, displayName)
 	if err != nil {
 		return false, err
 	}
 	credential, err := credentials.EnsureAdminCredential(ctx, &authpb.EnsureAdminCredentialRequest{
-		UserId:     user.GetUserId(),
-		Identifier: user.GetIdentifier(),
-		Password:   password,
+		UserId:   user.GetUserId(),
+		Password: password,
 	})
 	if err != nil {
 		return false, rpcerror.FromStatus(err)
@@ -50,15 +50,15 @@ func EnsureAdminAccount(ctx context.Context, cfg commonconfig.AdminBootstrapConf
 	return created || credential.GetCreated(), nil
 }
 
-func ensureAdminUser(ctx context.Context, users userclient.User, identifier string, displayName string) (*userpb.UserEntity, bool, error) {
-	found, err := users.GetUserByIdentifier(ctx, &userpb.GetUserByIdentifierRequest{Identifier: identifier})
+func ensureAdminUser(ctx context.Context, users userclient.User, email string, displayName string) (*userpb.UserEntity, bool, error) {
+	found, err := users.GetUserByEmail(ctx, &userpb.GetUserByEmailRequest{Email: email})
 	if err == nil {
 		user := found.GetUser()
 		if user == nil {
 			return nil, false, apperror.Internal("admin bootstrap user lookup returned empty user")
 		}
 		if user.GetAccountType() != string(model.AccountTypeAdmin) {
-			return nil, false, apperror.Forbidden("admin bootstrap identifier already exists as non-admin account")
+			return nil, false, apperror.Forbidden("admin bootstrap email already exists as non-admin account")
 		}
 		return user, false, nil
 	}
@@ -68,7 +68,7 @@ func ensureAdminUser(ctx context.Context, users userclient.User, identifier stri
 	}
 
 	created, err := users.CreateUser(ctx, &userpb.CreateUserRequest{
-		Identifier:  identifier,
+		Email:       email,
 		DisplayName: displayName,
 		Name:        displayName,
 		AccountType: string(model.AccountTypeAdmin),

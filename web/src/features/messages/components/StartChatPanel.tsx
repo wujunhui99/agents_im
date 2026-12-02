@@ -5,7 +5,7 @@ import { Avatar } from '../../../components/ui/Avatar';
 import { Button } from '../../../components/ui/Button';
 import { ListItem } from '../../../components/ui/ListItem';
 import { TextField } from '../../../components/ui/TextField';
-import { accountTypeLabel, avatarText, profileDisplayName, profileIdentifier } from '../../../utils/profileDisplay';
+import { accountTypeLabel, avatarText, profileDisplayName, profileHandle } from '../../../utils/profileDisplay';
 
 export function StartChatPanel({
   userApi,
@@ -16,28 +16,28 @@ export function StartChatPanel({
   onStartChat: (profile: UserProfile) => void;
   onClose: () => void;
 }) {
-  const [identifier, setIdentifier] = useState('');
+  const [query, setQuery] = useState('');
   const [result, setResult] = useState<UserProfile | null>(null);
-  const [status, setStatus] = useState('输入账号搜索用户');
+  const [status, setStatus] = useState('输入邮箱搜索用户');
   const [submitting, setSubmitting] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const query = identifier.trim();
-    if (!query) {
+    const trimmed = query.trim();
+    if (!trimmed) {
       setResult(null);
-      setStatus('请输入账号');
+      setStatus('请输入邮箱');
       return;
     }
     setSubmitting(true);
     setStatus('正在搜索用户');
     try {
-      const profile = await userApi.getPublicProfileByIdentifier(query);
+      const profile = await userApi.getPublicProfileByEmail(trimmed);
       setResult(profile);
       setStatus(`找到 ${profileDisplayName(profile)}`);
     } catch (error) {
       setResult(null);
-      setStatus(error instanceof Error ? error.message : `未找到 ${query}`);
+      setStatus(error instanceof Error ? error.message : `未找到 ${trimmed}`);
     } finally {
       setSubmitting(false);
     }
@@ -53,11 +53,11 @@ export function StartChatPanel({
       </div>
       <form className="identifier-search-form" onSubmit={handleSubmit}>
         <TextField
-          label="按账号搜索聊天对象"
+          label="按邮箱搜索聊天对象"
           hideLabel
-          placeholder="输入唯一账号"
-          value={identifier}
-          onChange={(event) => setIdentifier(event.target.value)}
+          placeholder="输入邮箱"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
           leadingIcon={<Search size={17} />}
           fieldClassName="search-box identifier-field"
         />
@@ -83,7 +83,7 @@ export function StartChatPanel({
           headline={profileDisplayName(result)}
           supportingText={
             <span className="friend-supporting-lines">
-              <span>{profileIdentifier(result) ?? '资料未同步'}</span>
+              <span>{profileHandle(result) || '资料未同步'}</span>
               <span>{accountTypeLabel(result.account_type)}</span>
             </span>
           }

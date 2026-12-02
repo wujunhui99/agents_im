@@ -112,34 +112,34 @@ routes:
     handler: user.create_account
     auth: public
 
-  # 两个 exists 端点是纯透传：gRPC 响应字段（identifier/exists）与现有 DTO 完全一致，
+  # 两个 exists 端点是纯透传：gRPC 响应字段（email/exists）与 DTO 一致，
   # 因此用 kind: rpc 走通用转码，作为路由表驱动 rpc 的默认示例。
   - id: user-exists
     method: GET
     path: /users/exists
     kind: rpc
-    upstream: { service: identity, call: user.v1.User/ExistsByIdentifier }
+    upstream: { service: identity, call: user.v1.User/ExistsByEmail }
     auth: public
 
   - id: account-exists
     method: GET
     path: /accounts/exists
     kind: rpc
-    upstream: { service: identity, call: user.v1.User/ExistsByIdentifier }
+    upstream: { service: identity, call: user.v1.User/ExistsByEmail }
     auth: public
 
-  - id: user-get-by-identifier
+  - id: user-get-by-email
     method: GET
-    path: /users/:identifier
+    path: /users/:email
     kind: handler
-    handler: user.get_user_by_identifier
+    handler: user.get_user_by_email
     auth: public
 
-  - id: account-get-by-identifier
+  - id: account-get-by-email
     method: GET
-    path: /accounts/:identifier
+    path: /accounts/:email
     kind: handler
-    handler: user.get_account_by_identifier
+    handler: user.get_account_by_email
     auth: public
 
   # ---- friends ----

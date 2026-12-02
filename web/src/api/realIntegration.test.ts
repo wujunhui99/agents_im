@@ -17,10 +17,10 @@ describe('frontend real API integration adapters', () => {
     const fetcher = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
       if (url.endsWith('/me')) {
-        return jsonResponse({ user_id: '1001', identifier: 'alice_001', display_name: 'Alice' });
+        return jsonResponse({ user_id: '1001', email: 'alice@example.test', display_name: 'Alice' });
       }
-      if (url.endsWith('/users/bob_002')) {
-        return jsonResponse({ user_id: '2002', identifier: 'bob_002', display_name: 'Bob' });
+      if (url.endsWith('/users/bob%40example.test')) {
+        return jsonResponse({ user_id: '2002', email: 'bob@example.test', display_name: 'Bob' });
       }
       if (url.endsWith('/friends')) {
         return jsonResponse({ friends: [] });
@@ -37,14 +37,14 @@ describe('frontend real API integration adapters', () => {
     const client = createApiClient({ baseUrl: '/api', getToken: token, fetchImpl: fetcher });
 
     await createUserApi(client).getCurrentUser();
-    await createUserApi(client).getPublicProfileByIdentifier('bob_002');
+    await createUserApi(client).getPublicProfileByEmail('bob@example.test');
     await createContactsApi(client).listFriends();
     await createGroupsApi(client).getGroup('grp_000001');
     await createMessageApi(client).getConversationSeqs(['single:1001:2002']);
 
     expect(fetcher.mock.calls.map(([input]) => String(input))).toEqual([
       '/api/me',
-      '/api/users/bob_002',
+      '/api/users/bob%40example.test',
       '/api/friends',
       '/api/groups/grp_000001',
       '/api/conversations/seqs?conversationIds=single%3A1001%3A2002',

@@ -371,7 +371,7 @@ Phase 1 的边界是**同一份 proto、同一份 Redis 会话约定、不同的
 
 ## 实测对比（Phase 1，loopback）
 
-客户端：`cmd/wsbench`（N 个用户各 1 条 WS 连接，直接调 `BatchPushEvents` 推 M 条事件，每条事件 fanout 给全部 N 个用户）。
+客户端：`service/wsbench`（N 个用户各 1 条 WS 连接，直接调 `BatchPushEvents` 推 M 条事件，每条事件 fanout 给全部 N 个用户）。
 
 | 场景 | Rust wsfanout | Go gateway | 倍数 |
 |---|---|---|---|

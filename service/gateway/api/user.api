@@ -9,7 +9,6 @@ info (
 
 type User {
 	UserID             string `json:"user_id"`
-	Identifier         string `json:"identifier"`
 	Email              string `json:"email"`
 	DisplayName        string `json:"display_name"`
 	Name               string `json:"name"`
@@ -25,7 +24,8 @@ type User {
 }
 
 type CreateUserReq {
-	Identifier  string `json:"identifier"`
+	// Deprecated: 传了会被拒绝（400）；email 是唯一账号标识。
+	Identifier  string `json:"identifier,optional"`
 	Email       string `json:"email,optional"`
 	DisplayName string `json:"display_name,optional"`
 	Name        string `json:"name,optional"`
@@ -35,7 +35,8 @@ type CreateUserReq {
 }
 
 type UpdateMeReq {
-	UserID      string `json:"user_id,optional"`
+	UserID string `json:"user_id,optional"`
+	// Deprecated: 传了会被拒绝（400）。
 	Identifier  string `json:"identifier,optional"`
 	DisplayName string `json:"display_name,optional"`
 	Name        string `json:"name,optional"`
@@ -51,11 +52,13 @@ type UpdateMeAvatarReq {
 type GetMeReq {}
 
 type ExistsReq {
-	Identifier string `form:"identifier"`
+	// Deprecated: 传了会被拒绝（400）；用 email 查询。
+	Identifier string `form:"identifier,optional"`
+	Email      string `form:"email,optional"`
 }
 
-type GetUserByIdentifierReq {
-	Identifier string `path:"identifier"`
+type GetUserByEmailReq {
+	Email string `path:"email"`
 }
 
 type UserResp {
@@ -65,7 +68,9 @@ type UserResp {
 }
 
 type ExistsData {
-	Identifier string `json:"identifier"`
+	Email string `json:"email"`
+	// Deprecated alias：值恒等于 email，保留一个发布周期。
+	Identifier string `json:"identifier,optional"`
 	Exists     bool   `json:"exists"`
 }
 
@@ -107,9 +112,9 @@ service user-api {
 	@handler existsAccount
 	get /accounts/exists (ExistsReq) returns (ExistsResp)
 
-	@handler getUserByIdentifier
-	get /users/:identifier (GetUserByIdentifierReq) returns (UserResp)
+	@handler getUserByEmail
+	get /users/:email (GetUserByEmailReq) returns (UserResp)
 
-	@handler getAccountByIdentifier
-	get /accounts/:identifier (GetUserByIdentifierReq) returns (UserResp)
+	@handler getAccountByEmail
+	get /accounts/:email (GetUserByEmailReq) returns (UserResp)
 }

@@ -40,13 +40,16 @@ func (m *fakeAccountsModel) Transact(ctx context.Context, fn func(ctx context.Co
 }
 
 func (m *fakeAccountsModel) Insert(_ context.Context, data *model.Accounts) (sql.Result, error) {
+	return m.InsertAccount(context.Background(), data)
+}
+
+func (m *fakeAccountsModel) InsertAccount(_ context.Context, data *model.Accounts) (sql.Result, error) {
 	rec := m.store.byID[data.AccountId]
 	if rec == nil {
 		rec = &model.AccountProfile{}
 		m.store.byID[data.AccountId] = rec
 	}
 	rec.AccountID = data.AccountId
-	rec.Identifier = data.Identifier
 	rec.AccountType = data.AccountType
 	rec.EmailNormalized = data.EmailNormalized
 	rec.EmailVerifiedAt = data.EmailVerifiedAt
@@ -63,14 +66,23 @@ func (m *fakeAccountsModel) FindAccountProfileByID(_ context.Context, accountID 
 	return nil, model.ErrNotFound
 }
 
-func (m *fakeAccountsModel) FindAccountProfileByIdentifier(_ context.Context, identifier string) (*model.AccountProfile, error) {
+func (m *fakeAccountsModel) FindAccountProfileByEmail(_ context.Context, email string) (*model.AccountProfile, error) {
 	for _, rec := range m.store.byID {
-		if rec.Identifier == identifier {
+		if rec.EmailNormalized == email {
 			clone := *rec
 			return &clone, nil
 		}
 	}
 	return nil, model.ErrNotFound
+}
+
+func (m *fakeAccountsModel) ExistsByEmail(_ context.Context, email string) (bool, error) {
+	for _, rec := range m.store.byID {
+		if rec.EmailNormalized == email {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (m *fakeAccountsModel) ListAccountProfilesByIDs(_ context.Context, accountIDs []string) ([]*model.AccountProfile, error) {
@@ -101,35 +113,15 @@ func (m *fakeAccountsModel) ListAccountProfilesByType(_ context.Context, account
 	return out, nil
 }
 
-func (m *fakeAccountsModel) RenameIdentifier(_ context.Context, fromIdentifier, toIdentifier string) (*model.AccountProfile, error) {
-	for _, rec := range m.store.byID {
-		if rec.Identifier == fromIdentifier {
-			rec.Identifier = toIdentifier
-			clone := *rec
-			return &clone, nil
-		}
-	}
-	return nil, model.ErrNotFound
-}
-
-func (m *fakeAccountsModel) ExistsByIdentifier(_ context.Context, identifier string) (bool, error) {
-	for _, rec := range m.store.byID {
-		if rec.Identifier == identifier {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
 // SearchAccountProfiles 复刻 SQL 语义：query 空返回全部（按 created_at desc, account_id asc），
-// 否则 account_id/identifier/display_name/name 大小写不敏感 LIKE；最后截到 limit。
+// 否则 account_id/email/display_name/name 大小写不敏感 LIKE；最后截到 limit。
 func (m *fakeAccountsModel) SearchAccountProfiles(_ context.Context, query string, limit int) ([]*model.AccountProfile, error) {
 	query = strings.ToLower(strings.TrimSpace(query))
 	out := make([]*model.AccountProfile, 0, len(m.store.byID))
 	for _, rec := range m.store.byID {
 		if query == "" ||
 			strings.Contains(strings.ToLower(rec.AccountID), query) ||
-			strings.Contains(strings.ToLower(rec.Identifier), query) ||
+			strings.Contains(strings.ToLower(rec.EmailNormalized), query) ||
 			strings.Contains(strings.ToLower(rec.DisplayName), query) ||
 			strings.Contains(strings.ToLower(rec.Name), query) {
 			clone := *rec
@@ -158,9 +150,6 @@ func (m *fakeAccountsModel) FindOne(context.Context, string) (*model.Accounts, e
 }
 func (m *fakeAccountsModel) FindOneByEmailNormalized(context.Context, string) (*model.Accounts, error) {
 	panic("fakeAccountsModel.FindOneByEmailNormalized: unused")
-}
-func (m *fakeAccountsModel) FindOneByIdentifier(context.Context, string) (*model.Accounts, error) {
-	panic("fakeAccountsModel.FindOneByIdentifier: unused")
 }
 func (m *fakeAccountsModel) Update(context.Context, *model.Accounts) error {
 	panic("fakeAccountsModel.Update: unused")

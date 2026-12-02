@@ -52,24 +52,25 @@ request_json() {
 }
 
 register_or_login() {
-  local identifier="$1"
+  local name="$1"
   local display_name="$2"
   local output_file="$3"
+  local email="${name}@demo.test"
   local status
 
-  status="$(request_json POST "${AUTH_API_URL}/auth/register" "{\"identifier\":\"${identifier}\",\"password\":\"${DEMO_PASSWORD}\",\"display_name\":\"${display_name}\"}" "" "${output_file}")"
+  status="$(request_json POST "${AUTH_API_URL}/auth/register" "{\"email\":\"${email}\",\"password\":\"${DEMO_PASSWORD}\",\"display_name\":\"${display_name}\"}" "" "${output_file}")"
   if [[ "${status}" == "200" ]]; then
     return 0
   fi
   if [[ "${status}" != "409" ]]; then
-    echo "register ${identifier} failed with HTTP ${status}" >&2
+    echo "register ${email} failed with HTTP ${status}" >&2
     cat "${output_file}" >&2
     exit 1
   fi
 
-  status="$(request_json POST "${AUTH_API_URL}/auth/login" "{\"identifier\":\"${identifier}\",\"password\":\"${DEMO_PASSWORD}\"}" "" "${output_file}")"
+  status="$(request_json POST "${AUTH_API_URL}/auth/login" "{\"email\":\"${email}\",\"password\":\"${DEMO_PASSWORD}\"}" "" "${output_file}")"
   if [[ "${status}" != "200" ]]; then
-    echo "login ${identifier} failed with HTTP ${status}" >&2
+    echo "login ${email} failed with HTTP ${status}" >&2
     cat "${output_file}" >&2
     exit 1
   fi

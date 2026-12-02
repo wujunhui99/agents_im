@@ -3,6 +3,7 @@ package logic
 import (
 	"database/sql"
 	"errors"
+	stdmail "net/mail"
 	"net/url"
 	"strings"
 	"time"
@@ -47,29 +48,59 @@ const (
 	genderOther   = "other"
 )
 
-// validateIdentifier 校验并规范化 identifier。
-// 注意：小写化 + 去空白是 identifier 这个唯一键的载荷性规范化（DB 内为小写、查找大小写不敏感），
-// 必须服务端保证，故保留（不属于客户端可代劳的 cosmetic 规范化）。
-func validateIdentifier(identifier string) (string, error) {
-	normalized := strings.ToLower(strings.TrimSpace(identifier))
-	if len(normalized) < 3 || len(normalized) > 32 {
-		return "", apperror.InvalidArgument("identifier must be 3 to 32 characters")
+// normalizeAccountEmail 校验并规范化账号邮箱（trim、小写、合法地址且含 @）。
+// email 是唯一账号标识：DB 里只存规范化形式，登录/查重都走同一函数。
+func normalizeAccountEmail(email string) (string, error) {
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return "", apperror.InvalidArgument("email is required")
 	}
-	for idx, r := range normalized {
-		isLetter := r >= 'a' && r <= 'z'
-		isDigit := r >= '0' && r <= '9'
-		isUnderscore := r == '_'
-		if idx == 0 && !isLetter && !isDigit {
-			return "", apperror.InvalidArgument("identifier must start with a letter or digit")
-		}
-		if !isLetter && !isDigit && !isUnderscore {
-			return "", apperror.InvalidArgument("identifier can only contain letters, digits, and underscore")
-		}
+	address, err := stdmail.ParseAddress(email)
+	if err != nil || strings.TrimSpace(address.Address) == "" {
+		return "", apperror.InvalidArgument("email is invalid")
+	}
+	normalized := strings.ToLower(strings.TrimSpace(address.Address))
+	if !strings.Contains(normalized, "@") || len(normalized) > 254 {
+		return "", apperror.InvalidArgument("email is invalid")
 	}
 	return normalized, nil
 }
 
-// resolveNames 处理 display_name/name 的业务回填规则（二者缺省互补、全空回落 identifier），
+// accountEmailPrefix 取邮箱本地部分作为显示名兜底（display_name/name 全空时）。
+func accountEmailPrefix(email string) string {
+	if idx := strings.Index(email, "@"); idx > 0 {
+		return email[:idx]
+	}
+	return email
+}
+
+// testAccountEmailDomain 是测试/历史无邮箱账号的保留合成域。
+const testAccountEmailDomain = "@test.local"
+
+// syntheticTestEmail 由测试账户名生成 "<slug>@test.local"：小写、非字母数字转下划线、
+// 去首尾下划线、最长 32 字符。display_name 为空时返回错误。
+func syntheticTestEmail(name string) (string, error) {
+	name = strings.ToLower(strings.TrimSpace(name))
+	var b strings.Builder
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '.', r == '-':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	slug := strings.Trim(b.String(), "._-")
+	if len(slug) > 32 {
+		slug = slug[:32]
+	}
+	if slug == "" {
+		return "", apperror.InvalidArgument("email or display_name is required")
+	}
+	return slug + testAccountEmailDomain, nil
+}
+
+// resolveNames 处理 display_name/name 的业务回填规则（二者缺省互补、全空回落 email 本地部分），
 // 再各自校验非空 + 长度上限。回填/互补是业务规则（非 cosmetic 规范化），保留。
 func resolveNames(displayName, name, fallback string) (string, string, error) {
 	displayName = strings.TrimSpace(displayName)
@@ -198,7 +229,7 @@ func DurableAvatarURL(mediaID string) string {
 func mapAccountWriteError(err error) error {
 	switch {
 	case model.IsUniqueViolation(err):
-		return apperror.AlreadyExists("identifier already exists")
+		return apperror.AlreadyExists("email already exists")
 	case model.IsCheckViolation(err):
 		return apperror.InvalidArgument("invalid account profile or account_type")
 	default:

@@ -15,7 +15,7 @@ Content-Type: application/json
 
 ```json
 {
-  "identifier": "alice001",
+  "email": "alice@example.com",
   "password": "[REDACTED]",
   "displayName": "Alice"
 }
@@ -32,7 +32,7 @@ Content-Type: application/json
 
 ```json
 {
-  "identifier": "alice001",
+  "email": "alice@example.com",
   "password": "[REDACTED]"
 }
 ```
@@ -45,7 +45,7 @@ Success returns:
   "expiresIn": 86400,
   "user": {
     "userId": "user_xxx",
-    "identifier": "alice001",
+    "email": "alice@example.com",
     "displayName": "Alice"
   }
 }
@@ -63,8 +63,8 @@ Required MVP operations:
 
 - query current user profile.
 - update own profile fields: display name, gender, birth date, region.
-- query public user profile by user id or unique identifier.
-- check whether identifier exists.
+- query public user profile by user id or unique email.
+- check whether email exists.
 
 ## Friends Contract
 
@@ -72,7 +72,7 @@ MVP semantics are immediate accepted friendship.
 
 Required operations:
 
-- add friend by user id or identifier.
+- add friend by user id or email.
 - delete friend.
 - list friends.
 - query relation status.

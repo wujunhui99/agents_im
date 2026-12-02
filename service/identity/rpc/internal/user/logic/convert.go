@@ -14,7 +14,6 @@ func toUserResponse(ap *model.AccountProfile) *userpb.UserResponse {
 func toUserEntity(ap *model.AccountProfile) *userpb.UserEntity {
 	return &userpb.UserEntity{
 		UserId:        ap.AccountID,
-		Identifier:    ap.Identifier,
 		DisplayName:   ap.DisplayName,
 		Name:          ap.Name,
 		Gender:        genderFromDB(ap.Gender),

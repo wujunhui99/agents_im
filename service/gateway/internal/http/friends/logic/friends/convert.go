@@ -34,7 +34,6 @@ func friendProfileFromRPC(profile *friendspb.FriendProfile) types.FriendProfile 
 	}
 	return types.FriendProfile{
 		UserID:             profile.GetUserId(),
-		Identifier:         profile.GetIdentifier(),
 		DisplayName:        profile.GetDisplayName(),
 		Name:               profile.GetName(),
 		Gender:             profile.GetGender(),

@@ -59,8 +59,8 @@ async function main() {
     const alice = createFreshAccount('avatar_a');
     const bob = createFreshAccount('avatar_b');
     observations.accounts = {
-      alice: { identifier: alice.identifier, displayName: alice.displayName },
-      bob: { identifier: bob.identifier, displayName: bob.displayName },
+      alice: { email: alice.email, displayName: alice.displayName },
+      bob: { email: bob.email, displayName: bob.displayName },
     };
 
     recordStep(observations, 'register-alice', 'started');
@@ -134,7 +134,7 @@ async function main() {
 
 async function register(config, observations, account) {
   const result = await postJson(config, observations, '/auth/register', {
-    identifier: account.identifier,
+    email: account.email,
     password: account.password,
     display_name: account.displayName,
   });
@@ -144,7 +144,7 @@ async function register(config, observations, account) {
   }
   return {
     userId: String(result.body.data.user_id),
-    identifier: String(result.body.data.identifier),
+    email: String(result.body.data.email),
     token: String(result.body.data.token),
   };
 }
@@ -248,7 +248,7 @@ async function verifyContactVisibility(config, observations, viewer, expectedFri
     });
   }
   return {
-    friendIdentifier: profile.identifier ?? null,
+    friendEmail: profile.email ?? null,
     avatarMediaIDMatches: true,
     hasAvatarUrl: true,
     avatarUrlExpiresAt: profile.avatar_url_expires_at ?? null,
@@ -330,7 +330,7 @@ function readConfig() {
 function createFreshAccount(prefix) {
   const suffix = `${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
   return {
-    identifier: `${prefix}_${suffix}`,
+    email: `${prefix}_${suffix}@e2e.test`,
     displayName: `${prefix}_${suffix}`,
     password: crypto.randomBytes(18).toString('base64url'),
   };
@@ -341,7 +341,7 @@ function isSuccessEnvelope(result) {
 }
 
 function publicSession(session) {
-  return { userId: session.userId, identifier: session.identifier, hasToken: Boolean(session.token) };
+  return { userId: session.userId, email: session.email, hasToken: Boolean(session.token) };
 }
 
 function summarizeHttp(result) {

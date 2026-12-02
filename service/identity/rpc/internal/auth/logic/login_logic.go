@@ -28,24 +28,26 @@ func NewLoginLogic(ctx context.Context, svcCtx *svc.ServiceContext) *LoginLogic 
 	}
 }
 
+// Login 只接受 email（trim + 小写归一化）。账号不存在、密码错误、email 非法
+// 都返回同一条 Unauthenticated 文案，避免枚举账号。
 func (l *LoginLogic) Login(in *auth.LoginRequest) (*auth.AuthResponse, error) {
-	identifier, err := normalizeIdentifier(in.GetIdentifier())
+	email, err := normalizeEmail(in.GetEmail())
 	if err != nil {
-		return nil, rpcerror.ToStatus(err)
+		return nil, rpcerror.ToStatus(apperror.Unauthenticated("invalid email or password"))
 	}
 	if err := validatePassword(in.GetPassword()); err != nil {
-		return nil, rpcerror.ToStatus(err)
+		return nil, rpcerror.ToStatus(apperror.Unauthenticated("invalid email or password"))
 	}
 
-	cred, err := l.svcCtx.Credentials.FindAuthByIdentifier(l.ctx, identifier)
+	cred, err := l.svcCtx.Credentials.FindAuthByEmail(l.ctx, email)
 	if err != nil {
 		if errors.Is(err, model.ErrNotFound) {
-			return nil, rpcerror.ToStatus(apperror.Unauthenticated("invalid identifier or password"))
+			return nil, rpcerror.ToStatus(apperror.Unauthenticated("invalid email or password"))
 		}
 		return nil, rpcerror.ToStatus(err)
 	}
 	if !verifyPassword(in.GetPassword(), cred.PasswordHash, cred.PasswordAlgo) {
-		return nil, rpcerror.ToStatus(apperror.Unauthenticated("invalid identifier or password"))
+		return nil, rpcerror.ToStatus(apperror.Unauthenticated("invalid email or password"))
 	}
 
 	// 用户资料读经 user 域（注册/登录的控制流耦合，#551 既有 rpc 互调例外）。

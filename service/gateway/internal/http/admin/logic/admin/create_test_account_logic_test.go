@@ -30,12 +30,12 @@ func (f *fakeUserRPC) CreateUser(context.Context, *userpb.CreateUserRequest, ...
 	panic("fakeUserRPC.CreateUser: unused")
 }
 
-func (f *fakeUserRPC) GetUserByIdentifier(context.Context, *userpb.GetUserByIdentifierRequest, ...grpc.CallOption) (*userpb.UserResponse, error) {
-	panic("fakeUserRPC.GetUserByIdentifier: unused")
+func (f *fakeUserRPC) GetUserByEmail(context.Context, *userpb.GetUserByEmailRequest, ...grpc.CallOption) (*userpb.UserResponse, error) {
+	panic("fakeUserRPC.GetUserByEmail: unused")
 }
 
-func (f *fakeUserRPC) ExistsByIdentifier(context.Context, *userpb.ExistsByIdentifierRequest, ...grpc.CallOption) (*userpb.ExistsByIdentifierResponse, error) {
-	panic("fakeUserRPC.ExistsByIdentifier: unused")
+func (f *fakeUserRPC) ExistsByEmail(context.Context, *userpb.ExistsByEmailRequest, ...grpc.CallOption) (*userpb.ExistsByEmailResponse, error) {
+	panic("fakeUserRPC.ExistsByEmail: unused")
 }
 
 func (f *fakeUserRPC) GetUserByID(context.Context, *userpb.GetUserByIDRequest, ...grpc.CallOption) (*userpb.UserResponse, error) {
@@ -72,7 +72,7 @@ func (f *fakeAuthRPC) EnsureTestCredential(_ context.Context, in *authpb.EnsureT
 	if f.ensureErr != nil {
 		return nil, f.ensureErr
 	}
-	return &authpb.EnsureTestCredentialResponse{UserId: in.GetUserId(), Identifier: in.GetIdentifier()}, nil
+	return &authpb.EnsureTestCredentialResponse{UserId: in.GetUserId()}, nil
 }
 
 func (f *fakeAuthRPC) EnsureAdminCredential(context.Context, *authpb.EnsureAdminCredentialRequest, ...grpc.CallOption) (*authpb.EnsureAdminCredentialResponse, error) {
@@ -102,7 +102,7 @@ func (f *fakeAuthRPC) ParseToken(context.Context, *authpb.ValidateTokenRequest, 
 func testUserEntity() *userpb.UserEntity {
 	return &userpb.UserEntity{
 		UserId:      "acct-9",
-		Identifier:  "tester",
+		Email:       "tester@test.local",
 		DisplayName: "测试账户",
 		Name:        "测试账户",
 		AccountType: "test",
@@ -116,12 +116,12 @@ func TestCreateTestAccountGeneratesPasswordAndOrchestratesRPCs(t *testing.T) {
 	authRPC := &fakeAuthRPC{}
 	logic := NewCreateTestAccountLogic(context.Background(), &svc.ServiceContext{UserRPC: userRPC, AuthRPC: authRPC})
 
-	resp, err := logic.CreateTestAccount(&types.AdminTestAccountCreateReq{Identifier: "tester"})
+	resp, err := logic.CreateTestAccount(&types.AdminTestAccountCreateReq{Email: "tester@test.local"})
 	if err != nil {
 		t.Fatalf("CreateTestAccount: %v", err)
 	}
-	if userRPC.createReq.GetIdentifier() != "tester" {
-		t.Fatalf("user-rpc identifier = %q", userRPC.createReq.GetIdentifier())
+	if userRPC.createReq.GetEmail() != "tester@test.local" {
+		t.Fatalf("user-rpc email = %q", userRPC.createReq.GetEmail())
 	}
 	if len(resp.Data.Password) != generatedPasswordLength {
 		t.Fatalf("generated password length = %d, want %d", len(resp.Data.Password), generatedPasswordLength)
@@ -142,7 +142,7 @@ func TestCreateTestAccountUsesProvidedPasswordAndReportsExisting(t *testing.T) {
 	authRPC := &fakeAuthRPC{}
 	logic := NewCreateTestAccountLogic(context.Background(), &svc.ServiceContext{UserRPC: userRPC, AuthRPC: authRPC})
 
-	resp, err := logic.CreateTestAccount(&types.AdminTestAccountCreateReq{Identifier: "tester", Password: "chosen-password"})
+	resp, err := logic.CreateTestAccount(&types.AdminTestAccountCreateReq{Email: "tester@test.local", Password: "chosen-password"})
 	if err != nil {
 		t.Fatalf("CreateTestAccount: %v", err)
 	}
@@ -159,7 +159,7 @@ func TestCreateTestAccountPropagatesRPCErrors(t *testing.T) {
 		UserRPC: &fakeUserRPC{createErr: errors.New("user rpc down")},
 		AuthRPC: &fakeAuthRPC{},
 	})
-	if _, err := logic.CreateTestAccount(&types.AdminTestAccountCreateReq{Identifier: "tester"}); err == nil {
+	if _, err := logic.CreateTestAccount(&types.AdminTestAccountCreateReq{Email: "tester@test.local"}); err == nil {
 		t.Fatal("user-rpc error should propagate")
 	}
 
@@ -167,11 +167,38 @@ func TestCreateTestAccountPropagatesRPCErrors(t *testing.T) {
 		UserRPC: &fakeUserRPC{createResp: &userpb.CreateTestAccountResponse{User: testUserEntity()}},
 		AuthRPC: &fakeAuthRPC{ensureErr: errors.New("auth rpc down")},
 	})
-	if _, err := logic.CreateTestAccount(&types.AdminTestAccountCreateReq{Identifier: "tester"}); err == nil {
+	if _, err := logic.CreateTestAccount(&types.AdminTestAccountCreateReq{Email: "tester@test.local"}); err == nil {
 		t.Fatal("auth-rpc error should propagate")
 	}
 
-	if _, err := logic.CreateTestAccount(&types.AdminTestAccountCreateReq{Identifier: "   "}); err == nil {
-		t.Fatal("blank identifier should be rejected")
+	if _, err := logic.CreateTestAccount(&types.AdminTestAccountCreateReq{Email: "   "}); err == nil {
+		t.Fatal("blank email without display name should be rejected")
+	}
+}
+
+func TestCreateTestAccountMapsLegacyIdentifierToSyntheticEmail(t *testing.T) {
+	userRPC := &fakeUserRPC{createResp: &userpb.CreateTestAccountResponse{User: testUserEntity()}}
+	logic := NewCreateTestAccountLogic(context.Background(), &svc.ServiceContext{UserRPC: userRPC, AuthRPC: &fakeAuthRPC{}})
+
+	if _, err := logic.CreateTestAccount(&types.AdminTestAccountCreateReq{Identifier: "smokeb3a1"}); err != nil {
+		t.Fatalf("CreateTestAccount: %v", err)
+	}
+	if got := userRPC.createReq.GetEmail(); got != "smokeb3a1@test.local" {
+		t.Fatalf("legacy identifier mapped to %q, want smokeb3a1@test.local", got)
+	}
+}
+
+func TestCreateTestAccountSynthesizesEmailFromDisplayName(t *testing.T) {
+	userRPC := &fakeUserRPC{createResp: &userpb.CreateTestAccountResponse{User: testUserEntity()}}
+	logic := NewCreateTestAccountLogic(context.Background(), &svc.ServiceContext{UserRPC: userRPC, AuthRPC: &fakeAuthRPC{}})
+
+	if _, err := logic.CreateTestAccount(&types.AdminTestAccountCreateReq{DisplayName: "Tester"}); err != nil {
+		t.Fatalf("CreateTestAccount: %v", err)
+	}
+	if got := userRPC.createReq.GetEmail(); got != "" {
+		t.Fatalf("user-rpc should receive empty email and synthesize from display name, got %q", got)
+	}
+	if got := userRPC.createReq.GetDisplayName(); got != "Tester" {
+		t.Fatalf("display name = %q", got)
 	}
 }

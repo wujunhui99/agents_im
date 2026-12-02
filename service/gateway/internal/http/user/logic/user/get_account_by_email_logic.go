@@ -13,23 +13,23 @@ import (
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
-type GetUserByIdentifierLogic struct {
+type GetAccountByEmailLogic struct {
 	logx.Logger
 	ctx    context.Context
 	svcCtx *svc.ServiceContext
 }
 
-func NewGetUserByIdentifierLogic(ctx context.Context, svcCtx *svc.ServiceContext) *GetUserByIdentifierLogic {
-	return &GetUserByIdentifierLogic{
+func NewGetAccountByEmailLogic(ctx context.Context, svcCtx *svc.ServiceContext) *GetAccountByEmailLogic {
+	return &GetAccountByEmailLogic{
 		Logger: logx.WithContext(ctx),
 		ctx:    ctx,
 		svcCtx: svcCtx,
 	}
 }
 
-func (l *GetUserByIdentifierLogic) GetUserByIdentifier(req *types.GetUserByIdentifierReq) (resp *types.UserResp, err error) {
-	userResp, err := l.svcCtx.UserRPC.GetUserByIdentifier(l.ctx, &userpb.GetUserByIdentifierRequest{
-		Identifier: req.Identifier,
+func (l *GetAccountByEmailLogic) GetAccountByEmail(req *types.GetUserByEmailReq) (resp *types.UserResp, err error) {
+	userResp, err := l.svcCtx.UserRPC.GetUserByEmail(l.ctx, &userpb.GetUserByEmailRequest{
+		Email: req.Email,
 	})
 	if err != nil {
 		return nil, apiError(err)

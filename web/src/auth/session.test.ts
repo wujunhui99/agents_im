@@ -39,7 +39,7 @@ describe('auth session storage', () => {
         expiresAt: '2026-05-07T00:00:00Z',
         user: {
           userId: '1001',
-          identifier: 'alice_001',
+          email: 'alice@example.com',
           displayName: 'Alice',
           avatarMediaId: 'med_avatar_1',
           avatarUrl: '/media/avatars/med_avatar_1',
@@ -51,5 +51,37 @@ describe('auth session storage', () => {
 
     expect(session?.user.avatarMediaId).toBe('med_avatar_1');
     expect(session?.user.avatarUrl).toBe('/media/avatars/med_avatar_1');
+  });
+});
+
+describe('legacy session compatibility', () => {
+  it('restores a pre-#704 session that only has identifier, so logged-in users are not evicted', () => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      AUTH_STORAGE_KEY,
+      JSON.stringify({
+        token: 'legacy-token',
+        user: { userId: '1001', identifier: 'alice_001', displayName: '' },
+      }),
+    );
+
+    const session = readStoredSession(storage);
+
+    expect(session?.token).toBe('legacy-token');
+    expect(session?.user.email).toBe('');
+    expect(session?.user.displayName).toBe('alice_001');
+  });
+
+  it('restores display name from email handle for new sessions', () => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      AUTH_STORAGE_KEY,
+      JSON.stringify({
+        token: 'new-token',
+        user: { userId: '1001', email: 'alice@example.com', displayName: '' },
+      }),
+    );
+
+    expect(readStoredSession(storage)?.user.displayName).toBe('alice');
   });
 });

@@ -91,7 +91,7 @@ kubectl apply -f deploy/k8s/cert-manager-issuers.yaml
 # ---------- 3. 应用 secrets ----------
 kubectl -n "${NAMESPACE}" create secret generic agents-im-secrets \
   --from-literal=JWT_ACCESS_SECRET="${JWT_ACCESS_SECRET}" \
-  --from-literal=ADMIN_BOOTSTRAP_IDENTIFIER="${ADMIN_BOOTSTRAP_IDENTIFIER:-admin}" \
+  --from-literal=ADMIN_BOOTSTRAP_EMAIL="${ADMIN_BOOTSTRAP_EMAIL:-admin@test.local}" \
   --from-literal=ADMIN_BOOTSTRAP_PASSWORD="${ADMIN_BOOTSTRAP_PASSWORD}" \
   --from-literal=ADMIN_BOOTSTRAP_DISPLAY_NAME="${ADMIN_BOOTSTRAP_DISPLAY_NAME:-管理后台管理员}" \
   --from-literal=DATABASE_URL="${DATABASE_URL}" \

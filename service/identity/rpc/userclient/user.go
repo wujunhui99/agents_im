@@ -14,28 +14,28 @@ import (
 )
 
 type (
-	CreateTestAccountRequest   = user.CreateTestAccountRequest
-	CreateTestAccountResponse  = user.CreateTestAccountResponse
-	CountAccountsRequest       = user.CountAccountsRequest
-	CountAccountsResponse      = user.CountAccountsResponse
-	CreateUserRequest          = user.CreateUserRequest
-	ExistsByIdentifierRequest  = user.ExistsByIdentifierRequest
-	ExistsByIdentifierResponse = user.ExistsByIdentifierResponse
-	GetUserByIDRequest         = user.GetUserByIDRequest
-	GetUserByIdentifierRequest = user.GetUserByIdentifierRequest
-	GetUsersByIDsRequest       = user.GetUsersByIDsRequest
-	GetUsersByIDsResponse      = user.GetUsersByIDsResponse
-	SearchAccountsRequest      = user.SearchAccountsRequest
-	SearchAccountsResponse     = user.SearchAccountsResponse
-	UpdateUserAvatarRequest    = user.UpdateUserAvatarRequest
-	UpdateUserProfileRequest   = user.UpdateUserProfileRequest
-	UserEntity                 = user.UserEntity
-	UserResponse               = user.UserResponse
+	CreateTestAccountRequest  = user.CreateTestAccountRequest
+	CreateTestAccountResponse = user.CreateTestAccountResponse
+	CountAccountsRequest      = user.CountAccountsRequest
+	CountAccountsResponse     = user.CountAccountsResponse
+	CreateUserRequest         = user.CreateUserRequest
+	ExistsByEmailRequest      = user.ExistsByEmailRequest
+	ExistsByEmailResponse     = user.ExistsByEmailResponse
+	GetUserByIDRequest        = user.GetUserByIDRequest
+	GetUserByEmailRequest     = user.GetUserByEmailRequest
+	GetUsersByIDsRequest      = user.GetUsersByIDsRequest
+	GetUsersByIDsResponse     = user.GetUsersByIDsResponse
+	SearchAccountsRequest     = user.SearchAccountsRequest
+	SearchAccountsResponse    = user.SearchAccountsResponse
+	UpdateUserAvatarRequest   = user.UpdateUserAvatarRequest
+	UpdateUserProfileRequest  = user.UpdateUserProfileRequest
+	UserEntity                = user.UserEntity
+	UserResponse              = user.UserResponse
 
 	User interface {
 		CreateUser(ctx context.Context, in *CreateUserRequest, opts ...grpc.CallOption) (*UserResponse, error)
-		GetUserByIdentifier(ctx context.Context, in *GetUserByIdentifierRequest, opts ...grpc.CallOption) (*UserResponse, error)
-		ExistsByIdentifier(ctx context.Context, in *ExistsByIdentifierRequest, opts ...grpc.CallOption) (*ExistsByIdentifierResponse, error)
+		GetUserByEmail(ctx context.Context, in *GetUserByEmailRequest, opts ...grpc.CallOption) (*UserResponse, error)
+		ExistsByEmail(ctx context.Context, in *ExistsByEmailRequest, opts ...grpc.CallOption) (*ExistsByEmailResponse, error)
 		GetUserByID(ctx context.Context, in *GetUserByIDRequest, opts ...grpc.CallOption) (*UserResponse, error)
 		GetUsersByIDs(ctx context.Context, in *GetUsersByIDsRequest, opts ...grpc.CallOption) (*GetUsersByIDsResponse, error)
 		// SearchAccounts 按 query 模糊搜账号（管理后台跨域只读，经 user 域）。
@@ -44,7 +44,7 @@ type (
 		CountAccounts(ctx context.Context, in *CountAccountsRequest, opts ...grpc.CallOption) (*CountAccountsResponse, error)
 		UpdateUserProfile(ctx context.Context, in *UpdateUserProfileRequest, opts ...grpc.CallOption) (*UserResponse, error)
 		UpdateUserAvatar(ctx context.Context, in *UpdateUserAvatarRequest, opts ...grpc.CallOption) (*UserResponse, error)
-		// CreateTestAccount 创建管理后台用的测试账户（account_type=test，不绑定邮箱）。
+		// CreateTestAccount 创建管理后台用的测试账户（account_type=test）。
 		CreateTestAccount(ctx context.Context, in *CreateTestAccountRequest, opts ...grpc.CallOption) (*CreateTestAccountResponse, error)
 	}
 
@@ -64,14 +64,14 @@ func (m *defaultUser) CreateUser(ctx context.Context, in *CreateUserRequest, opt
 	return client.CreateUser(ctx, in, opts...)
 }
 
-func (m *defaultUser) GetUserByIdentifier(ctx context.Context, in *GetUserByIdentifierRequest, opts ...grpc.CallOption) (*UserResponse, error) {
+func (m *defaultUser) GetUserByEmail(ctx context.Context, in *GetUserByEmailRequest, opts ...grpc.CallOption) (*UserResponse, error) {
 	client := user.NewUserClient(m.cli.Conn())
-	return client.GetUserByIdentifier(ctx, in, opts...)
+	return client.GetUserByEmail(ctx, in, opts...)
 }
 
-func (m *defaultUser) ExistsByIdentifier(ctx context.Context, in *ExistsByIdentifierRequest, opts ...grpc.CallOption) (*ExistsByIdentifierResponse, error) {
+func (m *defaultUser) ExistsByEmail(ctx context.Context, in *ExistsByEmailRequest, opts ...grpc.CallOption) (*ExistsByEmailResponse, error) {
 	client := user.NewUserClient(m.cli.Conn())
-	return client.ExistsByIdentifier(ctx, in, opts...)
+	return client.ExistsByEmail(ctx, in, opts...)
 }
 
 func (m *defaultUser) GetUserByID(ctx context.Context, in *GetUserByIDRequest, opts ...grpc.CallOption) (*UserResponse, error) {

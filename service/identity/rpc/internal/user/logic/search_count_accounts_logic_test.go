@@ -13,9 +13,9 @@ import (
 func TestSearchAccountsMatchesQueryAcrossColumns(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
-	store.byID["a1"] = &model.AccountProfile{AccountID: "a1", Identifier: "alice", DisplayName: "Alice A", Name: "Alice"}
-	store.byID["b2"] = &model.AccountProfile{AccountID: "b2", Identifier: "bob", DisplayName: "Bob B", Name: "Bob"}
-	store.byID["c3"] = &model.AccountProfile{AccountID: "c3", Identifier: "carol", DisplayName: "Alicia", Name: "Carol"}
+	store.byID["a1"] = &model.AccountProfile{AccountID: "a1", EmailNormalized: "alice@example.test", DisplayName: "Alice A", Name: "Alice"}
+	store.byID["b2"] = &model.AccountProfile{AccountID: "b2", EmailNormalized: "bob@example.test", DisplayName: "Bob B", Name: "Bob"}
+	store.byID["c3"] = &model.AccountProfile{AccountID: "c3", EmailNormalized: "carol@example.test", DisplayName: "Alicia", Name: "Carol"}
 	svcCtx := newTestSvc(store, &fakeAvatarValidator{})
 
 	// 大小写不敏感，命中 display_name 的 "Alic" -> Alice A + Alicia。
@@ -38,7 +38,7 @@ func TestSearchAccountsEmptyQueryReturnsAllUpToDefaultLimit(t *testing.T) {
 	// 25 条 -> 空 query + limit=0 应被 normalize 成默认 20。
 	for i := 0; i < 25; i++ {
 		id := "acct" + strconv.Itoa(i)
-		store.byID[id] = &model.AccountProfile{AccountID: id, Identifier: id}
+		store.byID[id] = &model.AccountProfile{AccountID: id, EmailNormalized: id + "@example.test"}
 	}
 	svcCtx := newTestSvc(store, &fakeAvatarValidator{})
 
@@ -56,7 +56,7 @@ func TestSearchAccountsRespectsExplicitLimit(t *testing.T) {
 	store := newFakeStore()
 	for i := 0; i < 5; i++ {
 		id := "acct" + strconv.Itoa(i)
-		store.byID[id] = &model.AccountProfile{AccountID: id, Identifier: id}
+		store.byID[id] = &model.AccountProfile{AccountID: id, EmailNormalized: id + "@example.test"}
 	}
 	svcCtx := newTestSvc(store, &fakeAvatarValidator{})
 
@@ -72,8 +72,8 @@ func TestSearchAccountsRespectsExplicitLimit(t *testing.T) {
 func TestSearchAccountsOrdersByCreatedAtDesc(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
-	store.byID["old"] = &model.AccountProfile{AccountID: "old", Identifier: "old", AccountCreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
-	store.byID["new"] = &model.AccountProfile{AccountID: "new", Identifier: "new", AccountCreatedAt: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)}
+	store.byID["old"] = &model.AccountProfile{AccountID: "old", EmailNormalized: "old@example.test", AccountCreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	store.byID["new"] = &model.AccountProfile{AccountID: "new", EmailNormalized: "new@example.test", AccountCreatedAt: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)}
 	svcCtx := newTestSvc(store, &fakeAvatarValidator{})
 
 	resp, err := NewSearchAccountsLogic(ctx, svcCtx).SearchAccounts(&userpb.SearchAccountsRequest{})
@@ -88,8 +88,8 @@ func TestSearchAccountsOrdersByCreatedAtDesc(t *testing.T) {
 func TestCountAccounts(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
-	store.byID["a"] = &model.AccountProfile{AccountID: "a", Identifier: "a"}
-	store.byID["b"] = &model.AccountProfile{AccountID: "b", Identifier: "b"}
+	store.byID["a"] = &model.AccountProfile{AccountID: "a", EmailNormalized: "a@example.test"}
+	store.byID["b"] = &model.AccountProfile{AccountID: "b", EmailNormalized: "b@example.test"}
 	svcCtx := newTestSvc(store, &fakeAvatarValidator{})
 
 	resp, err := NewCountAccountsLogic(ctx, svcCtx).CountAccounts(&userpb.CountAccountsRequest{})

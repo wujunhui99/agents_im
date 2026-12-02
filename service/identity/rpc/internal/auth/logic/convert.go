@@ -11,7 +11,7 @@ import (
 
 // issueToken 签发 JWT、写活跃会话，并用 user 域 返回的资料拼装 AuthResponse。
 func issueToken(ctx context.Context, svcCtx *svc.ServiceContext, user *userclient.UserEntity, device string, loginIP string) (*auth.AuthResponse, error) {
-	rawToken, claims, err := svcCtx.Tokens.Issue(user.GetUserId(), user.GetIdentifier(), device, loginIP)
+	rawToken, claims, err := svcCtx.Tokens.Issue(user.GetUserId(), user.GetEmail(), device, loginIP)
 	if err != nil {
 		return nil, err
 	}
@@ -21,7 +21,6 @@ func issueToken(ctx context.Context, svcCtx *svc.ServiceContext, user *userclien
 	}
 	return &auth.AuthResponse{
 		UserId:        claims.UserID,
-		Identifier:    claims.Identifier,
 		Email:         user.GetEmail(),
 		DisplayName:   user.GetDisplayName(),
 		Name:          user.GetName(),
@@ -38,9 +37,8 @@ func issueToken(ctx context.Context, svcCtx *svc.ServiceContext, user *userclien
 
 func toValidateTokenResponse(claims token.Claims) *auth.ValidateTokenResponse {
 	return &auth.ValidateTokenResponse{
-		Valid:      true,
-		UserId:     claims.UserID,
-		Identifier: claims.Identifier,
-		ExpiresAt:  formatTime(claims.ExpiresAt),
+		Valid:     true,
+		UserId:    claims.UserID,
+		ExpiresAt: formatTime(claims.ExpiresAt),
 	}
 }

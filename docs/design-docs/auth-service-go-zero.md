@@ -67,8 +67,8 @@ Auth 的认证业务、模型、repository 仍放在 `internal/auth/...`。REST 
 
 `auth` 内部认证记录：
 
-- `Identifier string`
 - `UserID string`
+- `Email string`（账号唯一标识；不再有 identifier）
 - `PasswordHash string`
 - `Salt string`
 - `HashVersion string`
@@ -79,14 +79,14 @@ Auth 的认证业务、模型、repository 仍放在 `internal/auth/...`。REST 
 
 - `Identifier` 使用 Account Service 契约的规范化结果。
 - `PasswordHash` 和 `Salt` 只存在于 `internal/auth/model` 与 auth repository。
-- HTTP/RPC 响应只返回 `user_id`、`identifier`、`token`、`expires_at` 或 token 校验结果。
+- HTTP/RPC 响应只返回 `user_id`、`email`、`token`、`expires_at` 或 token 校验结果。`identifier` 已废弃（#704），服务端不再读写。
 
 ## 注册流程
 
-1. 校验 `identifier` 和 `password`。
-2. 调用 Account adapter 的 `ExistsByIdentifier(identifier)`。
-3. 如果已存在，返回 `ALREADY_EXISTS`。
-4. 调用 Account adapter 的 `CreateUser(...)` 创建账号资料。
+1. 校验 `email`（trim + 小写归一化）、验证码和 `password`。
+2. 查邮箱是否已被账号占用（`auth_credentials.EmailExists`，落 accounts.email_normalized）。
+3. 如果已存在，返回 `ALREADY_EXISTS`（在消费验证码之前）。
+4. 调用 Account adapter 的 `CreateUser(...)` 创建账号资料（email 必填、唯一）。
 5. 生成 salt 和 password_hash。
 6. 保存 auth credential。
 7. 签发 token 并返回。
@@ -122,7 +122,7 @@ base64url(header).base64url(payload).base64url(signature)
 payload 包含：
 
 - `user_id`
-- `identifier`
+- `email`（旧 token 可能只有已废弃的 `identifier` claim）
 - `iat`
 - `exp`
 
@@ -130,7 +130,7 @@ payload 包含：
 
 - 签名必须匹配当前 HMAC secret。
 - `exp` 必须晚于当前时间。
-- `user_id` 和 `identifier` 必须存在。
+- `user_id`（sub）和 `exp` 必须存在；`identifier` 缺失不影响旧 token 在过期前继续可用。
 
 配置：
 

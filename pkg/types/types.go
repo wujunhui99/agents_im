@@ -30,7 +30,6 @@ type KickMemberReq struct {
 
 type AuthData struct {
 	UserID        string `json:"user_id"`
-	Identifier    string `json:"identifier"`
 	Email         string `json:"email,omitempty"`
 	DisplayName   string `json:"display_name,omitempty"`
 	Name          string `json:"name,omitempty"`
@@ -80,8 +79,7 @@ type CreateGroupReq struct {
 }
 
 type CreateUserReq struct {
-	Identifier  string `json:"identifier"`
-	Email       string `json:"email,optional"`
+	Email       string `json:"email"`
 	DisplayName string `json:"display_name,optional"`
 	Name        string `json:"name,optional"`
 	Gender      string `json:"gender,optional"`
@@ -101,12 +99,12 @@ type DeleteFriendResp struct {
 }
 
 type ExistsData struct {
-	Identifier string `json:"identifier"`
-	Exists     bool   `json:"exists"`
+	Email  string `json:"email"`
+	Exists bool   `json:"exists"`
 }
 
 type ExistsReq struct {
-	Identifier string `form:"identifier"`
+	Email string `form:"email"`
 }
 
 type ExistsResp struct {
@@ -121,7 +119,6 @@ type FriendPathReq struct {
 
 type FriendProfile struct {
 	UserID             string `json:"user_id"`
-	Identifier         string `json:"identifier"`
 	DisplayName        string `json:"display_name"`
 	Name               string `json:"name"`
 	Gender             string `json:"gender"`
@@ -161,8 +158,8 @@ type GetGroupReq struct {
 
 type GetMeReq struct{}
 
-type GetUserByIdentifierReq struct {
-	Identifier string `path:"identifier"`
+type GetUserByEmailReq struct {
+	Email string `path:"email"`
 }
 
 type Group struct {
@@ -185,7 +182,6 @@ type GroupMember struct {
 	State         string `json:"state"`
 	JoinedAt      string `json:"joined_at"`
 	LeftAt        string `json:"left_at"`
-	Identifier    string `json:"identifier,optional"`
 	DisplayName   string `json:"display_name,optional"`
 	Name          string `json:"name,optional"`
 	AvatarMediaID string `json:"avatar_media_id,optional"`
@@ -266,8 +262,8 @@ type ListGroupsResp struct {
 }
 
 type LoginReq struct {
-	Identifier string `json:"identifier"`
-	Password   string `json:"password"`
+	Email    string `json:"email"`
+	Password string `json:"password"`
 }
 
 type RegistrationEmailCodeData struct {
@@ -428,7 +424,6 @@ type PullMessagesResp struct {
 }
 
 type RegisterReq struct {
-	Identifier            string `json:"identifier"`
 	Email                 string `json:"email"`
 	EmailVerificationCode string `json:"email_verification_code"`
 	Password              string `json:"password"`
@@ -492,7 +487,6 @@ type UpdateMeAvatarReq struct {
 
 type UpdateMeReq struct {
 	UserID      string `json:"user_id,optional"`
-	Identifier  string `json:"identifier,optional"`
 	DisplayName string `json:"display_name,optional"`
 	Name        string `json:"name,optional"`
 	Gender      string `json:"gender,optional"`
@@ -509,7 +503,6 @@ type UpdateGroupReq struct {
 
 type User struct {
 	UserID             string `json:"user_id"`
-	Identifier         string `json:"identifier"`
 	Email              string `json:"email"`
 	DisplayName        string `json:"display_name"`
 	Name               string `json:"name"`
@@ -531,10 +524,9 @@ type UserResp struct {
 }
 
 type ValidateTokenData struct {
-	Valid      bool   `json:"valid"`
-	UserID     string `json:"user_id"`
-	Identifier string `json:"identifier"`
-	ExpiresAt  string `json:"expires_at"`
+	Valid     bool   `json:"valid"`
+	UserID    string `json:"user_id"`
+	ExpiresAt string `json:"expires_at"`
 }
 
 type ValidateTokenReq struct {
@@ -665,7 +657,7 @@ type AdminConversation struct {
 type AdminUser struct {
 	UserID        string `json:"userId"`
 	AccountID     string `json:"accountId,omitempty"`
-	Identifier    string `json:"identifier"`
+	Email         string `json:"email"`
 	DisplayName   string `json:"displayName"`
 	Name          string `json:"name"`
 	Gender        string `json:"gender"`

@@ -2,11 +2,12 @@ package auth
 
 import (
 	"context"
+	"strings"
 	"testing"
 
-	"github.com/wujunhui99/agents_im/service/identity/rpc/authclient"
 	"github.com/wujunhui99/agents_im/service/gateway/internal/http/auth/svc"
 	"github.com/wujunhui99/agents_im/service/gateway/internal/http/auth/types"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/authclient"
 	authpb "github.com/wujunhui99/agents_im_protocol/auth/v1"
 	"google.golang.org/grpc"
 )
@@ -32,7 +33,6 @@ func TestRegisterCallsAuthRPCAndPreservesProfileFields(t *testing.T) {
 	svcCtx := &svc.ServiceContext{AuthRPC: client}
 
 	resp, err := NewRegisterLogic(context.Background(), svcCtx).Register(&types.RegisterReq{
-		Identifier:            "alice",
 		Email:                 "alice@example.test",
 		EmailVerificationCode: "[REDACTED]",
 		Password:              "[REDACTED]",
@@ -91,6 +91,7 @@ type recordingAuthRPC struct {
 	authclient.Auth
 
 	registerReq  *authpb.RegisterRequest
+	loginReq     *authpb.LoginRequest
 	authResp     *authpb.AuthResponse
 	validateReq  *authpb.ValidateTokenRequest
 	validateResp *authpb.ValidateTokenResponse
@@ -101,7 +102,79 @@ func (c *recordingAuthRPC) Register(_ context.Context, in *authpb.RegisterReques
 	return c.authResp, nil
 }
 
+func (c *recordingAuthRPC) Login(_ context.Context, in *authpb.LoginRequest, _ ...grpc.CallOption) (*authpb.AuthResponse, error) {
+	c.loginReq = in
+	return c.authResp, nil
+}
+
 func (c *recordingAuthRPC) ValidateToken(_ context.Context, in *authpb.ValidateTokenRequest, _ ...grpc.CallOption) (*authpb.ValidateTokenResponse, error) {
 	c.validateReq = in
 	return c.validateResp, nil
+}
+
+func TestLoginRejectsLegacyIdentifierWithoutCallingRPC(t *testing.T) {
+	client := &recordingAuthRPC{}
+	svcCtx := &svc.ServiceContext{AuthRPC: client}
+
+	_, err := NewLoginLogic(context.Background(), svcCtx).Login(&types.LoginReq{
+		Identifier: "alice",
+		Email:      "alice@example.test",
+		Password:   "test-password",
+	})
+	if err == nil || !strings.Contains(err.Error(), "use email") {
+		t.Fatalf("legacy identifier should fail with a use-email error, got %v", err)
+	}
+	if client.loginReq != nil {
+		t.Fatal("legacy identifier must not reach auth-rpc")
+	}
+}
+
+func TestLoginRequiresEmail(t *testing.T) {
+	client := &recordingAuthRPC{}
+	svcCtx := &svc.ServiceContext{AuthRPC: client}
+
+	if _, err := NewLoginLogic(context.Background(), svcCtx).Login(&types.LoginReq{Password: "test-password"}); err == nil {
+		t.Fatal("missing email should fail")
+	}
+	if client.loginReq != nil {
+		t.Fatal("missing email must not reach auth-rpc")
+	}
+}
+
+func TestLoginForwardsEmail(t *testing.T) {
+	client := &recordingAuthRPC{authResp: &authpb.AuthResponse{UserId: "usr_1", Email: "alice@example.test", Token: "[REDACTED]"}}
+	svcCtx := &svc.ServiceContext{AuthRPC: client}
+
+	resp, err := NewLoginLogic(context.Background(), svcCtx).Login(&types.LoginReq{
+		Email:    "  Alice@Example.Test ",
+		Password: "test-password",
+	})
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if client.loginReq == nil || client.loginReq.GetEmail() != "Alice@Example.Test" {
+		t.Fatalf("login request did not forward email: %+v", client.loginReq)
+	}
+	// Deprecated response alias 仍等于 email，旧客户端可过渡。
+	if resp.Data.Email != "alice@example.test" || resp.Data.Identifier != "alice@example.test" {
+		t.Fatalf("unexpected login response: %+v", resp.Data)
+	}
+}
+
+func TestRegisterRejectsLegacyIdentifier(t *testing.T) {
+	client := &recordingAuthRPC{}
+	svcCtx := &svc.ServiceContext{AuthRPC: client}
+
+	_, err := NewRegisterLogic(context.Background(), svcCtx).Register(&types.RegisterReq{
+		Identifier:            "alice",
+		Email:                 "alice@example.test",
+		EmailVerificationCode: "123456",
+		Password:              "test-password",
+	})
+	if err == nil || !strings.Contains(err.Error(), "use email") {
+		t.Fatalf("legacy identifier should fail with a use-email error, got %v", err)
+	}
+	if client.registerReq != nil {
+		t.Fatal("legacy identifier must not reach auth-rpc")
+	}
 }

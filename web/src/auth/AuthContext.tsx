@@ -2,14 +2,14 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { createAuthApi, type AuthResponse, type RegistrationEmailCodeData } from '../api/auth';
 import { ApiError, createApiClient } from '../api/client';
 import { clearStoredSession, readStoredSession, writeStoredSession, type AuthSession, type AuthUser } from './session';
+import { emailHandle } from '../utils/profileDisplay';
 
 type LoginInput = {
-  identifier: string;
+  email: string;
   password: string;
 };
 
 type RegisterInput = LoginInput & {
-  email: string;
   emailVerificationCode: string;
   displayName: string;
 };
@@ -166,8 +166,8 @@ function toSession(response: AuthResponse, displayNameFallback?: string): AuthSe
     expiresAt: response.expires_at,
     user: {
       userId: response.user_id,
-      identifier: response.identifier,
-      displayName: response.display_name || response.name || displayNameFallback || response.identifier,
+      email: response.email,
+      displayName: response.display_name || response.name || displayNameFallback || emailHandle(response.email),
       name: response.name,
       gender: response.gender,
       birth_date: response.birth_date,

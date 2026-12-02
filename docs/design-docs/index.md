@@ -47,6 +47,7 @@
 - [agent-conversation-hosting.md](./agent-conversation-hosting.md)：Agent 会话托管、message_origin、AI 写回 Message Service 和防循环幂等设计
 - [ai-reply-v1.md](./ai-reply-v1.md)：会话级 AI 回复 V1：默认关闭、手动 suggest-only 草稿、bounded context 与 summary 预留
 - [email-verification-mail-service.md](./email-verification-mail-service.md)：注册邮箱验证码发信方案调研、DNS/SMTP 部署清单与 Auth 侧验证码约束
+- [drop-identifier.md](./drop-identifier.md)：去掉 identifier、email 成为唯一登录/唯一账号标识的影响分析、迁移、契约与回滚
 
 - [backend-mvp-contract.md](./backend-mvp-contract.md)：前端开工前后端 MVP 接口契约、WebSocket 命令和投递语义
 - [rust-ws-fanout.md](./rust-ws-fanout.md)：Rust WebSocket fanout Phase 1 原型（ws.v1 二进制、gateway.v1 推送、10ms 合并、jti 鉴权、与 Go gateway 的边界及 Phase 2 方案）

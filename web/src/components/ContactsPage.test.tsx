@@ -8,7 +8,7 @@ import ContactsPage from './ContactsPage';
 
 const bobProfile: UserProfile = {
   user_id: '2002',
-  identifier: 'bob_002',
+  email: 'bob@example.test',
   display_name: 'Bob Lin',
   name: 'Bob Lin',
   gender: '',
@@ -24,8 +24,8 @@ function createUserApi(profile: UserProfile = bobProfile): UserApi {
     getCurrentUser: vi.fn(async () => profile),
     patchCurrentUser: vi.fn(async (patch: UserProfilePatch) => ({ ...profile, ...patch })),
     patchCurrentUserAvatar: vi.fn(async () => profile),
-    identifierExists: vi.fn(async (identifier) => ({ identifier, exists: true })),
-    getPublicProfileByIdentifier: vi.fn(async () => profile),
+    emailExists: vi.fn(async (email) => ({ email, exists: true })),
+    getPublicProfileByEmail: vi.fn(async () => profile),
   };
 }
 
@@ -93,7 +93,7 @@ function createContactsApiWithFriend(): ContactsApi {
         updated_at: '2026-04-29T12:00:00Z',
         friend: {
           user_id: '2002',
-          identifier: 'bob_002',
+          email: 'bob@example.test',
           display_name: 'Cached Bob',
           name: 'Cached Bob',
           avatar_media_id: bobProfile.avatar_media_id,
@@ -152,11 +152,11 @@ describe('ContactsPage', () => {
 
     render(<ContactsPage userApi={userApi} contactsApi={createContactsApiWithFriend()} onStartChat={onStartChat} />);
 
-    await user.click(await screen.findByRole('button', { name: '和 bob_002 聊天' }));
+    await user.click(await screen.findByRole('button', { name: '和 Cached Bob 聊天' }));
 
-    expect(userApi.getPublicProfileByIdentifier).not.toHaveBeenCalled();
+    expect(userApi.getPublicProfileByEmail).not.toHaveBeenCalled();
     await waitFor(() =>
-      expect(onStartChat).toHaveBeenCalledWith(expect.objectContaining({ identifier: 'bob_002', display_name: 'Cached Bob' })),
+      expect(onStartChat).toHaveBeenCalledWith(expect.objectContaining({ email: 'bob@example.test', display_name: 'Cached Bob' })),
     );
     expect(screen.getAllByRole('status').map((node) => node.textContent).join(' ')).toContain('已打开 Cached Bob 的聊天');
   });
@@ -174,7 +174,7 @@ describe('ContactsPage', () => {
           updated_at: '2026-04-29T12:00:00Z',
           friend_profile: {
             user_id: '2002',
-            identifier: 'bob_002',
+            email: 'bob@example.test',
             display_name: 'Bob Lin',
             name: 'Bob Lin',
             account_type: 'agent' as const,
@@ -185,9 +185,9 @@ describe('ContactsPage', () => {
 
     render(<ContactsPage userApi={createUserApi()} contactsApi={contactsApi} onStartChat={vi.fn()} />);
 
-    const row = await screen.findByRole('button', { name: '和 bob_002 聊天' });
+    const row = await screen.findByRole('button', { name: '和 Bob Lin 聊天' });
     expect(within(row).getByText('Bob Lin')).toBeInTheDocument();
-    expect(within(row).getByText('bob_002')).toBeInTheDocument();
+    expect(within(row).getByText('bob')).toBeInTheDocument();
     expect(within(row).getByText('Agent')).toBeInTheDocument();
     expect(screen.queryByText('2002')).not.toBeInTheDocument();
   });
@@ -197,7 +197,7 @@ describe('ContactsPage', () => {
 
     render(<ContactsPage userApi={createUserApi()} contactsApi={contactsApi} onStartChat={vi.fn()} />);
 
-    const row = await screen.findByRole('button', { name: '和 bob_002 聊天' });
+    const row = await screen.findByRole('button', { name: '和 Cached Bob 聊天' });
     expect(within(row).getByRole('img', { name: 'Cached Bob 头像' })).toHaveAttribute('src', bobProfile.avatar_url);
     expect(within(row).queryByText('CB')).not.toBeInTheDocument();
   });
@@ -224,7 +224,7 @@ describe('ContactsPage', () => {
 
     await user.click(await screen.findByRole('button', { name: '和 未知联系人 聊天' }));
 
-    expect(userApi.getPublicProfileByIdentifier).not.toHaveBeenCalled();
+    expect(userApi.getPublicProfileByEmail).not.toHaveBeenCalled();
     await waitFor(() => expect(onStartChat).toHaveBeenCalledWith(expect.objectContaining({ user_id: '2002' })));
     expect(screen.queryByText('2002')).not.toBeInTheDocument();
     expect(screen.getAllByText('未知联系人').length).toBeGreaterThan(0);
@@ -249,16 +249,16 @@ describe('ContactsPage', () => {
 
     render(<ContactsPage userApi={createUserApi()} contactsApi={contactsApi} />);
 
-    await user.type(screen.getByLabelText('按账号搜索用户'), 'bob_002');
+    await user.type(screen.getByLabelText('按邮箱搜索用户'), 'bob@example.test');
     await user.click(screen.getByRole('button', { name: '搜索用户' }));
-    await user.click(await screen.findByRole('button', { name: '添加好友 bob_002' }));
+    await user.click(await screen.findByRole('button', { name: '添加好友 bob' }));
 
     await waitFor(() => expect(screen.getAllByRole('status').map((node) => node.textContent).join(' ')).toContain('已发送好友申请，等待对方确认'));
-    const searchRegion = screen.getByRole('region', { name: '账号搜索' });
+    const searchRegion = screen.getByRole('region', { name: '邮箱搜索' });
     expect(within(searchRegion).getByRole('button', { name: '等待对方确认' })).toBeDisabled();
     expect(contactsApi.addFriend).toHaveBeenCalledWith('2002');
     expect(screen.getAllByText('等待对方确认').length).toBeGreaterThan(0);
-    expect(screen.queryByRole('button', { name: '和 bob_002 聊天' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '和 Bob Lin 聊天' })).not.toBeInTheDocument();
   });
 
 
@@ -282,11 +282,11 @@ describe('ContactsPage', () => {
 
     render(<ContactsPage userApi={createUserApi()} contactsApi={contactsApi} onStartChat={vi.fn()} />);
 
-    await user.click(await screen.findByRole('button', { name: '同意 bob_002' }));
+    await user.click(await screen.findByRole('button', { name: '同意 Bob Lin' }));
 
     await waitFor(() => expect(contactsApi.acceptFriendRequest).toHaveBeenCalledWith('2002'));
-    await waitFor(() => expect(screen.getByRole('button', { name: '和 bob_002 聊天' })).toBeInTheDocument());
-    expect(screen.queryByRole('button', { name: '同意 bob_002' })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: '和 Bob Lin 聊天' })).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: '同意 Bob Lin' })).not.toBeInTheDocument();
   });
 
   it('allows rejecting an incoming friend request without adding the requester as a friend', async () => {
@@ -309,11 +309,11 @@ describe('ContactsPage', () => {
 
     render(<ContactsPage userApi={createUserApi()} contactsApi={contactsApi} onStartChat={vi.fn()} />);
 
-    await user.click(await screen.findByRole('button', { name: '拒绝 bob_002' }));
+    await user.click(await screen.findByRole('button', { name: '拒绝 Bob Lin' }));
 
     await waitFor(() => expect(contactsApi.rejectFriendRequest).toHaveBeenCalledWith('2002'));
-    await waitFor(() => expect(screen.queryByRole('button', { name: '拒绝 bob_002' })).not.toBeInTheDocument());
-    expect(screen.queryByRole('button', { name: '和 bob_002 聊天' })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('button', { name: '拒绝 Bob Lin' })).not.toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: '和 Bob Lin 聊天' })).not.toBeInTheDocument();
   });
 
   it('creates a group from selected friends through the real groups API and opens it', async () => {
@@ -348,7 +348,7 @@ describe('ContactsPage', () => {
     const profiles = Array.from({ length: 200 }, (_, index) => ({
       ...bobProfile,
       user_id: `friend_${index}`,
-      identifier: `friend_${index}`,
+      email: `friend_${index}@example.test`,
       display_name: `Friend ${index}`,
       name: `Friend ${index}`,
     }));

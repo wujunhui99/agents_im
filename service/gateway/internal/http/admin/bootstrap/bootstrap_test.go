@@ -23,7 +23,7 @@ func (f *fakeBootstrapUserRPC) CreateUser(_ context.Context, in *userpb.CreateUs
 	f.createReq = in
 	user := &userpb.UserEntity{
 		UserId:      "admin-1",
-		Identifier:  in.GetIdentifier(),
+		Email:       in.GetEmail(),
 		DisplayName: in.GetDisplayName(),
 		Name:        in.GetName(),
 		AccountType: in.GetAccountType(),
@@ -31,19 +31,19 @@ func (f *fakeBootstrapUserRPC) CreateUser(_ context.Context, in *userpb.CreateUs
 	if f.users == nil {
 		f.users = map[string]*userpb.UserEntity{}
 	}
-	f.users[user.GetIdentifier()] = user
+	f.users[user.GetEmail()] = user
 	return &userpb.UserResponse{User: user}, nil
 }
 
-func (f *fakeBootstrapUserRPC) GetUserByIdentifier(_ context.Context, in *userpb.GetUserByIdentifierRequest, _ ...grpc.CallOption) (*userpb.UserResponse, error) {
-	if user, ok := f.users[in.GetIdentifier()]; ok {
+func (f *fakeBootstrapUserRPC) GetUserByEmail(_ context.Context, in *userpb.GetUserByEmailRequest, _ ...grpc.CallOption) (*userpb.UserResponse, error) {
+	if user, ok := f.users[in.GetEmail()]; ok {
 		return &userpb.UserResponse{User: user}, nil
 	}
 	return nil, rpcerror.ToStatus(apperror.NotFound("account not found"))
 }
 
-func (f *fakeBootstrapUserRPC) ExistsByIdentifier(context.Context, *userpb.ExistsByIdentifierRequest, ...grpc.CallOption) (*userpb.ExistsByIdentifierResponse, error) {
-	panic("fakeBootstrapUserRPC.ExistsByIdentifier: unused")
+func (f *fakeBootstrapUserRPC) ExistsByEmail(context.Context, *userpb.ExistsByEmailRequest, ...grpc.CallOption) (*userpb.ExistsByEmailResponse, error) {
+	panic("fakeBootstrapUserRPC.ExistsByEmail: unused")
 }
 
 func (f *fakeBootstrapUserRPC) GetUserByID(context.Context, *userpb.GetUserByIDRequest, ...grpc.CallOption) (*userpb.UserResponse, error) {
@@ -86,9 +86,8 @@ func (f *fakeBootstrapAuthRPC) EnsureAdminCredential(_ context.Context, in *auth
 		return nil, f.ensureAdminErr
 	}
 	return &authpb.EnsureAdminCredentialResponse{
-		UserId:     in.GetUserId(),
-		Identifier: in.GetIdentifier(),
-		Created:    f.ensureAdminCreated,
+		UserId:  in.GetUserId(),
+		Created: f.ensureAdminCreated,
 	}, nil
 }
 
@@ -121,7 +120,7 @@ func TestEnsureAdminAccountCreatesAccountAndCredential(t *testing.T) {
 	auth := &fakeBootstrapAuthRPC{ensureAdminCreated: true}
 
 	created, err := EnsureAdminAccount(context.Background(), commonconfig.AdminBootstrapConfig{
-		Identifier:  "amin",
+		Email:       "amin@test.local",
 		Password:    "admin-secret-pw",
 		DisplayName: "管理后台管理员",
 	}, users, auth)
@@ -130,6 +129,9 @@ func TestEnsureAdminAccountCreatesAccountAndCredential(t *testing.T) {
 	}
 	if !created {
 		t.Fatal("first ensure should report created work")
+	}
+	if users.createReq.GetEmail() != "amin@test.local" {
+		t.Fatalf("created email = %q, want amin@test.local", users.createReq.GetEmail())
 	}
 	if users.createReq.GetAccountType() != "admin" {
 		t.Fatalf("created account_type = %q, want admin", users.createReq.GetAccountType())
@@ -141,13 +143,13 @@ func TestEnsureAdminAccountCreatesAccountAndCredential(t *testing.T) {
 
 func TestEnsureAdminAccountUsesExistingAdmin(t *testing.T) {
 	users := &fakeBootstrapUserRPC{users: map[string]*userpb.UserEntity{
-		"amin": {UserId: "admin-1", Identifier: "amin", AccountType: "admin"},
+		"amin@test.local": {UserId: "admin-1", Email: "amin@test.local", AccountType: "admin"},
 	}}
 	auth := &fakeBootstrapAuthRPC{}
 
 	created, err := EnsureAdminAccount(context.Background(), commonconfig.AdminBootstrapConfig{
-		Identifier: "amin",
-		Password:   "admin-secret-pw",
+		Email:    "amin@test.local",
+		Password: "admin-secret-pw",
 	}, users, auth)
 	if err != nil {
 		t.Fatalf("EnsureAdminAccount: %v", err)
@@ -167,7 +169,7 @@ func TestEnsureAdminAccountDisabledWithoutPassword(t *testing.T) {
 	users := &fakeBootstrapUserRPC{}
 	auth := &fakeBootstrapAuthRPC{}
 
-	created, err := EnsureAdminAccount(context.Background(), commonconfig.AdminBootstrapConfig{Identifier: "amin"}, users, auth)
+	created, err := EnsureAdminAccount(context.Background(), commonconfig.AdminBootstrapConfig{Email: "amin@test.local"}, users, auth)
 	if err != nil {
 		t.Fatalf("EnsureAdminAccount: %v", err)
 	}
@@ -181,13 +183,13 @@ func TestEnsureAdminAccountDisabledWithoutPassword(t *testing.T) {
 
 func TestEnsureAdminAccountRejectsExistingNonAdmin(t *testing.T) {
 	users := &fakeBootstrapUserRPC{users: map[string]*userpb.UserEntity{
-		"amin": {UserId: "user-1", Identifier: "amin", AccountType: "user"},
+		"amin@test.local": {UserId: "user-1", Email: "amin@test.local", AccountType: "user"},
 	}}
 	auth := &fakeBootstrapAuthRPC{}
 
 	if _, err := EnsureAdminAccount(context.Background(), commonconfig.AdminBootstrapConfig{
-		Identifier: "amin",
-		Password:   "admin-secret-pw",
+		Email:    "amin@test.local",
+		Password: "admin-secret-pw",
 	}, users, auth); err == nil {
 		t.Fatal("existing non-admin account should fail")
 	}
@@ -198,14 +200,34 @@ func TestEnsureAdminAccountRejectsExistingNonAdmin(t *testing.T) {
 
 func TestEnsureAdminAccountPropagatesAuthError(t *testing.T) {
 	users := &fakeBootstrapUserRPC{users: map[string]*userpb.UserEntity{
-		"amin": {UserId: "admin-1", Identifier: "amin", AccountType: "admin"},
+		"amin@test.local": {UserId: "admin-1", Email: "amin@test.local", AccountType: "admin"},
 	}}
 	auth := &fakeBootstrapAuthRPC{ensureAdminErr: errors.New("auth unavailable")}
 
 	if _, err := EnsureAdminAccount(context.Background(), commonconfig.AdminBootstrapConfig{
-		Identifier: "amin",
-		Password:   "admin-secret-pw",
+		Email:    "amin@test.local",
+		Password: "admin-secret-pw",
 	}, users, auth); err == nil {
 		t.Fatal("auth error should propagate")
+	}
+}
+
+func TestBootstrapEmailFallsBackToLegacyIdentifier(t *testing.T) {
+	cases := map[string]string{
+		"amin":          "amin@test.local",
+		"AMIN":          "amin@test.local",
+		"amin@test.net": "amin@test.net",
+		"":              "",
+	}
+	for identifier, want := range cases {
+		cfg := commonconfig.AdminBootstrapConfig{Identifier: identifier}
+		if got := cfg.BootstrapEmail(); got != want {
+			t.Fatalf("BootstrapEmail(identifier=%q) = %q, want %q", identifier, got, want)
+		}
+	}
+	// 新 env 优先。
+	cfg := commonconfig.AdminBootstrapConfig{Email: "root@example.test", Identifier: "amin"}
+	if got := cfg.BootstrapEmail(); got != "root@example.test" {
+		t.Fatalf("BootstrapEmail should prefer Email, got %q", got)
 	}
 }

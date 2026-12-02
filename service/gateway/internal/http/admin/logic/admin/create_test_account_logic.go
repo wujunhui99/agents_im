@@ -48,14 +48,19 @@ func NewCreateTestAccountLogic(ctx context.Context, svcCtx *svc.ServiceContext) 
 	}
 }
 
-// CreateTestAccount BFF 编排创建测试账户（不绑定邮箱）：
+// CreateTestAccount BFF 编排创建测试账户：
 // 1. user-rpc CreateTestAccount 建号（account_type=test；幂等，已存在的 test 账户直接返回）；
 // 2. auth-rpc EnsureTestCredential 设置/重置登录凭据（密码缺省时此处自动生成）。
-// 同名重复创建 = 重置该测试账户密码。生效密码仅本次响应返回。
+// email 是唯一标识：为空时由 displayName 生成 "<name>@test.local"；旧调用方仍传
+// identifier 时映射为 "<identifier>@test.local"（兼容脚本/冒烟，一个发布周期）。
+// 同 email 重复创建 = 重置该测试账户密码。生效密码仅本次响应返回。
 func (l *CreateTestAccountLogic) CreateTestAccount(req *types.AdminTestAccountCreateReq) (*types.AdminTestAccountCreateResp, error) {
-	identifier := strings.TrimSpace(req.Identifier)
-	if identifier == "" {
-		return nil, apperror.InvalidArgument("identifier is required")
+	email := strings.TrimSpace(req.Email)
+	if email == "" {
+		email = legacyTestAccountEmail(req.Identifier)
+	}
+	if email == "" && strings.TrimSpace(req.DisplayName) == "" {
+		return nil, apperror.InvalidArgument("email or displayName is required")
 	}
 
 	password := req.Password
@@ -68,7 +73,7 @@ func (l *CreateTestAccountLogic) CreateTestAccount(req *types.AdminTestAccountCr
 	}
 
 	created, err := l.svcCtx.UserRPC.CreateTestAccount(l.ctx, &userpb.CreateTestAccountRequest{
-		Identifier:  identifier,
+		Email:       email,
 		DisplayName: req.DisplayName,
 	})
 	if err != nil {
@@ -77,9 +82,8 @@ func (l *CreateTestAccountLogic) CreateTestAccount(req *types.AdminTestAccountCr
 	user := created.GetUser()
 
 	if _, err := l.svcCtx.AuthRPC.EnsureTestCredential(l.ctx, &authpb.EnsureTestCredentialRequest{
-		UserId:     user.GetUserId(),
-		Identifier: user.GetIdentifier(),
-		Password:   password,
+		UserId:   user.GetUserId(),
+		Password: password,
 	}); err != nil {
 		return nil, rpcerror.FromStatus(err)
 	}
@@ -91,7 +95,7 @@ func (l *CreateTestAccountLogic) CreateTestAccount(req *types.AdminTestAccountCr
 			User: types.AdminUser{
 				UserID:        user.GetUserId(),
 				AccountID:     user.GetUserId(),
-				Identifier:    user.GetIdentifier(),
+				Email:         user.GetEmail(),
 				DisplayName:   user.GetDisplayName(),
 				Name:          user.GetName(),
 				Gender:        user.GetGender(),
@@ -107,6 +111,19 @@ func (l *CreateTestAccountLogic) CreateTestAccount(req *types.AdminTestAccountCr
 			AlreadyExisted: created.GetAlreadyExists(),
 		},
 	}, nil
+}
+
+// legacyTestAccountEmail 把已废弃的 identifier 映射为合成邮箱：
+// 已经像邮箱就原样返回，否则拼 "<identifier>@test.local"。空串返回空串。
+func legacyTestAccountEmail(identifier string) string {
+	identifier = strings.ToLower(strings.TrimSpace(identifier))
+	if identifier == "" {
+		return ""
+	}
+	if strings.Contains(identifier, "@") {
+		return identifier
+	}
+	return identifier + "@test.local"
 }
 
 func generatePassword(length int) (string, error) {

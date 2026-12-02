@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Compass, Contact, MessageCircle, ShieldCheck, UserRound } from 'lucide-react';
 import { AuthProvider, authErrorMessage, useAuth } from './auth/AuthContext';
 import type { AuthUser } from './auth/session';
@@ -23,6 +23,7 @@ import { AdminConsole } from './pages/AdminConsole';
 import { FeedbackPage } from './pages/FeedbackPage';
 import { MePage } from './pages/MePage';
 import { uploadAvatarForProfile } from './utils/avatarUpload';
+import { emailHandle } from './utils/profileDisplay';
 
 type TabKey = 'messages' | 'contacts' | 'discover' | 'me';
 type AppRoute = 'main' | 'feedback';
@@ -295,9 +296,7 @@ function appRouteFromLocation(): AppRoute {
 
 function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMode?: boolean }) {
   const { login, register, requestRegistrationEmailCode } = useAuth();
-  const loginUserApi = useMemo(() => createUserApi(createApiClient()), []);
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [identifier, setIdentifier] = useState('');
   const [email, setEmail] = useState('');
   const [emailVerificationCode, setEmailVerificationCode] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -305,15 +304,9 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
   const [error, setError] = useState('');
   const [emailCodeFeedback, setEmailCodeFeedback] = useState<{ kind: 'error' | 'success'; message: string } | null>(null);
   const [sendingEmailCode, setSendingEmailCode] = useState(false);
-  const [identifierCheckFeedback, setIdentifierCheckFeedback] = useState<{
-    kind: 'error' | 'hint';
-    message: string;
-  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const identifierCheckRequest = useRef(0);
   const isRegister = !adminMode && mode === 'register';
   const canSubmitRegister =
-    identifier.trim() !== '' &&
     email.trim() !== '' &&
     emailVerificationCode.trim() !== '' &&
     displayName.trim() !== '' &&
@@ -325,7 +318,11 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
     setError('');
 
     if (isRegister && !canSubmitRegister) {
-      setError('请填写账号、邮箱、验证码、昵称和密码');
+      setError('请填写邮箱、验证码、昵称和密码');
+      return;
+    }
+    if (!email.trim()) {
+      setError('请输入邮箱');
       return;
     }
 
@@ -334,7 +331,6 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
     try {
       if (isRegister) {
         await register({
-          identifier: identifier.trim(),
           email: email.trim(),
           emailVerificationCode: emailVerificationCode.trim(),
           displayName: displayName.trim(),
@@ -342,7 +338,7 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
         });
       } else {
         await login({
-          identifier: identifier.trim(),
+          email: email.trim(),
           password,
         });
       }
@@ -354,44 +350,10 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
   }
 
   function switchMode(nextMode: 'login' | 'register') {
-    identifierCheckRequest.current += 1;
     setMode(nextMode);
     setError('');
-    setIdentifierCheckFeedback(null);
     setEmailCodeFeedback(null);
     setSendingEmailCode(false);
-  }
-
-  function handleIdentifierChange(event: ChangeEvent<HTMLInputElement>) {
-    identifierCheckRequest.current += 1;
-    setIdentifier(event.target.value);
-    setIdentifierCheckFeedback(null);
-  }
-
-  async function checkLoginIdentifierExists() {
-    if (isRegister) {
-      return;
-    }
-    const query = identifier.trim();
-    identifierCheckRequest.current += 1;
-    const requestID = identifierCheckRequest.current;
-    setIdentifierCheckFeedback(null);
-    if (!query) {
-      return;
-    }
-
-    try {
-      const result = await loginUserApi.identifierExists(query);
-      if (identifierCheckRequest.current !== requestID) {
-        return;
-      }
-      setIdentifierCheckFeedback(result.exists ? null : { kind: 'error', message: '账号不存在，请检查后再输入密码' });
-    } catch {
-      if (identifierCheckRequest.current !== requestID) {
-        return;
-      }
-      setIdentifierCheckFeedback({ kind: 'hint', message: '暂时无法确认账号是否存在，可继续输入密码登录' });
-    }
   }
 
   function handleEmailChange(event: ChangeEvent<HTMLInputElement>) {
@@ -480,15 +442,18 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
             </>
           ) : null}
 
-          <TextField
-            id="auth-identifier"
-            label="账号"
-            value={identifier}
-            onChange={handleIdentifierChange}
-            autoComplete="username"
-            required
-            fieldClassName="auth-field"
-          />
+          {!isRegister ? (
+            <TextField
+              id="auth-email"
+              label="邮箱"
+              value={email}
+              onChange={handleEmailChange}
+              type="email"
+              autoComplete="email"
+              required
+              fieldClassName="auth-field"
+            />
+          ) : null}
 
           {isRegister ? (
             <TextField
@@ -507,21 +472,11 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
             label="密码"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
-            onFocus={checkLoginIdentifierExists}
             type="password"
             autoComplete={isRegister ? 'new-password' : 'current-password'}
             required
             fieldClassName="auth-field"
           />
-
-          {!isRegister && identifierCheckFeedback ? (
-            <p
-              className={identifierCheckFeedback.kind === 'error' ? 'auth-error' : 'auth-hint'}
-              role={identifierCheckFeedback.kind === 'error' ? 'alert' : 'status'}
-            >
-              {identifierCheckFeedback.message}
-            </p>
-          ) : null}
 
           {prompt ? (
             <p className="auth-error" role="alert">
@@ -638,7 +593,7 @@ function renderPage(
 function userProfileFromAuth(user: AuthUser): UserProfile {
   return {
     user_id: user.userId,
-    identifier: user.identifier,
+    email: user.email,
     display_name: user.displayName,
     name: user.name ?? user.displayName,
     gender: user.gender ?? '',
@@ -653,8 +608,8 @@ function userProfileFromAuth(user: AuthUser): UserProfile {
 function authUserFromProfile(profile: UserProfile): AuthUser {
   return {
     userId: profile.user_id,
-    identifier: profile.identifier,
-    displayName: profile.display_name || profile.name || profile.identifier,
+    email: profile.email,
+    displayName: profile.display_name || profile.name || emailHandle(profile.email),
     name: profile.name,
     gender: profile.gender,
     birth_date: profile.birth_date,

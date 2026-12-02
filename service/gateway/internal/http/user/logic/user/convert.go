@@ -37,7 +37,6 @@ func userRespFromRPC(resp *userpb.UserResponse) (*types.UserResp, error) {
 		Message: "ok",
 		Data: types.User{
 			UserID:        user.GetUserId(),
-			Identifier:    user.GetIdentifier(),
 			Email:         user.GetEmail(),
 			DisplayName:   user.GetDisplayName(),
 			Name:          user.GetName(),
