@@ -1,4 +1,5 @@
-# wsfanout — Rust WebSocket fanout prototype (Phase 1, downlink only).
+# wsfanout — Rust WebSocket fanout prototype (Phase 1 downlink + Phase A
+# client command proxy).
 #
 # Every value can be overridden with an environment variable (see README).
 # In Kubernetes only environment variables are used; this file is the local
@@ -28,6 +29,10 @@ max_frame_bytes = 1048576
 # same user; this prototype fans out to every local connection.
 max_connections_per_user = 0
 
+# Reported in HeartbeatAck.instance_id. Empty resolves WSFANOUT_INSTANCE_ID,
+# then HOSTNAME, then "wsfanout".
+instance_id = ""
+
 [fanout]
 # 0 would disable coalescing; keep the Go gateway's 10 ms contract.
 coalesce_window_ms = 10
@@ -37,6 +42,20 @@ max_events_per_frame = 128
 queue_capacity = 4096
 # "disconnect" (recommended: client reconnects and syncs) or "drop".
 overflow_policy = "disconnect"
+
+[msg_rpc]
+# msg-rpc gRPC endpoint used by the Phase A command proxy. One lazily connected
+# channel is shared by all WebSocket connections.
+addr = "msg-rpc.agents-im.svc.cluster.local:9098"
+# Per-command deadline (the Go gateway uses 5s).
+timeout_ms = 5000
+
+[commands]
+# Per-connection command token bucket, aligned with the Go gateway defaults
+# (GatewayWS.CommandRateLimitPerSecond / CommandRateLimitBurst).
+# 0 disables the limiter; burst 0 falls back to the rate.
+rate_limit_per_second = 20
+rate_limit_burst = 40
 
 [auth]
 # Shared HS256 secret. Prefer WSFANOUT_JWT_SECRET / JWT_ACCESS_SECRET.

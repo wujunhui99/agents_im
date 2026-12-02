@@ -29,7 +29,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 FROM debian:bookworm-slim
 
 LABEL org.opencontainers.image.title="agents-im wsfanout" \
-      org.opencontainers.image.description="Rust WebSocket fanout prototype (Phase 1, downlink only)" \
+      org.opencontainers.image.description="Rust WebSocket fanout + client command proxy (Phase 1 + Phase A)" \
       org.opencontainers.image.source="https://github.com/wujunhui99/agents_im"
 
 COPY --from=builder /usr/local/bin/wsfanout /usr/local/bin/wsfanout

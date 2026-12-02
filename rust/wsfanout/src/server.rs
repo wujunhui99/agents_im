@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 use crate::auth::Authenticator;
 use crate::config::Config;
 use crate::metrics::Metrics;
+use crate::msg_rpc::{MsgRpc, MsgRpcClient};
 use crate::protocol::gateway::gateway_service_server::GatewayServiceServer;
 use crate::push::PushService;
 use crate::registry::Registry;
@@ -25,6 +26,10 @@ pub struct AppState {
     pub metrics: Arc<Metrics>,
     pub auth: Arc<Authenticator>,
     pub registry: Arc<Registry>,
+    /// Shared msg-rpc client for the Phase A command proxy.
+    pub msg_rpc: Arc<dyn MsgRpc>,
+    /// Reported in `HeartbeatAck.instance_id`.
+    pub instance_id: Arc<str>,
     pub shutting_down: Arc<AtomicBool>,
 }
 
@@ -56,11 +61,20 @@ impl WsFanoutServer {
             config.server.max_connections_per_user,
             config.fanout.overflow_policy,
         ));
+        // Lazily connected: a rolling msg-rpc does not block startup; the first
+        // command then fails with Unavailable and is mapped like any RPC error.
+        let msg_rpc: Arc<dyn MsgRpc> = Arc::new(MsgRpcClient::connect_lazy(
+            &config.msg_rpc.addr,
+            config.msg_rpc_timeout(),
+        )?);
+        let instance_id: Arc<str> = Arc::from(resolve_instance_id(&config));
         let state = AppState {
             config: Arc::new(config.clone()),
             metrics: metrics.clone(),
             auth,
             registry: registry.clone(),
+            msg_rpc,
+            instance_id,
             shutting_down: Arc::new(AtomicBool::new(false)),
         };
 
@@ -147,4 +161,21 @@ impl WsFanoutServer {
             "shutdown complete"
         );
     }
+}
+
+/// `server.instance_id`, else `WSFANOUT_INSTANCE_ID`, else the pod hostname.
+fn resolve_instance_id(config: &Config) -> String {
+    let configured = config.server.instance_id.trim();
+    if !configured.is_empty() {
+        return configured.to_owned();
+    }
+    for key in ["WSFANOUT_INSTANCE_ID", "HOSTNAME"] {
+        if let Ok(value) = std::env::var(key) {
+            let value = value.trim();
+            if !value.is_empty() {
+                return value.to_owned();
+            }
+        }
+    }
+    "wsfanout".to_owned()
 }

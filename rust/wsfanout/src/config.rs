@@ -27,6 +27,10 @@ pub struct Config {
     pub auth: AuthConfig,
     pub redis: RedisConfig,
     pub metrics: MetricsConfig,
+    /// Phase A: upstream msg-rpc used by the WebSocket command proxy.
+    pub msg_rpc: MsgRpcConfig,
+    /// Phase A: per-connection command token bucket.
+    pub commands: CommandConfig,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -48,6 +52,9 @@ pub struct ServerConfig {
     /// 0 means unlimited. The Go gateway replaces earlier connections instead;
     /// see docs/design-docs/rust-ws-fanout.md.
     pub max_connections_per_user: usize,
+    /// Reported to clients in `HeartbeatAck.instance_id`. Empty means "resolve
+    /// from `WSFANOUT_INSTANCE_ID`, then `HOSTNAME`, then `wsfanout`".
+    pub instance_id: String,
 }
 
 impl Default for ServerConfig {
@@ -62,6 +69,46 @@ impl Default for ServerConfig {
             shutdown_flush_timeout_ms: 5_000,
             max_frame_bytes: 1 << 20,
             max_connections_per_user: 0,
+            instance_id: String::new(),
+        }
+    }
+}
+
+/// msg-rpc endpoint used by the Phase A WebSocket command proxy.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct MsgRpcConfig {
+    /// Accepts `host:port`, `http://host:port` or `https://host:port`.
+    pub addr: String,
+    /// Per-RPC deadline. The Go gateway's client deadline is 5s.
+    pub timeout_ms: u64,
+}
+
+impl Default for MsgRpcConfig {
+    fn default() -> Self {
+        Self {
+            addr: "msg-rpc.agents-im.svc.cluster.local:9098".to_owned(),
+            timeout_ms: 5_000,
+        }
+    }
+}
+
+/// Per-connection command rate limit. Matches the Go gateway defaults
+/// (`GatewayWS.CommandRateLimitPerSecond` / `CommandRateLimitBurst`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct CommandConfig {
+    /// Token refill rate. `0` disables the limiter (same as the Go gateway).
+    pub rate_limit_per_second: u32,
+    /// Bucket capacity. `0` falls back to `rate_limit_per_second`.
+    pub rate_limit_burst: u32,
+}
+
+impl Default for CommandConfig {
+    fn default() -> Self {
+        Self {
+            rate_limit_per_second: 20,
+            rate_limit_burst: 40,
         }
     }
 }
@@ -219,6 +266,9 @@ impl Config {
             self.server.max_connections_per_user =
                 parse_usize("WSFANOUT_MAX_CONNECTIONS_PER_USER", &value)?;
         }
+        if let Some(value) = env_any(&["WSFANOUT_INSTANCE_ID"]) {
+            self.server.instance_id = value;
+        }
 
         if let Some(value) = env_any(&["WSFANOUT_COALESCE_WINDOW_MS"]) {
             self.fanout.coalesce_window_ms = parse_u64("WSFANOUT_COALESCE_WINDOW_MS", &value)?;
@@ -263,6 +313,21 @@ impl Config {
 
         if let Some(value) = env_any(&["WSFANOUT_METRICS_ENABLED"]) {
             self.metrics.enabled = parse_bool("WSFANOUT_METRICS_ENABLED", &value)?;
+        }
+
+        if let Some(value) = env_any(&["WSFANOUT_MSG_RPC_ADDR"]) {
+            self.msg_rpc.addr = value;
+        }
+        if let Some(value) = env_any(&["WSFANOUT_MSG_RPC_TIMEOUT_MS"]) {
+            self.msg_rpc.timeout_ms = parse_u64("WSFANOUT_MSG_RPC_TIMEOUT_MS", &value)?;
+        }
+        if let Some(value) = env_any(&["WSFANOUT_COMMAND_RATE_LIMIT_PER_SECOND"]) {
+            self.commands.rate_limit_per_second =
+                parse_u32("WSFANOUT_COMMAND_RATE_LIMIT_PER_SECOND", &value)?;
+        }
+        if let Some(value) = env_any(&["WSFANOUT_COMMAND_RATE_LIMIT_BURST"]) {
+            self.commands.rate_limit_burst =
+                parse_u32("WSFANOUT_COMMAND_RATE_LIMIT_BURST", &value)?;
         }
         Ok(())
     }
@@ -327,6 +392,16 @@ impl Config {
                 "redis.key_prefix is required".to_owned(),
             ));
         }
+        if self.msg_rpc.addr.trim().is_empty() {
+            return Err(ConfigError::Invalid(
+                "msg_rpc.addr is required (WSFANOUT_MSG_RPC_ADDR)".to_owned(),
+            ));
+        }
+        if self.msg_rpc.timeout_ms == 0 {
+            return Err(ConfigError::Invalid(
+                "msg_rpc.timeout_ms must be > 0".to_owned(),
+            ));
+        }
         Ok(())
     }
 
@@ -352,6 +427,10 @@ impl Config {
 
     pub fn redis_lookup_timeout(&self) -> Duration {
         Duration::from_millis(self.auth.redis_lookup_timeout_ms)
+    }
+
+    pub fn msg_rpc_timeout(&self) -> Duration {
+        Duration::from_millis(self.msg_rpc.timeout_ms)
     }
 
     pub fn uses_default_jwt_secret(&self) -> bool {
@@ -383,6 +462,12 @@ fn parse_u64(name: &str, value: &str) -> Result<u64, ConfigError> {
 fn parse_usize(name: &str, value: &str) -> Result<usize, ConfigError> {
     value
         .parse::<usize>()
+        .map_err(|_| ConfigError::Invalid(format!("{name} must be an unsigned integer: {value:?}")))
+}
+
+fn parse_u32(name: &str, value: &str) -> Result<u32, ConfigError> {
+    value
+        .parse::<u32>()
         .map_err(|_| ConfigError::Invalid(format!("{name} must be an unsigned integer: {value:?}")))
 }
 
@@ -444,6 +529,13 @@ mod tests {
         assert_eq!(config.fanout.queue_capacity, 4096);
         assert_eq!(config.fanout.overflow_policy, OverflowPolicy::Disconnect);
         assert_eq!(config.server.max_frame_bytes, 1 << 20);
+        assert_eq!(
+            config.msg_rpc.addr,
+            "msg-rpc.agents-im.svc.cluster.local:9098"
+        );
+        assert_eq!(config.msg_rpc.timeout_ms, 5_000);
+        assert_eq!(config.commands.rate_limit_per_second, 20);
+        assert_eq!(config.commands.rate_limit_burst, 40);
         config.validate().expect("defaults are valid");
     }
 
@@ -460,6 +552,12 @@ mod tests {
             overflow_policy = "drop"
             [auth]
             jwt_secret = "s3cret"
+            [msg_rpc]
+            addr = "127.0.0.1:19098"
+            timeout_ms = 2500
+            [commands]
+            rate_limit_per_second = 50
+            rate_limit_burst = 100
         "#;
         let config: Config = toml::from_str(raw).expect("toml parses");
         assert_eq!(config.server.listen, "127.0.0.1:18085");
@@ -469,6 +567,10 @@ mod tests {
         assert_eq!(config.fanout.queue_capacity, 128);
         assert_eq!(config.fanout.overflow_policy, OverflowPolicy::Drop);
         assert_eq!(config.auth.jwt_secret, "s3cret");
+        assert_eq!(config.msg_rpc.addr, "127.0.0.1:19098");
+        assert_eq!(config.msg_rpc.timeout_ms, 2500);
+        assert_eq!(config.commands.rate_limit_per_second, 50);
+        assert_eq!(config.commands.rate_limit_burst, 100);
         config.validate().expect("config is valid");
     }
 

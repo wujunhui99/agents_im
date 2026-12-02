@@ -22,6 +22,13 @@ pub mod ws {
     tonic::include_proto!("ws.v1");
 }
 
+/// `msg.v1` command RPC contract (Phase A). Generated from the same vendored
+/// `agents_im_protocol` tag as `ws.v1`, so field numbers match msg-rpc.
+#[allow(clippy::large_enum_variant)]
+pub mod msg {
+    tonic::include_proto!("msg.v1");
+}
+
 /// WebSocket subprotocol negotiated for the binary protobuf wire.
 pub const SUBPROTOCOL: &str = "agents-im.ws.v1";
 pub const LENGTH_PREFIX_BYTES: usize = 4;
@@ -315,6 +322,50 @@ mod tests {
             }
             other => panic!("unexpected event: {other:?}"),
         }
+    }
+
+    #[test]
+    fn client_frame_rejects_truncated_and_mismatched_lengths() {
+        // Shorter than the 4-byte prefix.
+        assert!(matches!(
+            decode_client_frame(&[0, 0, 0]),
+            Err(ProtocolError::FrameTooShort(3))
+        ));
+        // Length prefix does not match the payload length.
+        assert!(matches!(
+            decode_client_frame(&[0, 0, 0, 4, 1]),
+            Err(ProtocolError::FrameLengthMismatch {
+                declared: 4,
+                actual: 1
+            })
+        ));
+        // Declared length above the 1 MiB cap.
+        assert!(matches!(
+            decode_client_frame(&[0, 16, 0, 1]),
+            Err(ProtocolError::FrameTooLarge { .. })
+        ));
+    }
+
+    #[test]
+    fn client_frame_roundtrip_decodes_the_command() {
+        let frame = ws::ClientFrame {
+            request_id: "req-1".to_owned(),
+            trace_id: "trace-1".to_owned(),
+            command: Some(ws::client_frame::Command::Heartbeat(ws::Heartbeat {})),
+        };
+        let payload = {
+            use prost::Message as _;
+            frame.encode_to_vec()
+        };
+        let mut raw = (payload.len() as u32).to_be_bytes().to_vec();
+        raw.extend_from_slice(&payload);
+        let decoded = decode_client_frame(&raw).expect("decode");
+        assert_eq!(decoded.request_id, "req-1");
+        assert_eq!(decoded.trace_id, "trace-1");
+        assert!(matches!(
+            decoded.command,
+            Some(ws::client_frame::Command::Heartbeat(_))
+        ));
     }
 
     #[test]

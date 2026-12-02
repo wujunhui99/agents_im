@@ -3,7 +3,7 @@ name = "wsfanout"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.88"
-description = "Rust WebSocket fanout prototype for agents-im (Phase 1: downlink only)"
+description = "Rust WebSocket fanout + command proxy for agents-im (Phase 1 + Phase A)"
 license = "MIT"
 publish = false
 

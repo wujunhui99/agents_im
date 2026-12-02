@@ -282,7 +282,11 @@ impl Authenticator {
         })
     }
 
-    async fn validate_session(
+    /// Re-check the Redis active-session entry for an already authenticated
+    /// connection. The Go gateway runs the same check before every inbound
+    /// frame, so a session revoked after the handshake stops working instead of
+    /// living until the socket closes.
+    pub async fn validate_session(
         &self,
         user_id: &str,
         device: &str,
