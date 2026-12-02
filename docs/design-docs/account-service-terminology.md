@@ -21,7 +21,7 @@ IM 身份主体不只包含人类用户。Agent、admin、未来服务号/公众
 
 | 字符串 | DB 值 | 说明 | 创建途径 | 邮箱 | 登录凭据 |
 |--------|------|------|---------|------|---------|
-| `admin` | 0 | 管理后台管理员，过 admin-api 的 admin 闸 | admin-api 启动时由 `ADMIN_BOOTSTRAP_EMAIL/_PASSWORD` secret 引导 | 绑定（默认 `amin@test.local`） | bootstrap 时写入 |
+| `admin` | 0 | 管理后台管理员，过 admin-api 的 admin 闸 | admin-api 启动时由 `ADMIN_BOOTSTRAP_EMAIL/_PASSWORD` secret 引导 | 绑定（默认 `admin@test.local`） | bootstrap 时写入 |
 | `user` | 1 | 普通用户（默认） | 注册流程（强制邮箱验证码绑定） | 必须绑定且验证 | 注册时写入 |
 | `agent` | 2 | AI Agent 账号（如默认助手） | 系统开通（default assistant provisioner 等） | 不绑定 | 无（不可密码登录） |
 | `test` | 3 | 测试账户，行为与 `user` 一致（含默认助手开通） | admin 管理后台 `POST /admin/test-accounts`（BFF 编排 user-rpc 建号 + auth-rpc 设凭据） | 绑定（`<name>@test.local` 或显式 email） | 创建时写入；同 email 重复创建 = 重置密码 |

@@ -95,7 +95,7 @@
 | `.../user/logic/user/*` | 按 email 查询/查重；`UpdateMeReq` 不再接受 `identifier` |
 | `service/gateway/api/admin.api` | `AdminUser.Identifier` → `Email`；测试账号请求 `email` + `displayName` |
 | `.../admin/logic/admin/create_test_account_logic.go` | 按 email 建号；email 缺省由 displayName 生成 `<slug>@test.local` |
-| `service/gateway/internal/http/admin/bootstrap/bootstrap.go` | admin bootstrap 改用 email（默认 `amin@test.local`） |
+| `service/gateway/internal/http/admin/bootstrap/bootstrap.go` | admin bootstrap 改用 email（默认 `admin@test.local`） |
 | `service/gateway/api/friends.api`、`groups.api` | 删 identifier 字段（HTTP DTO 是自有契约，可破坏；email 不下发） |
 | `deploy/k8s/routes.yaml`、`deploy/k8s/etc/routes.yaml` | rpc 路由由 `ExistsByIdentifier` 改为 `ExistsByEmail` |
 | `service/gateway/http_routes.go` | 注册新的 handler 名 |
@@ -185,8 +185,8 @@ alter table accounts drop constraint if exists accounts_identifier_uniq;
 
 - `test` 账户：迁移回填 `<identifier>@test.local`；admin API 之后用同一 email 建号
   会命中幂等（返回 `already_existed=true`），密码重置语义不变。
-- 历史 `admin`（bootstrap 的 `amin`）：回填 `amin@test.local`；本地 `dev-up.sh` 的
-  `ADMIN_BOOTSTRAP_EMAIL` 默认值同为 `amin@test.local`，bootstrap 幂等复用原账号。
+- 历史 `admin`（bootstrap 的 `amin`）：回填 `admin@test.local`；本地 `dev-up.sh` 的
+  `ADMIN_BOOTSTRAP_EMAIL` 默认值同为 `admin@test.local`，bootstrap 幂等复用原账号。
   生产需显式设置 `ADMIN_BOOTSTRAP_EMAIL`（旧的 `ADMIN_BOOTSTRAP_IDENTIFIER` 仍可作为
   一次性兼容来源派生 `<id>@test.local`）。
 - `agent` 账户：回填 `agent-<account_id>@test.local` 也会走同一 SQL（identifier 可能是
