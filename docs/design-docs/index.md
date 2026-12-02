@@ -26,6 +26,7 @@
 - [redis-presence.md](./redis-presence.md)：Redis 在线状态与 Gateway 连接元数据契约
 - [websocket-gateway.md](./websocket-gateway.md)：WebSocket Gateway 第一阶段真实入口、JWT handshake、connection manager 和 command router
 - [adapter-layer-framework-research.md](./adapter-layer-framework-research.md)：适配器层框架选型调研（go-zero / gin / echo / chi / fiber / goframe / kratos / net-http+grpc-go）与分阶段迁移路径（截至 2026-11-30）
+- [clink-user-id-research.md](./clink-user-id-research.md)：clink 用户/客户 ID、wallet 关系、email 唯一性与对外 ID 格式调研（issue #704，2026-12-02）
 - [websocket-production-runbook.md](./websocket-production-runbook.md)：生产 WebSocket、message-transfer fanout 与 k8s/Ingress/ConfigMap 排查坑位手册
 - [websocket-reconnect-sync.md](./websocket-reconnect-sync.md)：WebSocket 重连、缺失消息同步、稳定 ACK error envelope 和重复拉取契约
 - [message-transfer-worker.md](./message-transfer-worker.md)：Message Transfer worker 第一阶段事件消费、投递调度和重试契约
@@ -48,7 +49,7 @@
 - [email-verification-mail-service.md](./email-verification-mail-service.md)：注册邮箱验证码发信方案调研、DNS/SMTP 部署清单与 Auth 侧验证码约束
 
 - [backend-mvp-contract.md](./backend-mvp-contract.md)：前端开工前后端 MVP 接口契约、WebSocket 命令和投递语义
-- [rust-ws-fanout.md](./rust-ws-fanout.md)：Rust WebSocket fanout Phase 1 原型 + Phase A 客户端命令代理（ws.v1 二进制、gateway.v1 推送、msg.v1 命令映射、10ms 合并、jti 鉴权、与 Go gateway 的边界及 Phase B 灰度方案）
+- [rust-ws-fanout.md](./rust-ws-fanout.md)：Rust WebSocket fanout Phase 1 原型（ws.v1 二进制、gateway.v1 推送、10ms 合并、jti 鉴权、与 Go gateway 的边界及 Phase 2 方案）
 
 ## 状态说明
 
