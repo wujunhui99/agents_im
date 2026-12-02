@@ -9,7 +9,7 @@ use wsfanout::config::Config;
 use wsfanout::server::WsFanoutServer;
 
 const USAGE: &str = "\
-wsfanout — Rust WebSocket fanout prototype (Phase 1, downlink only)
+wsfanout — Rust WebSocket fanout + command proxy (Phase 1 + Phase A)
 
 Usage:
   wsfanout [-f <config.toml>]
@@ -25,7 +25,10 @@ Environment:
   JWT_ACCESS_SECRET), WSFANOUT_REDIS_ADDR (or REDIS_ADDR),
   WSFANOUT_REDIS_PASSWORD (or REDIS_PASSWORD), WSFANOUT_REDIS_DB (or REDIS_DB),
   WSFANOUT_COALESCE_WINDOW_MS, WSFANOUT_MAX_EVENTS_PER_FRAME,
-  WSFANOUT_QUEUE_CAPACITY, WSFANOUT_OVERFLOW_POLICY. See etc/wsfanout.toml.
+  WSFANOUT_QUEUE_CAPACITY, WSFANOUT_OVERFLOW_POLICY,
+  WSFANOUT_MSG_RPC_ADDR, WSFANOUT_MSG_RPC_TIMEOUT_MS,
+  WSFANOUT_COMMAND_RATE_LIMIT_PER_SECOND, WSFANOUT_COMMAND_RATE_LIMIT_BURST,
+  WSFANOUT_INSTANCE_ID. See etc/wsfanout.toml.
 ";
 
 #[tokio::main]
@@ -68,7 +71,7 @@ async fn main() -> ExitCode {
         version = env!("CARGO_PKG_VERSION"),
         http_addr = %server.http_addr,
         grpc_addr = %server.grpc_addr,
-        "wsfanout started (Phase 1: downlink-only WebSocket fanout)"
+        "wsfanout started (Phase A: WebSocket fanout + client command proxy)"
     );
 
     shutdown_signal().await;

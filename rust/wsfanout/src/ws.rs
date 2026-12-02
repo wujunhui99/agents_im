@@ -26,14 +26,16 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use crate::auth::AuthContext;
+use crate::commands::{self, CommandContext};
 use crate::config::Config;
 use crate::metrics::Metrics;
 use crate::protocol::{self, ws, ProtocolError};
-use crate::registry::{Connection, Control, NewConnection};
+use crate::registry::{Connection, ConnectionChannels, Control, NewConnection};
 use crate::server::AppState;
 
 const CLOSE_GOING_AWAY: u16 = 1001;
 const CLOSE_POLICY_VIOLATION: u16 = 1008;
+const CLOSE_SESSION_INVALID: u16 = 4002;
 const CLOSE_TOO_MANY_CONNECTIONS: u16 = 4003;
 
 pub fn router(state: AppState) -> Router {
@@ -118,13 +120,15 @@ async fn ws_handler(
 
 async fn handle_socket(socket: WebSocket, state: AppState, auth: AuthContext, remote_addr: String) {
     let connection_id = uuid::Uuid::new_v4().to_string();
-    let (connection, event_rx, control_rx) = Connection::new(NewConnection {
+    let (connection, channels) = Connection::new(NewConnection {
         id: connection_id.clone(),
         user_id: auth.user_id.clone(),
         device: auth.device.clone(),
         jti: auth.jti.clone(),
         remote_addr: remote_addr.clone(),
         queue_capacity: state.config.fanout.queue_capacity,
+        command_rate_limit_per_second: state.config.commands.rate_limit_per_second,
+        command_rate_limit_burst: state.config.commands.rate_limit_burst,
     });
 
     if let Err(error) = state.registry.register(connection.clone()) {
@@ -151,8 +155,7 @@ async fn handle_socket(socket: WebSocket, state: AppState, auth: AuthContext, re
     let (sink, mut stream) = socket.split();
     let mut writer = tokio::spawn(writer_loop(
         sink,
-        event_rx,
-        control_rx,
+        channels,
         state.clone(),
         connection.clone(),
     ));
@@ -164,12 +167,15 @@ async fn handle_socket(socket: WebSocket, state: AppState, auth: AuthContext, re
                 tracing::error!(connection_id = %connection.id, error = %error, "websocket writer task failed");
             }
         }
-        _ = read_loop(&mut stream, &connection, &state.metrics) => {}
+        _ = read_loop(&mut stream, &connection, &state) => {}
     }
 
-    // The reader is done (client close, socket error, or a kick). Stop the
-    // writer and make sure the connection is removed even if the writer is slow.
-    connection.cancel.cancel();
+    // The reader is done (client close, socket error, or a kick). A connection
+    // that asked for an explicit close (invalid session) must let the writer
+    // send that close code instead of cancelling it into a generic 1001.
+    if !connection.is_closing() {
+        connection.cancel.cancel();
+    }
     if tokio::time::timeout(Duration::from_secs(2), &mut writer)
         .await
         .is_err()
@@ -189,39 +195,79 @@ async fn handle_socket(socket: WebSocket, state: AppState, auth: AuthContext, re
 async fn read_loop(
     stream: &mut SplitStream<WebSocket>,
     connection: &Arc<Connection>,
-    metrics: &Metrics,
+    state: &AppState,
 ) {
     while let Some(message) = stream.next().await {
         match message {
             Ok(Message::Pong(_)) => connection.touch_pong(),
             Ok(Message::Ping(_)) => {
-                metrics.record_frame("inbound", "ping", 0);
+                state.metrics.record_frame("inbound", "ping", 0);
                 connection.touch_pong();
             }
             Ok(Message::Binary(data)) => {
-                metrics.record_frame("inbound", "pb", 1);
-                metrics.record_event("inbound", "client_frame");
-                if let Err(error) = protocol::decode_client_frame(&data) {
-                    tracing::debug!(
+                state.metrics.record_frame("inbound", "pb", 1);
+                state.metrics.record_event("inbound", "client_frame");
+
+                // Re-check the Redis active session before every command, just
+                // like the Go gateway's read loop. A revoked session closes the
+                // socket with 4002 instead of serving more commands.
+                if let Err(error) = state
+                    .auth
+                    .validate_session(&connection.user_id, &connection.device, &connection.jti)
+                    .await
+                {
+                    tracing::info!(
                         connection_id = %connection.id,
+                        user_id = %connection.user_id,
+                        reason = error.metric_reason(),
                         error = %error,
-                        "ignoring invalid client frame"
+                        "websocket session no longer active"
                     );
-                    connection.kick("invalid client frame");
+                    state.metrics.record_auth(error.metric_reason());
+                    connection.request_close(CLOSE_SESSION_INVALID, "session invalid");
                     return;
                 }
-                tracing::debug!(
-                    connection_id = %connection.id,
-                    "client command ignored (Phase 1 is downlink-only)"
-                );
+
+                let frame = match protocol::decode_client_frame(&data) {
+                    Ok(frame) => frame,
+                    Err(error) => {
+                        tracing::debug!(
+                            connection_id = %connection.id,
+                            error = %error,
+                            "invalid client frame"
+                        );
+                        // A malformed frame is a protocol error event, not a
+                        // reason to tear the connection down (Go behaves the
+                        // same way on the binary path).
+                        if !connection.send_priority(Arc::new(commands::protocol_error_event(
+                            "binary frame is invalid",
+                        ))) {
+                            return;
+                        }
+                        continue;
+                    }
+                };
+
+                let context = CommandContext {
+                    msg_rpc: state.msg_rpc.as_ref(),
+                    metrics: state.metrics.as_ref(),
+                    limiter: &connection.limiter,
+                    connection_id: &connection.id,
+                    user_id: &connection.user_id,
+                    instance_id: &state.instance_id,
+                };
+                let event = commands::execute(&context, frame).await;
+                if !connection.send_priority(Arc::new(event)) {
+                    return;
+                }
             }
             Ok(Message::Text(text)) => {
-                metrics.record_frame("inbound", "text", 0);
-                metrics.record_event("inbound", "client_text");
+                state.metrics.record_frame("inbound", "text", 0);
+                state.metrics.record_event("inbound", "client_text");
                 tracing::debug!(
                     connection_id = %connection.id,
                     bytes = text.len(),
-                    "ignoring text frame (Phase 1 is downlink-only)"
+                    "ignoring text frame (Phase A commands are binary-only)"
                 );
             }
             Ok(Message::Close(_)) => return,
@@ -239,36 +285,60 @@ async fn read_loop(
 
 async fn writer_loop(
     mut sink: SplitSink<WebSocket, Message>,
-    mut event_rx: mpsc::Receiver<Arc<ws::ServerEvent>>,
-    mut control_rx: mpsc::UnboundedReceiver<Control>,
+    channels: ConnectionChannels,
     state: AppState,
     connection: Arc<Connection>,
 ) {
+    let ConnectionChannels {
+        events: mut event_rx,
+        priority: mut priority_rx,
+        control: mut control_rx,
+    } = channels;
     let config = state.config.clone();
     let metrics = state.metrics.clone();
     let mut ping = tokio::time::interval(config.ping_interval());
     ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     ping.tick().await; // consume the immediate first tick
     let mut awaiting_pong = false;
+    let mut priority_open = true;
 
     loop {
         tokio::select! {
+            // Command/heartbeat responses are the latency-critical path: prefer
+            // them over queued fanout events, and prefer control messages over
+            // everything.
+            biased;
             _ = connection.cancel.cancelled() => {
                 send_close(&mut sink, CLOSE_GOING_AWAY, "server closed connection", config.write_timeout()).await;
                 break;
             }
             _ = connection.graceful.cancelled() => {
-                drain_and_flush(&mut sink, &mut event_rx, &config, &metrics).await;
+                drain_and_flush(&mut sink, &mut priority_rx, &mut event_rx, &config, &metrics).await;
                 send_close(&mut sink, CLOSE_GOING_AWAY, "server shutting down", config.write_timeout()).await;
                 break;
             }
             control = control_rx.recv() => {
                 match control {
                     Some(Control::Shutdown) | None => {
-                        drain_and_flush(&mut sink, &mut event_rx, &config, &metrics).await;
+                        drain_and_flush(&mut sink, &mut priority_rx, &mut event_rx, &config, &metrics).await;
                         send_close(&mut sink, CLOSE_GOING_AWAY, "server shutting down", config.write_timeout()).await;
                         break;
                     }
+                    Some(Control::Close { code, reason }) => {
+                        send_close(&mut sink, code, &reason, config.write_timeout()).await;
+                        break;
+                    }
+                }
+            }
+            event = priority_rx.recv(), if priority_open => {
+                let Some(first) = event else {
+                    priority_open = false;
+                    continue;
+                };
+                let batch = collect_priority(&mut priority_rx, first, &config);
+                if write_batch(&mut sink, batch, &config, &metrics).await.is_err() {
+                    connection.kick("websocket write failed");
+                    break;
                 }
             }
             event = event_rx.recv() => {
@@ -277,6 +347,24 @@ async fn writer_loop(
                     break;
                 };
                 let batch = collect_batch(&mut event_rx, first, &config).await;
+
+                // A response that became ready while this fanout batch was
+                // coalescing must not wait behind it. If the priority write
+                // fails, the connection is already gone.
+                if flush_priority(
+                    &mut sink,
+                    &mut priority_rx,
+                    &config,
+                    &metrics,
+                    &mut priority_open,
+                )
+                .await
+                .is_err()
+                {
+                    connection.kick("websocket write failed");
+                    break;
+                }
+
                 if write_batch(&mut sink, batch, &config, &metrics).await.is_err() {
                     connection.kick("websocket write failed");
                     break;
@@ -284,7 +372,7 @@ async fn writer_loop(
                 // A shutdown that arrived while the batch was coalescing still
                 // gets a best-effort flush of what is already queued.
                 if matches!(control_rx.try_recv(), Ok(Control::Shutdown)) {
-                    drain_and_flush(&mut sink, &mut event_rx, &config, &metrics).await;
+                    drain_and_flush(&mut sink, &mut priority_rx, &mut event_rx, &config, &metrics).await;
                     send_close(&mut sink, CLOSE_GOING_AWAY, "server shutting down", config.write_timeout()).await;
                     break;
                 }
@@ -308,6 +396,52 @@ async fn writer_loop(
     }
 
     connection.mark_done();
+}
+
+/// Drain everything currently queued on the priority lane without waiting.
+fn collect_priority(
+    priority_rx: &mut mpsc::Receiver<Arc<ws::ServerEvent>>,
+    first: Arc<ws::ServerEvent>,
+    config: &Config,
+) -> Vec<Arc<ws::ServerEvent>> {
+    let max_events = config.fanout.max_events_per_frame;
+    let mut batch = vec![first];
+    while batch.len() < max_events {
+        match priority_rx.try_recv() {
+            Ok(event) => batch.push(event),
+            Err(mpsc::error::TryRecvError::Empty | mpsc::error::TryRecvError::Disconnected) => {
+                break
+            }
+        }
+    }
+    batch
+}
+
+/// Write every response that is ready right now. Returns a write error so the
+/// caller can kick the connection; a closed lane is not an error.
+async fn flush_priority(
+    sink: &mut SplitSink<WebSocket, Message>,
+    priority_rx: &mut mpsc::Receiver<Arc<ws::ServerEvent>>,
+    config: &Config,
+    metrics: &Metrics,
+    priority_open: &mut bool,
+) -> Result<(), WriteError> {
+    if !*priority_open {
+        return Ok(());
+    }
+    loop {
+        match priority_rx.try_recv() {
+            Ok(first) => {
+                let batch = collect_priority(priority_rx, first, config);
+                write_batch(sink, batch, config, metrics).await?;
+            }
+            Err(mpsc::error::TryRecvError::Empty) => return Ok(()),
+            Err(mpsc::error::TryRecvError::Disconnected) => {
+                *priority_open = false;
+                return Ok(());
+            }
+        }
+    }
 }
 
 async fn collect_batch(
@@ -344,15 +478,27 @@ async fn collect_batch(
 
 async fn drain_and_flush(
     sink: &mut SplitSink<WebSocket, Message>,
+    priority_rx: &mut mpsc::Receiver<Arc<ws::ServerEvent>>,
     event_rx: &mut mpsc::Receiver<Arc<ws::ServerEvent>>,
     config: &Config,
     metrics: &Metrics,
 ) {
     let deadline = Instant::now() + Duration::from_millis(config.server.shutdown_flush_timeout_ms);
+    drain_receiver(sink, priority_rx, config, metrics, deadline).await;
+    drain_receiver(sink, event_rx, config, metrics, deadline).await;
+}
+
+async fn drain_receiver(
+    sink: &mut SplitSink<WebSocket, Message>,
+    rx: &mut mpsc::Receiver<Arc<ws::ServerEvent>>,
+    config: &Config,
+    metrics: &Metrics,
+    deadline: Instant,
+) {
     loop {
         let mut batch = Vec::new();
         while batch.len() < config.fanout.max_events_per_frame {
-            match event_rx.try_recv() {
+            match rx.try_recv() {
                 Ok(event) => batch.push(event),
                 Err(mpsc::error::TryRecvError::Empty) => break,
                 Err(mpsc::error::TryRecvError::Disconnected) => {
@@ -522,6 +668,64 @@ mod tests {
         let batch = collect_batch(&mut rx, Arc::new(ws::ServerEvent::default()), &config).await;
         assert_eq!(batch.len(), 1);
         assert!(started.elapsed() < config.coalesce_window());
+    }
+
+    fn heartbeat_event(request_id: &str) -> Arc<ws::ServerEvent> {
+        Arc::new(ws::ServerEvent {
+            event: Some(ws::server_event::Event::HeartbeatAck(ws::HeartbeatAck {
+                request_id: request_id.to_owned(),
+                trace_id: String::new(),
+                connection_id: "conn".to_owned(),
+                user_id: "user".to_owned(),
+                instance_id: "test".to_owned(),
+                server_time: 1,
+            })),
+        })
+    }
+
+    fn message_event() -> Arc<ws::ServerEvent> {
+        Arc::new(ws::ServerEvent {
+            event: Some(ws::server_event::Event::MessageReceived(
+                ws::Message::default(),
+            )),
+        })
+    }
+
+    #[tokio::test]
+    async fn priority_lane_is_drained_before_normal_events_in_order() {
+        let config = Config::default();
+        let (event_tx, mut event_rx) = mpsc::channel(8);
+        let (priority_tx, mut priority_rx) = mpsc::channel(8);
+        // A fanout event queued first must still lose to responses.
+        event_tx.send(message_event()).await.expect("normal");
+        priority_tx
+            .send(heartbeat_event("req-1"))
+            .await
+            .expect("ack 1");
+        priority_tx
+            .send(heartbeat_event("req-2"))
+            .await
+            .expect("ack 2");
+
+        // Mirrors the writer's biased select: the priority lane is picked
+        // before the event lane even though the event was enqueued first.
+        let first = priority_rx.try_recv().expect("priority first");
+        let batch = collect_priority(&mut priority_rx, first, &config);
+        assert_eq!(batch.len(), 2);
+        let ids: Vec<_> = batch
+            .iter()
+            .map(|event| match event.event.as_ref().expect("event") {
+                ws::server_event::Event::HeartbeatAck(ack) => ack.request_id.clone(),
+                other => panic!("unexpected event: {other:?}"),
+            })
+            .collect();
+        assert_eq!(ids, vec!["req-1", "req-2"]);
+
+        let normal = event_rx.try_recv().expect("normal event still queued");
+        assert!(matches!(
+            normal.event,
+            Some(ws::server_event::Event::MessageReceived(_))
+        ));
     }
 
     #[tokio::test(start_paused = true)]

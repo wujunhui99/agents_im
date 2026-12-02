@@ -1,17 +1,24 @@
-# wsfanout — Rust WebSocket fanout prototype
+# wsfanout — Rust WebSocket fanout + command proxy
 
-Phase 1 prototype for comparing the Go gateway's WebSocket downlink with a
-purpose-built Rust service. It **only manages WebSocket connections and fanouts
-downlink events**; client commands (`send_message`, `pull_messages`, read
-receipts, heartbeat commands) still go to the Go gateway.
+Prototype for comparing the Go gateway's WebSocket surface with a purpose-built
+Rust service. Phase 1 covered downlink fanout; **Phase A adds the client command
+proxy**, so a binary `agents-im.ws.v1` client can send `send_message`,
+`pull_messages`, `get_conversation_seqs`, `mark_conversation_read` and
+`heartbeat` directly to wsfanout, which forwards them to msg-rpc.
 
 - Binary wire: `agents-im.ws.v1` subprotocol + `u32` big-endian length prefix +
-  `ws.v1.ServerFrame` (identical to the Go gateway).
+  `ws.v1.ClientFrame` / `ws.v1.ServerFrame` (identical to the Go gateway).
 - Push entry: `gateway.v1.GatewayService/BatchPushEvents` (and
   `BatchPushOneMsg` for compatibility).
-- Auth: HS256 JWT (`JWT_ACCESS_SECRET`) + Redis active `jti` session.
+- Command entry: `msg.v1.Msg` over a shared, lazily connected gRPC channel
+  (`msg_rpc.addr`, 5s deadline).
+- Auth: HS256 JWT (`JWT_ACCESS_SECRET`) + Redis active `jti` session, re-checked
+  before every command frame.
 - Fanout: `user_id -> connections`, one writer task per connection, 10 ms /
   128-event coalescing, bounded queue with disconnect-on-overflow.
+- Command ACKs: separate priority lane, always ahead of queued fanout events;
+  responses on one connection stay in request order.
+- Rate limit: per-connection token bucket, default 20/s burst 40 (same as Go).
 - Observability: Prometheus `/metrics`, structured tracing logs.
 - Lifecycle: SIGTERM drains queued frames, closes connections, stops listeners.
 
@@ -72,11 +79,36 @@ file (and the file can be omitted entirely):
 | `WSFANOUT_MAX_EVENTS_PER_FRAME` | `128` | events per binary frame |
 | `WSFANOUT_QUEUE_CAPACITY` | `4096` | per-connection event queue |
 | `WSFANOUT_OVERFLOW_POLICY` | `disconnect` | `disconnect` or `drop` |
+| `WSFANOUT_MSG_RPC_ADDR` | `msg-rpc.agents-im.svc.cluster.local:9098` | msg-rpc endpoint |
+| `WSFANOUT_MSG_RPC_TIMEOUT_MS` | `5000` | per-command gRPC deadline |
+| `WSFANOUT_COMMAND_RATE_LIMIT_PER_SECOND` | `20` | per-connection command QPS (`0` disables) |
+| `WSFANOUT_COMMAND_RATE_LIMIT_BURST` | `40` | per-connection burst |
+| `WSFANOUT_INSTANCE_ID` | pod `HOSTNAME` | `HeartbeatAck.instance_id` |
 | `WSFANOUT_REDIS_FAIL_OPEN` | `true` | allow when Redis is unreachable |
 | `WSFANOUT_PING_INTERVAL_SECONDS` | `30` | server ping interval |
 | `WSFANOUT_HEARTBEAT_TIMEOUT_SECONDS` | `75` | pong deadline |
 | `WSFANOUT_LOG_FORMAT` | text | `json` for structured logs |
 | `RUST_LOG` | `info` | tracing filter |
+
+## Client commands (Phase A)
+
+A binary `ws.v1.ClientFrame` is mapped to msg-rpc and answered with a
+`ws.v1.ServerEvent`:
+
+| Client command | msg-rpc | ACK event |
+| --- | --- | --- |
+| `heartbeat` | none (local) | `heartbeat_ack` |
+| `send_message` | `SendMessage` | `command_ack.send_message` |
+| `pull_messages` | `PullMessages` | `command_ack.pull_messages` |
+| `get_conversation_seqs` | `GetConversationsSeqState` | `command_ack.get_conversation_seqs` |
+| `mark_conversation_read` | `MarkConversationAsRead` | `command_ack.mark_conversation_read` |
+
+`sender_id` is always the JWT `user_id`; the client cannot spoof it. Command
+errors use the Go gateway's frontend codes (`VALIDATION_ERROR`, `UNAUTHORIZED`,
+`FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `RATE_LIMITED`, `INTERNAL`) inside
+`command_ack.error`. Malformed frames produce a protocol-level
+`ServerEvent.error` and keep the socket open. Text/JSON commands are not proxied
+in Phase A.
 
 ## Benchmark client
 
@@ -119,16 +151,16 @@ docker run --rm -p 8085:8085 -p 9102:9102 \
 The runtime image is `gcr.io/distroless/cc-debian12:nonroot` (no shell,
 non-root).
 
-## Phase 1 limitations
+## Limitations
 
-- **No client commands.** Binary client frames are accepted and ignored; text
-  frames are ignored. Commands remain on the Go gateway.
+- **Binary commands only.** Text/JSON command envelopes are ignored; `RawCommand`
+  is rejected as unsupported.
 - **No presence/routing/offline push.** Only local connections are fanned out.
 - **No cross-instance fanout.** One replica owns its own registry.
-- **No TLS/origin policy/rate limiting.** Put it behind the cluster network; the
-  Go gateway remains the public edge.
+- **No TLS/origin policy.** Put it behind the cluster network; the Go gateway
+  remains the public edge.
 - **Multiple connections per user are all fanned out.** The Go gateway currently
   replaces an earlier connection on register.
-- **No client-command metrics.** Only downlink and connection metrics.
+- **No HTTP BFF routes.** History/read APIs still use the Go HTTP surface.
 
-See the design doc for the full list and Phase 2 options.
+See the design doc for the full list and Phase B rollout options.

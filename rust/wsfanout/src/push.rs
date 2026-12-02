@@ -199,16 +199,18 @@ mod tests {
     }
 
     fn register_user(registry: &Registry, user_id: &str) -> mpsc::Receiver<Arc<ws::ServerEvent>> {
-        let (connection, event_rx, _control_rx) = Connection::new(NewConnection {
+        let (connection, channels) = Connection::new(NewConnection {
             id: uuid::Uuid::new_v4().to_string(),
             user_id: user_id.to_owned(),
             device: "web".to_owned(),
             jti: "jti".to_owned(),
             remote_addr: "127.0.0.1:1".to_owned(),
             queue_capacity: 8,
+            command_rate_limit_per_second: 0,
+            command_rate_limit_burst: 0,
         });
         registry.register(connection).expect("register");
-        event_rx
+        channels.events
     }
 
     fn push_event(user_id: &str) -> PushEvent {

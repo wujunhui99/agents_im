@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use prometheus::{
-    Encoder, Gauge, Histogram, HistogramOpts, IntCounter, IntCounterVec, IntGaugeVec, Opts,
-    Registry as PromRegistry, TextEncoder,
+    Encoder, Gauge, Histogram, HistogramOpts, HistogramVec, IntCounter, IntCounterVec, IntGaugeVec,
+    Opts, Registry as PromRegistry, TextEncoder,
 };
 
 const WRITE_BUCKETS: &[f64] = &[
@@ -29,6 +29,10 @@ pub struct Metrics {
     pub grpc_push_recipients_total: IntCounterVec,
     pub grpc_push_errors_total: IntCounterVec,
     pub grpc_inflight: Gauge,
+    pub commands_total: IntCounterVec,
+    pub command_duration_seconds: HistogramVec,
+    pub command_errors_total: IntCounterVec,
+    pub command_rate_limited_total: IntCounter,
     pub build_info: IntGaugeVec,
 }
 
@@ -115,6 +119,32 @@ impl Metrics {
             "wsfanout_grpc_inflight",
             "BatchPushEvents calls currently being routed.",
         ))?;
+        let commands_total = IntCounterVec::new(
+            Opts::new(
+                "wsfanout_commands_total",
+                "Client commands by command name and status.",
+            ),
+            &["command", "status"],
+        )?;
+        let command_duration_seconds = HistogramVec::new(
+            HistogramOpts::new(
+                "wsfanout_command_duration_seconds",
+                "Time to execute one client command, including the msg-rpc call.",
+            )
+            .buckets(WRITE_BUCKETS.to_vec()),
+            &["command"],
+        )?;
+        let command_errors_total = IntCounterVec::new(
+            Opts::new(
+                "wsfanout_command_errors_total",
+                "Client command errors by frontend error code.",
+            ),
+            &["code"],
+        )?;
+        let command_rate_limited_total = IntCounter::with_opts(Opts::new(
+            "wsfanout_command_rate_limited_total",
+            "Client commands rejected by the per-connection rate limiter.",
+        ))?;
         let build_info = IntGaugeVec::new(
             Opts::new("wsfanout_build_info", "Build information."),
             &["version"],
@@ -133,6 +163,10 @@ impl Metrics {
         registry.register(Box::new(grpc_push_recipients_total.clone()))?;
         registry.register(Box::new(grpc_push_errors_total.clone()))?;
         registry.register(Box::new(grpc_inflight.clone()))?;
+        registry.register(Box::new(commands_total.clone()))?;
+        registry.register(Box::new(command_duration_seconds.clone()))?;
+        registry.register(Box::new(command_errors_total.clone()))?;
+        registry.register(Box::new(command_rate_limited_total.clone()))?;
         registry.register(Box::new(build_info.clone()))?;
 
         build_info.with_label_values(&[version]).set(1);
@@ -152,6 +186,10 @@ impl Metrics {
             grpc_push_recipients_total,
             grpc_push_errors_total,
             grpc_inflight,
+            commands_total,
+            command_duration_seconds,
+            command_errors_total,
+            command_rate_limited_total,
             build_info,
         }))
     }
@@ -197,6 +235,23 @@ impl Metrics {
             .with_label_values(&[status])
             .inc();
     }
+
+    pub fn record_command(&self, command: &str, status: &str, elapsed: std::time::Duration) {
+        self.commands_total
+            .with_label_values(&[command, status])
+            .inc();
+        self.command_duration_seconds
+            .with_label_values(&[command])
+            .observe(elapsed.as_secs_f64());
+    }
+
+    pub fn record_command_error(&self, code: &str) {
+        self.command_errors_total.with_label_values(&[code]).inc();
+    }
+
+    pub fn record_command_rate_limited(&self) {
+        self.command_rate_limited_total.inc();
+    }
 }
 
 #[cfg(test)]
@@ -221,6 +276,9 @@ mod tests {
             .grpc_push_errors_total
             .with_label_values(&["decode"])
             .inc();
+        metrics.record_command("send_message", "ok", std::time::Duration::from_millis(2));
+        metrics.record_command_error("VALIDATION_ERROR");
+        metrics.record_command_rate_limited();
         let text = String::from_utf8(metrics.render().expect("render")).expect("utf8");
 
         for name in [
@@ -236,6 +294,10 @@ mod tests {
             "wsfanout_grpc_push_events_total",
             "wsfanout_grpc_push_recipients_total",
             "wsfanout_grpc_push_errors_total",
+            "wsfanout_commands_total",
+            "wsfanout_command_duration_seconds",
+            "wsfanout_command_errors_total",
+            "wsfanout_command_rate_limited_total",
             "wsfanout_build_info",
         ] {
             assert!(text.contains(name), "missing {name} in:\n{text}");
