@@ -27,7 +27,8 @@ MsgRPC:
 
 GatewayWS:
   AllowedOrigins:
-    - ${GATEWAY_WS_ALLOWED_ORIGINS}
+    - https://agenticim.xyz
+    - https://agtim.xyz
   AllowQueryToken: true
   PingIntervalSeconds: 30
   HeartbeatTimeoutSeconds: 75
