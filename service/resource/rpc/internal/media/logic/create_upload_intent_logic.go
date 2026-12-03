@@ -31,7 +31,8 @@ func NewCreateUploadIntentLogic(ctx context.Context, svcCtx *svc.ServiceContext)
 // CreateUploadIntent 内容寻址上传第一步：校验入参 → 文件级秒传命中则零字节落 ready 行；未命中则
 // 落 pending 行并签发带 x-amz-checksum-sha256 的 presigned PUT 到 tmp/{media_id}/{sha256}（EPIC #527 §3）。
 func (l *CreateUploadIntentLogic) CreateUploadIntent(in *media.CreateUploadIntentRequest) (*media.CreateUploadIntentResponse, error) {
-	owner, err := validateMediaIDComponent(in.GetOwnerUserId(), "owner_user_id")
+	// owner_user_id 兼容 hum_... 与旧数字 id，后续行内统一写内部 account_id。
+	owner, err := resolveOwnerUserID(l.ctx, l.svcCtx, in.GetOwnerUserId())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
@@ -73,6 +74,10 @@ func (l *CreateUploadIntentLogic) CreateUploadIntent(in *media.CreateUploadInten
 		return nil, rpcerror.ToStatus(err)
 	}
 	purposeDB, _ := purposeToDB(input.purpose)
+	publicID, err := newMediaPublicID()
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
 	created, err := l.svcCtx.MediaModel.CreateMediaObject(l.ctx, &model.MediaObjects{
 		MediaId:          mediaID,
 		UploaderId:       owner,
@@ -85,6 +90,7 @@ func (l *CreateUploadIntentLogic) CreateUploadIntent(in *media.CreateUploadInten
 		Status:           model.MediaStatusPending,
 		Metadata:         metadata,
 		DigestAlgo:       model.MediaDigestAlgoUnspecified,
+		PublicId:         publicID,
 	})
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
@@ -96,10 +102,11 @@ func (l *CreateUploadIntentLogic) CreateUploadIntent(in *media.CreateUploadInten
 		return nil, rpcerror.ToStatus(err)
 	}
 	return &media.CreateUploadIntentResponse{
-		MediaId:   formatMediaID(created.MediaId),
-		ObjectKey: finalKey,
-		UploadUrl: uploadURL,
-		ExpiresAt: expiresAt.UnixMilli(),
+		MediaId:       formatMediaID(created.MediaId),
+		ObjectKey:     finalKey,
+		UploadUrl:     uploadURL,
+		ExpiresAt:     expiresAt.UnixMilli(),
+		PublicMediaId: mediaPublicID(l.ctx, l.svcCtx, created),
 	}, nil
 }
 
@@ -118,6 +125,10 @@ func (l *CreateUploadIntentLogic) instantComplete(owner, finalKey string, input 
 		return nil, err
 	}
 	purposeDB, _ := purposeToDB(input.purpose)
+	publicID, err := newMediaPublicID()
+	if err != nil {
+		return nil, err
+	}
 	created, err := l.svcCtx.MediaModel.CreateMediaObject(l.ctx, &model.MediaObjects{
 		MediaId:          mediaID,
 		UploaderId:       owner,
@@ -130,6 +141,7 @@ func (l *CreateUploadIntentLogic) instantComplete(owner, finalKey string, input 
 		Status:           model.MediaStatusReady,
 		Metadata:         metadata,
 		DigestAlgo:       model.MediaDigestAlgoSHA256,
+		PublicId:         publicID,
 	})
 	if err != nil {
 		return nil, err
@@ -138,5 +150,6 @@ func (l *CreateUploadIntentLogic) instantComplete(owner, finalKey string, input 
 		MediaId:         formatMediaID(created.MediaId),
 		ObjectKey:       finalKey,
 		AlreadyComplete: true,
+		PublicMediaId:   mediaPublicID(l.ctx, l.svcCtx, created),
 	}, nil
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 
 	"github.com/zeromicro/go-zero/core/logx"
 
@@ -65,6 +66,13 @@ func (p *DeliveryPublisher) PublishMessage(ctx context.Context, message *domainm
 		message.ID.Int64(), message.ConversationID.String(), len(recipients), err)
 }
 
+func publicOrInternal(public, internal string) string {
+	if value := strings.TrimSpace(public); value != "" {
+		return value
+	}
+	return strings.TrimSpace(internal)
+}
+
 // encodeDeliveryEvent builds the gateway downlink event (same shape the pre-DDD
 // push path produced): content stays the stored canonical JSON and clients
 // normalise by server_msg_id/seq.
@@ -74,19 +82,19 @@ func encodeDeliveryEvent(ctx context.Context, message *domainmodel.Message) ([]b
 	}
 	trace := observability.TraceContextFromContext(ctx)
 	event := delivery.NewMessageEvent(delivery.EventMessageReceived, delivery.Message{
-		ServerMsgID:           message.ID.String(),
+		ServerMsgID:           publicOrInternal(message.PublicID, message.ID.String()),
 		ClientMsgID:           message.ClientMsgID,
-		ConversationID:        message.ConversationID.String(),
+		ConversationID:        publicOrInternal(message.ConversationPublicID, message.ConversationID.String()),
 		Seq:                   message.Seq.Int64(),
-		SenderID:              message.SenderID,
-		ReceiverID:            message.ReceiverID,
-		GroupID:               message.GroupID,
+		SenderID:              publicOrInternal(message.SenderPublicID, message.SenderID),
+		ReceiverID:            publicOrInternal(message.ReceiverPublicID, message.ReceiverID),
+		GroupID:               publicOrInternal(message.GroupPublicID, message.GroupID),
 		ChatType:              message.ChatType.String(),
 		ContentType:           message.Content.Type().String(),
 		Content:               message.Content.Raw(),
 		MessageOrigin:         message.Origin.String(),
-		AgentAccountID:        message.Agent.AgentAccountID,
-		TriggerServerMsgID:    message.Agent.TriggerMessageID,
+		AgentAccountID:        publicOrInternal(message.AgentPublicID, message.Agent.AgentAccountID),
+		TriggerServerMsgID:    publicOrInternal(message.TriggerPublicID, message.Agent.TriggerMessageID),
 		AgentRunID:            message.Agent.AgentRunID,
 		AllowRecursiveTrigger: message.Agent.AllowRecursiveTrigger,
 		SendTime:              message.SendTimeMillis(),

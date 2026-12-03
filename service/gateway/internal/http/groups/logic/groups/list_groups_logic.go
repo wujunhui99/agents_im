@@ -30,6 +30,9 @@ func (l *ListGroupsLogic) ListGroups(req *types.ListGroupsReq) (*types.ListGroup
 	if err != nil {
 		return nil, apiError(err)
 	}
+	if err := hydrateGroupCreators(l.ctx, l.svcCtx, resp.GetGroups()); err != nil {
+		return nil, err
+	}
 	items := make([]types.Group, 0, len(resp.GetGroups()))
 	for _, item := range resp.GetGroups() {
 		items = append(items, toGroup(item))

@@ -104,11 +104,14 @@ type VisibleBounds struct {
 // user (max / read / unread / last message).
 type ConversationState struct {
 	ConversationID ConversationID
-	MaxSeq         Seq
-	HasReadSeq     Seq
-	UnreadCount    int64
-	MaxSeqTime     int64
-	LastMessage    *Message
+	// PublicConversationID is the client-facing group:/single: id with public
+	// components; empty when no public projection has been applied.
+	PublicConversationID string
+	MaxSeq               Seq
+	HasReadSeq           Seq
+	UnreadCount          int64
+	MaxSeqTime           int64
+	LastMessage          *Message
 }
 
 // Clone deep-copies the mutable part of the state.

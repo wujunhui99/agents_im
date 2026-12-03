@@ -19,7 +19,7 @@ func toGroup(group *groupspb.Group) types.Group {
 		return types.Group{}
 	}
 	return types.Group{
-		GroupID:         group.GetGroupId(),
+		GroupID:         publicOrInternal(group.GetPublicGroupId(), group.GetGroupId()),
 		Name:            group.GetName(),
 		Description:     group.GetDescription(),
 		Announcement:    group.GetAnnouncement(),
@@ -42,8 +42,8 @@ func toGroupMember(member *groupspb.GroupMember) types.GroupMember {
 		return types.GroupMember{}
 	}
 	return types.GroupMember{
-		GroupID:       member.GetGroupId(),
-		UserID:        member.GetUserId(),
+		GroupID:       publicOrInternal(member.GetPublicGroupId(), member.GetGroupId()),
+		UserID:        publicOrInternal(member.GetPublicUserId(), member.GetUserId()),
 		Role:          member.GetRole(),
 		State:         member.GetState(),
 		JoinedAt:      member.GetJoinedAt(),
@@ -53,6 +53,13 @@ func toGroupMember(member *groupspb.GroupMember) types.GroupMember {
 		AvatarMediaID: member.GetAvatarMediaId(),
 		AvatarURL:     member.GetAvatarUrl(),
 	}
+}
+
+func publicOrInternal(public, internal string) string {
+	if v := strings.TrimSpace(public); v != "" {
+		return v
+	}
+	return strings.TrimSpace(internal)
 }
 
 func apiError(err error) error {

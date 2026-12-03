@@ -43,7 +43,7 @@ func CreateUploadIntentHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 			Code:    string(apperror.CodeOK),
 			Message: "ok",
 			Data: types.CreateMediaUploadData{
-				MediaID:         resp.GetMediaId(),
+				MediaID:         publicOrInternal(resp.GetPublicMediaId(), resp.GetMediaId()),
 				ObjectKey:       resp.GetObjectKey(),
 				UploadURL:       resp.GetUploadUrl(),
 				ExpiresAt:       resp.GetExpiresAt(),

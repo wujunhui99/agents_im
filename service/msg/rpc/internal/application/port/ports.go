@@ -48,6 +48,16 @@ type DeliveryPublisher interface {
 	PublishMessage(ctx context.Context, message *model.Message)
 }
 
+// PublicIDEnricher fills the external public ids of a committed message before
+// it is pushed or rendered. Enrichment is best-effort: the message is already
+// durable, and a lookup failure must not turn a successful send into an error.
+type PublicIDEnricher interface {
+	// Enrich is best-effort: the message is already durable, so a lookup failure
+	// must not turn a successful send into an error. Implementations log and
+	// leave the field empty (callers then fall back to the internal id).
+	Enrich(ctx context.Context, messages ...*model.Message)
+}
+
 // ConversationAccessChecker authorises a user's read access to a conversation.
 // Single-chat membership is a domain rule; group membership is owned by the
 // social context and reached through this port.
@@ -78,6 +88,9 @@ type AsyncEnqueueResult struct {
 	// ServerMsgID is the id already assigned to this idempotency key. It equals
 	// the message's own id for a fresh enqueue.
 	ServerMsgID model.MessageID
+	// PublicID is the external msg_... id already assigned to this idempotency
+	// key (empty when the queue predates issue #704).
+	PublicID string
 }
 
 // AsyncWriter is the optional seq-less write path (issue #704, behind

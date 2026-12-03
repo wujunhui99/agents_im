@@ -34,5 +34,17 @@ func (l *ListMembersLogic) ListMembers(req *types.ListMembersReq) (*types.ListMe
 	if err != nil {
 		return nil, err
 	}
-	return &types.ListMembersResp{Code: string(apperror.CodeOK), Message: "ok", Data: types.ListMembersData{GroupID: resp.GetGroupId(), Members: items}}, nil
+	// Members carry the public group id; prefer it over the RPC's internal group id
+	// (the request may have used either representation).
+	publicGroupID := ""
+	for _, member := range items {
+		if member.GroupID != "" {
+			publicGroupID = member.GroupID
+			break
+		}
+	}
+	if publicGroupID == "" {
+		publicGroupID = publicOrInternal(req.GroupID, resp.GetGroupId())
+	}
+	return &types.ListMembersResp{Code: string(apperror.CodeOK), Message: "ok", Data: types.ListMembersData{GroupID: publicGroupID, Members: items}}, nil
 }

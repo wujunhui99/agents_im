@@ -160,7 +160,10 @@ func NewAgentMetadata(origin MessageOrigin, senderID string, metadata AgentMetad
 // Message is the messages context's aggregate root: one persisted message with
 // its conversation-local seq and its content value object.
 type Message struct {
-	ID               MessageID
+	ID MessageID
+	// PublicID is the external server_msg_id (msg_<22 base62>). It is minted at
+	// write time and persisted next to the internal bigint id.
+	PublicID         string
 	ClientMsgID      string
 	SenderID         string
 	ReceiverID       string
@@ -178,12 +181,27 @@ type Message struct {
 	// is used for fan-out and is never persisted (the stored fan-out derives
 	// from the conversation, not from a per-message column).
 	Participants []string
+
+	// ConversationPublicID is the wire form of ConversationID: the same
+	// group:/single: shape, but with public components (grp_/hum_). Storage and
+	// conversation_threads keep the internal form.
+	ConversationPublicID string
+
+	// Public projections of the cross-domain ids, filled on the read/delivery
+	// path by the public-id directory. They are never persisted on the message
+	// row (the owning tables hold the public_id columns).
+	SenderPublicID   string
+	ReceiverPublicID string
+	GroupPublicID    string
+	AgentPublicID    string
+	TriggerPublicID  string
 }
 
 // NewMessageParams is the constructor input for a brand new (unsequenced)
 // message.
 type NewMessageParams struct {
 	ID             MessageID
+	PublicID       string
 	ClientMsgID    string
 	SenderID       string
 	ReceiverID     string
@@ -203,6 +221,7 @@ type NewMessageParams struct {
 func NewMessage(params NewMessageParams) (*Message, error) {
 	message := &Message{
 		ID:             params.ID,
+		PublicID:       params.PublicID,
 		ClientMsgID:    params.ClientMsgID,
 		SenderID:       params.SenderID,
 		ReceiverID:     params.ReceiverID,

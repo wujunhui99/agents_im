@@ -1,6 +1,7 @@
 package logic
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	stdmail "net/mail"
@@ -11,7 +12,10 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/idgen"
 	sharemodel "github.com/wujunhui99/agents_im/pkg/model"
+	"github.com/wujunhui99/agents_im/pkg/publicid"
+	"github.com/wujunhui99/agents_im/pkg/publicid/pg"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/user/model"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/user/svc"
 )
 
 // parseEmailVerifiedAt 解析 wire 上的 RFC3339 email_verified_at（空串=未验证→NULL）。
@@ -243,4 +247,45 @@ func mapReadError(err error) error {
 		return apperror.NotFound("account not found")
 	}
 	return err
+}
+
+// resolveUserRef turns an inbound hum_... public id into the internal account id;
+// a legacy numeric id passes through. The 180-day compatibility window accepts
+// both representations everywhere.
+func resolveUserRef(ctx context.Context, svcCtx *svc.ServiceContext, ref string) (string, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" || !publicid.IsPublicID(ref) {
+		return ref, nil
+	}
+	if svcCtx == nil || svcCtx.Directory == nil {
+		return "", apperror.Internal("public id directory is not configured")
+	}
+	resolved, err := svcCtx.Directory.Account(ctx, ref)
+	if err != nil {
+		if errors.Is(err, publicidpg.ErrNotFound) {
+			return "", apperror.NotFound("account not found")
+		}
+		return "", apperror.Internal("resolve user id")
+	}
+	return resolved.Internal, nil
+}
+
+// resolveMediaRef turns an inbound med_... public id into the internal bigint id;
+// a legacy decimal id passes through.
+func resolveMediaRef(ctx context.Context, svcCtx *svc.ServiceContext, ref string) (string, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" || !publicid.IsPublicID(ref) {
+		return ref, nil
+	}
+	if svcCtx == nil || svcCtx.Directory == nil {
+		return "", apperror.Internal("public id directory is not configured")
+	}
+	resolved, err := svcCtx.Directory.Media(ctx, ref)
+	if err != nil {
+		if errors.Is(err, publicidpg.ErrNotFound) {
+			return "", apperror.NotFound("media not found")
+		}
+		return "", apperror.Internal("resolve media id")
+	}
+	return resolved.Internal, nil
 }

@@ -21,7 +21,7 @@ func NewListGroupsLogic(ctx context.Context, svcCtx *svc.ServiceContext) *ListGr
 }
 
 func (l *ListGroupsLogic) ListGroups(in *groups.ListGroupsRequest) (*groups.ListGroupsResponse, error) {
-	userID, err := validateRequiredID(in.GetUserId(), "user_id")
+	userID, err := resolveAccountID(l.ctx, l.svcCtx, in.GetUserId(), "user_id")
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}

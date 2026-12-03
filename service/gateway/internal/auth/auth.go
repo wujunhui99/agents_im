@@ -32,9 +32,10 @@ import (
 // go-zero jwt middleware used, so downstream code (pkg/ctxuser,
 // pkg/middleware.DeviceAuthMiddleware semantics) is unchanged.
 const (
-	UserIDClaim    = ctxuser.UserIDClaim
-	SessionIDClaim = "session_id"
-	DeviceClaim    = "device_type"
+	UserIDClaim       = ctxuser.UserIDClaim
+	PublicUserIDClaim = ctxuser.PublicUserIDClaim
+	SessionIDClaim    = "session_id"
+	DeviceClaim       = "device_type"
 )
 
 // Authenticator validates JWT tokens and their active (jti) sessions.
@@ -133,6 +134,11 @@ func WithClaims(ctx context.Context, claims token.Claims) context.Context {
 		ctx = context.Background()
 	}
 	ctx = context.WithValue(ctx, UserIDClaim, claims.UserID)
+	publicUserID := claims.PublicUserID
+	if strings.TrimSpace(publicUserID) == "" {
+		publicUserID = claims.UserID
+	}
+	ctx = context.WithValue(ctx, PublicUserIDClaim, publicUserID)
 	ctx = context.WithValue(ctx, SessionIDClaim, claims.JTI)
 	ctx = context.WithValue(ctx, DeviceClaim, claims.Device)
 	return ctx

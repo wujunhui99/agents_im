@@ -25,14 +25,20 @@ func NewGetFriendshipLogic(ctx context.Context, svcCtx *svc.ServiceContext) *Get
 // GetFriendship 查询 user_id 视角下与 friend_id 的关系：命中正向行直接返回；
 // 仅有反向 pending（对方发来未处理的请求）则合成一条 pending；都没有则返回 none。
 func (l *GetFriendshipLogic) GetFriendship(in *friends.GetFriendshipRequest) (*friends.GetFriendshipResponse, error) {
-	userID, friendID, err := validateFriendshipPair(in.GetUserId(), in.GetFriendId())
+	userID, friendID, err := resolveFriendshipPair(l.ctx, l.svcCtx, in.GetUserId(), in.GetFriendId())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
+	publicUsers, err := accountPublicIDs(l.ctx, l.svcCtx, []string{userID, friendID})
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	publicUserID := publicIDOrInternal(publicUsers, userID)
+	publicFriendID := publicIDOrInternal(publicUsers, friendID)
 
 	row, err := l.svcCtx.FriendshipModel.FindOneByAccountIdFriendAccountId(l.ctx, userID, friendID)
 	if err == nil {
-		return &friends.GetFriendshipResponse{Friendship: toFriendship(row)}, nil
+		return &friends.GetFriendshipResponse{Friendship: friendshipFromRow(row, publicUsers)}, nil
 	}
 	if !errors.Is(err, model.ErrNotFound) {
 		return nil, rpcerror.ToStatus(err)
@@ -40,12 +46,12 @@ func (l *GetFriendshipLogic) GetFriendship(in *friends.GetFriendshipRequest) (*f
 
 	reverse, reverseErr := l.svcCtx.FriendshipModel.FindOneByAccountIdFriendAccountId(l.ctx, friendID, userID)
 	if reverseErr == nil && reverse.Status == model.FriendshipStatusPending {
-		view := friendshipView(userID, friendID, model.FriendshipStatusPending, reverse.CreatedAt, reverse.UpdatedAt)
+		view := friendshipView(userID, friendID, publicUserID, publicFriendID, model.FriendshipStatusPending, reverse.CreatedAt, reverse.UpdatedAt)
 		return &friends.GetFriendshipResponse{Friendship: view}, nil
 	}
 	if reverseErr != nil && !errors.Is(reverseErr, model.ErrNotFound) {
 		return nil, rpcerror.ToStatus(reverseErr)
 	}
 
-	return &friends.GetFriendshipResponse{Friendship: noneFriendship(userID, friendID)}, nil
+	return &friends.GetFriendshipResponse{Friendship: noneFriendship(userID, friendID, publicUserID, publicFriendID)}, nil
 }

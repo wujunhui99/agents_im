@@ -66,6 +66,11 @@ func (l *SendMessageLogic) SendMessage(in *msg.SendMessageRequest) (*msg.SendMes
 	if err != nil {
 		return nil, grpcapi.MapError(err)
 	}
+	if l.svcCtx.PublicMap != nil && result.Message != nil {
+		// afterCommit already enriched it for delivery; repeat here so the ACK is
+		// correct even when no delivery publisher is wired (tests/preview).
+		l.svcCtx.PublicMap.Enrich(l.ctx, result.Message)
+	}
 	return &msg.SendMessageResponse{
 		Message:      domainMessageToPB(result.Message),
 		Deduplicated: result.Deduplicated,
@@ -73,7 +78,11 @@ func (l *SendMessageLogic) SendMessage(in *msg.SendMessageRequest) (*msg.SendMes
 }
 
 func (l *SendMessageLogic) normalize(in *msg.SendMessageRequest) (normalizedSend, error) {
-	senderID, err := normalizeMessageConversationComponentID(in.GetSenderId(), "sender_id")
+	senderRef, err := normalizeMessageConversationComponentID(in.GetSenderId(), "sender_id")
+	if err != nil {
+		return normalizedSend{}, err
+	}
+	senderID, err := resolveAccountRef(l.ctx, l.svcCtx, senderRef, "sender_id")
 	if err != nil {
 		return normalizedSend{}, err
 	}
@@ -94,13 +103,31 @@ func (l *SendMessageLogic) normalize(in *msg.SendMessageRequest) (normalizedSend
 		ContentType: contentType,
 		Content:     content,
 	}
-	if err := applyMessageOriginMetadata(&ns, in.GetMessageOrigin(), in.GetAgentAccountId(), in.GetTriggerServerMsgId(), in.GetAgentRunId(), in.GetAllowRecursiveTrigger()); err != nil {
+	agentAccountID := strings.TrimSpace(in.GetAgentAccountId())
+	if agentAccountID != "" {
+		agentAccountID, err = resolveAccountRef(l.ctx, l.svcCtx, agentAccountID, "agent_account_id")
+		if err != nil {
+			return normalizedSend{}, err
+		}
+	}
+	triggerServerMsgID := strings.TrimSpace(in.GetTriggerServerMsgId())
+	if triggerServerMsgID != "" {
+		triggerServerMsgID, err = resolveMessageRef(l.ctx, l.svcCtx, triggerServerMsgID)
+		if err != nil {
+			return normalizedSend{}, err
+		}
+	}
+	if err := applyMessageOriginMetadata(&ns, in.GetMessageOrigin(), agentAccountID, triggerServerMsgID, in.GetAgentRunId(), in.GetAllowRecursiveTrigger()); err != nil {
 		return normalizedSend{}, err
 	}
 
 	switch chatType {
 	case string(domainmodel.ChatTypeSingle):
-		receiverID, err := normalizeMessageConversationComponentID(in.GetReceiverId(), "receiver_id")
+		receiverRef, err := normalizeMessageConversationComponentID(in.GetReceiverId(), "receiver_id")
+		if err != nil {
+			return normalizedSend{}, err
+		}
+		receiverID, err := resolveAccountRef(l.ctx, l.svcCtx, receiverRef, "receiver_id")
 		if err != nil {
 			return normalizedSend{}, err
 		}
@@ -123,7 +150,11 @@ func (l *SendMessageLogic) normalize(in *msg.SendMessageRequest) (normalizedSend
 		}
 		ns.ConversationID = conversationID.String()
 	case string(domainmodel.ChatTypeGroup):
-		groupID, err := normalizeMessageConversationComponentID(in.GetGroupId(), "group_id")
+		groupRef, err := normalizeMessageConversationComponentID(in.GetGroupId(), "group_id")
+		if err != nil {
+			return normalizedSend{}, err
+		}
+		groupID, err := resolveGroupRef(l.ctx, l.svcCtx, groupRef, "group_id")
 		if err != nil {
 			return normalizedSend{}, err
 		}

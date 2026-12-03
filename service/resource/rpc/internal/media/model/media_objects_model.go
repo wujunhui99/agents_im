@@ -42,15 +42,18 @@ func NewMediaObjectsModel(conn sqlx.SqlConn) MediaObjectsModel {
 func (m *customMediaObjectsModel) CreateMediaObject(ctx context.Context, data *MediaObjects) (*MediaObjects, error) {
 	// 只写业务列，storage_provider/expires_at 交给 DB 默认（见 001_init）。digest_algo 显式写入
 	// （pending tmp 行传 0；秒传 ready 行传 SHA256，object_key 已是 agents_im/{sha256}）。
+	// public_id（issue #704）由 logic 用 publicid.New(KindMed) 生成后随行写入；列有 unique 索引，
+	// 每条新行都必须带上自己的 public_id。
 	query := fmt.Sprintf(`insert into %s
   (media_id, uploader_id, bucket, object_key, original_filename, content_type,
-   size_bytes, purpose, status, metadata, digest_algo)
-values ($1, $2, $3, $4, $5, $6, $7, $8::smallint, $9::smallint, $10::jsonb, $11::smallint)
+   size_bytes, purpose, status, metadata, digest_algo, public_id)
+values ($1, $2, $3, $4, $5, $6, $7, $8::smallint, $9::smallint, $10::jsonb, $11::smallint, $12)
 returning %s`, m.table, mediaObjectsRows)
 	var resp MediaObjects
 	err := m.conn.QueryRowCtx(ctx, &resp, query,
 		data.MediaId, data.UploaderId, data.Bucket, data.ObjectKey, data.OriginalFilename,
-		data.ContentType, data.SizeBytes, data.Purpose, data.Status, data.Metadata, data.DigestAlgo)
+		data.ContentType, data.SizeBytes, data.Purpose, data.Status, data.Metadata, data.DigestAlgo,
+		data.PublicId)
 	switch err {
 	case nil:
 		return &resp, nil

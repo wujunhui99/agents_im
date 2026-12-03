@@ -13,16 +13,18 @@ func toUserResponse(ap *model.AccountProfile) *userpb.UserResponse {
 
 func toUserEntity(ap *model.AccountProfile) *userpb.UserEntity {
 	return &userpb.UserEntity{
-		UserId:        ap.AccountID,
-		DisplayName:   ap.DisplayName,
-		Name:          ap.Name,
-		Gender:        genderFromDB(ap.Gender),
-		BirthDate:     ap.BirthDate,
-		Region:        ap.Region,
-		AccountType:   accountTypeFromDB(ap.AccountType),
-		AvatarMediaId: model.FormatAvatarMediaID(ap.AvatarMediaID),
-		Email:         ap.EmailNormalized,
-		AvatarUrl:     ap.AvatarURL,
+		UserId:              ap.AccountID,
+		PublicUserId:        ap.PublicID,
+		PublicAvatarMediaId: ap.AvatarPublicID,
+		DisplayName:         ap.DisplayName,
+		Name:                ap.Name,
+		Gender:              genderFromDB(ap.Gender),
+		BirthDate:           ap.BirthDate,
+		Region:              ap.Region,
+		AccountType:         accountTypeFromDB(ap.AccountType),
+		AvatarMediaId:       model.FormatAvatarMediaID(ap.AvatarMediaID),
+		Email:               ap.EmailNormalized,
+		AvatarUrl:           ap.AvatarURL,
 		// transport 的 created_at/updated_at 取 profile 时间戳（与 monolith 行为一致）。
 		CreatedAt: unixMilli(ap.ProfileCreatedAt),
 		UpdatedAt: unixMilli(ap.ProfileUpdatedAt),

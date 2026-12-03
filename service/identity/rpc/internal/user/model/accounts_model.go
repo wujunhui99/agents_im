@@ -3,7 +3,6 @@ package model
 import (
 	"context"
 	"database/sql"
-	"strconv"
 	"strings"
 	"time"
 
@@ -16,6 +15,7 @@ var _ AccountsModel = (*customAccountsModel)(nil)
 // birth_date 经 coalesce 取成字符串（NULL 取空串），避免 date 类型在传输层来回转换。
 type AccountProfile struct {
 	AccountID        string       `db:"account_id"`
+	PublicID         string       `db:"public_id"`
 	AccountType      int64        `db:"account_type"`
 	EmailNormalized  string       `db:"email_normalized"`
 	EmailVerifiedAt  sql.NullTime `db:"email_verified_at"`
@@ -27,6 +27,7 @@ type AccountProfile struct {
 	BirthDate        string       `db:"birth_date"`
 	Region           string       `db:"region"`
 	AvatarMediaID    int64        `db:"avatar_media_id"`
+	AvatarPublicID   string       `db:"avatar_public_id"`
 	AvatarURL        string       `db:"avatar_url"`
 	ProfileCreatedAt time.Time    `db:"profile_created_at"`
 	ProfileUpdatedAt time.Time    `db:"profile_updated_at"`
@@ -70,12 +71,14 @@ type (
 
 const accountProfileSelectPrefix = `
 select
-  a.account_id, a.account_type, a.email_normalized, a.email_verified_at,
+  a.account_id, a.public_id, a.account_type, a.email_normalized, a.email_verified_at,
   a.created_at as account_created_at, a.updated_at as account_updated_at,
-  p.display_name, p.name, p.gender, coalesce(p.birth_date::text, '') as birth_date, p.region, p.avatar_media_id, p.avatar_url,
+  p.display_name, p.name, p.gender, coalesce(p.birth_date::text, '') as birth_date, p.region, p.avatar_media_id,
+  coalesce(m.public_id, '') as avatar_public_id, p.avatar_url,
   p.created_at as profile_created_at, p.updated_at as profile_updated_at
 from accounts a
 join profiles p on p.account_id = a.account_id
+left join media_objects m on m.media_id = p.avatar_media_id
 `
 
 // NewAccountsModel returns a model for the database table.
@@ -95,14 +98,14 @@ func (m *customAccountsModel) Transact(ctx context.Context, fn func(ctx context.
 
 func (m *customAccountsModel) InsertAccount(ctx context.Context, data *Accounts) (sql.Result, error) {
 	return m.conn.ExecCtx(ctx, `
-insert into accounts (account_id, account_type, email_normalized, email_verified_at)
-values ($1, $2, $3, $4)`,
-		data.AccountId, data.AccountType, data.EmailNormalized, data.EmailVerifiedAt)
+insert into accounts (account_id, public_id, account_type, email_normalized, email_verified_at)
+values ($1, $2, $3, $4, $5)`,
+		data.AccountId, data.PublicId, data.AccountType, data.EmailNormalized, data.EmailVerifiedAt)
 }
 
 func (m *customAccountsModel) FindAccountProfileByID(ctx context.Context, accountID string) (*AccountProfile, error) {
 	var resp AccountProfile
-	err := m.conn.QueryRowCtx(ctx, &resp, accountProfileSelectPrefix+"where a.account_id = $1", accountID)
+	err := m.conn.QueryRowCtx(ctx, &resp, accountProfileSelectPrefix+"where a.account_id = $1 or a.public_id = $1", accountID)
 	switch err {
 	case nil:
 		return &resp, nil
@@ -127,10 +130,10 @@ func (m *customAccountsModel) FindAccountProfileByEmail(ctx context.Context, ema
 }
 
 func (m *customAccountsModel) ListAccountProfilesByIDs(ctx context.Context, accountIDs []string) ([]*AccountProfile, error) {
-	placeholders := make([]string, 0, len(accountIDs))
-	args := make([]any, 0, len(accountIDs))
 	seen := make(map[string]struct{}, len(accountIDs))
+	refs := make([]string, 0, len(accountIDs))
 	for _, id := range accountIDs {
+		id = strings.TrimSpace(id)
 		if id == "" {
 			continue
 		}
@@ -138,16 +141,15 @@ func (m *customAccountsModel) ListAccountProfilesByIDs(ctx context.Context, acco
 			continue
 		}
 		seen[id] = struct{}{}
-		args = append(args, id)
-		placeholders = append(placeholders, "$"+strconv.Itoa(len(args)))
+		refs = append(refs, id)
 	}
-	if len(args) == 0 {
+	if len(refs) == 0 {
 		return nil, nil
 	}
 
-	query := accountProfileSelectPrefix + "where a.account_id in (" + strings.Join(placeholders, ",") + ")"
+	query := accountProfileSelectPrefix + "where a.account_id = any($1::text[]) or a.public_id = any($1::text[])"
 	var resp []*AccountProfile
-	if err := m.conn.QueryRowsCtx(ctx, &resp, query, args...); err != nil {
+	if err := m.conn.QueryRowsCtx(ctx, &resp, query, refs); err != nil {
 		return nil, err
 	}
 	return resp, nil
@@ -174,6 +176,7 @@ func (m *customAccountsModel) SearchAccountProfiles(ctx context.Context, query s
 	like := "%" + query + "%"
 	sql := accountProfileSelectPrefix + `where $1 = ''
    or lower(a.account_id) like $2
+   or lower(a.public_id) like $2
    or lower(a.email_normalized) like $2
    or lower(p.display_name) like $2
    or lower(p.name) like $2

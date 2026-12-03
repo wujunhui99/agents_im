@@ -18,7 +18,7 @@ func authResp(result *authpb.AuthResponse) (*types.AuthResp, error) {
 		Code:    string(apperror.CodeOK),
 		Message: "ok",
 		Data: types.AuthData{
-			UserID: result.GetUserId(),
+			UserID: publicOrInternal(result.GetPublicUserId(), result.GetUserId()),
 			// Deprecated alias：一个发布周期内让旧客户端仍能显示账号（值 = email）。
 			Identifier:    result.GetEmail(),
 			Email:         result.GetEmail(),
@@ -28,12 +28,19 @@ func authResp(result *authpb.AuthResponse) (*types.AuthResp, error) {
 			BirthDate:     result.GetBirthDate(),
 			Region:        result.GetRegion(),
 			AccountType:   result.GetAccountType(),
-			AvatarMediaID: result.GetAvatarMediaId(),
+			AvatarMediaID: publicOrInternal(result.GetPublicAvatarMediaId(), result.GetAvatarMediaId()),
 			AvatarURL:     result.GetAvatarUrl(),
 			Token:         result.GetToken(),
 			ExpiresAt:     result.GetExpiresAt(),
 		},
 	}, nil
+}
+
+func publicOrInternal(public, internal string) string {
+	if v := strings.TrimSpace(public); v != "" {
+		return v
+	}
+	return strings.TrimSpace(internal)
 }
 
 func apiError(err error) error {

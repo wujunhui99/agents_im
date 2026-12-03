@@ -189,6 +189,8 @@ github.com/wujunhui99/agents_im_protocol v0.5.0 h1:a9vs77c3RetwjBVMLfQpiPRs9hROs
 github.com/wujunhui99/agents_im_protocol v0.5.0/go.mod h1:9IFkrvlQ/GoosgeBeN2o4T+wtSPw2iRh0cLeq/ht02c=
 github.com/wujunhui99/agents_im_protocol v0.6.0 h1:6gHwBSqVgD/kiAOBn7DRKjC7Ahcr6hG2V+l3wOygsc4=
 github.com/wujunhui99/agents_im_protocol v0.6.0/go.mod h1:9IFkrvlQ/GoosgeBeN2o4T+wtSPw2iRh0cLeq/ht02c=
+github.com/wujunhui99/agents_im_protocol v0.7.0 h1:Rz/ohG1mG1e2Ja7yuohk2OrQG7yfWu3K/I4VyFgI8Wk=
+github.com/wujunhui99/agents_im_protocol v0.7.0/go.mod h1:9IFkrvlQ/GoosgeBeN2o4T+wtSPw2iRh0cLeq/ht02c=
 github.com/x448/float16 v0.8.4 h1:qLwI1I70+NjRFUR3zs1JPUCgaCXSh3SW62uAKT1mSBM=
 github.com/x448/float16 v0.8.4/go.mod h1:14CWIYCyZA/cWjXOioeEpHeN/83MdbZDRQHoFcYsOfg=
 github.com/yuin/goldmark v1.1.27/go.mod h1:3hX8gzYuyVAZsxl0MRgGTJEmQBFcNTphYh9decYSb74=

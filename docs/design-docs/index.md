@@ -27,6 +27,7 @@
 - [websocket-gateway.md](./websocket-gateway.md)：WebSocket Gateway 第一阶段真实入口、JWT handshake、connection manager 和 command router
 - [adapter-layer-framework-research.md](./adapter-layer-framework-research.md)：适配器层框架选型调研（go-zero / gin / echo / chi / fiber / goframe / kratos / net-http+grpc-go）与分阶段迁移路径（截至 2026-11-30）
 - [clink-user-id-research.md](./clink-user-id-research.md)：clink 用户/客户 ID、wallet 关系、email 唯一性与对外 ID 格式调研（issue #704，2026-12-02）
+- [public-id.md](./public-id.md)：双层 ID — 内部雪花主键 + 对外 `<prefix>_<22 base62>`（hum_/grp_/msg_/med_，Phase 2 conv_/agt_/bot_）、迁移/兼容/回滚（issue #704）
 - [websocket-production-runbook.md](./websocket-production-runbook.md)：生产 WebSocket、message-transfer fanout 与 k8s/Ingress/ConfigMap 排查坑位手册
 - [websocket-reconnect-sync.md](./websocket-reconnect-sync.md)：WebSocket 重连、缺失消息同步、稳定 ACK error envelope 和重复拉取契约
 - [message-transfer-worker.md](./message-transfer-worker.md)：Message Transfer worker 第一阶段事件消费、投递调度和重试契约

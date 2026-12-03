@@ -6,7 +6,6 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/service/social/rpc/internal/groups/model"
-	groups "github.com/wujunhui99/agents_im_protocol/groups/v1"
 )
 
 const maxGroupMembersV1 = 200
@@ -134,22 +133,23 @@ func notFoundAs(err error, msg string) error {
 }
 
 // addActiveMember 把 userID 加入群（AddMember/JoinGroup 共用）：已是 active 成员则原样返回
-// 并标记 AlreadyMember；否则校验成员上限后 upsert 为 active（creator 取 owner 角色，其余 member）。
-func addActiveMember(ctx context.Context, m model.GroupMembersModel, group *model.Groups, userID string) (*groups.MemberResponse, error) {
+// 并标记 alreadyMember；否则校验成员上限后 upsert 为 active（creator 取 owner 角色，其余 member）。
+// 返回行而非 proto，公共 id 由 Logic 层统一补齐（issue #704）。
+func addActiveMember(ctx context.Context, m model.GroupMembersModel, group *model.Groups, userID string) (*model.GroupMembers, bool, error) {
 	existing, err := m.FindOneByGroupIdAccountId(ctx, group.GroupId, userID)
 	if err == nil && existing.Status == model.MemberStatusActive {
-		return &groups.MemberResponse{Member: toGroupMember(existing), AlreadyMember: true}, nil
+		return existing, true, nil
 	}
 	if err != nil && !errors.Is(err, model.ErrNotFound) {
-		return nil, err
+		return nil, false, err
 	}
 
 	members, err := m.FindActiveByGroup(ctx, group.GroupId)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if len(members) >= maxGroupMembersV1 {
-		return nil, apperror.InvalidArgument("group member limit is 200")
+		return nil, false, apperror.InvalidArgument("group member limit is 200")
 	}
 
 	role := model.MemberRoleMember
@@ -158,7 +158,7 @@ func addActiveMember(ctx context.Context, m model.GroupMembersModel, group *mode
 	}
 	row, err := m.UpsertActiveMember(ctx, group.GroupId, userID, role)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return &groups.MemberResponse{Member: toGroupMember(row), AlreadyMember: false}, nil
+	return row, false, nil
 }

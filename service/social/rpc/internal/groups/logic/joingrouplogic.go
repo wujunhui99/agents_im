@@ -21,11 +21,11 @@ func NewJoinGroupLogic(ctx context.Context, svcCtx *svc.ServiceContext) *JoinGro
 }
 
 func (l *JoinGroupLogic) JoinGroup(in *groups.JoinGroupRequest) (*groups.MemberResponse, error) {
-	groupID, err := validateRequiredID(in.GetGroupId(), "group_id")
+	groupID, err := resolveGroupID(l.ctx, l.svcCtx, in.GetGroupId())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	userID, err := validateRequiredID(in.GetUserId(), "user_id")
+	userID, err := resolveAccountID(l.ctx, l.svcCtx, in.GetUserId(), "user_id")
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
@@ -35,7 +35,11 @@ func (l *JoinGroupLogic) JoinGroup(in *groups.JoinGroupRequest) (*groups.MemberR
 		return nil, rpcerror.ToStatus(notFoundAs(err, "group not found"))
 	}
 
-	resp, err := addActiveMember(l.ctx, l.svcCtx.GroupMembersModel, group, userID)
+	member, alreadyMember, err := addActiveMember(l.ctx, l.svcCtx.GroupMembersModel, group, userID)
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	resp, err := memberResponse(l.ctx, l.svcCtx, group, member, alreadyMember)
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}

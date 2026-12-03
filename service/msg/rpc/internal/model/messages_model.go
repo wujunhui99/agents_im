@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/wujunhui99/agents_im/pkg/publicid"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
@@ -86,16 +87,23 @@ func (m *customMessagesModel) FindBySenderClient(ctx context.Context, senderID, 
 }
 
 func (m *customMessagesModel) InsertReturning(ctx context.Context, data *Messages) (*Messages, error) {
+	if strings.TrimSpace(data.PublicId) == "" {
+		publicID, err := publicid.New(publicid.KindMsg)
+		if err != nil {
+			return nil, err
+		}
+		data.PublicId = publicID
+	}
 	query := fmt.Sprintf(`insert into %s (
-	  message_id, client_msg_id, sender_account_id, conversation_id, seq, conversation_type,
+	  message_id, public_id, client_msg_id, sender_account_id, conversation_id, seq, conversation_type,
 	  receiver_account_id, group_id, content_type, content, message_origin, agent_account_id,
 	  trigger_message_id, agent_run_id, allow_recursive_trigger, payload_hash, client_send_time
 )
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13, $14, $15, $16, $17)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14, $15, $16, $17, $18)
 returning %s`, m.table, messagesRows)
 	var resp Messages
 	if err := m.conn.QueryRowCtx(ctx, &resp, query,
-		data.MessageId, data.ClientMsgId, data.SenderAccountId, data.ConversationId, data.Seq, data.ConversationType,
+		data.MessageId, data.PublicId, data.ClientMsgId, data.SenderAccountId, data.ConversationId, data.Seq, data.ConversationType,
 		data.ReceiverAccountId, data.GroupId, data.ContentType, data.Content, data.MessageOrigin, data.AgentAccountId,
 		data.TriggerMessageId, data.AgentRunId, data.AllowRecursiveTrigger, data.PayloadHash, data.ClientSendTime); err != nil {
 		return nil, err
@@ -112,10 +120,17 @@ func (m *customMessagesModel) InsertBatchReturning(ctx context.Context, rows []*
 	}
 
 	values := make([]string, 0, len(rows))
-	args := make([]any, 0, len(rows)*17)
+	args := make([]any, 0, len(rows)*18)
 	for i, row := range rows {
 		if row == nil {
 			return nil, fmt.Errorf("insert batch row %d is nil", i)
+		}
+		if strings.TrimSpace(row.PublicId) == "" {
+			publicID, err := publicid.New(publicid.KindMsg)
+			if err != nil {
+				return nil, err
+			}
+			row.PublicId = publicID
 		}
 		clause, next := appendMessageValues(args, row, len(args)+1)
 		values = append(values, clause)
@@ -123,7 +138,7 @@ func (m *customMessagesModel) InsertBatchReturning(ctx context.Context, rows []*
 	}
 
 	query := fmt.Sprintf(`insert into %s (
-  message_id, client_msg_id, sender_account_id, conversation_id, seq, conversation_type,
+  message_id, public_id, client_msg_id, sender_account_id, conversation_id, seq, conversation_type,
   receiver_account_id, group_id, content_type, content, message_origin, agent_account_id,
   trigger_message_id, agent_run_id, allow_recursive_trigger, payload_hash, client_send_time
 )
@@ -136,20 +151,20 @@ returning %s`, m.table, strings.Join(values, ", "), messagesRows)
 	return inserted, nil
 }
 
-// appendMessageValues appends one `($n, ..., $n+16)` tuple plus its args.
+// appendMessageValues appends one `($n, ..., $n+17)` tuple plus its args.
 // content is cast with ::jsonb so pgx sends the JSON text as jsonb, matching
 // InsertReturning's wire shape.
 func appendMessageValues(args []any, data *Messages, start int) (string, []any) {
-	placeholders := make([]string, 0, 17)
-	for i := 0; i < 17; i++ {
+	placeholders := make([]string, 0, 18)
+	for i := 0; i < 18; i++ {
 		placeholder := fmt.Sprintf("$%d", start+i)
-		if i == 9 { // content
+		if i == 10 { // content
 			placeholder += "::jsonb"
 		}
 		placeholders = append(placeholders, placeholder)
 	}
 	args = append(args,
-		data.MessageId, data.ClientMsgId, data.SenderAccountId, data.ConversationId, data.Seq, data.ConversationType,
+		data.MessageId, data.PublicId, data.ClientMsgId, data.SenderAccountId, data.ConversationId, data.Seq, data.ConversationType,
 		data.ReceiverAccountId, data.GroupId, data.ContentType, data.Content, data.MessageOrigin, data.AgentAccountId,
 		data.TriggerMessageId, data.AgentRunId, data.AllowRecursiveTrigger, data.PayloadHash, data.ClientSendTime)
 	return "(" + strings.Join(placeholders, ", ") + ")", args

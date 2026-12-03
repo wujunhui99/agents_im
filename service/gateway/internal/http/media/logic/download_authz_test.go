@@ -23,15 +23,22 @@ const (
 // --- fakes（窄接口，各只实现一个方法）---
 
 type fakeMediaMeta struct {
-	uploader string
-	err      error
+	uploader      string
+	mediaID       string
+	publicMediaID string
+	err           error
 }
 
 func (f fakeMediaMeta) GetMedia(_ context.Context, _ *mediaclient.GetMediaRequest, _ ...grpc.CallOption) (*mediaclient.MediaObject, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
-	return &mediaclient.MediaObject{OwnerUserId: f.uploader, Status: "ready"}, nil
+	return &mediaclient.MediaObject{
+		MediaId:       f.mediaID,
+		PublicMediaId: f.publicMediaID,
+		OwnerUserId:   f.uploader,
+		Status:        "ready",
+	}, nil
 }
 
 type fakeMessageRef struct {
@@ -129,4 +136,19 @@ func TestAuthorizeDownloadGroupNonMemberForbidden(t *testing.T) {
 	msg := fakeMessageRef{chatType: chatTypeGroup, groupID: azGroupID, mediaID: azMediaID}
 	err := runAuthz(t, azRequester, azMediaID, azMsgID, fakeMediaMeta{uploader: azUploader}, msg, fakeFriendship{}, fakeMembership{allow: map[string]bool{}})
 	wantForbidden(t, err)
+}
+
+// 入站 media_id 可以是 public（med_...）或旧数字；链路校验必须在统一表示上比较。
+func TestAuthorizeDownloadAcceptsPublicAndLegacyMediaID(t *testing.T) {
+	const publicMediaID = "med_AAAAAAAAAAAAAAAAAAAAAA"
+	const legacyMediaID = "58537781550383104"
+	msg := fakeMessageRef{chatType: chatTypeSingle, peer: azUploader, mediaID: publicMediaID}
+	friend := fakeFriendship{allow: map[string]bool{azRequester + "|" + azUploader: true}}
+
+	for _, requested := range []string{publicMediaID, legacyMediaID} {
+		meta := fakeMediaMeta{uploader: azUploader, mediaID: legacyMediaID, publicMediaID: publicMediaID}
+		if err := runAuthz(t, azRequester, requested, azMsgID, meta, msg, friend, fakeMembership{}); err != nil {
+			t.Fatalf("request media_id %q should be allowed: %v", requested, err)
+		}
+	}
 }

@@ -50,6 +50,7 @@ func (m *fakeAccountsModel) InsertAccount(_ context.Context, data *model.Account
 		m.store.byID[data.AccountId] = rec
 	}
 	rec.AccountID = data.AccountId
+	rec.PublicID = data.PublicId
 	rec.AccountType = data.AccountType
 	rec.EmailNormalized = data.EmailNormalized
 	rec.EmailVerifiedAt = data.EmailVerifiedAt
@@ -62,6 +63,12 @@ func (m *fakeAccountsModel) FindAccountProfileByID(_ context.Context, accountID 
 	if rec, ok := m.store.byID[accountID]; ok {
 		clone := *rec
 		return &clone, nil
+	}
+	for _, rec := range m.store.byID {
+		if rec.PublicID == accountID {
+			clone := *rec
+			return &clone, nil
+		}
 	}
 	return nil, model.ErrNotFound
 }
@@ -86,16 +93,31 @@ func (m *fakeAccountsModel) ExistsByEmail(_ context.Context, email string) (bool
 }
 
 func (m *fakeAccountsModel) ListAccountProfilesByIDs(_ context.Context, accountIDs []string) ([]*model.AccountProfile, error) {
-	seen := map[string]struct{}{}
+	seenRefs := map[string]struct{}{}
+	seenAccounts := map[string]struct{}{}
 	out := make([]*model.AccountProfile, 0, len(accountIDs))
+	appendOnce := func(rec *model.AccountProfile) {
+		if _, dup := seenAccounts[rec.AccountID]; dup {
+			return
+		}
+		seenAccounts[rec.AccountID] = struct{}{}
+		clone := *rec
+		out = append(out, &clone)
+	}
 	for _, id := range accountIDs {
-		if _, dup := seen[id]; dup {
+		if _, dup := seenRefs[id]; dup {
 			continue
 		}
-		seen[id] = struct{}{}
+		seenRefs[id] = struct{}{}
 		if rec, ok := m.store.byID[id]; ok {
-			clone := *rec
-			out = append(out, &clone)
+			appendOnce(rec)
+			continue
+		}
+		for _, rec := range m.store.byID {
+			if rec.PublicID == id {
+				appendOnce(rec)
+				break
+			}
 		}
 	}
 	return out, nil
@@ -121,6 +143,7 @@ func (m *fakeAccountsModel) SearchAccountProfiles(_ context.Context, query strin
 	for _, rec := range m.store.byID {
 		if query == "" ||
 			strings.Contains(strings.ToLower(rec.AccountID), query) ||
+			strings.Contains(strings.ToLower(rec.PublicID), query) ||
 			strings.Contains(strings.ToLower(rec.EmailNormalized), query) ||
 			strings.Contains(strings.ToLower(rec.DisplayName), query) ||
 			strings.Contains(strings.ToLower(rec.Name), query) {
@@ -150,6 +173,9 @@ func (m *fakeAccountsModel) FindOne(context.Context, string) (*model.Accounts, e
 }
 func (m *fakeAccountsModel) FindOneByEmailNormalized(context.Context, string) (*model.Accounts, error) {
 	panic("fakeAccountsModel.FindOneByEmailNormalized: unused")
+}
+func (m *fakeAccountsModel) FindOneByPublicId(context.Context, string) (*model.Accounts, error) {
+	panic("fakeAccountsModel.FindOneByPublicId: unused")
 }
 func (m *fakeAccountsModel) Update(context.Context, *model.Accounts) error {
 	panic("fakeAccountsModel.Update: unused")

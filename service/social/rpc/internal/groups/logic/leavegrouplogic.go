@@ -22,11 +22,11 @@ func NewLeaveGroupLogic(ctx context.Context, svcCtx *svc.ServiceContext) *LeaveG
 }
 
 func (l *LeaveGroupLogic) LeaveGroup(in *groups.LeaveGroupRequest) (*groups.MemberResponse, error) {
-	groupID, err := validateRequiredID(in.GetGroupId(), "group_id")
+	groupID, err := resolveGroupID(l.ctx, l.svcCtx, in.GetGroupId())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	userID, err := validateRequiredID(in.GetUserId(), "user_id")
+	userID, err := resolveAccountID(l.ctx, l.svcCtx, in.GetUserId(), "user_id")
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
@@ -50,5 +50,9 @@ func (l *LeaveGroupLogic) LeaveGroup(in *groups.LeaveGroupRequest) (*groups.Memb
 	if err != nil {
 		return nil, rpcerror.ToStatus(notFoundAs(err, "member not found"))
 	}
-	return &groups.MemberResponse{Member: toGroupMember(member)}, nil
+	resp, err := memberResponse(l.ctx, l.svcCtx, group, member, false)
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	return resp, nil
 }

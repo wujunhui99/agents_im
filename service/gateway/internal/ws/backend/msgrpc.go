@@ -5,6 +5,7 @@ package backend
 
 import (
 	"context"
+	"strings"
 
 	"github.com/wujunhui99/agents_im/pkg/gateway"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
@@ -100,19 +101,19 @@ func pbToSnapshot(m *msgpb.Message) gateway.MessageSnapshot {
 		return gateway.MessageSnapshot{}
 	}
 	return gateway.MessageSnapshot{
-		ServerMsgID:           m.GetServerMsgId(),
+		ServerMsgID:           publicOrInternal(m.GetPublicServerMsgId(), m.GetServerMsgId()),
 		ClientMsgID:           m.GetClientMsgId(),
 		ConversationID:        m.GetConversationId(),
 		Seq:                   m.GetSeq(),
-		SenderID:              m.GetSenderId(),
-		ReceiverID:            m.GetReceiverId(),
-		GroupID:               m.GetGroupId(),
+		SenderID:              publicOrInternal(m.GetPublicSenderId(), m.GetSenderId()),
+		ReceiverID:            publicOrInternal(m.GetPublicReceiverId(), m.GetReceiverId()),
+		GroupID:               publicOrInternal(m.GetPublicGroupId(), m.GetGroupId()),
 		ChatType:              m.GetChatType(),
 		ContentType:           m.GetContentType(),
 		Content:               m.GetContent(),
 		MessageOrigin:         m.GetMessageOrigin(),
-		AgentAccountID:        m.GetAgentAccountId(),
-		TriggerServerMsgID:    m.GetTriggerServerMsgId(),
+		AgentAccountID:        publicOrInternal(m.GetPublicAgentAccountId(), m.GetAgentAccountId()),
+		TriggerServerMsgID:    publicOrInternal(m.GetPublicTriggerServerMsgId(), m.GetTriggerServerMsgId()),
 		AgentRunID:            m.GetAgentRunId(),
 		AllowRecursiveTrigger: m.GetAllowRecursiveTrigger(),
 		SendTime:              m.GetSendTime(),
@@ -136,4 +137,13 @@ func pbToSeqState(s *msgpb.ConversationSeqState) gateway.ConversationSeqState {
 		state.LastMessage = &snapshot
 	}
 	return state
+}
+
+// publicOrInternal prefers the external public_id and falls back to the legacy
+// internal id (only possible for rows created before migration 031).
+func publicOrInternal(public, internal string) string {
+	if value := strings.TrimSpace(public); value != "" {
+		return value
+	}
+	return strings.TrimSpace(internal)
 }

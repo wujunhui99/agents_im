@@ -21,11 +21,11 @@ func NewGetGroupLogic(ctx context.Context, svcCtx *svc.ServiceContext) *GetGroup
 }
 
 func (l *GetGroupLogic) GetGroup(in *groups.GetGroupRequest) (*groups.GroupResponse, error) {
-	groupID, err := validateRequiredID(in.GetGroupId(), "group_id")
+	groupID, err := resolveGroupID(l.ctx, l.svcCtx, in.GetGroupId())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	requesterUserID, err := validateOptionalID(in.GetRequesterUserId(), "requester_user_id")
+	requesterUserID, err := resolveOptionalAccountID(l.ctx, l.svcCtx, in.GetRequesterUserId(), "requester_user_id")
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}

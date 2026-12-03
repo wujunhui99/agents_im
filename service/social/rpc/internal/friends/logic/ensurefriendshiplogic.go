@@ -24,9 +24,9 @@ func NewEnsureFriendshipLogic(ctx context.Context, svcCtx *svc.ServiceContext) *
 
 // EnsureFriendship 幂等建立 user_id <-> friend_id 的双向 accepted 关系。两个方向在同一事务内
 // upsert（保留 created_at），无待批流程。取代旧 internal/repository.EnsureAcceptedFriendship；
-// 账号存在性由调用方负责（friends-rpc 是叶子，不读 accounts）。
+// account 引用在边界解析（hum_... 或内部 id），存在性仍由调用方负责（friends-rpc 不强制校验）。
 func (l *EnsureFriendshipLogic) EnsureFriendship(in *friends.EnsureFriendshipRequest) (*friends.EnsureFriendshipResponse, error) {
-	userID, friendID, err := validateFriendshipPair(in.GetUserId(), in.GetFriendId())
+	userID, friendID, err := resolveFriendshipPair(l.ctx, l.svcCtx, in.GetUserId(), in.GetFriendId())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
@@ -47,5 +47,9 @@ func (l *EnsureFriendshipLogic) EnsureFriendship(in *friends.EnsureFriendshipReq
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	return &friends.EnsureFriendshipResponse{Friendship: toFriendship(forward)}, nil
+	friendship, err := toFriendship(l.ctx, l.svcCtx, forward)
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	return &friends.EnsureFriendshipResponse{Friendship: friendship}, nil
 }

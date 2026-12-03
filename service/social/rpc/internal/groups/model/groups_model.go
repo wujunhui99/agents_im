@@ -48,11 +48,11 @@ func (m *customGroupsModel) Transact(ctx context.Context, fn func(ctx context.Co
 }
 
 func (m *customGroupsModel) InsertGroup(ctx context.Context, data *Groups) (*Groups, error) {
-	query := fmt.Sprintf(`insert into %s (group_id, name, description, creator_account_id)
-values ($1, $2, $3, $4)
+	query := fmt.Sprintf(`insert into %s (group_id, public_id, name, description, creator_account_id)
+values ($1, $2, $3, $4, $5)
 returning %s`, m.table, groupsRows)
 	var resp Groups
-	err := m.conn.QueryRowCtx(ctx, &resp, query, data.GroupId, data.Name, data.Description, data.CreatorAccountId)
+	err := m.conn.QueryRowCtx(ctx, &resp, query, data.GroupId, data.PublicId, data.Name, data.Description, data.CreatorAccountId)
 	switch err {
 	case nil:
 		return &resp, nil
@@ -64,7 +64,7 @@ returning %s`, m.table, groupsRows)
 }
 
 func (m *customGroupsModel) FindGroupsByMember(ctx context.Context, accountId string) ([]*Groups, error) {
-	query := fmt.Sprintf(`select g.group_id, g.name, g.description, g.creator_account_id, g.created_at, g.updated_at
+	query := fmt.Sprintf(`select g.group_id, g.public_id, g.name, g.description, g.creator_account_id, g.created_at, g.updated_at
 from %s g
 join %s gm on gm.group_id = g.group_id
 where gm.account_id = $1 and gm.status = $2

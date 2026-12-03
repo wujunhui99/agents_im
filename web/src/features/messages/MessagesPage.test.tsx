@@ -18,7 +18,8 @@ import type { UserApi, UserProfile, UserProfilePatch } from '../../api/user';
 const conversationId = 'single:1001:2002';
 const currentUserId = '1001';
 const peerUserId = '2002';
-const groupId = 'grp_team';
+// A realistic external public id: the client must pass it through unchanged.
+const groupId = 'grp_0123456789ABCDEFGHIJK';
 const groupConversationId = `group:${groupId}`;
 
 const bobProfile: UserProfile = {

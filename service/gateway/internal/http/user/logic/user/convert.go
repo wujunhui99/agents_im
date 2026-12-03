@@ -36,7 +36,7 @@ func userRespFromRPC(resp *userpb.UserResponse) (*types.UserResp, error) {
 		Code:    string(apperror.CodeOK),
 		Message: "ok",
 		Data: types.User{
-			UserID:        user.GetUserId(),
+			UserID:        publicOrInternal(user.GetPublicUserId(), user.GetUserId()),
 			Email:         user.GetEmail(),
 			DisplayName:   user.GetDisplayName(),
 			Name:          user.GetName(),
@@ -44,12 +44,21 @@ func userRespFromRPC(resp *userpb.UserResponse) (*types.UserResp, error) {
 			BirthDate:     user.GetBirthDate(),
 			Region:        user.GetRegion(),
 			AccountType:   user.GetAccountType(),
-			AvatarMediaID: user.GetAvatarMediaId(),
+			AvatarMediaID: publicOrInternal(user.GetPublicAvatarMediaId(), user.GetAvatarMediaId()),
 			AvatarURL:     user.GetAvatarUrl(),
 			CreatedAt:     rfc3339FromUnixMilli(user.GetCreatedAt()),
 			UpdatedAt:     rfc3339FromUnixMilli(user.GetUpdatedAt()),
 		},
 	}, nil
+}
+
+// publicOrInternal prefers the external public_id and falls back to the legacy
+// internal id for rows created before migration 031.
+func publicOrInternal(public, internal string) string {
+	if v := strings.TrimSpace(public); v != "" {
+		return v
+	}
+	return strings.TrimSpace(internal)
 }
 
 func apiError(err error) error {

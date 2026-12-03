@@ -27,11 +27,15 @@ func NewValidateAvatarMediaLogic(ctx context.Context, svcCtx *svc.ServiceContext
 // ValidateAvatarMedia 校验 media_id 是 owner 拥有的、ready 的头像对象，且类型/大小合法
 // （#533，取代 internal/mediavalidate.AvatarValidator）。成功返回空响应，失败映射成 gRPC status。
 func (l *ValidateAvatarMediaLogic) ValidateAvatarMedia(in *media.ValidateAvatarMediaRequest) (*media.ValidateMediaResponse, error) {
-	mediaID, err := parseMediaID(in.GetMediaId())
+	mediaID, err := resolveMediaID(l.ctx, l.svcCtx, in.GetMediaId())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	obj, err := mediaForOwner(l.ctx, l.svcCtx, in.GetOwnerUserId(), mediaID)
+	owner, err := resolveOwnerUserID(l.ctx, l.svcCtx, in.GetOwnerUserId())
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	obj, err := mediaForOwner(l.ctx, l.svcCtx, owner, mediaID)
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}

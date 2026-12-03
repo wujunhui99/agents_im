@@ -23,7 +23,7 @@ func NewGetMediaLogic(ctx context.Context, svcCtx *svc.ServiceContext) *GetMedia
 // GetMedia 返回 media 元数据（uploader/status/object_key 等），供 media-api(BFF) 做下载授权时
 // 判 uploader 快速放行（EPIC #527 §4，鉴权编排在 media-api，rpc 不做跨域调用）。
 func (l *GetMediaLogic) GetMedia(in *media.GetMediaRequest) (*media.MediaObject, error) {
-	mediaID, err := parseMediaID(in.GetMediaId())
+	mediaID, err := resolveMediaID(l.ctx, l.svcCtx, in.GetMediaId())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
@@ -31,5 +31,5 @@ func (l *GetMediaLogic) GetMedia(in *media.GetMediaRequest) (*media.MediaObject,
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	return toPBMediaObject(obj), nil
+	return toPBMediaObject(l.ctx, l.svcCtx, obj), nil
 }

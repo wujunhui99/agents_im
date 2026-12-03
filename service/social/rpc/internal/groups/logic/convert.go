@@ -9,9 +9,11 @@ import (
 
 // toGroup 把 groups 行映射为 proto。group 表无 announcement/avatar 列：
 // announcement 沿用 description，avatar 字段恒空（与历史行为一致）。
+// 内部 group_id 保持内部值，另填 public_group_id（issue #704）。
 func toGroup(g *model.Groups, currentUserRole string) *groups.Group {
 	return &groups.Group{
 		GroupId:         g.GroupId,
+		PublicGroupId:   groupPublicID(g),
 		Name:            g.Name,
 		Description:     g.Description,
 		Announcement:    g.Description,
@@ -24,13 +26,22 @@ func toGroup(g *model.Groups, currentUserRole string) *groups.Group {
 
 // toGroupMember 把 group_members 行映射为 proto。
 // profile 字段（display_name/name/avatar_*）属 user 域，由 BFF 聚合 user-rpc 补全，rpc 留空。
-func toGroupMember(m *model.GroupMembers) *groups.GroupMember {
+// 内部 group_id/user_id 保持内部值，另填 public_group_id/public_user_id（issue #704）。
+func toGroupMember(m *model.GroupMembers, publicGroupID, publicUserID string) *groups.GroupMember {
+	if publicGroupID == "" {
+		publicGroupID = m.GroupId
+	}
+	if publicUserID == "" {
+		publicUserID = m.AccountId
+	}
 	member := &groups.GroupMember{
-		GroupId:  m.GroupId,
-		UserId:   m.AccountId,
-		Role:     memberRoleToString(m.Role),
-		State:    memberStateToString(m.Status),
-		JoinedAt: formatTime(m.JoinTime),
+		GroupId:       m.GroupId,
+		PublicGroupId: publicGroupID,
+		UserId:        m.AccountId,
+		PublicUserId:  publicUserID,
+		Role:          memberRoleToString(m.Role),
+		State:         memberStateToString(m.Status),
+		JoinedAt:      formatTime(m.JoinTime),
 	}
 	if m.LeftAt.Valid {
 		member.LeftAt = formatTime(m.LeftAt.Time)

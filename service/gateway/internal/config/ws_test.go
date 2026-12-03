@@ -72,6 +72,21 @@ func TestNormalizeGatewayWSConfigNormalizesOrigins(t *testing.T) {
 	}
 }
 
+func TestNormalizeGatewayWSConfigFlattensCommaSeparatedListItem(t *testing.T) {
+	t.Setenv("GATEWAY_WS_ALLOWED_ORIGINS", "")
+	// The k8s deploy config uses one item backed by a comma-separated env var.
+	t.Setenv("GATEWAY_WS_ALLOWED_ORIGINS", "https://agenticim.xyz,https://agtim.xyz")
+	cfg, err := NormalizeGatewayWSConfig(GatewayWSConfig{
+		AllowedOrigins: []string{"${GATEWAY_WS_ALLOWED_ORIGINS}"},
+	})
+	if err != nil {
+		t.Fatalf("normalize gateway ws config: %v", err)
+	}
+	if len(cfg.AllowedOrigins) != 2 || cfg.AllowedOrigins[0] != "https://agenticim.xyz" || cfg.AllowedOrigins[1] != "https://agtim.xyz" {
+		t.Fatalf("flattened allowed origins mismatch: %+v", cfg.AllowedOrigins)
+	}
+}
+
 func TestNormalizeGatewayWSConfigReadsOriginsFromEnv(t *testing.T) {
 	t.Setenv("GATEWAY_WS_ALLOWED_ORIGINS", "https://app.example.com, http://127.0.0.1:5173/")
 

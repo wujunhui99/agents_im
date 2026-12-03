@@ -22,11 +22,11 @@ func NewUpdateGroupLogic(ctx context.Context, svcCtx *svc.ServiceContext) *Updat
 }
 
 func (l *UpdateGroupLogic) UpdateGroup(in *groups.UpdateGroupRequest) (*groups.GroupResponse, error) {
-	groupID, err := validateRequiredID(in.GetGroupId(), "group_id")
+	groupID, err := resolveGroupID(l.ctx, l.svcCtx, in.GetGroupId())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	operatorUserID, err := validateRequiredID(in.GetOperatorUserId(), "operator_user_id")
+	operatorUserID, err := resolveAccountID(l.ctx, l.svcCtx, in.GetOperatorUserId(), "operator_user_id")
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}

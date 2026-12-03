@@ -15,8 +15,8 @@ func friendshipFromRPC(friendship *friendspb.Friendship) (types.Friendship, erro
 		return types.Friendship{}, apperror.Internal("friends rpc returned empty friendship")
 	}
 	view := types.Friendship{
-		UserID:    friendship.GetUserId(),
-		FriendID:  friendship.GetFriendId(),
+		UserID:    publicOrInternal(friendship.GetPublicUserId(), friendship.GetUserId()),
+		FriendID:  publicOrInternal(friendship.GetPublicFriendId(), friendship.GetFriendId()),
 		Status:    friendship.GetStatus(),
 		IsFriend:  friendship.GetIsFriend(),
 		CreatedAt: friendship.GetCreatedAt(),
@@ -58,6 +58,13 @@ func friendshipsFromRPC(items []*friendspb.Friendship) ([]types.Friendship, erro
 		out = append(out, friendship)
 	}
 	return out, nil
+}
+
+func publicOrInternal(public, internal string) string {
+	if v := strings.TrimSpace(public); v != "" {
+		return v
+	}
+	return strings.TrimSpace(internal)
 }
 
 func apiError(err error) error {

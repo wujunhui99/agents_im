@@ -365,20 +365,24 @@ func uploadMetadataJSON(sha256 string, width, height int32) (string, error) {
 	return string(raw), nil
 }
 
-func toPBMediaObject(media *model.MediaObjects) *mediapb.MediaObject {
+// toPBMediaObject 映射 media 行到 proto；既有内部字段保持不变，另填 issue #704 的对外
+// public_media_id / public_owner_user_id（存量空 public_id 行回退内部 id）。
+func toPBMediaObject(ctx context.Context, svcCtx *svc.ServiceContext, media *model.MediaObjects) *mediapb.MediaObject {
 	// sha256/width/height 存在 metadata 里、当前不回读（与旧实现一致），故留空。
 	return &mediapb.MediaObject{
-		MediaId:          formatMediaID(media.MediaId),
-		OwnerUserId:      media.UploaderId,
-		Bucket:           media.Bucket,
-		ObjectKey:        media.ObjectKey,
-		ContentType:      media.ContentType,
-		SizeBytes:        media.SizeBytes,
-		OriginalFilename: media.OriginalFilename,
-		Purpose:          purposeToString(media.Purpose),
-		Status:           statusToString(media.Status),
-		CreatedAt:        formatTime(media.CreatedAt),
-		UpdatedAt:        formatTime(media.UpdatedAt),
+		MediaId:           formatMediaID(media.MediaId),
+		OwnerUserId:       media.UploaderId,
+		Bucket:            media.Bucket,
+		ObjectKey:         media.ObjectKey,
+		ContentType:       media.ContentType,
+		SizeBytes:         media.SizeBytes,
+		OriginalFilename:  media.OriginalFilename,
+		Purpose:           purposeToString(media.Purpose),
+		Status:            statusToString(media.Status),
+		CreatedAt:         formatTime(media.CreatedAt),
+		UpdatedAt:         formatTime(media.UpdatedAt),
+		PublicMediaId:     mediaPublicID(ctx, svcCtx, media),
+		PublicOwnerUserId: ownerPublicID(ctx, svcCtx, media.UploaderId),
 	}
 }
 

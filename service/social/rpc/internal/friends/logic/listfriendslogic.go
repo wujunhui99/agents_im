@@ -23,16 +23,17 @@ func NewListFriendsLogic(ctx context.Context, svcCtx *svc.ServiceContext) *ListF
 
 // ListFriends 列出某用户的 accepted 好友。跨域好友资料由 api(BFF) 补全。
 func (l *ListFriendsLogic) ListFriends(in *friends.ListFriendsRequest) (*friends.ListFriendsResponse, error) {
-	if _, err := validateRequiredID(in.GetUserId(), "user_id"); err != nil {
-		return nil, rpcerror.ToStatus(err)
-	}
-	rows, err := l.svcCtx.FriendshipModel.ListByAccountStatus(l.ctx, in.GetUserId(), model.FriendshipStatusAccepted)
+	userID, err := resolveAccountID(l.ctx, l.svcCtx, in.GetUserId(), "user_id")
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	items := make([]*friends.Friendship, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, toFriendship(row))
+	rows, err := l.svcCtx.FriendshipModel.ListByAccountStatus(l.ctx, userID, model.FriendshipStatusAccepted)
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	items, err := friendshipsFromRows(l.ctx, l.svcCtx, rows)
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
 	}
 	return &friends.ListFriendsResponse{Friends: items}, nil
 }

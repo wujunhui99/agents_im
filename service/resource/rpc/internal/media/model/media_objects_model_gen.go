@@ -27,6 +27,7 @@ type (
 	mediaObjectsModel interface {
 		Insert(ctx context.Context, data *MediaObjects) (sql.Result, error)
 		FindOne(ctx context.Context, mediaId int64) (*MediaObjects, error)
+		FindOneByPublicId(ctx context.Context, publicId string) (*MediaObjects, error)
 		Update(ctx context.Context, data *MediaObjects) error
 		Delete(ctx context.Context, mediaId int64) error
 	}
@@ -55,6 +56,7 @@ type (
 		LastUsedAt       sql.NullTime  `db:"last_used_at"`
 		ExpireTime       sql.NullTime  `db:"expire_time"`
 		LastUsedBy       sql.NullInt64 `db:"last_used_by"`
+		PublicId         string        `db:"public_id"`
 	}
 )
 
@@ -85,15 +87,29 @@ func (m *defaultMediaObjectsModel) FindOne(ctx context.Context, mediaId int64) (
 	}
 }
 
+func (m *defaultMediaObjectsModel) FindOneByPublicId(ctx context.Context, publicId string) (*MediaObjects, error) {
+	var resp MediaObjects
+	query := fmt.Sprintf("select %s from %s where public_id = $1 limit 1", mediaObjectsRows, m.table)
+	err := m.conn.QueryRowCtx(ctx, &resp, query, publicId)
+	switch err {
+	case nil:
+		return &resp, nil
+	case sqlx.ErrNotFound:
+		return nil, ErrNotFound
+	default:
+		return nil, err
+	}
+}
+
 func (m *defaultMediaObjectsModel) Insert(ctx context.Context, data *MediaObjects) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)", m.table, mediaObjectsRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.MediaId, data.UploaderId, data.StorageProvider, data.Bucket, data.ObjectKey, data.OriginalFilename, data.ContentType, data.SizeBytes, data.Purpose, data.Status, data.Metadata, data.ExpiresAt, data.DigestAlgo, data.LastUsedAt, data.ExpireTime, data.LastUsedBy)
+	query := fmt.Sprintf("insert into %s (%s) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)", m.table, mediaObjectsRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.MediaId, data.UploaderId, data.StorageProvider, data.Bucket, data.ObjectKey, data.OriginalFilename, data.ContentType, data.SizeBytes, data.Purpose, data.Status, data.Metadata, data.ExpiresAt, data.DigestAlgo, data.LastUsedAt, data.ExpireTime, data.LastUsedBy, data.PublicId)
 	return ret, err
 }
 
-func (m *defaultMediaObjectsModel) Update(ctx context.Context, data *MediaObjects) error {
+func (m *defaultMediaObjectsModel) Update(ctx context.Context, newData *MediaObjects) error {
 	query := fmt.Sprintf("update %s set %s where media_id = $1", m.table, mediaObjectsRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, data.MediaId, data.UploaderId, data.StorageProvider, data.Bucket, data.ObjectKey, data.OriginalFilename, data.ContentType, data.SizeBytes, data.Purpose, data.Status, data.Metadata, data.ExpiresAt, data.DigestAlgo, data.LastUsedAt, data.ExpireTime, data.LastUsedBy)
+	_, err := m.conn.ExecCtx(ctx, query, newData.MediaId, newData.UploaderId, newData.StorageProvider, newData.Bucket, newData.ObjectKey, newData.OriginalFilename, newData.ContentType, newData.SizeBytes, newData.Purpose, newData.Status, newData.Metadata, newData.ExpiresAt, newData.DigestAlgo, newData.LastUsedAt, newData.ExpireTime, newData.LastUsedBy, newData.PublicId)
 	return err
 }
 

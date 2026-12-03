@@ -13,7 +13,12 @@ import (
 )
 
 type Claims struct {
+	// UserID is the internal account id (JWT sub). It stays internal so session
+	// and conversation semantics do not change; it is never rendered by an API.
 	UserID string
+	// PublicUserID is the external hum_... id carried by the `uid` claim. Tokens
+	// issued before issue #704 have no uid; callers fall back to UserID.
+	PublicUserID string
 	// Email 是账号唯一标识。旧 token 可能没有该 claim（只有已废弃的 identifier），
 	// 鉴权不依赖它，缺失时为空串。
 	Email     string
@@ -26,6 +31,7 @@ type Claims struct {
 
 type Manager interface {
 	Issue(userID string, email string, device string, loginIP string) (string, Claims, error)
+	IssueWithPublicID(userID, publicUserID, email, device, loginIP string) (string, Claims, error)
 	Parse(raw string) (Claims, error)
 	Validate(raw string) (Claims, error)
 }
@@ -52,7 +58,26 @@ func NewHMACTokenManager(secret string, ttl time.Duration) *HMACTokenManager {
 }
 
 func (m *HMACTokenManager) Issue(userID string, email string, device string, loginIP string) (string, Claims, error) {
+	// Pre-#704 callers did not have a public id; issue without uid so consumers
+	// exercise the explicit "no uid" fallback.
+	return m.issue(userID, "", email, device, loginIP)
+}
+
+// IssueWithPublicID signs a token whose sub is the internal account id and
+// whose `uid` claim is the external hum_... id. Session keys and conversation
+// ids keep using sub; API surfaces read uid.
+func (m *HMACTokenManager) IssueWithPublicID(userID, publicUserID, email, device, loginIP string) (string, Claims, error) {
+	if strings.TrimSpace(publicUserID) == "" {
+		// A row created before migration 031 may still lack a public id; fall back
+		// to the internal id so the token always names an account.
+		publicUserID = userID
+	}
+	return m.issue(userID, publicUserID, email, device, loginIP)
+}
+
+func (m *HMACTokenManager) issue(userID, publicUserID, email, device, loginIP string) (string, Claims, error) {
 	userID = strings.TrimSpace(userID)
+	publicUserID = strings.TrimSpace(publicUserID)
 	email = strings.TrimSpace(email)
 	if userID == "" {
 		return "", Claims{}, apperror.InvalidArgument("user_id is required")
@@ -60,13 +85,14 @@ func (m *HMACTokenManager) Issue(userID string, email string, device string, log
 
 	issuedAt := m.now().UTC()
 	claims := Claims{
-		UserID:    userID,
-		Email:     email,
-		JTI:       uuid.NewString(),
-		Device:    strings.TrimSpace(device),
-		LoginIP:   strings.TrimSpace(loginIP),
-		IssuedAt:  issuedAt,
-		ExpiresAt: issuedAt.Add(m.ttl),
+		UserID:       userID,
+		PublicUserID: publicUserID,
+		Email:        email,
+		JTI:          uuid.NewString(),
+		Device:       strings.TrimSpace(device),
+		LoginIP:      strings.TrimSpace(loginIP),
+		IssuedAt:     issuedAt,
+		ExpiresAt:    issuedAt.Add(m.ttl),
 	}
 
 	headerSegment, err := encodeJSON(tokenHeader{Algorithm: "HS256", Type: "JWT"})
@@ -76,6 +102,7 @@ func (m *HMACTokenManager) Issue(userID string, email string, device string, log
 	payloadSegment, err := encodeJSON(tokenPayload{
 		Subject:   claims.UserID,
 		UserID:    claims.UserID,
+		UID:       claims.PublicUserID,
 		Email:     claims.Email,
 		JTI:       claims.JTI,
 		SessionID: claims.JTI,
@@ -132,13 +159,14 @@ func (m *HMACTokenManager) Parse(raw string) (Claims, error) {
 	}
 
 	return Claims{
-		UserID:    payload.Subject,
-		Email:     payload.Email,
-		JTI:       payload.JTI,
-		Device:    payload.Device,
-		LoginIP:   payload.LoginIP,
-		IssuedAt:  time.Unix(payload.IssuedAt, 0).UTC(),
-		ExpiresAt: time.Unix(payload.ExpiresAt, 0).UTC(),
+		UserID:       payload.Subject,
+		PublicUserID: payload.UID,
+		Email:        payload.Email,
+		JTI:          payload.JTI,
+		Device:       payload.Device,
+		LoginIP:      payload.LoginIP,
+		IssuedAt:     time.Unix(payload.IssuedAt, 0).UTC(),
+		ExpiresAt:    time.Unix(payload.ExpiresAt, 0).UTC(),
 	}, nil
 }
 
@@ -167,6 +195,9 @@ type tokenPayload struct {
 	// non-registered key (user_id / session_id / device_type) that go-zero copies.
 	Subject string `json:"sub"`
 	UserID  string `json:"user_id"`
+	// UID is the external hum_... public id. Optional for tokens issued before
+	// issue #704; consumers fall back to user_id/sub when it is absent.
+	UID string `json:"uid,omitempty"`
 	// Email 是账号唯一标识；旧 token 的 identifier claim 不再写入也不再读取。
 	Email     string `json:"email,omitempty"`
 	JTI       string `json:"jti"`

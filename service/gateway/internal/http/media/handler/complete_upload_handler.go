@@ -45,8 +45,8 @@ func mediaObjectFromRPC(m *mediaclient.MediaObject) types.MediaObject {
 		return types.MediaObject{}
 	}
 	return types.MediaObject{
-		MediaID:          m.GetMediaId(),
-		OwnerUserID:      m.GetOwnerUserId(),
+		MediaID:          publicOrInternal(m.GetPublicMediaId(), m.GetMediaId()),
+		OwnerUserID:      publicOrInternal(m.GetPublicOwnerUserId(), m.GetOwnerUserId()),
 		Bucket:           m.GetBucket(),
 		ObjectKey:        m.GetObjectKey(),
 		SHA256:           m.GetSha256(),
