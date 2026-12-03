@@ -2465,3 +2465,32 @@ DATABASE_URL='postgres://agents_im:agents_im@127.0.0.1:55432/agents_im?sslmode=d
 - 冒烟：`admin@test.local` 登录 200，旧 `identifier=amin` 登录 400，建群/发消息 200（异步写 ACK seq=0）；
 - 事故与修复：gateway 启动时因 **routes ConfigMap 仍是旧版**（含已删除的 `user.get_user_by_identifier`）进入 CrashLoop；用仓库 `deploy/k8s/routes.yaml` 重建 `agents-im-routes` 并重启后恢复；
 - 回滚：回退镜像 + `identifier` 恢复 not null/唯一索引；协议回 v0.5.0。
+
+## 33. 头像上传 "Failed to fetch" 修复
+
+现象：浏览器上传头像时报 `头像上传失败：Failed to fetch`。
+
+定位：
+
+- `POST /media/uploads` 正常返回 presigned PUT（resource-rpc 日志可见 1.7ms 成功）；
+- 浏览器随后直传 COS，失败在 **CORS preflight**；
+- 媒体桶 `agents-im-oss-prod-1258497695` **没有 CORS 配置**（`NoSuchCORSConfiguration`），此前只给静态站桶配过；
+- presigned PUT 把 `Content-Type` 和 `x-amz-checksum-sha256` 签进 SigV4，浏览器必须带这两个头，预检直接被拒。
+
+修复：给媒体桶配置 CORS：
+
+```
+AllowedOrigin: https://agtim.xyz, https://www.agtim.xyz, https://agenticim.xyz, http://localhost:5173, http://127.0.0.1:5173
+AllowedMethod: PUT, GET, HEAD, POST
+AllowedHeader: *
+ExposeHeader: ETag, x-cos-request-id
+MaxAgeSeconds: 600
+```
+
+验证（服务端 curl）：
+
+- OPTIONS 预检返回 `Access-Control-Allow-Origin: https://agtim.xyz`、`Allow-Methods: PUT,...`；
+- 带 `x-amz-checksum-sha256` 的 PUT → 200；
+- `POST /media/uploads/{id}/complete` → 200。
+
+注意：换域名时要同步更新 CORS 的 AllowedOrigin。
