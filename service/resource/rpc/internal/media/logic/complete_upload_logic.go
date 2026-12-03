@@ -34,17 +34,21 @@ func NewCompleteUploadLogic(ctx context.Context, svcCtx *svc.ServiceContext) *Co
 // 一致则 copy tmp/{upload_id}/{sha256} → agents_im/{sha256} + 删 tmp，落 ready（EPIC #527 §3）。
 // 幂等可重试：行已 ready 直接返回；tmp 已被前次部分执行删除则用 finalKey 续完成。
 func (l *CompleteUploadLogic) CompleteUpload(in *media.CompleteUploadRequest) (*media.CompleteUploadResponse, error) {
-	mediaID, err := parseMediaID(in.GetMediaId())
+	mediaID, err := resolveMediaID(l.ctx, l.svcCtx, in.GetMediaId())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	obj, err := mediaForOwner(l.ctx, l.svcCtx, in.GetOwnerUserId(), mediaID)
+	owner, err := resolveOwnerUserID(l.ctx, l.svcCtx, in.GetOwnerUserId())
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	obj, err := mediaForOwner(l.ctx, l.svcCtx, owner, mediaID)
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
 	// 幂等：已 ready（秒传命中 / confirm 重试）直接回放，不再碰 OSS。
 	if obj.Status == model.MediaStatusReady {
-		return &media.CompleteUploadResponse{Media: toPBMediaObject(obj)}, nil
+		return &media.CompleteUploadResponse{Media: toPBMediaObject(l.ctx, l.svcCtx, obj)}, nil
 	}
 	if obj.Status != model.MediaStatusPending {
 		return nil, rpcerror.ToStatus(apperror.InvalidArgument("media object is not pending"))
@@ -70,7 +74,7 @@ func (l *CompleteUploadLogic) CompleteUpload(in *media.CompleteUploadRequest) (*
 		}
 		return nil, rpcerror.ToStatus(err)
 	}
-	return &media.CompleteUploadResponse{Media: toPBMediaObject(updated)}, nil
+	return &media.CompleteUploadResponse{Media: toPBMediaObject(l.ctx, l.svcCtx, updated)}, nil
 }
 
 // verifyAndRename 比对 OSS checksum 后把 tmp 对象改名到 finalKey。校验是 OSS 的职责：media 只读

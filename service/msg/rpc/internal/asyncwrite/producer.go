@@ -35,11 +35,14 @@ local existing = redis.call('GET', KEYS[2])
 if existing then
   local sep = string.find(existing, '|', 1, true)
   local existing_id = string.sub(existing, 1, sep - 1)
-  local existing_hash = string.sub(existing, sep + 1)
+  local rest = string.sub(existing, sep + 1)
+  local sep2 = string.find(rest, '|', 1, true)
+  local existing_hash = string.sub(rest, 1, sep2 - 1)
+  local existing_public = string.sub(rest, sep2 + 1)
   if existing_hash ~= ARGV[7] then
-    return {3, existing_id}
+    return {3, existing_id, existing_public}
   end
-  return {1, existing_id}
+  return {1, existing_id, existing_public}
 end
 local length = redis.call('XLEN', KEYS[1])
 if length >= tonumber(ARGV[1]) then
@@ -50,8 +53,8 @@ redis.call('XADD', KEYS[1], '*',
   'conversation_id', ARGV[4],
   'client_msg_id', ARGV[5],
   'payload', ARGV[3])
-redis.call('SET', KEYS[2], ARGV[2] .. '|' .. ARGV[7], 'EX', tonumber(ARGV[6]))
-return {0, ARGV[2]}
+redis.call('SET', KEYS[2], ARGV[2] .. '|' .. ARGV[7] .. '|' .. ARGV[8], 'EX', tonumber(ARGV[6]))
+return {0, ARGV[2], ARGV[8]}
 `)
 
 // Producer implements port.AsyncWriter on top of the sharded Redis Streams.
@@ -101,6 +104,7 @@ func (p *Producer) Enqueue(ctx context.Context, message *model.Message) (port.As
 		message.ClientMsgID,
 		int64(p.cfg.DedupeTTL.Seconds()),
 		message.PayloadHash,
+		message.PublicID,
 	).Result()
 	if err != nil {
 		// Redis is required for this mode: surface it as 503 so the client
@@ -112,7 +116,7 @@ func (p *Producer) Enqueue(ctx context.Context, message *model.Message) (port.As
 		return port.AsyncEnqueueResult{}, domainerrors.Unavailable("message queue is unavailable, retry later")
 	}
 	values, ok := result.([]any)
-	if !ok || len(values) != 2 {
+	if !ok || len(values) < 2 {
 		return port.AsyncEnqueueResult{}, domainerrors.Internal("message queue returned an unexpected enqueue result")
 	}
 	code, ok := values[0].(int64)
@@ -122,7 +126,7 @@ func (p *Producer) Enqueue(ctx context.Context, message *model.Message) (port.As
 	switch code {
 	case 0:
 		observability.RecordAsyncWriteEnqueued()
-		return port.AsyncEnqueueResult{ServerMsgID: message.ID}, nil
+		return port.AsyncEnqueueResult{ServerMsgID: message.ID, PublicID: message.PublicID}, nil
 	case 1:
 		// Idempotent replay: the original ACK's server_msg_id is still valid and
 		// the message is already queued or persisted. Do not enqueue a second copy.
@@ -130,7 +134,7 @@ func (p *Producer) Enqueue(ctx context.Context, message *model.Message) (port.As
 		if parseErr != nil || existingID <= 0 {
 			return port.AsyncEnqueueResult{}, domainerrors.Internal("message queue returned a malformed dedupe result")
 		}
-		return port.AsyncEnqueueResult{Deduplicated: true, ServerMsgID: model.MessageID(existingID)}, nil
+		return port.AsyncEnqueueResult{Deduplicated: true, ServerMsgID: model.MessageID(existingID), PublicID: stringValueOrEmpty(valuesAt(values, 2))}, nil
 	case 2:
 		logx.WithContext(ctx).Errorf(
 			"async write: shard %d backlog at/over threshold %d, rejected conversation_id=%q",
@@ -148,6 +152,13 @@ func (p *Producer) Enqueue(ctx context.Context, message *model.Message) (port.As
 func (p *Producer) Config() Config { return p.cfg }
 
 // stringValueOrEmpty renders a Lua return value for parsing.
+func valuesAt(values []any, index int) any {
+	if index < 0 || index >= len(values) {
+		return nil
+	}
+	return values[index]
+}
+
 func stringValueOrEmpty(value any) string {
 	switch typed := value.(type) {
 	case string:

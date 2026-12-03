@@ -7,7 +7,9 @@ package postgres
 import (
 	"database/sql"
 	"strconv"
+	"strings"
 
+	"github.com/wujunhui99/agents_im/pkg/publicid"
 	domainerrors "github.com/wujunhui99/agents_im/service/msg/rpc/internal/domain/errors"
 	domainmodel "github.com/wujunhui99/agents_im/service/msg/rpc/internal/domain/model"
 	msgmodel "github.com/wujunhui99/agents_im/service/msg/rpc/internal/model"
@@ -39,8 +41,21 @@ func toRow(message *domainmodel.Message) (*msgmodel.Messages, error) {
 	if !message.ClientSendTime.IsZero() {
 		clientSendTime = sql.NullTime{Time: message.ClientSendTime, Valid: true}
 	}
+	publicID := strings.TrimSpace(message.PublicID)
+	if publicID == "" {
+		// Defensive: a persisted message must always carry its external id. The
+		// write path mints it before persistence; this keeps a legacy/unit-test
+		// caller from writing an empty string that would collide on the unique
+		// index (and hides an internal id behind the API).
+		minted, err := publicid.New(publicid.KindMsg)
+		if err != nil {
+			return nil, domainerrors.InternalWithCause(err)
+		}
+		publicID = minted
+	}
 	return &msgmodel.Messages{
 		MessageId:             message.ID.Int64(),
+		PublicId:              publicID,
 		ClientMsgId:           message.ClientMsgID,
 		SenderAccountId:       message.SenderID,
 		ConversationId:        message.ConversationID.String(),
@@ -67,6 +82,7 @@ func fromRow(row *msgmodel.Messages) *domainmodel.Message {
 	}
 	message := &domainmodel.Message{
 		ID:          domainmodel.MessageID(row.MessageId),
+		PublicID:    row.PublicId,
 		ClientMsgID: row.ClientMsgId,
 		SenderID:    row.SenderAccountId,
 		ReceiverID:  row.ReceiverAccountId,

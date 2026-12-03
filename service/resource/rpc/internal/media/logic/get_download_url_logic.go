@@ -31,7 +31,7 @@ func NewGetDownloadURLLogic(ctx context.Context, svcCtx *svc.ServiceContext) *Ge
 // media-api(BFF)，本 RPC 只校验 media 存在且 ready 后签 URL，不做 requester 鉴权（EPIC #527 §4，
 // media-rpc 不发起跨域 rpc 调用，保持叶子）。
 func (l *GetDownloadURLLogic) GetDownloadURL(in *media.GetDownloadURLRequest) (*media.GetDownloadURLResponse, error) {
-	mediaID, err := parseMediaID(in.GetMediaId())
+	mediaID, err := resolveMediaID(l.ctx, l.svcCtx, in.GetMediaId())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
@@ -51,8 +51,9 @@ func (l *GetDownloadURLLogic) GetDownloadURL(in *media.GetDownloadURLRequest) (*
 		return nil, rpcerror.ToStatus(err)
 	}
 	return &media.GetDownloadURLResponse{
-		MediaId:     formatMediaID(obj.MediaId),
-		DownloadUrl: downloadURL,
-		ExpiresAt:   expiresAt.UnixMilli(),
+		MediaId:       formatMediaID(obj.MediaId),
+		DownloadUrl:   downloadURL,
+		ExpiresAt:     expiresAt.UnixMilli(),
+		PublicMediaId: mediaPublicID(l.ctx, l.svcCtx, obj),
 	}, nil
 }

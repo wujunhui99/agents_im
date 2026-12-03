@@ -62,9 +62,56 @@ func fetchProfiles(ctx context.Context, svcCtx *svc.ServiceContext, userIDs []st
 	}
 	profiles := make(map[string]*userpb.UserEntity, len(resp.GetUsers()))
 	for _, u := range resp.GetUsers() {
-		profiles[u.GetUserId()] = u
+		// Index by both ids: groups-rpc now emits public member ids while the
+		// request that produced them may have carried internal ids.
+		if id := u.GetUserId(); id != "" {
+			profiles[id] = u
+		}
+		if id := u.GetPublicUserId(); id != "" {
+			profiles[id] = u
+		}
 	}
 	return profiles, nil
+}
+
+// hydrateGroupCreators rewrites each group's internal creator_user_id to the
+// creator's public id. list/get responses are terminal, so the BFF does the
+// cross-domain account -> public id mapping here (batched for list).
+func hydrateGroupCreators(ctx context.Context, svcCtx *svc.ServiceContext, groups []*groupspb.Group) error {
+	if len(groups) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(groups))
+	seen := make(map[string]struct{}, len(groups))
+	for _, g := range groups {
+		if g == nil {
+			continue
+		}
+		id := strings.TrimSpace(g.GetCreatorUserId())
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	profiles, err := fetchProfiles(ctx, svcCtx, ids)
+	if err != nil {
+		return err
+	}
+	for _, g := range groups {
+		if g == nil {
+			continue
+		}
+		if u, ok := profiles[strings.TrimSpace(g.GetCreatorUserId())]; ok {
+			if public := strings.TrimSpace(u.GetPublicUserId()); public != "" {
+				g.CreatorUserId = public
+			}
+		}
+	}
+	return nil
 }
 
 func applyProfile(m *types.GroupMember, u *userpb.UserEntity) {
@@ -73,7 +120,7 @@ func applyProfile(m *types.GroupMember, u *userpb.UserEntity) {
 	}
 	m.DisplayName = humanReadableName(u)
 	m.Name = u.GetName()
-	m.AvatarMediaID = u.GetAvatarMediaId()
+	m.AvatarMediaID = publicOrInternal(u.GetPublicAvatarMediaId(), u.GetAvatarMediaId())
 	m.AvatarURL = u.GetAvatarUrl()
 }
 

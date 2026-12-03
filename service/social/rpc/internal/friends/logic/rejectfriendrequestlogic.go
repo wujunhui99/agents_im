@@ -23,7 +23,7 @@ func NewRejectFriendRequestLogic(ctx context.Context, svcCtx *svc.ServiceContext
 
 // RejectFriendRequest 拒绝好友请求：user_id 拒绝来自 friend_id 的待定请求，双向置 rejected。
 func (l *RejectFriendRequestLogic) RejectFriendRequest(in *friends.FriendRequestDecisionRequest) (*friends.FriendRequestDecisionResponse, error) {
-	userID, requesterID, err := validateFriendshipPair(in.GetUserId(), in.GetFriendId())
+	userID, requesterID, err := resolveFriendshipPair(l.ctx, l.svcCtx, in.GetUserId(), in.GetFriendId())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
@@ -31,5 +31,9 @@ func (l *RejectFriendRequestLogic) RejectFriendRequest(in *friends.FriendRequest
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	return &friends.FriendRequestDecisionResponse{Friendship: toFriendship(row), Updated: true}, nil
+	friendship, err := toFriendship(l.ctx, l.svcCtx, row)
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	return &friends.FriendRequestDecisionResponse{Friendship: friendship, Updated: true}, nil
 }

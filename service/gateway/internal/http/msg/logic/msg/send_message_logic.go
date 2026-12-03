@@ -36,7 +36,8 @@ func (l *SendMessageLogic) SendMessage(req *types.SendMessageReq) (resp *types.S
 	if err != nil {
 		return nil, err
 	}
-	if senderID := strings.TrimSpace(req.SenderID); senderID != "" && senderID != userID {
+	publicUserID, _ := ctxuser.PublicUserID(l.ctx)
+	if senderID := strings.TrimSpace(req.SenderID); senderID != "" && senderID != userID && senderID != publicUserID {
 		return nil, apperror.InvalidArgument("sender_id must match authenticated user")
 	}
 	// message_origin / agent 元数据由 Message Service 控制，HTTP 入口不允许指定。

@@ -12,6 +12,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/auth/token"
 	"github.com/wujunhui99/agents_im/pkg/config"
+	"github.com/wujunhui99/agents_im/pkg/ctxuser"
 	"github.com/wujunhui99/agents_im/pkg/response"
 )
 
@@ -126,5 +127,31 @@ func TestHTTPMiddlewareInjectsClaimsAndRejectsStaleSession(t *testing.T) {
 	handler(recorder, request)
 	if recorder.Code != http.StatusUnauthorized {
 		t.Fatalf("stale session status = %d, want %d", recorder.Code, http.StatusUnauthorized)
+	}
+}
+
+func TestWithClaimsExposesPublicUserIDWithInternalFallback(t *testing.T) {
+	cfg := testAuthConfig()
+	manager := token.NewHMACTokenManager(cfg.AccessSecret, time.Duration(cfg.AccessExpire)*time.Second)
+	_, claims, err := manager.IssueWithPublicID("121951902360403968", "hum_AAAAAAAAAAAAAAAAAAAAAA", "alice@example.test", "web", "")
+	if err != nil {
+		t.Fatalf("issue: %v", err)
+	}
+	ctx := WithClaims(context.Background(), claims)
+	if got, _ := ctxuser.UserID(ctx); got != "121951902360403968" {
+		t.Fatalf("internal user id = %q", got)
+	}
+	if got, _ := ctxuser.PublicUserID(ctx); got != "hum_AAAAAAAAAAAAAAAAAAAAAA" {
+		t.Fatalf("public user id = %q", got)
+	}
+
+	legacy, legacyClaims, err := manager.Issue("121951902360403968", "alice@example.test", "web", "")
+	if err != nil {
+		t.Fatalf("legacy issue: %v", err)
+	}
+	_ = legacy
+	legacyCtx := WithClaims(context.Background(), legacyClaims)
+	if got, _ := ctxuser.PublicUserID(legacyCtx); got != "121951902360403968" {
+		t.Fatalf("legacy public fallback = %q", got)
 	}
 }

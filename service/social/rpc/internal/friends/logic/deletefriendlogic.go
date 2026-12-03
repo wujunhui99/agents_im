@@ -26,7 +26,7 @@ func NewDeleteFriendLogic(ctx context.Context, svcCtx *svc.ServiceContext) *Dele
 
 // DeleteFriend 删除好友：双向把 accepted 关系置为 deleted；无 accepted 关系返回 NotFound。
 func (l *DeleteFriendLogic) DeleteFriend(in *friends.DeleteFriendRequest) (*friends.DeleteFriendResponse, error) {
-	userID, friendID, err := validateFriendshipPair(in.GetUserId(), in.GetFriendId())
+	userID, friendID, err := resolveFriendshipPair(l.ctx, l.svcCtx, in.GetUserId(), in.GetFriendId())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
@@ -51,5 +51,9 @@ func (l *DeleteFriendLogic) DeleteFriend(in *friends.DeleteFriendRequest) (*frie
 		return nil, rpcerror.ToStatus(err)
 	}
 
-	return &friends.DeleteFriendResponse{Friendship: toFriendship(row), Deleted: true}, nil
+	friendship, err := toFriendship(l.ctx, l.svcCtx, row)
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	return &friends.DeleteFriendResponse{Friendship: friendship, Deleted: true}, nil
 }

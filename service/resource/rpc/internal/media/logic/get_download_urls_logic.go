@@ -43,7 +43,7 @@ func (l *GetDownloadURLsLogic) GetDownloadURLs(in *media.GetDownloadURLsRequest)
 		if len(out.Urls) >= maxBatchDownloadURLs {
 			break
 		}
-		mediaID, err := parseMediaID(raw)
+		mediaID, err := resolveMediaID(l.ctx, l.svcCtx, raw)
 		if err != nil {
 			continue
 		}
@@ -62,9 +62,10 @@ func (l *GetDownloadURLsLogic) GetDownloadURLs(in *media.GetDownloadURLsRequest)
 			continue
 		}
 		out.Urls = append(out.Urls, &media.GetDownloadURLResponse{
-			MediaId:     key,
-			DownloadUrl: downloadURL,
-			ExpiresAt:   expiresAt.UnixMilli(),
+			MediaId:       key,
+			DownloadUrl:   downloadURL,
+			ExpiresAt:     expiresAt.UnixMilli(),
+			PublicMediaId: mediaPublicID(l.ctx, l.svcCtx, obj),
 		})
 	}
 	return out, nil

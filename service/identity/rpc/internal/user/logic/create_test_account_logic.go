@@ -6,6 +6,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/idgen"
+	"github.com/wujunhui99/agents_im/pkg/publicid"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/user/model"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/user/svc"
@@ -67,6 +68,10 @@ func (l *CreateTestAccountLogic) CreateTestAccount(in *userpb.CreateTestAccountR
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
+	publicID, err := publicid.New(publicid.KindHum)
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
 
 	// 事务边界在 Logic 层：accounts + profiles 两行要么全成、要么全败。
 	var created *model.AccountProfile
@@ -76,6 +81,7 @@ func (l *CreateTestAccountLogic) CreateTestAccount(in *userpb.CreateTestAccountR
 
 		if _, err := accounts.InsertAccount(ctx, &model.Accounts{
 			AccountId:       accountID,
+			PublicId:        publicID,
 			AccountType:     model.AccountTypeTest,
 			EmailNormalized: normalizedEmail,
 		}); err != nil {

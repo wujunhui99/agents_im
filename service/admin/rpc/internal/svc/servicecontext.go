@@ -3,6 +3,7 @@ package svc
 import (
 	"log"
 
+	"github.com/wujunhui99/agents_im/pkg/publicid/pg"
 	"github.com/wujunhui99/agents_im/service/admin/rpc/internal/config"
 	"github.com/wujunhui99/agents_im/service/admin/rpc/internal/feedbackstore"
 	"github.com/wujunhui99/agents_im/service/admin/rpc/internal/model"
@@ -31,6 +32,10 @@ type ServiceContext struct {
 	MsgRPC     msgclient.Msg
 	FriendsRPC friendsclient.Friends
 	Feedback   feedbackstore.Store
+
+	// Directory 是 issue #704 的过渡读模型：把跨域内部 id 映射成对外 public_id
+	//（feedback.user_id、admin 聚合里的账号引用）。只读、同库、不成环。
+	Directory *publicidpg.Directory
 }
 
 func NewServiceContext(c config.Config) *ServiceContext {
@@ -38,6 +43,7 @@ func NewServiceContext(c config.Config) *ServiceContext {
 
 	return &ServiceContext{
 		Config:          c,
+		Directory:       publicidpg.New(conn),
 		TaskReportModel: model.NewTaskReportsModel(conn),
 		UserRPC:         userclient.NewUser(mustRPCClient(c.UserRPC, "UserRPC")),
 		MsgRPC:          msgclient.NewMsg(mustRPCClient(c.MsgRPC, "MsgRPC")),

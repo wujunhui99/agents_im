@@ -22,21 +22,20 @@ func NewAddMemberLogic(ctx context.Context, svcCtx *svc.ServiceContext) *AddMemb
 }
 
 func (l *AddMemberLogic) AddMember(in *groups.AddMemberRequest) (*groups.MemberResponse, error) {
-	groupID, err := validateRequiredID(in.GetGroupId(), "group_id")
+	groupID, err := resolveGroupID(l.ctx, l.svcCtx, in.GetGroupId())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	operatorUserID, err := validateRequiredID(in.GetOperatorUserId(), "operator_user_id")
+	operatorUserID, err := resolveAccountID(l.ctx, l.svcCtx, in.GetOperatorUserId(), "operator_user_id")
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	userID := in.GetUserId()
-	if userID == "" {
-		userID = operatorUserID
-	}
-	userID, err = validateRequiredID(userID, "user_id")
-	if err != nil {
-		return nil, rpcerror.ToStatus(err)
+	userID := operatorUserID
+	if in.GetUserId() != "" {
+		userID, err = resolveAccountID(l.ctx, l.svcCtx, in.GetUserId(), "user_id")
+		if err != nil {
+			return nil, rpcerror.ToStatus(err)
+		}
 	}
 
 	group, err := l.svcCtx.GroupsModel.FindOne(l.ctx, groupID)
@@ -47,7 +46,11 @@ func (l *AddMemberLogic) AddMember(in *groups.AddMemberRequest) (*groups.MemberR
 		return nil, rpcerror.ToStatus(apperror.Forbidden("only group owner can add another member"))
 	}
 
-	resp, err := addActiveMember(l.ctx, l.svcCtx.GroupMembersModel, group, userID)
+	member, alreadyMember, err := addActiveMember(l.ctx, l.svcCtx.GroupMembersModel, group, userID)
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	resp, err := memberResponse(l.ctx, l.svcCtx, group, member, alreadyMember)
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}

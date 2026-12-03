@@ -10,6 +10,7 @@ import (
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/infrastructure/persistence/postgres"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/infrastructure/queue"
 	infrarpc "github.com/wujunhui99/agents_im/service/msg/rpc/internal/infrastructure/rpc"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/publicmap"
 )
 
 // Application is the composition root's assembled set of use cases: the only
@@ -66,6 +67,7 @@ func (c *ServiceContext) App() *Application {
 			Delivery:  delivery,
 			Events:    events,
 			Async:     asyncWriter,
+			PublicIDs: publicIDs(c.PublicMap),
 		}),
 		MarkRead: command.NewMarkReadHandler(command.MarkReadDeps{
 			States:     store.States(),
@@ -85,4 +87,13 @@ func (c *ServiceContext) App() *Application {
 		}),
 	}
 	return c.app
+}
+
+// publicIDs keeps a typed-nil *publicmap.Enricher out of the port interface; a
+// hand-built test context without a directory keeps the old behavior.
+func publicIDs(enricher *publicmap.Enricher) port.PublicIDEnricher {
+	if enricher == nil {
+		return nil
+	}
+	return enricher
 }

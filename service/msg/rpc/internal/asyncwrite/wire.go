@@ -18,6 +18,7 @@ import (
 // same payload hash and the (sender_id, client_msg_id) idempotency key.
 type wireMessage struct {
 	MessageID             string   `json:"message_id"`
+	PublicID              string   `json:"public_id"`
 	ClientMsgID           string   `json:"client_msg_id"`
 	SenderID              string   `json:"sender_id"`
 	ReceiverID            string   `json:"receiver_id,omitempty"`
@@ -54,6 +55,7 @@ func encodeMessage(message *model.Message) ([]byte, error) {
 	sendTime := message.SendTime().UTC()
 	wire := wireMessage{
 		MessageID:             strconv.FormatInt(message.ID.Int64(), 10),
+		PublicID:              message.PublicID,
 		ClientMsgID:           message.ClientMsgID,
 		SenderID:              message.SenderID,
 		ReceiverID:            message.ReceiverID,
@@ -125,6 +127,7 @@ func decodeMessage(entry redis.XMessage) (*model.Message, error) {
 	sendTime := time.UnixMilli(wire.SendTimeMillis).UTC()
 	message, err := model.NewMessage(model.NewMessageParams{
 		ID:             messageIDValue,
+		PublicID:       wire.PublicID,
 		ClientMsgID:    wire.ClientMsgID,
 		SenderID:       wire.SenderID,
 		ReceiverID:     wire.ReceiverID,

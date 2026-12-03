@@ -2,6 +2,7 @@ package logic
 
 import (
 	"strconv"
+	"strings"
 
 	domainmodel "github.com/wujunhui99/agents_im/service/msg/rpc/internal/domain/model"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/model"
@@ -17,7 +18,8 @@ func messageToPB(m *model.Messages) *msg.Message {
 		return nil
 	}
 	return &msg.Message{
-		ServerMsgId:           strconv.FormatInt(m.MessageId, 10),
+		ServerMsgId:           publicOrInternal(m.PublicId, strconv.FormatInt(m.MessageId, 10)),
+		PublicServerMsgId:     publicOrInternal(m.PublicId, strconv.FormatInt(m.MessageId, 10)),
 		ClientMsgId:           m.ClientMsgId,
 		ConversationId:        m.ConversationId,
 		Seq:                   m.Seq,
@@ -35,6 +37,13 @@ func messageToPB(m *model.Messages) *msg.Message {
 		SendTime:              model.MessageSendTime(m),
 		CreatedAt:             m.ServerReceivedAt.UTC().UnixMilli(),
 	}
+}
+
+func publicOrInternal(public, internal string) string {
+	if value := strings.TrimSpace(public); value != "" {
+		return value
+	}
+	return strings.TrimSpace(internal)
 }
 
 // seqStateToPB 是 admin 最近会话投影的 legacy 转换。
@@ -59,30 +68,36 @@ func domainMessageToPB(m *domainmodel.Message) *msg.Message {
 		return nil
 	}
 	return &msg.Message{
-		ServerMsgId:           m.ID.String(),
-		ClientMsgId:           m.ClientMsgID,
-		ConversationId:        m.ConversationID.String(),
-		Seq:                   m.Seq.Int64(),
-		SenderId:              m.SenderID,
-		ReceiverId:            m.ReceiverID,
-		GroupId:               m.GroupID,
-		ChatType:              m.ChatType.String(),
-		ContentType:           m.Content.Type().String(),
-		Content:               m.Content.ClientValue(),
-		MessageOrigin:         m.Origin.String(),
-		AgentAccountId:        m.Agent.AgentAccountID,
-		TriggerServerMsgId:    m.Agent.TriggerMessageID,
-		AgentRunId:            m.Agent.AgentRunID,
-		AllowRecursiveTrigger: m.Agent.AllowRecursiveTrigger,
-		SendTime:              m.SendTimeMillis(),
-		CreatedAt:             m.ServerReceivedAt.UTC().UnixMilli(),
+		ServerMsgId:              publicOrInternal(m.PublicID, m.ID.String()),
+		PublicServerMsgId:        publicOrInternal(m.PublicID, m.ID.String()),
+		ClientMsgId:              m.ClientMsgID,
+		ConversationId:           m.ConversationID.String(),
+		Seq:                      m.Seq.Int64(),
+		SenderId:                 m.SenderID,
+		PublicSenderId:           publicOrInternal(m.SenderPublicID, m.SenderID),
+		ReceiverId:               m.ReceiverID,
+		PublicReceiverId:         publicOrInternal(m.ReceiverPublicID, m.ReceiverID),
+		GroupId:                  m.GroupID,
+		PublicGroupId:            publicOrInternal(m.GroupPublicID, m.GroupID),
+		ChatType:                 m.ChatType.String(),
+		ContentType:              m.Content.Type().String(),
+		Content:                  m.Content.ClientValue(),
+		MessageOrigin:            m.Origin.String(),
+		AgentAccountId:           m.Agent.AgentAccountID,
+		PublicAgentAccountId:     publicOrInternal(m.AgentPublicID, m.Agent.AgentAccountID),
+		TriggerServerMsgId:       m.Agent.TriggerMessageID,
+		PublicTriggerServerMsgId: publicOrInternal(m.TriggerPublicID, m.Agent.TriggerMessageID),
+		AgentRunId:               m.Agent.AgentRunID,
+		AllowRecursiveTrigger:    m.Agent.AllowRecursiveTrigger,
+		SendTime:                 m.SendTimeMillis(),
+		CreatedAt:                m.ServerReceivedAt.UTC().UnixMilli(),
 	}
 }
 
 // domainStateToPB 把领域会话 seq 视图映射成对外 proto。
 func domainStateToPB(s domainmodel.ConversationState) *msg.ConversationSeqState {
 	out := &msg.ConversationSeqState{
-		ConversationId: s.ConversationID.String(),
+		ConversationId: publicOrInternal(s.PublicConversationID, s.ConversationID.String()),
 		MaxSeq:         s.MaxSeq.Int64(),
 		HasReadSeq:     s.HasReadSeq.Int64(),
 		UnreadCount:    s.UnreadCount,

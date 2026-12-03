@@ -85,7 +85,14 @@ func fetchProfiles(ctx context.Context, svcCtx *svc.ServiceContext, userIDs []st
 	}
 	profiles := make(map[string]*userpb.UserEntity, len(resp.GetUsers()))
 	for _, u := range resp.GetUsers() {
-		profiles[u.GetUserId()] = u
+		// Index by both ids: friends/groups RPC output may carry a public id while
+		// the caller collected an internal id (or vice versa).
+		if id := u.GetUserId(); id != "" {
+			profiles[id] = u
+		}
+		if id := u.GetPublicUserId(); id != "" {
+			profiles[id] = u
+		}
 	}
 	return profiles, nil
 }
@@ -95,14 +102,14 @@ func friendProfile(u *userpb.UserEntity) types.FriendProfile {
 		return types.FriendProfile{}
 	}
 	return types.FriendProfile{
-		UserID:        u.GetUserId(),
+		UserID:        publicOrInternal(u.GetPublicUserId(), u.GetUserId()),
 		DisplayName:   u.GetDisplayName(),
 		Name:          u.GetName(),
 		Gender:        u.GetGender(),
 		BirthDate:     u.GetBirthDate(),
 		Region:        u.GetRegion(),
 		AccountType:   u.GetAccountType(),
-		AvatarMediaID: u.GetAvatarMediaId(),
+		AvatarMediaID: publicOrInternal(u.GetPublicAvatarMediaId(), u.GetAvatarMediaId()),
 		AvatarURL:     u.GetAvatarUrl(),
 		CreatedAt:     rfc3339FromUnixMilli(u.GetCreatedAt()),
 		UpdatedAt:     rfc3339FromUnixMilli(u.GetUpdatedAt()),

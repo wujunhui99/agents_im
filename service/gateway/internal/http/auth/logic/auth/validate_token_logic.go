@@ -38,7 +38,7 @@ func (l *ValidateTokenLogic) ValidateToken(req *types.ValidateTokenReq) (resp *t
 		Message: "ok",
 		Data: types.ValidateTokenData{
 			Valid:      result.GetValid(),
-			UserID:     result.GetUserId(),
+			UserID:     publicOrInternal(result.GetPublicUserId(), result.GetUserId()),
 			Identifier: result.GetIdentifier(),
 			ExpiresAt:  result.GetExpiresAt(),
 		},

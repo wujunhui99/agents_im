@@ -152,9 +152,13 @@ func TestSegmentReadPathsUseWrittenMaxSeq(t *testing.T) {
 	if st.UnreadCount != total {
 		t.Fatalf("seq state UnreadCount = %d, want %d (segments must not inflate unread)", st.UnreadCount, total)
 	}
-	tailID := strconv.FormatInt(results[len(results)-1].Row.MessageId, 10)
-	if st.LastMessage == nil || st.LastMessage.ServerMsgId != tailID {
-		t.Fatalf("seq state LastMessage = %+v, want the batch tail %s", st.LastMessage, tailID)
+	tailInternalID := results[len(results)-1].Row.MessageId
+	var tailPublicID string
+	if err := conn.QueryRowCtx(ctx, &tailPublicID, `select public_id from messages where message_id = $1`, tailInternalID); err != nil {
+		t.Fatalf("read tail public_id: %v", err)
+	}
+	if st.LastMessage == nil || st.LastMessage.ServerMsgId != tailPublicID {
+		t.Fatalf("seq state LastMessage = %+v, want the batch tail public id %s", st.LastMessage, tailPublicID)
 	}
 
 	// markRead 的上界是 max_seq：预留上界 100 必须被拒绝。

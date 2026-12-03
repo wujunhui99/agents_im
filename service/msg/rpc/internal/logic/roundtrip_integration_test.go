@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wujunhui99/agents_im/pkg/publicid"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/logic"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/model"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/svc"
@@ -45,7 +46,6 @@ func TestSingleTextReadPathRoundtrip(t *testing.T) {
 	convID := model.SingleConversationID(sender, receiver)
 	// message_id 自 #531 起为雪花 bigint；这里用 uniq(纳秒) 作合法 bigint，wire 仍十进制串。
 	serverMsgIDInt := uniq
-	serverMsgID := strconv.FormatInt(serverMsgIDInt, 10)
 
 	// 播种一条 seq=1 的单聊消息（事务形状对齐 SendMessage 的同步写事务）。
 	err := svcCtx.Messages.Transact(ctx, func(ctx context.Context, session sqlx.Session) error {
@@ -103,8 +103,23 @@ func TestSingleTextReadPathRoundtrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PullMessages: %v", err)
 	}
-	if len(pull.Messages) != 1 || pull.Messages[0].ServerMsgId != serverMsgID || pull.Messages[0].Seq != 1 {
-		t.Fatalf("expected 1 pulled message %s seq=1, got %+v", serverMsgID, pull.Messages)
+	if len(pull.Messages) != 1 || pull.Messages[0].Seq != 1 {
+		t.Fatalf("expected 1 pulled message seq=1, got %+v", pull.Messages)
+	}
+	// The API field is the external msg_... id; the internal snowflake id must not
+	// be rendered, and the public field must agree with it.
+	if !publicid.IsPublicID(pull.Messages[0].ServerMsgId) {
+		t.Fatalf("pulled server_msg_id = %q, want a msg_ public id", pull.Messages[0].ServerMsgId)
+	}
+	if pull.Messages[0].PublicServerMsgId != pull.Messages[0].ServerMsgId {
+		t.Fatalf("public_server_msg_id = %q, server_msg_id = %q", pull.Messages[0].PublicServerMsgId, pull.Messages[0].ServerMsgId)
+	}
+	var persistedPublicID string
+	if err := conn.QueryRowCtx(ctx, &persistedPublicID, `select public_id from messages where message_id = $1`, serverMsgIDInt); err != nil {
+		t.Fatalf("read persisted public_id: %v", err)
+	}
+	if persistedPublicID != pull.Messages[0].ServerMsgId {
+		t.Fatalf("persisted public_id = %q, pulled = %q", persistedPublicID, pull.Messages[0].ServerMsgId)
 	}
 
 	// 2) 接收方 seq 状态：max=1、未读=1

@@ -25,20 +25,23 @@ func adminUserPB(u *userpb.UserEntity) *admin.AdminUser {
 	if u == nil {
 		return &admin.AdminUser{}
 	}
+	publicUserID := publicOrInternal(u.GetPublicUserId(), u.GetUserId())
 	return &admin.AdminUser{
-		UserId:        u.GetUserId(),
-		AccountId:     u.GetUserId(),
-		Email:         u.GetEmail(),
-		DisplayName:   u.GetDisplayName(),
-		Name:          u.GetName(),
-		Gender:        u.GetGender(),
-		BirthDate:     u.GetBirthDate(),
-		Region:        u.GetRegion(),
-		AccountType:   u.GetAccountType(),
-		AvatarMediaId: u.GetAvatarMediaId(),
-		AvatarUrl:     u.GetAvatarUrl(),
-		CreatedAt:     formatAdminTimeMillis(u.GetCreatedAt()),
-		UpdatedAt:     formatAdminTimeMillis(u.GetUpdatedAt()),
+		UserId:              publicUserID,
+		AccountId:           publicUserID,
+		PublicUserId:        publicUserID,
+		Email:               u.GetEmail(),
+		DisplayName:         u.GetDisplayName(),
+		Name:                u.GetName(),
+		Gender:              u.GetGender(),
+		BirthDate:           u.GetBirthDate(),
+		Region:              u.GetRegion(),
+		AccountType:         u.GetAccountType(),
+		AvatarMediaId:       publicOrInternal(u.GetPublicAvatarMediaId(), u.GetAvatarMediaId()),
+		PublicAvatarMediaId: publicOrInternal(u.GetPublicAvatarMediaId(), u.GetAvatarMediaId()),
+		AvatarUrl:           u.GetAvatarUrl(),
+		CreatedAt:           formatAdminTimeMillis(u.GetCreatedAt()),
+		UpdatedAt:           formatAdminTimeMillis(u.GetUpdatedAt()),
 	}
 }
 
@@ -48,24 +51,36 @@ func adminMessagePB(message *msgpb.Message) *admin.AdminMessage {
 	if message == nil {
 		return nil
 	}
+	serverMsgID := publicOrInternal(message.GetPublicServerMsgId(), message.GetServerMsgId())
+	senderID := publicOrInternal(message.GetPublicSenderId(), message.GetSenderId())
+	receiverID := publicOrInternal(message.GetPublicReceiverId(), message.GetReceiverId())
+	groupID := publicOrInternal(message.GetPublicGroupId(), message.GetGroupId())
+	agentAccountID := publicOrInternal(message.GetPublicAgentAccountId(), message.GetAgentAccountId())
+	triggerID := publicOrInternal(message.GetPublicTriggerServerMsgId(), message.GetTriggerServerMsgId())
 	return &admin.AdminMessage{
-		ServerMsgId:           message.GetServerMsgId(),
-		ClientMsgId:           message.GetClientMsgId(),
-		ConversationId:        message.GetConversationId(),
-		Seq:                   message.GetSeq(),
-		SenderId:              message.GetSenderId(),
-		ReceiverId:            message.GetReceiverId(),
-		GroupId:               message.GetGroupId(),
-		ChatType:              message.GetChatType(),
-		ContentType:           message.GetContentType(),
-		Content:               sanitizeAdminText(message.GetContent()),
-		MessageOrigin:         message.GetMessageOrigin(),
-		AgentAccountId:        message.GetAgentAccountId(),
-		TriggerServerMsgId:    message.GetTriggerServerMsgId(),
-		AgentRunId:            message.GetAgentRunId(),
-		AllowRecursiveTrigger: message.GetAllowRecursiveTrigger(),
-		SendTime:              message.GetSendTime(),
-		CreatedAt:             message.GetCreatedAt(),
+		ServerMsgId:              serverMsgID,
+		PublicServerMsgId:        serverMsgID,
+		ClientMsgId:              message.GetClientMsgId(),
+		ConversationId:           message.GetConversationId(),
+		Seq:                      message.GetSeq(),
+		SenderId:                 senderID,
+		PublicSenderId:           senderID,
+		ReceiverId:               receiverID,
+		PublicReceiverId:         receiverID,
+		GroupId:                  groupID,
+		PublicGroupId:            groupID,
+		ChatType:                 message.GetChatType(),
+		ContentType:              message.GetContentType(),
+		Content:                  sanitizeAdminText(message.GetContent()),
+		MessageOrigin:            message.GetMessageOrigin(),
+		AgentAccountId:           agentAccountID,
+		PublicAgentAccountId:     agentAccountID,
+		TriggerServerMsgId:       triggerID,
+		PublicTriggerServerMsgId: triggerID,
+		AgentRunId:               message.GetAgentRunId(),
+		AllowRecursiveTrigger:    message.GetAllowRecursiveTrigger(),
+		SendTime:                 message.GetSendTime(),
+		CreatedAt:                message.GetCreatedAt(),
 	}
 }
 
@@ -340,4 +355,13 @@ func sanitizeAdminText(value string) string {
 		value = pattern.ReplaceAllString(value, redactedValue)
 	}
 	return value
+}
+
+// publicOrInternal prefers the external public id and falls back to the legacy
+// internal id for rows that predate migration 031.
+func publicOrInternal(public, internal string) string {
+	if value := strings.TrimSpace(public); value != "" {
+		return value
+	}
+	return strings.TrimSpace(internal)
 }

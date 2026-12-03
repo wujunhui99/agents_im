@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -117,5 +118,90 @@ values ($1, 2, $2, 5)
 	}
 	if newReserved != 0 {
 		t.Fatalf("new row reserved_seq = %d, want 0 (column default)", newReserved)
+	}
+}
+
+// 031 迁移的在线 / 幂等验证：
+//   - 文件可重复执行（add column if not exists + 条件回填 + 唯一索引 + 非空收紧）；
+//   - 新行不显式写 public_id 时由列默认值生成 hum_/grp_/msg_/med_ 前缀的 22 位 base62；
+//   - public_id 唯一索引拒绝重复值。
+//
+// 需要 DATABASE_URL / AGENTS_IM_POSTGRES_DSN 指向已应用 001..030 的库：
+//
+//	DATABASE_URL=postgres://agents_im:agents_im@127.0.0.1:55432/agents_im \
+//	  go test -tags integration ./db/ -count=1
+func TestPublicIDMigrationIsIdempotentAndBackfills(t *testing.T) {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		dsn = os.Getenv("AGENTS_IM_POSTGRES_DSN")
+	}
+	if dsn == "" {
+		t.Skip("DATABASE_URL or AGENTS_IM_POSTGRES_DSN is required for migration integration tests")
+	}
+	content, err := os.ReadFile("migrations/031_public_ids.sql")
+	if err != nil {
+		t.Fatalf("read migration: %v", err)
+	}
+	conn := postgres.New(dsn)
+	ctx := context.Background()
+	apply := func(attempt string) {
+		t.Helper()
+		if _, err := conn.ExecCtx(ctx, string(content)); err != nil {
+			t.Fatalf("apply migration (%s): %v", attempt, err)
+		}
+	}
+	apply("first")
+	apply("second")
+
+	for _, table := range []string{"accounts", "groups", "messages", "media_objects"} {
+		var dataType string
+		if err := conn.QueryRowCtx(ctx, &dataType, `
+select data_type
+from information_schema.columns
+where table_schema = 'public' and table_name = $1 and column_name = 'public_id'
+`, table); err != nil {
+			t.Fatalf("%s.public_id is missing after migration: %v", table, err)
+		}
+		if dataType != "character varying" {
+			t.Fatalf("%s.public_id type = %q, want character varying", table, dataType)
+		}
+	}
+
+	// A fresh row relying on the column default gets a valid, registered prefix.
+	uniq := time.Now().UnixNano()
+	accountID := fmt.Sprintf("it-public-id-%d", uniq)
+	groupID := fmt.Sprintf("it-public-id-group-%d", uniq)
+	t.Cleanup(func() {
+		_, _ = conn.ExecCtx(context.Background(), `delete from accounts where account_id = $1`, accountID)
+		_, _ = conn.ExecCtx(context.Background(), `delete from groups where group_id = $1`, groupID)
+	})
+	if _, err := conn.ExecCtx(ctx, `insert into accounts (account_id) values ($1)`, accountID); err != nil {
+		t.Fatalf("insert account relying on public_id default: %v", err)
+	}
+	var accountPublicID string
+	if err := conn.QueryRowCtx(ctx, &accountPublicID,
+		`select public_id from accounts where account_id = $1`, accountID); err != nil {
+		t.Fatalf("read account public_id: %v", err)
+	}
+	if !strings.HasPrefix(accountPublicID, "hum_") || len(accountPublicID) != len("hum_")+22 {
+		t.Fatalf("account public_id = %q, want hum_ + 22 base62", accountPublicID)
+	}
+
+	if _, err := conn.ExecCtx(ctx, `insert into groups (group_id, name, creator_account_id) values ($1, 'it', $2)`, groupID, accountID); err != nil {
+		t.Fatalf("insert group relying on public_id default: %v", err)
+	}
+	var groupPublicID string
+	if err := conn.QueryRowCtx(ctx, &groupPublicID,
+		`select public_id from groups where group_id = $1`, groupID); err != nil {
+		t.Fatalf("read group public_id: %v", err)
+	}
+	if !strings.HasPrefix(groupPublicID, "grp_") || len(groupPublicID) != len("grp_")+22 {
+		t.Fatalf("group public_id = %q, want grp_ + 22 base62", groupPublicID)
+	}
+
+	// The unique index must reject a duplicate public id.
+	if _, err := conn.ExecCtx(ctx,
+		`insert into accounts (account_id, public_id) values ($1, $2)`, accountID+"-dup", accountPublicID); err == nil {
+		t.Fatalf("duplicate public_id %q was accepted; unique index is missing", accountPublicID)
 	}
 }

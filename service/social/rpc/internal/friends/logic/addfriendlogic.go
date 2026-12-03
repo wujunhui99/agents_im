@@ -25,7 +25,7 @@ func NewAddFriendLogic(ctx context.Context, svcCtx *svc.ServiceContext) *AddFrie
 
 // AddFriend 发起好友请求：双方互发即互相成为好友（pending -> accepted），否则落 pending。
 func (l *AddFriendLogic) AddFriend(in *friends.AddFriendRequest) (*friends.AddFriendResponse, error) {
-	userID, friendID, err := validateFriendshipPair(in.GetUserId(), in.GetFriendId())
+	userID, friendID, err := resolveFriendshipPair(l.ctx, l.svcCtx, in.GetUserId(), in.GetFriendId())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
@@ -72,5 +72,9 @@ func (l *AddFriendLogic) AddFriend(in *friends.AddFriendRequest) (*friends.AddFr
 		return nil, rpcerror.ToStatus(err)
 	}
 
-	return &friends.AddFriendResponse{Friendship: toFriendship(row), Created: created}, nil
+	friendship, err := toFriendship(l.ctx, l.svcCtx, row)
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	return &friends.AddFriendResponse{Friendship: friendship, Created: created}, nil
 }

@@ -23,15 +23,15 @@ func NewKickMemberLogic(ctx context.Context, svcCtx *svc.ServiceContext) *KickMe
 }
 
 func (l *KickMemberLogic) KickMember(in *groups.KickMemberRequest) (*groups.MemberResponse, error) {
-	groupID, err := validateRequiredID(in.GetGroupId(), "group_id")
+	groupID, err := resolveGroupID(l.ctx, l.svcCtx, in.GetGroupId())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	operatorUserID, err := validateRequiredID(in.GetOperatorUserId(), "operator_user_id")
+	operatorUserID, err := resolveAccountID(l.ctx, l.svcCtx, in.GetOperatorUserId(), "operator_user_id")
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	userID, err := validateRequiredID(in.GetUserId(), "user_id")
+	userID, err := resolveAccountID(l.ctx, l.svcCtx, in.GetUserId(), "user_id")
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
@@ -39,7 +39,8 @@ func (l *KickMemberLogic) KickMember(in *groups.KickMemberRequest) (*groups.Memb
 		return nil, rpcerror.ToStatus(apperror.InvalidArgument("use leave group to remove yourself"))
 	}
 
-	if _, err := l.svcCtx.GroupsModel.FindOne(l.ctx, groupID); err != nil {
+	group, err := l.svcCtx.GroupsModel.FindOne(l.ctx, groupID)
+	if err != nil {
 		return nil, rpcerror.ToStatus(notFoundAs(err, "group not found"))
 	}
 	operator, err := ensureCanManageGroup(l.ctx, l.svcCtx.GroupMembersModel, groupID, operatorUserID)
@@ -61,5 +62,9 @@ func (l *KickMemberLogic) KickMember(in *groups.KickMemberRequest) (*groups.Memb
 	if err != nil {
 		return nil, rpcerror.ToStatus(notFoundAs(err, "member not found"))
 	}
-	return &groups.MemberResponse{Member: toGroupMember(member)}, nil
+	resp, err := memberResponse(l.ctx, l.svcCtx, group, member, false)
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	return resp, nil
 }

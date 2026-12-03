@@ -25,12 +25,19 @@ func NewIsMemberLogic(ctx context.Context, svcCtx *svc.ServiceContext) *IsMember
 // IsMember 判定 user_id 是否为 group_id 的 active 成员（媒体下载授权 §4 群聊校验）。
 // 非成员/已退群返回 is_member=false（不报错，由调用方决定拒绝语义），群不存在同样返回 false。
 func (l *IsMemberLogic) IsMember(in *groups.IsMemberRequest) (*groups.IsMemberResponse, error) {
-	groupID, err := validateRequiredID(in.GetGroupId(), "group_id")
+	groupID, err := resolveGroupID(l.ctx, l.svcCtx, in.GetGroupId())
 	if err != nil {
+		// 群不存在（含未知 grp_...）按“非成员”返回，保持本接口既有的 false 语义。
+		if isNotFoundError(err) {
+			return &groups.IsMemberResponse{IsMember: false}, nil
+		}
 		return nil, rpcerror.ToStatus(err)
 	}
-	userID, err := validateRequiredID(in.GetUserId(), "user_id")
+	userID, err := resolveAccountID(l.ctx, l.svcCtx, in.GetUserId(), "user_id")
 	if err != nil {
+		if isNotFoundError(err) {
+			return &groups.IsMemberResponse{IsMember: false}, nil
+		}
 		return nil, rpcerror.ToStatus(err)
 	}
 

@@ -28,6 +28,7 @@ type (
 		Insert(ctx context.Context, data *Messages) (sql.Result, error)
 		FindOne(ctx context.Context, messageId int64) (*Messages, error)
 		FindOneByConversationIdSeq(ctx context.Context, conversationId string, seq int64) (*Messages, error)
+		FindOneByPublicId(ctx context.Context, publicId string) (*Messages, error)
 		FindOneBySenderAccountIdClientMsgId(ctx context.Context, senderAccountId string, clientMsgId string) (*Messages, error)
 		Update(ctx context.Context, data *Messages) error
 		Delete(ctx context.Context, messageId int64) error
@@ -60,6 +61,7 @@ type (
 		TriggerMessageId      string       `db:"trigger_message_id"`
 		AgentRunId            string       `db:"agent_run_id"`
 		AllowRecursiveTrigger bool         `db:"allow_recursive_trigger"`
+		PublicId              string       `db:"public_id"`
 	}
 )
 
@@ -104,6 +106,20 @@ func (m *defaultMessagesModel) FindOneByConversationIdSeq(ctx context.Context, c
 	}
 }
 
+func (m *defaultMessagesModel) FindOneByPublicId(ctx context.Context, publicId string) (*Messages, error) {
+	var resp Messages
+	query := fmt.Sprintf("select %s from %s where public_id = $1 limit 1", messagesRows, m.table)
+	err := m.conn.QueryRowCtx(ctx, &resp, query, publicId)
+	switch err {
+	case nil:
+		return &resp, nil
+	case sqlx.ErrNotFound:
+		return nil, ErrNotFound
+	default:
+		return nil, err
+	}
+}
+
 func (m *defaultMessagesModel) FindOneBySenderAccountIdClientMsgId(ctx context.Context, senderAccountId string, clientMsgId string) (*Messages, error) {
 	var resp Messages
 	query := fmt.Sprintf("select %s from %s where sender_account_id = $1 and client_msg_id = $2 limit 1", messagesRows, m.table)
@@ -119,14 +135,14 @@ func (m *defaultMessagesModel) FindOneBySenderAccountIdClientMsgId(ctx context.C
 }
 
 func (m *defaultMessagesModel) Insert(ctx context.Context, data *Messages) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)", m.table, messagesRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.MessageId, data.ClientMsgId, data.SenderAccountId, data.ConversationId, data.Seq, data.ConversationType, data.ReceiverAccountId, data.GroupId, data.ContentType, data.Content, data.PayloadHash, data.ClientSendTime, data.ServerReceivedAt, data.MessageState, data.MessageOrigin, data.AgentAccountId, data.TriggerMessageId, data.AgentRunId, data.AllowRecursiveTrigger)
+	query := fmt.Sprintf("insert into %s (%s) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)", m.table, messagesRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.MessageId, data.ClientMsgId, data.SenderAccountId, data.ConversationId, data.Seq, data.ConversationType, data.ReceiverAccountId, data.GroupId, data.ContentType, data.Content, data.PayloadHash, data.ClientSendTime, data.ServerReceivedAt, data.MessageState, data.MessageOrigin, data.AgentAccountId, data.TriggerMessageId, data.AgentRunId, data.AllowRecursiveTrigger, data.PublicId)
 	return ret, err
 }
 
 func (m *defaultMessagesModel) Update(ctx context.Context, newData *Messages) error {
 	query := fmt.Sprintf("update %s set %s where message_id = $1", m.table, messagesRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.MessageId, newData.ClientMsgId, newData.SenderAccountId, newData.ConversationId, newData.Seq, newData.ConversationType, newData.ReceiverAccountId, newData.GroupId, newData.ContentType, newData.Content, newData.PayloadHash, newData.ClientSendTime, newData.ServerReceivedAt, newData.MessageState, newData.MessageOrigin, newData.AgentAccountId, newData.TriggerMessageId, newData.AgentRunId, newData.AllowRecursiveTrigger)
+	_, err := m.conn.ExecCtx(ctx, query, newData.MessageId, newData.ClientMsgId, newData.SenderAccountId, newData.ConversationId, newData.Seq, newData.ConversationType, newData.ReceiverAccountId, newData.GroupId, newData.ContentType, newData.Content, newData.PayloadHash, newData.ClientSendTime, newData.ServerReceivedAt, newData.MessageState, newData.MessageOrigin, newData.AgentAccountId, newData.TriggerMessageId, newData.AgentRunId, newData.AllowRecursiveTrigger, newData.PublicId)
 	return err
 }
 

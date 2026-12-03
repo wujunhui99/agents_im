@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 
+	"github.com/wujunhui99/agents_im/pkg/publicid/pg"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/user/config"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/user/model"
 	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
@@ -24,6 +25,10 @@ type ServiceContext struct {
 	Profiles model.ProfilesModel
 
 	AvatarValidator AvatarValidator
+
+	// Directory 是 issue #704 的过渡读模型：把入站 hum_/med_ 解析成内部 id，
+	// 并把资料投影里的 media 公开 id 补上。只读、同库、不成环。
+	Directory *publicidpg.Directory
 }
 
 func NewServiceContext(c config.Config) *ServiceContext {
@@ -42,6 +47,7 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		Accounts:        accountsModel,
 		Profiles:        profilesModel,
 		AvatarValidator: newResourceRPCAvatarValidator(mediaclient.NewMedia(mediaCli)),
+		Directory:       publicidpg.New(conn),
 	}
 }
 

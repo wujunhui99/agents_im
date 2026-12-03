@@ -125,9 +125,14 @@ func (l *ValidateMessageMediaLogic) validateFile(ownerUserID, content string) er
 }
 
 func (l *ValidateMessageMediaLogic) mediaRef(ownerUserID, mediaID string) (*model.MediaObjects, error) {
-	id, err := parseMediaID(mediaID)
+	// content JSON 里的 mediaId 可能是 med_ public id 或旧数字 id；owner_user_id 同理。
+	owner, err := resolveOwnerUserID(l.ctx, l.svcCtx, ownerUserID)
 	if err != nil {
 		return nil, err
 	}
-	return mediaForOwner(l.ctx, l.svcCtx, ownerUserID, id)
+	id, err := resolveMediaID(l.ctx, l.svcCtx, mediaID)
+	if err != nil {
+		return nil, err
+	}
+	return mediaForOwner(l.ctx, l.svcCtx, owner, id)
 }

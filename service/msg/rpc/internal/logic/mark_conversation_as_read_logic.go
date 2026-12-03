@@ -28,16 +28,28 @@ func NewMarkConversationAsReadLogic(ctx context.Context, svcCtx *svc.ServiceCont
 // MarkConversationAsRead 把整会话已读推进到 has_read_seq。
 // 访问控制、seq 上界校验与 FOR UPDATE 事务都在 application/command 里；本层只做映射。
 func (l *MarkConversationAsReadLogic) MarkConversationAsRead(in *msg.MarkConversationAsReadRequest) (*msg.MarkConversationAsReadResponse, error) {
+	userID, err := resolveAccountRef(l.ctx, l.svcCtx, in.GetUserId(), "user_id")
+	if err != nil {
+		return nil, grpcapi.MapError(err)
+	}
+	conversationID, err := normalizeConversationRef(l.ctx, l.svcCtx, in.GetConversationId())
+	if err != nil {
+		return nil, grpcapi.MapError(err)
+	}
 	result, err := l.svcCtx.App().MarkRead.Handle(l.ctx, command.MarkRead{
-		UserID:         in.GetUserId(),
-		ConversationID: in.GetConversationId(),
+		UserID:         userID,
+		ConversationID: conversationID,
 		HasReadSeq:     in.GetHasReadSeq(),
 	})
 	if err != nil {
 		return nil, grpcapi.MapError(err)
 	}
+	responseConversationID := result.State.ConversationID.String()
+	if l.svcCtx.PublicMap != nil {
+		responseConversationID = l.svcCtx.PublicMap.PublicConversationID(l.ctx, responseConversationID)
+	}
 	return &msg.MarkConversationAsReadResponse{
-		ConversationId: result.State.ConversationID.String(),
+		ConversationId: responseConversationID,
 		HasReadSeq:     result.State.HasReadSeq.Int64(),
 		MaxSeq:         result.State.MaxSeq.Int64(),
 		UnreadCount:    result.State.UnreadCount,

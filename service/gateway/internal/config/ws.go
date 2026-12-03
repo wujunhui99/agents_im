@@ -68,9 +68,16 @@ func NormalizeGatewayWSConfig(cfg GatewayWSConfig) (GatewayWSConfig, error) {
 	if len(origins) == 0 {
 		origins = originListFromValue(os.Getenv("GATEWAY_WS_ALLOWED_ORIGINS"))
 	}
-	normalizedOrigins := make([]string, 0, len(origins))
-	seenOrigins := make(map[string]struct{}, len(origins))
+	// A deploy config may put the comma-separated env value in ONE YAML list
+	// item (`- ${GATEWAY_WS_ALLOWED_ORIGINS}`); flatten before matching so both
+	// the multi-item list and the single env-backed item behave identically.
+	flattened := make([]string, 0, len(origins))
 	for _, origin := range origins {
+		flattened = append(flattened, originListFromValue(origin)...)
+	}
+	normalizedOrigins := make([]string, 0, len(flattened))
+	seenOrigins := make(map[string]struct{}, len(flattened))
+	for _, origin := range flattened {
 		normalized, err := normalizeOrigin(origin)
 		if err != nil {
 			return cfg, err

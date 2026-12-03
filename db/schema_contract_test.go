@@ -108,3 +108,83 @@ func TestReservedSeqMigrationAddsColumnAndBackfillsIdempotently(t *testing.T) {
 		t.Fatal("migration 029 must backfill reserved_seq = greatest(reserved_seq, max_seq) only where reserved_seq < max_seq")
 	}
 }
+
+// 031 是对外 public_id 层的地基：每张对外实体表都必须有 public_id 列、可重跑
+// 的 NULL 回填、唯一索引和非空收紧，且前缀与 pkg/publicid 注册表一致。
+func TestPublicIDMigrationAddsColumnsBackfillsAndIndexes(t *testing.T) {
+	migration := readMigration(t, "031_public_ids.sql")
+
+	tables := []struct {
+		table  string
+		prefix string
+	}{
+		{"accounts", "hum"},
+		{"groups", "grp"},
+		{"messages", "msg"},
+		{"media_objects", "med"},
+	}
+	for _, tc := range tables {
+		addColumn := regexp.MustCompile(`(?is)alter\s+table\s+` + regexp.QuoteMeta(tc.table) + `\s+add\s+column\s+if\s+not\s+exists\s+public_id\s+varchar\(32\)`)
+		if !addColumn.MatchString(migration) {
+			t.Fatalf("migration 031 must add %s.public_id (nullable, if not exists)", tc.table)
+		}
+		backfill := regexp.MustCompile(`(?is)update\s+` + regexp.QuoteMeta(tc.table) + `\s+set\s+public_id\s*=\s*agents_im_public_id\('` + tc.prefix + `'\)\s+where\s+public_id\s+is\s+null`)
+		if !backfill.MatchString(migration) {
+			t.Fatalf("migration 031 must backfill %s.public_id only where NULL", tc.table)
+		}
+		uniqueIdx := regexp.MustCompile(`(?is)create\s+unique\s+index\s+if\s+not\s+exists\s+` + regexp.QuoteMeta(tc.table) + `_public_id_uidx`)
+		if !uniqueIdx.MatchString(migration) {
+			t.Fatalf("migration 031 must create a unique index on %s.public_id", tc.table)
+		}
+		defaultFn := regexp.MustCompile(`(?is)alter\s+table\s+` + regexp.QuoteMeta(tc.table) + `\s+alter\s+column\s+public_id\s+set\s+default\s+agents_im_public_id\('` + tc.prefix + `'\)`)
+		if !defaultFn.MatchString(migration) {
+			t.Fatalf("migration 031 must default %s.public_id to agents_im_public_id(%s)", tc.table, tc.prefix)
+		}
+		setNotNull := regexp.MustCompile(`(?is)alter\s+table\s+` + regexp.QuoteMeta(tc.table) + `\s+alter\s+column\s+public_id\s+set\s+not\s+null`)
+		if !setNotNull.MatchString(migration) {
+			t.Fatalf("migration 031 must tighten %s.public_id to NOT NULL", tc.table)
+		}
+	}
+
+	for _, fragment := range []string{
+		"create or replace function agents_im_base62_uuid",
+		"create or replace function agents_im_public_id",
+		"gen_random_uuid()",
+		"'0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'",
+		"repeat('0', 22)",
+		"lpad(encoded, 22, '0')",
+	} {
+		if !strings.Contains(migration, fragment) {
+			t.Fatalf("migration 031 is missing %q", fragment)
+		}
+	}
+}
+
+// 迁移必须保留可回滚的旧路径：它只新增列/索引/函数，不删除、不改写任何旧主键，
+// 也不碰 conversation_id 的 group:/single: 形状（Phase 2 才换 conv_）。
+func TestPublicIDMigrationDoesNotRewriteLegacyKeys(t *testing.T) {
+	migration := readMigration(t, "031_public_ids.sql")
+	// Ignore the rollback recipe in the header comments; only executable SQL
+	// must be additive.
+	var executable []string
+	for _, line := range strings.Split(migration, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "--") {
+			continue
+		}
+		executable = append(executable, line)
+	}
+	sql := strings.ToLower(strings.Join(executable, "\n"))
+	for _, forbidden := range []string{
+		"drop table",
+		"drop column",
+		"truncate",
+		"delete from",
+		"conversation_id =",
+		"alter table messages alter column message_id",
+		"alter table media_objects alter column media_id",
+	} {
+		if strings.Contains(sql, forbidden) {
+			t.Fatalf("migration 031 must not contain %q (migration must be additive/rollback-safe)", forbidden)
+		}
+	}
+}

@@ -4,19 +4,123 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/wujunhui99/agents_im/pkg/publicid"
+	publicidpg "github.com/wujunhui99/agents_im/pkg/publicid/pg"
 	"github.com/wujunhui99/agents_im/service/social/rpc/internal/groups/model"
 	"github.com/wujunhui99/agents_im/service/social/rpc/internal/groups/svc"
 	groups "github.com/wujunhui99/agents_im_protocol/groups/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
+
+// 固定公共 id（<prefix>_<22 base62>），便于断言而不依赖随机生成。
+const (
+	grpPublic = "grp_00000000000000000000GG"
+	humOwner  = "hum_00000000000000000000AA"
+	humU2     = "hum_00000000000000000000BB"
+)
+
+// --- fake directory（public_id <-> 内部 id）---
+
+type fakeDirectory struct {
+	byRef map[string]publicidpg.Resolved // public/internal ref -> resolved
+}
+
+func newFakeDirectory() *fakeDirectory {
+	return &fakeDirectory{byRef: map[string]publicidpg.Resolved{}}
+}
+
+// addGroup 同时按 public 与 internal 两个 key 登记，模拟 directory 的
+// “public 或 legacy 数字都能查”的行为。
+func (f *fakeDirectory) addGroup(internal, public string) {
+	resolved := publicidpg.Resolved{Internal: internal, Public: public}
+	f.byRef[internal] = resolved
+	f.byRef[public] = resolved
+}
+
+func (f *fakeDirectory) addAccount(internal, public string) {
+	resolved := publicidpg.Resolved{Internal: internal, Public: public}
+	f.byRef[internal] = resolved
+	f.byRef[public] = resolved
+}
+
+func (f *fakeDirectory) Group(_ context.Context, ref string) (publicidpg.Resolved, error) {
+	if resolved, ok := f.byRef[ref]; ok {
+		return resolved, nil
+	}
+	return publicidpg.Resolved{}, sqlx.ErrNotFound
+}
+
+func (f *fakeDirectory) Account(_ context.Context, ref string) (publicidpg.Resolved, error) {
+	if resolved, ok := f.byRef[ref]; ok {
+		return resolved, nil
+	}
+	return publicidpg.Resolved{}, sqlx.ErrNotFound
+}
+
+func (f *fakeDirectory) Accounts(_ context.Context, refs []string) ([]publicidpg.Resolved, error) {
+	seen := make(map[string]struct{}, len(refs))
+	out := make([]publicidpg.Resolved, 0, len(refs))
+	for _, ref := range refs {
+		resolved, ok := f.byRef[ref]
+		if !ok {
+			continue
+		}
+		if _, ok := seen[resolved.Internal]; ok {
+			continue
+		}
+		seen[resolved.Internal] = struct{}{}
+		out = append(out, resolved)
+	}
+	return out, nil
+}
+
+func (f *fakeDirectory) GroupPublicIDs(_ context.Context, internalIDs []string) (map[string]string, error) {
+	out := make(map[string]string, len(internalIDs))
+	for _, id := range internalIDs {
+		if resolved, ok := f.byRef[id]; ok && resolved.Public != "" {
+			out[id] = resolved.Public
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeDirectory) AccountPublicIDs(_ context.Context, internalIDs []string) (map[string]string, error) {
+	out := make(map[string]string, len(internalIDs))
+	for _, id := range internalIDs {
+		if resolved, ok := f.byRef[id]; ok && resolved.Public != "" {
+			out[id] = resolved.Public
+		}
+	}
+	return out, nil
+}
 
 // --- fake models（只实现被测路径用到的方法，其余走内嵌接口的 nil 方法，未触发即可）---
 
 type fakeGroupsModel struct {
 	model.GroupsModel
 	groups map[string]*model.Groups
+}
+
+func (f *fakeGroupsModel) WithSession(sqlx.Session) model.GroupsModel { return f }
+
+func (f *fakeGroupsModel) Transact(ctx context.Context, fn func(ctx context.Context, session sqlx.Session) error) error {
+	return fn(ctx, nil)
+}
+
+func (f *fakeGroupsModel) InsertGroup(_ context.Context, data *model.Groups) (*model.Groups, error) {
+	now := time.Now()
+	data.CreatedAt = now
+	data.UpdatedAt = now
+	if f.groups == nil {
+		f.groups = map[string]*model.Groups{}
+	}
+	f.groups[data.GroupId] = data
+	return data, nil
 }
 
 func (f *fakeGroupsModel) FindOne(_ context.Context, groupID string) (*model.Groups, error) {
@@ -31,6 +135,8 @@ type fakeMembersModel struct {
 	byKey  map[string]*model.GroupMembers   // groupID|accountID -> row
 	active map[string][]*model.GroupMembers // groupID -> active rows
 }
+
+func (f *fakeMembersModel) WithSession(sqlx.Session) model.GroupMembersModel { return f }
 
 func (f *fakeMembersModel) FindOneByGroupIdAccountId(_ context.Context, groupID, accountID string) (*model.GroupMembers, error) {
 	if m, ok := f.byKey[groupID+"|"+accountID]; ok {
@@ -56,8 +162,12 @@ func (f *fakeMembersModel) SetMemberLeft(_ context.Context, groupID, accountID s
 	return nil, model.ErrNotFound
 }
 
-func newSvc(g *fakeGroupsModel, m *fakeMembersModel) *svc.ServiceContext {
-	return &svc.ServiceContext{GroupsModel: g, GroupMembersModel: m}
+func newSvc(g *fakeGroupsModel, m *fakeMembersModel, dirs ...svc.Directory) *svc.ServiceContext {
+	svcCtx := &svc.ServiceContext{GroupsModel: g, GroupMembersModel: m}
+	if len(dirs) > 0 {
+		svcCtx.Directory = dirs[0]
+	}
+	return svcCtx
 }
 
 func member(groupID, accountID string, role, status int64) *model.GroupMembers {
@@ -221,5 +331,193 @@ func TestIsMember(t *testing.T) {
 	// 缺 user_id → InvalidArgument。
 	if _, err := l().IsMember(&groups.IsMemberRequest{GroupId: "g1"}); err == nil {
 		t.Fatal("missing user_id should fail")
+	}
+}
+
+// --- public_id（issue #704）---
+
+func TestCreateGroupMintsPublicID(t *testing.T) {
+	ctx := context.Background()
+	g := &fakeGroupsModel{groups: map[string]*model.Groups{}}
+	m := &fakeMembersModel{byKey: map[string]*model.GroupMembers{}, active: map[string][]*model.GroupMembers{}}
+	dir := newFakeDirectory()
+	dir.addAccount("creator", humOwner)
+	dir.addAccount("u2", humU2)
+
+	resp, err := NewCreateGroupLogic(ctx, newSvc(g, m, dir)).CreateGroup(&groups.CreateGroupRequest{
+		CreatorUserId: humOwner,
+		Name:          "G",
+		MemberUserIds: []string{humU2},
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup returned error: %v", err)
+	}
+
+	publicID := resp.GetGroup().GetPublicGroupId()
+	if err := publicid.Validate(publicID); err != nil {
+		t.Fatalf("public_group_id %q is not a public id: %v", publicID, err)
+	}
+	if kind, err := publicid.Parse(publicID); err != nil || kind != publicid.KindGrp {
+		t.Fatalf("public_group_id %q kind = %v err = %v, want grp", publicID, kind, err)
+	}
+	internalID := resp.GetGroup().GetGroupId()
+	row := g.groups[internalID]
+	if row == nil {
+		t.Fatalf("group %q was not inserted", internalID)
+	}
+	if row.PublicId != publicID {
+		t.Fatalf("stored public_id = %q, want %q", row.PublicId, publicID)
+	}
+	// 入参 hum_... 在落库前已解析为内部 id。
+	if row.CreatorAccountId != "creator" {
+		t.Fatalf("creator = %q, want internal account id", row.CreatorAccountId)
+	}
+}
+
+func TestGetGroupResolvesPublicGroupID(t *testing.T) {
+	ctx := context.Background()
+	g := &fakeGroupsModel{groups: map[string]*model.Groups{
+		"g1": {GroupId: "g1", PublicId: grpPublic, Name: "G", CreatorAccountId: "owner"},
+	}}
+	m := &fakeMembersModel{byKey: map[string]*model.GroupMembers{
+		"g1|owner": member("g1", "owner", model.MemberRoleOwner, model.MemberStatusActive),
+	}}
+	dir := newFakeDirectory()
+	dir.addGroup("g1", grpPublic)
+	dir.addAccount("owner", humOwner)
+
+	resp, err := NewGetGroupLogic(ctx, newSvc(g, m, dir)).GetGroup(&groups.GetGroupRequest{
+		GroupId:         grpPublic,
+		RequesterUserId: humOwner,
+	})
+	if err != nil {
+		t.Fatalf("GetGroup returned error: %v", err)
+	}
+	if resp.GetGroup().GetGroupId() != "g1" {
+		t.Fatalf("internal group_id = %q, want g1", resp.GetGroup().GetGroupId())
+	}
+	if resp.GetGroup().GetPublicGroupId() != grpPublic {
+		t.Fatalf("public_group_id = %q, want %q", resp.GetGroup().GetPublicGroupId(), grpPublic)
+	}
+	if resp.GetGroup().GetCurrentUserRole() != "owner" {
+		t.Fatalf("current_user_role = %q, want owner", resp.GetGroup().GetCurrentUserRole())
+	}
+
+	// 未知 grp_... -> NotFound（旧数字 id 仍走原有 FindOne 语义）。
+	_, err = NewGetGroupLogic(ctx, newSvc(g, m, dir)).GetGroup(&groups.GetGroupRequest{GroupId: "grp_00000000000000000000ZZ"})
+	wantCode(t, err, codes.NotFound)
+}
+
+func TestListMembersFillsPublicIDs(t *testing.T) {
+	ctx := context.Background()
+	g := &fakeGroupsModel{groups: map[string]*model.Groups{
+		"g1": {GroupId: "g1", PublicId: grpPublic, Name: "G", CreatorAccountId: "owner"},
+	}}
+	m := &fakeMembersModel{
+		byKey: map[string]*model.GroupMembers{
+			"g1|owner": member("g1", "owner", model.MemberRoleOwner, model.MemberStatusActive),
+			"g1|u2":    member("g1", "u2", model.MemberRoleMember, model.MemberStatusActive),
+		},
+		active: map[string][]*model.GroupMembers{"g1": {
+			member("g1", "owner", model.MemberRoleOwner, model.MemberStatusActive),
+			member("g1", "u2", model.MemberRoleMember, model.MemberStatusActive),
+		}},
+	}
+	dir := newFakeDirectory()
+	dir.addGroup("g1", grpPublic)
+	dir.addAccount("owner", humOwner)
+	dir.addAccount("u2", humU2)
+
+	resp, err := NewListMembersLogic(ctx, newSvc(g, m, dir)).ListMembers(&groups.ListMembersRequest{
+		GroupId:         grpPublic,
+		RequesterUserId: humOwner,
+	})
+	if err != nil {
+		t.Fatalf("ListMembers returned error: %v", err)
+	}
+	if resp.GetGroupId() != "g1" {
+		t.Fatalf("list group_id = %q, want internal g1", resp.GetGroupId())
+	}
+
+	byUserID := map[string]*groups.GroupMember{}
+	for _, item := range resp.GetMembers() {
+		byUserID[item.GetUserId()] = item
+	}
+	owner := byUserID["owner"]
+	if owner == nil {
+		t.Fatalf("owner missing from %#v", resp.GetMembers())
+	}
+	if owner.GetGroupId() != "g1" || owner.GetPublicGroupId() != grpPublic {
+		t.Fatalf("owner group ids = %q/%q", owner.GetGroupId(), owner.GetPublicGroupId())
+	}
+	if owner.GetUserId() != "owner" || owner.GetPublicUserId() != humOwner {
+		t.Fatalf("owner user ids = %q/%q", owner.GetUserId(), owner.GetPublicUserId())
+	}
+	if byUserID["u2"].GetPublicUserId() != humU2 {
+		t.Fatalf("u2 public_user_id = %q, want %q", byUserID["u2"].GetPublicUserId(), humU2)
+	}
+}
+
+func TestAddMemberAcceptsPublicRefs(t *testing.T) {
+	ctx := context.Background()
+	g := &fakeGroupsModel{groups: map[string]*model.Groups{
+		"g1": {GroupId: "g1", PublicId: grpPublic, Name: "G", CreatorAccountId: "owner"},
+	}}
+	m := &fakeMembersModel{
+		byKey: map[string]*model.GroupMembers{
+			"g1|owner": member("g1", "owner", model.MemberRoleOwner, model.MemberStatusActive),
+		},
+		active: map[string][]*model.GroupMembers{"g1": {
+			member("g1", "owner", model.MemberRoleOwner, model.MemberStatusActive),
+		}},
+	}
+	dir := newFakeDirectory()
+	dir.addGroup("g1", grpPublic)
+	dir.addAccount("owner", humOwner)
+	dir.addAccount("u2", humU2)
+
+	resp, err := NewAddMemberLogic(ctx, newSvc(g, m, dir)).AddMember(&groups.AddMemberRequest{
+		GroupId:        grpPublic,
+		OperatorUserId: humOwner,
+		UserId:         humU2,
+	})
+	if err != nil {
+		t.Fatalf("AddMember returned error: %v", err)
+	}
+	if resp.GetMember().GetUserId() != "u2" || resp.GetMember().GetPublicUserId() != humU2 {
+		t.Fatalf("member ids = %q/%q", resp.GetMember().GetUserId(), resp.GetMember().GetPublicUserId())
+	}
+	if resp.GetMember().GetPublicGroupId() != grpPublic {
+		t.Fatalf("public_group_id = %q, want %q", resp.GetMember().GetPublicGroupId(), grpPublic)
+	}
+}
+
+// IsMember 是授权谓词：未知 grp_.../hum_... 按“非成员”返回 false，不把
+// 解析失败升级成 RPC 错误（与群不存在返回 false 的既有语义一致）。
+func TestIsMemberUnknownPublicRefsReturnFalse(t *testing.T) {
+	ctx := context.Background()
+	dir := newFakeDirectory()
+	svcCtx := newSvc(&fakeGroupsModel{}, &fakeMembersModel{}, dir)
+
+	resp, err := NewIsMemberLogic(ctx, svcCtx).IsMember(&groups.IsMemberRequest{
+		GroupId: "grp_00000000000000000000ZZ",
+		UserId:  humOwner,
+	})
+	if err != nil {
+		t.Fatalf("unknown public group should not error: %v", err)
+	}
+	if resp.GetIsMember() {
+		t.Fatal("unknown public group must not be a member")
+	}
+
+	resp, err = NewIsMemberLogic(ctx, svcCtx).IsMember(&groups.IsMemberRequest{
+		GroupId: "g1",
+		UserId:  "hum_00000000000000000000ZZ",
+	})
+	if err != nil {
+		t.Fatalf("unknown public user should not error: %v", err)
+	}
+	if resp.GetIsMember() {
+		t.Fatal("unknown public user must not be a member")
 	}
 }

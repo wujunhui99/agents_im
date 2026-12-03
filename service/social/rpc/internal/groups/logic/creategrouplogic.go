@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/wujunhui99/agents_im/pkg/idgen"
+	"github.com/wujunhui99/agents_im/pkg/publicid"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
 	"github.com/wujunhui99/agents_im/service/social/rpc/internal/groups/model"
 	"github.com/wujunhui99/agents_im/service/social/rpc/internal/groups/svc"
@@ -24,7 +25,7 @@ func NewCreateGroupLogic(ctx context.Context, svcCtx *svc.ServiceContext) *Creat
 }
 
 func (l *CreateGroupLogic) CreateGroup(in *groups.CreateGroupRequest) (*groups.GroupResponse, error) {
-	creatorUserID, err := validateRequiredID(in.GetCreatorUserId(), "creator_user_id")
+	creatorUserID, err := resolveAccountID(l.ctx, l.svcCtx, in.GetCreatorUserId(), "creator_user_id")
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
@@ -36,12 +37,17 @@ func (l *CreateGroupLogic) CreateGroup(in *groups.CreateGroupRequest) (*groups.G
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	memberUserIDs, err := validateGroupMemberIDs(creatorUserID, in.GetMemberUserIds())
+	memberUserIDs, err := resolveGroupMemberIDs(l.ctx, l.svcCtx, creatorUserID, in.GetMemberUserIds())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
 
 	groupID, err := idgen.NewString()
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	// groups.public_id 是新对外标识（issue #704）；内部 group_id 继续只做主键/FK。
+	publicID, err := publicid.New(publicid.KindGrp)
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
@@ -54,6 +60,7 @@ func (l *CreateGroupLogic) CreateGroup(in *groups.CreateGroupRequest) (*groups.G
 
 		g, err := groupsModel.InsertGroup(ctx, &model.Groups{
 			GroupId:          groupID,
+			PublicId:         publicID,
 			Name:             name,
 			Description:      description,
 			CreatorAccountId: creatorUserID,

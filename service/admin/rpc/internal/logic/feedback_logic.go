@@ -54,6 +54,7 @@ func (l *ListFeedbackLogic) ListFeedback(in *admin.FeedbackListRequest) (*admin.
 		if err != nil {
 			return nil, rpcerror.ToStatus(err)
 		}
+		pb.UserId = publicAccountRef(l.ctx, l.svcCtx, pb.GetUserId())
 		out = append(out, pb)
 	}
 	return &admin.FeedbackListResponse{Items: out}, nil
@@ -87,6 +88,7 @@ func (l *GetFeedbackLogic) GetFeedback(in *admin.FeedbackDetailRequest) (*admin.
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
+	pb.UserId = publicAccountRef(l.ctx, l.svcCtx, pb.GetUserId())
 	return &admin.FeedbackDetailResponse{Feedback: pb}, nil
 }
 

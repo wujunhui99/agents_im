@@ -22,16 +22,17 @@ func NewListMembersLogic(ctx context.Context, svcCtx *svc.ServiceContext) *ListM
 }
 
 func (l *ListMembersLogic) ListMembers(in *groups.ListMembersRequest) (*groups.ListMembersResponse, error) {
-	groupID, err := validateRequiredID(in.GetGroupId(), "group_id")
+	groupID, err := resolveGroupID(l.ctx, l.svcCtx, in.GetGroupId())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	requesterUserID, err := validateOptionalID(in.GetRequesterUserId(), "requester_user_id")
+	requesterUserID, err := resolveOptionalAccountID(l.ctx, l.svcCtx, in.GetRequesterUserId(), "requester_user_id")
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
 
-	if _, err := l.svcCtx.GroupsModel.FindOne(l.ctx, groupID); err != nil {
+	group, err := l.svcCtx.GroupsModel.FindOne(l.ctx, groupID)
+	if err != nil {
 		return nil, rpcerror.ToStatus(notFoundAs(err, "group not found"))
 	}
 	members, err := l.svcCtx.GroupMembersModel.FindActiveByGroup(l.ctx, groupID)
@@ -42,9 +43,20 @@ func (l *ListMembersLogic) ListMembers(in *groups.ListMembersRequest) (*groups.L
 		return nil, rpcerror.ToStatus(apperror.Forbidden("requester is not a group member"))
 	}
 
+	accountIDs := make([]string, 0, len(members))
+	for _, m := range members {
+		accountIDs = append(accountIDs, m.AccountId)
+	}
+	publicUsers, err := accountPublicIDs(l.ctx, l.svcCtx, accountIDs)
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+
+	publicGroupID := groupPublicID(group)
 	items := make([]*groups.GroupMember, 0, len(members))
 	for _, m := range members {
-		items = append(items, toGroupMember(m))
+		items = append(items, toGroupMember(m, publicGroupID, publicIDOrInternal(publicUsers, m.AccountId)))
 	}
+	// group_id 保持内部主键（BFF 用成员的 PublicGroupId 对外展示）。
 	return &groups.ListMembersResponse{GroupId: groupID, Members: items}, nil
 }

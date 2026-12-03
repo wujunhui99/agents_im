@@ -27,7 +27,7 @@ func NewGetAvatarDisplayURLLogic(ctx context.Context, svcCtx *svc.ServiceContext
 }
 
 func (l *GetAvatarDisplayURLLogic) GetAvatarDisplayURL(in *media.GetAvatarDisplayURLRequest) (*media.GetDownloadURLResponse, error) {
-	mediaID, err := parseMediaID(in.GetMediaId())
+	mediaID, err := resolveMediaID(l.ctx, l.svcCtx, in.GetMediaId())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
@@ -47,8 +47,9 @@ func (l *GetAvatarDisplayURLLogic) GetAvatarDisplayURL(in *media.GetAvatarDispla
 		return nil, rpcerror.ToStatus(err)
 	}
 	return &media.GetDownloadURLResponse{
-		MediaId:     formatMediaID(obj.MediaId),
-		DownloadUrl: downloadURL,
-		ExpiresAt:   expiresAt.UnixMilli(),
+		MediaId:       formatMediaID(obj.MediaId),
+		DownloadUrl:   downloadURL,
+		ExpiresAt:     expiresAt.UnixMilli(),
+		PublicMediaId: mediaPublicID(l.ctx, l.svcCtx, obj),
 	}, nil
 }

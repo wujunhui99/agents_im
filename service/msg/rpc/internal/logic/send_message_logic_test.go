@@ -14,6 +14,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/gateway/delivery"
 	"github.com/wujunhui99/agents_im/pkg/idgen"
+	"github.com/wujunhui99/agents_im/pkg/publicid"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/groupsrpc"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/model"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/pipeline"
@@ -479,8 +480,13 @@ func TestSendMessagePersistsSynchronouslyAndAcksRealSeq(t *testing.T) {
 	visibleStarts := append([]int64(nil), env.store.visibleStarts...)
 	readSeqs := append([]int64(nil), env.store.readSeqs...)
 	env.store.mu.Unlock()
-	if lastID != message.GetServerMsgId() {
-		t.Fatalf("thread last_message_id = %q, want %q", lastID, message.GetServerMsgId())
+	// The ACK carries the external msg_... id; the thread's internal FK keeps the
+	// legacy numeric message_id (issue #704: inner keys never leave the service).
+	if !publicid.IsPublicID(message.GetServerMsgId()) {
+		t.Fatalf("server_msg_id = %q, want a msg_ public id", message.GetServerMsgId())
+	}
+	if lastID == "" || lastID == message.GetServerMsgId() {
+		t.Fatalf("thread last_message_id = %q, want the internal numeric id", lastID)
 	}
 	if len(visibleIDs) != 2 {
 		t.Fatalf("visible participants = %v, want sender+receiver", visibleIDs)

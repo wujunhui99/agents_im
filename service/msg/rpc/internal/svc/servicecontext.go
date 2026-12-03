@@ -13,6 +13,7 @@ import (
 	appconfig "github.com/wujunhui99/agents_im/pkg/config"
 	"github.com/wujunhui99/agents_im/pkg/idgen"
 	"github.com/wujunhui99/agents_im/pkg/observability"
+	"github.com/wujunhui99/agents_im/pkg/publicid/pg"
 	"github.com/wujunhui99/agents_im/service/gateway/gatewayclient"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/asyncwrite"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/config"
@@ -23,6 +24,7 @@ import (
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/membercache"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/model"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/pipeline"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/publicmap"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/rediscache"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/relationcache"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/stateapply"
@@ -51,6 +53,17 @@ func MsgHintForChatType(chatType string) int {
 		return msgHintSingle
 	}
 	return msgHintGroup
+}
+
+// PublicIDDirectory is the msg-rpc view of the shared public-id read model: it
+// resolves foreign refs (account/group/message) and batch-maps internal ids to
+// public ids. An interface keeps hand-built test contexts free of a real DB.
+type PublicIDDirectory interface {
+	publicmap.Directory
+	Account(ctx context.Context, ref string) (publicidpg.Resolved, error)
+	Group(ctx context.Context, ref string) (publicidpg.Resolved, error)
+	Message(ctx context.Context, ref string) (publicidpg.Resolved, error)
+	Media(ctx context.Context, ref string) (publicidpg.Resolved, error)
 }
 
 type ServiceContext struct {
@@ -96,6 +109,12 @@ type ServiceContext struct {
 	AsyncProducer *asyncwrite.Producer
 	AsyncConsumer *asyncwrite.Consumer
 
+	// PublicIDs 是 issue #704 的过渡读模型：把消息里的跨域内部 id（sender/
+	// receiver/group/trigger）映射成对外 public_id。所有服务共用一个 Postgres，
+	// 这里只读 accounts/groups/messages 的 public_id 列，不写、不成环。
+	Directory PublicIDDirectory
+	PublicMap *publicmap.Enricher
+
 	// app 是懒组装的 application 层（composition root，见 App）。
 	appMu sync.Mutex
 	app   *Application
@@ -103,6 +122,7 @@ type ServiceContext struct {
 
 func NewServiceContext(c config.Config) *ServiceContext {
 	conn := postgres.New(c.DataSource)
+	directory := publicidpg.New(conn)
 
 	msgIDGen, err := newMsgIDGenerator(c.Snowflake)
 	if err != nil {
@@ -249,6 +269,8 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		StateApplier: stateApplier,
 		WriteBatcher: writeBatcher,
 		RedisClient:  redisClient,
+		Directory:    directory,
+		PublicMap:    publicmap.New(directory),
 	}
 
 	// 异步写链路：producer 把 SendMessage 变成 XADD + 立即 ACK；consumer 每分片一个

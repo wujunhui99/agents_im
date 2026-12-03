@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/wujunhui99/agents_im/pkg/publicid"
 	domainerrors "github.com/wujunhui99/agents_im/service/msg/rpc/internal/domain/errors"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/domain/event"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/domain/model"
@@ -54,6 +55,9 @@ type SendMessageDeps struct {
 	Projector port.StateProjector
 	Delivery  port.DeliveryPublisher
 	Events    port.EventPublisher
+	// PublicIDs fills the cross-domain public ids before delivery/response. Nil
+	// keeps the write path unchanged (tests).
+	PublicIDs port.PublicIDEnricher
 	// Async is the optional seq-less write path (issue #704, behind
 	// MESSAGES_ASYNC_WRITE). A nil Async keeps the synchronous write path
 	// byte-for-byte unchanged.
@@ -70,6 +74,7 @@ type SendMessageHandler struct {
 	projector port.StateProjector
 	delivery  port.DeliveryPublisher
 	events    port.EventPublisher
+	publicIDs port.PublicIDEnricher
 	async     port.AsyncWriter
 }
 
@@ -84,6 +89,7 @@ func NewSendMessageHandler(deps SendMessageDeps) *SendMessageHandler {
 		projector: deps.Projector,
 		delivery:  deps.Delivery,
 		events:    deps.Events,
+		publicIDs: deps.PublicIDs,
 		async:     deps.Async,
 	}
 }
@@ -139,9 +145,12 @@ func (h *SendMessageHandler) Handle(ctx context.Context, cmd SendMessage) (SendM
 			return SendMessageResult{}, err
 		}
 		if enqueued.Deduplicated && enqueued.ServerMsgID > 0 {
-			// Reuse the original id so a retried send's ACK matches the row that
+			// Reuse the original ids so a retried send's ACK matches the row that
 			// the consumer will persist (the producer generated a throwaway id).
 			message.ID = enqueued.ServerMsgID
+			if enqueued.PublicID != "" {
+				message.PublicID = enqueued.PublicID
+			}
 		}
 		return SendMessageResult{Message: message, Deduplicated: enqueued.Deduplicated, Enqueued: true}, nil
 	}
@@ -231,6 +240,9 @@ func (h *SendMessageHandler) afterCommit(ctx context.Context, message *model.Mes
 	}
 	stored := result.Message
 	stored.Participants = message.Participants
+	if h.publicIDs != nil {
+		h.publicIDs.Enrich(ctx, stored)
+	}
 
 	if h.projector != nil {
 		h.projector.Project(ctx, stored)
@@ -266,12 +278,17 @@ func (h *SendMessageHandler) newMessage(ctx context.Context, prepared preparedSe
 	if err != nil {
 		return nil, err
 	}
+	publicID, err := publicid.New(publicid.KindMsg)
+	if err != nil {
+		return nil, domainerrors.InternalWithCause(err)
+	}
 	sendTime := time.Now().UTC()
 	if h.clock != nil {
 		sendTime = h.clock.Now().UTC()
 	}
 	message, err := model.NewMessage(model.NewMessageParams{
 		ID:             messageID,
+		PublicID:       publicID,
 		ClientMsgID:    prepared.clientMsgID,
 		SenderID:       prepared.senderID,
 		ReceiverID:     prepared.receiverID,

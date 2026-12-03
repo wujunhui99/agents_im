@@ -28,6 +28,7 @@ type (
 		Insert(ctx context.Context, data *Accounts) (sql.Result, error)
 		FindOne(ctx context.Context, accountId string) (*Accounts, error)
 		FindOneByEmailNormalized(ctx context.Context, emailNormalized string) (*Accounts, error)
+		FindOneByPublicId(ctx context.Context, publicId string) (*Accounts, error)
 		Update(ctx context.Context, data *Accounts) error
 		Delete(ctx context.Context, accountId string) error
 	}
@@ -45,6 +46,7 @@ type (
 		UpdatedAt       time.Time      `db:"updated_at"`
 		EmailNormalized string         `db:"email_normalized"`
 		EmailVerifiedAt sql.NullTime   `db:"email_verified_at"`
+		PublicId        string         `db:"public_id"`
 	}
 )
 
@@ -89,15 +91,29 @@ func (m *defaultAccountsModel) FindOneByEmailNormalized(ctx context.Context, ema
 	}
 }
 
+func (m *defaultAccountsModel) FindOneByPublicId(ctx context.Context, publicId string) (*Accounts, error) {
+	var resp Accounts
+	query := fmt.Sprintf("select %s from %s where public_id = $1 limit 1", accountsRows, m.table)
+	err := m.conn.QueryRowCtx(ctx, &resp, query, publicId)
+	switch err {
+	case nil:
+		return &resp, nil
+	case sqlx.ErrNotFound:
+		return nil, ErrNotFound
+	default:
+		return nil, err
+	}
+}
+
 func (m *defaultAccountsModel) Insert(ctx context.Context, data *Accounts) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values ($1, $2, $3, $4, $5)", m.table, accountsRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.AccountId, data.Identifier, data.AccountType, data.EmailNormalized, data.EmailVerifiedAt)
+	query := fmt.Sprintf("insert into %s (%s) values ($1, $2, $3, $4, $5, $6)", m.table, accountsRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.AccountId, data.Identifier, data.AccountType, data.EmailNormalized, data.EmailVerifiedAt, data.PublicId)
 	return ret, err
 }
 
 func (m *defaultAccountsModel) Update(ctx context.Context, newData *Accounts) error {
 	query := fmt.Sprintf("update %s set %s where account_id = $1", m.table, accountsRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.AccountId, newData.Identifier, newData.AccountType, newData.EmailNormalized, newData.EmailVerifiedAt)
+	_, err := m.conn.ExecCtx(ctx, query, newData.AccountId, newData.Identifier, newData.AccountType, newData.EmailNormalized, newData.EmailVerifiedAt, newData.PublicId)
 	return err
 }
 

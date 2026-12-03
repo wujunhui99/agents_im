@@ -71,7 +71,7 @@ assert_present "-q" .env.example deploy/middleware/.env.example deploy/k8s/secre
 assert_present "-q" service/gateway/gateway.go etc/gateway.yaml -- "GatewayWS"
 assert_present "-q" deploy/k8s/etc/gateway.yaml -- "AllowQueryToken: true"
 assert_present "-q" deploy/k8s/configmap.yaml -- 'GATEWAY_WS_ALLOW_QUERY_TOKEN: "true"'
-assert_present "-q" deploy/k8s/configmap.yaml -- 'GATEWAY_WS_ALLOWED_ORIGINS: "https://agenticim\.xyz"'
+assert_present "-q" deploy/k8s/configmap.yaml -- 'GATEWAY_WS_ALLOWED_ORIGINS: "https://agenticim\.xyz(,https://agtim\.xyz)?"'
 if rg -q 'GATEWAY_WS_ALLOWED_ORIGINS:\s*""' deploy/k8s/configmap.yaml; then
   echo "production k8s websocket origins must not be empty" >&2
   exit 1

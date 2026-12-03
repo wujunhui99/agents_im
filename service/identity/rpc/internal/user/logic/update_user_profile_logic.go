@@ -28,7 +28,10 @@ func NewUpdateUserProfileLogic(ctx context.Context, svcCtx *svc.ServiceContext) 
 }
 
 func (l *UpdateUserProfileLogic) UpdateUserProfile(in *userpb.UpdateUserProfileRequest) (*userpb.UserResponse, error) {
-	userID := strings.TrimSpace(in.GetUserId())
+	userID, err := resolveUserRef(l.ctx, l.svcCtx, in.GetUserId())
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
 	if userID == "" {
 		return nil, rpcerror.ToStatus(apperror.InvalidArgument("user_id is required"))
 	}

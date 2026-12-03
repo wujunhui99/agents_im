@@ -17,6 +17,13 @@ import (
 	"google.golang.org/grpc"
 )
 
+func publicOrInternal(public, internal string) string {
+	if value := strings.TrimSpace(public); value != "" {
+		return value
+	}
+	return strings.TrimSpace(internal)
+}
+
 // chat_type 取值（msg-rpc GetMessageRef 返回，对齐 msg model.ChatTypeSingle/Group）。
 const (
 	chatTypeSingle = "single"
@@ -63,7 +70,14 @@ func authorizeDownload(ctx context.Context, requester, mediaID, msgID string, me
 	}
 
 	// 链路校验：入参 media 必须等于消息真正引用的 media（content ->> 'mediaId'）。
-	if ref.GetMediaId() == "" || ref.GetMediaId() != mediaID {
+	// Compare in the external representation so a legacy numeric media_id and a
+	// public med_... id both pass: GetMedia returns the stored public id,
+	// GetMessageRef returns the referenced public id.
+	canonicalMediaID := publicOrInternal(meta.GetPublicMediaId(), meta.GetMediaId())
+	if canonicalMediaID == "" {
+		canonicalMediaID = mediaID
+	}
+	if ref.GetMediaId() == "" || ref.GetMediaId() != canonicalMediaID {
 		return apperror.Forbidden("media object is not referenced by this message")
 	}
 

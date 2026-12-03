@@ -76,3 +76,39 @@ func TestParseAcceptsLegacyTokenWithoutEmail(t *testing.T) {
 		t.Fatalf("unexpected legacy claims: %+v", parsed)
 	}
 }
+
+func TestIssueWithPublicIDKeepsSubInternalAndAddsUID(t *testing.T) {
+	m := NewHMACTokenManager("secret", time.Hour)
+	raw, claims, err := m.IssueWithPublicID("121951902360403968", "hum_AAAAAAAAAAAAAAAAAAAAAA", "alice@example.test", "web", "")
+	if err != nil {
+		t.Fatalf("issue: %v", err)
+	}
+	if claims.UserID != "121951902360403968" || claims.PublicUserID != "hum_AAAAAAAAAAAAAAAAAAAAAA" {
+		t.Fatalf("issue claims = %+v", claims)
+	}
+	parsed, err := m.Validate(raw)
+	if err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+	if parsed.UserID != "121951902360403968" {
+		t.Fatalf("sub = %q, must stay internal", parsed.UserID)
+	}
+	if parsed.PublicUserID != "hum_AAAAAAAAAAAAAAAAAAAAAA" {
+		t.Fatalf("uid = %q, want public id", parsed.PublicUserID)
+	}
+}
+
+func TestLegacyTokenWithoutUIDParsesWithEmptyPublicID(t *testing.T) {
+	m := NewHMACTokenManager("secret", time.Hour)
+	raw, _, err := m.Issue("usr_legacy", "legacy@example.test", "web", "")
+	if err != nil {
+		t.Fatalf("issue: %v", err)
+	}
+	parsed, err := m.Validate(raw)
+	if err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+	if parsed.PublicUserID != "" {
+		t.Fatalf("legacy token uid = %q, want empty", parsed.PublicUserID)
+	}
+}

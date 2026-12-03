@@ -29,5 +29,8 @@ func (l *GetGroupLogic) GetGroup(req *types.GetGroupReq) (*types.GroupResp, erro
 	if err != nil {
 		return nil, apiError(err)
 	}
+	if err := hydrateGroupCreators(l.ctx, l.svcCtx, []*groupspb.Group{resp.GetGroup()}); err != nil {
+		return nil, err
+	}
 	return groupResp(resp.GetGroup()), nil
 }

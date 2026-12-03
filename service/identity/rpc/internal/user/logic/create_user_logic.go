@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/wujunhui99/agents_im/pkg/idgen"
+	"github.com/wujunhui99/agents_im/pkg/publicid"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/user/model"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/user/svc"
@@ -54,6 +55,10 @@ func (l *CreateUserLogic) CreateUser(in *userpb.CreateUserRequest) (*userpb.User
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
+	publicID, err := publicid.New(publicid.KindHum)
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
 
 	// email_verified_at：auth 注册校验邮箱后带入（RFC3339，空=未验证）。落 accounts。
 	emailVerifiedAt, err := parseEmailVerifiedAt(in.GetEmailVerifiedAt())
@@ -69,6 +74,7 @@ func (l *CreateUserLogic) CreateUser(in *userpb.CreateUserRequest) (*userpb.User
 
 		if _, err := accounts.InsertAccount(ctx, &model.Accounts{
 			AccountId:       accountID,
+			PublicId:        publicID,
 			AccountType:     accountTypeDB,
 			EmailNormalized: email,
 			EmailVerifiedAt: emailVerifiedAt,

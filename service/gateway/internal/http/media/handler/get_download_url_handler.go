@@ -35,7 +35,7 @@ func GetDownloadURLHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 			Code:    string(apperror.CodeOK),
 			Message: "ok",
 			Data: types.GetMediaDownloadURLData{
-				MediaID:     resp.GetMediaId(),
+				MediaID:     publicOrInternal(resp.GetPublicMediaId(), resp.GetMediaId()),
 				DownloadURL: resp.GetDownloadUrl(),
 				ExpiresAt:   resp.GetExpiresAt(),
 			},
