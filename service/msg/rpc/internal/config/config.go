@@ -68,6 +68,44 @@ type Config struct {
 	// 只做 XADD 并立即 ACK（seq=0），由进程内 consumer 落库 + 推送。
 	// env MESSAGES_ASYNC_WRITE 覆盖 Mode（回滚：置空或删除该 env）。
 	AsyncWrite AsyncWriteConfig `json:",optional"`
+
+	// Storage 选择 messages 域的存储后端（issue #704 压测对比）。
+	// 默认 postgres，行为不变；redis / memory 只用于压测与单测，不用于生产默认。
+	// env MESSAGES_STORAGE_BACKEND 覆盖 Backend（回滚：置空或 postgres）。
+	Storage StorageConfig `json:",optional"`
+
+	// Probe 配置可选的 HTTP 探针监听（/healthz、/readyz）。空值表示不启动，
+	// 保持 msg-rpc 现有的纯 gRPC 形态不变；压测时可通过它观察 Redis 后端健康度。
+	// 字段不能叫 Health：zrpc.RpcServerConf 已有 Health bool（gRPC health check）。
+	Probe ProbeConfig `json:",optional"`
+}
+
+// StorageConfig selects the messages context's persistence backend.
+type StorageConfig struct {
+	// Backend 是 postgres | redis | memory | discard；空值默认 postgres。
+	Backend string `json:",optional"`
+	// Redis 是 redis 后端的连接配置。Addr/Password/DB 留空时回落到 CacheRedis
+	// （REDIS_ADDR / REDIS_PASSWORD / REDIS_DB），复用同一套部署配置。
+	Redis StorageRedisConfig `json:",optional"`
+	// AllowDiscard 是 discard 后端的安全门禁：discard 不持久化消息，只有显式
+	// 置 true 才允许启动，否则服务拒绝启动。env：MESSAGES_STORAGE_ALLOW_DISCARD。
+	AllowDiscard bool `json:",optional,env=MESSAGES_STORAGE_ALLOW_DISCARD"`
+}
+
+// StorageRedisConfig is the redis backend's connection + key namespace.
+type StorageRedisConfig struct {
+	Addr     string `json:",optional"`
+	Password string `json:",optional"`
+	DB       int    `json:",optional"`
+	// KeyPrefix 是所有 storage key 的前缀，默认 "agents_im:msg:"。压测后用
+	// SCAN <prefix>* + DEL 清理；每个后端实例必须使用不同的前缀以免串数据。
+	KeyPrefix string `json:",optional"`
+}
+
+// ProbeConfig configures the optional HTTP probe listener.
+type ProbeConfig struct {
+	// ListenOn 形如 "0.0.0.0:9099"；空值不启动探针 HTTP server。
+	ListenOn string `json:",optional"`
 }
 
 // GatewayConfig 配置 gateway 下行推送客户端（target-architecture-v2 §5.2）。

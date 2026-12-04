@@ -79,6 +79,18 @@ type UnitOfWork interface {
 	WithinTransaction(ctx context.Context, fn func(ctx context.Context, repos Repositories) error) error
 }
 
+// Store is the storage backend bundle the composition root selects by config
+// (Storage.Backend): the Postgres adapter, the Redis adapter, the in-process
+// memory adapter or the benchmark-only discard adapter. Every backend implements
+// the same three repository ports and the unit-of-work seam, so the application
+// layer is backend-agnostic.
+type Store interface {
+	UnitOfWork
+	Messages() repository.MessageRepository
+	Conversations() repository.ConversationRepository
+	States() repository.StateRepository
+}
+
 // AsyncEnqueueResult is the producer's outcome for one message.
 type AsyncEnqueueResult struct {
 	// Deduplicated means this (sender_id, client_msg_id) was already accepted (and

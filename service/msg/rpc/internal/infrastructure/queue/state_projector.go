@@ -9,7 +9,6 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/observability"
 	domainmodel "github.com/wujunhui99/agents_im/service/msg/rpc/internal/domain/model"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/pipeline"
-	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/stateapply"
 )
 
 // StateProjector implements port.StateProjector: it writes the deferred derived
@@ -18,13 +17,13 @@ import (
 // cannot accept the event.
 type StateProjector struct {
 	pipe    *pipeline.Pipeline
-	applier *stateapply.Applier
+	applier pipeline.StateApplier
 }
 
 // NewStateProjector builds the projector. Both dependencies may be nil in a
 // hand-built service context; the projector then degrades to a no-op for state
 // (the pipeline-less send path is already rejected at admission).
-func NewStateProjector(pipe *pipeline.Pipeline, applier *stateapply.Applier) *StateProjector {
+func NewStateProjector(pipe *pipeline.Pipeline, applier pipeline.StateApplier) *StateProjector {
 	return &StateProjector{pipe: pipe, applier: applier}
 }
 
@@ -63,7 +62,7 @@ func (p *StateProjector) Project(ctx context.Context, message *domainmodel.Messa
 		return
 	}
 	observability.RecordMessageStateApply("inline")
-	if err := p.applier.ApplyOne(ctx, event); err != nil {
+	if err := p.applier.ApplyBatch(ctx, []pipeline.StateEvent{event}); err != nil {
 		observability.RecordMessageStateApply("failed")
 		logx.WithContext(ctx).Errorf(
 			"message persisted but deferred state could not be applied conversation_id=%q seq=%d server_msg_id=%s: %v",

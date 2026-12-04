@@ -41,7 +41,13 @@ func (c *ServiceContext) App() *Application {
 		return c.app
 	}
 
-	store := postgres.NewStore(c.Messages, c.Threads, c.States, c.WriteBatcher)
+	// The composition root selects the storage backend (Storage.Backend). A
+	// hand-built ServiceContext (unit/integration tests) leaves Storage nil and
+	// keeps the historical Postgres wiring.
+	store := c.Storage
+	if store == nil {
+		store = postgres.NewStore(c.Messages, c.Threads, c.States, c.WriteBatcher)
+	}
 	access := infrarpc.NewAccess(c.Groups)
 	events := event.NewNoopPublisher()
 	systemClock := clock.New()
