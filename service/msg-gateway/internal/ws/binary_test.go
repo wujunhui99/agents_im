@@ -229,7 +229,8 @@ func TestOutboundQueueCoalescesAndPrioritizes(t *testing.T) {
 		t.Fatalf("enqueue priority: %v", err)
 	}
 
-	batch := queue.take(10)
+	items := queue.take(10)
+	batch := outboundItemEvents(t, items)
 	if len(batch) != 3 {
 		t.Fatalf("batch size = %d, want 3", len(batch))
 	}
@@ -249,7 +250,7 @@ func TestOutboundQueueCoalescesAndPrioritizes(t *testing.T) {
 			t.Fatalf("enqueue normal %d: %v", i, err)
 		}
 	}
-	first := queue.take(2)
+	first := outboundItemEvents(t, queue.take(2))
 	if len(first) != 2 || queue.pendingCount() != 2 {
 		t.Fatalf("split take = %d pending %d, want 2/2", len(first), queue.pendingCount())
 	}
@@ -257,6 +258,20 @@ func TestOutboundQueueCoalescesAndPrioritizes(t *testing.T) {
 	if err := queue.enqueue([]*wspb.ServerEvent{normal(7)}, false); err == nil {
 		t.Fatal("enqueue after close should fail")
 	}
+}
+
+// outboundItemEvents flattens the event-only items of one take() result in queue
+// order. Raw-frame items are unexpected in these event-queue tests.
+func outboundItemEvents(t *testing.T, items []outboundItem) []*wspb.ServerEvent {
+	t.Helper()
+	var events []*wspb.ServerEvent
+	for _, item := range items {
+		if item.rawFrame != nil {
+			t.Fatalf("unexpected raw frame in event queue test")
+		}
+		events = append(events, item.events...)
+	}
+	return events
 }
 
 func TestWebSocketBinarySubprotocolIsOptionalForJSONClients(t *testing.T) {

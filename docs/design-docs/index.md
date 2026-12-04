@@ -33,6 +33,7 @@
 - [websocket-reconnect-sync.md](./websocket-reconnect-sync.md)：WebSocket 重连、缺失消息同步、稳定 ACK error envelope 和重复拉取契约
 - [message-transfer-worker.md](./message-transfer-worker.md)：Message Transfer worker 第一阶段事件消费、投递调度和重试契约
 - [gateway-push-delivery.md](./gateway-push-delivery.md)：Gateway push delivery 第一阶段 dispatcher、server push envelope 和 in-memory fanout
+- [go-ws-fanout-zerocopy.md](./go-ws-fanout-zerocopy.md)：Go WebSocket fanout 一次编码 + 共享 ServerFrame（issue #704；编码一次、N 连接共享 []byte、JSON/1MiB/per-connection 回退与基准）
 - [gateway-split.md](./gateway-split.md)：把合并版 `service/gateway` 拆成无状态 `api-gateway`（REST BFF）与有状态 `msg-gateway`（WS + push gRPC）的边界、端口、配置、迁移与回滚（#704）
 - [platform-hardening-l6.md](./platform-hardening-l6.md)：L6 平台加固 — api-gateway 真实依赖 `/readyz`、MCP token 撤销 30s 缓存、429 + Retry-After、403 `insufficient_scope`、`/metrics` 收内网（issue #704）
 - [admin-alignment.md](./admin-alignment.md)：admin console 对齐 email-only 身份与 public id（hum_/grp_/msg_）、下线 Task Reports/Observability、保留功能清单/API 变更/数据来源（issue #704）

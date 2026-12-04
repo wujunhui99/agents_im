@@ -3,12 +3,14 @@ package ws
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/gateway/delivery"
 	"github.com/wujunhui99/agents_im/pkg/observability"
 	"github.com/wujunhui99/agents_im/pkg/presence"
+	wspb "github.com/wujunhui99/agents_im_protocol/ws/v1"
 )
 
 var errNilConnectionManager = errors.New("connection manager is not configured")
@@ -171,16 +173,104 @@ func (d *InMemoryDeliveryDispatcher) deliverToUser(ctx context.Context, userID s
 	return record(recipient, nil)
 }
 
+// deliveryUserEvent is one (request, event) pair addressed to a user, in push
+// request order.
+type deliveryUserEvent struct {
+	requestIndex int
+	event        delivery.Event
+}
+
+// sharedDeliveryFrame memoizes the single protobuf encoding of one event set
+// within a DeliverEvents call. The encoded frame is immutable, so every binary
+// connection whose user receives the same ordered event set shares the same
+// []byte instead of re-encoding it in its writer.
+type sharedDeliveryFrame struct {
+	built     bool
+	frame     []byte
+	encodeErr error
+}
+
+// frameFor builds and encodes the batch on first use and returns the cached
+// immutable frame afterwards. On error the caller falls back to per-connection
+// encoding, which keeps the writer's 1 MiB split behaviour intact.
+func (s *sharedDeliveryFrame) frameFor(events []delivery.Event) ([]byte, error) {
+	if s == nil {
+		return nil, errors.New("shared delivery frame is nil")
+	}
+	if s.built {
+		return s.frame, s.encodeErr
+	}
+	s.built = true
+	protoEvents := make([]*wspb.ServerEvent, len(events))
+	for i := range events {
+		protoEvents[i] = serverEventFromDelivery(events[i])
+	}
+	s.frame, s.encodeErr = encodeServerFrame(protoEvents)
+	return s.frame, s.encodeErr
+}
+
+// deliveryEventSetKey identifies an ordered event set by its request indices.
+// Request indices are unique within one DeliverEvents call, so an identical key
+// means an identical ordered run of delivery.Event values.
+func deliveryEventSetKey(events []deliveryUserEvent) string {
+	key := make([]byte, 0, len(events)*4)
+	for _, item := range events {
+		key = strconv.AppendInt(key, int64(item.requestIndex), 10)
+		key = append(key, ',')
+	}
+	return string(key)
+}
+
+// sharedDeliveryFrameFor returns the cached frame for this ordered event set,
+// creating the cache entry on first use. It returns nil when no connection for
+// the user speaks the binary protocol, so JSON-only users never pay for a
+// protobuf encode.
+func sharedDeliveryFrameFor(cache map[string]*sharedDeliveryFrame, events []deliveryUserEvent, connections []*Connection) *sharedDeliveryFrame {
+	for _, conn := range connections {
+		if conn == nil || !conn.usesBinary() {
+			continue
+		}
+		key := deliveryEventSetKey(events)
+		shared := cache[key]
+		if shared == nil {
+			shared = &sharedDeliveryFrame{}
+			cache[key] = shared
+		}
+		return shared
+	}
+	return nil
+}
+
+// writeSharedServerEvents enqueues one already encoded frame on a binary
+// connection. If the shared encoding failed, it falls back to the per-connection
+// path so the writer can split an oversized batch itself.
+func (c *Connection) writeSharedServerEvents(shared *sharedDeliveryFrame, events []delivery.Event) []error {
+	frame, err := shared.frameFor(events)
+	if err != nil {
+		return c.writeEvents(events)
+	}
+	errs := make([]error, len(events))
+	if err := c.enqueueEncodedFrame(frame, len(events), false); err != nil {
+		for i := range errs {
+			errs[i] = err
+		}
+	}
+	return errs
+}
+
 // DeliverEvents delivers a whole gateway push batch locally (issue #704 P1).
 //
-// It differs from calling DeliverToConversation per event in two ways that do not
+// It differs from calling DeliverToConversation per event in ways that do not
 // change the per-recipient contract:
 //
 //   - grouping by user: one presence/route lookup per user per batch instead of
 //     one per (event,user);
-//   - grouping by connection: one write lock + one write deadline per connection
-//     per batch, then one JSON frame per event (frames stay separate, so the
-//     client-visible payload is unchanged).
+//   - grouping by encoded event set: binary connections whose users receive the
+//     same ordered events share ONE encoded ServerFrame, so the protobuf is
+//     marshalled once per set instead of once per connection;
+//   - grouping by connection for JSON fallback: one write lock + one write
+//     deadline per connection per batch, then one JSON frame per event (frames
+//     stay separate, so the client-visible payload is unchanged).
 //
 // A malformed event becomes a failed recipient on that event only; a healthy
 // event in the same batch is still delivered. The returned slice is aligned with
@@ -197,11 +287,7 @@ func (d *InMemoryDeliveryDispatcher) DeliverEvents(ctx context.Context, requests
 
 	// byUser[userID] = every (event, request index) that user must receive,
 	// in request order. userOrder keeps the output deterministic.
-	type userEvent struct {
-		requestIndex int
-		event        delivery.Event
-	}
-	byUser := make(map[string][]userEvent, len(requests))
+	byUser := make(map[string][]deliveryUserEvent, len(requests))
 	userOrder := make([]string, 0, len(requests))
 
 	for i, request := range requests {
@@ -231,9 +317,14 @@ func (d *InMemoryDeliveryDispatcher) DeliverEvents(ctx context.Context, requests
 			if _, ok := byUser[recipientUserID]; !ok {
 				userOrder = append(userOrder, recipientUserID)
 			}
-			byUser[recipientUserID] = append(byUser[recipientUserID], userEvent{requestIndex: i, event: event})
+			byUser[recipientUserID] = append(byUser[recipientUserID], deliveryUserEvent{requestIndex: i, event: event})
 		}
 	}
+
+	// One shared frame per distinct ordered event set in this batch. The cache
+	// is local to this call; every connection that enqueues the frame keeps its
+	// own reference to the immutable bytes.
+	sharedFrames := make(map[string]*sharedDeliveryFrame, len(userOrder))
 
 	for _, userID := range userOrder {
 		events := byUser[userID]
@@ -278,6 +369,14 @@ func (d *InMemoryDeliveryDispatcher) DeliverEvents(ctx context.Context, requests
 			continue
 		}
 
+		connEvents := make([]delivery.Event, len(events))
+		for k := range events {
+			connEvents[k] = events[k].event
+		}
+		// Only binary connections need the encoded frame; JSON connections keep
+		// the legacy per-event text frames and never trigger an encode.
+		shared := sharedDeliveryFrameFor(sharedFrames, events, connections)
+
 		delivered := make([][]string, len(events))
 		failed := make([][]string, len(events))
 		writeErrs := make([]string, len(events))
@@ -294,11 +393,12 @@ func (d *InMemoryDeliveryDispatcher) DeliverEvents(ctx context.Context, requests
 				}
 				break
 			}
-			connEvents := make([]delivery.Event, len(events))
-			for k := range events {
-				connEvents[k] = events[k].event
+			var errs []error
+			if conn.usesBinary() {
+				errs = conn.writeSharedServerEvents(shared, connEvents)
+			} else {
+				errs = conn.writeEvents(connEvents)
 			}
-			errs := conn.writeEvents(connEvents)
 			connectionBroken := false
 			for k, writeErr := range errs {
 				if writeErr == nil {
