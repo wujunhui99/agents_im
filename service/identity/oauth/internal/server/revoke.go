@@ -17,7 +17,7 @@ func (s *Server) handleRevoke(w http.ResponseWriter, r *http.Request) {
 		writeOAuthError(w, errInvalidRequest("malformed form body"))
 		return
 	}
-	credential, oauthErr := s.authenticateClient(r.Context(), r)
+	client, oauthErr := s.authenticateOAuthClient(r.Context(), r)
 	if oauthErr != nil {
 		writeOAuthError(w, oauthErr)
 		return
@@ -38,7 +38,7 @@ func (s *Server) handleRevoke(w http.ResponseWriter, r *http.Request) {
 		writeOAuthError(w, errServerError())
 		return
 	}
-	if stored.ClientID != credential.ClientID {
+	if stored.ClientID != client.ClientID {
 		w.WriteHeader(http.StatusOK)
 		return
 	}

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -58,6 +59,28 @@ func (f *fakeStore) FindClient(_ context.Context, clientID string) (*store.Clien
 	}
 	copied := *client
 	return &copied, nil
+}
+
+func (f *fakeStore) CreateClient(_ context.Context, client store.Client) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, exists := f.clients[client.ClientID]; exists {
+		return fmt.Errorf("client %q already exists", client.ClientID)
+	}
+	copied := cloneClient(client)
+	f.clients[client.ClientID] = &copied
+	return nil
+}
+
+func (f *fakeStore) UpsertClientMetadata(_ context.Context, client store.Client) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if existing, ok := f.clients[client.ClientID]; ok && existing.Source != store.ClientSourceCIMD {
+		return fmt.Errorf("client %q already exists with source %q", client.ClientID, existing.Source)
+	}
+	copied := cloneClient(client)
+	f.clients[client.ClientID] = &copied
+	return nil
 }
 
 func (f *fakeStore) FindCredential(_ context.Context, clientID string) (*store.Credential, error) {
@@ -223,12 +246,14 @@ func newTestEnv(t *testing.T) *testEnv {
 		Scopes:     "mcp:message.read mcp:message.write mcp:group.read mcp:contact.read",
 	}
 	fake.clients[testClientID] = &store.Client{
-		ClientID:     testClientID,
-		AccountID:    testAccountID,
-		ClientName:   "Test Agent",
-		RedirectURIs: []string{testRedirectURI},
-		GrantTypes:   []string{"client_credentials", "authorization_code", "refresh_token"},
-		Scopes:       "mcp:message.read mcp:message.write mcp:group.read mcp:contact.read",
+		ClientID:                testClientID,
+		AccountID:               testAccountID,
+		ClientName:              "Test Agent",
+		RedirectURIs:            []string{testRedirectURI},
+		GrantTypes:              []string{"client_credentials", "authorization_code", "refresh_token"},
+		Scopes:                  "mcp:message.read mcp:message.write mcp:group.read mcp:contact.read",
+		TokenEndpointAuthMethod: store.AuthMethodClientSecretBasic,
+		Source:                  store.ClientSourceAgent,
 	}
 	fake.logins["agent@example.test"] = &store.AgentLogin{
 		Account:      *account,
@@ -709,5 +734,21 @@ func TestWellKnownMetadata(t *testing.T) {
 	}
 	if body["code_challenge_methods_supported"].([]any)[0] != "S256" {
 		t.Fatalf("code_challenge_methods_supported = %v", body["code_challenge_methods_supported"])
+	}
+	if body["registration_endpoint"] != "https://issuer.example/oauth/register" {
+		t.Fatalf("registration_endpoint = %v", body["registration_endpoint"])
+	}
+	if body["client_id_metadata_document_supported"] != true {
+		t.Fatalf("client_id_metadata_document_supported = %v", body["client_id_metadata_document_supported"])
+	}
+	methods := body["token_endpoint_auth_methods_supported"].([]any)
+	foundNone := false
+	for _, method := range methods {
+		if method == "none" {
+			foundNone = true
+		}
+	}
+	if !foundNone {
+		t.Fatalf("token_endpoint_auth_methods_supported = %v, want none", methods)
 	}
 }

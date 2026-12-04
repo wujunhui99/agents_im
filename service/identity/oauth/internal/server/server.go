@@ -29,6 +29,7 @@ type Server struct {
 
 	now    func() time.Time
 	random io.Reader
+	cimd   *cimdResolver
 }
 
 // New builds the authorization server. cfg is normalized here so tests and main
@@ -44,6 +45,7 @@ func New(cfg config.Config, st store.Store, tokens *token.HMACTokenManager, logg
 		logger: logger,
 		now:    time.Now,
 		random: rand.Reader,
+		cimd:   newCIMDResolver(),
 	}
 }
 
@@ -54,6 +56,7 @@ func (s *Server) Handler(metrics http.HandlerFunc) *http.ServeMux {
 	mux.HandleFunc("GET /.well-known/oauth-authorization-server", s.handleAuthorizationServerMetadata)
 	mux.HandleFunc("GET /.well-known/oauth-protected-resource", s.handleProtectedResourceMetadata)
 	mux.HandleFunc("POST /oauth/token", s.handleToken)
+	mux.HandleFunc("POST /oauth/register", s.handleRegister)
 	mux.HandleFunc("GET /oauth/authorize", s.handleAuthorizeGet)
 	mux.HandleFunc("POST /oauth/authorize", s.handleAuthorizePost)
 	mux.HandleFunc("POST /oauth/revoke", s.handleRevoke)
@@ -112,6 +115,100 @@ func (s *Server) authenticateClient(ctx context.Context, r *http.Request) (*stor
 		return nil, errInvalidClient()
 	}
 	if bcrypt.CompareHashAndPassword([]byte(credential.SecretHash), []byte(clientSecret)) != nil {
+		return nil, errInvalidClient()
+	}
+	return credential, nil
+}
+
+// loadClient resolves a client_id to its metadata. CIMD client_ids are HTTPS
+// URLs: the document is fetched (and cached), then the resolved metadata is
+// upserted so the FK-bearing code/token/consent rows can reference it.
+func (s *Server) loadClient(ctx context.Context, clientID string) (*store.Client, error) {
+	if isCIMDClientID(clientID) {
+		client, err := s.cimd.Resolve(ctx, clientID)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.store.UpsertClientMetadata(ctx, client); err != nil {
+			return nil, err
+		}
+		return &client, nil
+	}
+	return s.store.FindClient(ctx, clientID)
+}
+
+// authenticateOAuthClient authenticates the client for the authorization_code
+// and refresh_token grants. Public clients (DCR/CIMD with
+// token_endpoint_auth_method=none) present no secret: PKCE and the code/token
+// binding are the authentication. Confidential clients must present a valid
+// secret (agent_credentials for source=agent, oauth_clients.client_secret_hash
+// for source=dcr).
+func (s *Server) authenticateOAuthClient(ctx context.Context, r *http.Request) (*store.Client, *oauthError) {
+	clientID, clientSecret := readClientAuth(r)
+	if clientID == "" {
+		return nil, errInvalidClient()
+	}
+	client, err := s.loadClient(ctx, clientID)
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			// CIMD failures are deliberately opaque: invalid_client must not
+			// reveal whether the URL exists or why it was rejected.
+			s.logger.Printf("oauth: resolve client %q: %v", clientID, err)
+		}
+		return nil, errInvalidClient()
+	}
+	if client.Revoked {
+		return nil, errInvalidClient()
+	}
+	if client.IsPublic() {
+		return client, nil
+	}
+	if clientSecret == "" {
+		return nil, errInvalidClient()
+	}
+	secretHash := client.ClientSecretHash
+	if client.Source == store.ClientSourceAgent || secretHash == "" {
+		credential, err := s.store.FindCredential(ctx, clientID)
+		if err != nil {
+			if !errors.Is(err, store.ErrNotFound) {
+				s.logger.Printf("oauth: find credential %q: %v", clientID, err)
+			}
+			return nil, errInvalidClient()
+		}
+		if credential.Revoked {
+			return nil, errInvalidClient()
+		}
+		secretHash = credential.SecretHash
+	}
+	if secretHash == "" || bcrypt.CompareHashAndPassword([]byte(secretHash), []byte(clientSecret)) != nil {
+		return nil, errInvalidClient()
+	}
+	return client, nil
+}
+
+// authenticateAgentClient authenticates a pre-provisioned Agent client for the
+// client_credentials grant: the secret lives in agent_credentials and
+// client_credentials is only allowed for source=agent clients.
+//
+// An Agent credential created after migration 034 may not have an
+// oauth_clients row yet (the row is backfilled from agent_credentials at
+// migration time, not on every new registration). A valid agent_credentials
+// secret is itself proof of an Agent client, so the missing row keeps the
+// legacy behaviour; a row with source=dcr/cimd is always rejected.
+func (s *Server) authenticateAgentClient(ctx context.Context, r *http.Request) (*store.Credential, *oauthError) {
+	credential, oauthErr := s.authenticateClient(ctx, r)
+	if oauthErr != nil {
+		return nil, oauthErr
+	}
+	client, err := s.store.FindClient(ctx, credential.ClientID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return credential, nil
+		}
+		s.logger.Printf("oauth: find client %q: %v", credential.ClientID, err)
+		return nil, errInvalidClient()
+	}
+	if client.Revoked || client.Source != store.ClientSourceAgent {
 		return nil, errInvalidClient()
 	}
 	return credential, nil

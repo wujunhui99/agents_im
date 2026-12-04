@@ -35,7 +35,7 @@ func (s *Server) handleAuthorizeGet(w http.ResponseWriter, r *http.Request) {
 	}
 	s.renderAuthorizePage(w, http.StatusOK, authorizePageData{
 		Params:     params,
-		ClientName: client.ClientName,
+		ClientName: displayClientName(client),
 		Scopes:     strings.Fields(params.Scope),
 	})
 }
@@ -53,7 +53,7 @@ func (s *Server) handleAuthorizePost(w http.ResponseWriter, r *http.Request) {
 		writeAuthorizePageError(w, oauthErr.Status, oauthErr.Description)
 		return
 	}
-	data := authorizePageData{Params: params, ClientName: client.ClientName, Scopes: strings.Fields(params.Scope)}
+	data := authorizePageData{Params: params, ClientName: displayClientName(client), Scopes: strings.Fields(params.Scope)}
 
 	if r.PostForm.Get("consent") != "approve" {
 		redirectAuthorizeError(w, r, params, "access_denied")
@@ -88,9 +88,12 @@ func (s *Server) handleAuthorizePost(w http.ResponseWriter, r *http.Request) {
 		s.renderAuthorizePage(w, http.StatusForbidden, data)
 		return
 	}
-	if login.AccountID != client.AccountID {
-		// An Agent may only authorize its own client; a shared browser session
-		// from another agent must not mint a code for this client.
+	if client.AccountID != "" && login.AccountID != client.AccountID {
+		// A pre-provisioned Agent client may only be authorized by its owner;
+		// a shared browser session from another agent must not mint a code for
+		// it. DCR/CIMD clients have no owner (account_id is empty): any Agent
+		// that logs in can authorize them, and the granted identity is recorded
+		// on the code/token rows.
 		data.Error = "This client belongs to a different agent account."
 		s.renderAuthorizePage(w, http.StatusForbidden, data)
 		return
@@ -163,13 +166,13 @@ func (s *Server) parseAuthorize(r *http.Request) (authorizeParams, *store.Client
 	if params.ClientID == "" {
 		return authorizeParams{}, nil, errInvalidRequest("client_id is required")
 	}
-	client, err := s.store.FindClient(r.Context(), params.ClientID)
+	client, err := s.loadClient(r.Context(), params.ClientID)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return authorizeParams{}, nil, errInvalidRequest("unknown client_id")
+		if !errors.Is(err, store.ErrNotFound) {
+			s.logger.Printf("oauth: resolve authorize client: %v", err)
+			return authorizeParams{}, nil, errInvalidRequest("client metadata document is invalid or unavailable")
 		}
-		s.logger.Printf("oauth: find authorize client: %v", err)
-		return authorizeParams{}, nil, errServerError()
+		return authorizeParams{}, nil, errInvalidRequest("unknown client_id")
 	}
 	if client.Revoked {
 		return authorizeParams{}, nil, errUnauthorizedClient("client is revoked")
@@ -208,6 +211,18 @@ func (s *Server) parseAuthorize(r *http.Request) (authorizeParams, *store.Client
 		return authorizeParams{}, nil, errInvalidScope("requested scope exceeds the client's allowed scopes")
 	}
 	return params, client, nil
+}
+
+// displayClientName is the human label shown on the consent page. Dynamic
+// clients may omit client_name.
+func displayClientName(client *store.Client) string {
+	if client == nil {
+		return "MCP client"
+	}
+	if name := strings.TrimSpace(client.ClientName); name != "" {
+		return name
+	}
+	return "MCP client"
 }
 
 type authorizePageData struct {

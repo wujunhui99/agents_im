@@ -315,3 +315,46 @@ func TestOrganizationMigrationAddsOrganizationTablesAndGroupOwnership(t *testing
 	}
 
 }
+
+// 035 让 oauth_clients 同时容纳 DCR（RFC 7591）与 CIMD 客户端：client_id 不再
+// 外键到 agent_credentials，account_id 可空，新增 DCR 元数据列，auth method 允许
+// none，并用 source 区分 agent / dcr / cimd。测试钉住迁移形状，防止把 DCR 支持改回
+// 「必须是 Agent」。
+func TestOAuthDynamicClientsMigrationSupportsDCRAndCIMD(t *testing.T) {
+	migration := readMigration(t, "035_oauth_dynamic_clients.sql")
+	lower := strings.ToLower(migration)
+
+	for _, fragment := range []string{
+		"alter table if exists oauth_clients\n  drop constraint if exists oauth_clients_client_id_fkey",
+		"alter column account_id drop not null",
+		"add column if not exists client_secret_hash text",
+		"add column if not exists client_uri text",
+		"add column if not exists logo_uri text",
+		"add column if not exists software_id text",
+		"add column if not exists registration_access_token_hash text",
+		"add column if not exists source text not null default 'agent'",
+		"update oauth_clients\nset source = 'agent'",
+		"token_endpoint_auth_method in ('client_secret_basic', 'client_secret_post', 'none')",
+		"check (source in ('agent', 'dcr', 'cimd'))",
+		"create index if not exists oauth_clients_source_idx",
+	} {
+		if !strings.Contains(lower, strings.ToLower(fragment)) {
+			t.Fatalf("migration 035 is missing %q", fragment)
+		}
+	}
+
+	// 迁移只扩展，不销毁存量 Agent client 数据；secret 只允许哈希列。
+	for _, forbidden := range []string{
+		"drop table",
+		"truncate",
+		"drop column if exists account_id",
+		"client_secret text",
+	} {
+		if strings.Contains(lower, forbidden) {
+			t.Fatalf("migration 035 must not contain %q", forbidden)
+		}
+	}
+	if !strings.Contains(migration, "回滚") {
+		t.Fatal("migration 035 is missing a rollback note")
+	}
+}

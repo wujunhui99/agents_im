@@ -26,19 +26,30 @@ func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	credential, oauthErr := s.authenticateClient(r.Context(), r)
-	if oauthErr != nil {
-		writeOAuthError(w, oauthErr)
-		return
-	}
-
 	switch r.PostForm.Get("grant_type") {
 	case "client_credentials":
+		// Only pre-provisioned Agent clients may use client_credentials; their
+		// secret remains in agent_credentials.
+		credential, oauthErr := s.authenticateAgentClient(r.Context(), r)
+		if oauthErr != nil {
+			writeOAuthError(w, oauthErr)
+			return
+		}
 		s.handleClientCredentials(w, r, credential)
 	case "authorization_code":
-		s.handleAuthorizationCode(w, r, credential)
+		client, oauthErr := s.authenticateOAuthClient(r.Context(), r)
+		if oauthErr != nil {
+			writeOAuthError(w, oauthErr)
+			return
+		}
+		s.handleAuthorizationCode(w, r, client)
 	case "refresh_token":
-		s.handleRefreshToken(w, r, credential)
+		client, oauthErr := s.authenticateOAuthClient(r.Context(), r)
+		if oauthErr != nil {
+			writeOAuthError(w, oauthErr)
+			return
+		}
+		s.handleRefreshToken(w, r, client)
 	default:
 		writeOAuthError(w, errUnsupportedGrant())
 	}
@@ -74,7 +85,7 @@ func (s *Server) handleClientCredentials(w http.ResponseWriter, r *http.Request,
 	})
 }
 
-func (s *Server) handleAuthorizationCode(w http.ResponseWriter, r *http.Request, credential *store.Credential) {
+func (s *Server) handleAuthorizationCode(w http.ResponseWriter, r *http.Request, client *store.Client) {
 	code := strings.TrimSpace(r.PostForm.Get("code"))
 	redirectURI := strings.TrimSpace(r.PostForm.Get("redirect_uri"))
 	verifier := r.PostForm.Get("code_verifier")
@@ -102,7 +113,7 @@ func (s *Server) handleAuthorizationCode(w http.ResponseWriter, r *http.Request,
 	case !now.Before(stored.ExpiresAt):
 		writeOAuthError(w, errInvalidGrant("authorization code expired"))
 		return
-	case stored.ClientID != credential.ClientID:
+	case stored.ClientID != client.ClientID:
 		writeOAuthError(w, errInvalidGrant("authorization code was issued to another client"))
 		return
 	case stored.RedirectURI != redirectURI:
@@ -112,7 +123,7 @@ func (s *Server) handleAuthorizationCode(w http.ResponseWriter, r *http.Request,
 		writeOAuthError(w, errInvalidGrant("PKCE verification failed"))
 		return
 	}
-	if !scope.IsSubset(stored.Scope, credential.Scopes) {
+	if !scope.IsSubset(stored.Scope, client.Scopes) {
 		writeOAuthError(w, errInvalidScope("authorization code scope exceeds the client's granted scopes"))
 		return
 	}
@@ -122,12 +133,12 @@ func (s *Server) handleAuthorizationCode(w http.ResponseWriter, r *http.Request,
 		writeOAuthError(w, oauthErr)
 		return
 	}
-	accessToken, accessRow, expiresIn, oauthErr := s.issueAccessToken(r.Context(), account, credential.ClientID, stored.Scope)
+	accessToken, accessRow, expiresIn, oauthErr := s.issueAccessToken(r.Context(), account, client.ClientID, stored.Scope)
 	if oauthErr != nil {
 		writeOAuthError(w, oauthErr)
 		return
 	}
-	refreshToken, refreshRow, oauthErr := s.newRefreshToken(account, credential.ClientID, stored.Scope)
+	refreshToken, refreshRow, oauthErr := s.newRefreshToken(account, client.ClientID, stored.Scope)
 	if oauthErr != nil {
 		writeOAuthError(w, oauthErr)
 		return
@@ -150,7 +161,7 @@ func (s *Server) handleAuthorizationCode(w http.ResponseWriter, r *http.Request,
 	})
 }
 
-func (s *Server) handleRefreshToken(w http.ResponseWriter, r *http.Request, credential *store.Credential) {
+func (s *Server) handleRefreshToken(w http.ResponseWriter, r *http.Request, client *store.Client) {
 	refreshToken := strings.TrimSpace(r.PostForm.Get("refresh_token"))
 	if refreshToken == "" {
 		writeOAuthError(w, errInvalidRequest("refresh_token is required"))
@@ -178,7 +189,7 @@ func (s *Server) handleRefreshToken(w http.ResponseWriter, r *http.Request, cred
 	case !now.Before(stored.ExpiresAt):
 		writeOAuthError(w, errInvalidGrant("refresh token expired"))
 		return
-	case stored.ClientID != credential.ClientID:
+	case stored.ClientID != client.ClientID:
 		writeOAuthError(w, errInvalidGrant("refresh token was issued to another client"))
 		return
 	}
@@ -188,17 +199,23 @@ func (s *Server) handleRefreshToken(w http.ResponseWriter, r *http.Request, cred
 		writeOAuthError(w, oauthErr)
 		return
 	}
+	// A CIMD document can narrow its scope set between fetches; fail closed
+	// instead of minting a token wider than the client currently declares.
+	if !scope.IsSubset(scopes, client.Scopes) {
+		writeOAuthError(w, errInvalidScope("refresh token scope exceeds the client's granted scopes"))
+		return
+	}
 	account, oauthErr := s.agentAccount(r, stored.AccountID)
 	if oauthErr != nil {
 		writeOAuthError(w, oauthErr)
 		return
 	}
-	accessToken, accessRow, expiresIn, oauthErr := s.issueAccessToken(r.Context(), account, credential.ClientID, scopes)
+	accessToken, accessRow, expiresIn, oauthErr := s.issueAccessToken(r.Context(), account, client.ClientID, scopes)
 	if oauthErr != nil {
 		writeOAuthError(w, oauthErr)
 		return
 	}
-	newRefreshToken, refreshRow, oauthErr := s.newRefreshToken(account, credential.ClientID, scopes)
+	newRefreshToken, refreshRow, oauthErr := s.newRefreshToken(account, client.ClientID, scopes)
 	if oauthErr != nil {
 		writeOAuthError(w, oauthErr)
 		return

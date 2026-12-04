@@ -14,13 +14,17 @@ func AuthorizationServerMetadata(issuer, resource string) map[string]any {
 		"issuer":                                issuer,
 		"authorization_endpoint":                issuer + "/oauth/authorize",
 		"token_endpoint":                        issuer + "/oauth/token",
+		"registration_endpoint":                 issuer + "/oauth/register",
 		"revocation_endpoint":                   issuer + "/oauth/revoke",
 		"response_types_supported":              []string{"code"},
 		"grant_types_supported":                 []string{"client_credentials", "authorization_code", "refresh_token"},
-		"token_endpoint_auth_methods_supported": []string{"client_secret_basic", "client_secret_post"},
+		"token_endpoint_auth_methods_supported": []string{"none", "client_secret_basic", "client_secret_post"},
 		"code_challenge_methods_supported":      []string{"S256"},
 		"scopes_supported":                      scope.Sorted(),
 		"resource":                              resource,
+		// CIMD: a client may use an HTTPS URL as its client_id and publish its
+		// metadata document there instead of registering dynamically.
+		"client_id_metadata_document_supported": true,
 	}
 }
 
