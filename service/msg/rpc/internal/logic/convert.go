@@ -71,7 +71,7 @@ func domainMessageToPB(m *domainmodel.Message) *msg.Message {
 		ServerMsgId:              publicOrInternal(m.PublicID, m.ID.String()),
 		PublicServerMsgId:        publicOrInternal(m.PublicID, m.ID.String()),
 		ClientMsgId:              m.ClientMsgID,
-		ConversationId:           m.ConversationID.String(),
+		ConversationId:           publicOrInternal(m.ConversationPublicID, m.ConversationID.String()),
 		Seq:                      m.Seq.Int64(),
 		SenderId:                 m.SenderID,
 		PublicSenderId:           publicOrInternal(m.SenderPublicID, m.SenderID),
