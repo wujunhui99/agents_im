@@ -22,6 +22,7 @@ describe('Vite local backend proxy', () => {
       '/messages',
       '/conversations',
       '/groups',
+      '/organizations',
     ]) {
       expect(proxy[prefix]).toMatchObject({ target: 'http://127.0.0.1:8080' });
     }

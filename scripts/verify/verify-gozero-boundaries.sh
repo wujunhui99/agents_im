@@ -52,7 +52,7 @@ check_rpc_scaffold() {
   done
 }
 check_rpc_scaffold service/identity/rpc user/server user/logic user/svc auth/server auth/logic auth/svc
-check_rpc_scaffold service/social/rpc friends/server friends/logic friends/svc groups/server groups/logic groups/svc
+check_rpc_scaffold service/social/rpc friends/server friends/logic friends/svc groups/server groups/logic groups/svc organizations/server organizations/logic organizations/svc
 check_rpc_scaffold service/msg/rpc server logic svc
 check_rpc_scaffold service/resource/rpc media/server media/logic media/svc mail/server mail/logic mail/svc
 

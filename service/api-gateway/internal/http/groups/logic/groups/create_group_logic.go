@@ -29,7 +29,13 @@ func (l *CreateGroupLogic) CreateGroup(req *types.CreateGroupReq) (*types.GroupR
 	if err := ensureUsersExist(l.ctx, l.svcCtx, append([]string{userID}, req.MemberUserIDs...)...); err != nil {
 		return nil, err
 	}
-	resp, err := l.svcCtx.GroupsRPC.CreateGroup(l.ctx, &groupspb.CreateGroupRequest{CreatorUserId: userID, Name: req.Name, Description: req.Description, MemberUserIds: req.MemberUserIDs})
+	resp, err := l.svcCtx.GroupsRPC.CreateGroup(l.ctx, &groupspb.CreateGroupRequest{
+		CreatorUserId: userID,
+		Name:          req.Name,
+		Description:   req.Description,
+		MemberUserIds: req.MemberUserIDs,
+		OrgId:         req.OrgID,
+	})
 	if err != nil {
 		return nil, apiError(err)
 	}

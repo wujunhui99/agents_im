@@ -176,6 +176,7 @@ func TestNewBodyRejectsShortRandomRead(t *testing.T) {
 func TestRegistry(t *testing.T) {
 	want := map[string]Kind{
 		"hum": KindHum,
+		"org": KindOrg,
 		"grp": KindGrp,
 		"msg": KindMsg,
 		"med": KindMed,

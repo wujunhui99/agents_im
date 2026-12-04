@@ -333,3 +333,128 @@ values ($1, $2, $3, now())`, id, accountType, email)
 		}
 	}
 }
+
+// 033 迁移的在线 / 幂等 / 约束验证：
+//   - 文件可重复执行（create table/index if not exists、add column if not exists、
+//     DO 块按 pg_constraint 判重）；
+//   - organizations 默认 max_members=200，public_id 由 031 的 org_ 默认函数生成；
+//   - organization_members 的 (org_id, account_id) 主键拒绝重复成员；
+//   - invite_code 唯一；
+//   - groups.org_id 可空，删除组织时 on delete set null。
+//
+// 需要 DATABASE_URL / AGENTS_IM_POSTGRES_DSN 指向已应用 001..032 的库。
+func TestOrganizationMigrationIsIdempotentAndEnforcesMembershipConstraints(t *testing.T) {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		dsn = os.Getenv("AGENTS_IM_POSTGRES_DSN")
+	}
+	if dsn == "" {
+		t.Skip("DATABASE_URL or AGENTS_IM_POSTGRES_DSN is required for migration integration tests")
+	}
+	content, err := os.ReadFile("migrations/033_organizations.sql")
+	if err != nil {
+		t.Fatalf("read migration: %v", err)
+	}
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	ctx := context.Background()
+	// 事务内执行并回滚：DDL 可回滚，且不会让并行集成测试看到半成品表。
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("begin tx: %v", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	apply := func(attempt string) {
+		t.Helper()
+		if _, err := tx.ExecContext(ctx, string(content)); err != nil {
+			t.Fatalf("apply migration (%s): %v", attempt, err)
+		}
+	}
+	apply("first")
+	apply("second")
+
+	uniq := time.Now().UnixNano()
+	accountID := fmt.Sprintf("it-org-account-%d", uniq)
+	orgID := int64(9_000_000_000_000_000) + uniq%1_000_000
+	orgID2 := orgID + 1
+	groupID := fmt.Sprintf("it-org-group-%d", uniq)
+	invite := fmt.Sprintf("it-invite-%d", uniq)
+	if _, err := tx.ExecContext(ctx, `insert into accounts (account_id) values ($1)`, accountID); err != nil {
+		t.Fatalf("insert account: %v", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+insert into organizations (org_id, name, description, invite_code, created_by)
+values ($1, 'IT Org', 'integration', $2, $3)`, orgID, invite, accountID); err != nil {
+		t.Fatalf("insert organization relying on defaults: %v", err)
+	}
+
+	var (
+		gotPublicID   string
+		gotMaxMembers int
+		gotStatus     int
+	)
+	if err := tx.QueryRowContext(ctx, `
+select public_id, max_members, status from organizations where org_id = $1`, orgID).
+		Scan(&gotPublicID, &gotMaxMembers, &gotStatus); err != nil {
+		t.Fatalf("read organization defaults: %v", err)
+	}
+	if !strings.HasPrefix(gotPublicID, "org_") || len(gotPublicID) != len("org_")+22 {
+		t.Fatalf("organization public_id = %q, want org_ + 22 base62", gotPublicID)
+	}
+	if gotMaxMembers != 200 {
+		t.Fatalf("default max_members = %d, want 200", gotMaxMembers)
+	}
+	if gotStatus != 1 {
+		t.Fatalf("default status = %d, want 1 (active)", gotStatus)
+	}
+
+	// 成员主键 (org_id, account_id) 必须拒绝同一账号重复加入。
+	if _, err := tx.ExecContext(ctx, `
+insert into organization_members (org_id, account_id, role) values ($1, $2, 1)`, orgID, accountID); err != nil {
+		t.Fatalf("insert owner member: %v", err)
+	}
+	if _, err := tx.ExecContext(ctx, "savepoint dup_member"); err != nil {
+		t.Fatalf("savepoint: %v", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+insert into organization_members (org_id, account_id, role) values ($1, $2, 3)`, orgID, accountID); err == nil {
+		t.Fatalf("duplicate organization member was accepted; unique (org_id, account_id) is missing")
+	}
+	if _, err := tx.ExecContext(ctx, "rollback to savepoint dup_member"); err != nil {
+		t.Fatalf("rollback to savepoint: %v", err)
+	}
+
+	// invite_code 唯一。失败后回滚到 savepoint，保持事务可继续。
+	if _, err := tx.ExecContext(ctx, "savepoint dup_invite"); err != nil {
+		t.Fatalf("savepoint: %v", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+insert into organizations (org_id, name, invite_code, created_by) values ($1, 'IT Org 2', $2, $3)`,
+		orgID2, invite, accountID); err == nil {
+		t.Fatalf("duplicate invite_code %q was accepted; unique index is missing", invite)
+	}
+	if _, err := tx.ExecContext(ctx, "rollback to savepoint dup_invite"); err != nil {
+		t.Fatalf("rollback to savepoint: %v", err)
+	}
+
+	// groups.org_id 可空；组织群写入后删除组织，群行的 org_id 置空（on delete set null），
+	// 群本身保留为个人/独立群。
+	if _, err := tx.ExecContext(ctx, `
+insert into groups (group_id, name, creator_account_id, org_id) values ($1, 'IT Group', $2, $3)`,
+		groupID, accountID, orgID); err != nil {
+		t.Fatalf("insert organization group: %v", err)
+	}
+	if _, err := tx.ExecContext(ctx, `delete from organizations where org_id = $1`, orgID); err != nil {
+		t.Fatalf("delete organization: %v", err)
+	}
+	var groupOrgID sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `select org_id from groups where group_id = $1`, groupID).Scan(&groupOrgID); err != nil {
+		t.Fatalf("read group org_id: %v", err)
+	}
+	if groupOrgID.Valid {
+		t.Fatalf("group org_id = %d after organization delete, want NULL", groupOrgID.Int64)
+	}
+}

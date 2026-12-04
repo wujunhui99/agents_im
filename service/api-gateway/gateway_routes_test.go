@@ -20,6 +20,7 @@ import (
 	groupssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/groups/svc"
 	mediasvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/media/svc"
 	msgsvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/svc"
+	organizationssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/organizations/svc"
 	usersvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/user/svc"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/routes"
 )
@@ -40,13 +41,14 @@ func (stubConn) NewStream(context.Context, *grpc.StreamDesc, string, ...grpc.Cal
 
 func testContexts() httpDomainContexts {
 	return httpDomainContexts{
-		User:    &usersvc.ServiceContext{},
-		Auth:    &authsvc.ServiceContext{},
-		Friends: &friendssvc.ServiceContext{},
-		Groups:  &groupssvc.ServiceContext{},
-		Msg:     &msgsvc.ServiceContext{},
-		Admin:   &adminsvc.ServiceContext{},
-		Media:   &mediasvc.ServiceContext{},
+		User:          &usersvc.ServiceContext{},
+		Auth:          &authsvc.ServiceContext{},
+		Friends:       &friendssvc.ServiceContext{},
+		Groups:        &groupssvc.ServiceContext{},
+		Organizations: &organizationssvc.ServiceContext{},
+		Msg:           &msgsvc.ServiceContext{},
+		Admin:         &adminsvc.ServiceContext{},
+		Media:         &mediasvc.ServiceContext{},
 	}
 }
 
@@ -61,6 +63,7 @@ func testCatalog() *routes.Catalog {
 	must(catalog.Add("identity", stubConn{}, "auth.v1.Auth"))
 	must(catalog.Add("social", stubConn{}, "friends.v1.Friends"))
 	must(catalog.Add("social", stubConn{}, "groups.v1.Groups"))
+	must(catalog.Add("social", stubConn{}, "org.v1.Organizations"))
 	must(catalog.Add("messages", stubConn{}, "msg.v1.Msg"))
 	must(catalog.Add("resource", stubConn{}, "media.v1.Media"))
 	must(catalog.Add("admin", stubConn{}, "admin.v1.Admin"))
@@ -132,6 +135,15 @@ var expectedEndpoints = []string{
 	"GET /groups/:group_id/members",
 	"DELETE /groups/:group_id/members/:user_id",
 	"DELETE /groups/:group_id/members/me",
+	"POST /organizations",
+	"GET /organizations",
+	"POST /organizations/join",
+	"GET /organizations/:org_id",
+	"PATCH /organizations/:org_id",
+	"POST /organizations/:org_id/members",
+	"GET /organizations/:org_id/members",
+	"DELETE /organizations/:org_id/members/:account_id",
+	"POST /organizations/:org_id/leave",
 	"POST /messages",
 	"GET /conversations/:conversation_id/messages",
 	"GET /conversations/seqs",

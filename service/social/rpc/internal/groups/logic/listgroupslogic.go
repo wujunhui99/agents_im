@@ -25,13 +25,30 @@ func (l *ListGroupsLogic) ListGroups(in *groups.ListGroupsRequest) (*groups.List
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	rows, err := l.svcCtx.GroupsModel.FindGroupsByMember(l.ctx, userID)
+	// org_id 是「当前组织上下文」的查询过滤：客户端切换组织时传它（HTTP 层也
+	// 接受 X-Org-ID header），服务端只把它当查询范围，不写进 JWT、不改变身份。
+	var filterOrgID int64
+	if in.GetOrgId() != "" {
+		filterOrgID, err = resolveOrganizationID(l.ctx, l.svcCtx, in.GetOrgId())
+		if err != nil {
+			return nil, rpcerror.ToStatus(err)
+		}
+		if err := ensureOrganizationMember(l.ctx, l.svcCtx, filterOrgID, userID); err != nil {
+			return nil, rpcerror.ToStatus(err)
+		}
+	}
+	rows, err := l.svcCtx.GroupsModel.FindGroupsByMember(l.ctx, userID, filterOrgID)
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	publicOrgs, err := organizationPublicIDs(l.ctx, l.svcCtx, rows)
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
 	items := make([]*groups.Group, 0, len(rows))
 	for _, g := range rows {
-		items = append(items, toGroup(g, ""))
+		_, publicOrgID := groupOrgIDs(g, publicOrgs)
+		items = append(items, toGroup(g, "", publicOrgID))
 	}
 	return &groups.ListGroupsResponse{Groups: items}, nil
 }

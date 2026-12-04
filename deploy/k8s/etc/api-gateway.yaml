@@ -49,6 +49,15 @@ Groups:
       - identity-rpc:9090
     Timeout: 5000
 
+Organizations:
+  OrganizationsRPC:
+    Target: dns:///social-rpc:9092
+    Timeout: 5000
+  UserRPC:
+    Endpoints:
+      - identity-rpc:9090
+    Timeout: 5000
+
 Msg:
   MsgRPC:
     Target: dns:///msg-rpc:9098

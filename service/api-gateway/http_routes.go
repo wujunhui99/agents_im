@@ -16,6 +16,8 @@ import (
 	mediasvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/media/svc"
 	msg "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/handler/msg"
 	msgsvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/svc"
+	organizations "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/organizations/handler/organizations"
+	organizationssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/organizations/svc"
 	user "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/user/handler/user"
 	usersvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/user/svc"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/routes"
@@ -23,13 +25,14 @@ import (
 
 // httpDomainContexts bundles the per-domain BFF service contexts built at startup.
 type httpDomainContexts struct {
-	User    *usersvc.ServiceContext
-	Auth    *authsvc.ServiceContext
-	Friends *friendssvc.ServiceContext
-	Groups  *groupssvc.ServiceContext
-	Msg     *msgsvc.ServiceContext
-	Admin   *adminsvc.ServiceContext
-	Media   *mediasvc.ServiceContext
+	User          *usersvc.ServiceContext
+	Auth          *authsvc.ServiceContext
+	Friends       *friendssvc.ServiceContext
+	Groups        *groupssvc.ServiceContext
+	Organizations *organizationssvc.ServiceContext
+	Msg           *msgsvc.ServiceContext
+	Admin         *adminsvc.ServiceContext
+	Media         *mediasvc.ServiceContext
 }
 
 // buildUpstreamCatalog exposes the existing zrpc connections to the config-driven
@@ -48,6 +51,9 @@ func buildUpstreamCatalog(contexts httpDomainContexts) (*routes.Catalog, error) 
 		return nil, err
 	}
 	if err := catalog.Add("social", contexts.Groups.GroupsConn, "groups.v1.Groups"); err != nil {
+		return nil, err
+	}
+	if err := catalog.Add("social", contexts.Organizations.OrganizationsConn, "org.v1.Organizations"); err != nil {
 		return nil, err
 	}
 	if err := catalog.Add("messages", contexts.Msg.MsgConn, "msg.v1.Msg"); err != nil {
@@ -77,6 +83,7 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 	authCtx := contexts.Auth
 	friendsCtx := contexts.Friends
 	groupsCtx := contexts.Groups
+	organizationsCtx := contexts.Organizations
 	msgCtx := contexts.Msg
 	adminCtx := contexts.Admin
 	mediaCtx := contexts.Media
@@ -130,6 +137,17 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 		{"groups.list_members", groups.ListMembersHandler(groupsCtx)},
 		{"groups.kick_member", groups.KickMemberHandler(groupsCtx)},
 		{"groups.leave_group", groups.LeaveGroupHandler(groupsCtx)},
+
+		// organizations domain (issue #704): 组织可选、可多组织、Agent 与人类同权。
+		{"organizations.create_organization", organizations.CreateOrganizationHandler(organizationsCtx)},
+		{"organizations.list_organizations", organizations.ListOrganizationsHandler(organizationsCtx)},
+		{"organizations.get_organization", organizations.GetOrganizationHandler(organizationsCtx)},
+		{"organizations.update_organization", organizations.UpdateOrganizationHandler(organizationsCtx)},
+		{"organizations.add_member", organizations.AddMemberHandler(organizationsCtx)},
+		{"organizations.remove_member", organizations.RemoveMemberHandler(organizationsCtx)},
+		{"organizations.join_organization", organizations.JoinOrganizationHandler(organizationsCtx)},
+		{"organizations.list_members", organizations.ListMembersHandler(organizationsCtx)},
+		{"organizations.leave_organization", organizations.LeaveOrganizationHandler(organizationsCtx)},
 
 		// msg domain.
 		{"msg.send_message", msg.SendMessageHandler(msgCtx)},

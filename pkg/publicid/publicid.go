@@ -31,6 +31,8 @@ type Kind string
 const (
 	// KindHum is a human account (accounts.public_id).
 	KindHum Kind = "hum"
+	// KindOrg is an organization (organizations.public_id).
+	KindOrg Kind = "org"
 	// KindGrp is a group (groups.public_id).
 	KindGrp Kind = "grp"
 	// KindMsg is a chat message (messages.public_id); the API field is
@@ -61,6 +63,7 @@ const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
 // here is not a public id even if it has the right shape.
 var registry = map[string]Kind{
 	string(KindHum): KindHum,
+	string(KindOrg): KindOrg,
 	string(KindGrp): KindGrp,
 	string(KindMsg): KindMsg,
 	string(KindMed): KindMed,
@@ -77,7 +80,7 @@ var ErrMalformed = errors.New("publicid: malformed public id")
 // Kinds returns every registered Kind. Order follows the prefix table in the
 // design doc (human-facing entities first, reserved ones last).
 func Kinds() []Kind {
-	return []Kind{KindHum, KindGrp, KindMsg, KindMed, KindAgt, KindBot}
+	return []Kind{KindHum, KindOrg, KindGrp, KindMsg, KindMed, KindAgt, KindBot}
 }
 
 // Prefix returns the registry prefix for k, or an error when k is unregistered.

@@ -20,6 +20,11 @@ func ListGroupsHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 			return
 		}
 
+		// 当前组织上下文既可用 ?org_id= 也可用 X-Org-ID header；只影响查询范围。
+		if req.OrgID == "" {
+			req.OrgID = r.Header.Get("X-Org-ID")
+		}
+
 		l := groups.NewListGroupsLogic(r.Context(), svcCtx)
 		resp, err := l.ListGroups(&req)
 		if err != nil {

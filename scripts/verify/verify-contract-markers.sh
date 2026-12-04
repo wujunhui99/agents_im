@@ -17,6 +17,11 @@ assert_present "-q" service/api-gateway/api/friends.api -- \
 assert_present "-q" service/api-gateway/api/groups.api -- \
   "post /groups" "get /groups/:group_id" "post /groups/:group_id/members" \
   "delete /groups/:group_id/members/me" "get /groups/:group_id/members"
+assert_present "-q" service/api-gateway/api/organizations.api -- \
+  "post /organizations" "get /organizations" "post /organizations/join" \
+  "get /organizations/:org_id" "patch /organizations/:org_id" \
+  "post /organizations/:org_id/members" "get /organizations/:org_id/members" \
+  "delete /organizations/:org_id/members/:account_id" "post /organizations/:org_id/leave"
 assert_present "-q" service/api-gateway/api/msg.api -- \
   "post /messages" "get /conversations/:conversation_id/messages" \
   "get /conversations/seqs" "post /conversations/:conversation_id/read" \
@@ -50,6 +55,7 @@ rpc_generated_servers=(
   "service/identity/rpc/internal/auth/server/authserver.go:AuthServer"
   "service/social/rpc/internal/friends/server/friendsserver.go:FriendsServer"
   "service/social/rpc/internal/groups/server/groupsserver.go:GroupsServer"
+  "service/social/rpc/internal/organizations/server/organizationsserver.go:OrganizationsServer"
   "service/admin/rpc/internal/server/adminserver.go:AdminServer"
   "service/msg/rpc/internal/server/msgserver.go:MsgServer"
   "service/resource/rpc/internal/mail/server/mailserver.go:MailServer"
@@ -67,6 +73,7 @@ rpc_generated_entrypoints=(
   "service/identity/rpc/identity.go:RegisterAuthServer"
   "service/social/rpc/social.go:RegisterFriendsServer"
   "service/social/rpc/social.go:RegisterGroupsServer"
+  "service/social/rpc/social.go:RegisterOrganizationsServer"
   "service/admin/rpc/admin.go:RegisterAdminServer"
   "service/msg/rpc/msg.go:RegisterMsgServer"
   "service/resource/rpc/resource.go:RegisterMailServer"
@@ -81,6 +88,7 @@ api_register_patterns=(
   "service/api-gateway/http_routes.go:auth.login"
   "service/api-gateway/http_routes.go:friends.add_friend"
   "service/api-gateway/http_routes.go:groups.create_group"
+  "service/api-gateway/http_routes.go:organizations.create_organization"
   "service/api-gateway/http_routes.go:msg.send_message"
   "service/api-gateway/http_routes.go:media.create_upload_intent"
   "service/api-gateway/http_routes.go:admin.dashboard"
@@ -130,7 +138,7 @@ rg -q "REDIS_ADDR is required.*skip|t\.Skip" pkg/presence/redis_integration_test
 
 # --- messaging event schema ---
 # --- JWT auth contract ---
-for file in service/api-gateway/api/user.api service/api-gateway/api/friends.api service/api-gateway/api/groups.api service/api-gateway/api/msg.api service/api-gateway/api/media.api; do
+for file in service/api-gateway/api/user.api service/api-gateway/api/friends.api service/api-gateway/api/groups.api service/api-gateway/api/organizations.api service/api-gateway/api/msg.api service/api-gateway/api/media.api; do
   rg -q "jwt:\s+Auth" "$file"
 done
 for file in service/api-gateway/etc/api-gateway.yaml service/msg-gateway/etc/msg-gateway.yaml etc/identity-rpc.yaml; do

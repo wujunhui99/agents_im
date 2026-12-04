@@ -20,6 +20,7 @@ func toGroup(group *groupspb.Group) types.Group {
 	}
 	return types.Group{
 		GroupID:         publicOrInternal(group.GetPublicGroupId(), group.GetGroupId()),
+		OrgID:           publicOrInternal(group.GetPublicOrgId(), group.GetOrgId()),
 		Name:            group.GetName(),
 		Description:     group.GetDescription(),
 		Announcement:    group.GetAnnouncement(),

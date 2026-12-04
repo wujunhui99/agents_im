@@ -30,6 +30,7 @@ export default defineConfig({
       '/media': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
       '/friends': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
       '/groups': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
+      '/organizations': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
       '/ws': { target: wsTarget('GATEWAY_WS_PORT', 8084), ws: true, changeOrigin: true },
     },
   },

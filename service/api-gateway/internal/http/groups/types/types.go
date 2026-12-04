@@ -12,6 +12,8 @@ type CreateGroupReq struct {
 	Name          string   `json:"name"`
 	Description   string   `json:"description,optional"`
 	MemberUserIDs []string `json:"member_user_ids,optional"`
+	// OrgID 可选：非空时创建组织群（要求创建者是该组织 active 成员）。
+	OrgID string `json:"org_id,optional"`
 }
 
 type GetGroupReq struct {
@@ -20,6 +22,7 @@ type GetGroupReq struct {
 
 type Group struct {
 	GroupID         string `json:"group_id"`
+	OrgID           string `json:"org_id,optional"`
 	Name            string `json:"name"`
 	Description     string `json:"description"`
 	Announcement    string `json:"announcement"`
@@ -64,6 +67,8 @@ type ListGroupsData struct {
 }
 
 type ListGroupsReq struct {
+	// OrgID 是可选过滤：客户端切换组织时传 ?org_id=org_...（或 X-Org-ID header）。
+	OrgID string `form:"org_id,optional"`
 }
 
 type ListGroupsResp struct {

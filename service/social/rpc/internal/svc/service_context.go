@@ -9,12 +9,15 @@ import (
 	friendssvc "github.com/wujunhui99/agents_im/service/social/rpc/internal/friends/svc"
 	groupsconfig "github.com/wujunhui99/agents_im/service/social/rpc/internal/groups/config"
 	groupssvc "github.com/wujunhui99/agents_im/service/social/rpc/internal/groups/svc"
+	organizationsconfig "github.com/wujunhui99/agents_im/service/social/rpc/internal/organizations/config"
+	organizationssvc "github.com/wujunhui99/agents_im/service/social/rpc/internal/organizations/svc"
 )
 
 type ServiceContext struct {
-	Config  config.Config
-	Friends *friendssvc.ServiceContext
-	Groups  *groupssvc.ServiceContext
+	Config        config.Config
+	Friends       *friendssvc.ServiceContext
+	Groups        *groupssvc.ServiceContext
+	Organizations *organizationssvc.ServiceContext
 }
 
 func NewServiceContext(c config.Config) *ServiceContext {
@@ -23,5 +26,11 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		// 两个域共用同一个 Postgres DataSource；各自的 svc 只构造本域的 model。
 		Friends: friendssvc.NewServiceContext(friendsconfig.Config{DataSource: c.DataSource}),
 		Groups:  groupssvc.NewServiceContext(groupsconfig.Config{DataSource: c.DataSource}),
+		// 组织子域共享同一个 Postgres，但保留独立 model/svc；成员上限配置从聚合配置注入。
+		Organizations: organizationssvc.NewServiceContext(organizationsconfig.Config{
+			DataSource:        c.DataSource,
+			DefaultMaxMembers: c.Organization.DefaultMaxMembers,
+			MaxMembersHardCap: c.Organization.MaxMembersHardCap,
+		}),
 	}
 }

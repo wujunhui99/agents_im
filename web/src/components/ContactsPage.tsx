@@ -37,6 +37,9 @@ type ContactsPageProps = {
   userApi?: UserApi;
   contactsApi?: ContactsApi;
   groupsApi?: GroupsApi;
+  /** 当前组织上下文：只过滤群聊列表，不改变身份；空 = 个人模式。 */
+  orgId?: string;
+  orgName?: string;
   onStartChat?: (profile: UserProfile) => void;
   onOpenGroup?: (group: Group) => void;
 };
@@ -59,6 +62,8 @@ function ContactsPage({
   userApi = createUserApi(),
   contactsApi = createContactsApi(),
   groupsApi: groupsApiProp,
+  orgId,
+  orgName,
   onStartChat,
   onOpenGroup,
 }: ContactsPageProps) {
@@ -129,7 +134,7 @@ function ContactsPage({
   async function loadGroups(options?: { cancelled?: () => boolean }) {
     setGroupStatus('正在加载群聊');
     try {
-      const response = await groupsApi.listGroups();
+      const response = await groupsApi.listGroups(orgId);
       if (options?.cancelled?.()) {
         return;
       }
@@ -142,6 +147,14 @@ function ContactsPage({
       }
     }
   }
+
+  useEffect(() => {
+    if (!showGroups) {
+      return;
+    }
+    void loadGroups();
+    // loadGroups reads orgId; reload the scoped list when the organization changes.
+  }, [orgId, showGroups]);
 
   async function refreshFriends() {
     await Promise.all([loadFriends(), loadFriendRequests()]);
@@ -278,6 +291,13 @@ function ContactsPage({
           <ContactEntryButton key={entry.id} entry={entry} onClick={entry.id === 'groups' ? toggleGroupPanel : undefined} />
         ))}
       </section>
+      {showGroups ? (
+        <p className="org-context-banner" role="status">
+          {orgId
+            ? `组织模式：${orgName || orgId}（仅显示该组织的群聊；在「组织」页可切回个人模式）`
+            : '个人模式：显示全部个人/独立群聊'}
+        </p>
+      ) : null}
       {showGroups ? (
         <GroupChatPanel
           friends={friends}

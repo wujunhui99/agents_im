@@ -5,6 +5,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
+	"github.com/wujunhui99/agents_im/service/social/rpc/internal/groups/model"
 	"github.com/wujunhui99/agents_im/service/social/rpc/internal/groups/svc"
 	groups "github.com/wujunhui99/agents_im_protocol/groups/v1"
 
@@ -66,5 +67,10 @@ func (l *UpdateGroupLogic) UpdateGroup(in *groups.UpdateGroupRequest) (*groups.G
 	if err != nil {
 		return nil, rpcerror.ToStatus(notFoundAs(err, "group not found"))
 	}
-	return &groups.GroupResponse{Group: toGroup(updated, memberRoleToString(operator.Role))}, nil
+	publicOrgs, err := organizationPublicIDs(l.ctx, l.svcCtx, []*model.Groups{updated})
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	_, publicOrgID := groupOrgIDs(updated, publicOrgs)
+	return &groups.GroupResponse{Group: toGroup(updated, memberRoleToString(operator.Role), publicOrgID)}, nil
 }

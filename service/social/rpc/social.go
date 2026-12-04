@@ -1,6 +1,7 @@
-// social-rpc 把 friends 与 groups 两个业务域合并成一个进程：两个 gRPC service
-// 注册在同一个端口（9092）上，共享 Telemetry 与生命周期；contract 包名保持
-// friends.v1 / groups.v1 不变，各域仍保留独立的 config/logic/model/server/svc。
+// social-rpc 把 friends / groups / organizations 三个业务域合并成一个进程：三个
+// gRPC service 注册在同一个端口（9092）上，共享 Telemetry 与生命周期；contract
+// 包名保持 friends.v1 / groups.v1 / org.v1 不变，各域仍保留独立的
+// config/logic/model/server/svc。
 package main
 
 import (
@@ -11,9 +12,11 @@ import (
 	"github.com/wujunhui99/agents_im/service/social/rpc/internal/config"
 	friendsserver "github.com/wujunhui99/agents_im/service/social/rpc/internal/friends/server"
 	groupsserver "github.com/wujunhui99/agents_im/service/social/rpc/internal/groups/server"
+	organizationsserver "github.com/wujunhui99/agents_im/service/social/rpc/internal/organizations/server"
 	"github.com/wujunhui99/agents_im/service/social/rpc/internal/svc"
 	friendspb "github.com/wujunhui99/agents_im_protocol/friends/v1"
 	groupspb "github.com/wujunhui99/agents_im_protocol/groups/v1"
+	orgpb "github.com/wujunhui99/agents_im_protocol/org/v1"
 	"github.com/zeromicro/go-zero/core/conf"
 	"github.com/zeromicro/go-zero/core/service"
 	"github.com/zeromicro/go-zero/zrpc"
@@ -38,6 +41,7 @@ func run(configFile string) {
 		// 但共享端口、拦截器与 Telemetry。
 		friendspb.RegisterFriendsServer(grpcServer, friendsserver.NewFriendsServer(ctx.Friends))
 		groupspb.RegisterGroupsServer(grpcServer, groupsserver.NewGroupsServer(ctx.Groups))
+		orgpb.RegisterOrganizationsServer(grpcServer, organizationsserver.NewOrganizationsServer(ctx.Organizations))
 
 		if c.Mode == service.DevMode || c.Mode == service.TestMode {
 			reflection.Register(grpcServer)
