@@ -2494,3 +2494,16 @@ MaxAgeSeconds: 600
 - `POST /media/uploads/{id}/complete` → 200。
 
 注意：换域名时要同步更新 CORS 的 AllowedOrigin。
+
+## 34. public_id 上线记录
+
+- 迁移 `031_public_ids.sql`：accounts 304、groups 316、messages 335,310、media_objects 8 行全部回填 `public_id`；
+- 服务重建并滚动：identity/social/msg/resource/admin/gateway（`publicid` tag），协议 `v0.7.0`；
+- 配置：ConfigMap `agents-im-etc`、`agents-im-routes` 重建，`ingress-agtim` 去重后重新 apply；
+- 冒烟：
+  - `/me` → `user_id=hum_...`；
+  - 建群 → `group_id=grp_...`；
+  - 发消息 → `serverMsgId=msg_...`，`senderId=hum_...`；
+  - 拉取消息 → `serverMsgId=msg_...`，seq 正常；
+  - 旧数字 ID 入站仍兼容（按 email 查询的 `/users/:id` 除外，这是去 identifier 后的既有行为）。
+- 已知小偏差：发送响应里的 `conversationId` 仍是内部 `group:<internal>`，而文档规划为对外 public 组件；前端 `group:${publicGroupId}` 入站可用，但出站不一致，列为 Phase 2 修正项。
