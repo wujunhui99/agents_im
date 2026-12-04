@@ -202,3 +202,36 @@ func TestRegistry(t *testing.T) {
 		t.Fatal("conv_ must not be registered in Phase 1")
 	}
 }
+
+func TestDeriveIsStableAndValid(t *testing.T) {
+	first, err := Derive(KindHum, "1001")
+	if err != nil {
+		t.Fatalf("Derive: %v", err)
+	}
+	second, err := Derive(KindHum, "1001")
+	if err != nil || second != first {
+		t.Fatalf("Derive not deterministic: %q vs %q (err %v)", first, second, err)
+	}
+	if !IsPublicID(first) {
+		t.Fatalf("derived id %q is not a valid public id", first)
+	}
+	if kind, err := Parse(first); err != nil || kind != KindHum {
+		t.Fatalf("Parse(%q) = %q, %v", first, kind, err)
+	}
+	// Same body length and prefix contract as a crypto/rand id.
+	if len(first) != prefixLen+1+BodyLen {
+		t.Fatalf("derived length = %d, want %d", len(first), prefixLen+1+BodyLen)
+	}
+	// Different internal keys / kinds must not collide.
+	other, err := Derive(KindHum, "1002")
+	if err != nil || other == first {
+		t.Fatalf("Derive(1002) = %q, %v; want a different id", other, err)
+	}
+	group, err := Derive(KindGrp, "1001")
+	if err != nil || group == first {
+		t.Fatalf("Derive(grp,1001) = %q, %v; want a different id", group, err)
+	}
+	if _, err := Derive(Kind("unknown"), "1"); err == nil {
+		t.Fatal("an unregistered kind must fail")
+	}
+}

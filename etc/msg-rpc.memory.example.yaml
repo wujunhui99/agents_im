@@ -1,0 +1,41 @@
+# EXAMPLE ONLY: msg-rpc with Storage.Backend=memory and no PostgreSQL/social
+# dependency on the Send/Pull/State path. See docs/design-docs/msg-memory-mode.md.
+#
+# Required env:
+#   DATABASE_URL              may point at an unreachable host; admin/GetMessageRef
+#                             still use it, but Send/Pull/State never query it
+#   MESSAGES_MEMORY_SEED_FILE path to a seed like etc/msg-memory-seed.example.json
+#
+# Social RPC is not configured on purpose: Storage.Backend=memory builds the
+# in-process ACL from the seed and never dials groups-rpc/friends-rpc.
+# ResourceRPC is still required by startup (attachments only); point it at any
+# listening gRPC endpoint. The fake gateway below also serves that dial.
+
+Name: msg-rpc
+ListenOn: 127.0.0.1:9098
+
+Log:
+  Level: error
+
+DataSource: ${DATABASE_URL}
+
+ResourceRPC:
+  Endpoints:
+    - 127.0.0.1:9096
+  Timeout: 5000
+
+Gateway:
+  Target: 127.0.0.1:9096
+  RefreshSeconds: 60
+  DialTimeoutSeconds: 1
+  PushTimeoutSeconds: 1
+
+Storage:
+  Backend: memory
+
+PublicMap:
+  Backend: memory
+  SeedFile: ${MESSAGES_MEMORY_SEED_FILE}
+
+Probe:
+  ListenOn: ""

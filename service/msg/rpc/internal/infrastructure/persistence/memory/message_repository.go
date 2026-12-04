@@ -24,7 +24,7 @@ func (r *messageRepository) Append(ctx context.Context, message *domainmodel.Mes
 	if err := ctx.Err(); err != nil {
 		return repository.AppendResult{}, err
 	}
-	prepared, err := prepareMessage(message)
+	prepared, err := prepareMessage(r.store, message)
 	if err != nil {
 		return repository.AppendResult{}, err
 	}
@@ -60,7 +60,7 @@ func (r *messageRepository) AppendBatch(ctx context.Context, messages []*domainm
 		if message.ConversationID != conversation.ID {
 			return nil, domainerrors.Internal("message persist batch spans multiple conversations")
 		}
-		copied, err := prepareMessage(message)
+		copied, err := prepareMessage(r.store, message)
 		if err != nil {
 			return nil, err
 		}
@@ -145,6 +145,11 @@ func (r *messageRepository) appendLocked(conv *conversation, message *domainmode
 	r.store.messages[stored.ID] = stored
 	r.store.messagesByConversation[conv.id] = append(r.store.messagesByConversation[conv.id], stored)
 	r.store.bySenderClient[idempotencyKey{senderID: stored.SenderID, clientMsgID: stored.ClientMsgID}] = stored.ID
+	// Register only on the fresh-write path: an idempotent replay must not
+	// overwrite the committed row's public id with the retry's throwaway one.
+	if r.store.publicIDRegistrar != nil && stored.PublicID != "" {
+		r.store.publicIDRegistrar.RegisterMessagePublicID(stored.ID.String(), stored.PublicID)
+	}
 	return stored
 }
 
@@ -240,7 +245,7 @@ func (r *messageRepository) Count(ctx context.Context) (int64, error) {
 // prepareMessage validates the write-path invariants and returns a copy whose
 // seq is still unassigned (the store allocates it). Content is encoded once, so
 // an unencodable body fails before anything is written.
-func prepareMessage(message *domainmodel.Message) (*domainmodel.Message, error) {
+func prepareMessage(store *Store, message *domainmodel.Message) (*domainmodel.Message, error) {
 	if message == nil {
 		return nil, domainerrors.InvalidArgument("message is required")
 	}

@@ -181,7 +181,11 @@ Key 布局（`{p}` = `KeyPrefix`）：
 | 读路径 | 完整 | 完整 | 完整 | 空 |
 | 事务 | 真事务 | 进程内串行化 | 单脚本原子；无跨 key 事务 | 无 |
 
-**仍走 Postgres 的路径**（不在本次三个端口内）：admin 统计/最近会话/按 id 取消息（`AdminGetMessageStats`、`AdminListRecentConversations`、`GetMessageRef`、`AdminGetConversationMessages`）、public-id 目录（accounts/groups/messages 的 public_id 列）、跨域 ACL/媒体校验。因此非 Postgres 后端下，这些接口读到的仍是 PG 数据，压测报告需注明。
+**仍走 Postgres 的路径**（不在本次三个端口内）：admin 统计/最近会话/按 id 取消息（`AdminGetMessageStats`、`AdminListRecentConversations`、`GetMessageRef`、`AdminGetConversationMessages`）、跨域 ACL/媒体校验。因此非 Postgres 后端下，这些接口读到的仍是 PG 数据，压测报告需注明。
+
+> **更新（issue #704 memory 端到端）**：`Storage.Backend=memory` 下的 public-id 目录与
+> 单聊/群聊 ACL 已有内存实现，Send/Pull/State 不再访问 PG 或 social-rpc；见
+> [msg-memory-mode.md](./msg-memory-mode.md)。上表 admin/GetMessageRef 仍是 PG。
 
 ## 4. 测试
 
