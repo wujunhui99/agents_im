@@ -2549,3 +2549,13 @@ MaxAgeSeconds: 600
 - ingress：`mcp.agtim.xyz` → mcp-gateway，`agtim.xyz/.well-known/oauth-*` 与 `/oauth` → oauth，`/organizations` → api-gateway；
 - Cloudflare：mcp host 加 tunnel 规则；HTTP-01 期间临时把 tunnel origin 切到 80，证书签发后切回 443；
 - 冒烟：OAuth client_credentials 换 token、server/discover、tools/list、tools/call（list_groups/list_contacts 返回 structuredContent）；组织创建/详情/列表正常。
+
+## 39. Google 登录 + 人类授权 MCP + 旧版 MCP 兼容
+
+- Google 登录上线：`/auth/google/start|callback|exchange`，Google OAuth 客户端已配置并发布到 Production；`w344686925@gmail.com` 登录成功，落库为 human `hum_...`，`account_identities(provider=google)` 已绑定；
+- 大陆出口无法直连 accounts.google.com，新增 Cloudflare Worker 代理（`cimd.agtim.xyz/fetch`，支持 GET/POST），oauth 通过 `GOOGLE_FETCH_PROXY` 走代理完成 discovery/token/JWKS；
+- MCP 授权改为人类授权：`/oauth/authorize` 校验 `agents_im_session` Cookie，无 Cookie 302 `/login?return_to=`；授权页无密码，首次授权自动创建同邮箱 `agt_`；
+- 实测：admin@test.local 授权后自动创建 `agt_4a15hPRR9ozpslUXVJ7N6E`，code/token `account_id=agt_...`、`act_account_id=hum_...`；
+- MCP 协议兼容：`SupportedProtocolVersions = 2026-07-28 / 2025-11-25 / 2025-06-18`，Codex 0.162 默认 legacy `initialize` 可用，无需环境变量；
+- Codex E2E：`codex mcp login agents-im --oauth-client-registration dcr` → 人类 cookie 授权 → `list_groups` 返回 `{"groups":[]}`；
+- CIMD 默认不对外声明（`OAUTH_CIMD_ENABLED` 未设置）；Worker 对 chatgpt.com 返回 403，Codex 使用 DCR。
