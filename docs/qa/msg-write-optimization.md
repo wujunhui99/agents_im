@@ -2519,3 +2519,13 @@ MaxAgeSeconds: 600
 - 冒烟：登录 200、`/ws` 101、发消息 200、WS 收到二进制 push（`msg_...`）；
 - 部署顺序：先缩容旧 gateway 释放 hostNetwork 8080/8084/9101，再起新 Deployment，最后删旧资源；
 - 注意：`deploy/k8s/deployments.yaml` 的镜像 tag 是 `__IMAGE_TAG_REQUIRED__` 占位符，直接 `kubectl apply` 会把所有服务打成无效镜像；本次改为只 apply 两个新 Deployment 并替换 tag。
+
+## 36. admin 对齐上线
+
+- 删除 Task Reports 全链路、Observability 死链接、测试账号 identifier 入参；
+- 保留 Dashboard / Conversation Inspector / Users / Feedback；
+- 用户搜索 `query=` 支持 email 与 `hum_`；列表/详情/好友展示 public id；
+- 会话/消息展示 `group:grp_...`、`msg_...`；
+- 新增 `admin.agtim.xyz` Ingress（复用 agtim 路由）并把该 host 加进 cloudflared ingress，修掉 404；
+- ingress 补 `/admin/conversations`，会话详情不再 404；
+- 冒烟：admin 页面 200、新 JS、搜索 email、dashboard、会话消息均正常。
