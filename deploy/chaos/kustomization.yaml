@@ -1,0 +1,17 @@
+# Infrastructure for the isolated chaos drill.
+#
+#   kubectl apply -k deploy/chaos
+#
+# This applies ONLY: namespace + quota, ephemeral PostgreSQL/Redis, and the
+# in-namespace Toxiproxy. The application copy is a separate kustomization
+# (`deploy/chaos/app`, rendered by `deploy/chaos/render.sh`) so a partial drill
+# cannot accidentally roll out app workloads before migrations are applied.
+#
+# Chaos experiments (`network-chaos-*.yaml`, `latency-*.yaml`) are deliberately
+# not aggregated here: they are applied one at a time under the runbook.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - middleware.yaml
+  - toxiproxy.yaml

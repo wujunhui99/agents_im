@@ -1,0 +1,44 @@
+# Chaos Mesh variant of "PostgreSQL +300ms".
+#
+# Adds a one-way (Toxiproxy -> PostgreSQL) 300ms delay for 120s, then
+# auto-recovers. It is a per-packet delay, so a request that needs several
+# database round trips sees more than 300ms end to end; that is intentional and
+# should be reported as "per-packet/per-RTT", not as an exact SQL latency.
+#
+# Equivalent Toxiproxy command (default drill path):
+#   toxiproxy-cli toxic add --toxicName pg-latency -t latency -a latency=300 --stream upstream pg
+#
+# Both source and target selectors are pinned to agents-im-chaos.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata:
+  name: drill-pg-latency-300ms
+  namespace: agents-im-chaos
+  labels:
+    app.kubernetes.io/part-of: agents-im
+    app.kubernetes.io/component: chaos-drill
+    chaos.agents-im/drill: pg-latency
+  annotations:
+    chaos.agents-im/expected-duration: "120s"
+    chaos.agents-im/scope: "agents-im-chaos only"
+spec:
+  action: delay
+  mode: all
+  selector:
+    namespaces:
+      - agents-im-chaos
+    labelSelectors:
+      app: toxiproxy
+  direction: to
+  target:
+    mode: all
+    selector:
+      namespaces:
+        - agents-im-chaos
+      labelSelectors:
+        app: chaos-postgres
+  delay:
+    latency: "300ms"
+    correlation: "0"
+    jitter: "0ms"
+  duration: "120s"

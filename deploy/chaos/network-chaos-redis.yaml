@@ -1,0 +1,41 @@
+# Chaos Mesh variant of "Redis unreachable for 60s".
+#
+# Same isolation contract as network-chaos-pg.yaml: source = in-namespace
+# Toxiproxy, target = ephemeral chaos-redis, both selectors pinned to
+# agents-im-chaos. `direction: to` keeps the Redis readiness probe healthy so
+# the app sees a partition, not a pod eviction.
+#
+# Expected app behaviour (see runbook): the jti session check is fail-closed at
+# the edge after the 2s positive cache expires, so api-gateway returns 5xx on
+# authenticated REST calls; msg-gateway keeps existing WebSockets alive but
+# rejects new handshakes; msg-rpc Redis caches are fail-open and fall back to
+# social-rpc.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata:
+  name: drill-redis-outage-60s
+  namespace: agents-im-chaos
+  labels:
+    app.kubernetes.io/part-of: agents-im
+    app.kubernetes.io/component: chaos-drill
+    chaos.agents-im/drill: redis-outage
+  annotations:
+    chaos.agents-im/expected-duration: "60s"
+    chaos.agents-im/scope: "agents-im-chaos only"
+spec:
+  action: partition
+  mode: all
+  selector:
+    namespaces:
+      - agents-im-chaos
+    labelSelectors:
+      app: toxiproxy
+  direction: to
+  target:
+    mode: all
+    selector:
+      namespaces:
+        - agents-im-chaos
+      labelSelectors:
+        app: chaos-redis
+  duration: "60s"

@@ -1,0 +1,45 @@
+# Chaos Mesh variant of "Redis +200ms".
+#
+# One-way (Toxiproxy -> Redis) 200ms delay for 120s. Redis is on the hot path of
+# the edge session check (jti) and presence writes; the expected symptom is
+# +200ms on authenticated REST requests whose 2s positive session cache misses,
+# plus slower presence/heartbeat writes. MCP does not use Redis in this design
+# and must stay flat (that is a result to record, not a failure).
+#
+# Equivalent Toxiproxy command (default drill path):
+#   toxiproxy-cli toxic add --toxicName redis-latency -t latency -a latency=200 --stream upstream redis
+#
+# Both source and target selectors are pinned to agents-im-chaos.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata:
+  name: drill-redis-latency-200ms
+  namespace: agents-im-chaos
+  labels:
+    app.kubernetes.io/part-of: agents-im
+    app.kubernetes.io/component: chaos-drill
+    chaos.agents-im/drill: redis-latency
+  annotations:
+    chaos.agents-im/expected-duration: "120s"
+    chaos.agents-im/scope: "agents-im-chaos only"
+spec:
+  action: delay
+  mode: all
+  selector:
+    namespaces:
+      - agents-im-chaos
+    labelSelectors:
+      app: toxiproxy
+  direction: to
+  target:
+    mode: all
+    selector:
+      namespaces:
+        - agents-im-chaos
+      labelSelectors:
+        app: chaos-redis
+  delay:
+    latency: "200ms"
+    correlation: "0"
+    jitter: "0ms"
+  duration: "120s"

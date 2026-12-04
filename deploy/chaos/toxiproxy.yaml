@@ -1,0 +1,127 @@
+# In-namespace fault injector for the drill.
+#
+# The chaos app stack always talks to `toxiproxy:15432` / `toxiproxy:16379`, and
+# Toxiproxy forwards to the ephemeral `chaos-postgres` / `chaos-redis` in THIS
+# namespace. No production Service or pod is referenced anywhere in this file.
+#
+# Why Toxiproxy at all when Chaos Mesh is available:
+#   * `toxiproxy-cli disable` gives an instant, connection-level outage (RST/refused)
+#     and `enable` restores it without waiting for a controller reconcile;
+#   * the latency toxic injects an exact per-stream delay (200ms/300ms);
+#   * it works when Chaos Mesh is not installed, so the drill is never blocked on
+#     a cluster-scoped install.
+# Chaos Mesh manifests in this directory exercise the packet-level (blackhole /
+# tc netem) variant of the same faults; use one injector per step, not both.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: toxiproxy-config
+  namespace: agents-im-chaos
+  labels:
+    app: toxiproxy
+    app.kubernetes.io/part-of: agents-im
+    app.kubernetes.io/component: chaos-injector
+data:
+  toxiproxy.json: |
+    [
+      {
+        "name": "pg",
+        "listen": "0.0.0.0:15432",
+        "upstream": "chaos-postgres.agents-im-chaos.svc.cluster.local:5432",
+        "enabled": true
+      },
+      {
+        "name": "redis",
+        "listen": "0.0.0.0:16379",
+        "upstream": "chaos-redis.agents-im-chaos.svc.cluster.local:6379",
+        "enabled": true
+      }
+    ]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: toxiproxy
+  namespace: agents-im-chaos
+  labels:
+    app: toxiproxy
+    app.kubernetes.io/part-of: agents-im
+    app.kubernetes.io/component: chaos-injector
+spec:
+  type: ClusterIP
+  selector:
+    app: toxiproxy
+  ports:
+    - name: api
+      port: 8474
+      targetPort: 8474
+    - name: postgres
+      port: 15432
+      targetPort: 15432
+    - name: redis
+      port: 16379
+      targetPort: 16379
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: toxiproxy
+  namespace: agents-im-chaos
+  labels:
+    app: toxiproxy
+    app.kubernetes.io/part-of: agents-im
+    app.kubernetes.io/component: chaos-injector
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: toxiproxy
+  template:
+    metadata:
+      labels:
+        app: toxiproxy
+        app.kubernetes.io/part-of: agents-im
+        app.kubernetes.io/component: chaos-injector
+    spec:
+      containers:
+        - name: toxiproxy
+          image: ghcr.io/shopify/toxiproxy:2.9.0
+          imagePullPolicy: IfNotPresent
+          args:
+            - "-host=0.0.0.0"
+            - "-config=/config/toxiproxy.json"
+          ports:
+            - name: api
+              containerPort: 8474
+            - name: postgres
+              containerPort: 15432
+            - name: redis
+              containerPort: 16379
+          readinessProbe:
+            httpGet:
+              path: /proxies
+              port: api
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: api
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: toxiproxy-config
