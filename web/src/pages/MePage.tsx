@@ -5,8 +5,10 @@ import { ActionRow } from '../components/ui/ActionRow';
 import { Avatar } from '../components/ui/Avatar';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { LocaleSwitcher } from '../components/LocaleSwitcher';
 import { ListCard } from '../components/ui/ListCard';
 import { TextField } from '../components/ui/TextField';
+import { useI18n } from '../i18n';
 import { avatarText, firstNonEmpty, profileDisplayName } from '../utils/profileDisplay';
 
 type ProfileDraft = {
@@ -25,6 +27,7 @@ type MePageProps = {
 };
 
 export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdated, onOpenFeedback }: MePageProps) {
+  const { t, translateError } = useI18n();
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState<ProfileDraft>(() => createDraft(profile));
   const [isSaving, setIsSaving] = useState(false);
@@ -49,16 +52,19 @@ export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdat
       return;
     }
 
-    setAvatarStatus('正在上传头像');
+    setAvatarStatus(t('me.avatar.uploadingStatus'));
     setIsUploadingAvatar(true);
     try {
       const updatedProfile = await onUploadAvatar(file);
       setAvatarURL(updatedProfile.avatar_url ?? '');
       onAvatarUpdated?.(updatedProfile);
-      setAvatarStatus('头像已更新');
+      setAvatarStatus(t('me.avatar.updated'));
     } catch (caughtError) {
-      const detail = caughtError instanceof Error ? caughtError.message : '';
-      setAvatarStatus(detail ? `头像上传失败：${detail}` : '头像上传失败，请稍后重试');
+      const hasBackendMessage = caughtError instanceof Error && caughtError.message.trim() !== '';
+      const detail = translateError(caughtError, 'me.avatar.uploadFailedGeneric');
+      setAvatarStatus(
+        hasBackendMessage ? t('me.avatar.uploadFailed', { detail }) : t('me.avatar.uploadFailedGeneric'),
+      );
     } finally {
       setIsUploadingAvatar(false);
     }
@@ -77,8 +83,8 @@ export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdat
         region: draft.region.trim(),
       });
       setIsEditing(false);
-    } catch {
-      setError('保存失败，请稍后重试');
+    } catch (caughtError) {
+      setError(translateError(caughtError, 'me.save.failed'));
     } finally {
       setIsSaving(false);
     }
@@ -99,16 +105,16 @@ export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdat
             color="green"
             size="large"
             src={visibleProfile.avatar_url}
-            alt={`${profileDisplayName(visibleProfile)} 头像`}
-            onImageError={() => setAvatarStatus('头像加载失败，已显示默认头像')}
+            alt={t('common.avatarAlt', { name: profileDisplayName(visibleProfile) })}
+            onImageError={() => setAvatarStatus(t('me.avatar.loadFailed'))}
           />
           <label className={`avatar-upload-control${isUploadingAvatar ? ' is-disabled' : ''}`}>
-            <span>{isUploadingAvatar ? '上传中' : '更换头像'}</span>
+            <span>{isUploadingAvatar ? t('me.avatar.uploading') : t('me.avatar.change')}</span>
             <input
               className="sr-only"
               type="file"
               accept="image/jpeg,image/png,image/webp"
-              aria-label="上传头像"
+              aria-label={t('me.avatar.uploadAria')}
               disabled={isUploadingAvatar}
               onChange={handleAvatarChange}
             />
@@ -116,43 +122,59 @@ export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdat
         </div>
         <div className="profile-main">
           <strong>{profileDisplayName(visibleProfile)}</strong>
-          <p>邮箱：{visibleProfile.email ?? '未绑定'}</p>
-          <p>地区：{visibleProfile.region}</p>
+          <p>{t('me.profile.email', { email: visibleProfile.email ?? t('me.profile.unbound') })}</p>
+          <p>{t('me.profile.region', { region: visibleProfile.region })}</p>
           {avatarStatus ? (
             <p className="profile-avatar-status" role="status">
               {avatarStatus}
             </p>
           ) : null}
         </div>
-        <Button variant="tonal" size="small" className="profile-edit-button" aria-label="编辑个人资料" onClick={() => setIsEditing(true)}>
-          <span>编辑资料</span>
+        <Button
+          variant="tonal"
+          size="small"
+          className="profile-edit-button"
+          aria-label={t('me.profile.editAria')}
+          onClick={() => setIsEditing(true)}
+        >
+          <span>{t('common.action.edit')}</span>
         </Button>
       </Card>
 
+      <Card className="me-language-card">
+        <div className="me-language-row">
+          <div>
+            <strong>{t('me.language.title')}</strong>
+            <p className="me-language-helper">{t('me.language.helper')}</p>
+          </div>
+          <LocaleSwitcher />
+        </div>
+      </Card>
+
       {isEditing ? (
-        <ListCard ariaLabel="编辑个人资料" className="profile-edit-card">
+        <ListCard ariaLabel={t('me.edit.aria')} className="profile-edit-card">
           <form className="profile-edit-form" onSubmit={handleSubmit}>
             <TextField
-              label="昵称"
+              label={t('me.field.displayName')}
               value={draft.display_name}
               onChange={(event) => setDraft((current) => ({ ...current, display_name: event.target.value }))}
               fieldClassName="profile-field"
             />
             <TextField
-              label="性别"
+              label={t('me.field.gender')}
               value={draft.gender}
               onChange={(event) => setDraft((current) => ({ ...current, gender: event.target.value }))}
               fieldClassName="profile-field"
             />
             <TextField
-              label="生日"
+              label={t('me.field.birthDate')}
               type="date"
               value={draft.birth_date}
               onChange={(event) => setDraft((current) => ({ ...current, birth_date: event.target.value }))}
               fieldClassName="profile-field"
             />
             <TextField
-              label="地区"
+              label={t('me.field.region')}
               value={draft.region}
               onChange={(event) => setDraft((current) => ({ ...current, region: event.target.value }))}
               fieldClassName="profile-field"
@@ -160,10 +182,10 @@ export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdat
             {error ? <p className="form-error">{error}</p> : null}
             <div className="profile-form-actions">
               <Button variant="tonal" className="secondary-button" onClick={cancelEdit}>
-                取消
+                {t('common.action.cancel')}
               </Button>
               <Button type="submit" className="primary-button" disabled={isSaving}>
-                {isSaving ? '保存中' : '保存'}
+                {isSaving ? t('common.action.saving') : t('common.action.save')}
               </Button>
             </div>
           </form>
@@ -171,19 +193,35 @@ export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdat
       ) : null}
 
       <ListCard>
-        <ActionRow label="服务" helper="钱包、收藏、卡包等能力预留" accent="green" badge="MVP 占位" />
+        <ActionRow
+          label={t('me.service.title')}
+          helper={t('me.service.helper')}
+          accent="green"
+          badge={t('common.badge.placeholder')}
+        />
       </ListCard>
 
       <ListCard>
         <ActionRow
-          label="反馈"
-          helper="问题反馈、体验建议和功能需求"
+          label={t('me.feedback.title')}
+          helper={t('me.feedback.helper')}
           accent="blue"
           icon={MessageSquareWarning}
           onClick={onOpenFeedback}
         />
-        <ActionRow label="收藏" helper="重要消息和 Agent 输出" accent="orange" badge="MVP 占位" />
-        <ActionRow label="设置" helper="账号、安全、通知" accent="gray" badge="MVP 占位" trailingIcon={Settings} />
+        <ActionRow
+          label={t('me.favorites.title')}
+          helper={t('me.favorites.helper')}
+          accent="orange"
+          badge={t('common.badge.placeholder')}
+        />
+        <ActionRow
+          label={t('me.settings.title')}
+          helper={t('me.settings.helper')}
+          accent="gray"
+          badge={t('common.badge.placeholder')}
+          trailingIcon={Settings}
+        />
       </ListCard>
     </div>
   );

@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setLocale } from '../i18n';
 import { AdminConsole } from './AdminConsole';
 import type { AdminApi, AdminConversationMessagesResponse, AdminDashboard, AdminUserSearchResponse } from '../api/admin';
 import type { MediaApi } from '../api/media';
@@ -229,6 +230,15 @@ function createAdminApi(overrides?: Partial<AdminApi>): AdminApi {
 }
 
 describe('AdminConsole', () => {
+  // 管理台原本文案以英文为主；显式固定 en-US，避免默认 zh-CN 协商改变既有断言。
+  beforeEach(() => {
+    setLocale('en-US');
+  });
+
+  afterEach(() => {
+    setLocale('zh-CN');
+  });
+
   it('renders the aligned navigation and dashboard without agent-era entries', async () => {
     render(<AdminConsole adminApi={createAdminApi()} adminEmail="admin@test.local" />);
 

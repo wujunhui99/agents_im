@@ -1,4 +1,5 @@
 import { MessageCircle } from 'lucide-react';
+import { useI18n } from '../../../i18n';
 import type { UserApi, UserProfile } from '../../../api/user';
 import { Avatar } from '../../../components/ui/Avatar';
 import { Badge } from '../../../components/ui/Badge';
@@ -28,29 +29,30 @@ export function ConversationList({
   onStartChat: (profile: UserProfile) => void;
   onSelect: (conversationId: string) => void;
 }) {
+  const { t } = useI18n();
   return (
     <div className="page-stack">
-      <SearchBox placeholder="搜索" />
+      <SearchBox placeholder={t('messages.search.placeholder')} />
       {showStartChat ? <StartChatPanel userApi={userApi} onStartChat={onStartChat} onClose={onCloseStartChat} /> : null}
       <p className="inline-status" role="status">
         {status}
       </p>
       {conversations.length === 0 ? (
         <div className="empty-state empty-state-action">
-          <p>暂无会话</p>
+          <p>{t('messages.list.empty')}</p>
           <Button className="compact-command" type="button" onClick={onOpenStartChat}>
             <MessageCircle size={17} />
-            <span>发起聊天</span>
+            <span>{t('messages.action.startChat')}</span>
           </Button>
         </div>
       ) : null}
-      <Card className="list-card conversation-list" role="list" aria-label="消息列表">
+      <Card className="list-card conversation-list" role="list" aria-label={t('messages.list.aria')}>
         {conversations.map((item) => (
           <div className="conversation-list-item" role="listitem" key={item.id}>
             <ListItem
               className="conversation-row conversation-button"
               onClick={() => onSelect(item.id)}
-              leading={<Avatar label={item.avatar} color={item.color} src={item.avatarUrl} alt={`${item.title} 头像`} />}
+              leading={<Avatar label={item.avatar} color={item.color} src={item.avatarUrl} alt={t('common.avatarAlt', { name: item.title })} />}
               headline={
                 <span className="row-title-line">
                   <span>{item.title}</span>
@@ -60,7 +62,7 @@ export function ConversationList({
               supportingText={
                 <>
                   {item.previewOrigin === 'ai' ? <span className="conversation-origin-badge">AI Agent</span> : null}
-                  {item.previewOrigin === 'system' ? <span className="conversation-origin-badge conversation-origin-system">系统</span> : null}
+                  {item.previewOrigin === 'system' ? <span className="conversation-origin-badge conversation-origin-system">{t('messages.origin.system')}</span> : null}
                   {item.preview}
                 </>
               }

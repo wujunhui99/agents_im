@@ -18,6 +18,7 @@ import {
   createMediaApi,
   type MediaApi,
 } from '../api/media';
+import { getLocale, useI18n, type TFunction } from '../i18n';
 
 type AdminView = 'dashboard' | 'conversation' | 'users' | 'feedback';
 
@@ -35,16 +36,17 @@ type AdminConsoleProps = {
   adminEmail?: string;
 };
 
-const navItems: Array<{ key: AdminView; label: string }> = [
-  { key: 'dashboard', label: 'Dashboard' },
-  { key: 'conversation', label: 'Conversation' },
-  { key: 'users', label: 'Users' },
-  { key: 'feedback', label: 'Feedback' },
+const navItems: Array<{ key: AdminView; labelKey: string }> = [
+  { key: 'dashboard', labelKey: 'admin.nav.dashboard' },
+  { key: 'conversation', labelKey: 'admin.nav.conversation' },
+  { key: 'users', labelKey: 'admin.nav.users' },
+  { key: 'feedback', labelKey: 'admin.nav.feedback' },
 ];
 
 const CONVERSATION_ID_PLACEHOLDER = 'group:grp_... 或 single:hum_...:hum_...';
 
 export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsoleProps) {
+  const { t } = useI18n();
   const api = useMemo(() => adminApi ?? createAdminApi(), [adminApi]);
   const media = useMemo(() => mediaApi ?? createMediaApi(), [mediaApi]);
   const [activeView, setActiveView] = useState<AdminView>(() => initialAdminViewFromPath());
@@ -307,10 +309,10 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
 
   return (
     <main className="admin-shell">
-      <aside className="admin-sidebar" aria-label="Management navigation">
+      <aside className="admin-sidebar" aria-label={t('admin.nav.aria')}>
         <div>
-          <p className="admin-kicker">Management System</p>
-          <h1>AgenticIM Management</h1>
+          <p className="admin-kicker">{t('admin.brand.kicker')}</p>
+          <h1>{t('admin.brand.title')}</h1>
           {adminEmail ? <p className="admin-account">{adminEmail}</p> : null}
         </div>
         <nav className="admin-nav">
@@ -321,16 +323,17 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
               onClick={() => switchView(item.key)}
               key={item.key}
             >
-              {item.label}
+              {t(item.labelKey)}
             </button>
           ))}
         </nav>
       </aside>
 
       <section className="admin-main">
-        {activeView === 'dashboard' && renderDashboard(dashboard, dashboardLoading, dashboardError, loadConversation)}
+        {activeView === 'dashboard' && renderDashboard(t, dashboard, dashboardLoading, dashboardError, loadConversation)}
         {activeView === 'conversation' &&
           renderConversation({
+            t,
             conversationID,
             setConversationID,
             conversation,
@@ -347,6 +350,7 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
           })}
         {activeView === 'users' &&
           renderUsers({
+            t,
             userQuery,
             setUserQuery,
             userResults,
@@ -371,6 +375,7 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
           })}
         {activeView === 'feedback' &&
           renderFeedback({
+            t,
             statusFilter: feedbackStatusFilter,
             setStatusFilter: setFeedbackStatusFilter,
             items: feedbackList,
@@ -430,13 +435,14 @@ function TableHeader({ labels, className = '' }: { labels: string[]; className?:
 }
 
 function renderDashboard(
+  t: TFunction,
   dashboard: AdminDashboard | null,
   loading: boolean,
   error: string,
   onOpenConversation: (conversationID: string) => void,
 ) {
   if (loading) {
-    return <p className="admin-status">Loading admin dashboard</p>;
+    return <p className="admin-status">{t('admin.status.loadingDashboard')}</p>;
   }
   if (error) {
     return <p className="admin-error">{error}</p>;
@@ -446,15 +452,15 @@ function renderDashboard(
   }
 
   const cards = [
-    { label: 'Total users', value: dashboard.totals.users, icon: Users },
-    { label: 'Conversations', value: dashboard.totals.conversations, icon: MessageSquareText },
-    { label: 'Messages', value: dashboard.totals.messages, icon: Database },
+    { label: t('admin.metrics.totalUsers'), value: dashboard.totals.users, icon: Users },
+    { label: t('admin.metrics.conversations'), value: dashboard.totals.conversations, icon: MessageSquareText },
+    { label: t('admin.metrics.messages'), value: dashboard.totals.messages, icon: Database },
   ];
 
   return (
     <div className="admin-page">
       <header className="admin-page-header">
-        <h2>Dashboard</h2>
+        <h2>{t('admin.page.dashboard')}</h2>
       </header>
       <section className="admin-stat-grid" aria-label="Overview cards">
         {cards.map((card) => {
@@ -469,12 +475,12 @@ function renderDashboard(
         })}
       </section>
       <section className="admin-dashboard-recent">
-        <h3>Recent conversations</h3>
+        <h3>{t('admin.recent.title')}</h3>
         {dashboard.recentConversations.length === 0 ? (
-          <p className="admin-empty">No active conversations</p>
+          <p className="admin-empty">{t('admin.recent.empty')}</p>
         ) : (
           <div className="admin-table" role="table" aria-label="Recent conversations">
-            <TableHeader labels={['Conversation ID', 'Max seq']} />
+            <TableHeader labels={[t('admin.table.conversationId'), t('admin.table.maxSeq')]} />
             {dashboard.recentConversations.map((conversation) => (
               <button
                 type="button"
@@ -494,6 +500,7 @@ function renderDashboard(
 }
 
 function renderConversation({
+  t,
   conversationID,
   setConversationID,
   conversation,
@@ -505,6 +512,7 @@ function renderConversation({
   onSubmit,
   onOpenConversation,
 }: {
+  t: TFunction;
   conversationID: string;
   setConversationID: (value: string) => void;
   conversation: AdminConversationMessagesResponse | null;
@@ -520,7 +528,7 @@ function renderConversation({
     <div className="admin-page">
       <header className="admin-page-header">
         <div>
-          <h2>Conversation Inspector</h2>
+          <h2>{t('admin.page.conversation')}</h2>
           <p className="admin-page-copy">
             会话 id 使用 <code>group:grp_...</code> / <code>single:hum_...:hum_...</code>；旧内部 id 仍可入站（后端兼容）。
           </p>
@@ -543,11 +551,11 @@ function renderConversation({
       {loading && <p className="admin-status">Loading conversation</p>}
       {error && <p className="admin-error">{error}</p>}
       <section className="admin-detail-panel">
-        <h3>Recent conversations</h3>
+        <h3>{t('admin.recent.title')}</h3>
         {listLoading && <p className="admin-status">Loading conversation list</p>}
         {listError && <p className="admin-error">{listError}</p>}
         {!listLoading && !listError && conversations.length === 0 && (
-          <p className="admin-empty">No active conversations</p>
+          <p className="admin-empty">{t('admin.recent.empty')}</p>
         )}
         {!listLoading && !listError && conversations.length > 0 && (
           <div className="admin-table" role="table" aria-label="Conversation browse list">
@@ -604,6 +612,7 @@ function renderConversation({
 }
 
 function renderUsers({
+  t,
   userQuery,
   setUserQuery,
   userResults,
@@ -626,6 +635,7 @@ function renderUsers({
   testAccountLoading,
   onCreateTestAccount,
 }: {
+  t: TFunction;
   userQuery: string;
   setUserQuery: (value: string) => void;
   userResults: AdminUserSearchResponse | null;
@@ -652,7 +662,7 @@ function renderUsers({
     <div className="admin-page">
       <header className="admin-page-header">
         <div>
-          <h2>User Inspector</h2>
+          <h2>{t('admin.page.users')}</h2>
           <p className="admin-page-copy">按 email 或 public user id（hum_...）查询；展示的 user id 一律是 public id。</p>
         </div>
       </header>
@@ -790,7 +800,7 @@ function renderUsers({
             <p className="admin-empty">No conversations found</p>
           ) : (
             <div className="admin-table" role="table" aria-label="User conversation list">
-              <TableHeader labels={['Conversation ID', 'Max seq']} />
+              <TableHeader labels={[t('admin.table.conversationId'), t('admin.table.maxSeq')]} />
               {userConversations.conversations.map((conversation) => (
                 <button
                   type="button"
@@ -812,6 +822,7 @@ function renderUsers({
 }
 
 function renderFeedback({
+  t,
   statusFilter,
   setStatusFilter,
   items,
@@ -830,6 +841,7 @@ function renderFeedback({
   onOpen,
   onSave,
 }: {
+  t: TFunction;
   statusFilter: string;
   setStatusFilter: (value: string) => void;
   items: AdminFeedback[];
@@ -852,7 +864,7 @@ function renderFeedback({
     <div className="admin-page admin-feedback-page">
       <header className="admin-page-header">
         <div>
-          <h2>Feedback</h2>
+          <h2>{t('admin.page.feedback')}</h2>
           <p className="admin-page-copy">Review user feedback, filter by workflow status, and update triage notes.</p>
         </div>
       </header>
@@ -1061,7 +1073,13 @@ function formatAdminTimestamp(value?: number) {
   if (Number.isNaN(date.getTime())) {
     return 'No timestamp';
   }
-  return date.toISOString();
+  return new Intl.DateTimeFormat(getLocale(), {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date);
 }
 
 export default AdminConsole;

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Building2, Compass, Contact, MessageCircle, ShieldCheck, UserRound } from 'lucide-react';
-import { AuthProvider, authErrorMessage, useAuth } from './auth/AuthContext';
+import { AuthProvider, KICKED_SESSION_MESSAGE, useAuth } from './auth/AuthContext';
 import { navigateBackAfterLogin } from './auth/returnTo';
 import type { AuthUser } from './auth/session';
 import { createAdminApi } from './api/admin';
@@ -29,19 +29,12 @@ import { GitHubCompletePage } from './pages/GitHubCompletePage';
 import { GoogleCompletePage } from './pages/GoogleCompletePage';
 import { MePage } from './pages/MePage';
 import { OrganizationsPage, type OrganizationContext } from './pages/OrganizationsPage';
+import { useI18n, type TFunction } from './i18n';
 import { uploadAvatarForProfile } from './utils/avatarUpload';
 import { emailHandle } from './utils/profileDisplay';
 
 type TabKey = 'messages' | 'contacts' | 'organizations' | 'discover' | 'me';
 type AppRoute = 'main' | 'feedback';
-
-const tabs: TabDefinition<TabKey>[] = [
-  { key: 'messages', label: '消息', icon: MessageCircle },
-  { key: 'contacts', label: '联系人', icon: Contact },
-  { key: 'organizations', label: '组织', icon: Building2 },
-  { key: 'discover', label: '发现', icon: Compass },
-  { key: 'me', label: '我的', icon: UserRound },
-];
 
 type AppProps = {
   initialUser?: UserProfile;
@@ -60,6 +53,7 @@ function App(props: AppProps) {
 }
 
 function AuthGate(props: AppProps) {
+  const { t } = useI18n();
   const { authPrompt, handleAuthFailure, session } = useAuth();
   const adminApiClient = useMemo(
     () =>
@@ -74,7 +68,7 @@ function AuthGate(props: AppProps) {
 
   if (isAdminRoute()) {
     if (!session || session.user.accountType !== 'admin') {
-      return <AuthPage prompt={session ? '请使用管理员账号登录管理后台' : authPrompt} adminMode />;
+      return <AuthPage prompt={session ? t('auth.admin.prompt') : authPrompt} adminMode />;
     }
     return <AdminConsole adminApi={adminApi} mediaApi={adminMediaApi} adminEmail={session.user.email} />;
   }
@@ -106,6 +100,17 @@ type AuthenticatedAppProps = AppProps & {
 };
 
 function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSocketToken, webSocketFactory }: AuthenticatedAppProps) {
+  const { t } = useI18n();
+  const tabs: TabDefinition<TabKey>[] = useMemo(
+    () => [
+      { key: 'messages', label: t('nav.messages'), icon: MessageCircle },
+      { key: 'contacts', label: t('nav.contacts'), icon: Contact },
+      { key: 'organizations', label: t('nav.organizations'), icon: Building2 },
+      { key: 'discover', label: t('nav.discover'), icon: Compass },
+      { key: 'me', label: t('nav.me'), icon: UserRound },
+    ],
+    [t],
+  );
   const [activeTab, setActiveTab] = useState<TabKey>('messages');
   const [mountedTabs, setMountedTabs] = useState<Set<TabKey>>(() => new Set(['messages']));
   const [appRoute, setAppRoute] = useState<AppRoute>(() => appRouteFromLocation());
@@ -245,9 +250,9 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
 
   if (appRoute === 'feedback') {
     return (
-      <main className="app-shell" aria-label="Agents IM Material 3-inspired 微信式主框架">
+      <main className="app-shell" aria-label={t('common.app.frameAria')}>
         <section className="phone-frame">
-          <TopBar title="反馈" onBack={closeFeedbackPage} />
+          <TopBar title={t('me.feedback.title')} onBack={closeFeedbackPage} />
           <section className="content-area">
             <FeedbackPage
               mediaApi={mediaApi}
@@ -260,7 +265,7 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   }
 
   return (
-    <main className="app-shell" aria-label="Agents IM Material 3-inspired 微信式主框架">
+    <main className="app-shell" aria-label={t('common.app.frameAria')}>
       <section className="phone-frame">
         <section className="content-area">
           {tabs.map((tab) => {
@@ -281,6 +286,7 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
                 key={tab.key}
               >
                 {renderPage(
+                  t,
                   tab.key,
                   currentUser,
                   updateProfile,
@@ -340,6 +346,7 @@ function appRouteFromLocation(): AppRoute {
 }
 
 function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMode?: boolean }) {
+  const { t, translateError } = useI18n();
   const { login, register, requestRegistrationEmailCode } = useAuth();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
@@ -363,11 +370,11 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
     setError('');
 
     if (isRegister && !canSubmitRegister) {
-      setError('请填写邮箱、验证码、昵称和密码');
+      setError(t('auth.error.requiredAll'));
       return;
     }
     if (!email.trim()) {
-      setError('请输入邮箱');
+      setError(t('auth.error.emailRequired'));
       return;
     }
 
@@ -394,7 +401,7 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
         }
       }
     } catch (caughtError) {
-      setError(authErrorMessage(caughtError));
+      setError(translateError(caughtError, 'auth.error.requestFailed', 'auth'));
     } finally {
       setSubmitting(false);
     }
@@ -418,7 +425,7 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
     setEmailCodeFeedback(null);
     const trimmedEmail = email.trim();
     if (!trimmedEmail) {
-      setEmailCodeFeedback({ kind: 'error', message: '请输入邮箱后再发送验证码' });
+      setEmailCodeFeedback({ kind: 'error', message: t('auth.error.emailRequiredForCode') });
       return;
     }
 
@@ -427,23 +434,23 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
       const result = await requestRegistrationEmailCode(trimmedEmail);
       setEmailCodeFeedback({
         kind: 'success',
-        message: `验证码已发送至 ${result.email}，${result.expire_minutes} 分钟内有效`,
+        message: t('auth.code.sent', { email: result.email, minutes: result.expire_minutes }),
       });
     } catch (caughtError) {
-      setEmailCodeFeedback({ kind: 'error', message: authErrorMessage(caughtError) });
+      setEmailCodeFeedback({ kind: 'error', message: translateError(caughtError, 'auth.error.requestFailed', 'auth') });
     } finally {
       setSendingEmailCode(false);
     }
   }
 
   return (
-    <main className="app-shell auth-app-shell" aria-label="Agents IM 认证">
+    <main className="app-shell auth-app-shell" aria-label={t('auth.page.aria')}>
       <section className="phone-frame auth-frame">
         <div className="auth-hero">
           <Avatar label={<ShieldCheck size={30} />} color="green" size="large" />
           <div className="auth-hero-copy">
-            <p className="auth-kicker">{adminMode ? 'AgenticIM Management' : 'Agents IM'}</p>
-            <h1>{adminMode ? '登录 AgenticIM Management' : isRegister ? '注册 Agents IM' : '登录 Agents IM'}</h1>
+            <p className="auth-kicker">{adminMode ? t('auth.admin.kicker') : t('auth.brand.kicker')}</p>
+            <h1>{adminMode ? t('auth.admin.title') : isRegister ? t('auth.register.title') : t('auth.login.title')}</h1>
           </div>
         </div>
 
@@ -452,7 +459,7 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
             <>
               <TextField
                 id="auth-email"
-                label="邮箱"
+                label={t('auth.field.email')}
                 value={email}
                 onChange={handleEmailChange}
                 type="email"
@@ -468,7 +475,7 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
                 onClick={handleSendRegistrationEmailCode}
                 disabled={sendingEmailCode}
               >
-                {sendingEmailCode ? '发送中' : '发送验证码'}
+                {sendingEmailCode ? t('auth.action.sending') : t('auth.action.sendCode')}
               </Button>
 
               {emailCodeFeedback ? (
@@ -482,7 +489,7 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
 
               <TextField
                 id="auth-email-code"
-                label="验证码"
+                label={t('auth.field.code')}
                 value={emailVerificationCode}
                 onChange={(event) => setEmailVerificationCode(event.target.value)}
                 autoComplete="one-time-code"
@@ -496,7 +503,7 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
           {!isRegister ? (
             <TextField
               id="auth-email"
-              label="邮箱"
+              label={t('auth.field.email')}
               value={email}
               onChange={handleEmailChange}
               type="email"
@@ -509,7 +516,7 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
           {isRegister ? (
             <TextField
               id="auth-display-name"
-              label="昵称"
+              label={t('auth.field.displayName')}
               value={displayName}
               onChange={(event) => setDisplayName(event.target.value)}
               autoComplete="nickname"
@@ -520,7 +527,7 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
 
           <TextField
             id="auth-password"
-            label="密码"
+            label={t('auth.field.password')}
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             type="password"
@@ -531,7 +538,7 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
 
           {prompt ? (
             <p className="auth-error" role="alert">
-              {prompt}
+              {prompt === KICKED_SESSION_MESSAGE ? t('auth.session.kicked') : prompt}
             </p>
           ) : null}
 
@@ -542,15 +549,15 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
           ) : null}
 
           <Button className="auth-submit" type="submit" disabled={isSubmitDisabled}>
-            {submitting ? '请稍候' : isRegister ? '注册并登录' : '登录'}
+            {submitting ? t('auth.action.pleaseWait') : isRegister ? t('auth.action.register') : t('auth.action.login')}
           </Button>
         </form>
 
         {!adminMode ? (
           <div className="auth-oauth">
-            <span className="auth-oauth-label">其他登录方式</span>
-            <OAuthButton href="/auth/google/start" label="使用 Google 登录" provider="google" />
-            <OAuthButton href="/auth/github/start" label="使用 GitHub 登录" provider="github" />
+            <span className="auth-oauth-label">{t('auth.oauth.other')}</span>
+            <OAuthButton href="/auth/google/start" label={t('auth.oauth.google')} provider="google" />
+            <OAuthButton href="/auth/github/start" label={t('auth.oauth.github')} provider="github" />
           </div>
         ) : null}
 
@@ -558,11 +565,11 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
           <div className="auth-switch">
             {isRegister ? (
               <Button variant="text" onClick={() => switchMode('login')}>
-                已有账号，去登录
+                {t('auth.switch.toLogin')}
               </Button>
             ) : (
               <Button variant="text" onClick={() => switchMode('register')}>
-                注册账号
+                {t('auth.switch.toRegister')}
               </Button>
             )}
           </div>
@@ -573,6 +580,7 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
 }
 
 function renderPage(
+  t: TFunction,
   tab: TabKey,
   currentUser: UserProfile,
   onUpdateProfile: (patch: UserProfilePatch) => Promise<void>,
@@ -658,7 +666,7 @@ function renderPage(
         onOpenFeedback={onOpenFeedback}
       />
       <Button variant="tonal" className="logout-button" onClick={onLogout}>
-        退出登录
+        {t('me.logout')}
       </Button>
     </>
   );

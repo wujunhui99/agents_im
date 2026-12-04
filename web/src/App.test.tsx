@@ -8,10 +8,15 @@ import type { UserProfile, UserProfilePatch } from './api/user';
 import type { WebSocketFactory, WebSocketLike } from './api/websocketClient';
 import { AUTH_STORAGE_KEY, type AuthSession } from './auth/session';
 import { navigateBackAfterLogin } from './auth/returnTo';
+import { setLocale } from './i18n';
 
 vi.mock('./auth/returnTo', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./auth/returnTo')>();
   return { ...actual, navigateBackAfterLogin: vi.fn() };
+});
+
+afterEach(() => {
+  setLocale('zh-CN');
 });
 
 function resolveImports(css: string, baseDir: string): string {
@@ -292,7 +297,8 @@ describe('Auth flow', () => {
     await user.type(screen.getByLabelText('密码'), 'wrong-password');
     await user.click(screen.getByRole('button', { name: '登录' }));
 
-    expect(await screen.findByText('invalid email or password')).toBeInTheDocument();
+    expect(await screen.findByText('邮箱或密码错误')).toBeInTheDocument();
+    expect(screen.queryByText('invalid email or password')).not.toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/users/exists'), expect.anything());
   });
 
@@ -481,6 +487,8 @@ describe('Auth flow', () => {
   });
 
   it('labels management system user result columns with headers', async () => {
+    // 管理台导航/标题已 i18n；该用例断言英文文案，显式固定 en-US。
+    setLocale('en-US');
     const user = userEvent.setup();
     setTestLocation('https://ms.agenticim.xyz/');
     storeSession({
@@ -662,7 +670,8 @@ describe('Auth flow', () => {
     await user.type(screen.getByLabelText('邮箱'), 'bad-email');
     await user.click(screen.getByRole('button', { name: '发送验证码' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('邮箱格式不正确');
+    // INVALID_ARGUMENT 按 code 映射为通用校验文案，不再直出后端 message。
+    expect(await screen.findByRole('alert')).toHaveTextContent('提交的信息有误，请检查后重试');
 
     await user.clear(screen.getByLabelText('邮箱'));
     await user.type(screen.getByLabelText('邮箱'), 'new_user@example.com');
@@ -671,7 +680,7 @@ describe('Auth flow', () => {
     await user.type(screen.getByLabelText('验证码'), '999999');
     await user.click(screen.getByRole('button', { name: '注册并登录' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('验证码错误或已过期');
+    expect(await screen.findByRole('alert')).toHaveTextContent('提交的信息有误，请检查后重试');
   });
 
   it('logs out and returns to the login page', async () => {
