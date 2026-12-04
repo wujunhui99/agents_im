@@ -94,11 +94,13 @@ func normalizeConversationRef(ctx context.Context, svcCtx *svc.ServiceContext, r
 		if len(parts) != 3 {
 			return raw, nil
 		}
-		left, err := resolveAccountRef(ctx, svcCtx, parts[1], "user_id")
+		// The wire argument is conversation_id: report that entity, not the
+		// internal user_id component (MCP e2e N2).
+		left, err := resolveAccountRef(ctx, svcCtx, parts[1], "conversation_id")
 		if err != nil {
 			return "", err
 		}
-		right, err := resolveAccountRef(ctx, svcCtx, parts[2], "user_id")
+		right, err := resolveAccountRef(ctx, svcCtx, parts[2], "conversation_id")
 		if err != nil {
 			return "", err
 		}

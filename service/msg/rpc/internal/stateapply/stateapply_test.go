@@ -24,8 +24,8 @@ type fakeState struct {
 	txns    int
 	// stateCalls counts InsertStates invocations; stateRows counts the rows they
 	// carried. insertedRows counts rows that actually created a state row;
-	// updatedRows / updatesByUser count sender read advances that changed a row.
-	// A second send must leave every recipient at zero inserted/updated.
+	// updatedRows / updatesByUser count read advances that changed a row: the
+	// Applier must never emit one, so they stay at zero.
 	stateCalls    int
 	stateRows     int
 	insertedRows  int
@@ -153,9 +153,9 @@ func seedMaxSeq(state *fakeState, conversationID string, seq int64) {
 
 // ---- tests -----------------------------------------------------------------
 
-// TestApplyBatchWritesDerivedState is the two-phase end state: after the batch is
-// applied the conversation looks exactly like the pre-#704 single transaction
-// left it (visible rows for every participant, sender read pointer, preview).
+// TestApplyBatchWritesDerivedState is the two-phase end state after the batch is
+// applied: visible rows for every participant and the conversation preview, but
+// NO read-pointer change for anyone (a send never marks anything read).
 func TestApplyBatchWritesDerivedState(t *testing.T) {
 	applier, state := newApplier()
 	const conversationID = "group:grp_1"
@@ -178,9 +178,9 @@ func TestApplyBatchWritesDerivedState(t *testing.T) {
 			t.Fatalf("user %s visible_start_seq = %d, want 3 (seq-1)", userID, start)
 		}
 	}
-	// Sender's read pointer advanced to this message.
-	if got := state.read["usr_a\x00"+conversationID]; got != 4 {
-		t.Fatalf("sender last_read_seq = %d, want 4", got)
+	// A send must not move the sender's read watermark (B1).
+	if got := state.read["usr_a\x00"+conversationID]; got != 0 {
+		t.Fatalf("sender last_read_seq = %d, want 0 (send must not advance it)", got)
 	}
 	// Preview moved to this message.
 	if got := state.lastID[conversationID]; got != strconv.FormatInt(7004, 10) {
@@ -229,8 +229,8 @@ func TestApplyBatchIsIdempotent(t *testing.T) {
 	if got := len(state.visible[conversationID]); got != 2 {
 		t.Fatalf("visible rows after replay = %d, want 2 (no duplicates)", got)
 	}
-	if got := state.read["usr_a\x00"+conversationID]; got != 2 {
-		t.Fatalf("sender read after replay = %d, want 2", got)
+	if got := state.read["usr_a\x00"+conversationID]; got != 0 {
+		t.Fatalf("sender read after replay = %d, want 0", got)
 	}
 	if got := state.lastID[conversationID]; got != strconv.FormatInt(7002, 10) {
 		t.Fatalf("last_message_id after replay = %q", got)
@@ -256,9 +256,9 @@ func TestOlderEventCannotRewindPreview(t *testing.T) {
 	if got := state.lastID[conversationID]; got != strconv.FormatInt(7002, 10) {
 		t.Fatalf("last_message_id = %q, want the newer seq-2 message", got)
 	}
-	// The read pointer is monotonic regardless of order.
-	if got := state.read["usr_a\x00"+conversationID]; got != 2 {
-		t.Fatalf("sender read = %d, want 2 (never rewinds)", got)
+	// No read pointer is touched, whatever the order.
+	if got := state.read["usr_a\x00"+conversationID]; got != 0 {
+		t.Fatalf("sender read = %d, want 0 (send never writes it)", got)
 	}
 }
 
@@ -286,8 +286,8 @@ func TestBatchIsOneTransaction(t *testing.T) {
 	if got := state.lastID[conversationID]; got != strconv.FormatInt(7000+total, 10) {
 		t.Fatalf("last_message_id = %q, want the last seq", got)
 	}
-	if got := state.read["usr_a\x00"+conversationID]; got != total {
-		t.Fatalf("sender read = %d, want %d", got, total)
+	if got := state.read["usr_a\x00"+conversationID]; got != 0 {
+		t.Fatalf("sender read = %d, want 0", got)
 	}
 }
 
@@ -306,8 +306,8 @@ func TestSeqContinuityAcrossBatch(t *testing.T) {
 	}
 	state.mu.Lock()
 	defer state.mu.Unlock()
-	if got := state.read["usr_a\x00"+conversationID]; got != total {
-		t.Fatalf("sender read = %d, want %d (no gaps)", got, total)
+	if got := state.read["usr_a\x00"+conversationID]; got != 0 {
+		t.Fatalf("sender read = %d, want 0 (a send never marks read)", got)
 	}
 	// The first message of a group conversation seeds visible_start_seq = 0.
 	if got := state.visible[conversationID]["usr_a"]; got != 0 {
@@ -315,10 +315,10 @@ func TestSeqContinuityAcrossBatch(t *testing.T) {
 	}
 }
 
-// TestBatchFirstInsertThenSenderAdvance pins the lazy-state shape: a send costs
-// one multi-row INSERT (one VALUES row per participant) plus exactly one UPDATE
-// for the sender's read pointer.
-func TestBatchFirstInsertThenSenderAdvance(t *testing.T) {
+// TestBatchFirstInsertDoesNotAdvanceRead pins the lazy-state shape: a send costs
+// exactly one multi-row INSERT (one VALUES row per participant) and no UPDATE at
+// all, because a send must never advance a read pointer.
+func TestBatchFirstInsertDoesNotAdvanceRead(t *testing.T) {
 	applier, state := newApplier()
 	const conversationID = "group:grp_1"
 	seedMaxSeq(state, conversationID, 1)
@@ -338,21 +338,19 @@ func TestBatchFirstInsertThenSenderAdvance(t *testing.T) {
 	if state.insertedRows != 2 {
 		t.Fatalf("inserted rows = %d, want 2", state.insertedRows)
 	}
-	if state.updatedRows != 1 || state.updatesByUser["usr_a"] != 1 {
-		t.Fatalf("read advances = %d (users %v), want exactly the sender", state.updatedRows, state.updatesByUser)
+	if state.updatedRows != 0 {
+		t.Fatalf("read advances = %d, want 0 (a send must not mark read)", state.updatedRows)
 	}
-	if got := state.read["usr_a\x00"+conversationID]; got != 1 {
-		t.Fatalf("sender last_read_seq = %d, want 1", got)
-	}
-	if got := state.read["usr_b\x00"+conversationID]; got != 0 {
-		t.Fatalf("peer last_read_seq = %d, want 0 (visible seed, never advanced)", got)
+	for _, user := range []string{"usr_a", "usr_b"} {
+		if got := state.read[user+"\x00"+conversationID]; got != 0 {
+			t.Fatalf("%s last_read_seq = %d, want 0", user, got)
+		}
 	}
 }
 
 // TestSecondSendDoesNotRewriteRecipientRows is the write-amplification
 // regression test: after the first message created the rows, the next send must
-// create no new row and must not update any recipient row. Only the sender's read
-// pointer moves.
+// create no new row and must not update any row at all (no read advance).
 func TestSecondSendDoesNotRewriteRecipientRows(t *testing.T) {
 	applier, state := newApplier()
 	const conversationID = "group:grp_1"
@@ -378,11 +376,11 @@ func TestSecondSendDoesNotRewriteRecipientRows(t *testing.T) {
 	if state.insertedRows != 3 {
 		t.Fatalf("inserted rows = %d, want 3 (only the first send creates rows)", state.insertedRows)
 	}
-	if state.updatedRows != 2 || len(state.updatesByUser) != 1 || state.updatesByUser["usr_a"] != 2 {
-		t.Fatalf("read advances = %d (users %v), want only the sender twice", state.updatedRows, state.updatesByUser)
+	if state.updatedRows != 0 || len(state.updatesByUser) != 0 {
+		t.Fatalf("read advances = %d (users %v), want none", state.updatedRows, state.updatesByUser)
 	}
-	if got := state.read["usr_a\x00"+conversationID]; got != 2 {
-		t.Fatalf("sender last_read_seq = %d, want 2", got)
+	if got := state.read["usr_a\x00"+conversationID]; got != 0 {
+		t.Fatalf("sender last_read_seq = %d, want 0", got)
 	}
 	for _, peer := range []string{"usr_b", "usr_c"} {
 		if got := state.read[peer+"\x00"+conversationID]; got != 0 {
@@ -395,8 +393,7 @@ func TestSecondSendDoesNotRewriteRecipientRows(t *testing.T) {
 }
 
 // TestBatchCoalescesRepeatedUserToLatestRead: a batch with several events of the
-// same conversation writes each user once, but the sender's read pointer still
-// converges to the newest seq (older events in the batch must not win).
+// same conversation writes each user once and never advances a read pointer.
 func TestBatchCoalescesRepeatedUserToLatestRead(t *testing.T) {
 	applier, state := newApplier()
 	const conversationID = "group:grp_1"
@@ -420,8 +417,8 @@ func TestBatchCoalescesRepeatedUserToLatestRead(t *testing.T) {
 	if state.stateRows != 2 {
 		t.Fatalf("state INSERT statements = %d, want 2 (one per user, not one per event)", state.stateRows)
 	}
-	if got := state.read["usr_a\x00"+conversationID]; got != newest {
-		t.Fatalf("sender last_read_seq = %d, want newest %d", got, newest)
+	if got := state.read["usr_a\x00"+conversationID]; got != 0 {
+		t.Fatalf("sender last_read_seq = %d, want 0 (send never advances it)", got)
 	}
 	if got := state.visible[conversationID]["usr_b"]; got != 0 {
 		t.Fatalf("peer visible_start_seq = %d, want 0 (first event of the batch)", got)
@@ -457,25 +454,24 @@ func TestCoalescedVisibleStartUsesFirstEvent(t *testing.T) {
 	}
 }
 
-// TestOutOfOrderBatchStillAdvancesSenderRead covers the subtle case the merged
-// statement must get right: the batch's first event is NOT the user's own message,
-// and their own (older) seq is the same as the seeded visible_start. The insert
-// value is max(visible_start, seq) but the conflict advance must use the sender's
-// seq, otherwise an existing last_read_seq = 0 would never advance.
-func TestOutOfOrderBatchStillAdvancesSenderRead(t *testing.T) {
+// TestOutOfOrderBatchDoesNotAdvanceSenderRead covers the sender-only path in an
+// out-of-order batch: whatever the order, the send must leave every read pointer
+// at its previous value.
+func TestOutOfOrderBatchDoesNotAdvanceSenderRead(t *testing.T) {
 	applier, state := newApplier()
 	const conversationID = "group:grp_1"
 	seedMaxSeq(state, conversationID, 6)
 
-	// Existing row: never read, visible boundary older than the batch.
+	// Existing rows: sender read 4, peer read 2, visible boundary 4.
 	state.mu.Lock()
-	state.visible[conversationID] = map[string]int64{"usr_a": 4}
-	state.read["usr_a\x00"+conversationID] = 0
+	state.visible[conversationID] = map[string]int64{"usr_a": 4, "usr_b": 0}
+	state.read["usr_a\x00"+conversationID] = 4
+	state.read["usr_b\x00"+conversationID] = 2
 	state.mu.Unlock()
 
 	batch := []pipeline.StateEvent{
-		groupEvent(conversationID, 6, "usr_b", "usr_a"), // first event: someone else
-		groupEvent(conversationID, 5, "usr_a", "usr_b"), // older event: usr_a is sender
+		groupEvent(conversationID, 6, "usr_b", "usr_a", "usr_b"), // first event: someone else
+		groupEvent(conversationID, 5, "usr_a", "usr_a", "usr_b"), // older event: usr_a is sender
 	}
 	if err := applier.ApplyBatch(context.Background(), batch); err != nil {
 		t.Fatalf("ApplyBatch: %v", err)
@@ -483,11 +479,11 @@ func TestOutOfOrderBatchStillAdvancesSenderRead(t *testing.T) {
 
 	state.mu.Lock()
 	defer state.mu.Unlock()
-	if got := state.read["usr_a\x00"+conversationID]; got != 5 {
-		t.Fatalf("usr_a last_read_seq = %d, want 5 (sender advance must not be lost)", got)
+	if got := state.read["usr_a\x00"+conversationID]; got != 4 {
+		t.Fatalf("usr_a last_read_seq = %d, want 4 (unchanged)", got)
 	}
-	if got := state.read["usr_b\x00"+conversationID]; got != 6 {
-		t.Fatalf("usr_b last_read_seq = %d, want 6", got)
+	if got := state.read["usr_b\x00"+conversationID]; got != 2 {
+		t.Fatalf("usr_b last_read_seq = %d, want 2 (unchanged)", got)
 	}
 	if got := state.visible[conversationID]["usr_a"]; got != 4 {
 		t.Fatalf("usr_a visible_start_seq = %d, want 4 (never rewinds)", got)
@@ -513,14 +509,61 @@ func TestOutOfOrderBatchKeepsLatestRead(t *testing.T) {
 
 	state.mu.Lock()
 	defer state.mu.Unlock()
-	if got := state.read["usr_a\x00"+conversationID]; got != 5 {
-		t.Fatalf("sender last_read_seq = %d, want 5 (never rewinds)", got)
+	if got := state.read["usr_a\x00"+conversationID]; got != 0 {
+		t.Fatalf("sender last_read_seq = %d, want 0 (send never writes it)", got)
 	}
 	if got := state.visible[conversationID]["usr_b"]; got != 4 {
 		t.Fatalf("peer visible_start_seq = %d, want 4 (set by seq 5, never rewinds)", got)
 	}
 	if got := state.lastID[conversationID]; got != strconv.FormatInt(7005, 10) {
 		t.Fatalf("last_message_id = %q, want the seq-5 message", got)
+	}
+}
+
+// TestSendDoesNotClearPeerUnread is the B1 regression: with an existing state
+// row whose read watermark sits below the peer's messages, a send must leave
+// has_read_seq untouched, so messages 9/10 stay unread.
+func TestSendDoesNotClearPeerUnread(t *testing.T) {
+	applier, state := newApplier()
+	const conversationID = "single:usr_a:usr_b"
+	seedMaxSeq(state, conversationID, 10)
+
+	// Sender usr_a has read up to 8; usr_b's messages 9/10 are unread.
+	state.mu.Lock()
+	state.visible[conversationID] = map[string]int64{"usr_a": 0, "usr_b": 0}
+	state.read["usr_a\x00"+conversationID] = 8
+	state.read["usr_b\x00"+conversationID] = 3
+	state.mu.Unlock()
+
+	// usr_a sends two messages (seq 11, 12) -- as a batch and as a single event.
+	event := groupEvent(conversationID, 11, "usr_a", "usr_a", "usr_b")
+	event.ChatType = model.ChatTypeSingle
+	if err := applier.ApplyOne(context.Background(), event); err != nil {
+		t.Fatalf("apply seq 11: %v", err)
+	}
+	event = groupEvent(conversationID, 12, "usr_a", "usr_a", "usr_b")
+	event.ChatType = model.ChatTypeSingle
+	if err := applier.ApplyOne(context.Background(), event); err != nil {
+		t.Fatalf("apply seq 12: %v", err)
+	}
+
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if got := state.read["usr_a\x00"+conversationID]; got != 8 {
+		t.Fatalf("sender has_read_seq = %d, want 8 (unchanged by send)", got)
+	}
+	if got := state.read["usr_b\x00"+conversationID]; got != 3 {
+		t.Fatalf("peer has_read_seq = %d, want 3 (unchanged by the sender's send)", got)
+	}
+	if state.updatedRows != 0 {
+		t.Fatalf("read advances = %d, want 0 (only mark_conversation_read may advance)", state.updatedRows)
+	}
+	// The peer's unread messages (seq 9/10) are still above the watermark and
+	// therefore still unread.
+	for _, peerSeq := range []int64{9, 10} {
+		if peerSeq <= state.read["usr_a\x00"+conversationID] {
+			t.Fatalf("peer message seq %d was marked read by the send", peerSeq)
+		}
 	}
 }
 

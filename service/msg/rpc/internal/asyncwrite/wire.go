@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -84,17 +85,31 @@ func decodeMessage(entry redis.XMessage) (*model.Message, error) {
 	if !ok || raw == "" {
 		return nil, errors.New("stream entry has no payload")
 	}
+	declaredID := ""
+	if declared, ok := stringValue(entry.Values[fieldServerMsgID]); ok {
+		declaredID = declared
+	}
+	return decodeMessagePayload(raw, declaredID)
+}
+
+// decodeMessagePayload rebuilds one domain message from its encoded payload.
+// declaredID is the entry's denormalised server_msg_id, empty when the caller
+// only has the snapshot body (producer dedupe).
+func decodeMessagePayload(raw, declaredID string) (*model.Message, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, errors.New("message payload is empty")
+	}
 	var wire wireMessage
 	if err := json.Unmarshal([]byte(raw), &wire); err != nil {
 		return nil, err
 	}
 	messageID, err := strconv.ParseInt(wire.MessageID, 10, 64)
 	if err != nil || messageID <= 0 {
-		return nil, errors.New("stream entry has an invalid message_id")
+		return nil, errors.New("message payload has an invalid message_id")
 	}
 	messageIDValue := model.MessageID(messageID)
-	if declared, ok := stringValue(entry.Values[fieldServerMsgID]); ok && declared != "" && declared != wire.MessageID {
-		return nil, errors.New("stream entry server_msg_id does not match its payload")
+	if declaredID != "" && declaredID != wire.MessageID {
+		return nil, errors.New("message server_msg_id does not match its payload")
 	}
 	content, err := model.NewContent(wire.ContentType, wire.Content)
 	if err != nil {

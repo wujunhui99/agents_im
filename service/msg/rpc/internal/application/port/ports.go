@@ -91,6 +91,12 @@ type AsyncEnqueueResult struct {
 	// PublicID is the external msg_... id already assigned to this idempotency
 	// key (empty when the queue predates issue #704).
 	PublicID string
+	// Snapshot is the ORIGINAL ACK message replayed to a retry: the producer
+	// stores the first enqueue's payload with the idempotency key, so the retry
+	// sees exactly the first response (send_time/created_at included) instead of
+	// the retry instant. Nil only for a dedupe entry written before this field
+	// existed (rolling deploy).
+	Snapshot *model.Message
 }
 
 // AsyncWriter is the optional seq-less write path (issue #704, behind

@@ -229,6 +229,7 @@ type fakeAsync struct {
 	messages     []*domainmodel.Message
 	deduplicated bool
 	existingID   domainmodel.MessageID
+	snapshot     *domainmodel.Message
 	err          error
 	calls        int
 }
@@ -245,6 +246,7 @@ func (f *fakeAsync) Enqueue(_ context.Context, message *domainmodel.Message) (po
 		if f.existingID > 0 {
 			result.ServerMsgID = f.existingID
 		}
+		result.Snapshot = f.snapshot
 	}
 	return result, nil
 }

@@ -283,6 +283,23 @@ func TestProducerEnqueueIsShardedAndIdempotent(t *testing.T) {
 	if replayed.ServerMsgID != message.ID {
 		t.Fatalf("retry ACK server_msg_id = %d, want the original %d", replayed.ServerMsgID.Int64(), message.ID.Int64())
 	}
+	// The retry replays the ORIGINAL ACK snapshot, not the retry instant (B2).
+	if replayed.Snapshot == nil {
+		t.Fatal("retry must return the original ACK snapshot")
+	}
+	if replayed.Snapshot.ID != message.ID || replayed.Snapshot.PublicID != message.PublicID {
+		t.Fatalf("retry snapshot ids = %d/%s, want %d/%s",
+			replayed.Snapshot.ID.Int64(), replayed.Snapshot.PublicID, message.ID.Int64(), message.PublicID)
+	}
+	if !replayed.Snapshot.SendTime().Equal(message.SendTime()) {
+		t.Fatalf("retry snapshot send_time = %s, want original %s", replayed.Snapshot.SendTime(), message.SendTime())
+	}
+	if replayed.Snapshot.Content.Raw() != message.Content.Raw() || replayed.Snapshot.ClientMsgID != message.ClientMsgID {
+		t.Fatalf("retry snapshot payload differs from the original: %+v", replayed.Snapshot)
+	}
+	if server.TTL(SnapshotKey(message.SenderID, message.ClientMsgID)) <= 0 {
+		t.Fatal("original ACK snapshot must carry the configured TTL")
+	}
 
 	// A retry with a different payload under the same key is an idempotency
 	// conflict, exactly like the synchronous unique key.

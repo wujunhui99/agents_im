@@ -31,7 +31,14 @@ const (
 type fakeBackend struct {
 	mu         sync.Mutex
 	lastSend   backend.SendMessageInput
+	lastPull   backend.PullMessagesInput
 	sendErr    error
+	sendSeq    int64
+	sendSeqSet bool
+	sendDedup  bool
+	markErr    error
+	markState  *backend.ConversationState
+	markUpdate bool
 	states     []backend.ConversationState
 	groups     []backend.Group
 	members    []backend.GroupMember
@@ -46,10 +53,14 @@ func (f *fakeBackend) SendMessage(_ context.Context, in backend.SendMessageInput
 	if f.sendErr != nil {
 		return nil, false, f.sendErr
 	}
+	seq := f.sendSeq
+	if !f.sendSeqSet {
+		seq = 7
+	}
 	return &backend.Message{
 		ServerMessageID: "msg_AAAAAAAAAAAAAAAAAAAAAA",
 		ConversationID:  "single:" + testAgentID + ":hum_BBBBBBBBBBBBBBBBBBBBBB",
-		Seq:             7,
+		Seq:             seq,
 		SenderID:        in.SenderID,
 		ReceiverID:      in.ReceiverID,
 		GroupID:         in.GroupID,
@@ -57,10 +68,13 @@ func (f *fakeBackend) SendMessage(_ context.Context, in backend.SendMessageInput
 		ContentType:     in.ContentType,
 		Content:         in.Content,
 		MessageOrigin:   "ai",
-	}, false, nil
+	}, f.sendDedup, nil
 }
 
-func (f *fakeBackend) PullMessages(context.Context, backend.PullMessagesInput) ([]backend.Message, bool, int64, error) {
+func (f *fakeBackend) PullMessages(_ context.Context, in backend.PullMessagesInput) ([]backend.Message, bool, int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastPull = in
 	return f.pullResult, true, 0, nil
 }
 
@@ -69,6 +83,15 @@ func (f *fakeBackend) ConversationStates(context.Context, string, []string) ([]b
 }
 
 func (f *fakeBackend) MarkConversationRead(_ context.Context, _, conversationID string, hasReadSeq int64) (*backend.ConversationState, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.markErr != nil {
+		return nil, false, f.markErr
+	}
+	if f.markState != nil {
+		state := *f.markState
+		return &state, f.markUpdate, nil
+	}
 	return &backend.ConversationState{ConversationID: conversationID, HasReadSeq: hasReadSeq, MaxSeq: 10, UnreadCount: 0}, true, nil
 }
 
@@ -349,8 +372,9 @@ func TestSendMessageUsesTokenSenderAndAudits(t *testing.T) {
 	rec, response := env.mcpCall(t, env.accessToken(t, "mcp:message.write"), "tools/call", map[string]any{
 		"name": "send_message",
 		"arguments": map[string]any{
-			"to":      "hum_BBBBBBBBBBBBBBBBBBBBBB",
-			"content": "hello from mcp",
+			"to":            "hum_BBBBBBBBBBBBBBBBBBBBBB",
+			"content":       "hello from mcp",
+			"client_msg_id": "cmid-1",
 		},
 	})
 	if rec.Code != http.StatusOK || response.Error != nil {
@@ -378,7 +402,7 @@ func TestScopeDenialAndAudit(t *testing.T) {
 	env := newTestEnv(t)
 	rec, response := env.mcpCall(t, env.accessToken(t, "mcp:message.read"), "tools/call", map[string]any{
 		"name":      "send_message",
-		"arguments": map[string]any{"to": "hum_BBBBBBBBBBBBBBBBBBBBBB", "content": "nope"},
+		"arguments": map[string]any{"to": "hum_BBBBBBBBBBBBBBBBBBBBBB", "content": "nope", "client_msg_id": "cmid-1"},
 	})
 	if rec.Code != http.StatusOK || response.Error != nil {
 		t.Fatalf("tools/call transport = %d %s", rec.Code, rec.Body.String())
@@ -439,7 +463,7 @@ func TestBackendErrorIsAudited(t *testing.T) {
 	env.backend.sendErr = context.DeadlineExceeded
 	rec, response := env.mcpCall(t, env.accessToken(t, "mcp:message.write"), "tools/call", map[string]any{
 		"name":      "send_message",
-		"arguments": map[string]any{"to": "hum_BBBBBBBBBBBBBBBBBBBBBB", "content": "hi"},
+		"arguments": map[string]any{"to": "hum_BBBBBBBBBBBBBBBBBBBBBB", "content": "hi", "client_msg_id": "cmid-1"},
 	})
 	if rec.Code != http.StatusOK || response.Error != nil {
 		t.Fatalf("transport = %d %s", rec.Code, rec.Body.String())

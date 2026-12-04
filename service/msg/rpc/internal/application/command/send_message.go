@@ -144,10 +144,19 @@ func (h *SendMessageHandler) Handle(ctx context.Context, cmd SendMessage) (SendM
 		if err != nil {
 			return SendMessageResult{}, err
 		}
-		if enqueued.Deduplicated && enqueued.ServerMsgID > 0 {
-			// Reuse the original ids so a retried send's ACK matches the row that
-			// the consumer will persist (the producer generated a throwaway id).
-			message.ID = enqueued.ServerMsgID
+		if enqueued.Deduplicated {
+			// A retry must answer with the ORIGINAL ACK, not the retry instant
+			// (MCP e2e B2): the producer stores the first enqueue's payload next
+			// to the idempotency key and replays it here.
+			if enqueued.Snapshot != nil {
+				message = enqueued.Snapshot
+			}
+			if enqueued.ServerMsgID > 0 {
+				// Reuse the original ids so a retried send's ACK matches the row
+				// that the consumer will persist (the producer generated a
+				// throwaway id).
+				message.ID = enqueued.ServerMsgID
+			}
 			if enqueued.PublicID != "" {
 				message.PublicID = enqueued.PublicID
 			}
