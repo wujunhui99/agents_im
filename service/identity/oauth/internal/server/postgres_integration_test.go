@@ -24,6 +24,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/auth/token"
 	appconfig "github.com/wujunhui99/agents_im/pkg/config"
+	gatewayauth "github.com/wujunhui99/agents_im/pkg/gateway/auth"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/config"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/store"
 )
@@ -51,6 +52,8 @@ func TestOAuthFlowAgainstPostgres(t *testing.T) {
 
 	uniq := time.Now().UnixNano()
 	accountID := fmt.Sprintf("it-oauth-flow-%d", uniq)
+	humanID := fmt.Sprintf("it-oauth-human-%d", uniq)
+	humanPublicID := fmt.Sprintf("hum_%022d", uniq%1_000_000_000_000_000_000)
 	clientID := fmt.Sprintf("agt_%022d", uniq%1_000_000_000_000_000_000)
 	email := fmt.Sprintf("it-oauth-flow-%d@example.test", uniq)
 	redirectURI := "https://client.example/callback"
@@ -65,8 +68,16 @@ insert into accounts (account_id, account_type, email_normalized, email_verified
 values ($1, 2, $2, now(), $3)`, accountID, email, clientID); err != nil {
 		t.Fatalf("seed account: %v", err)
 	}
+	// 1 human + 1 agent share the email; the human authorizes via the session
+	// cookie and the existing agent is reused.
+	if _, err := db.ExecContext(ctx, `
+insert into accounts (account_id, account_type, email_normalized, email_verified_at, public_id)
+values ($1, 1, $2, now(), $3)`, humanID, email, humanPublicID); err != nil {
+		t.Fatalf("seed human account: %v", err)
+	}
 	t.Cleanup(func() {
 		_, _ = db.ExecContext(context.Background(), `delete from accounts where account_id = $1`, accountID)
+		_, _ = db.ExecContext(context.Background(), `delete from accounts where account_id = $1`, humanID)
 	})
 	if _, err := db.ExecContext(ctx, `
 insert into auth_credentials (account_id, password_hash, password_algo) values ($1, $2, 1)`,
@@ -107,6 +118,10 @@ set redirect_uris = excluded.redirect_uris, grant_types = excluded.grant_types, 
 		TokenAuth: appconfig.JWTAuthConfig{AccessSecret: "integration-secret", AccessExpire: 3600},
 	}
 	tokens := token.NewHMACTokenManager(cfg.TokenAuth.AccessSecret, time.Hour)
+	humanToken, _, err := tokens.IssueForAccount(humanID, humanPublicID, email, "human", "integration", "127.0.0.1")
+	if err != nil {
+		t.Fatalf("issue human token: %v", err)
+	}
 	srv := New(cfg, st, tokens, log.New(io.Discard, "", 0))
 	handler := srv.Handler(nil)
 
@@ -132,19 +147,41 @@ set redirect_uris = excluded.redirect_uris, grant_types = excluded.grant_types, 
 	if err != nil || claims.UserID != clientID || claims.Audience != "https://mcp.example" {
 		t.Fatalf("access claims = %+v err=%v", claims, err)
 	}
+	if claims.ActSubject != "" {
+		t.Fatalf("client_credentials token must not carry act: %+v", claims)
+	}
 
 	// 2. PKCE authorize + code exchange.
 	verifier := strings.Repeat("integration-verifier-", 3)
 	sum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
-	form := url.Values{
+	query := url.Values{
 		"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {redirectURI},
 		"scope": {"mcp:message.read"}, "state": {"it-state"},
 		"code_challenge": {challenge}, "code_challenge_method": {"S256"},
-		"email": {email}, "password": {password}, "consent": {"approve"},
 	}
+	pageReq := httptest.NewRequest(http.MethodGet, "/oauth/authorize?"+query.Encode(), nil)
+	pageReq.AddCookie(&http.Cookie{Name: gatewayauth.HumanSessionCookieName, Value: humanToken})
+	pageRec := httptest.NewRecorder()
+	handler.ServeHTTP(pageRec, pageReq)
+	if pageRec.Code != http.StatusOK {
+		t.Fatalf("authorize page = %d %s", pageRec.Code, pageRec.Body.String())
+	}
+	match := consentTokenPattern.FindStringSubmatch(pageRec.Body.String())
+	if len(match) != 2 {
+		t.Fatalf("consent token missing: %s", pageRec.Body.String())
+	}
+	form := url.Values{}
+	for key, values := range query {
+		for _, value := range values {
+			form.Add(key, value)
+		}
+	}
+	form.Set("consent", "approve")
+	form.Set("consent_token", match[1])
 	req := httptest.NewRequest(http.MethodPost, "/oauth/authorize", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: gatewayauth.HumanSessionCookieName, Value: humanToken})
 	authorizeRec := httptest.NewRecorder()
 	handler.ServeHTTP(authorizeRec, req)
 	if authorizeRec.Code != http.StatusFound {
@@ -164,6 +201,10 @@ set redirect_uris = excluded.redirect_uris, grant_types = excluded.grant_types, 
 		t.Fatalf("code exchange = %d %s", rec.Code, rec.Body.String())
 	}
 	refresh := body["refresh_token"].(string)
+	exchanged, err := tokens.Validate(body["access_token"].(string))
+	if err != nil || exchanged.UserID != clientID || exchanged.ActSubject != humanPublicID {
+		t.Fatalf("code exchange claims = %+v err=%v", exchanged, err)
+	}
 
 	// 3. refresh rotation against the real token table.
 	rec, rotated := tokenPost(url.Values{
@@ -172,6 +213,10 @@ set redirect_uris = excluded.redirect_uris, grant_types = excluded.grant_types, 
 	})
 	if rec.Code != http.StatusOK || rotated["refresh_token"] == refresh {
 		t.Fatalf("refresh = %d %s", rec.Code, rec.Body.String())
+	}
+	rotatedClaims, err := tokens.Validate(rotated["access_token"].(string))
+	if err != nil || rotatedClaims.ActSubject != humanPublicID {
+		t.Fatalf("rotated claims = %+v err=%v", rotatedClaims, err)
 	}
 	rec, _ = tokenPost(url.Values{
 		"grant_type": {"refresh_token"}, "client_id": {clientID}, "client_secret": {secret},

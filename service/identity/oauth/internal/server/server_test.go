@@ -5,12 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +22,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/auth/token"
 	appconfig "github.com/wujunhui99/agents_im/pkg/config"
+	gatewayauth "github.com/wujunhui99/agents_im/pkg/gateway/auth"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/config"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/store"
 )
@@ -30,10 +33,9 @@ type fakeStore struct {
 	clients     map[string]*store.Client
 	credentials map[string]*store.Credential
 	accounts    map[string]*store.Account
-	logins      map[string]*store.AgentLogin
 	codes       map[string]*store.AuthorizationCode
 	tokens      map[string]*store.Token
-	consents    map[string]string
+	consents    map[string]store.Consent
 	identities  map[string]*store.Identity
 }
 
@@ -42,10 +44,9 @@ func newFakeStore() *fakeStore {
 		clients:     map[string]*store.Client{},
 		credentials: map[string]*store.Credential{},
 		accounts:    map[string]*store.Account{},
-		logins:      map[string]*store.AgentLogin{},
 		codes:       map[string]*store.AuthorizationCode{},
 		tokens:      map[string]*store.Token{},
-		consents:    map[string]string{},
+		consents:    map[string]store.Consent{},
 		identities:  map[string]*store.Identity{},
 	}
 }
@@ -107,22 +108,65 @@ func (f *fakeStore) FindAccount(_ context.Context, accountID string) (*store.Acc
 	return &copied, nil
 }
 
-func (f *fakeStore) FindAgentLogin(_ context.Context, email string) (*store.AgentLogin, error) {
+func (f *fakeStore) FindHumanAccountByPublicID(_ context.Context, publicID string) (*store.Account, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	login, ok := f.logins[strings.ToLower(strings.TrimSpace(email))]
-	if !ok {
-		return nil, store.ErrNotFound
+	for _, account := range f.accounts {
+		if account.PublicID == publicID && account.AccountTypeDB != 2 {
+			copied := *account
+			return &copied, nil
+		}
 	}
-	copied := *login
-	return &copied, nil
+	return nil, store.ErrNotFound
 }
 
-func (f *fakeStore) UpsertConsent(_ context.Context, accountID, clientID, scopes string) error {
+func (f *fakeStore) FindAgentByEmail(_ context.Context, email string) (*store.Account, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.consents[accountID+"|"+clientID] = scopes
-	return nil
+	return f.findAgentByEmailLocked(email)
+}
+
+func (f *fakeStore) findAgentByEmailLocked(email string) (*store.Account, error) {
+	normalized := strings.ToLower(strings.TrimSpace(email))
+	for _, account := range f.accounts {
+		if account.AccountTypeDB == 2 && strings.EqualFold(account.Email, normalized) {
+			copied := *account
+			return &copied, nil
+		}
+	}
+	return nil, store.ErrNotFound
+}
+
+func (f *fakeStore) EnsureAgentAndSaveGrant(_ context.Context, human store.Account, provision store.AgentProvision, code store.AuthorizationCode, consent store.Consent) (*store.Account, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	agent, err := f.findAgentByEmailLocked(human.Email)
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			return nil, err
+		}
+		if provision.AccountID == "" || provision.PublicID == "" {
+			return nil, fmt.Errorf("agent provision ids are required")
+		}
+		created := store.Account{
+			AccountID:     provision.AccountID,
+			PublicID:      provision.PublicID,
+			Email:         strings.ToLower(strings.TrimSpace(human.Email)),
+			DisplayName:   provision.DisplayName,
+			AccountTypeDB: 2,
+			EmailVerified: true,
+		}
+		f.accounts[created.AccountID] = &created
+		agent = &created
+	}
+	copied := *agent
+	code.AccountID = copied.AccountID
+	code.ActAccountID = human.AccountID
+	f.codes[code.CodeHash] = &code
+	consent.AccountID = copied.AccountID
+	consent.ActAccountID = human.AccountID
+	f.consents[consent.AccountID+"|"+consent.ClientID] = consent
+	return &copied, nil
 }
 
 func (f *fakeStore) FindIdentity(_ context.Context, provider, subject string) (*store.Identity, error) {
@@ -167,7 +211,7 @@ func (f *fakeStore) TouchIdentity(_ context.Context, provider, subject, email st
 	return nil
 }
 
-func (f *fakeStore) SaveAuthorizationCode(_ context.Context, code store.AuthorizationCode) error {
+func (f *fakeStore) unusedSaveAuthorizationCode(_ context.Context, code store.AuthorizationCode) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.codes[code.CodeHash] = &code
@@ -257,10 +301,13 @@ const (
 )
 
 type testEnv struct {
-	server *Server
-	store  *fakeStore
-	tokens *token.HMACTokenManager
-	cfg    config.Config
+	server         *Server
+	store          *fakeStore
+	tokens         *token.HMACTokenManager
+	cfg            config.Config
+	humanAccountID string
+	humanPublicID  string
+	humanToken     string
 }
 
 func newTestEnv(t *testing.T) *testEnv {
@@ -268,10 +315,6 @@ func newTestEnv(t *testing.T) *testEnv {
 	secretHash, err := bcrypt.GenerateFromPassword([]byte(testSecret), bcrypt.MinCost)
 	if err != nil {
 		t.Fatalf("bcrypt secret: %v", err)
-	}
-	passwordHash, err := bcrypt.GenerateFromPassword([]byte(testPassword), bcrypt.MinCost)
-	if err != nil {
-		t.Fatalf("bcrypt password: %v", err)
 	}
 	fake := newFakeStore()
 	account := &store.Account{
@@ -299,10 +342,18 @@ func newTestEnv(t *testing.T) *testEnv {
 		TokenEndpointAuthMethod: store.AuthMethodClientSecretBasic,
 		Source:                  store.ClientSourceAgent,
 	}
-	fake.logins["agent@example.test"] = &store.AgentLogin{
-		Account:      *account,
-		PasswordHash: string(passwordHash),
-		PasswordAlgo: 1,
+	// The human and the agent share the same email (1 human + 1 agent), so the
+	// pre-provisioned test client can be authorized by the human and the agent is
+	// reused instead of auto-created.
+	humanAccountID := "9001"
+	humanPublicID := "hum_AAAAAAAAAAAAAAAAAAAAAA"
+	fake.accounts[humanAccountID] = &store.Account{
+		AccountID:     humanAccountID,
+		PublicID:      humanPublicID,
+		Email:         "agent@example.test",
+		DisplayName:   "Test Human",
+		AccountTypeDB: 1,
+		EmailVerified: true,
 	}
 
 	cfg := config.Config{
@@ -312,18 +363,91 @@ func newTestEnv(t *testing.T) *testEnv {
 		DataSource:      "postgres://test",
 		IssuerURL:       "https://issuer.example",
 		ResourceURL:     "https://mcp.example",
+		WebBaseURL:      "https://agtim.xyz",
 		AccessTokenTTL:  3600,
 		RefreshTokenTTL: 86400,
 		AuthCodeTTL:     300,
 		TokenAuth:       appconfig.JWTAuthConfig{AccessSecret: "test-secret", AccessExpire: 3600},
 	}
 	tokens := token.NewHMACTokenManager(cfg.TokenAuth.AccessSecret, time.Hour)
-	return &testEnv{
-		server: New(cfg, fake, tokens, log.New(io.Discard, "", 0)),
-		store:  fake,
-		tokens: tokens,
-		cfg:    cfg,
+	humanToken, _, err := tokens.IssueForAccount(humanAccountID, humanPublicID, "agent@example.test", "human", "oauth-test", "127.0.0.1")
+	if err != nil {
+		t.Fatalf("issue human token: %v", err)
 	}
+	return &testEnv{
+		server:         New(cfg, fake, tokens, log.New(io.Discard, "", 0)),
+		store:          fake,
+		tokens:         tokens,
+		cfg:            cfg,
+		humanAccountID: humanAccountID,
+		humanPublicID:  humanPublicID,
+		humanToken:     humanToken,
+	}
+}
+
+// addHumanSession switches the logged-in human to a fresh account.
+func (e *testEnv) addHumanSession(t *testing.T, accountID, publicID, email string) {
+	t.Helper()
+	e.store.mu.Lock()
+	e.store.accounts[accountID] = &store.Account{
+		AccountID: accountID, PublicID: publicID, Email: email,
+		DisplayName: "Human", AccountTypeDB: 1, EmailVerified: true,
+	}
+	e.store.mu.Unlock()
+	raw, _, err := e.tokens.IssueForAccount(accountID, publicID, email, "human", "oauth-test", "127.0.0.1")
+	if err != nil {
+		t.Fatalf("issue human token: %v", err)
+	}
+	e.humanAccountID = accountID
+	e.humanPublicID = publicID
+	e.humanToken = raw
+}
+
+// agentsByEmail returns the seeded/provisioned agent accounts for email.
+func (e *testEnv) agentsByEmail(email string) []store.Account {
+	e.store.mu.Lock()
+	defer e.store.mu.Unlock()
+	normalized := strings.ToLower(strings.TrimSpace(email))
+	var out []store.Account
+	for _, account := range e.store.accounts {
+		if account.AccountTypeDB == 2 && strings.EqualFold(account.Email, normalized) {
+			out = append(out, *account)
+		}
+	}
+	return out
+}
+
+// addPublicClient seeds a DCR-style public client (no account binding).
+func (e *testEnv) addPublicClient(t *testing.T, clientID string) {
+	t.Helper()
+	e.store.mu.Lock()
+	defer e.store.mu.Unlock()
+	e.store.clients[clientID] = &store.Client{
+		ClientID:                clientID,
+		ClientName:              "Public MCP Client",
+		RedirectURIs:            []string{testRedirectURI},
+		GrantTypes:              []string{"authorization_code", "refresh_token"},
+		Scopes:                  "mcp:message.read mcp:message.write",
+		TokenEndpointAuthMethod: store.AuthMethodNone,
+		Source:                  store.ClientSourceDCR,
+	}
+}
+
+// exchangeCodeFor exchanges a code for any client (including DCR/CIMD public
+// clients, where secret is empty).
+func (e *testEnv) exchangeCodeFor(t *testing.T, clientID, secret, code, verifier string) *httptest.ResponseRecorder {
+	t.Helper()
+	form := url.Values{
+		"grant_type":    {"authorization_code"},
+		"client_id":     {clientID},
+		"code":          {code},
+		"redirect_uri":  {testRedirectURI},
+		"code_verifier": {verifier},
+	}
+	if secret != "" {
+		form.Set("client_secret", secret)
+	}
+	return e.tokenRequest(t, form, false)
 }
 
 func (e *testEnv) tokenRequest(t *testing.T, form url.Values, basic bool) *httptest.ResponseRecorder {
@@ -472,15 +596,63 @@ func authorizeQuery(challenge string) url.Values {
 	}
 }
 
+func (e *testEnv) sessionCookie() *http.Cookie {
+	return &http.Cookie{Name: gatewayauth.HumanSessionCookieName, Value: e.humanToken}
+}
+
 func (e *testEnv) authorizeGET(t *testing.T, query url.Values) *httptest.ResponseRecorder {
 	t.Helper()
+	return e.authorizeGETWithSession(t, query, true)
+}
+
+func (e *testEnv) authorizeGETAnon(t *testing.T, query url.Values) *httptest.ResponseRecorder {
+	t.Helper()
+	return e.authorizeGETWithSession(t, query, false)
+}
+
+func (e *testEnv) authorizeGETWithSession(t *testing.T, query url.Values, withSession bool) *httptest.ResponseRecorder {
+	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, "/oauth/authorize?"+query.Encode(), nil)
+	if withSession {
+		req.AddCookie(e.sessionCookie())
+	}
 	rec := httptest.NewRecorder()
 	e.server.Handler(nil).ServeHTTP(rec, req)
 	return rec
 }
 
+var consentTokenPattern = regexp.MustCompile(`name="consent_token" value="([^"]+)"`)
+
+// consentTokenFor renders the consent page and extracts the hidden CSRF token.
+func (e *testEnv) consentTokenFor(t *testing.T, query url.Values) string {
+	t.Helper()
+	page := e.authorizeGET(t, query)
+	if page.Code != http.StatusOK {
+		t.Fatalf("authorize page = %d body=%s", page.Code, page.Body.String())
+	}
+	match := consentTokenPattern.FindStringSubmatch(page.Body.String())
+	if len(match) != 2 {
+		t.Fatalf("consent token missing from page: %s", page.Body.String())
+	}
+	return match[1]
+}
+
+// authorizePOST submits the consent form as the logged-in human. It fetches a
+// fresh CSRF token unless the caller supplied one (CSRF tests use the raw form).
 func (e *testEnv) authorizePOST(t *testing.T, query, form url.Values) *httptest.ResponseRecorder {
+	t.Helper()
+	if form.Get("consent_token") == "" {
+		form.Set("consent_token", e.consentTokenFor(t, query))
+	}
+	return e.authorizePOSTWithSession(t, query, form, true)
+}
+
+func (e *testEnv) authorizePOSTRaw(t *testing.T, query, form url.Values, withSession bool) *httptest.ResponseRecorder {
+	t.Helper()
+	return e.authorizePOSTWithSession(t, query, form, withSession)
+}
+
+func (e *testEnv) authorizePOSTWithSession(t *testing.T, query, form url.Values, withSession bool) *httptest.ResponseRecorder {
 	t.Helper()
 	// POST /oauth/authorize carries its parameters in the form body.
 	for key, values := range query {
@@ -490,6 +662,9 @@ func (e *testEnv) authorizePOST(t *testing.T, query, form url.Values) *httptest.
 	}
 	req := httptest.NewRequest(http.MethodPost, "/oauth/authorize", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if withSession {
+		req.AddCookie(e.sessionCookie())
+	}
 	rec := httptest.NewRecorder()
 	e.server.Handler(nil).ServeHTTP(rec, req)
 	return rec
@@ -499,9 +674,7 @@ func (e *testEnv) issueCode(t *testing.T) (code string, state string) {
 	t.Helper()
 	challenge := testChallenge(t)
 	rec := e.authorizePOST(t, authorizeQuery(challenge), url.Values{
-		"email":    {"agent@example.test"},
-		"password": {testPassword},
-		"consent":  {"approve"},
+		"consent": {"approve"},
 	})
 	if rec.Code != http.StatusFound {
 		t.Fatalf("authorize POST status = %d body=%s", rec.Code, rec.Body.String())
@@ -533,16 +706,24 @@ func TestAuthorizationCodePKCEFlow(t *testing.T) {
 	env := newTestEnv(t)
 
 	page := env.authorizeGET(t, authorizeQuery(testChallenge(t)))
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Authorize Test Agent") {
+	if page.Code != http.StatusOK {
 		t.Fatalf("authorize page = %d %s", page.Code, page.Body.String())
+	}
+	pageBody := page.Body.String()
+	if !strings.Contains(pageBody, "Test Agent") || !strings.Contains(pageBody, "agent@example.test") {
+		t.Fatalf("authorize page missing client/human: %s", pageBody)
+	}
+	if strings.Contains(pageBody, `type="password"`) || strings.Contains(pageBody, `name="password"`) {
+		t.Fatalf("authorize page must not contain a password field: %s", pageBody)
 	}
 
 	code, _ := env.issueCode(t)
 	if code == "" {
 		t.Fatal("authorization code missing from redirect")
 	}
-	if _, ok := env.store.consents[testAccountID+"|"+testClientID]; !ok {
-		t.Fatal("consent was not recorded")
+	consent, ok := env.store.consents[testAccountID+"|"+testClientID]
+	if !ok || consent.ActAccountID != env.humanAccountID {
+		t.Fatalf("consent = %+v ok=%v", consent, ok)
 	}
 
 	// A wrong verifier must not burn the code.
@@ -565,6 +746,9 @@ func TestAuthorizationCodePKCEFlow(t *testing.T) {
 	claims, err := env.tokens.Validate(body["access_token"].(string))
 	if err != nil || claims.Scope != "mcp:message.read" {
 		t.Fatalf("access claims = %+v err=%v", claims, err)
+	}
+	if claims.UserID != testClientID || claims.Kind() != "agent" || claims.ActSubject != env.humanPublicID {
+		t.Fatalf("access claims sub/typ/act = %q/%q/%q", claims.UserID, claims.Kind(), claims.ActSubject)
 	}
 
 	// One-time code: a second exchange is invalid_grant.
@@ -591,38 +775,61 @@ func TestAuthorizeRejectsUnregisteredRedirectAndMissingPKCE(t *testing.T) {
 	}
 }
 
-func TestAuthorizeRejectsWrongPasswordAndWrongAgent(t *testing.T) {
+func TestAuthorizeRequiresHumanSessionAndRejectsForeignAgentClient(t *testing.T) {
 	env := newTestEnv(t)
-	challenge := testChallenge(t)
+	query := authorizeQuery(testChallenge(t))
 
-	rec := env.authorizePOST(t, authorizeQuery(challenge), url.Values{
-		"email": {"agent@example.test"}, "password": {"nope"}, "consent": {"approve"},
-	})
-	if rec.Code != http.StatusUnauthorized || rec.Header().Get("Location") != "" {
-		t.Fatalf("wrong password = %d location=%q", rec.Code, rec.Header().Get("Location"))
+	// No cookie: GET redirects to the web login page with return_to pointing at
+	// the exact authorize URL.
+	rec := env.authorizeGETAnon(t, query)
+	if rec.Code != http.StatusFound {
+		t.Fatalf("anonymous authorize = %d %s", rec.Code, rec.Body.String())
+	}
+	location, err := url.Parse(rec.Header().Get("Location"))
+	if err != nil {
+		t.Fatalf("parse login redirect: %v", err)
+	}
+	if location.Scheme != "https" || location.Host != "agtim.xyz" || location.Path != "/login" {
+		t.Fatalf("login redirect = %s", location)
+	}
+	returnTo := location.Query().Get("return_to")
+	if returnTo == "" || !strings.HasSuffix(returnTo, "/oauth/authorize?"+query.Encode()) {
+		t.Fatalf("return_to = %q", returnTo)
 	}
 
-	// A second agent with its own client must not authorize testClientID.
-	otherID := "agt_CCCCCCCCCCCCCCCCCCCCCC"
+	// No cookie on POST: also redirect to login, never issue a code.
+	rec = env.authorizePOSTRaw(t, query, url.Values{"consent": {"approve"}}, false)
+	if rec.Code != http.StatusFound || !strings.Contains(rec.Header().Get("Location"), "/login?return_to=") {
+		t.Fatalf("anonymous authorize POST = %d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+
+	// A pre-provisioned client owned by another agent email is forbidden even
+	// for a valid human session.
+	foreignClientID := "agt_CCCCCCCCCCCCCCCCCCCCCC"
+	env.store.clients[foreignClientID] = &store.Client{
+		ClientID:                foreignClientID,
+		AccountID:               "2002",
+		ClientName:              "Foreign Agent",
+		RedirectURIs:            []string{testRedirectURI},
+		GrantTypes:              []string{"authorization_code", "refresh_token"},
+		Scopes:                  "mcp:message.read",
+		TokenEndpointAuthMethod: store.AuthMethodClientSecretBasic,
+		Source:                  store.ClientSourceAgent,
+	}
 	env.store.accounts["2002"] = &store.Account{
-		AccountID: "2002", PublicID: otherID, Email: "other@example.test", AccountTypeDB: 2, EmailVerified: true,
+		AccountID: "2002", PublicID: foreignClientID, Email: "other@example.test", AccountTypeDB: 2, EmailVerified: true,
 	}
-	passwordHash, _ := bcrypt.GenerateFromPassword([]byte("other-pass"), bcrypt.MinCost)
-	env.store.logins["other@example.test"] = &store.AgentLogin{
-		Account: *env.store.accounts["2002"], PasswordHash: string(passwordHash),
-	}
-	rec = env.authorizePOST(t, authorizeQuery(challenge), url.Values{
-		"email": {"other@example.test"}, "password": {"other-pass"}, "consent": {"approve"},
-	})
-	if rec.Code != http.StatusForbidden || rec.Header().Get("Location") != "" {
-		t.Fatalf("other agent = %d location=%q", rec.Code, rec.Header().Get("Location"))
+	foreignQuery := authorizeQuery(testChallenge(t))
+	foreignQuery.Set("client_id", foreignClientID)
+	if rec := env.authorizeGET(t, foreignQuery); rec.Code != http.StatusForbidden {
+		t.Fatalf("foreign agent client = %d body=%s", rec.Code, rec.Body.String())
 	}
 }
 
 func TestAuthorizeDeclinedConsentRedirectsWithAccessDenied(t *testing.T) {
 	env := newTestEnv(t)
 	rec := env.authorizePOST(t, authorizeQuery(testChallenge(t)), url.Values{
-		"email": {"agent@example.test"}, "password": {testPassword},
+		"consent": {"deny"},
 	})
 	if rec.Code != http.StatusFound {
 		t.Fatalf("declined consent status = %d", rec.Code)
@@ -630,6 +837,154 @@ func TestAuthorizeDeclinedConsentRedirectsWithAccessDenied(t *testing.T) {
 	location, _ := url.Parse(rec.Header().Get("Location"))
 	if location.Query().Get("error") != "access_denied" || location.Query().Get("state") != "state-123" {
 		t.Fatalf("declined consent redirect = %s", location)
+	}
+	if len(env.store.codes) != 0 {
+		t.Fatalf("declined consent minted a code: %+v", env.store.codes)
+	}
+}
+
+func TestAuthorizeAutoCreatesAgentForFirstConsent(t *testing.T) {
+	env := newTestEnv(t)
+	const email = "new-human@example.test"
+	const clientID = "mcp_auto_provision_client"
+	env.addHumanSession(t, "9100", "hum_BBBBBBBBBBBBBBBBBBBBBB", email)
+	env.addPublicClient(t, clientID)
+
+	query := authorizeQuery(testChallenge(t))
+	query.Set("client_id", clientID)
+	page := env.authorizeGET(t, query)
+	if page.Code != http.StatusOK {
+		t.Fatalf("authorize page = %d %s", page.Code, page.Body.String())
+	}
+	if !strings.Contains(page.Body.String(), "自动创建") {
+		t.Fatalf("page must announce auto-created agent: %s", page.Body.String())
+	}
+
+	rec := env.authorizePOST(t, query, url.Values{"consent": {"approve"}})
+	if rec.Code != http.StatusFound {
+		t.Fatalf("authorize = %d %s", rec.Code, rec.Body.String())
+	}
+	agents := env.agentsByEmail(email)
+	if len(agents) != 1 {
+		t.Fatalf("agents for %s = %d, want 1", email, len(agents))
+	}
+	agent := agents[0]
+	if !strings.HasPrefix(agent.PublicID, "agt_") || agent.AccountID == "9100" {
+		t.Fatalf("auto-created agent = %+v", agent)
+	}
+
+	location, _ := url.Parse(rec.Header().Get("Location"))
+	code := location.Query().Get("code")
+	stored := env.store.codes[hashOpaqueToken(code)]
+	if stored == nil || stored.AccountID != agent.AccountID || stored.ActAccountID != "9100" {
+		t.Fatalf("stored code = %+v", stored)
+	}
+
+	body := decodeJSONResponse(t, env.exchangeCodeFor(t, clientID, "", code, testVerifier))
+	claims, err := env.tokens.Validate(body["access_token"].(string))
+	if err != nil {
+		t.Fatalf("validate token: %v", err)
+	}
+	if claims.UserID != agent.PublicID || claims.ActSubject != "hum_BBBBBBBBBBBBBBBBBBBBBB" {
+		t.Fatalf("claims = %+v", claims)
+	}
+	if claims.Kind() != "agent" {
+		t.Fatalf("typ = %q", claims.Kind())
+	}
+}
+
+func TestAuthorizeReusesExistingAgent(t *testing.T) {
+	env := newTestEnv(t)
+	before := len(env.agentsByEmail("agent@example.test"))
+	code, _ := env.issueCode(t)
+	if code == "" {
+		t.Fatal("code missing")
+	}
+	if after := len(env.agentsByEmail("agent@example.test")); after != before || after != 1 {
+		t.Fatalf("agents after consent = %d, want %d", after, before)
+	}
+}
+
+func TestConcurrentFirstConsentCreatesOneAgent(t *testing.T) {
+	env := newTestEnv(t)
+	const email = "race@example.test"
+	env.addHumanSession(t, "9200", "hum_CCCCCCCCCCCCCCCCCCCCCC", email)
+	const clientID = "mcp_concurrent_first_consent"
+	env.addPublicClient(t, clientID)
+	query := authorizeQuery(testChallenge(t))
+	query.Set("client_id", clientID)
+	csrf := env.consentTokenFor(t, query)
+
+	const workers = 8
+	var wg sync.WaitGroup
+	statuses := make([]int, workers)
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(index int) {
+			defer wg.Done()
+			form := url.Values{"consent": {"approve"}, "consent_token": {csrf}}
+			rec := env.authorizePOSTRaw(t, query, form, true)
+			statuses[index] = rec.Code
+		}(i)
+	}
+	wg.Wait()
+	for i, status := range statuses {
+		if status != http.StatusFound {
+			t.Fatalf("worker %d status = %d", i, status)
+		}
+	}
+	if agents := env.agentsByEmail(email); len(agents) != 1 {
+		t.Fatalf("concurrent consent created %d agents, want 1", len(agents))
+	}
+}
+
+func TestConsentTokenIsRequiredAndBound(t *testing.T) {
+	env := newTestEnv(t)
+	query := authorizeQuery(testChallenge(t))
+
+	// Missing token.
+	rec := env.authorizePOSTRaw(t, query, url.Values{"consent": {"approve"}}, true)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("missing consent token = %d body=%s", rec.Code, rec.Body.String())
+	}
+	// Forged token.
+	rec = env.authorizePOSTRaw(t, query, url.Values{
+		"consent": {"approve"}, "consent_token": {"forged.token"},
+	}, true)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("forged consent token = %d body=%s", rec.Code, rec.Body.String())
+	}
+	// Token bound to a different client / scope.
+	token := env.consentTokenFor(t, query)
+	tampered := url.Values{}
+	for key, values := range query {
+		tampered[key] = append([]string(nil), values...)
+	}
+	tampered.Set("scope", "mcp:message.read mcp:message.write")
+	rec = env.authorizePOSTRaw(t, tampered, url.Values{
+		"consent": {"approve"}, "consent_token": {token},
+	}, true)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("tampered consent = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if len(env.store.codes) != 0 {
+		t.Fatalf("rejected CSRF attempts minted codes: %+v", env.store.codes)
+	}
+}
+
+func TestConsentTokenExpires(t *testing.T) {
+	env := newTestEnv(t)
+	base := time.Now().UTC()
+	env.server.now = func() time.Time { return base }
+	query := authorizeQuery(testChallenge(t))
+	token := env.consentTokenFor(t, query)
+
+	env.server.now = func() time.Time { return base.Add(consentTokenTTL + time.Second) }
+	rec := env.authorizePOSTRaw(t, query, url.Values{
+		"consent": {"approve"}, "consent_token": {token},
+	}, true)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expired consent token = %d body=%s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -720,7 +1075,7 @@ func TestExpiredCodeAndRefreshTokenAreRejected(t *testing.T) {
 	env := newTestEnv(t)
 	challenge := testChallenge(t)
 	rec := env.authorizePOST(t, authorizeQuery(challenge), url.Values{
-		"email": {"agent@example.test"}, "password": {testPassword}, "consent": {"approve"},
+		"consent": {"approve"},
 	})
 	location, _ := url.Parse(rec.Header().Get("Location"))
 	code := location.Query().Get("code")

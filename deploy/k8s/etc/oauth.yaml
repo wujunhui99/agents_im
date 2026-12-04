@@ -12,6 +12,8 @@ DataSource: ${DATABASE_URL}
 # /auth/google/{start,callback,exchange} 也指到本服务。
 IssuerURL: https://agtim.xyz
 ResourceURL: https://mcp.agtim.xyz
+# 人类登录页与 /auth、/oauth 同源（host-only Cookie 依赖同源）。
+WebBaseURL: https://agtim.xyz
 
 AccessTokenTTL: 3600
 RefreshTokenTTL: 2592000

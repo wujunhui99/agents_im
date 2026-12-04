@@ -7,6 +7,8 @@ DataSource: ${DATABASE_URL}
 # RFC 8414 issuer / RFC 9728 resource. 生产值见 deploy/k8s/etc/oauth.yaml。
 IssuerURL: http://127.0.0.1:8089
 ResourceURL: http://127.0.0.1:8090
+# 人类登录页所在 origin（本地 Vite）。/oauth/authorize 无 Cookie 时跳到这里。
+WebBaseURL: http://127.0.0.1:5173
 
 AccessTokenTTL: 3600
 RefreshTokenTTL: 2592000

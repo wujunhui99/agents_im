@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -199,56 +200,140 @@ where a.account_id = $1`, accountID).Scan(
 	return &account, nil
 }
 
-func (p *Postgres) FindAgentLogin(ctx context.Context, email string) (*AgentLogin, error) {
-	var (
-		login      AgentLogin
-		verifiedAt sql.NullTime
-		display    sql.NullString
-	)
-	err := p.db.QueryRowContext(ctx, `
+func (p *Postgres) FindHumanAccountByPublicID(ctx context.Context, publicID string) (*Account, error) {
+	publicID = strings.TrimSpace(publicID)
+	if publicID == "" {
+		return nil, ErrNotFound
+	}
+	return findAccount(ctx, p.db, `
 select a.account_id, a.public_id, a.email_normalized, a.account_type, a.email_verified_at,
-       coalesce(p.display_name, ''), c.password_hash, c.password_algo
+       coalesce(p.display_name, '')
 from accounts a
-join auth_credentials c on c.account_id = a.account_id
 left join profiles p on p.account_id = a.account_id
-where a.account_type = 2 and a.email_normalized = lower(btrim($1))
-limit 1`, email).Scan(
-		&login.AccountID, &login.PublicID, &login.Email, &login.AccountTypeDB, &verifiedAt,
-		&display, &login.PasswordHash, &login.PasswordAlgo,
+where a.public_id = $1 and a.account_type <> 2`, publicID)
+}
+
+func (p *Postgres) FindAgentByEmail(ctx context.Context, email string) (*Account, error) {
+	return findAgentByEmail(ctx, p.db, email)
+}
+
+// rowQuerier is satisfied by both *sql.DB and *sql.Tx.
+type rowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func findAccount(ctx context.Context, q rowQuerier, query string, args ...any) (*Account, error) {
+	var (
+		account     Account
+		verifiedAt  sql.NullTime
+		displayName sql.NullString
+	)
+	err := q.QueryRowContext(ctx, query, args...).Scan(
+		&account.AccountID, &account.PublicID, &account.Email, &account.AccountTypeDB, &verifiedAt, &displayName,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
-		return nil, fmt.Errorf("oauth store: find agent login: %w", err)
+		return nil, fmt.Errorf("oauth store: find account: %w", err)
 	}
-	login.EmailVerified = verifiedAt.Valid
-	login.DisplayName = display.String
-	return &login, nil
+	account.EmailVerified = verifiedAt.Valid
+	account.DisplayName = displayName.String
+	return &account, nil
 }
 
-func (p *Postgres) UpsertConsent(ctx context.Context, accountID, clientID, scopes string) error {
-	_, err := p.db.ExecContext(ctx, `
-insert into oauth_consents (account_id, client_id, scope)
-values ($1, $2, $3)
-on conflict (account_id, client_id) do update
-set scope = excluded.scope, updated_at = now()`, accountID, clientID, scopes)
+func findAgentByEmail(ctx context.Context, q rowQuerier, email string) (*Account, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	if email == "" {
+		return nil, ErrNotFound
+	}
+	return findAccount(ctx, q, `
+select a.account_id, a.public_id, a.email_normalized, a.account_type, a.email_verified_at,
+       coalesce(p.display_name, '')
+from accounts a
+left join profiles p on p.account_id = a.account_id
+where a.account_type = 2 and a.email_normalized = $1
+limit 1`, email)
+}
+
+// EnsureAgentAndSaveGrant runs in one transaction:
+//   - reuses the Agent account for human.Email, or inserts a new agent account
+//     (accounts + profiles + agent_profiles);
+//   - inserts the one-time PKCE code (account_id=agent, act_account_id=human);
+//   - upserts the consent (account_id=agent, act_account_id=human).
+//
+// A concurrent first authorization may win the accounts insert; ON CONFLICT DO
+// NOTHING plus a re-read makes the loser adopt the winner's agent, so exactly one
+// agent exists per (human email, agent kind).
+func (p *Postgres) EnsureAgentAndSaveGrant(ctx context.Context, human Account, provision AgentProvision, code AuthorizationCode, consent Consent) (*Account, error) {
+	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("oauth store: upsert consent: %w", err)
+		return nil, fmt.Errorf("oauth store: begin agent grant: %w", err)
 	}
-	return nil
-}
+	defer func() { _ = tx.Rollback() }()
 
-func (p *Postgres) SaveAuthorizationCode(ctx context.Context, code AuthorizationCode) error {
-	_, err := p.db.ExecContext(ctx, `
+	agent, err := findAgentByEmail(ctx, tx, human.Email)
+	switch {
+	case err == nil:
+		// Reuse the paired agent.
+	case errors.Is(err, ErrNotFound):
+		if provision.AccountID == "" || provision.PublicID == "" {
+			return nil, errors.New("oauth store: agent provision ids are required")
+		}
+		if _, err := tx.ExecContext(ctx, `
+insert into accounts (account_id, public_id, account_type, email_normalized, email_verified_at)
+values ($1, $2, 2, lower(btrim($3)), now())
+on conflict do nothing`,
+			provision.AccountID, provision.PublicID, human.Email); err != nil {
+			return nil, fmt.Errorf("oauth store: create agent account: %w", err)
+		}
+		agent, err = findAgentByEmail(ctx, tx, human.Email)
+		if err != nil {
+			return nil, fmt.Errorf("oauth store: agent account was not created for %q: %w", human.Email, err)
+		}
+		if _, err := tx.ExecContext(ctx, `
+insert into profiles (account_id, display_name, name)
+values ($1, $2, $2)
+on conflict (account_id) do nothing`,
+			agent.AccountID, provision.DisplayName); err != nil {
+			return nil, fmt.Errorf("oauth store: create agent profile: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `
+insert into agent_profiles (account_id) values ($1)
+on conflict (account_id) do nothing`, agent.AccountID); err != nil {
+			return nil, fmt.Errorf("oauth store: create agent_profiles row: %w", err)
+		}
+	default:
+		return nil, err
+	}
+
+	code.AccountID = agent.AccountID
+	code.ActAccountID = human.AccountID
+	if _, err := tx.ExecContext(ctx, `
 insert into oauth_authorization_codes
-  (code_hash, client_id, account_id, redirect_uri, code_challenge, code_challenge_method, scope, expires_at)
-values ($1, $2, $3, $4, $5, 'S256', $6, $7)`,
-		code.CodeHash, code.ClientID, code.AccountID, code.RedirectURI, code.CodeChallenge, code.Scope, code.ExpiresAt)
-	if err != nil {
-		return fmt.Errorf("oauth store: save authorization code: %w", err)
+  (code_hash, client_id, account_id, act_account_id, redirect_uri, code_challenge,
+   code_challenge_method, scope, expires_at)
+values ($1, $2, $3, nullif($4, ''), $5, $6, 'S256', $7, $8)`,
+		code.CodeHash, code.ClientID, code.AccountID, code.ActAccountID, code.RedirectURI,
+		code.CodeChallenge, code.Scope, code.ExpiresAt); err != nil {
+		return nil, fmt.Errorf("oauth store: save authorization code: %w", err)
 	}
-	return nil
+
+	consent.AccountID = agent.AccountID
+	consent.ActAccountID = human.AccountID
+	if _, err := tx.ExecContext(ctx, `
+insert into oauth_consents (account_id, act_account_id, client_id, scope)
+values ($1, nullif($2, ''), $3, $4)
+on conflict (account_id, client_id) do update
+set scope = excluded.scope, act_account_id = excluded.act_account_id, updated_at = now()`,
+		consent.AccountID, consent.ActAccountID, consent.ClientID, consent.Scope); err != nil {
+		return nil, fmt.Errorf("oauth store: upsert consent: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("oauth store: commit agent grant: %w", err)
+	}
+	return agent, nil
 }
 
 func (p *Postgres) FindAuthorizationCode(ctx context.Context, codeHash string) (*AuthorizationCode, error) {
@@ -257,11 +342,12 @@ func (p *Postgres) FindAuthorizationCode(ctx context.Context, codeHash string) (
 		usedAt sql.NullTime
 	)
 	err := p.db.QueryRowContext(ctx, `
-select code_hash, client_id, account_id, redirect_uri, code_challenge, scope, expires_at, used_at
+select code_hash, client_id, account_id, coalesce(act_account_id, ''), redirect_uri, code_challenge,
+       scope, expires_at, used_at
 from oauth_authorization_codes
 where code_hash = $1`, codeHash).Scan(
-		&code.CodeHash, &code.ClientID, &code.AccountID, &code.RedirectURI, &code.CodeChallenge,
-		&code.Scope, &code.ExpiresAt, &usedAt,
+		&code.CodeHash, &code.ClientID, &code.AccountID, &code.ActAccountID, &code.RedirectURI,
+		&code.CodeChallenge, &code.Scope, &code.ExpiresAt, &usedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -308,9 +394,9 @@ where code_hash = $1 and used_at is null and expires_at > $2`, codeHash, now)
 func (p *Postgres) SaveToken(ctx context.Context, token Token) error {
 	if _, err := p.db.ExecContext(ctx, `
 insert into oauth_tokens
-  (token_hash, token_type, account_id, client_id, scope, audience, expires_at)
-values ($1, $2, $3, $4, $5, $6, $7)`,
-		token.TokenHash, token.TokenType, token.AccountID, token.ClientID,
+  (token_hash, token_type, account_id, act_account_id, client_id, scope, audience, expires_at)
+values ($1, $2, $3, nullif($4, ''), $5, $6, $7, $8)`,
+		token.TokenHash, token.TokenType, token.AccountID, token.ActAccountID, token.ClientID,
 		token.Scope, token.Audience, token.ExpiresAt); err != nil {
 		return fmt.Errorf("oauth store: save token: %w", err)
 	}
@@ -323,11 +409,12 @@ func (p *Postgres) FindToken(ctx context.Context, tokenHash string) (*Token, err
 		revokedAt sql.NullTime
 	)
 	err := p.db.QueryRowContext(ctx, `
-select token_hash, token_type, account_id, client_id, scope, audience, expires_at, revoked_at, coalesce(replaced_by_hash, '')
+select token_hash, token_type, account_id, coalesce(act_account_id, ''), client_id, scope,
+       audience, expires_at, revoked_at, coalesce(replaced_by_hash, '')
 from oauth_tokens
 where token_hash = $1`, tokenHash).Scan(
-		&token.TokenHash, &token.TokenType, &token.AccountID, &token.ClientID, &token.Scope,
-		&token.Audience, &token.ExpiresAt, &revokedAt, &token.ReplacedByHash,
+		&token.TokenHash, &token.TokenType, &token.AccountID, &token.ActAccountID, &token.ClientID,
+		&token.Scope, &token.Audience, &token.ExpiresAt, &revokedAt, &token.ReplacedByHash,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -401,9 +488,9 @@ func insertTokens(ctx context.Context, tx execer, tokens []Token) error {
 	for _, token := range tokens {
 		if _, err := tx.ExecContext(ctx, `
 insert into oauth_tokens
-  (token_hash, token_type, account_id, client_id, scope, audience, expires_at)
-values ($1, $2, $3, $4, $5, $6, $7)`,
-			token.TokenHash, token.TokenType, token.AccountID, token.ClientID,
+  (token_hash, token_type, account_id, act_account_id, client_id, scope, audience, expires_at)
+values ($1, $2, $3, nullif($4, ''), $5, $6, $7, $8)`,
+			token.TokenHash, token.TokenType, token.AccountID, token.ActAccountID, token.ClientID,
 			token.Scope, token.Audience, token.ExpiresAt); err != nil {
 			return fmt.Errorf("oauth store: insert token: %w", err)
 		}

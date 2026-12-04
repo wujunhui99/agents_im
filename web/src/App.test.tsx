@@ -7,6 +7,12 @@ import App from './App';
 import type { UserProfile, UserProfilePatch } from './api/user';
 import type { WebSocketFactory, WebSocketLike } from './api/websocketClient';
 import { AUTH_STORAGE_KEY, type AuthSession } from './auth/session';
+import { navigateBackAfterLogin } from './auth/returnTo';
+
+vi.mock('./auth/returnTo', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./auth/returnTo')>();
+  return { ...actual, navigateBackAfterLogin: vi.fn() };
+});
 
 function resolveImports(css: string, baseDir: string): string {
   return css.replace(/@import\s+"([^"]+)";/g, (_match, path) => {
@@ -162,6 +168,7 @@ describe('Auth flow', () => {
   beforeEach(() => {
     localStorage.clear();
     fetchMock.mockReset();
+    vi.mocked(navigateBackAfterLogin).mockReset();
     vi.stubGlobal('fetch', fetchMock);
   });
 
@@ -223,6 +230,39 @@ describe('Auth flow', () => {
 
     await user.click(screen.getByRole('tab', { name: /我的/i }));
     expect(await screen.findByRole('img', { name: 'Alice Chen 头像' })).toHaveAttribute('src', '/media/avatars/med_avatar_1');
+  });
+
+  it('returns to the OAuth authorize page after a login started by /oauth/authorize', async () => {
+    const user = userEvent.setup();
+    setTestLocation(
+      'https://agenticim.xyz/login?return_to=%2Foauth%2Fauthorize%3Fclient_id%3Dmcp_1%26state%3Ds1',
+    );
+    vi.mocked(navigateBackAfterLogin).mockReturnValue('/oauth/authorize?client_id=mcp_1&state=s1');
+    fetchMock.mockResolvedValue(emptySeqsResponse());
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        code: 'OK',
+        message: 'ok',
+        data: {
+          user_id: '1001',
+          email: 'alice@example.test',
+          display_name: 'Alice Chen',
+          token: 'login-token',
+          expires_at: '2026-04-30T12:00:00Z',
+        },
+      }),
+    );
+
+    render(<App />);
+
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.test');
+    await user.type(screen.getByLabelText('密码'), 'test-password');
+    await user.click(screen.getByRole('button', { name: '登录' }));
+
+    await waitFor(() => expect(navigateBackAfterLogin).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) ?? '{}')).toMatchObject({
+      token: 'login-token',
+    });
   });
 
   it('shows a uniform login error without probing whether the email exists', async () => {

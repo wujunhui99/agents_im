@@ -66,6 +66,32 @@ func TestAuthenticateAcceptsAgentToken(t *testing.T) {
 	}
 }
 
+func TestAuthenticateKeepsActClaimAsAuditOnly(t *testing.T) {
+	validator, tokens := newValidator(nil)
+	raw, _, err := tokens.IssueOAuthAccessToken(token.OAuthAccessTokenParams{
+		Subject:    "agt_AAAAAAAAAAAAAAAAAAAAAA",
+		ClientID:   "agt_AAAAAAAAAAAAAAAAAAAAAA",
+		Audience:   "https://mcp.example",
+		Issuer:     "https://issuer.example",
+		Scope:      "mcp:message.read",
+		ActSubject: "hum_BBBBBBBBBBBBBBBBBBBBBB",
+		TTL:        time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("issue token: %v", err)
+	}
+	session, err := validator.Authenticate(requestWithToken(raw))
+	if err != nil {
+		t.Fatalf("authenticate: %v", err)
+	}
+	if session.AgentID != "agt_AAAAAAAAAAAAAAAAAAAAAA" || session.ActAccountID != "hum_BBBBBBBBBBBBBBBBBBBBBB" {
+		t.Fatalf("session = %+v", session)
+	}
+	if !session.HasScope("mcp:message.read") || session.HasScope("mcp:message.write") {
+		t.Fatalf("act must not change permissions: %+v", session)
+	}
+}
+
 func TestAuthenticateRejectsMissingHumanAndNumericTokens(t *testing.T) {
 	validator, tokens := newValidator(nil)
 	if _, err := validator.Authenticate(requestWithToken("")); err == nil {

@@ -66,7 +66,7 @@ func (s *Server) handleClientCredentials(w http.ResponseWriter, r *http.Request,
 		writeOAuthError(w, oauthErr)
 		return
 	}
-	accessToken, accessRow, expiresIn, oauthErr := s.issueAccessToken(r.Context(), account, credential.ClientID, scopes)
+	accessToken, accessRow, expiresIn, oauthErr := s.issueAccessToken(r.Context(), account, credential.ClientID, scopes, "")
 	if oauthErr != nil {
 		writeOAuthError(w, oauthErr)
 		return
@@ -133,12 +133,12 @@ func (s *Server) handleAuthorizationCode(w http.ResponseWriter, r *http.Request,
 		writeOAuthError(w, oauthErr)
 		return
 	}
-	accessToken, accessRow, expiresIn, oauthErr := s.issueAccessToken(r.Context(), account, client.ClientID, stored.Scope)
+	accessToken, accessRow, expiresIn, oauthErr := s.issueAccessToken(r.Context(), account, client.ClientID, stored.Scope, stored.ActAccountID)
 	if oauthErr != nil {
 		writeOAuthError(w, oauthErr)
 		return
 	}
-	refreshToken, refreshRow, oauthErr := s.newRefreshToken(account, client.ClientID, stored.Scope)
+	refreshToken, refreshRow, oauthErr := s.newRefreshToken(account, client.ClientID, stored.Scope, stored.ActAccountID)
 	if oauthErr != nil {
 		writeOAuthError(w, oauthErr)
 		return
@@ -210,12 +210,12 @@ func (s *Server) handleRefreshToken(w http.ResponseWriter, r *http.Request, clie
 		writeOAuthError(w, oauthErr)
 		return
 	}
-	accessToken, accessRow, expiresIn, oauthErr := s.issueAccessToken(r.Context(), account, client.ClientID, scopes)
+	accessToken, accessRow, expiresIn, oauthErr := s.issueAccessToken(r.Context(), account, client.ClientID, scopes, stored.ActAccountID)
 	if oauthErr != nil {
 		writeOAuthError(w, oauthErr)
 		return
 	}
-	newRefreshToken, refreshRow, oauthErr := s.newRefreshToken(account, client.ClientID, scopes)
+	newRefreshToken, refreshRow, oauthErr := s.newRefreshToken(account, client.ClientID, scopes, stored.ActAccountID)
 	if oauthErr != nil {
 		writeOAuthError(w, oauthErr)
 		return

@@ -55,9 +55,7 @@ func (e *testEnv) authorizeClient(t *testing.T, clientID, redirectURI, scopes st
 		t.Fatalf("authorize page = %d body=%s", page.Code, page.Body.String())
 	}
 	recorder := e.authorizePOST(t, query, url.Values{
-		"email":    {"agent@example.test"},
-		"password": {testPassword},
-		"consent":  {"approve"},
+		"consent": {"approve"},
 	})
 	if recorder.Code != http.StatusFound {
 		t.Fatalf("authorize POST = %d body=%s", recorder.Code, recorder.Body.String())
@@ -347,7 +345,7 @@ func TestDynamicPublicClientRequiresPKCE(t *testing.T) {
 	query.Set("code_challenge", testChallenge(t))
 	query.Set("code_challenge_method", "S256")
 	recorder = env.authorizePOST(t, query, url.Values{
-		"email": {"agent@example.test"}, "password": {testPassword}, "consent": {"approve"},
+		"consent": {"approve"},
 	})
 	location, _ := url.Parse(recorder.Header().Get("Location"))
 	code := location.Query().Get("code")

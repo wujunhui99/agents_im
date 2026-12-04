@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Building2, Compass, Contact, MessageCircle, ShieldCheck, UserRound } from 'lucide-react';
 import { AuthProvider, authErrorMessage, useAuth } from './auth/AuthContext';
+import { navigateBackAfterLogin } from './auth/returnTo';
 import type { AuthUser } from './auth/session';
 import { createAdminApi } from './api/admin';
 import { createApiClient } from './api/client';
@@ -381,6 +382,12 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
           email: email.trim(),
           password,
         });
+        // A login started from /oauth/authorize returns to the consent page.
+        // return_to is validated against the current origin and the fixed
+        // /oauth/authorize path, so this cannot become an open redirect.
+        if (navigateBackAfterLogin()) {
+          return;
+        }
       }
     } catch (caughtError) {
       setError(authErrorMessage(caughtError));

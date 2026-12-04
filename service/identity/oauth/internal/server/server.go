@@ -31,10 +31,11 @@ type Server struct {
 	tokens *token.HMACTokenManager
 	logger *log.Logger
 
-	now    func() time.Time
-	random io.Reader
+	now           func() time.Time
+	random        io.Reader
+	cimd          *cimdResolver
+	consentSigner *consentTokenSigner
 
-	cimd *cimdResolver
 	// Human Google login (optional). All of these are nil unless the service is
 	// configured for it; handlers then answer 503 without affecting MCP OAuth.
 	loginTokens  *token.HMACTokenManager
@@ -75,7 +76,6 @@ func WithUsers(users userclient.User, accounts userclient.AccountDirectory) Opti
 		s.users = users
 		s.accounts = accounts
 	}
-
 }
 
 // New builds the authorization server. cfg is normalized here so tests and main
@@ -85,13 +85,14 @@ func New(cfg config.Config, st store.Store, tokens *token.HMACTokenManager, logg
 		logger = log.Default()
 	}
 	server := &Server{
-		cfg:    cfg.Normalize(),
-		store:  st,
-		tokens: tokens,
-		logger: logger,
-		now:    time.Now,
-		random: rand.Reader,
-		cimd:   newCIMDResolver(),
+		cfg:           cfg.Normalize(),
+		store:         st,
+		tokens:        tokens,
+		logger:        logger,
+		now:           time.Now,
+		random:        rand.Reader,
+		cimd:          newCIMDResolver(),
+		consentSigner: newConsentTokenSigner(cfg.TokenAuth.AccessSecret),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -281,35 +282,58 @@ func (s *Server) authenticateAgentClient(ctx context.Context, r *http.Request) (
 
 // issueAccessToken signs one OAuth access token and returns its storage row. The
 // caller persists the row atomically with the grant that produced it.
-func (s *Server) issueAccessToken(ctx context.Context, account *store.Account, clientID, scopes string) (string, store.Token, int64, *oauthError) {
+func (s *Server) issueAccessToken(ctx context.Context, account *store.Account, clientID, scopes, actAccountID string) (string, store.Token, int64, *oauthError) {
 	ttl := time.Duration(s.cfg.AccessTokenTTL) * time.Second
 	raw, claims, err := s.tokens.IssueOAuthAccessToken(token.OAuthAccessTokenParams{
-		Subject:  account.PublicID,
-		ClientID: clientID,
-		Audience: s.cfg.ResourceURL,
-		Scope:    scopes,
-		Issuer:   s.cfg.IssuerURL,
-		Email:    account.Email,
-		TTL:      ttl,
+		Subject:    account.PublicID,
+		ClientID:   clientID,
+		Audience:   s.cfg.ResourceURL,
+		Scope:      scopes,
+		Issuer:     s.cfg.IssuerURL,
+		Email:      account.Email,
+		ActSubject: s.actPublicID(ctx, actAccountID),
+		TTL:        ttl,
 	})
 	if err != nil {
 		s.logger.Printf("oauth: issue access token for %q: %v", account.PublicID, err)
 		return "", store.Token{}, 0, errServerError()
 	}
 	row := store.Token{
-		TokenHash: hashOpaqueToken(raw),
-		TokenType: store.TokenTypeAccess,
-		AccountID: account.AccountID,
-		ClientID:  clientID,
-		Scope:     scopes,
-		Audience:  s.cfg.ResourceURL,
-		ExpiresAt: claims.ExpiresAt,
+		TokenHash:    hashOpaqueToken(raw),
+		TokenType:    store.TokenTypeAccess,
+		AccountID:    account.AccountID,
+		ActAccountID: actAccountID,
+		ClientID:     clientID,
+		Scope:        scopes,
+		Audience:     s.cfg.ResourceURL,
+		ExpiresAt:    claims.ExpiresAt,
 	}
 	return raw, row, int64(ttl / time.Second), nil
 }
 
+// actPublicID projects the acting human's internal account id to its hum_
+// public id for the RFC 8693 `act` claim. A missing/deleted human degrades to a
+// token without `act` (audit attribution is best-effort; permissions unchanged).
+func (s *Server) actPublicID(ctx context.Context, actAccountID string) string {
+	actAccountID = strings.TrimSpace(actAccountID)
+	if actAccountID == "" {
+		return ""
+	}
+	account, err := s.store.FindAccount(ctx, actAccountID)
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			s.logger.Printf("oauth: resolve acting human %q: %v", actAccountID, err)
+		}
+		return ""
+	}
+	if !strings.HasPrefix(account.PublicID, "hum_") {
+		return ""
+	}
+	return account.PublicID
+}
+
 // newRefreshToken mints an opaque refresh token and its storage row.
-func (s *Server) newRefreshToken(account *store.Account, clientID, scopes string) (string, store.Token, *oauthError) {
+func (s *Server) newRefreshToken(account *store.Account, clientID, scopes, actAccountID string) (string, store.Token, *oauthError) {
 	raw, err := s.newOpaqueToken("agtr_")
 	if err != nil {
 		s.logger.Printf("oauth: generate refresh token: %v", err)
@@ -317,13 +341,14 @@ func (s *Server) newRefreshToken(account *store.Account, clientID, scopes string
 	}
 	expiresAt := s.now().UTC().Add(time.Duration(s.cfg.RefreshTokenTTL) * time.Second)
 	return raw, store.Token{
-		TokenHash: hashOpaqueToken(raw),
-		TokenType: store.TokenTypeRefresh,
-		AccountID: account.AccountID,
-		ClientID:  clientID,
-		Scope:     scopes,
-		Audience:  s.cfg.ResourceURL,
-		ExpiresAt: expiresAt,
+		TokenHash:    hashOpaqueToken(raw),
+		TokenType:    store.TokenTypeRefresh,
+		AccountID:    account.AccountID,
+		ActAccountID: actAccountID,
+		ClientID:     clientID,
+		Scope:        scopes,
+		Audience:     s.cfg.ResourceURL,
+		ExpiresAt:    expiresAt,
 	}, nil
 }
 
