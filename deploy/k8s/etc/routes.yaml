@@ -351,15 +351,3 @@ routes:
     path: /api/admin/feedback/:feedback_id
     kind: handler
     handler: admin.update_feedback
-
-  - id: admin-task-report-list
-    method: GET
-    path: /api/admin/task-reports
-    kind: handler
-    handler: admin.list_task_reports
-
-  - id: admin-task-report-ingest
-    method: POST
-    path: /api/admin/task-reports
-    kind: handler
-    handler: admin.ingest_task_report

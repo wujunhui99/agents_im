@@ -139,8 +139,6 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 		{"admin.list_feedback", admin.ListFeedbackHandler(adminCtx)},
 		{"admin.get_feedback", admin.GetFeedbackHandler(adminCtx)},
 		{"admin.update_feedback", admin.UpdateFeedbackHandler(adminCtx)},
-		{"admin.list_task_reports", admin.ListTaskReportsHandler(adminCtx)},
-		{"admin.ingest_task_report", admin.IngestTaskReportHandler(adminCtx)},
 
 		// media domain: upload/download lifecycle (auth) + public avatar redirect.
 		{"media.create_upload_intent", mediahandler.CreateUploadIntentHandler(mediaCtx)},

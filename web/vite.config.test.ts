@@ -12,7 +12,6 @@ describe('Vite local backend proxy', () => {
       '/admin/users',
       '/admin/test-accounts',
       '/api/admin/feedback',
-      '/api/admin/task-reports',
       '/api/feedback',
       '/auth',
       '/me',
