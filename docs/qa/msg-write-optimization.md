@@ -2509,3 +2509,13 @@ MaxAgeSeconds: 600
 - 已知小偏差：发送响应里的 `conversationId` 仍是内部 `group:<internal>`，而文档规划为对外 public 组件；前端 `group:${publicGroupId}` 入站可用，但出站不一致，列为 Phase 2 修正项。
 
 补充（同上，已修复）：`domainMessageToPB` 现在使用 `ConversationPublicID`，发送与拉取响应统一返回 `group:grp_...` / `single:hum_...:hum_...`；入站两种写法继续兼容。`msg-rpc:convpub` 已部署并冒烟通过。
+
+## 35. gateway 拆分上线（api-gateway / msg-gateway）
+
+- 服务：`api-gateway:8080`（REST BFF）+ `msg-gateway:8084/9101`（WS、presence、push gRPC）；旧 `gateway` 已删除；
+- 配置：`agents-im-etc` 重建（新增 api-gateway/msg-gateway 配置），`routes.yaml` 只挂 api-gateway；
+- msg-rpc push target 改为 `msg-gateway-headless:9101`，重启后 gRPC 连接 ESTABLISHED；
+- ingress：`/ws` → msg-gateway，其余 → api-gateway；Cloudflare Tunnel 指向本机 Traefik 不变；
+- 冒烟：登录 200、`/ws` 101、发消息 200、WS 收到二进制 push（`msg_...`）；
+- 部署顺序：先缩容旧 gateway 释放 hostNetwork 8080/8084/9101，再起新 Deployment，最后删旧资源；
+- 注意：`deploy/k8s/deployments.yaml` 的镜像 tag 是 `__IMAGE_TAG_REQUIRED__` 占位符，直接 `kubectl apply` 会把所有服务打成无效镜像；本次改为只 apply 两个新 Deployment 并替换 tag。
