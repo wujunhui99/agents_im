@@ -94,6 +94,21 @@ describe('language switching', () => {
 });
 
 describe('translation helpers', () => {
+  it('localizes profile gender and country/region copy', () => {
+    expect(translate('zh-CN', 'me.gender.male')).toBe('男');
+    expect(translate('zh-CN', 'me.gender.female')).toBe('女');
+    expect(translate('zh-CN', 'me.gender.unknown')).toBe('保密');
+    expect(translate('en-US', 'me.gender.male')).toBe('Male');
+    expect(translate('en-US', 'me.gender.female')).toBe('Female');
+    expect(translate('en-US', 'me.gender.unknown')).toBe('Prefer not to say');
+    expect(translate('zh-CN', 'me.field.region')).toBe('国家或地区');
+    expect(translate('en-US', 'me.field.region')).toBe('Country or region');
+    expect(translate('zh-CN', 'me.region.noResults')).toBe('没有匹配的国家或地区');
+    expect(translate('en-US', 'me.region.noResults')).toBe('No matching country or region');
+    expect(translate('zh-CN', 'me.birthDate.future')).toBe('生日不能晚于今天');
+    expect(translate('en-US', 'me.birthDate.future')).toBe('Birth date cannot be in the future');
+  });
+
   it('interpolates named variables', () => {
     expect(translate('zh-CN', 'auth.code.sent', { email: 'a@b.test', minutes: 10 })).toBe(
       '验证码已发送至 a@b.test，10 分钟内有效',

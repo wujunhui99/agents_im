@@ -1115,8 +1115,9 @@ describe('WeChat-inspired app shell', () => {
     await user.click(screen.getByRole('button', { name: '编辑个人资料' }));
     await user.clear(screen.getByLabelText('昵称'));
     await user.type(screen.getByLabelText('昵称'), 'Alice Chen');
-    await user.clear(screen.getByLabelText('地区'));
-    await user.type(screen.getByLabelText('地区'), 'Hangzhou');
+    await user.click(screen.getByRole('combobox', { name: '国家或地区' }));
+    await user.type(screen.getByLabelText('搜索国家或地区'), '中国');
+    await user.click(screen.getByRole('option', { name: '中国' }));
     await user.clear(screen.getByLabelText('生日'));
     await user.type(screen.getByLabelText('生日'), '1995-05-02');
     await user.click(screen.getByRole('button', { name: '保存' }));
@@ -1125,10 +1126,10 @@ describe('WeChat-inspired app shell', () => {
       display_name: 'Alice Chen',
       gender: 'female',
       birth_date: '1995-05-02',
-      region: 'Hangzhou',
+      region: 'CN',
     });
     expect((await screen.findAllByText('Alice Chen')).length).toBeGreaterThan(0);
-    expect(screen.getByText('地区：Hangzhou')).toBeInTheDocument();
+    expect(screen.getByText('国家或地区：中国')).toBeInTheDocument();
   });
 
   it('keeps an uploaded avatar visible after remounting from the persisted session', async () => {
@@ -1451,7 +1452,7 @@ describe('WeChat-inspired app shell', () => {
     await user.click(screen.getByRole('tab', { name: /我的/i }));
 
     expect(screen.getByText('邮箱：alice@example.test')).toBeInTheDocument();
-    expect(screen.getByText('地区：Shanghai')).toBeInTheDocument();
+    expect(screen.getByText('国家或地区：Shanghai')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: '个人资料详情' })).not.toBeInTheDocument();
     expect(screen.queryByText('identifier')).not.toBeInTheDocument();
     expect(screen.queryByText('display_name')).not.toBeInTheDocument();
@@ -1461,7 +1462,7 @@ describe('WeChat-inspired app shell', () => {
     await user.click(screen.getByRole('button', { name: '编辑个人资料' }));
     expect(screen.getByLabelText('昵称')).toBeInTheDocument();
     expect(screen.getByLabelText('性别')).toBeInTheDocument();
-    expect(screen.getByLabelText('地区')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '国家或地区' })).toBeInTheDocument();
   });
 
   it('opens feedback from Me as a dedicated route and returns with browser back', async () => {
