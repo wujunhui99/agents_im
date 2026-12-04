@@ -187,6 +187,13 @@ spec:
             name: api-gateway
             port:
               number: 8080
+      - path: /credit
+        pathType: Prefix
+        backend:
+          service:
+            name: credit
+            port:
+              number: 8092
       - path: /groups
         pathType: Prefix
         backend:

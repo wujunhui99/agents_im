@@ -1,0 +1,20 @@
+Name: credit
+Host: 0.0.0.0
+Port: 8092
+
+# 本地开发：与其它服务共享同一个 PostgreSQL；credit 表在 credit schema。
+DataSource: ${DATABASE_URL}
+
+# 与 identity-rpc / api-gateway 相同的 HS256 secret。本地默认值与
+# etc/api-gateway.yaml 对齐，便于直接发 test token。
+Auth:
+  AccessSecret: dev-jwt-secret-change-me
+  AccessExpire: 86400
+
+# 服务间共享 secret（admin 使用 X-Admin-Token，业务内部调用使用
+# X-Internal-Token）。生产值由 agents-im-secrets 注入，见 deploy/k8s/etc/credit.yaml。
+Admin:
+  Token: dev-credit-admin-token-change-me
+
+Internal:
+  Token: dev-credit-internal-token-change-me

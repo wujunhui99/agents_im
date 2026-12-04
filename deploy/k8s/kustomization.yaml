@@ -31,6 +31,7 @@ configMapGenerator:
       - etc/oauth.yaml
       - etc/resource-rpc.yaml
       - etc/admin-rpc.yaml
+      - etc/credit.yaml
   # api-gateway HTTP 路由表：单独一个 ConfigMap，挂载为 /config/routes.yaml，
   # api-gateway 进程热加载；改路由不需要重新构建镜像。msg-gateway 不读 routes。
   - name: agents-im-routes

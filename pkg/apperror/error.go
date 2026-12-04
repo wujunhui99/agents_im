@@ -19,8 +19,12 @@ const (
 	// "组织成员已满" instead of a generic duplicate error.
 	CodeOrgMemberLimitReached Code = "ORG_MEMBER_LIMIT_REACHED"
 	CodeRateLimited           Code = "RATE_LIMITED"
-	CodeServiceUnavailable    Code = "SERVICE_UNAVAILABLE"
-	CodeInternal              Code = "INTERNAL"
+	// CodeInsufficientCredit is a spend/revoke that would take an account's
+	// available balance below zero. It is distinct from a generic conflict so
+	// clients can surface "余额不足" without string matching.
+	CodeInsufficientCredit Code = "INSUFFICIENT_CREDIT"
+	CodeServiceUnavailable Code = "SERVICE_UNAVAILABLE"
+	CodeInternal           Code = "INTERNAL"
 )
 
 type Error struct {
@@ -80,6 +84,11 @@ func OrgMemberLimitReached(message string) *Error {
 	return New(CodeOrgMemberLimitReached, message)
 }
 
+// InsufficientCredit reports that a credit debit exceeds the available balance.
+func InsufficientCredit(message string) *Error {
+	return New(CodeInsufficientCredit, message)
+}
+
 func RateLimited(message string) *Error {
 	return New(CodeRateLimited, message)
 }
@@ -120,7 +129,7 @@ func HTTPStatus(err error) int {
 		return http.StatusForbidden
 	case CodeNotFound:
 		return http.StatusNotFound
-	case CodeAlreadyExists, CodeOrgMemberLimitReached:
+	case CodeAlreadyExists, CodeOrgMemberLimitReached, CodeInsufficientCredit:
 		return http.StatusConflict
 	case CodeRateLimited:
 		return http.StatusTooManyRequests
