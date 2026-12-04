@@ -509,7 +509,7 @@ update profiles
 set avatar_url = $2, updated_at = now()
 where account_id = $1
   and coalesce(avatar_url, '') = ''
-  and avatar_media_id is null`, accountID, avatarURL)
+  and (avatar_media_id is null or avatar_media_id = 0)`, accountID, avatarURL)
 	return err
 }
 
