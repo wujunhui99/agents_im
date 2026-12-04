@@ -135,6 +135,13 @@ spec:
             name: msg-gateway
             port:
               number: 8084
+      - path: /organizations
+        pathType: Prefix
+        backend:
+          service:
+            name: api-gateway
+            port:
+              number: 8080
       - path: /
         pathType: Prefix
         backend:
