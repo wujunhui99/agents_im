@@ -47,7 +47,10 @@ def main() -> int:
         return reporter.finish()
 
     payload = response.json()
-    if response.status == 200 and isinstance(payload, dict) and payload.get("status") == "ok":
+    health_status = payload.get("status") if isinstance(payload, dict) else None
+    if isinstance(payload, dict) and isinstance(payload.get("data"), dict):
+        health_status = payload["data"].get("status", health_status)
+    if response.status == 200 and health_status == "ok":
         reporter.pass_("healthz")
     else:
         reporter.fail("healthz", f"status={response.status} body={response.text()}")
