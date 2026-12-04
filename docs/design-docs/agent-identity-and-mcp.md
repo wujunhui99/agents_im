@@ -467,6 +467,24 @@ Access token 复用 `pkg/auth/token` 的 HS256 基础设施（与人类/Agent �
 - 不新增任何明文 token/code/secret 列；
 - 从 `agent_credentials` 幂等回填 `oauth_clients`（已上线 Agent 立刻可用 client_credentials）。
 
+### 12.6.1 Agent client provisioning 不变量（039）
+
+`oauth_tokens.client_id` 外键到 `oauth_clients(client_id)`，所以**任何写
+`agent_credentials` 的路径都必须在同一事务内 upsert 对应 `oauth_clients` 行**：
+
+- `POST /agent/auth/register` 与 `POST /agent/credentials/rotate` 的模型层
+  `UpsertCredential` / `RotateCredential` 在同一个事务里写
+  `source='agent'` 行：`client_secret_post`、`["client_credentials"]`、
+  `account_id` = 内部 account_id、`client_name` = `profiles.display_name`；
+- 冲突更新只改 agent 行的 scopes/client_name/account_id，并用
+  `where source='agent'` 保护 DCR/CIMD 行；已有 `redirect_uris` /
+  `grant_types` / auth method 保留，轮换不会抹掉交互式 authorization_code 配置；
+- OAuth token 端点对历史缺失行做一次自愈 upsert，避免把缺失行变成
+  `oauth_tokens` 的外键 500；
+- `db/migrations/039_oauth_agent_client_backfill.sql` 从
+  `agent_credentials + accounts + profiles` 幂等回填存量缺失行，已存在 client
+  （含 DCR/CIMD）一律不覆盖。
+
 ### 12.7 部署
 
 | 服务 | 镜像 | 端口 | 配置 |

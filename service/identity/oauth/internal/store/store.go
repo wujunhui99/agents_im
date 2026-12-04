@@ -179,6 +179,12 @@ type Store interface {
 	// UpsertClientMetadata stores metadata resolved from a CIMD document. It
 	// never overwrites an Agent or DCR client.
 	UpsertClientMetadata(ctx context.Context, client Client) error
+	// EnsureAgentClient provisions the oauth_clients row for an already
+	// authenticated Agent credential when it is missing. It is defense in depth
+	// for rows created before registration/rotation became transactional
+	// (migration 039 backfills the remaining ones) and never overwrites a
+	// DCR/CIMD client.
+	EnsureAgentClient(ctx context.Context, credential Credential) error
 	FindCredential(ctx context.Context, clientID string) (*Credential, error)
 	FindAccount(ctx context.Context, accountID string) (*Account, error)
 	// FindHumanAccountByPublicID resolves the human behind the /auth/login

@@ -211,6 +211,13 @@ authorize 与 token 端点只要发现 `client_id` 是 HTTPS URL，就拉取该�
 `client_credentials` 只允许 `source='agent'`；DCR/CIMD 客户端即使拿到 client_id
 也无法使用它。
 
+Agent client 必须在注册 / 轮换 `agent_credentials` 的同一事务内 upsert
+`oauth_clients`（`source='agent'`、`client_secret_post`、
+`["client_credentials"]`），否则 `oauth_tokens.client_id` 外键会让换 token 500。
+迁移 `039_oauth_agent_client_backfill.sql` 幂等回填 034 之后注册/轮换留下的缺失
+行；回填/运行时的 upsert 都以 `where source='agent'` / `on conflict do nothing`
+保护已有的 DCR/CIMD 行。
+
 ### 5.2 authorize
 
 1. `client_id` 是 HTTPS URL → CIMD 拉取/缓存；否则查 `oauth_clients`；

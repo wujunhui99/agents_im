@@ -405,3 +405,42 @@ func TestAccountIdentitiesMigrationAddsOIDCLinkage(t *testing.T) {
 
 	}
 }
+
+// 039 回填修复上线前注册/轮换留下的缺失 Agent client：从 agent_credentials +
+// accounts（+ profiles 取展示名）生成 source='agent' 的 oauth_clients 行，且只
+// 做 INSERT ... ON CONFLICT DO NOTHING，绝不覆盖已存在的 Agent/DCR/CIMD client。
+func TestOAuthAgentClientBackfillMigrationOnlyInsertsMissingRows(t *testing.T) {
+	migration := readMigration(t, "039_oauth_agent_client_backfill.sql")
+	lower := strings.ToLower(migration)
+
+	for _, fragment := range []string{
+		"insert into oauth_clients",
+		"from agent_credentials c",
+		"join accounts a",
+		"a.account_type = 2",
+		"left join profiles p",
+		"'[\"client_credentials\"]'::jsonb",
+		"'client_secret_post'",
+		"'agent'",
+		"where c.revoked_at is null",
+		"on conflict (client_id) do nothing",
+	} {
+		if !strings.Contains(lower, strings.ToLower(fragment)) {
+			t.Fatalf("migration 039 is missing %q", fragment)
+		}
+	}
+
+	// 回填必须幂等：冲突时不能更新已有行（尤其不能把 DCR/CIMD 改成 agent）。
+	for _, forbidden := range []string{
+		"do update",
+		"drop table",
+		"truncate",
+	} {
+		if strings.Contains(lower, forbidden) {
+			t.Fatalf("migration 039 must not contain %q", forbidden)
+		}
+	}
+	if !strings.Contains(migration, "回滚") {
+		t.Fatal("migration 039 is missing a rollback note")
+	}
+}

@@ -142,6 +142,37 @@ where oauth_clients.source = 'cimd'`,
 	return nil
 }
 
+// EnsureAgentClient inserts the source='agent' oauth_clients row for an
+// authenticated agent credential when it does not exist yet. Registration and
+// rotation write this row in the same transaction as agent_credentials, and
+// migration 039 backfills older rows; this is defense in depth so a missed
+// historical path cannot turn a client_credentials request into a foreign-key
+// 500 on oauth_tokens.client_id.
+//
+// ON CONFLICT DO NOTHING keeps an existing Agent client (including its
+// authorization_code redirect_uris/grant_types) and any DCR/CIMD row untouched.
+func (p *Postgres) EnsureAgentClient(ctx context.Context, credential Credential) error {
+	if _, err := p.db.ExecContext(ctx, `
+insert into oauth_clients
+  (client_id, account_id, client_name, redirect_uris, grant_types, scopes,
+   token_endpoint_auth_method, source, revoked_at)
+values (
+  $1, $2,
+  coalesce((select display_name from profiles where account_id = $2), ''),
+  '[]'::jsonb,
+  '["client_credentials"]'::jsonb,
+  $3,
+  'client_secret_post',
+  'agent',
+  null
+)
+on conflict (client_id) do nothing`,
+		credential.ClientID, credential.AccountID, credential.Scopes); err != nil {
+		return fmt.Errorf("oauth store: ensure agent client: %w", err)
+	}
+	return nil
+}
+
 func encodeClientLists(client Client) (string, string, error) {
 	redirectJSON, err := json.Marshal(client.RedirectURIs)
 	if err != nil {
