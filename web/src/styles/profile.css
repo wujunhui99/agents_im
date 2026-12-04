@@ -167,25 +167,36 @@
   pointer-events: none;
 }
 
+/*
+ * 面板通过 portal 挂在 document.body 下、使用 fixed 定位，因此不受
+ * .md-card/.page-stack 的 overflow: hidden 裁剪；z-index 需要高于卡片、
+ * 底部 tab bar 和编辑卡片里的按钮。
+ * 具体 left/top/bottom/width/max-height 由 RegionSelect 按触发按钮的
+ * getBoundingClientRect() 与视口可用空间内联设置；这里的值只是兜底。
+ */
 .region-field-popover {
-  position: absolute;
-  z-index: 30;
-  top: calc(100% + 6px);
-  left: 0;
-  right: 0;
+  position: fixed;
+  z-index: 1000;
   display: flex;
   flex-direction: column;
-  max-height: 300px;
+  max-height: min(320px, 40vh);
   border: 1px solid rgba(113, 122, 117, 0.18);
   border-radius: var(--md-shape-corner-medium);
   background: var(--md-sys-color-surface);
   box-shadow: 0 10px 30px rgba(16, 24, 20, 0.18);
   overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.region-field-popover--above {
+  box-shadow: 0 -10px 30px rgba(16, 24, 20, 0.16);
 }
 
 .region-field-search {
   position: sticky;
   top: 0;
+  z-index: 1;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -209,11 +220,18 @@
   color: color-mix(in srgb, var(--md-sys-color-on-surface-variant), transparent 25%);
 }
 
+/*
+ * flex: 1 + min-height: 0 让列表吃掉面板剩余高度并在内部滚动，
+ * 搜索框固定在顶部；面板自身的高度由内联 max-height 限制。
+ */
 .region-field-list {
+  flex: 1 1 auto;
+  min-height: 0;
   margin: 0;
   padding: 4px;
   list-style: none;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .region-field-option {
