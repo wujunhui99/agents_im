@@ -129,7 +129,16 @@ def main() -> int:
         payload = rpc_payload(response)
         transport_error = rpc_error(payload)
         result = payload.get("result") if isinstance(payload, dict) else None
-        if response.status != 200 or transport_error or not isinstance(result, dict):
+        # L6: a valid token without the tool scope is rejected at the HTTP layer
+        # with 403 + insufficient_scope (not a 200-wrapped tool error). That is a
+        # token-scope SKIP, not a protocol failure.
+        if response.status == 403 and "insufficient_scope" in transport_error.lower():
+            reporter.skip(
+                "tools-call-list-conversations",
+                "MCP_TOKEN is valid but lacks the mcp:message.read scope (HTTP 403 "
+                "insufficient_scope); issue a token with that scope to exercise the tool call",
+            )
+        elif response.status != 200 or transport_error or not isinstance(result, dict):
             reporter.fail(
                 "tools-list",
                 f"status={response.status} rpc_error={transport_error!r} body={response.text()}",
@@ -203,7 +212,16 @@ def main() -> int:
         payload = rpc_payload(response)
         transport_error = rpc_error(payload)
         result = payload.get("result") if isinstance(payload, dict) else None
-        if response.status != 200 or transport_error or not isinstance(result, dict):
+        # L6: a valid token without the tool scope is rejected at the HTTP layer
+        # with 403 + insufficient_scope (not a 200-wrapped tool error). That is a
+        # token-scope SKIP, not a protocol failure.
+        if response.status == 403 and "insufficient_scope" in transport_error.lower():
+            reporter.skip(
+                "tools-call-list-conversations",
+                "MCP_TOKEN is valid but lacks the mcp:message.read scope (HTTP 403 "
+                "insufficient_scope); issue a token with that scope to exercise the tool call",
+            )
+        elif response.status != 200 or transport_error or not isinstance(result, dict):
             reporter.fail(
                 "tools-call-list-conversations",
                 f"status={response.status} rpc_error={transport_error!r} body={response.text()}",

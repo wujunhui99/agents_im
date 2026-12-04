@@ -34,6 +34,7 @@
 - [message-transfer-worker.md](./message-transfer-worker.md)：Message Transfer worker 第一阶段事件消费、投递调度和重试契约
 - [gateway-push-delivery.md](./gateway-push-delivery.md)：Gateway push delivery 第一阶段 dispatcher、server push envelope 和 in-memory fanout
 - [gateway-split.md](./gateway-split.md)：把合并版 `service/gateway` 拆成无状态 `api-gateway`（REST BFF）与有状态 `msg-gateway`（WS + push gRPC）的边界、端口、配置、迁移与回滚（#704）
+- [platform-hardening-l6.md](./platform-hardening-l6.md)：L6 平台加固 — api-gateway 真实依赖 `/readyz`、MCP token 撤销 30s 缓存、429 + Retry-After、403 `insufficient_scope`、`/metrics` 收内网（issue #704）
 - [admin-alignment.md](./admin-alignment.md)：admin console 对齐 email-only 身份与 public id（hum_/grp_/msg_）、下线 Task Reports/Observability、保留功能清单/API 变更/数据来源（issue #704）
 - [admin-config.md](./admin-config.md)：admin「配置」只读查看 ConfigMaps/Secrets、Secret 掩码与不返回值、in-cluster RBAC、审计与风险（issue #704）
 - [transfer-gateway-dispatcher.md](./transfer-gateway-dispatcher.md)：Transfer worker 到 Gateway delivery dispatcher 的本进程适配器契约

@@ -41,6 +41,9 @@ type Config struct {
 	// SessionCache is the process-local positive jti cache (see pkg/gateway).
 	SessionCache gateway.SessionCacheConfig
 
+	// Readiness controls the real dependency checks behind GET /readyz.
+	Readiness ReadinessConfig `json:",optional"`
+
 	// Tracing is driven by AGENTS_IM_* env injected by the ConfigMap.
 	Tracing observability.TracingConfig `json:",optional"`
 
@@ -53,4 +56,21 @@ type Config struct {
 	Msg           msgconfig.Config
 	Admin         adminconfig.Config
 	Media         mediaconfig.Config
+}
+
+// ReadinessConfig tunes the /readyz dependency probe (issue #704 L6).
+//
+// The gateway never owns PostgreSQL, so readiness only probes what the process
+// actually uses: one TCP dial per distinct downstream RPC address plus a Redis
+// PING for the jti session store. Dial/ping attempts run concurrently and are
+// capped by TimeoutMillis; /healthz stays a pure process-liveness probe.
+type ReadinessConfig struct {
+	// TimeoutMillis caps each TCP dial and the Redis PING (default 400ms).
+	TimeoutMillis int `json:",default=400"`
+
+	// OptionalDependencies names dependencies whose failure is reported in the
+	// /readyz checks but does not turn the report into 503. Names are the
+	// logical domains used in the check names: identity, social, messages,
+	// admin, resource, redis. Everything not listed here is required.
+	OptionalDependencies []string `json:",optional"`
 }

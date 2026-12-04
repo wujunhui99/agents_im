@@ -43,3 +43,14 @@
 4. 探测失败应让 `/readyz` 返回 503（`health.Readiness` 已支持：任一 check 非 `ready` 即 `not_ready` → handler 返回 503）。
 
 > 实现这些探测会改动每个服务的就绪构造（需把 db/redis/kafka 句柄引入就绪路径），属独立改动，不在本审计范围内。本表为后续实现的依据。
+
+## L6 更新（2026-12-05，issue #704）
+
+- `api-gateway` 的 `/readyz` 已从静态 `http_domains: wired` 改为真实探测：
+  每个下游 RPC 目标一次 TCP dial（默认 400ms，并发）+ Redis `PING`；required
+  失败 → 503，optional 失败只报告不降级。api-gateway 不持有 PG，因此不探测 PG。
+  实现见 `service/api-gateway/internal/ready`，配置见 `Readiness`。
+- `mcp-gateway` 的 `/readyz` 原本已 ping PostgreSQL；本轮为它的 token 撤销查询
+  增加 30s 进程内 TTL 缓存，避免 PG 抖动放大为 MCP 全 503。
+- 其余服务（rpc 系）的 `/readyz` 缺口保持不变，仍按本文档「缺口与建议」推进。
+- `/healthz` 在所有 gateway 上仍是纯进程存活探测。

@@ -45,8 +45,16 @@ func New(rps float64, burst, maxBuckets int) *Limiter {
 
 // Allow consumes one token for (agentID, tool). It never blocks.
 func (l *Limiter) Allow(agentID, tool string) bool {
+	allowed, _ := l.AllowWithRetry(agentID, tool)
+	return allowed
+}
+
+// AllowWithRetry consumes one token and, when the bucket is empty, reports how
+// long the caller should wait before retrying. The duration is rounded up to a
+// whole second by the caller for the Retry-After header.
+func (l *Limiter) AllowWithRetry(agentID, tool string) (bool, time.Duration) {
 	if l == nil || l.rps <= 0 || l.burst <= 0 {
-		return true
+		return true, 0
 	}
 	key := agentID + "\x00" + tool
 	l.mu.Lock()
@@ -62,7 +70,25 @@ func (l *Limiter) Allow(agentID, tool string) bool {
 		l.buckets[key] = entry
 	}
 	entry.lastSeen = now
-	return entry.limiter.AllowN(now, 1)
+	if entry.limiter.AllowN(now, 1) {
+		return true, 0
+	}
+	return false, l.retryAfterLocked(entry, now)
+}
+
+// retryAfterLocked estimates the time until one token is available again:
+// (1 - tokens) / rps, at least one second so clients do not hot-loop.
+func (l *Limiter) retryAfterLocked(entry *bucket, now time.Time) time.Duration {
+	tokens := entry.limiter.TokensAt(now)
+	need := 1 - tokens
+	if need <= 0 {
+		return time.Second
+	}
+	delay := time.Duration(float64(need) / float64(l.rps) * float64(time.Second))
+	if delay < time.Second {
+		delay = time.Second
+	}
+	return delay
 }
 
 // Len reports the current bucket count (tests/metrics).

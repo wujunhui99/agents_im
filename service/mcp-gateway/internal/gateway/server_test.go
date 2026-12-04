@@ -398,26 +398,27 @@ func TestSendMessageUsesTokenSenderAndAudits(t *testing.T) {
 	}
 }
 
-func TestScopeDenialAndAudit(t *testing.T) {
+func TestScopeDenialIs403InsufficientScopeAndAudits(t *testing.T) {
 	env := newTestEnv(t)
 	rec, response := env.mcpCall(t, env.accessToken(t, "mcp:message.read"), "tools/call", map[string]any{
 		"name":      "send_message",
 		"arguments": map[string]any{"to": "hum_BBBBBBBBBBBBBBBBBBBBBB", "content": "nope", "client_msg_id": "cmid-1"},
 	})
-	if rec.Code != http.StatusOK || response.Error != nil {
-		t.Fatalf("tools/call transport = %d %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("tools/call transport = %d body=%s", rec.Code, rec.Body.String())
 	}
-	var result struct {
-		IsError bool `json:"isError"`
-		Content []struct {
-			Text string `json:"text"`
-		} `json:"content"`
+	challenge := rec.Header().Get("WWW-Authenticate")
+	if !strings.Contains(challenge, `error="insufficient_scope"`) {
+		t.Fatalf("WWW-Authenticate = %q", challenge)
 	}
-	if err := json.Unmarshal(response.Result, &result); err != nil {
-		t.Fatalf("decode result: %v", err)
+	if !strings.Contains(challenge, `scope="mcp:message.write"`) {
+		t.Fatalf("WWW-Authenticate = %q", challenge)
 	}
-	if !result.IsError || !strings.Contains(result.Content[0].Text, "mcp:message.write") {
-		t.Fatalf("scope denial result = %s", response.Result)
+	if response.Error == nil || !strings.Contains(response.Error.Message, "insufficient_scope") {
+		t.Fatalf("JSON-RPC error = %+v body=%s", response.Error, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"code":"insufficient_scope"`) {
+		t.Fatalf("structured scope code missing: %s", rec.Body.String())
 	}
 	record := env.audit.last(t)
 	if record.Status != store.StatusDenied || record.ErrorCode != "insufficient_scope" {
@@ -425,11 +426,10 @@ func TestScopeDenialAndAudit(t *testing.T) {
 	}
 }
 
-func TestRateLimitAndAudit(t *testing.T) {
+func TestRateLimitReturns429WithRetryAfterAndAudits(t *testing.T) {
 	env := newTestEnv(t, func(cfg *config.Config) {
 		cfg.RateLimit = config.RateLimitConfig{RPS: 0.001, Burst: 1, MaxBuckets: 100}
 	})
-	// Rebuild with a fresh limiter honouring the config (New creates it).
 	tokenValue := env.accessToken(t, "mcp:message.write mcp:group.read")
 	args := map[string]any{
 		"name":      "list_groups",
@@ -437,21 +437,25 @@ func TestRateLimitAndAudit(t *testing.T) {
 	}
 	rec, response := env.mcpCall(t, tokenValue, "tools/call", args)
 	if rec.Code != http.StatusOK || response.Error != nil {
-		t.Fatalf("first call = %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("first (within limit) call = %d %s", rec.Code, rec.Body.String())
 	}
 	rec, response = env.mcpCall(t, tokenValue, "tools/call", args)
-	if rec.Code != http.StatusOK || response.Error != nil {
-		t.Fatalf("second call transport = %d %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("second call status = %d, want 429 (body=%s)", rec.Code, rec.Body.String())
 	}
-	var result struct {
-		IsError bool `json:"isError"`
-		Content []struct {
-			Text string `json:"text"`
-		} `json:"content"`
+	retryAfter := rec.Header().Get("Retry-After")
+	if retryAfter == "" {
+		t.Fatal("429 response is missing Retry-After")
 	}
-	_ = json.Unmarshal(response.Result, &result)
-	if !result.IsError || !strings.Contains(result.Content[0].Text, "too many calls") {
-		t.Fatalf("rate limit result = %s", response.Result)
+	seconds, err := time.ParseDuration(retryAfter + "s")
+	if err != nil || seconds < time.Second {
+		t.Fatalf("Retry-After = %q, want a positive number of seconds", retryAfter)
+	}
+	if response.Error == nil || !strings.Contains(response.Error.Message, "RATE_LIMITED") {
+		t.Fatalf("JSON-RPC error = %+v body=%s", response.Error, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"code":"RATE_LIMITED"`) || !strings.Contains(rec.Body.String(), `"retry_after"`) {
+		t.Fatalf("structured rate-limit payload missing: %s", rec.Body.String())
 	}
 	if got := env.audit.last(t); got.Status != store.StatusRateLimited || got.ErrorCode != "rate_limited" {
 		t.Fatalf("audit record = %+v", got)
@@ -553,5 +557,23 @@ func TestProtectedResourceMetadata(t *testing.T) {
 	servers, _ := meta["authorization_servers"].([]any)
 	if len(servers) != 1 || servers[0] != testIssuer {
 		t.Fatalf("authorization_servers = %v", meta["authorization_servers"])
+	}
+}
+
+func TestOversizedMCPRequestBodyIs413(t *testing.T) {
+	env := newTestEnv(t)
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_groups","arguments":{"pad":"` +
+		strings.Repeat("a", 1<<20) + `"}}}`
+	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Mcp-Protocol-Version", "2026-07-28")
+	req.Header.Set("Mcp-Method", "tools/call")
+	req.Header.Set("Mcp-Name", "list_groups")
+	req.Header.Set("Authorization", "Bearer "+env.accessToken(t, "mcp:group.read"))
+	rec := httptest.NewRecorder()
+	env.handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413 (body=%s)", rec.Code, rec.Body.String())
 	}
 }

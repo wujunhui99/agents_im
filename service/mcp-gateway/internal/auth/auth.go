@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -46,6 +47,27 @@ func SessionFrom(ctx context.Context) (Session, bool) {
 	return session, ok
 }
 
+// ScopeError reports an authenticated token whose granted MCP scopes are
+// insufficient for the request. The HTTP middleware maps it to 403 with an
+// RFC 6750 insufficient_scope challenge; it must never surface as a 401.
+type ScopeError struct {
+	// Required holds the scopes needed for the request, when the transport
+	// layer knows them (tools/call). It may be empty for a token that grants no
+	// MCP scope at all.
+	Required []string
+	Message  string
+}
+
+func (e *ScopeError) Error() string {
+	if e == nil {
+		return ""
+	}
+	if strings.TrimSpace(e.Message) != "" {
+		return e.Message
+	}
+	return "token does not grant the required MCP scope"
+}
+
 // RevocationChecker reports whether an access token hash is still active
 // (not revoked, not expired). *store.Postgres implements it.
 type RevocationChecker interface {
@@ -79,12 +101,24 @@ func (v *Validator) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		session, err := v.Authenticate(r)
 		if err != nil {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			var scopeErr *ScopeError
+			if errors.As(err, &scopeErr) {
+				// The token is valid but cannot do what was asked: RFC 6750
+				// says 403 + insufficient_scope, never a 401 invalid_token.
+				w.Header().Set("WWW-Authenticate", v.scopeChallenge(scopeErr.Required))
+				w.WriteHeader(http.StatusForbidden)
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"error":             "insufficient_scope",
+					"error_description": err.Error(),
+				})
+				return
+			}
 			status := http.StatusUnauthorized
 			if appErr := apperror.From(err); appErr != nil && appErr.Code == apperror.CodeServiceUnavailable {
 				status = http.StatusServiceUnavailable
 			}
 			w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+v.resourceMetadataURL+`"`)
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(status)
 			body, _ := json.Marshal(map[string]string{
 				"error":             "invalid_token",
@@ -95,6 +129,35 @@ func (v *Validator) Middleware(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r.WithContext(WithSession(r.Context(), session)))
 	})
+}
+
+// ScopeChallenge renders the RFC 6750 insufficient_scope challenge for a
+// missing-scope response. Exported so the MCP transport-layer guard (which knows
+// the tool's required scope) emits exactly the same header.
+func (v *Validator) ScopeChallenge(required []string) string {
+	return v.scopeChallenge(required)
+}
+
+func (v *Validator) scopeChallenge(required []string) string {
+	challenge := `Bearer error="insufficient_scope"`
+	if scopes := normalizeScopes(required); scopes != "" {
+		challenge += `, scope="` + scopes + `"`
+	}
+	return challenge + `, resource_metadata="` + v.resourceMetadataURL + `"`
+}
+
+func normalizeScopes(scopes []string) string {
+	seen := make(map[string]bool, len(scopes))
+	normalized := make([]string, 0, len(scopes))
+	for _, value := range scopes {
+		value = strings.TrimSpace(value)
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		normalized = append(normalized, value)
+	}
+	return strings.Join(normalized, " ")
 }
 
 // Authenticate validates the bearer token end to end.
@@ -123,7 +186,7 @@ func (v *Validator) Authenticate(r *http.Request) (Session, error) {
 		return Session{}, apperror.Unauthenticated("token issuer is not trusted")
 	}
 	if len(scope.Parse(claims.Scope)) == 0 {
-		return Session{}, apperror.Forbidden("token grants no MCP scope")
+		return Session{}, &ScopeError{Message: "token grants no MCP scope"}
 	}
 	hash := hashToken(raw)
 	if v.revocation != nil {

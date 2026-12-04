@@ -1,3 +1,9 @@
+# MCP 公网入口（issue #704）。
+#
+# 只暴露 MCP 协议路径，不再用 `/` catch-all：mcp-gateway 进程还提供 /metrics
+# （供集群内 Prometheus 直接抓取），catch-all 会把指标一起带到公网。这里没有
+# /metrics 规则，Traefik 对 mcp.agtim.xyz/metrics 直接返回 404；进程内
+# observability.PrivateMetricsHandler 再做一层「非集群来源一律 404」。
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -16,8 +22,17 @@ spec:
     - host: mcp.agtim.xyz
       http:
         paths:
-          - path: /
+          - path: /mcp
             pathType: Prefix
+            backend:
+              service:
+                name: mcp-gateway
+                port:
+                  number: 8090
+          # RFC 9728 protected-resource metadata 由 mcp-gateway 自己提供，
+          # MCP 客户端在授权前会拉取。
+          - path: /.well-known/oauth-protected-resource
+            pathType: Exact
             backend:
               service:
                 name: mcp-gateway

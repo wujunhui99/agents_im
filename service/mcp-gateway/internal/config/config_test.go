@@ -49,3 +49,21 @@ func TestValidateRequiresCoreFields(t *testing.T) {
 		t.Fatalf("valid config rejected: %v", err)
 	}
 }
+
+func TestTokenCacheDefaultsAndValidation(t *testing.T) {
+	cfg := Config{}.Normalize()
+	if cfg.TokenCache.MaxEntries != 10000 {
+		t.Fatalf("MaxEntries = %d, want 10000", cfg.TokenCache.MaxEntries)
+	}
+	if cfg.TokenCache.TTLMillis != 30000 {
+		t.Fatalf("TTLMillis = %d, want 30s default", cfg.TokenCache.TTLMillis)
+	}
+	if cfg.TokenCache.Disabled {
+		t.Fatal("token cache must be enabled by default")
+	}
+
+	disabled := Config{TokenCache: TokenCacheConfig{Disabled: true}}.Normalize()
+	if !disabled.TokenCache.Disabled || disabled.TokenCache.TTLMillis != 30000 {
+		t.Fatalf("disabled config = %+v", disabled.TokenCache)
+	}
+}

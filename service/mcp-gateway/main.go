@@ -95,12 +95,20 @@ func run(configFile string) {
 	)
 
 	tokens := token.NewHMACTokenManager(c.TokenAuth.AccessSecret, time.Hour)
+	// The revocation lookup is cached for TokenCache.TTLMillis (default 30s) so
+	// PostgreSQL jitter cannot amplify into MCP-wide 503s. /oauth/revoke is
+	// therefore visible on this gateway within that TTL, not instantly.
+	tokenCacheTTL := time.Duration(c.TokenCache.TTLMillis) * time.Millisecond
+	if c.TokenCache.Disabled {
+		tokenCacheTTL = 0
+	}
+	revocation := auth.NewCachedRevocationChecker(st, tokenCacheTTL, c.TokenCache.MaxEntries)
 	validator := auth.New(
 		tokens,
 		c.PublicURL,
 		c.IssuerURL,
 		c.PublicURL+"/.well-known/oauth-protected-resource",
-		st,
+		revocation,
 	)
 	srv := gateway.New(gateway.Options{
 		Config:    c,
@@ -119,7 +127,9 @@ func run(configFile string) {
 			health.ComponentCheck("message_backend", rpcBackend != nil, "configured"),
 		}
 	}))
-	mux.HandleFunc("GET /metrics", observability.MetricsHandler())
+	// /metrics is scrape-only: Prometheus inside the cluster gets the registry,
+	// a public/ingress request gets 404 (issue #704 L6).
+	mux.HandleFunc("GET /metrics", observability.PrivateMetricsHandler())
 
 	httpServer := &http.Server{
 		Addr:              c.Addr(),

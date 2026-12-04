@@ -186,3 +186,39 @@ func TestSessionContextRoundTrip(t *testing.T) {
 		t.Fatal("empty context must not report a session")
 	}
 }
+
+func TestMiddlewareWrites403InsufficientScopeForValidTokenWithoutScope(t *testing.T) {
+	validator, tokens := newValidator(nil)
+	handler := validator.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("handler must not run for a token without MCP scope")
+	}))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, requestWithToken(agentToken(t, tokens, "")))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	challenge := rec.Header().Get("WWW-Authenticate")
+	if !strings.Contains(challenge, `error="insufficient_scope"`) {
+		t.Fatalf("WWW-Authenticate = %q", challenge)
+	}
+	if !strings.Contains(challenge, "resource_metadata=") {
+		t.Fatalf("WWW-Authenticate = %q", challenge)
+	}
+	if !strings.Contains(rec.Body.String(), "insufficient_scope") {
+		t.Fatalf("body = %s", rec.Body.String())
+	}
+}
+
+func TestScopeChallengeIncludesScope(t *testing.T) {
+	validator, _ := newValidator(nil)
+	challenge := validator.ScopeChallenge([]string{"mcp:message.write", "mcp:group.read", "mcp:message.write"})
+	for _, want := range []string{
+		`Bearer error="insufficient_scope"`,
+		`scope="mcp:message.write mcp:group.read"`,
+		`resource_metadata="https://mcp.example/.well-known/oauth-protected-resource"`,
+	} {
+		if !strings.Contains(challenge, want) {
+			t.Fatalf("challenge %q missing %q", challenge, want)
+		}
+	}
+}

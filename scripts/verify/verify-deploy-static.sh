@@ -339,6 +339,8 @@ with open("deploy/k8s/ingress.yaml", encoding="utf-8") as f:
 # Route assertions below cover both public hosts (agtim lives in its own file).
 with open("deploy/k8s/ingress-agtim.yaml", encoding="utf-8") as f:
     docs += [doc for doc in yaml.safe_load_all(f) if doc]
+with open("deploy/k8s/ingress-mcp-agtim.yaml", encoding="utf-8") as f:
+    docs += [doc for doc in yaml.safe_load_all(f) if doc]
 
 
 def ingress_by_host(host):
@@ -477,6 +479,51 @@ for host, expectations in edge_expectations.items():
             )
             sys.exit(1)
 
+# --- /metrics must stay private (issue #704 L6) ---
+# No ingress rule may route /metrics to a backend: the public hosts must 404,
+# while Prometheus scrapes the pod/Service directly.
+for doc in docs:
+    if doc.get("kind") != "Ingress":
+        continue
+    name = doc.get("metadata", {}).get("name", "<unnamed>")
+    for rule in doc.get("spec", {}).get("rules", []) or []:
+        for item in rule.get("http", {}).get("paths", []) or []:
+            path = item.get("path", "")
+            if path == "/metrics" or path.startswith("/metrics/"):
+                print(f"{name}: /metrics must not be routed by a public ingress", file=sys.stderr)
+                sys.exit(1)
+
+mcp_ingress = next(
+    (
+        doc
+        for doc in docs
+        if doc.get("kind") == "Ingress" and doc.get("metadata", {}).get("name") == "agents-im-mcp"
+    ),
+    None,
+)
+if not mcp_ingress:
+    print("deploy/k8s/ingress-mcp-agtim.yaml: missing agents-im-mcp ingress", file=sys.stderr)
+    sys.exit(1)
+mcp_paths = [
+    item.get("path")
+    for rule in mcp_ingress.get("spec", {}).get("rules", []) or []
+    for item in rule.get("http", {}).get("paths", []) or []
+]
+if "/" in mcp_paths:
+    print("deploy/k8s/ingress-mcp-agtim.yaml: catch-all `/` exposes /metrics publicly", file=sys.stderr)
+    sys.exit(1)
+if "/mcp" not in mcp_paths:
+    print("deploy/k8s/ingress-mcp-agtim.yaml: /mcp route is required", file=sys.stderr)
+    sys.exit(1)
+if any("/metrics" in (path or "") for path in mcp_paths):
+    print("deploy/k8s/ingress-mcp-agtim.yaml: /metrics must not be exposed", file=sys.stderr)
+    sys.exit(1)
+if "agents-im-public-web-chain@kubernetescrd" not in mcp_ingress.get("metadata", {}).get("annotations", {}).get(
+    "traefik.ingress.kubernetes.io/router.middlewares", ""
+):
+    print("deploy/k8s/ingress-mcp-agtim.yaml: public MCP ingress must force HTTPS", file=sys.stderr)
+    sys.exit(1)
+
 with open("deploy/k8s/secrets.example.yaml", encoding="utf-8") as f:
     secrets_text = f.read()
 for required in ("DATABASE_URL", "REDIS_PASSWORD", "OBJECT_STORAGE_DRIVER", "OBJECT_STORAGE_ENDPOINT", "OBJECT_STORAGE_BUCKET", "OBJECT_STORAGE_REGION", "OBJECT_STORAGE_ACCESS_KEY_ID", "OBJECT_STORAGE_SECRET_ACCESS_KEY"):
@@ -484,6 +531,14 @@ for required in ("DATABASE_URL", "REDIS_PASSWORD", "OBJECT_STORAGE_DRIVER", "OBJ
         print(f"deploy/k8s/secrets.example.yaml: missing {required}", file=sys.stderr)
         sys.exit(1)
 PY
+
+# --- private metrics NetworkPolicy (issue #704 L6) ---
+# The web catch-all is the `/` backend for the public hosts; it must 404 /metrics
+# instead of falling back to index.html with 200.
+assert_present "-qF" web/nginx/default.conf -- "location = /metrics" "return 404;"
+assert_present "-q" deploy/k8s/kustomization.yaml -- "networkpolicy-metrics.yaml"
+assert_present "-qF" deploy/k8s/networkpolicy-metrics.yaml -- \
+  "kind: NetworkPolicy" "api-gateway" "mcp-gateway" "monitoring" "middleware" "8080" "8090"
 
 # --- deploy script smoke gates ---
 python3 - <<'PY'

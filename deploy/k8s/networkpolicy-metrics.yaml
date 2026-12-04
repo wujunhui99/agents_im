@@ -1,0 +1,57 @@
+# /metrics 收内网（issue #704 L6）。
+#
+# 指标只给集群内 Prometheus 抓取；公网入口已不再路由 /metrics，进程内
+# PrivateMetricsHandler 也会对非集群来源返回 404。这层 NetworkPolicy 是
+# 纵深防御：把 api-gateway / mcp-gateway 的入站限制在监控、路由和本命名空间。
+#
+# 注意：两个 Deployment 目前是 hostNetwork: true，k3s/kube-router 对
+# hostNetwork Pod 的 NetworkPolicy 执行不完整；该策略在去掉 hostNetwork
+# 后才会完整生效，因此不能把它当作 /metrics 唯一的隔离手段。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gateway-metrics-private
+  namespace: agents-im
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values:
+          - api-gateway
+          - mcp-gateway
+  policyTypes:
+    - Ingress
+  ingress:
+    # Prometheus 抓取（本集群监控在 middleware；monitoring 兼容标准命名）。
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values:
+                  - monitoring
+                  - middleware
+      ports:
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: 8090
+    # Traefik 转发公网 REST/MCP 流量。
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: 8090
+    # 同命名空间的健康检查/内部调用。
+    - from:
+        - podSelector: {}
+      ports:
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: 8090
