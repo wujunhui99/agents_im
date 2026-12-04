@@ -15,6 +15,7 @@ import (
 
 	appconfig "github.com/wujunhui99/agents_im/pkg/config"
 	"github.com/wujunhui99/agents_im/pkg/health"
+	"github.com/wujunhui99/agents_im/pkg/observability"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/application/port"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/config"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/infrastructure/persistence/discard"
@@ -164,6 +165,11 @@ func (c *ServiceContext) startProbeServer() error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", health.LivenessHandler("msg-rpc"))
 	mux.HandleFunc("GET /readyz", health.ReadinessHandler("msg-rpc", c.readinessChecks))
+	// /metrics exposes the shared business registry for in-cluster scrapers only
+	// (the probe listener is opt-in and usually bound to the pod IP). It is what
+	// makes the seq allocator counters observable:
+	// agents_im_seq_allocator_{redis,fallback,errors,wasted_seqs}_total.
+	mux.HandleFunc("GET /metrics", observability.PrivateMetricsHandler())
 	listener, err := net.Listen("tcp", listenOn)
 	if err != nil {
 		return err
@@ -181,8 +187,31 @@ func (c *ServiceContext) startProbeServer() error {
 
 // readinessChecks is the /readyz dependency report. The storage check is
 // backend-specific: a Redis backend pings Redis, the in-process backends are
-// always ready (they have no external dependency).
+// always ready (they have no external dependency). When the Redis seq allocator
+// is enabled it is reported too: required (fail-closed) by default, optional
+// when OnRedisError=fallback_postgres, because then a send still succeeds
+// through the conversation-row allocator.
 func (c *ServiceContext) readinessChecks(_ *http.Request) []health.Check {
+	checks := c.storageReadinessChecks()
+	if c.seqAllocator != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		err := c.seqAllocator.Ping(ctx)
+		cancel()
+		if err != nil {
+			if c.seqAllocatorFallback {
+				checks = append(checks, health.OptionalComponentCheck("seq_allocator_redis", false, err.Error()))
+			} else {
+				checks = append(checks, health.ComponentCheck("seq_allocator_redis", false, err.Error()))
+			}
+		} else {
+			checks = append(checks, health.ComponentCheck("seq_allocator_redis", true, "ping ok"))
+		}
+	}
+	return checks
+}
+
+// storageReadinessChecks is the storage half of /readyz.
+func (c *ServiceContext) storageReadinessChecks() []health.Check {
 	switch storageBackend(c.StorageBackend) {
 	case backendRedis:
 		pinger, ok := c.Storage.(interface{ Ping(context.Context) error })

@@ -2559,3 +2559,16 @@ MaxAgeSeconds: 600
 - MCP 协议兼容：`SupportedProtocolVersions = 2026-07-28 / 2025-11-25 / 2025-06-18`，Codex 0.162 默认 legacy `initialize` 可用，无需环境变量；
 - Codex E2E：`codex mcp login agents-im --oauth-client-registration dcr` → 人类 cookie 授权 → `list_groups` 返回 `{"groups":[]}`；
 - CIMD 默认不对外声明（`OAUTH_CIMD_ENABLED` 未设置）；Worker 对 chatgpt.com 返回 403，Codex 使用 DCR。
+
+## 40. Redis seq 分配器（issue #704 方案 B）
+
+- 新增可配置 `SeqAllocator`（默认 `postgres`，行为不变）：`redis` 时每批一次
+  `INCRBY agents_im:seq:{conversation_id} N`，批量仍走 `writebatch` 3ms/32。
+- seq 不重号（INCRBY 原子，多实例安全）；失败/回滚不回滚 Redis → 允许空洞；
+  `max_seq` 仍由同事务 `AdvanceMaxSeq` 推进到已写水位，读路径不漏消息。
+- 幂等重放不消耗新 seq；默认 fail-closed，可选 `fallback_postgres`（回退前必须把
+  Redis 计数器抬到 PG 水位，`SyncAtLeast`，否则拒绝回退）。
+- 指标 `agents_im_seq_allocator_{redis,fallback,errors,wasted_seqs}_total`；
+  msg-rpc probe 新增只读 `/metrics`（集群内）。
+- **未消除行锁**：`AdvanceMaxSeq` 仍锁 `conversation_threads` 行；本机 c50/c200
+  压测未观察到可重复提升（详见 `docs/qa/msg-seq-allocator-redis.md` §8）。

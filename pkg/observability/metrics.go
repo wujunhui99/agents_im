@@ -55,6 +55,17 @@ const (
 	// SegmentSize 条消息才做一次 `update ... max_seq + N returning max_seq`。
 	MetricSeqSegmentAlloc = "agents_im_messages_seq_segment_alloc_total"
 
+	// Redis seq 分配器（issue #704 方案 B，SeqAllocator.Backend=redis）：
+	//   redis_total     每成功从 Redis 领到一个 seq 区间 +1（按批，不按消息）；
+	//   fallback_total  OnRedisError=fallback_postgres 时每次回退到 PG 行锁分配 +1；
+	//   errors_total    每次 Redis 分配失败 +1（fail 和 fallback 都计）；
+	//   wasted_seqs_total  Redis 已分配、但对应批次事务回滚而未写入的 seq 条数
+	//                   （INCRBY 不回滚，这些号成为空洞）。
+	MetricSeqAllocatorRedis      = "agents_im_seq_allocator_redis_total"
+	MetricSeqAllocatorFallback   = "agents_im_seq_allocator_fallback_total"
+	MetricSeqAllocatorErrors     = "agents_im_seq_allocator_errors_total"
+	MetricSeqAllocatorWastedSeqs = "agents_im_seq_allocator_wasted_seqs_total"
+
 	// WebSocket 二进制协议（issue #704 P2）：帧计数按方向/编码拆分，
 	// events_per_frame 直方图验证下行合并窗口的实际批大小。
 	MetricWSFrames         = "agents_im_ws_frames_total"
@@ -184,6 +195,26 @@ var (
 		Help: "Seq segments reserved from Postgres by the messages write path (writebatch.Config.SegmentSize; one update per segment).",
 	})
 
+	seqAllocatorRedis = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: MetricSeqAllocatorRedis,
+		Help: "Seq ranges (not messages) allocated from Redis INCRBY by the messages write path.",
+	})
+
+	seqAllocatorFallback = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: MetricSeqAllocatorFallback,
+		Help: "Batches whose Redis seq allocation failed and fell back to the Postgres conversation-row allocator (OnRedisError=fallback_postgres).",
+	})
+
+	seqAllocatorErrors = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: MetricSeqAllocatorErrors,
+		Help: "Redis seq allocation failures (counted for both fail-closed and fallback modes).",
+	})
+
+	seqAllocatorWastedSeqs = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: MetricSeqAllocatorWastedSeqs,
+		Help: "Seqs allocated from Redis INCRBY whose batch transaction rolled back (permanent holes; INCRBY is not rolled back).",
+	})
+
 	asyncWriteEnqueued = prometheus.NewCounter(prometheus.CounterOpts{
 		Name: MetricAsyncWriteEnqueued,
 		Help: "Messages accepted by the Redis-Stream async write producer (acked with seq 0).",
@@ -249,6 +280,10 @@ func init() {
 		pushBatchSize,
 		writeBatchSize,
 		seqSegmentAlloc,
+		seqAllocatorRedis,
+		seqAllocatorFallback,
+		seqAllocatorErrors,
+		seqAllocatorWastedSeqs,
 		asyncWriteEnqueued,
 		asyncWritePersisted,
 		asyncWriteDeduplicated,
@@ -362,6 +397,36 @@ func ObserveWriteBatch(size int) {
 // the old segment become holes).
 func RecordSeqSegmentAlloc() {
 	seqSegmentAlloc.Inc()
+}
+
+// RecordSeqAllocatorRedis counts one successfully allocated Redis seq range.
+// The label-free counter mirrors the Postgres seq segment counter: with the
+// default 3ms/32 write batch it grows once per batch, not once per message.
+func RecordSeqAllocatorRedis() {
+	seqAllocatorRedis.Inc()
+}
+
+// RecordSeqAllocatorFallback counts one batch that fell back to the Postgres
+// conversation-row allocator because Redis could not allocate
+// (SeqAllocator.OnRedisError=fallback_postgres).
+func RecordSeqAllocatorFallback() {
+	seqAllocatorFallback.Inc()
+}
+
+// RecordSeqAllocatorError counts one failed Redis seq allocation, regardless of
+// whether the batch then failed (fail) or fell back to Postgres.
+func RecordSeqAllocatorError() {
+	seqAllocatorErrors.Inc()
+}
+
+// RecordSeqAllocatorWastedSeqs counts seqs that Redis allocated but whose batch
+// transaction rolled back. INCRBY has no rollback (rolling it back would let a
+// concurrent writer reuse the numbers), so these seqs are permanent holes.
+func RecordSeqAllocatorWastedSeqs(n int64) {
+	if n <= 0 {
+		return
+	}
+	seqAllocatorWastedSeqs.Add(float64(n))
 }
 
 // RecordAsyncWriteEnqueued counts messages accepted by the async write producer.

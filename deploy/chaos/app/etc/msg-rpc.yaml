@@ -135,6 +135,25 @@ WriteBatch:
   # 回滚：SegmentSize: 0（或 env MESSAGES_WRITE_BATCH_SEGMENT_SIZE=0）。
   SegmentSize: 0
 
+# seq 分配器（issue #704 方案 B）：默认 postgres = 会话行锁 `max_seq + N`，行为不变。
+# redis = `INCRBY <KeyPrefix><conversation_id> N` 领号（多实例原子、不重号），
+# 批次仍在同一 PG 事务内插入并推进 max_seq；区别是 Redis 分配后 PG 写入失败不会回滚
+# 已领的 seq（避免并发重号），因此 seq 流允许空洞（客户端不得假设连续）。
+# 语义、限制与清理见 docs/qa/msg-seq-allocator-redis.md。
+# env 覆盖：MESSAGES_SEQ_ALLOCATOR_BACKEND / MESSAGES_SEQ_ALLOCATOR_ON_REDIS_ERROR /
+#          MESSAGES_SEQ_ALLOCATOR_REDIS_KEY_PREFIX。
+SeqAllocator:
+  Backend: ${MESSAGES_SEQ_ALLOCATOR_BACKEND}
+  Redis:
+    # 留空时回落到 CacheRedis / REDIS_ADDR / REDIS_PASSWORD / REDIS_DB。
+    Addr: ${REDIS_ADDR}
+    Password: ${REDIS_PASSWORD}
+    DB: ${REDIS_DB}
+    # 所有 seq 计数器 key 的前缀；多实例必须一致。压测用独立前缀，避免 Cleanup 误删。
+    KeyPrefix: "agents_im:seq:"
+  # Redis 分配失败：fail（默认，fail-closed，整批失败）| fallback_postgres（回退行锁）。
+  OnRedisError: fail
+
 # 存储后端（issue #704 压测对比）：postgres（默认）| redis | memory | discard。
 # 默认 postgres，行为不变；redis/memory/discard 只用于压测/单测，不用于生产默认。
 # env MESSAGES_STORAGE_BACKEND 覆盖 Backend（回滚：置空或 postgres）。
