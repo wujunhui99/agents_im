@@ -26,7 +26,6 @@ describe('MePage', () => {
     expect(screen.queryByText('user_id')).not.toBeInTheDocument();
     expect(screen.queryByText('1001')).not.toBeInTheDocument();
     expect(screen.getByText('邮箱：alice@example.test')).toBeInTheDocument();
-    expect(screen.getByText('账号类型：用户')).toBeInTheDocument();
     expect(screen.getByText('地区：Shanghai')).toBeInTheDocument();
   });
 

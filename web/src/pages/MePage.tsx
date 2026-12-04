@@ -7,7 +7,7 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { ListCard } from '../components/ui/ListCard';
 import { TextField } from '../components/ui/TextField';
-import { accountTypeLabel, avatarText, firstNonEmpty, profileDisplayName } from '../utils/profileDisplay';
+import { avatarText, firstNonEmpty, profileDisplayName } from '../utils/profileDisplay';
 
 type ProfileDraft = {
   display_name: string;
@@ -117,7 +117,6 @@ export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdat
         <div className="profile-main">
           <strong>{profileDisplayName(visibleProfile)}</strong>
           <p>邮箱：{visibleProfile.email ?? '未绑定'}</p>
-          <p>账号类型：{accountTypeLabel(visibleProfile.account_type)}</p>
           <p>地区：{visibleProfile.region}</p>
           {avatarStatus ? (
             <p className="profile-avatar-status" role="status">
