@@ -62,9 +62,11 @@ PROTO_DOMAINS = {
     "mail": "mailpb",
 }
 
-# Non-go-zero services whose main lives directly under service/<name>/ (cmd/ removed).
+# Edge services whose main lives directly under service/<name>/ (no domain/kind
+# split): the REST BFF and the stateful WebSocket gateway are separate binaries.
 FLAT_SERVICE_DIRS = {
-    "service/gateway/": "gateway",
+    "service/api-gateway/": "api-gateway",
+    "service/msg-gateway/": "msg-gateway",
 }
 
 # message-api 已退役（#463）：REST 入口归 service/msg/api。AI 托管运行时 + 开关 CRUD

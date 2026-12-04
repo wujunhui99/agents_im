@@ -1,0 +1,47 @@
+Name: msg-gateway
+Host: 0.0.0.0
+Port: 8084
+
+# 下行推送 gRPC server（03 §6.2）：msg-rpc 经 msg-gateway-headless 广播
+# BatchPushEvents，本实例只投递自己持有的连接。
+GatewayGRPC:
+  ListenOn: 0.0.0.0:9101
+
+# JWT + Redis 会话存储（jti）。api-gateway 用同一份 Auth/Redis 语义。
+Auth:
+  AccessSecret: ${JWT_ACCESS_SECRET}
+  AccessExpire: 86400
+Redis:
+  Addr: ${REDIS_ADDR}
+  Password: ${REDIS_PASSWORD}
+  DB: ${REDIS_DB}
+
+# jti 正向缓存（进程内 LRU）。TTLMillis=0 关闭（回滚开关）。
+SessionCache:
+  TTLMillis: 2000
+  MaxEntries: 20000
+
+Presence:
+  Driver: redis
+  HeartbeatTTLSeconds: 60
+  KeyPrefix: agents_im:presence
+
+# WS 命令代理：msg-gateway -> msg-rpc（拉取/已读），msg-rpc -> msg-gateway（BatchPushEvents）
+MsgRPC:
+  Target: dns:///msg-rpc:9098
+  Timeout: 5000
+
+GatewayWS:
+  AllowedOrigins:
+    - ${GATEWAY_WS_ALLOWED_ORIGINS}
+  AllowQueryToken: true
+  PingIntervalSeconds: 30
+  HeartbeatTimeoutSeconds: 75
+  CommandRateLimitPerSecond: 20
+  CommandRateLimitBurst: 40
+
+Telemetry:
+  Name: msg-gateway
+  Endpoint: ${AGENTS_IM_OTLP_ENDPOINT}
+  Sampler: 1.0
+  Batcher: otlpgrpc

@@ -11,10 +11,10 @@ import (
 
 	"github.com/redis/go-redis/v9"
 	appconfig "github.com/wujunhui99/agents_im/pkg/config"
+	"github.com/wujunhui99/agents_im/pkg/gateway/gatewayclient"
 	"github.com/wujunhui99/agents_im/pkg/idgen"
 	"github.com/wujunhui99/agents_im/pkg/observability"
 	"github.com/wujunhui99/agents_im/pkg/publicid/pg"
-	"github.com/wujunhui99/agents_im/service/gateway/gatewayclient"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/asyncwrite"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/config"
 	domainerrors "github.com/wujunhui99/agents_im/service/msg/rpc/internal/domain/errors"
@@ -185,7 +185,7 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	if err != nil {
 		log.Fatalf("build gateway push client: %v", err)
 	}
-	// gateway-headless 在 gateway 滚动期间可能暂时没有就绪端点（headless DNS
+	// msg-gateway-headless 在 msg-gateway 滚动期间可能暂时没有就绪端点（headless DNS
 	// 返回 NXDOMAIN），这里重试等待而不是直接退出，避免 msg-rpc 跟着 crashloop。
 	var startErr error
 	for attempt := 1; attempt <= 30; attempt++ {

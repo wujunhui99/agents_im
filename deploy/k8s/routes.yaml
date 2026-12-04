@@ -1,8 +1,8 @@
-# gateway HTTP 路由表（v2 契约 §4.2）。
+# api-gateway HTTP 路由表（v2 契约 §4.2）。
 #
 # 这份文件是 K8s ConfigMap `agents-im-routes` 的内容，挂载为 /config/routes.yaml，
-# 由 gateway 进程 fsnotify 热加载：改这里 + 滚动 ConfigMap 即可新增/调整路由，
-# 不需要重新构建 gateway。启动时文件缺失或校验失败 → gateway 启动失败；
+# 由 api-gateway 进程 fsnotify 热加载：改这里 + 滚动 ConfigMap 即可新增/调整路由，
+# 不需要重新构建 api-gateway。启动时文件缺失或校验失败 → api-gateway 启动失败；
 # 运行中热加载失败 → 保留上一份有效表，gateway_config_reload_total{result="failure"}+1。
 #
 # 字段：id / method / path（支持 :param）/ kind: rpc|handler /
@@ -17,7 +17,7 @@
 #   admin     -> admin.v1.Admin
 # 只允许这张白名单里的调用；service/call 写错会在加载阶段被拒绝。
 #
-# kind: handler 是逃生口：handler 名在 service/gateway/http_routes.go 里登记，
+# kind: handler 是逃生口：handler 名在 service/api-gateway/http_routes.go 里登记，
 # 表只决定是否启用、超时、限流与鉴权。凡是需要跨域编排 / 改写响应 DTO 的端点
 # 都保留为 handler，保证 HTTP 契约（含 snake_case 字段与 {code,message,data} 包封）
 # 与本轮改造前完全一致。

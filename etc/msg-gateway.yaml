@@ -1,0 +1,44 @@
+# msg-gateway 本地配置：WebSocket（8084）+ gateway.v1 下行推送 gRPC（9101）。
+# 鉴权/Redis 与 api-gateway 使用同一套 JWT + jti 会话语义。
+Name: msg-gateway
+Host: 0.0.0.0
+Port: 8084
+
+Auth:
+  AccessSecret: dev-jwt-secret-change-me
+  AccessExpire: 86400
+Redis:
+  Addr: 127.0.0.1:6379
+  DB: 0
+
+SessionCache:
+  TTLMillis: 2000
+  MaxEntries: 20000
+
+Presence:
+  Driver: redis
+  HeartbeatTTLSeconds: 60
+  KeyPrefix: agents_im:presence
+
+MsgRPC:
+  Target: 127.0.0.1:9098
+  Timeout: 5000
+
+GatewayWS:
+  AllowedOrigins:
+    - http://localhost:5173
+    - http://127.0.0.1:5173
+  AllowQueryToken: true
+  PingIntervalSeconds: 30
+  HeartbeatTimeoutSeconds: 75
+  CommandRateLimitPerSecond: 20
+  CommandRateLimitBurst: 40
+
+GatewayGRPC:
+  ListenOn: 127.0.0.1:9101
+
+Telemetry:
+  Name: msg-gateway
+  Endpoint: 127.0.0.1:4317
+  Sampler: 1.0
+  Batcher: otlpgrpc

@@ -65,8 +65,10 @@ Telemetry:
   Batcher: otlpgrpc
 
 # 消息写链路直连 PostgreSQL/Redis；Kafka/MQ 已整体移除。
+# 下行推送：msg-gateway 的 HEADLESS Service。A 记录列出每个 msg-gateway pod IP，
+# 客户端对每个 IP 建一条 gRPC 长连并广播 BatchPushEvents（k8s 原生发现，无 etcd）。
 Gateway:
-  Target: gateway-headless.agents-im.svc.cluster.local:9101
+  Target: msg-gateway-headless.agents-im.svc.cluster.local:9101
   RefreshSeconds: 30
   DialTimeoutSeconds: 5
   PushTimeoutSeconds: 5

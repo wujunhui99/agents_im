@@ -1,0 +1,273 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/zeromicro/go-zero/core/conf"
+	"google.golang.org/grpc"
+
+	"github.com/wujunhui99/agents_im/service/api-gateway/internal/config"
+	adminsvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/svc"
+	authsvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/auth/svc"
+	friendssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/friends/svc"
+	groupssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/groups/svc"
+	mediasvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/media/svc"
+	msgsvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/svc"
+	usersvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/user/svc"
+	"github.com/wujunhui99/agents_im/service/api-gateway/internal/routes"
+)
+
+// routeTableFile is the canonical K8s ConfigMap content checked into deploy/.
+const routeTableFile = "../../deploy/k8s/routes.yaml"
+
+// deploymentRouteTableFile is the local copy used by scripts/dev and local runs.
+const deploymentRouteTableFile = "../../deploy/k8s/etc/routes.yaml"
+
+type stubConn struct{}
+
+func (stubConn) Invoke(context.Context, string, any, any, ...grpc.CallOption) error { return nil }
+
+func (stubConn) NewStream(context.Context, *grpc.StreamDesc, string, ...grpc.CallOption) (grpc.ClientStream, error) {
+	return nil, errors.New("streaming is not used in this test")
+}
+
+func testContexts() httpDomainContexts {
+	return httpDomainContexts{
+		User:    &usersvc.ServiceContext{},
+		Auth:    &authsvc.ServiceContext{},
+		Friends: &friendssvc.ServiceContext{},
+		Groups:  &groupssvc.ServiceContext{},
+		Msg:     &msgsvc.ServiceContext{},
+		Admin:   &adminsvc.ServiceContext{},
+		Media:   &mediasvc.ServiceContext{},
+	}
+}
+
+func testCatalog() *routes.Catalog {
+	catalog := routes.NewCatalog()
+	must := func(err error) {
+		if err != nil {
+			panic(err)
+		}
+	}
+	must(catalog.Add("identity", stubConn{}, "user.v1.User"))
+	must(catalog.Add("identity", stubConn{}, "auth.v1.Auth"))
+	must(catalog.Add("social", stubConn{}, "friends.v1.Friends"))
+	must(catalog.Add("social", stubConn{}, "groups.v1.Groups"))
+	must(catalog.Add("messages", stubConn{}, "msg.v1.Msg"))
+	must(catalog.Add("resource", stubConn{}, "media.v1.Media"))
+	must(catalog.Add("admin", stubConn{}, "admin.v1.Admin"))
+	return catalog
+}
+
+func loadDefaultTable(t *testing.T) *routes.Table {
+	t.Helper()
+	probes := map[string]http.HandlerFunc{
+		"healthz": func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("healthz")) },
+		"readyz":  func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("readyz")) },
+		"metrics": func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("metrics")) },
+	}
+	handlers, err := buildHandlerRegistry(testContexts(), probes)
+	if err != nil {
+		t.Fatalf("build handler registry: %v", err)
+	}
+	table, err := routes.LoadTable(routeTableFile, routes.Options{
+		Handlers: handlers,
+		Catalog:  testCatalog(),
+		Auth:     func(next http.HandlerFunc) http.HandlerFunc { return next },
+	})
+	if err != nil {
+		t.Fatalf("load %s: %v", routeTableFile, err)
+	}
+	return table
+}
+
+// expectedEndpoints is the complete pre-refactor HTTP surface, transcribed from
+// the deleted go-zero route registrations. The ConfigMap-driven table must cover
+// every one of these method+path pairs.
+var expectedEndpoints = []string{
+	"GET /healthz",
+	"GET /readyz",
+	"GET /metrics",
+	"POST /auth/register/email-code",
+	"POST /auth/register",
+	"POST /auth/login",
+	"POST /auth/validate",
+	"GET /me",
+	"PATCH /me",
+	"PATCH /me/avatar",
+	"POST /users",
+	"POST /accounts",
+	"GET /users/exists",
+	"GET /accounts/exists",
+	"GET /users/:email",
+	"GET /accounts/:email",
+	"POST /friends",
+	"GET /friends",
+	"GET /friends/requests",
+	"POST /friends/requests/:user_id/accept",
+	"POST /friends/requests/:user_id/reject",
+	"DELETE /friends/:user_id",
+	"GET /friends/:user_id",
+	"POST /groups",
+	"GET /groups",
+	"GET /groups/:group_id",
+	"PATCH /groups/:group_id",
+	"POST /groups/:group_id/members",
+	"GET /groups/:group_id/members",
+	"DELETE /groups/:group_id/members/:user_id",
+	"DELETE /groups/:group_id/members/me",
+	"POST /messages",
+	"GET /conversations/:conversation_id/messages",
+	"GET /conversations/seqs",
+	"POST /conversations/:conversation_id/read",
+	"POST /api/feedback",
+	"POST /media/uploads",
+	"POST /media/uploads/:media_id/complete",
+	"GET /media/:media_id/download-url",
+	"GET /media/avatars/:media_id",
+	"GET /admin/dashboard",
+	"GET /admin/conversations/:conversation_id/messages",
+	"GET /admin/users",
+	"GET /admin/users/:account_id",
+	"GET /admin/users/:account_id/friends",
+	"POST /admin/test-accounts",
+	"GET /admin/users/:account_id/conversations",
+	"GET /api/admin/feedback",
+	"GET /api/admin/feedback/:feedback_id",
+	"PATCH /api/admin/feedback/:feedback_id",
+	"GET /api/admin/task-reports",
+	"POST /api/admin/task-reports",
+}
+
+func TestDefaultRouteTableCoversEveryExistingEndpoint(t *testing.T) {
+	table := loadDefaultTable(t)
+	stats := table.Stats()
+	if stats.Total != len(expectedEndpoints) {
+		t.Fatalf("route table has %d routes, want %d", stats.Total, len(expectedEndpoints))
+	}
+	if stats.RPC+stats.Handler != stats.Total {
+		t.Fatalf("kind mismatch: %+v", stats)
+	}
+	if stats.RPC != 2 {
+		t.Fatalf("rpc routes=%d, want 2 (user/account exists)", stats.RPC)
+	}
+
+	actual := make([]string, 0, len(expectedEndpoints))
+	for _, info := range table.Routes() {
+		actual = append(actual, info.Method+" "+info.Path)
+	}
+	sort.Strings(actual)
+	want := append([]string(nil), expectedEndpoints...)
+	sort.Strings(want)
+	if strings.Join(actual, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("route coverage mismatch:\n--- actual (%d)\n%s\n--- want (%d)\n%s",
+			len(actual), strings.Join(actual, "\n"), len(want), strings.Join(want, "\n"))
+	}
+}
+
+func TestDefaultRouteTableServesProbesWithoutAuth(t *testing.T) {
+	table := loadDefaultTable(t)
+	for _, target := range []string{"/healthz", "/readyz", "/metrics"} {
+		recorder := httptest.NewRecorder()
+		table.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, target, nil))
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("%s status=%d body=%s", target, recorder.Code, recorder.Body.String())
+		}
+	}
+
+	// A known path with the wrong method is a 405, not a 404.
+	recorder := httptest.NewRecorder()
+	table.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/healthz", nil))
+	if recorder.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST /healthz status=%d", recorder.Code)
+	}
+}
+
+func TestDeploymentRouteTableCopyMatchesK8sConfigMap(t *testing.T) {
+	canonical, err := os.ReadFile(routeTableFile)
+	if err != nil {
+		t.Fatalf("read %s: %v", routeTableFile, err)
+	}
+	deploymentCopy, err := os.ReadFile(deploymentRouteTableFile)
+	if err != nil {
+		t.Fatalf("read %s: %v", deploymentRouteTableFile, err)
+	}
+	if string(canonical) != string(deploymentCopy) {
+		t.Fatalf("%s drifted from %s; keep the two copies identical", deploymentRouteTableFile, routeTableFile)
+	}
+}
+
+func TestLocalAPIGatewayConfigPointsAtExistingRouteTable(t *testing.T) {
+	var cfg config.Config
+	if err := conf.Load("etc/api-gateway.yaml", &cfg, conf.UseEnv()); err != nil {
+		t.Fatalf("load service/api-gateway/etc/api-gateway.yaml: %v", err)
+	}
+	// Resolve exactly as the binary would from the repo root (the go-run and
+	// scripts/dev invocation), while this test's CWD is service/api-gateway.
+	resolved := resolveRoutesFile("../../service/api-gateway/etc/api-gateway.yaml", cfg.RoutesFile)
+	if _, err := os.Stat(resolved); err != nil {
+		t.Fatalf("resolved routes file %q (from %q): %v", resolved, cfg.RoutesFile, err)
+	}
+}
+
+func TestResolveRoutesFilePrecedence(t *testing.T) {
+	t.Setenv("GATEWAY_ROUTES_FILE", "")
+	if got := resolveRoutesFile("etc/api-gateway.yaml", ""); got != "/config/routes.yaml" {
+		t.Fatalf("default routes file=%q", got)
+	}
+
+	t.Setenv("GATEWAY_ROUTES_FILE", "/tmp/from-env.yaml")
+	if got := resolveRoutesFile("etc/api-gateway.yaml", "/tmp/from-config.yaml"); got != "/tmp/from-env.yaml" {
+		t.Fatalf("env should win, got %q", got)
+	}
+}
+
+func TestDefaultRouteTableKeepsPublicAllowlist(t *testing.T) {
+	table := loadDefaultTable(t)
+	public := make([]string, 0)
+	for _, info := range table.Routes() {
+		route, ok := table.Route(info.ID)
+		if !ok {
+			t.Fatalf("route %s missing from byID index", info.ID)
+		}
+		if !route.Auth.Required {
+			public = append(public, info.ID)
+		}
+	}
+	sort.Strings(public)
+	want := []string{
+		"account-exists",
+		"account-get-by-email",
+		"auth-login",
+		"auth-register",
+		"auth-register-email-code",
+		"auth-validate",
+		"healthz",
+		"media-avatar",
+		"metrics",
+		"readyz",
+		"user-create-account",
+		"user-create-user",
+		"user-exists",
+		"user-get-by-email",
+	}
+	sort.Strings(want)
+	if strings.Join(public, ",") != strings.Join(want, ",") {
+		t.Fatalf("public routes drifted:\n got: %v\nwant: %v", public, want)
+	}
+
+	for _, id := range []string{"user-exists", "account-exists"} {
+		route, _ := table.Route(id)
+		if route.Kind != "rpc" {
+			t.Fatalf("%s kind=%q, want rpc", id, route.Kind)
+		}
+	}
+}

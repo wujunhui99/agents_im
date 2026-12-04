@@ -64,7 +64,7 @@ EXTERNAL_MIDDLEWARE=1 ADMIN_BOOTSTRAP_PASSWORD='[REDACTED]' ./scripts/bootstrap-
 
 - `web/**` 只构建部署 `web`。
 - `service/<domain>/api/**` -> `<domain>-api`；`service/<domain>/rpc/**` -> `<domain>-rpc`。
-- `service/msggateway/**`、`service/msgtransfer/**`、`service/push/**` 直接映射同名服务。
+- `service/api-gateway/**`、`service/msg-gateway/**` 直接映射同名边缘服务（REST BFF / WebSocket+push）。
 - `api/<domain>.api` 映射对应 API；`proto/**`、`go.mod`、`go.sum`、`Dockerfile`、`internal/**`、`common/**` 等共享输入 fail safe 到所有后端。
 - `deploy/k8s/**`、`.drone.yml`、`scripts/ci/**`、`scripts/deploy-k3s.sh` 是 config-only 部署入口；Markdown-only 不部署。
 - `db/migrations/*.sql` 或 `scripts/migrate-postgres.sh` 触发迁移。
@@ -89,7 +89,7 @@ Ingress 路由要点：
 - `/friends` -> `friends-api`
 - `/groups` -> `groups-api`
 - `/messages`、`/conversations`、`/api/feedback` -> `msg-api`
-- `/ws` -> `msggateway`
+- `/ws` -> `msg-gateway`；其余 API 路径 -> `api-gateway`
 - `/media` -> `media-api`
 - `/agents-im-media` -> `agents-im-oss`（S3-compatible object API，RustFS）
 - `rustfs.agenticim.xyz/` -> `oss:9001`（RustFS Console）

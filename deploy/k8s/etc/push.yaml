@@ -1,10 +1,10 @@
 Name: push
 
-# 下行推送 gRPC 目标：msggateway 的 HEADLESS Service DNS。A 记录列出每个 gateway
+# 下行推送 gRPC 目标：msg-gateway 的 HEADLESS Service DNS。A 记录列出每个 gateway
 # pod IP，push 对每个 IP 建一条 gRPC 长连并广播 BatchPushOneMsg（k8s 原生服务发现，
 # 无 etcd）。RefreshSeconds 周期重解析以纳入新 pod。
 Gateway:
-  Target: msggateway-headless.agents-im.svc.cluster.local:9101
+  Target: msg-gateway-headless.agents-im.svc.cluster.local:9101
   RefreshSeconds: 30
   DialTimeoutSeconds: 5
   PushTimeoutSeconds: 5

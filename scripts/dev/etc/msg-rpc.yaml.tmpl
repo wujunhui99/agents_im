@@ -88,6 +88,13 @@ WriteBatch:
   # 前提：数据库已应用 db/migrations/029_conversation_threads_reserved_seq.sql。
   # 回滚：SegmentSize: 0（或 env MESSAGES_WRITE_BATCH_SEGMENT_SIZE=0）。
   SegmentSize: 0
+# 下行推送 gRPC 目标：本地单实例 msg-gateway（GATEWAY_GRPC_PORT）。
+Gateway:
+  Target: 127.0.0.1:${GATEWAY_GRPC_PORT}
+  RefreshSeconds: 30
+  DialTimeoutSeconds: 5
+  PushTimeoutSeconds: 5
+
 Kafka:
   Enabled: true
   Brokers: ${KAFKA_BROKERS}

@@ -77,7 +77,7 @@ impl CommandError {
     /// Map a gRPC status onto the frontend code the Go gateway sends.
     ///
     /// Input mapping mirrors `pkg/rpcerror.FromStatus`, output mirrors
-    /// `frontendErrorCode` in `service/gateway/internal/ws/server.go` and the
+    /// `frontendErrorCode` in `service/msg-gateway/internal/ws/server.go` and the
     /// documented contract in `docs/design-docs/gateway-message-contract.md`.
     /// One deliberate correction: `PermissionDenied` becomes `FORBIDDEN` (the
     /// documented code). The current Go helper falls through to `INTERNAL`

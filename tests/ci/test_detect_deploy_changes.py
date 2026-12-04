@@ -43,12 +43,19 @@ class DetectDeployChangesTest(unittest.TestCase):
         self.assertNotIn("user-api", out["backend_services"])
 
     def test_backend_only_builds_affected_service(self):
-        # 8 个 *-api 合并进 gateway 后，任一域 handler 变更只重建这一个入口。
-        out = self.detect(["service/gateway/internal/http/user/logic/user/update_user_profile_logic.go"])
+        # 8 个 *-api 合并进 api-gateway 后，任一域 handler 变更只重建这一个入口。
+        out = self.detect(["service/api-gateway/internal/http/user/logic/user/update_user_profile_logic.go"])
         self.assertEqual(out["build_required"], "true")
         self.assertEqual(out["web_required"], "false")
-        self.assertIn("gateway", out["backend_services"])
+        self.assertIn("api-gateway", out["backend_services"])
+        self.assertNotIn("msg-gateway", out["backend_services"])
         self.assertNotIn("agent-rpc", out["backend_services"])
+
+    def test_ws_backend_change_builds_only_msg_gateway(self):
+        out = self.detect(["service/msg-gateway/internal/ws/server.go"])
+        self.assertEqual(out["build_required"], "true")
+        self.assertIn("msg-gateway", out["backend_services"])
+        self.assertNotIn("api-gateway", out["backend_services"])
 
     def test_migration_sets_migration_required(self):
         out = self.detect(["db/migrations/0001_init.sql"])
@@ -56,14 +63,21 @@ class DetectDeployChangesTest(unittest.TestCase):
         self.assertEqual(out["build_required"], "true")
 
     def test_config_only_skips_image_build(self):
-        out = self.detect(["deploy/k8s/etc/gateway.yaml"])
+        out = self.detect(["deploy/k8s/etc/api-gateway.yaml"])
         self.assertEqual(out["build_required"], "false")
         self.assertEqual(out["deploy_required"], "true")
         self.assertEqual(out["config_only"], "true")
-        self.assertIn("gateway", out["rollout_services"])
+        self.assertIn("api-gateway", out["rollout_services"])
+        self.assertNotIn("msg-gateway", out["rollout_services"])
+
+    def test_msg_gateway_config_rolls_only_msg_gateway(self):
+        out = self.detect(["deploy/k8s/etc/msg-gateway.yaml"])
+        self.assertEqual(out["config_only"], "true")
+        self.assertIn("msg-gateway", out["rollout_services"])
+        self.assertNotIn("api-gateway", out["rollout_services"])
 
     def test_non_release_ref_is_inert(self):
-        out = self.detect(["service/gateway/gateway.go"], ref="refs/heads/fix/claude/issue-1-x")
+        out = self.detect(["service/api-gateway/main.go"], ref="refs/heads/fix/claude/issue-1-x")
         self.assertEqual(out["build_required"], "false")
         self.assertEqual(out["deploy_required"], "false")
 
@@ -84,9 +98,11 @@ class DetectDeployChangesTest(unittest.TestCase):
         self.assertEqual(out["deploy_required"], "false")
 
     def test_pkg_change_uses_import_graph(self):
+        # Both edge services import pkg/gateway (session cache config / contract).
         out = self.detect(["pkg/gateway/contract.go"])
         self.assertEqual(out["build_required"], "true")
-        self.assertIn("gateway", out["backend_services"])
+        self.assertIn("api-gateway", out["backend_services"])
+        self.assertIn("msg-gateway", out["backend_services"])
         self.assertNotIn("user-api", out["backend_services"])
 
     def test_local_tooling_scripts_do_not_deploy(self):

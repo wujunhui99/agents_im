@@ -21,12 +21,13 @@ configMapGenerator:
     files:
       - etc/identity-rpc.yaml
       - etc/social-rpc.yaml
-      - etc/gateway.yaml
+      - etc/api-gateway.yaml
+      - etc/msg-gateway.yaml
       - etc/msg-rpc.yaml
       - etc/resource-rpc.yaml
       - etc/admin-rpc.yaml
-  # gateway HTTP 路由表：单独一个 ConfigMap，挂载为 /config/routes.yaml，
-  # gateway 进程热加载；改路由不需要重新构建镜像。
+  # api-gateway HTTP 路由表：单独一个 ConfigMap，挂载为 /config/routes.yaml，
+  # api-gateway 进程热加载；改路由不需要重新构建镜像。msg-gateway 不读 routes。
   - name: agents-im-routes
     namespace: agents-im
     files:
