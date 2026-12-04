@@ -19,7 +19,7 @@
 1. **消息**：会话列表、未读数、最近消息预览；登录和恢复会话后默认通过 `GET /conversations/seqs`、`GET /conversations/:conversation_id/messages` 拉真实后端消息，不依赖先发送新消息，并通过 `POST /messages` 发送。无会话时支持通过 email 搜索用户并发起单聊。
 2. **联系人**：新的朋友、群聊、标签、公众号入口；进入联系人页后自动调用 `GET /friends` 拉真实好友列表，`刷新好友` 仅作为失败后的手动重试；支持 email 搜索用户、添加好友动作，均走真实 `user/friends` REST adapter。群聊入口调用 `GET /groups` 列出本人 active 群聊，并可从已接受好友中选择成员调用 `POST /groups` 创建群聊。`标签 / 公众号` 入口在第一阶段明确标记为 `暂未开放`。
 3. **发现**：朋友圈、扫一扫、小程序等发现入口为明确的 `MVP 占位`；不会伪造真实扫码/内容生态能力。
-4. **我的**：个人资料卡、用户详情、服务、收藏、设置入口；支持编辑 `display_name`、`gender`、`birth_date`、`region` 等可变资料字段，并支持退出登录。朋友圈入口只保留在 `发现` 页。
+4. **我的**：个人资料卡、用户详情、服务、收藏、设置入口；支持编辑 `display_name`、`gender`、`birth_date`、`region` 等可变资料字段，并支持退出登录。朋友圈入口只保留在 `发现` 页。资料字段编辑约定见下文「我的页资料字段」。
 
 当前 `web/src/api/{auth,user,contacts,groups,messages}.ts` 均基于统一 `createApiClient` 封装 REST contract，共享 envelope 解析、错误处理和 bearer token 注入。认证页调用真实 `/auth/login`、`/auth/register/email-code` 与 `/auth/register`；我的页通过 typed user API adapter 调用 `PATCH /me` 更新资料。
 
@@ -30,9 +30,18 @@
 - 登录后的四个一级 Tab 在单次 SPA 会话内采用 lazy keepalive：首次打开后保持组件挂载，切换 Tab 只隐藏非当前面板，避免 `消息`/`联系人` 已加载状态被清空并重复请求；页面刷新或 App 重新挂载仍可重新从服务端加载。
 - `web/src/styles/tokens.css` 定义 design tokens：颜色、surface / tonal roles、shape、spacing、typography、state layer、shadow/elevation。
 - `web/src/styles.css` 引入 tokens 并按 app shell、components、pages 组织样式，兼容既有页面 class。
-- `web/src/components/ui/` 提供轻量组件：`Button`、`Card`、`TextField`、`TopAppBar`、`NavigationBar`、`ListItem`、`Avatar`、`Badge`、`MessageBubble`，以及兼容入口 `TopBar`、`TabBar`、`ListCard`、`SearchBox`、`ActionRow`。
+- `web/src/components/ui/` 提供轻量组件：`Button`、`Card`、`TextField`、`SelectField`、`TopAppBar`、`NavigationBar`、`ListItem`、`Avatar`、`Badge`、`MessageBubble`，以及兼容入口 `TopBar`、`TabBar`、`ListCard`、`SearchBox`、`ActionRow`。
 - 未实现入口继续显示明确 helper 或 `MVP 占位`，不能用视觉完成态暗示真实业务已实现。
 - 前端 API 错误必须继续显式展示；生产代码不得为了 UI 演示切换到 mock/default demo fallback。
+
+## 我的页资料字段
+
+`web/src/pages/MePage.tsx` 的资料编辑表单遵循以下约定，相关工具在 `web/src/utils/`：
+
+- **性别**：三态下拉 `male / female / unknown`，界面分别显示 `男 / 女 / 保密`（英文 `Male / Female / Prefer not to say`）。空值和历史 `other` 都归一到 `unknown` 并显示「保密」，不再提供「其他」；保存只发送 `male / female / unknown`。
+- **生日**：不使用 `<input type="date">`（浏览器会按 locale 显示 `年/月/日`），而是 `type="text"` + `inputMode="numeric"` + `maxLength=10` 的输入框，展示与占位统一为 `yyyy/mm/dd`。输入接受 `2020/01/02` 与 `2020-01-02`；保存前用 `validateBirthDate` 校验真实日历日期并拒绝未来日期（`disallowFuture` / `now` 可配置），通过后统一转成后端契约的 `YYYY-MM-DD`，空值表示清空。
+- **国家或地区**：可搜索下拉 `RegionSelect`，选项为 ISO 3166-1 alpha-2 全集（249 个，含 `AQ` 南极洲），展示名由 `Intl.DisplayNames(locale, { type: 'region' })` 本地化，搜索同时匹配代码、中文名和英文名。选择后存 ISO 代码（如 `CN`、`AQ`）；后端 `profiles.region` 仍是 text，历史自由文本（如 `Shanghai`）原样展示并保留，不会被清空，前端只负责代码规范化。清空通过「未设置」选项或清除按钮完成。
+- 字段文案全部走 i18n（`me.gender.*`、`me.birthDate.*`、`me.region.*`），不在组件里硬编码中文。
 
 ## 消息页边界
 

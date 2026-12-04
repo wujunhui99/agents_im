@@ -1,7 +1,8 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { UserProfile } from '../api/user';
+import { I18nProvider } from '../i18n';
 import { MePage } from './MePage';
 
 const profile: UserProfile = {
@@ -26,7 +27,7 @@ describe('MePage', () => {
     expect(screen.queryByText('user_id')).not.toBeInTheDocument();
     expect(screen.queryByText('1001')).not.toBeInTheDocument();
     expect(screen.getByText('邮箱：alice@example.test')).toBeInTheDocument();
-    expect(screen.getByText('地区：Shanghai')).toBeInTheDocument();
+    expect(screen.getByText('国家或地区：Shanghai')).toBeInTheDocument();
   });
 
   it('keeps Me-scoped menu entries and marks placeholder entries as coming soon except feedback', () => {
@@ -105,7 +106,7 @@ describe('MePage', () => {
       />,
     );
 
-    expect(screen.getByText('地区：未设置')).toBeInTheDocument();
+    expect(screen.getByText('国家或地区：未设置')).toBeInTheDocument();
   });
 
   it('exposes a visible 更多 section with an explicit collapse/expand control', async () => {
@@ -122,5 +123,296 @@ describe('MePage', () => {
 
     await user.click(screen.getByRole('button', { name: '展开' }));
     expect(screen.getByText('收藏')).toBeInTheDocument();
+  });
+});
+
+function birthdayText(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}/${month}/${day}`;
+}
+
+function tomorrowBirthday() {
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  return birthdayText(tomorrow);
+}
+
+async function openEdit(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: '编辑个人资料' }));
+}
+
+describe('MePage gender select', () => {
+  it('renders 男 / 女 / 保密 with 保密 as the default and no 其他 option', async () => {
+    const user = userEvent.setup();
+    render(
+      <MePage
+        profile={{ ...profile, gender: '' }}
+        onUpdateProfile={vi.fn()}
+        onUploadAvatar={vi.fn()}
+      />,
+    );
+
+    await openEdit(user);
+
+    const select = screen.getByLabelText('性别');
+    expect(select.tagName).toBe('SELECT');
+    expect(select).toHaveValue('unknown');
+    expect(select).toHaveDisplayValue('保密');
+    expect(
+      Array.from(select.querySelectorAll('option')).map((option) => [option.value, option.textContent]),
+    ).toEqual([
+      ['male', '男'],
+      ['female', '女'],
+      ['unknown', '保密'],
+    ]);
+    expect(screen.queryByRole('option', { name: '其他' })).not.toBeInTheDocument();
+  });
+
+  it('shows historical other data as 保密 and saves it as unknown', async () => {
+    const user = userEvent.setup();
+    const onUpdateProfile = vi.fn(async () => {});
+    render(
+      <MePage
+        profile={{ ...profile, gender: 'other' }}
+        onUpdateProfile={onUpdateProfile}
+        onUploadAvatar={vi.fn()}
+      />,
+    );
+
+    await openEdit(user);
+
+    const select = screen.getByLabelText('性别');
+    expect(select).toHaveValue('unknown');
+    expect(select).toHaveDisplayValue('保密');
+    expect(screen.queryByText('其他')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '保存' }));
+    expect(onUpdateProfile).toHaveBeenCalledWith(expect.objectContaining({ gender: 'unknown' }));
+  });
+
+  it('saves the selected male / female code', async () => {
+    const user = userEvent.setup();
+    const onUpdateProfile = vi.fn(async () => {});
+    render(<MePage profile={profile} onUpdateProfile={onUpdateProfile} onUploadAvatar={vi.fn()} />);
+
+    await openEdit(user);
+    await user.selectOptions(screen.getByLabelText('性别'), 'male');
+    await user.click(screen.getByRole('button', { name: '保存' }));
+
+    expect(onUpdateProfile).toHaveBeenCalledWith(expect.objectContaining({ gender: 'male' }));
+  });
+});
+
+describe('MePage birthday input', () => {
+  it('uses a controllable yyyy/mm/dd text input instead of type=date', async () => {
+    const user = userEvent.setup();
+    render(<MePage profile={profile} onUpdateProfile={vi.fn()} onUploadAvatar={vi.fn()} />);
+
+    await openEdit(user);
+
+    const input = screen.getByLabelText('生日');
+    expect(input).toHaveAttribute('type', 'text');
+    expect(input).toHaveAttribute('inputmode', 'numeric');
+    expect(input).toHaveAttribute('maxlength', '10');
+    expect(input).toHaveAttribute('placeholder', 'yyyy/mm/dd');
+    expect(input).toHaveValue('1996/05/02');
+  });
+
+  it.each(['2020/01/02', '2020-01-02'])('accepts %s and saves it as YYYY-MM-DD', async (value) => {
+    const user = userEvent.setup();
+    const onUpdateProfile = vi.fn(async () => {});
+    render(<MePage profile={profile} onUpdateProfile={onUpdateProfile} onUploadAvatar={vi.fn()} />);
+
+    await openEdit(user);
+    const input = screen.getByLabelText('生日');
+    await user.clear(input);
+    await user.type(input, value);
+    await user.click(screen.getByRole('button', { name: '保存' }));
+
+    expect(onUpdateProfile).toHaveBeenCalledWith(expect.objectContaining({ birth_date: '2020-01-02' }));
+  });
+
+  it('rejects an impossible date before saving', async () => {
+    const user = userEvent.setup();
+    const onUpdateProfile = vi.fn(async () => {});
+    render(<MePage profile={profile} onUpdateProfile={onUpdateProfile} onUploadAvatar={vi.fn()} />);
+
+    await openEdit(user);
+    const input = screen.getByLabelText('生日');
+    await user.clear(input);
+    await user.type(input, '2020/02/30');
+    await user.click(screen.getByRole('button', { name: '保存' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('请输入真实存在的日期');
+    expect(onUpdateProfile).not.toHaveBeenCalled();
+  });
+
+  it('rejects a future date before saving', async () => {
+    const user = userEvent.setup();
+    const onUpdateProfile = vi.fn(async () => {});
+    render(<MePage profile={profile} onUpdateProfile={onUpdateProfile} onUploadAvatar={vi.fn()} />);
+
+    await openEdit(user);
+    const input = screen.getByLabelText('生日');
+    await user.clear(input);
+    await user.type(input, tomorrowBirthday());
+    await user.click(screen.getByRole('button', { name: '保存' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('生日不能晚于今天');
+    expect(onUpdateProfile).not.toHaveBeenCalled();
+  });
+
+  it('clears the birthday by submitting an empty input', async () => {
+    const user = userEvent.setup();
+    const onUpdateProfile = vi.fn(async () => {});
+    render(<MePage profile={profile} onUpdateProfile={onUpdateProfile} onUploadAvatar={vi.fn()} />);
+
+    await openEdit(user);
+    await user.clear(screen.getByLabelText('生日'));
+    await user.click(screen.getByRole('button', { name: '保存' }));
+
+    expect(onUpdateProfile).toHaveBeenCalledWith(expect.objectContaining({ birth_date: '' }));
+  });
+
+  it('normalizes dash input to yyyy/mm/dd on blur', async () => {
+    const user = userEvent.setup();
+    render(<MePage profile={profile} onUpdateProfile={vi.fn()} onUploadAvatar={vi.fn()} />);
+
+    await openEdit(user);
+    const input = screen.getByLabelText('生日');
+    await user.clear(input);
+    await user.type(input, '2020-01-02');
+    await user.tab();
+
+    expect(input).toHaveValue('2020/01/02');
+  });
+});
+
+describe('MePage country or region select', () => {
+  it('shows the current region and keeps historical free text untouched on save', async () => {
+    const user = userEvent.setup();
+    const onUpdateProfile = vi.fn(async () => {});
+    render(<MePage profile={profile} onUpdateProfile={onUpdateProfile} onUploadAvatar={vi.fn()} />);
+
+    expect(screen.getByText('国家或地区：Shanghai')).toBeInTheDocument();
+    await openEdit(user);
+
+    const combobox = screen.getByRole('combobox', { name: '国家或地区' });
+    expect(combobox).toHaveTextContent('Shanghai');
+
+    await user.click(screen.getByRole('button', { name: '保存' }));
+    expect(onUpdateProfile).toHaveBeenCalledWith(expect.objectContaining({ region: 'Shanghai' }));
+  });
+
+  it('lists the full ISO set including Antarctica and offers the legacy value', async () => {
+    const user = userEvent.setup();
+    render(<MePage profile={profile} onUpdateProfile={vi.fn()} onUploadAvatar={vi.fn()} />);
+
+    await openEdit(user);
+    await user.click(screen.getByRole('combobox', { name: '国家或地区' }));
+
+    const listbox = screen.getByRole('listbox', { name: '国家或地区选项' });
+    const options = within(listbox).getAllByRole('option');
+    expect(options.length).toBeGreaterThanOrEqual(250);
+    expect(within(listbox).getByRole('option', { name: '南极洲' })).toBeInTheDocument();
+    expect(within(listbox).getByRole('option', { name: 'Shanghai' })).toBeInTheDocument();
+    expect(within(listbox).getByRole('option', { name: '未设置' })).toBeInTheDocument();
+  });
+
+  it('searches by Chinese name, English name and ISO code', async () => {
+    const user = userEvent.setup();
+    render(<MePage profile={profile} onUpdateProfile={vi.fn()} onUploadAvatar={vi.fn()} />);
+
+    await openEdit(user);
+    await user.click(screen.getByRole('combobox', { name: '国家或地区' }));
+    const search = screen.getByLabelText('搜索国家或地区');
+
+    await user.type(search, '南极');
+    expect(screen.getByRole('option', { name: '南极洲' })).toBeInTheDocument();
+
+    await user.clear(search);
+    await user.type(search, 'Antarctica');
+    expect(screen.getByRole('option', { name: '南极洲' })).toBeInTheDocument();
+
+    await user.clear(search);
+    await user.type(search, 'jp');
+    expect(screen.getByRole('option', { name: '日本' })).toBeInTheDocument();
+  });
+
+  it('saves the selected ISO code', async () => {
+    const user = userEvent.setup();
+    const onUpdateProfile = vi.fn(async () => {});
+    render(<MePage profile={profile} onUpdateProfile={onUpdateProfile} onUploadAvatar={vi.fn()} />);
+
+    await openEdit(user);
+    await user.click(screen.getByRole('combobox', { name: '国家或地区' }));
+    await user.type(screen.getByLabelText('搜索国家或地区'), '中国');
+    await user.click(screen.getByRole('option', { name: '中国' }));
+
+    expect(screen.getByRole('combobox', { name: '国家或地区' })).toHaveTextContent('中国');
+    await user.click(screen.getByRole('button', { name: '保存' }));
+    expect(onUpdateProfile).toHaveBeenCalledWith(expect.objectContaining({ region: 'CN' }));
+  });
+
+  it('saves Antarctica as AQ', async () => {
+    const user = userEvent.setup();
+    const onUpdateProfile = vi.fn(async () => {});
+    render(<MePage profile={profile} onUpdateProfile={onUpdateProfile} onUploadAvatar={vi.fn()} />);
+
+    await openEdit(user);
+    await user.click(screen.getByRole('combobox', { name: '国家或地区' }));
+    await user.type(screen.getByLabelText('搜索国家或地区'), '南极洲');
+    await user.click(screen.getByRole('option', { name: '南极洲' }));
+    await user.click(screen.getByRole('button', { name: '保存' }));
+
+    expect(onUpdateProfile).toHaveBeenCalledWith(expect.objectContaining({ region: 'AQ' }));
+  });
+
+  it('clears the region through the clear control', async () => {
+    const user = userEvent.setup();
+    const onUpdateProfile = vi.fn(async () => {});
+    render(<MePage profile={profile} onUpdateProfile={onUpdateProfile} onUploadAvatar={vi.fn()} />);
+
+    await openEdit(user);
+    await user.click(screen.getByLabelText('清除国家或地区'));
+    expect(screen.getByRole('combobox', { name: '国家或地区' })).toHaveTextContent('未设置');
+
+    await user.click(screen.getByRole('button', { name: '保存' }));
+    expect(onUpdateProfile).toHaveBeenCalledWith(expect.objectContaining({ region: '' }));
+  });
+
+  it('localizes the label, options and errors in English', async () => {
+    const user = userEvent.setup();
+    const onUpdateProfile = vi.fn(async () => {});
+    render(
+      <I18nProvider initialLocale="en-US" storage={null}>
+        <MePage profile={profile} onUpdateProfile={onUpdateProfile} onUploadAvatar={vi.fn()} />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByText('Country or region: Shanghai')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit profile' }));
+
+    const gender = screen.getByLabelText('Gender');
+    expect(within(gender).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Male',
+      'Female',
+      'Prefer not to say',
+    ]);
+    expect(gender).toHaveDisplayValue('Female');
+
+    const birthday = screen.getByLabelText('Birth date');
+    expect(birthday).toHaveAttribute('placeholder', 'yyyy/mm/dd');
+
+    await user.clear(birthday);
+    await user.type(birthday, '2020/02/30');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a real date');
+
+    await user.click(screen.getByRole('combobox', { name: 'Country or region' }));
+    await user.type(screen.getByLabelText('Search country or region'), 'Antarctica');
+    expect(screen.getByRole('option', { name: 'Antarctica' })).toBeInTheDocument();
   });
 });

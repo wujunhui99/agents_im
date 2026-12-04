@@ -7,16 +7,39 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { LocaleSwitcher } from '../components/LocaleSwitcher';
 import { ListCard } from '../components/ui/ListCard';
+import { RegionSelect } from '../components/RegionSelect';
+import { SelectField } from '../components/ui/SelectField';
 import { TextField } from '../components/ui/TextField';
-import { useI18n } from '../i18n';
-import { avatarText, firstNonEmpty, profileDisplayName } from '../utils/profileDisplay';
+import { useI18n, type TranslationKey } from '../i18n';
+import {
+  formatBirthDateForDisplay,
+  normalizeBirthDateText,
+  validateBirthDate,
+  type BirthDateErrorReason,
+} from '../utils/birthDate';
+import { avatarText, firstNonEmpty, normalizeGender, profileDisplayName, type ProfileGender } from '../utils/profileDisplay';
+import { normalizeRegionValue, regionDisplayName } from '../utils/regionOptions';
 
 type ProfileDraft = {
   display_name: string;
-  gender: string;
+  gender: ProfileGender;
   birth_date: string;
   region: string;
 };
+
+const GENDER_OPTIONS: ReadonlyArray<{ value: ProfileGender; labelKey: string }> = [
+  { value: 'male', labelKey: 'me.gender.male' },
+  { value: 'female', labelKey: 'me.gender.female' },
+  { value: 'unknown', labelKey: 'me.gender.unknown' },
+];
+
+const BIRTH_DATE_ERROR_KEYS: Record<BirthDateErrorReason, TranslationKey> = {
+  format: 'me.birthDate.invalidFormat',
+  invalidDate: 'me.birthDate.invalidDate',
+  future: 'me.birthDate.future',
+};
+
+const BIRTH_DATE_ERROR_ID = 'me-birth-date-error';
 
 type MePageProps = {
   profile: UserProfile;
@@ -29,11 +52,12 @@ type MePageProps = {
 };
 
 export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdated, onOpenFeedback, onLogout }: MePageProps) {
-  const { t, translateError } = useI18n();
+  const { locale, t, translateError } = useI18n();
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState<ProfileDraft>(() => createDraft(profile));
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState('');
+  const [birthDateError, setBirthDateError] = useState('');
   const [avatarStatus, setAvatarStatus] = useState('');
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [avatarURL, setAvatarURL] = useState(profile.avatar_url ?? '');
@@ -78,13 +102,21 @@ export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdat
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
-    setIsSaving(true);
+    setBirthDateError('');
 
+    const birthDate = validateBirthDate(draft.birth_date);
+    if (!birthDate.ok) {
+      setBirthDateError(t(BIRTH_DATE_ERROR_KEYS[birthDate.reason]));
+      return;
+    }
+
+    setIsSaving(true);
     try {
       await onUpdateProfile({
         display_name: draft.display_name.trim(),
-        gender: draft.gender.trim(),
-        birth_date: draft.birth_date.trim(),
+        gender: draft.gender,
+        // 后端固定使用 YYYY-MM-DD；空字符串表示清空。
+        birth_date: birthDate.value,
         region: draft.region.trim(),
       });
       setIsEditing(false);
@@ -98,7 +130,12 @@ export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdat
   function cancelEdit() {
     setDraft(createDraft(profile));
     setError('');
+    setBirthDateError('');
     setIsEditing(false);
+  }
+
+  function handleBirthDateBlur() {
+    setDraft((current) => ({ ...current, birth_date: normalizeBirthDateText(current.birth_date) }));
   }
 
   return (
@@ -130,7 +167,9 @@ export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdat
           <p>{t('me.profile.email', { email: visibleProfile.email ?? t('me.profile.unbound') })}</p>
           <p>
             {t('me.profile.region', {
-              region: visibleProfile.region?.trim() || t('me.profile.regionUnset'),
+              region: visibleProfile.region?.trim()
+                ? regionDisplayName(visibleProfile.region, locale)
+                : t('me.profile.regionUnset'),
             })}
           </p>
           {avatarStatus ? (
@@ -169,23 +208,46 @@ export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdat
               onChange={(event) => setDraft((current) => ({ ...current, display_name: event.target.value }))}
               fieldClassName="profile-field"
             />
-            <TextField
+            <SelectField
               label={t('me.field.gender')}
               value={draft.gender}
-              onChange={(event) => setDraft((current) => ({ ...current, gender: event.target.value }))}
+              onChange={(event) =>
+                setDraft((current) => ({ ...current, gender: normalizeGender(event.target.value) }))
+              }
               fieldClassName="profile-field"
-            />
+            >
+              {GENDER_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {t(option.labelKey)}
+                </option>
+              ))}
+            </SelectField>
             <TextField
               label={t('me.field.birthDate')}
-              type="date"
+              type="text"
+              inputMode="numeric"
+              maxLength={10}
+              autoComplete="off"
+              placeholder={t('me.birthDate.placeholder')}
               value={draft.birth_date}
-              onChange={(event) => setDraft((current) => ({ ...current, birth_date: event.target.value }))}
+              onChange={(event) => {
+                setBirthDateError('');
+                setDraft((current) => ({ ...current, birth_date: event.target.value }));
+              }}
+              onBlur={handleBirthDateBlur}
+              aria-invalid={birthDateError ? true : undefined}
+              aria-describedby={birthDateError ? BIRTH_DATE_ERROR_ID : undefined}
               fieldClassName="profile-field"
             />
-            <TextField
+            {birthDateError ? (
+              <p id={BIRTH_DATE_ERROR_ID} className="form-error" role="alert">
+                {birthDateError}
+              </p>
+            ) : null}
+            <RegionSelect
               label={t('me.field.region')}
               value={draft.region}
-              onChange={(event) => setDraft((current) => ({ ...current, region: event.target.value }))}
+              onChange={(next) => setDraft((current) => ({ ...current, region: next }))}
               fieldClassName="profile-field"
             />
             {error ? <p className="form-error">{error}</p> : null}
@@ -263,9 +325,9 @@ export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdat
 function createDraft(profile: UserProfile): ProfileDraft {
   return {
     display_name: profile.display_name,
-    gender: profile.gender,
-    birth_date: profile.birth_date ?? '',
-    region: profile.region,
+    gender: normalizeGender(profile.gender),
+    birth_date: formatBirthDateForDisplay(profile.birth_date),
+    region: normalizeRegionValue(profile.region),
   };
 }
 

@@ -1,6 +1,9 @@
 import type { UserProfile } from '../api/user';
 
 export const UNKNOWN_CONTACT_LABEL = '未知联系人';
+
+export type ProfileGender = 'male' | 'female' | 'unknown';
+
 // emailHandle 取邮箱本地部分（@ 之前）作为展示用 handle；没有 @ 时原样返回。
 export function emailHandle(email?: string) {
   const value = email?.trim() ?? '';
@@ -20,20 +23,29 @@ export function profileHandle(profile: Pick<UserProfile, 'email'>) {
   return firstNonEmpty(emailHandle(profile.email));
 }
 
+/**
+ * 性别只在 male / female / unknown 三态里展示。
+ * 空值和历史 `other` 都归一到 `unknown`（界面显示「保密」），不再出现「其他」。
+ */
+export function normalizeGender(gender?: string): ProfileGender {
+  switch (gender?.trim().toLowerCase()) {
+    case 'male':
+      return 'male';
+    case 'female':
+      return 'female';
+    default:
+      return 'unknown';
+  }
+}
+
 export function genderLabel(gender?: string) {
-  switch (gender) {
+  switch (normalizeGender(gender)) {
     case 'male':
       return '男';
     case 'female':
       return '女';
-    case 'other':
-      return '其他';
-    case 'unknown':
-    case '':
-    case undefined:
-      return '未设置';
     default:
-      return gender;
+      return '保密';
   }
 }
 
