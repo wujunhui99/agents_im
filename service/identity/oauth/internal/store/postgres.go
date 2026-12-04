@@ -51,10 +51,14 @@ func (p *Postgres) FindClient(ctx context.Context, clientID string) (*Client, er
 		revokedAt    sql.NullTime
 	)
 	err := p.db.QueryRowContext(ctx, `
-select client_id, account_id, client_name, redirect_uris::text, grant_types::text, scopes, revoked_at
+select client_id, coalesce(account_id, ''), client_name, redirect_uris::text, grant_types::text, scopes,
+       token_endpoint_auth_method, coalesce(client_secret_hash, ''), coalesce(client_uri, ''),
+       coalesce(logo_uri, ''), coalesce(software_id, ''), source, revoked_at
 from oauth_clients
 where client_id = $1`, clientID).Scan(
-		&client.ClientID, &client.AccountID, &client.ClientName, &redirectJSON, &grantJSON, &client.Scopes, &revokedAt,
+		&client.ClientID, &client.AccountID, &client.ClientName, &redirectJSON, &grantJSON, &client.Scopes,
+		&client.TokenEndpointAuthMethod, &client.ClientSecretHash, &client.ClientURI,
+		&client.LogoURI, &client.SoftwareID, &client.Source, &revokedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -70,6 +74,81 @@ where client_id = $1`, clientID).Scan(
 		return nil, fmt.Errorf("oauth store: decode grant_types: %w", err)
 	}
 	return &client, nil
+}
+
+// CreateClient inserts a DCR client. account_id is empty until an Agent
+// authorizes it, so it is written as NULL.
+func (p *Postgres) CreateClient(ctx context.Context, client Client) error {
+	redirectJSON, grantJSON, err := encodeClientLists(client)
+	if err != nil {
+		return err
+	}
+	if _, err := p.db.ExecContext(ctx, `
+insert into oauth_clients
+  (client_id, account_id, client_name, redirect_uris, grant_types, scopes,
+   token_endpoint_auth_method, client_secret_hash, client_uri, logo_uri, software_id, source)
+values ($1, nullif($2, ''), $3, $4::jsonb, $5::jsonb, $6, $7, nullif($8, ''),
+        nullif($9, ''), nullif($10, ''), nullif($11, ''), $12)`,
+		client.ClientID, client.AccountID, client.ClientName, redirectJSON, grantJSON, client.Scopes,
+		client.TokenEndpointAuthMethod, client.ClientSecretHash, client.ClientURI,
+		client.LogoURI, client.SoftwareID, client.Source); err != nil {
+		return fmt.Errorf("oauth store: create client: %w", err)
+	}
+	return nil
+}
+
+// UpsertClientMetadata persists the metadata resolved from a CIMD document. The
+// ON CONFLICT ... WHERE keeps Agent and DCR rows authoritative: a CIMD URL can
+// never take over an existing client id.
+func (p *Postgres) UpsertClientMetadata(ctx context.Context, client Client) error {
+	redirectJSON, grantJSON, err := encodeClientLists(client)
+	if err != nil {
+		return err
+	}
+	result, err := p.db.ExecContext(ctx, `
+insert into oauth_clients
+  (client_id, account_id, client_name, redirect_uris, grant_types, scopes,
+   token_endpoint_auth_method, client_secret_hash, client_uri, logo_uri, software_id, source)
+values ($1, nullif($2, ''), $3, $4::jsonb, $5::jsonb, $6, $7, nullif($8, ''),
+        nullif($9, ''), nullif($10, ''), nullif($11, ''), $12)
+on conflict (client_id) do update
+set client_name = excluded.client_name,
+    redirect_uris = excluded.redirect_uris,
+    grant_types = excluded.grant_types,
+    scopes = excluded.scopes,
+    token_endpoint_auth_method = excluded.token_endpoint_auth_method,
+    client_uri = excluded.client_uri,
+    logo_uri = excluded.logo_uri,
+    software_id = excluded.software_id,
+    source = excluded.source,
+    updated_at = now()
+where oauth_clients.source = 'cimd'`,
+		client.ClientID, client.AccountID, client.ClientName, redirectJSON, grantJSON, client.Scopes,
+		client.TokenEndpointAuthMethod, client.ClientSecretHash, client.ClientURI,
+		client.LogoURI, client.SoftwareID, client.Source)
+	if err != nil {
+		return fmt.Errorf("oauth store: upsert client metadata: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("oauth store: upsert client metadata: %w", err)
+	}
+	if affected == 0 {
+		return fmt.Errorf("oauth store: client id %q is already registered with another source", client.ClientID)
+	}
+	return nil
+}
+
+func encodeClientLists(client Client) (string, string, error) {
+	redirectJSON, err := json.Marshal(client.RedirectURIs)
+	if err != nil {
+		return "", "", fmt.Errorf("oauth store: encode redirect_uris: %w", err)
+	}
+	grantJSON, err := json.Marshal(client.GrantTypes)
+	if err != nil {
+		return "", "", fmt.Errorf("oauth store: encode grant_types: %w", err)
+	}
+	return string(redirectJSON), string(grantJSON), nil
 }
 
 func (p *Postgres) FindCredential(ctx context.Context, clientID string) (*Credential, error) {

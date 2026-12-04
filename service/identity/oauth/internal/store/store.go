@@ -19,15 +19,49 @@ const (
 	TokenTypeRefresh = "refresh"
 )
 
-// Client is the OAuth client metadata of one Agent.
+// Client origins stored in oauth_clients.source.
+const (
+	// ClientSourceAgent is a pre-provisioned Agent client; its secret lives in
+	// agent_credentials and its account_id is bound at registration time.
+	ClientSourceAgent = "agent"
+	// ClientSourceDCR is a client created by RFC 7591 dynamic registration.
+	ClientSourceDCR = "dcr"
+	// ClientSourceCIMD is a client identified by a Client ID Metadata Document
+	// URL; only its metadata is persisted, the document stays authoritative.
+	ClientSourceCIMD = "cimd"
+)
+
+// token_endpoint_auth_method values accepted by the authorization server.
+const (
+	AuthMethodClientSecretBasic = "client_secret_basic"
+	AuthMethodClientSecretPost  = "client_secret_post"
+	AuthMethodNone              = "none"
+)
+
+// Client is the OAuth client metadata of one Agent or dynamic client.
+//
+// AccountID is empty for DCR/CIMD clients: they do not belong to an Agent at
+// registration time. The Agent that authorizes them is recorded on the
+// authorization code / token / consent rows instead.
 type Client struct {
-	ClientID     string
-	AccountID    string
-	ClientName   string
-	RedirectURIs []string
-	GrantTypes   []string
-	Scopes       string
-	Revoked      bool
+	ClientID                string
+	AccountID               string
+	ClientName              string
+	RedirectURIs            []string
+	GrantTypes              []string
+	Scopes                  string
+	TokenEndpointAuthMethod string
+	ClientSecretHash        string
+	ClientURI               string
+	LogoURI                 string
+	SoftwareID              string
+	Source                  string
+	Revoked                 bool
+}
+
+// IsPublic reports whether the client authenticates with PKCE only (no secret).
+func (c Client) IsPublic() bool {
+	return c.TokenEndpointAuthMethod == AuthMethodNone
 }
 
 // HasGrant reports whether grantType is enabled for the client.
@@ -78,14 +112,14 @@ type AgentLogin struct {
 
 // AuthorizationCode is one PKCE authorization code row.
 type AuthorizationCode struct {
-	CodeHash     string
-	ClientID     string
-	AccountID    string
-	RedirectURI  string
+	CodeHash      string
+	ClientID      string
+	AccountID     string
+	RedirectURI   string
 	CodeChallenge string
-	Scope        string
-	ExpiresAt    time.Time
-	UsedAt       *time.Time
+	Scope         string
+	ExpiresAt     time.Time
+	UsedAt        *time.Time
 }
 
 // Token is one hashed access/refresh token row.
@@ -107,6 +141,11 @@ type Store interface {
 	Ping(ctx context.Context) error
 
 	FindClient(ctx context.Context, clientID string) (*Client, error)
+	// CreateClient inserts a client created by RFC 7591 dynamic registration.
+	CreateClient(ctx context.Context, client Client) error
+	// UpsertClientMetadata stores metadata resolved from a CIMD document. It
+	// never overwrites an Agent or DCR client.
+	UpsertClientMetadata(ctx context.Context, client Client) error
 	FindCredential(ctx context.Context, clientID string) (*Credential, error)
 	FindAccount(ctx context.Context, accountID string) (*Account, error)
 	FindAgentLogin(ctx context.Context, email string) (*AgentLogin, error)
