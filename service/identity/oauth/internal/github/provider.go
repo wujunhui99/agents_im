@@ -284,7 +284,11 @@ func (p *Provider) getJSON(ctx context.Context, endpoint, accessToken string, ds
 		return fmt.Errorf("%w: read %s: %v", ErrUnavailable, endpoint, err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%w: %s returned status %d", ErrUnavailable, endpoint, resp.StatusCode)
+		snippet := strings.TrimSpace(string(body))
+		if len(snippet) > 200 {
+			snippet = snippet[:200]
+		}
+		return fmt.Errorf("%w: %s returned status %d: %s", ErrUnavailable, endpoint, resp.StatusCode, snippet)
 	}
 	if err := json.Unmarshal(body, dst); err != nil {
 		return fmt.Errorf("%w: decode %s: %v", ErrUnavailable, endpoint, err)
