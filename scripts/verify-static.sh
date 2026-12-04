@@ -68,7 +68,18 @@ syntax_check \
   scripts/verify/verify-ddd-boundaries.sh \
   scripts/verify/verify-contract-markers.sh \
   scripts/verify/verify-deploy-static.sh \
-  scripts/verify/verify-frontend-static.sh
+  scripts/verify/verify-frontend-static.sh \
+  scripts/test/run.sh \
+  scripts/test/lib.sh \
+  scripts/test/layers/l0_unit.sh \
+  scripts/test/layers/l1_contract.sh \
+  scripts/test/layers/l2_integration.sh \
+  scripts/test/layers/l3_protocol.sh \
+  scripts/test/layers/l4_webmcp.sh \
+  scripts/test/layers/l45_browser.sh \
+  scripts/test/layers/l5_agent.sh \
+  scripts/test/layers/l6_nonfunc.sh \
+  scripts/test/contract/error_codes.sh
 
 bash "${SCRIPT_DIR}/verify/verify-security-static.sh"
 bash "${SCRIPT_DIR}/verify/verify-layout.sh"

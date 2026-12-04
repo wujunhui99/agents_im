@@ -76,6 +76,23 @@ steps:
       - name: ci_cache
         path: /ci-cache
 
+  # L1 契约层（MCP tools/list golden、错误码枚举、迁移 schema、API/proto markers）。
+  # L0 已由 backend-verification（go test）与 frontend-verification（vitest）覆盖；
+  # L2 由 postgres-integration 覆盖。报告写到 host 缓存卷，便于构建后取用。
+  - name: contract-layer
+    image: golang:1.25-bookworm
+    depends_on:
+      - detect changes
+    environment:
+      GOMODCACHE: /ci-cache/go/mod
+      GOCACHE: /ci-cache/go/build
+    commands:
+      - apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ripgrep
+      - bash scripts/ci/drone-run-if-required.sh backend_required "contract layer (L1)" bash scripts/test/run.sh --layer l1 --ci --out /ci-cache/test-reports/l1
+    volumes:
+      - name: ci_cache
+        path: /ci-cache
+
   - name: frontend-verification
     image: node:20-bookworm-slim
     depends_on:
@@ -131,6 +148,7 @@ steps:
       - backend-verification
       - frontend-verification
       - frontend-static-verification
+      - contract-layer
       - markdown-link-check
       - postgres-integration
     environment:

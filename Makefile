@@ -24,7 +24,7 @@ config_for = $(if $(CFG_$(1)),$(CFG_$(1)),etc/$(1).yaml)
 
 BIN_DIR ?= bin
 
-.PHONY: help start stop restart backend-start backend-stop backend-restart frontend-start frontend-stop frontend-restart status test verify services build-backend
+.PHONY: help start stop restart backend-start backend-stop backend-restart frontend-start frontend-stop frontend-restart status test test-unit test-contract test-integration test-protocol test-all verify services build-backend
 
 help: ## Show available make targets.
 	@awk 'BEGIN {FS = ":.*## "; printf "agents_im local commands:\n"} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -116,6 +116,24 @@ test: ## Run frontend tests, build, lint, and backend Go tests.
 	@npm run frontend:build
 	@npm run frontend:lint
 	@go list ./... | grep -v '/web/node_modules/' | xargs go test
+
+# ---- layered test harness (scripts/test) ----
+# Each target delegates to the same runner, so local and CI commands cannot
+# drift. Reports land in reports/<UTC timestamp>/ (gitignored).
+test-unit: ## Run L0 unit tests (go test ./... + web vitest).
+	@bash scripts/test/run.sh --layer l0
+
+test-contract: ## Run L1 contract tests (MCP golden, error codes, migrations, markers).
+	@bash scripts/test/run.sh --layer l1
+
+test-integration: ## Run L2 integration tests (needs DATABASE_URL; otherwise SKIP).
+	@bash scripts/test/run.sh --layer l2
+
+test-protocol: ## Run L3 protocol smoke (needs BASE_URL/MCP_BASE_URL/WS_URL; otherwise SKIP).
+	@bash scripts/test/run.sh --layer l3
+
+test-all: ## Run L0-L3 (keep going on failure) and summarise the reports.
+	@bash scripts/test/run.sh --layer l0,l1,l2,l3 --ci
 
 verify: test ## Run full local static verification.
 	@bash scripts/verify-static.sh

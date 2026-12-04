@@ -187,6 +187,16 @@ npm run frontend:build
 npm run frontend:lint
 ```
 
+分层测试（本地与 CI 同一入口，报告写入 `reports/<timestamp>/`）：
+
+```bash
+bash scripts/test/run.sh --layer l0   # unit: go test + web vitest
+bash scripts/test/run.sh --layer l1   # contract: MCP golden / error codes / migration schema
+make test-all                         # L0-L3，失败继续跑完并汇总
+```
+
+分层定义、SKIP 语义、测试数据隔离和 CI 矩阵见 [`docs/design-docs/test-architecture.md`](./docs/design-docs/test-architecture.md)。
+
 ## CI/CD 与部署
 
 仓库使用 Drone 作为 CI/CD 入口：

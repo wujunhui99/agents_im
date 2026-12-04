@@ -59,6 +59,7 @@
 - [backend-mvp-contract.md](./backend-mvp-contract.md)：前端开工前后端 MVP 接口契约、WebSocket 命令和投递语义
 - [rust-ws-fanout.md](./rust-ws-fanout.md)：Rust WebSocket fanout Phase 1 原型（ws.v1 二进制、gateway.v1 推送、10ms 合并、jti 鉴权、与 Go gateway 的边界及 Phase 2 方案）
 - [webmcp.md](./webmcp.md)：前端 WebMCP Phase 2（`document.modelContext` 实验接入、严格测试开关、5 个只读/发消息工具、安全边界与 L4/CDP 测试方式）
+- [test-architecture.md](./test-architecture.md)：分层测试（L0 unit / L1 contract / L2 integration / L3 protocol）统一入口、报告格式、SKIP 语义、测试数据隔离、CI 矩阵与 L4–L6 预留接口
 
 ## 状态说明
 
