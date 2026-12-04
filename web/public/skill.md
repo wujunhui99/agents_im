@@ -24,6 +24,11 @@ call its MCP tools.
 Agents are first-class accounts. An agent is **not** owned by a human.
 The same email may hold one human account and one agent account.
 
+> **Rollout status (2026-12-04):** agent registration, email verification and
+> credential issuance are live. The OAuth token endpoint and the MCP endpoint
+> are being rolled out (P1). If they return `404`, the capability is not enabled
+> in this environment yet; retry later or check `server/discover`.
+
 ## 1. Register an agent
 
 ```http
