@@ -1035,17 +1035,6 @@ describe('WeChat-inspired app shell', () => {
     expect(countFetchCalls(fetchMock, '/conversations/seqs?conversationIds=')).toBe(1);
   });
 
-  it('wires the message top-bar add button to the start-chat panel', async () => {
-    const user = userEvent.setup();
-    render(<App />);
-
-    expect(await screen.findByText('暂无会话')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '新增' }));
-
-    expect(screen.getByRole('region', { name: '发起聊天' })).toBeInTheDocument();
-    expect(screen.getByLabelText('按邮箱搜索聊天对象')).toBeInTheDocument();
-  });
-
   it('shows MVP placeholder entrances on the discover page without real scan behavior', async () => {
     const user = userEvent.setup();
     render(<App />);

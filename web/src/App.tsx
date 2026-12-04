@@ -17,8 +17,8 @@ import ContactsPage from './components/ContactsPage';
 import { Avatar } from './components/ui/Avatar';
 import { Button } from './components/ui/Button';
 import { TabBar, type TabDefinition } from './components/ui/TabBar';
-import { TextField } from './components/ui/TextField';
 import { TopBar } from './components/ui/TopBar';
+import { TextField } from './components/ui/TextField';
 import { MessagesPage } from './features/messages/MessagesPage';
 import { DiscoverPage } from './pages/DiscoverPage';
 import { AdminConsole } from './pages/AdminConsole';
@@ -104,7 +104,7 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   const [mountedTabs, setMountedTabs] = useState<Set<TabKey>>(() => new Set(['messages']));
   const [appRoute, setAppRoute] = useState<AppRoute>(() => appRouteFromLocation());
   const [currentUser, setCurrentUser] = useState<UserProfile>(() => initialUser ?? userProfileFromAuth(authUser));
-  const [startChatSignal, setStartChatSignal] = useState(0);
+  const [startChatSignal] = useState(0);
   const [pendingChatProfile, setPendingChatProfile] = useState<UserProfile | null>(null);
   const [pendingGroup, setPendingGroup] = useState<Group | null>(null);
   const [organizationContext, setOrganizationContext] = useState<OrganizationContext | null>(() => readOrganizationContext());
@@ -256,10 +256,6 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   return (
     <main className="app-shell" aria-label="Agents IM Material 3-inspired 微信式主框架">
       <section className="phone-frame">
-        <TopBar
-          onAdd={activeTab === 'messages' ? () => setStartChatSignal((current) => current + 1) : undefined}
-        />
-
         <section className="content-area">
           {tabs.map((tab) => {
             const isActive = tab.key === activeTab;
