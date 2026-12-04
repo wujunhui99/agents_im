@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -199,5 +200,79 @@ select revoked_at is not null from oauth_tokens where token_hash = $1`,
 	}
 	if !revoked {
 		t.Fatal("revoked_at was not persisted")
+	}
+}
+
+// TestAccountIdentityStoreAgainstPostgres exercises migration 036 through the
+// real store: bind, read, touch and both unique constraints.
+func TestAccountIdentityStoreAgainstPostgres(t *testing.T) {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		dsn = os.Getenv("AGENTS_IM_POSTGRES_DSN")
+	}
+	if dsn == "" {
+		t.Skip("DATABASE_URL or AGENTS_IM_POSTGRES_DSN is required for OAuth integration tests")
+	}
+	ctx := context.Background()
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	uniq := time.Now().UnixNano()
+	email := fmt.Sprintf("it-identity-store-%d@example.test", uniq)
+	humanID := fmt.Sprintf("it-identity-store-human-%d", uniq)
+	otherHumanID := fmt.Sprintf("it-identity-store-other-%d", uniq)
+	publicPrefix := uniq % 1_000_000_000_000_000_000
+	if _, err := db.ExecContext(ctx, `
+insert into accounts (account_id, account_type, email_normalized, email_verified_at, public_id)
+values ($1, 1, $2, now(), $3), ($4, 1, $5, now(), $6)`,
+		humanID, email, fmt.Sprintf("hum_%022d", publicPrefix),
+		otherHumanID, fmt.Sprintf("other-%d@example.test", uniq), fmt.Sprintf("hum_%022d", publicPrefix+1)); err != nil {
+		t.Fatalf("seed accounts: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = db.ExecContext(context.Background(), `delete from accounts where account_id in ($1, $2)`, humanID, otherHumanID)
+	})
+
+	st, err := store.NewPostgres(dsn)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	subject := fmt.Sprintf("google-sub-%d", uniq)
+	now := time.Now().UTC().Truncate(time.Second)
+	if err := st.BindIdentity(ctx, store.Identity{
+		Provider: "google", Subject: subject, AccountID: humanID, Email: email,
+		EmailVerified: true, Picture: "https://example.test/a.png", CreatedAt: now, LastLoginAt: &now,
+	}); err != nil {
+		t.Fatalf("BindIdentity: %v", err)
+	}
+	identity, err := st.FindIdentity(ctx, "google", subject)
+	if err != nil {
+		t.Fatalf("FindIdentity: %v", err)
+	}
+	if identity.AccountID != humanID || !identity.EmailVerified || identity.Picture == "" {
+		t.Fatalf("identity = %+v", identity)
+	}
+
+	later := now.Add(time.Minute)
+	if err := st.TouchIdentity(ctx, "google", subject, email, true, "https://example.test/b.png", later); err != nil {
+		t.Fatalf("TouchIdentity: %v", err)
+	}
+	identity, err = st.FindIdentity(ctx, "google", subject)
+	if err != nil || identity.Picture != "https://example.test/b.png" || identity.LastLoginAt == nil {
+		t.Fatalf("touched identity = %+v, err=%v", identity, err)
+	}
+
+	// Same subject, another account -> unique(provider, subject).
+	if err := st.BindIdentity(ctx, store.Identity{Provider: "google", Subject: subject, AccountID: otherHumanID}); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("duplicate subject err = %v, want ErrConflict", err)
+	}
+	// Same account, another Google subject -> unique(account_id, provider).
+	if err := st.BindIdentity(ctx, store.Identity{Provider: "google", Subject: subject + "-other", AccountID: humanID}); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("duplicate account/provider err = %v, want ErrConflict", err)
 	}
 }

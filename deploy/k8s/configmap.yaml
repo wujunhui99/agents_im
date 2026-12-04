@@ -44,3 +44,8 @@ data:
   PYTHON_EXECUTOR_DEFAULT_MEMORY_MIB: "256"
   PYTHON_EXECUTOR_MAX_MEMORY_MIB: "256"
   PYTHON_EXECUTOR_MAX_OUTPUT_BYTES: "65536"
+  # Google 人类登录（issue #704）：Client ID 与回调地址是公开配置；client secret
+  # 在 agents-im-secrets。两项都空时 oauth 的 /auth/google/* 返回 503。
+  GOOGLE_CLIENT_ID: ""
+  GOOGLE_REDIRECT_URL: "https://agtim.xyz/auth/google/callback"
+  GOOGLE_COMPLETE_URL: "https://agtim.xyz/auth/google/complete"

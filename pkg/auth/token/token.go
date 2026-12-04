@@ -27,11 +27,15 @@ type Claims struct {
 	// "human" or "agent". Tokens issued before issue #704 have no typ and are
 	// treated as human.
 	AccountType string
-	JTI         string
-	Device      string
-	LoginIP     string
-	IssuedAt    time.Time
-	ExpiresAt   time.Time
+	// AuthProvider records how the human token was obtained: "google" for the
+	// Google OIDC flow, empty for email/password (legacy tokens also read empty,
+	// which callers treat as password).
+	AuthProvider string
+	JTI          string
+	Device       string
+	LoginIP      string
+	IssuedAt     time.Time
+	ExpiresAt    time.Time
 
 	// OAuth 2.1 access-token claims (issue #704 P1). For agent MCP tokens the
 	// subject is the agt_ public id and these fields bind the token to one
@@ -56,6 +60,9 @@ type Manager interface {
 	// IssueForAccount mints a token for a typed account (human/agent); the type
 	// is carried in the `typ` claim.
 	IssueForAccount(userID, publicUserID, email, accountType, device, loginIP string) (string, Claims, error)
+	// IssueForAccountWithProvider is IssueForAccount plus the optional
+	// `auth_provider` claim ("google" for OIDC logins); empty means password.
+	IssueForAccountWithProvider(userID, publicUserID, email, accountType, authProvider, device, loginIP string) (string, Claims, error)
 	Parse(raw string) (Claims, error)
 	Validate(raw string) (Claims, error)
 }
@@ -99,7 +106,7 @@ func NewHMACTokenManager(secret string, ttl time.Duration) *HMACTokenManager {
 func (m *HMACTokenManager) Issue(userID string, email string, device string, loginIP string) (string, Claims, error) {
 	// Pre-#704 callers did not have a public id; issue without uid so consumers
 	// exercise the explicit "no uid" fallback. Issue always means a human token.
-	return m.issue(userID, "", email, string(sharemodel.AccountKindHuman), device, loginIP)
+	return m.issue(userID, "", email, string(sharemodel.AccountKindHuman), "", device, loginIP)
 }
 
 // IssueWithPublicID signs a token whose sub is the internal account id and
@@ -111,12 +118,19 @@ func (m *HMACTokenManager) IssueWithPublicID(userID, publicUserID, email, device
 		// to the internal id so the token always names an account.
 		publicUserID = userID
 	}
-	return m.issue(userID, publicUserID, email, string(sharemodel.AccountKindHuman), device, loginIP)
+	return m.issue(userID, publicUserID, email, string(sharemodel.AccountKindHuman), "", device, loginIP)
 }
 
 // IssueForAccount signs a token whose `typ` claim is the logical account kind.
 // Only human/agent are issuable; an empty or unknown kind is rejected.
 func (m *HMACTokenManager) IssueForAccount(userID, publicUserID, email, accountType, device, loginIP string) (string, Claims, error) {
+	return m.IssueForAccountWithProvider(userID, publicUserID, email, accountType, "", device, loginIP)
+}
+
+// IssueForAccountWithProvider also stamps the optional auth_provider claim. It is
+// left empty for email/password logins so legacy tokens (no claim) and new
+// password tokens parse identically.
+func (m *HMACTokenManager) IssueForAccountWithProvider(userID, publicUserID, email, accountType, authProvider, device, loginIP string) (string, Claims, error) {
 	kind := sharemodel.AccountKind(strings.TrimSpace(accountType))
 	if kind != sharemodel.AccountKindHuman && kind != sharemodel.AccountKindAgent {
 		return "", Claims{}, apperror.InvalidArgument("account_type must be human or agent")
@@ -124,7 +138,7 @@ func (m *HMACTokenManager) IssueForAccount(userID, publicUserID, email, accountT
 	if strings.TrimSpace(publicUserID) == "" {
 		publicUserID = userID
 	}
-	return m.issue(userID, publicUserID, email, string(kind), device, loginIP)
+	return m.issue(userID, publicUserID, email, string(kind), authProvider, device, loginIP)
 }
 
 // IssueOAuthAccessToken signs an OAuth 2.1 access token for an Agent. It uses
@@ -170,22 +184,23 @@ func (m *HMACTokenManager) IssueOAuthAccessToken(params OAuthAccessTokenParams) 
 		return "", Claims{}, err
 	}
 	payloadSegment, err := encodeJSON(tokenPayload{
-		Subject:     claims.UserID,
-		UserID:      claims.UserID,
-		UID:         claims.PublicUserID,
-		Email:       claims.Email,
-		AccountType: claims.AccountType,
-		Typ:         claims.AccountType,
-		JTI:         claims.JTI,
-		SessionID:   claims.JTI,
-		Device:      claims.Device,
-		LoginIP:     claims.LoginIP,
-		IssuedAt:    claims.IssuedAt.Unix(),
-		ExpiresAt:   claims.ExpiresAt.Unix(),
-		ClientID:    claims.ClientID,
-		Audience:    claims.Audience,
-		Scope:       claims.Scope,
-		Issuer:      claims.Issuer,
+		Subject:      claims.UserID,
+		UserID:       claims.UserID,
+		UID:          claims.PublicUserID,
+		Email:        claims.Email,
+		AccountType:  claims.AccountType,
+		Typ:          claims.AccountType,
+		AuthProvider: claims.AuthProvider,
+		JTI:          claims.JTI,
+		SessionID:    claims.JTI,
+		Device:       claims.Device,
+		LoginIP:      claims.LoginIP,
+		IssuedAt:     claims.IssuedAt.Unix(),
+		ExpiresAt:    claims.ExpiresAt.Unix(),
+		ClientID:     claims.ClientID,
+		Audience:     claims.Audience,
+		Scope:        claims.Scope,
+		Issuer:       claims.Issuer,
 	})
 	if err != nil {
 		return "", Claims{}, err
@@ -196,7 +211,7 @@ func (m *HMACTokenManager) IssueOAuthAccessToken(params OAuthAccessTokenParams) 
 	return signingInput + "." + base64.RawURLEncoding.EncodeToString(signature), claims, nil
 }
 
-func (m *HMACTokenManager) issue(userID, publicUserID, email, accountType, device, loginIP string) (string, Claims, error) {
+func (m *HMACTokenManager) issue(userID, publicUserID, email, accountType, authProvider, device, loginIP string) (string, Claims, error) {
 	userID = strings.TrimSpace(userID)
 	publicUserID = strings.TrimSpace(publicUserID)
 	email = strings.TrimSpace(email)
@@ -210,6 +225,7 @@ func (m *HMACTokenManager) issue(userID, publicUserID, email, accountType, devic
 		PublicUserID: publicUserID,
 		Email:        email,
 		AccountType:  accountType,
+		AuthProvider: strings.TrimSpace(authProvider),
 		JTI:          uuid.NewString(),
 		Device:       strings.TrimSpace(device),
 		LoginIP:      strings.TrimSpace(loginIP),
@@ -222,18 +238,19 @@ func (m *HMACTokenManager) issue(userID, publicUserID, email, accountType, devic
 		return "", Claims{}, err
 	}
 	payloadSegment, err := encodeJSON(tokenPayload{
-		Subject:     claims.UserID,
-		UserID:      claims.UserID,
-		UID:         claims.PublicUserID,
-		Email:       claims.Email,
-		AccountType: claims.AccountType,
-		Typ:         claims.AccountType,
-		JTI:         claims.JTI,
-		SessionID:   claims.JTI,
-		Device:      claims.Device,
-		LoginIP:     claims.LoginIP,
-		IssuedAt:    claims.IssuedAt.Unix(),
-		ExpiresAt:   claims.ExpiresAt.Unix(),
+		Subject:      claims.UserID,
+		UserID:       claims.UserID,
+		UID:          claims.PublicUserID,
+		Email:        claims.Email,
+		AccountType:  claims.AccountType,
+		Typ:          claims.AccountType,
+		AuthProvider: claims.AuthProvider,
+		JTI:          claims.JTI,
+		SessionID:    claims.JTI,
+		Device:       claims.Device,
+		LoginIP:      claims.LoginIP,
+		IssuedAt:     claims.IssuedAt.Unix(),
+		ExpiresAt:    claims.ExpiresAt.Unix(),
 	})
 	if err != nil {
 		return "", Claims{}, err
@@ -292,6 +309,7 @@ func (m *HMACTokenManager) Parse(raw string) (Claims, error) {
 		PublicUserID: payload.UID,
 		Email:        payload.Email,
 		AccountType:  accountType,
+		AuthProvider: payload.AuthProvider,
 		JTI:          payload.JTI,
 		Device:       payload.Device,
 		LoginIP:      payload.LoginIP,
@@ -337,14 +355,15 @@ type tokenPayload struct {
 	// Typ / AccountType 是逻辑账号类型（human/agent）。Typ 是契约要求的 `typ`
 	// claim，AccountType 是同一值的可读镜像，供网关 context 使用。
 	// 旧 token 没有这两个 claim，解析时按 human 处理。
-	Typ         string `json:"typ,omitempty"`
-	AccountType string `json:"account_type,omitempty"`
-	JTI         string `json:"jti"`
-	SessionID   string `json:"session_id"`
-	Device      string `json:"device_type,omitempty"`
-	LoginIP     string `json:"login_ip,omitempty"`
-	IssuedAt    int64  `json:"iat"`
-	ExpiresAt   int64  `json:"exp"`
+	Typ          string `json:"typ,omitempty"`
+	AccountType  string `json:"account_type,omitempty"`
+	AuthProvider string `json:"auth_provider,omitempty"`
+	JTI          string `json:"jti"`
+	SessionID    string `json:"session_id"`
+	Device       string `json:"device_type,omitempty"`
+	LoginIP      string `json:"login_ip,omitempty"`
+	IssuedAt     int64  `json:"iat"`
+	ExpiresAt    int64  `json:"exp"`
 	// OAuth 2.1 access-token claims (agents only); omitted on login tokens.
 	ClientID string `json:"client_id,omitempty"`
 	Audience string `json:"aud,omitempty"`

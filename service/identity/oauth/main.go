@@ -1,9 +1,11 @@
-// oauth 是 identity 域内的 OAuth 2.1 授权服务器（issue #704 P1）。
+// oauth 是 identity 域内的浏览器认证服务：
+//   - MCP OAuth 2.1 授权服务器（RFC 8414 / 9728 / 6749 / 7009，issue #704 P1）；
+//   - 人类 Google OIDC 登录（Authorization Code + PKCE，issue #704）。
 //
-// 单独进程而非塞进 identity-rpc：授权服务器有独立的 HTTP 契约（RFC 8414 /
-// 9728 / 6749 / 7009）与浏览器登录页，独立部署可以单独扩缩与回滚；它仍属于
-// identity 域，只读写 identity 拥有的表（oauth_* 由 034 新建，agent_credentials /
-// accounts / auth_credentials 只读）。
+// 单独进程而非塞进 identity-rpc：两条流程都有独立的 HTTP 契约与浏览器页面，
+// 独立部署可以单独扩缩与回滚；它仍属于 identity 域，只读写 identity 拥有的表
+// （oauth_* 由 034、account_identities 由 036 新建；accounts / auth_credentials /
+// agent_credentials 只读或经 user.v1.User 写入）。
 //
 // 端口 8089。MCP gateway（8090）用同一份 HS256 secret 校验 access token；网关本身
 // 不调用本进程。
@@ -17,17 +19,24 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/redis/go-redis/v9"
 	"github.com/zeromicro/go-zero/core/conf"
+	"github.com/zeromicro/go-zero/zrpc"
 
 	"github.com/wujunhui99/agents_im/pkg/auth/token"
+	appconfig "github.com/wujunhui99/agents_im/pkg/config"
 	"github.com/wujunhui99/agents_im/pkg/health"
+	"github.com/wujunhui99/agents_im/pkg/middleware"
 	"github.com/wujunhui99/agents_im/pkg/observability"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/config"
+	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/google"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/server"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/store"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 )
 
 func main() {
@@ -68,7 +77,45 @@ func run(configFile string) {
 	}()
 
 	tokens := token.NewHMACTokenManager(c.TokenAuth.AccessSecret, time.Duration(c.AccessTokenTTL)*time.Second)
-	srv := server.New(c, st, tokens, log.Default())
+	loginTokens := token.NewHMACTokenManager(c.TokenAuth.AccessSecret, time.Duration(c.TokenAuth.AccessExpire)*time.Second)
+
+	redisClient := newRedisClient(c.SessionRedis)
+	defer func() {
+		if err := redisClient.Close(); err != nil {
+			log.Printf("close redis client: %v", err)
+		}
+	}()
+	sessions := middleware.NewRedisSessionStoreWithClient(redisClient)
+
+	options := []server.Option{
+		server.WithLoginTokens(loginTokens),
+		server.WithSessions(sessions),
+	}
+	if c.Google.Enabled() {
+		provider, err := google.NewProvider(google.Config{
+			Issuer:       c.Google.Issuer,
+			ClientID:     c.Google.ClientID,
+			ClientSecret: c.Google.ClientSecret,
+			RedirectURL:  c.Google.RedirectURL,
+		})
+		if err != nil {
+			log.Fatalf("google oidc config: %v", err)
+		}
+		userRPC, err := zrpc.NewClient(c.UserRPC)
+		if err != nil {
+			log.Fatalf("build user rpc client: %v", err)
+		}
+		defer func() {
+			if err := userRPC.Conn().Close(); err != nil {
+				log.Printf("close user rpc: %v", err)
+			}
+		}()
+		options = append(options,
+			server.WithGoogle(provider, google.NewRedisStateStore(redisClient)),
+			server.WithUsers(userclient.NewUser(userRPC), userclient.NewAccountDirectory(userRPC)),
+		)
+	}
+	srv := server.New(c, st, tokens, log.Default(), options...)
 
 	mux := srv.Handler(observability.MetricsHandler())
 	mux.HandleFunc("GET /healthz", health.LivenessHandler(c.Name))
@@ -107,6 +154,21 @@ func run(configFile string) {
 	if err := httpServer.Shutdown(ctx); err != nil {
 		log.Printf("shutdown %s: %v", c.Name, err)
 	}
+}
+
+// newRedisClient builds the login-session Redis client. An empty Addr falls back
+// to the shared default so local runs keep working; Google login is only enabled
+// when Config.Validate saw a configured Redis.
+func newRedisClient(cfg appconfig.RedisConfig) *redis.Client {
+	addr := strings.TrimSpace(cfg.Addr)
+	if addr == "" {
+		addr = appconfig.DefaultRedisConfig().Addr
+	}
+	return redis.NewClient(&redis.Options{
+		Addr:     addr,
+		Password: cfg.Password,
+		DB:       cfg.DB,
+	})
 }
 
 func errorMessage(err error) string {

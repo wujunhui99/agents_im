@@ -23,6 +23,7 @@ import { DiscoverPage } from './pages/DiscoverPage';
 import { AdminConsole } from './pages/AdminConsole';
 import { AgentAuthPage } from './pages/AgentAuthPage';
 import { FeedbackPage } from './pages/FeedbackPage';
+import { GoogleCompletePage } from './pages/GoogleCompletePage';
 import { MePage } from './pages/MePage';
 import { OrganizationsPage, type OrganizationContext } from './pages/OrganizationsPage';
 import { uploadAvatarForProfile } from './utils/avatarUpload';
@@ -80,6 +81,10 @@ function AuthGate(props: AppProps) {
       return <AuthenticatedApp {...props} authUser={session.user} />;
     }
     return <AgentAuthPage />;
+  }
+
+  if (isGoogleCompleteRoute()) {
+    return <GoogleCompletePage />;
   }
 
   if (!session) {
@@ -316,6 +321,10 @@ function isAgentRoute() {
   return window.location.pathname === '/agent' || window.location.pathname.startsWith('/agent/');
 }
 
+function isGoogleCompleteRoute() {
+  return window.location.pathname === '/auth/google/complete';
+}
+
 function isAdminRoute() {
   const { hostname, pathname } = window.location;
   return hostname === 'ms.agenticim.xyz' || pathname === '/admin' || pathname.startsWith('/admin/');
@@ -525,6 +534,15 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
             {submitting ? '请稍候' : isRegister ? '注册并登录' : '登录'}
           </Button>
         </form>
+
+        {!adminMode ? (
+          <div className="auth-google">
+            <span className="auth-google-divider">或</span>
+            <a className="auth-google-button" href="/auth/google/start">
+              Continue with Google
+            </a>
+          </div>
+        ) : null}
 
         {!adminMode ? (
           <div className="auth-switch">

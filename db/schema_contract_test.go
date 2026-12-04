@@ -315,3 +315,49 @@ func TestOrganizationMigrationAddsOrganizationTablesAndGroupOwnership(t *testing
 	}
 
 }
+
+// 036 建 account_identities：人类账号的外部 OIDC 身份绑定。
+// 钉住 provider/subject 唯一、account+provider 唯一、provider+email 查询索引，
+// 以及只读快照列（email/email_verified/picture）；Agent 不参与 Google 登录。
+func TestAccountIdentitiesMigrationAddsOIDCLinkage(t *testing.T) {
+	migration := readMigration(t, "036_account_identities.sql")
+	lower := strings.ToLower(migration)
+
+	for _, fragment := range []string{
+		"create table if not exists account_identities",
+		"provider text not null",
+		"subject text not null",
+		"account_id text not null references accounts(account_id) on delete cascade",
+		"email text not null default ''",
+		"email_verified boolean not null default false",
+		"picture text not null default ''",
+		"created_at timestamptz not null default now()",
+		"last_login_at timestamptz",
+		"primary key (provider, subject)",
+		"create unique index if not exists account_identities_account_provider_uidx",
+		"on account_identities (account_id, provider)",
+		"create index if not exists account_identities_provider_email_idx",
+		"on account_identities (provider, email)",
+	} {
+		if !strings.Contains(lower, strings.ToLower(fragment)) {
+			t.Fatalf("migration 036 is missing %q", fragment)
+		}
+	}
+
+	// 身份绑定表不承载密码/token 明文；只允许 email_verified 这一布尔快照。
+	for _, forbidden := range []string{
+		"password",
+		"secret",
+		"access_token",
+		"refresh_token",
+		"id_token",
+	} {
+		if strings.Contains(lower, forbidden) {
+			t.Fatalf("migration 036 must not contain %q", forbidden)
+		}
+	}
+
+	if !strings.Contains(migration, "回滚") {
+		t.Fatal("migration 036 is missing a rollback note")
+	}
+}

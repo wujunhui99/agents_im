@@ -33,6 +33,7 @@ type fakeStore struct {
 	codes       map[string]*store.AuthorizationCode
 	tokens      map[string]*store.Token
 	consents    map[string]string
+	identities  map[string]*store.Identity
 }
 
 func newFakeStore() *fakeStore {
@@ -44,6 +45,7 @@ func newFakeStore() *fakeStore {
 		codes:       map[string]*store.AuthorizationCode{},
 		tokens:      map[string]*store.Token{},
 		consents:    map[string]string{},
+		identities:  map[string]*store.Identity{},
 	}
 }
 
@@ -97,6 +99,48 @@ func (f *fakeStore) UpsertConsent(_ context.Context, accountID, clientID, scopes
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.consents[accountID+"|"+clientID] = scopes
+	return nil
+}
+
+func (f *fakeStore) FindIdentity(_ context.Context, provider, subject string) (*store.Identity, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	identity, ok := f.identities[provider+"|"+subject]
+	if !ok {
+		return nil, store.ErrNotFound
+	}
+	copied := *identity
+	return &copied, nil
+}
+
+func (f *fakeStore) BindIdentity(_ context.Context, identity store.Identity) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	key := identity.Provider + "|" + identity.Subject
+	if _, exists := f.identities[key]; exists {
+		return store.ErrConflict
+	}
+	for _, existing := range f.identities {
+		if existing.Provider == identity.Provider && existing.AccountID == identity.AccountID {
+			return store.ErrConflict
+		}
+	}
+	copied := identity
+	f.identities[key] = &copied
+	return nil
+}
+
+func (f *fakeStore) TouchIdentity(_ context.Context, provider, subject, email string, emailVerified bool, picture string, at time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	identity, ok := f.identities[provider+"|"+subject]
+	if !ok {
+		return store.ErrNotFound
+	}
+	identity.Email = email
+	identity.EmailVerified = emailVerified
+	identity.Picture = picture
+	identity.LastLoginAt = &at
 	return nil
 }
 
