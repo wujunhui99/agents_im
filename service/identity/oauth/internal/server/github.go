@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -9,8 +10,10 @@ import (
 	"time"
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
+	"github.com/wujunhui99/agents_im/pkg/observability"
 	"github.com/wujunhui99/agents_im/pkg/response"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/github"
+	oteltrace "go.opentelemetry.io/otel/trace"
 )
 
 // githubProvider is the provider key stored in account_identities. Migration
@@ -30,6 +33,19 @@ func (s *Server) githubReady(w http.ResponseWriter) bool {
 	return false
 }
 
+// logGitHub logs a GitHub login failure with the request trace id so the
+// http_request line and the provider error can be correlated.
+func (s *Server) logGitHub(ctx context.Context, format string, args ...any) {
+	traceID := ""
+	if span := oteltrace.SpanContextFromContext(ctx); span.IsValid() {
+		traceID = span.TraceID().String()
+	}
+	if traceID == "" {
+		traceID = observability.TraceIDFromContext(ctx)
+	}
+	s.logger.Printf("github oauth trace_id=%s: "+format, append([]any{traceID}, args...)...)
+}
+
 // handleGitHubStart creates a one-time Redis state and redirects the browser to
 // GitHub's authorization screen.
 func (s *Server) handleGitHubStart(w http.ResponseWriter, r *http.Request) {
@@ -42,13 +58,13 @@ func (s *Server) handleGitHubStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.githubStates.PutState(r.Context(), state, github.StateTTL); err != nil {
-		s.logger.Printf("github oauth: store state: %v", err)
+		s.logGitHub(r.Context(), "store state: %v", err)
 		s.writeGitHubError(w, apperror.ServiceUnavailable("github login is temporarily unavailable"))
 		return
 	}
 	target, err := s.github.AuthorizeURL(state)
 	if err != nil {
-		s.logger.Printf("github oauth: build authorization url: %v", err)
+		s.logGitHub(r.Context(), "build authorization url: %v", err)
 		s.writeGitHubError(w, apperror.ServiceUnavailable("github login is temporarily unavailable"))
 		return
 	}
@@ -90,7 +106,7 @@ func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	consumed, err := s.githubStates.ConsumeState(r.Context(), state)
 	if err != nil {
-		s.logger.Printf("github oauth: consume state: %v", err)
+		s.logGitHub(r.Context(), "consume state: %v", err)
 		s.redirectGitHubError(w, r, "server_error")
 		return
 	}
@@ -103,11 +119,11 @@ func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 	accessToken, err := s.github.Exchange(r.Context(), code)
 	if err != nil {
 		if errors.Is(err, github.ErrInvalidUser) {
-			s.logger.Printf("github oauth: invalid authorization code: %v", err)
+			s.logGitHub(r.Context(), "invalid authorization code: %v", err)
 			s.redirectGitHubError(w, r, "invalid_request")
 			return
 		}
-		s.logger.Printf("github oauth: token exchange: %v", err)
+		s.logGitHub(r.Context(), "token exchange: %v", err)
 		s.redirectGitHubError(w, r, "github_unavailable")
 		return
 	}
@@ -115,13 +131,13 @@ func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, github.ErrEmailUnverified):
-			s.logger.Printf("github oauth: rejected github account without a verified primary email")
+			s.logGitHub(r.Context(), "rejected github account without a verified primary email")
 			s.redirectGitHubError(w, r, "email_unverified")
 		case errors.Is(err, github.ErrInvalidUser):
-			s.logger.Printf("github oauth: invalid github user response: %v", err)
+			s.logGitHub(r.Context(), "invalid github user response: %v", err)
 			s.redirectGitHubError(w, r, "invalid_token")
 		default:
-			s.logger.Printf("github oauth: fetch user: %v", err)
+			s.logGitHub(r.Context(), "fetch user: %v", err)
 			s.redirectGitHubError(w, r, "github_unavailable")
 		}
 		return
@@ -136,18 +152,18 @@ func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		if errors.Is(err, errSocialAccountLinked) || errors.Is(err, errSocialAccountKind) {
-			s.logger.Printf("github oauth: account conflict for github subject %q: %v", user.Subject, err)
+			s.logGitHub(r.Context(), "account conflict for github subject %q: %v", user.Subject, err)
 			s.redirectGitHubError(w, r, "account_conflict")
 			return
 		}
-		s.logger.Printf("github oauth: resolve account: %v", err)
+		s.logGitHub(r.Context(), "resolve account: %v", err)
 		s.redirectGitHubError(w, r, "login_failed")
 		return
 	}
 
 	payload, err := s.issueSocialLogin(r.Context(), accountID, githubProvider, clientIP(r))
 	if err != nil {
-		s.logger.Printf("github oauth: issue login for %s: %v", accountID, err)
+		s.logGitHub(r.Context(), "issue login for %s: %v", accountID, err)
 		s.redirectGitHubError(w, r, "login_failed")
 		return
 	}
@@ -157,7 +173,7 @@ func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.githubStates.PutLoginCode(r.Context(), loginCode, payload, github.LoginCodeTTL); err != nil {
-		s.logger.Printf("github oauth: store login code: %v", err)
+		s.logGitHub(r.Context(), "store login code: %v", err)
 		s.redirectGitHubError(w, r, "server_error")
 		return
 	}
@@ -194,7 +210,7 @@ func (s *Server) handleGitHubExchange(w http.ResponseWriter, r *http.Request) {
 	}
 	payload, ok, err := s.githubStates.ConsumeLoginCode(r.Context(), code)
 	if err != nil {
-		s.logger.Printf("github oauth: consume login code: %v", err)
+		s.logGitHub(r.Context(), "consume login code: %v", err)
 		s.writeGitHubError(w, apperror.Internal("login code could not be consumed"))
 		return
 	}
