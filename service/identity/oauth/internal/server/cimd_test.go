@@ -3,11 +3,13 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -381,4 +383,356 @@ func TestIsPublicIPRejectsInternalRanges(t *testing.T) {
 	if isPublicIP(nil) {
 		t.Fatal("nil IP must not be public")
 	}
+}
+
+// --- Optional CIMD fetch proxy (Cloudflare Worker) -------------------------
+
+type cimdProxyCall struct {
+	method   string
+	path     string
+	rawQuery string
+	target   string
+	secret   string
+}
+
+type cimdProxyRecorder struct {
+	mu    sync.Mutex
+	calls []cimdProxyCall
+	count atomic.Int32
+}
+
+func (r *cimdProxyRecorder) snapshot() []cimdProxyCall {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]cimdProxyCall(nil), r.calls...)
+}
+
+// newCIMDProxyServer starts a TLS server that behaves like the Worker:
+// GET /fetch?url=<clientID> with X-CIMD-Secret. handler receives the decoded
+// `url` query value so documents can echo the expected client_id.
+func newCIMDProxyServer(t *testing.T, handler func(http.ResponseWriter, *http.Request, string)) (*httptest.Server, *cimdProxyRecorder) {
+	t.Helper()
+	recorder := &cimdProxyRecorder{}
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		target := r.URL.Query().Get("url")
+		recorder.mu.Lock()
+		recorder.calls = append(recorder.calls, cimdProxyCall{
+			method:   r.Method,
+			path:     r.URL.Path,
+			rawQuery: r.URL.RawQuery,
+			target:   target,
+			secret:   r.Header.Get("X-CIMD-Secret"),
+		})
+		recorder.mu.Unlock()
+		recorder.count.Add(1)
+		handler(w, r, target)
+	}))
+	t.Cleanup(server.Close)
+	return server, recorder
+}
+
+func proxyCIMDResolver(server *httptest.Server, secret string) *cimdResolver {
+	resolver := newCIMDResolverWithProxy(server.URL+"/fetch", secret)
+	resolver.proxy = server.Client()
+	return resolver
+}
+
+func writeCIMDJSON(w http.ResponseWriter, doc any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(doc)
+}
+
+func TestCIMDFetchThroughProxy(t *testing.T) {
+	const (
+		secret      = "worker-shared-secret"
+		clientID    = "https://chatgpt.com/.well-known/oauth-client"
+		redirectURI = "http://127.0.0.1:1455/callback"
+	)
+	server, recorder := newCIMDProxyServer(t, func(w http.ResponseWriter, _ *http.Request, target string) {
+		writeCIMDJSON(w, map[string]any{
+			"client_id":                  target,
+			"client_name":                "Proxied Client",
+			"redirect_uris":              []string{redirectURI},
+			"token_endpoint_auth_method": "none",
+			"scope":                      "mcp:message.read",
+			"software_id":                "proxied-client",
+		})
+	})
+	resolver := proxyCIMDResolver(server, secret)
+
+	client, err := resolver.Resolve(context.Background(), clientID)
+	if err != nil {
+		t.Fatalf("resolve through proxy: %v", err)
+	}
+	if client.ClientID != clientID || client.ClientName != "Proxied Client" {
+		t.Fatalf("client = %+v", client)
+	}
+	if client.Source != store.ClientSourceCIMD || client.TokenEndpointAuthMethod != store.AuthMethodNone {
+		t.Fatalf("client source/auth = %+v", client)
+	}
+	if len(client.RedirectURIs) != 1 || client.RedirectURIs[0] != redirectURI {
+		t.Fatalf("redirect_uris = %v", client.RedirectURIs)
+	}
+	if client.Scopes != "mcp:message.read" {
+		t.Fatalf("scopes = %q", client.Scopes)
+	}
+
+	calls := recorder.snapshot()
+	if len(calls) != 1 {
+		t.Fatalf("proxy calls = %d, want 1", len(calls))
+	}
+	if got := calls[0]; got.method != http.MethodGet || got.path != "/fetch" || got.target != clientID || got.secret != secret {
+		t.Fatalf("proxy call = %+v", got)
+	}
+	if want := "url=" + url.QueryEscape(clientID); calls[0].rawQuery != want {
+		t.Fatalf("proxy raw query = %q, want %q", calls[0].rawQuery, want)
+	}
+
+	// The 5 minute cache is reused, so the proxy is not hit again.
+	if _, err := resolver.Resolve(context.Background(), clientID); err != nil {
+		t.Fatalf("cached resolve: %v", err)
+	}
+	if got := recorder.count.Load(); got != 1 {
+		t.Fatalf("proxy calls after cache hit = %d, want 1", got)
+	}
+}
+
+func TestCIMDFetchThroughProxyValidatesDocument(t *testing.T) {
+	const (
+		clientID    = "https://chatgpt.com/.well-known/oauth-client"
+		redirectURI = "http://127.0.0.1:1455/callback"
+	)
+	cases := map[string]map[string]any{
+		"client_id mismatch": {
+			"client_id":     "https://evil.example/client.json",
+			"redirect_uris": []string{redirectURI},
+		},
+		"confidential auth method": {
+			"client_id":                  clientID,
+			"redirect_uris":              []string{redirectURI},
+			"token_endpoint_auth_method": "client_secret_basic",
+		},
+		"unknown scope": {
+			"client_id":     clientID,
+			"redirect_uris": []string{redirectURI},
+			"scope":         "mcp:root",
+		},
+	}
+	for name, doc := range cases {
+		t.Run(name, func(t *testing.T) {
+			server, _ := newCIMDProxyServer(t, func(w http.ResponseWriter, _ *http.Request, _ string) {
+				writeCIMDJSON(w, doc)
+			})
+			resolver := proxyCIMDResolver(server, "secret")
+			if _, err := resolver.Resolve(context.Background(), clientID); err == nil {
+				t.Fatal("invalid document served through the proxy was accepted")
+			}
+		})
+	}
+}
+
+func TestCIMDProxyAuthorizeUsesDocument(t *testing.T) {
+	env := newTestEnv(t)
+	const (
+		clientID    = "https://chatgpt.com/.well-known/oauth-client"
+		redirectURI = "http://127.0.0.1:1455/callback"
+	)
+	server, recorder := newCIMDProxyServer(t, func(w http.ResponseWriter, _ *http.Request, target string) {
+		writeCIMDJSON(w, map[string]any{
+			"client_id":                  target,
+			"client_name":                "Proxied Authorize Client",
+			"redirect_uris":              []string{redirectURI},
+			"token_endpoint_auth_method": "none",
+			"scope":                      "mcp:message.read",
+		})
+	})
+	env.server.cimd = proxyCIMDResolver(server, "secret")
+
+	query := url.Values{
+		"response_type":         {"code"},
+		"client_id":             {clientID},
+		"redirect_uri":          {redirectURI},
+		"scope":                 {"mcp:message.read"},
+		"state":                 {"proxy-state"},
+		"code_challenge":        {testChallenge(t)},
+		"code_challenge_method": {"S256"},
+	}
+	page := env.authorizeGET(t, query)
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Proxied Authorize Client") {
+		t.Fatalf("authorize page = %d body=%s", page.Code, page.Body.String())
+	}
+	if got := recorder.count.Load(); got != 1 {
+		t.Fatalf("proxy calls = %d, want 1", got)
+	}
+
+	// The document's redirect_uris remain a whitelist in proxy mode.
+	query.Set("redirect_uri", "http://127.0.0.1:9999/callback")
+	rejected := env.authorizeGET(t, query)
+	if rejected.Code != http.StatusBadRequest || rejected.Header().Get("Location") != "" {
+		t.Fatalf("unlisted redirect = %d location=%q", rejected.Code, rejected.Header().Get("Location"))
+	}
+}
+
+func TestCIMDFetchThroughProxyRejectsBadResponses(t *testing.T) {
+	const (
+		secret   = "do-not-leak-this-secret"
+		clientID = "https://chatgpt.com/.well-known/oauth-client"
+	)
+	cases := []struct {
+		name    string
+		handler func(http.ResponseWriter)
+	}{
+		{
+			name: "non 2xx",
+			handler: func(w http.ResponseWriter) {
+				w.WriteHeader(http.StatusBadGateway)
+			},
+		},
+		{
+			name: "non json",
+			handler: func(w http.ResponseWriter) {
+				w.Header().Set("Content-Type", "text/plain")
+				_, _ = w.Write([]byte(`{"client_id":"` + clientID + `"}`))
+			},
+		},
+		{
+			name: "oversized",
+			handler: func(w http.ResponseWriter) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(strings.Repeat("x", cimdMaxDocumentBytes+1)))
+			},
+		},
+		{
+			name: "malformed json",
+			handler: func(w http.ResponseWriter) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{`))
+			},
+		},
+		{
+			name: "redirect",
+			handler: func(w http.ResponseWriter) {
+				w.Header().Set("Location", "https://elsewhere.example/client.json")
+				w.WriteHeader(http.StatusFound)
+			},
+		},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			server, recorder := newCIMDProxyServer(t, func(w http.ResponseWriter, _ *http.Request, _ string) {
+				testCase.handler(w)
+			})
+			resolver := proxyCIMDResolver(server, secret)
+			_, err := resolver.Resolve(context.Background(), clientID)
+			if err == nil {
+				t.Fatal("bad proxy response was accepted")
+			}
+			if strings.Contains(err.Error(), secret) {
+				t.Fatalf("error leaked the shared secret: %v", err)
+			}
+			if got := recorder.count.Load(); got != 1 {
+				t.Fatalf("proxy calls = %d, want 1", got)
+			}
+		})
+	}
+}
+
+func TestCIMDFetchThroughProxyTimesOut(t *testing.T) {
+	server, _ := newCIMDProxyServer(t, func(_ http.ResponseWriter, r *http.Request, _ string) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(5 * time.Second):
+		}
+	})
+	resolver := proxyCIMDResolver(server, "secret")
+	resolver.timeout = 200 * time.Millisecond
+
+	start := time.Now()
+	_, err := resolver.Resolve(context.Background(), "https://chatgpt.com/.well-known/oauth-client")
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("slow proxy did not fail the fetch")
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("proxy timeout took %v, want ~200ms", elapsed)
+	}
+}
+
+func TestCIMDProxyConfiguration(t *testing.T) {
+	const valid = "https://cimd.example.xyz/fetch"
+	cases := []struct {
+		name      string
+		proxy     string
+		secret    string
+		wantErr   bool
+		wantProxy bool
+	}{
+		{name: "direct by default"},
+		{name: "direct ignores secret", secret: "unused"},
+		{name: "valid", proxy: valid, secret: "shared", wantProxy: true},
+		{name: "http is rejected", proxy: "http://cimd.example.xyz/fetch", secret: "shared", wantErr: true},
+		{name: "missing secret", proxy: valid, wantErr: true},
+		{name: "userinfo is rejected", proxy: "https://user:pass@cimd.example.xyz/fetch", secret: "shared", wantErr: true},
+		{name: "fragment is rejected", proxy: valid + "#fragment", secret: "shared", wantErr: true},
+		{name: "relative URL is rejected", proxy: "/fetch", secret: "shared", wantErr: true},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			resolver := newCIMDResolverWithProxy(testCase.proxy, testCase.secret)
+			if gotErr := resolver.proxyErr != nil; gotErr != testCase.wantErr {
+				t.Fatalf("proxyErr = %v, want error=%v", resolver.proxyErr, testCase.wantErr)
+			}
+			if gotProxy := resolver.proxyURL != nil; gotProxy != testCase.wantProxy {
+				t.Fatalf("proxyURL = %v, want set=%v", resolver.proxyURL, testCase.wantProxy)
+			}
+			if testCase.wantProxy && resolver.proxySecret != testCase.secret {
+				t.Fatalf("proxySecret = %q", resolver.proxySecret)
+			}
+		})
+	}
+}
+
+func TestCIMDProxyMisconfigurationFailsClosed(t *testing.T) {
+	resolver := newCIMDResolverWithProxy("http://insecure.example/fetch", "secret")
+	var directCalls atomic.Int32
+	resolver.client = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		directCalls.Add(1)
+		return nil, errors.New("direct fetch must not run")
+	})}
+
+	if _, err := resolver.Resolve(context.Background(), "https://chatgpt.com/.well-known/oauth-client"); err == nil {
+		t.Fatal("misconfigured proxy did not fail the fetch")
+	}
+	if got := directCalls.Load(); got != 0 {
+		t.Fatalf("direct fetches = %d, want 0 (fail closed)", got)
+	}
+}
+
+func TestCIMDProxyEnvWiring(t *testing.T) {
+	t.Setenv(cimdFetchProxyEnv, "https://cimd.example.xyz/fetch")
+	t.Setenv(cimdFetchSecretEnv, "env-secret")
+
+	resolver := newCIMDResolver()
+	if resolver.proxyErr != nil {
+		t.Fatalf("proxyErr = %v", resolver.proxyErr)
+	}
+	if resolver.proxyURL == nil || resolver.proxyURL.String() != "https://cimd.example.xyz/fetch" {
+		t.Fatalf("proxyURL = %v", resolver.proxyURL)
+	}
+	if resolver.proxySecret != "env-secret" {
+		t.Fatalf("proxySecret = %q", resolver.proxySecret)
+	}
+
+	t.Setenv(cimdFetchProxyEnv, "")
+	t.Setenv(cimdFetchSecretEnv, "")
+	direct := newCIMDResolver()
+	if direct.proxyURL != nil || direct.proxyErr != nil {
+		t.Fatalf("empty env must keep direct mode: url=%v err=%v", direct.proxyURL, direct.proxyErr)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
 }

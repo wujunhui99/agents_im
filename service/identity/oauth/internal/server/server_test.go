@@ -1152,3 +1152,22 @@ func TestWellKnownMetadata(t *testing.T) {
 		t.Fatalf("token_endpoint_auth_methods_supported = %v, want none", methods)
 	}
 }
+
+// TestWellKnownMetadataOmitsCIMDWhenDisabled pins the existing gate: the
+// client_id_metadata_document_supported field is advertised only when
+// OAUTH_CIMD_ENABLED=true.
+func TestWellKnownMetadataOmitsCIMDWhenDisabled(t *testing.T) {
+	t.Setenv("OAUTH_CIMD_ENABLED", "false")
+	env := newTestEnv(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/.well-known/oauth-authorization-server", nil)
+	rec := httptest.NewRecorder()
+	env.server.Handler(nil).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	body := decodeJSONResponse(t, rec)
+	if _, ok := body["client_id_metadata_document_supported"]; ok {
+		t.Fatalf("CIMD advertised while disabled: %v", body["client_id_metadata_document_supported"])
+	}
+}

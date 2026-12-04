@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"syscall"
@@ -34,11 +35,22 @@ import (
 //   - at most 3 redirects, all https;
 //   - 5s per-fetch deadline, 64 KiB body cap, application/json only;
 //   - cached for 5 minutes; any failure fails closed (never "assume valid").
+//
+// An optional outbound proxy (a Cloudflare Worker) can be configured for
+// deployments whose egress cannot reach the document origin directly. The
+// document still arrives as untrusted JSON; the proxy only changes transport.
 const (
 	cimdFetchTimeout     = 5 * time.Second
 	cimdCacheTTL         = 5 * time.Minute
 	cimdMaxDocumentBytes = 64 << 10
 	cimdMaxRedirects     = 3
+
+	// cimdFetchProxyEnv is an absolute https URL such as
+	// https://cimd.example.xyz/fetch. Empty keeps the direct fetch path.
+	cimdFetchProxyEnv = "CIMD_FETCH_PROXY"
+	// cimdFetchSecretEnv is sent as X-CIMD-Secret to the proxy. Required when
+	// the proxy is configured.
+	cimdFetchSecretEnv = "CIMD_FETCH_SECRET"
 )
 
 var (
@@ -50,6 +62,9 @@ var (
 	// errCIMDForbiddenAddress marks an https target that resolves to a
 	// non-public address.
 	errCIMDForbiddenAddress = errors.New("client metadata document host is not a public address")
+	// errCIMDProxyConfig marks an invalid proxy configuration. It fails closed:
+	// the resolver never falls back to a direct fetch when a proxy is set.
+	errCIMDProxyConfig = errors.New("client metadata document proxy is misconfigured")
 )
 
 // cimdDocument is the subset of RFC 7591 client metadata this server consumes
@@ -75,8 +90,15 @@ type cimdCacheEntry struct {
 // cimdResolver fetches and caches Client ID Metadata Documents. It is safe for
 // concurrent use.
 type cimdResolver struct {
-	client     *http.Client
+	client      *http.Client
+	proxy       *http.Client
+	proxyURL    *url.URL
+	proxySecret string
+	// proxyErr is set when CIMD_FETCH_PROXY/CIMD_FETCH_SECRET are invalid.
+	// Fetching fails closed instead of silently using the direct path.
+	proxyErr   error
 	ttl        time.Duration
+	timeout    time.Duration
 	now        func() time.Time
 	isPublicIP func(net.IP) bool
 
@@ -85,13 +107,42 @@ type cimdResolver struct {
 }
 
 func newCIMDResolver() *cimdResolver {
-	return &cimdResolver{
+	return newCIMDResolverWithProxy(os.Getenv(cimdFetchProxyEnv), os.Getenv(cimdFetchSecretEnv))
+}
+
+// newCIMDResolverWithProxy builds a resolver. An empty proxyURL keeps the
+// existing direct-fetch behaviour; a non-empty but invalid configuration fails
+// closed for every fetch rather than falling back to a direct connection.
+func newCIMDResolverWithProxy(proxyURL, proxySecret string) *cimdResolver {
+	resolver := &cimdResolver{
 		client:     newSafeHTTPClient(),
+		proxy:      newCIMDProxyHTTPClient(),
 		ttl:        cimdCacheTTL,
+		timeout:    cimdFetchTimeout,
 		now:        time.Now,
 		isPublicIP: isPublicIP,
 		cache:      make(map[string]cimdCacheEntry),
 	}
+
+	proxyURL = strings.TrimSpace(proxyURL)
+	if proxyURL == "" {
+		return resolver
+	}
+	parsed, err := url.Parse(proxyURL)
+	switch {
+	case err != nil:
+		resolver.proxyErr = fmt.Errorf("%w: CIMD_FETCH_PROXY is not a valid URL", errCIMDProxyConfig)
+	case parsed.Scheme != "https" || parsed.Host == "":
+		resolver.proxyErr = fmt.Errorf("%w: CIMD_FETCH_PROXY must be an absolute https URL", errCIMDProxyConfig)
+	case parsed.User != nil || parsed.Fragment != "":
+		resolver.proxyErr = fmt.Errorf("%w: CIMD_FETCH_PROXY must not contain userinfo or a fragment", errCIMDProxyConfig)
+	case strings.TrimSpace(proxySecret) == "":
+		resolver.proxyErr = fmt.Errorf("%w: CIMD_FETCH_SECRET is required when CIMD_FETCH_PROXY is set", errCIMDProxyConfig)
+	default:
+		resolver.proxyURL = parsed
+		resolver.proxySecret = proxySecret
+	}
+	return resolver
 }
 
 // isCIMDClientID reports whether clientID is an absolute HTTPS URL: the only
@@ -153,9 +204,28 @@ func cloneClient(client store.Client) store.Client {
 }
 
 func (r *cimdResolver) fetch(ctx context.Context, clientID string) (*cimdDocument, error) {
-	ctx, cancel := context.WithTimeout(ctx, cimdFetchTimeout)
+	timeout := r.timeout
+	if timeout <= 0 {
+		timeout = cimdFetchTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	switch {
+	case r.proxyErr != nil:
+		// A configured-but-invalid proxy must never degrade into a direct
+		// fetch: that would bypass the operator's egress/trust decision.
+		return nil, fmt.Errorf("%w: %v", errCIMDUnavailable, r.proxyErr)
+	case r.proxyURL != nil:
+		return r.fetchThroughProxy(ctx, clientID)
+	default:
+		return r.fetchDirect(ctx, clientID)
+	}
+}
+
+// fetchDirect performs the pre-existing direct fetch. The hardened client
+// enforces the SSRF guard at dial time and re-checks redirects.
+func (r *cimdResolver) fetchDirect(ctx context.Context, clientID string) (*cimdDocument, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, clientID, nil)
 	if err != nil {
 		return nil, fmt.Errorf("%w: build request: %v", errCIMDInvalid, err)
@@ -171,6 +241,47 @@ func (r *cimdResolver) fetch(ctx context.Context, clientID string) (*cimdDocumen
 	if response.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%w: status %d", errCIMDUnavailable, response.StatusCode)
 	}
+	return readCIMDDocument(response)
+}
+
+// fetchThroughProxy asks the configured proxy to fetch clientID:
+//
+//	GET {proxy}?url=<url.QueryEscape(clientID)>
+//	X-CIMD-Secret: <shared secret>
+//
+// Everything the proxy returns is still untrusted input: status, content type
+// and size are validated exactly like a direct response, and the document then
+// goes through the same clientFromCIMD checks.
+func (r *cimdResolver) fetchThroughProxy(ctx context.Context, clientID string) (*cimdDocument, error) {
+	target := *r.proxyURL
+	query := target.Query()
+	query.Set("url", clientID)
+	target.RawQuery = query.Encode()
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+	if err != nil {
+		return nil, fmt.Errorf("%w: build proxy request: %v", errCIMDInvalid, err)
+	}
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("X-CIMD-Secret", r.proxySecret)
+
+	response, err := r.proxy.Do(request)
+	if err != nil {
+		// Never include the request headers here: they carry the shared secret.
+		return nil, fmt.Errorf("%w: proxy request failed: %v", errCIMDUnavailable, err)
+	}
+	defer func() { _ = response.Body.Close() }()
+
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		return nil, fmt.Errorf("%w: proxy status %d", errCIMDUnavailable, response.StatusCode)
+	}
+	return readCIMDDocument(response)
+}
+
+// readCIMDDocument validates the transport-level shape of a metadata response
+// and decodes it. It is shared by the direct and proxy paths so both enforce
+// the same content-type, size and JSON contract.
+func readCIMDDocument(response *http.Response) (*cimdDocument, error) {
 	mediaType, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
 		return nil, fmt.Errorf("%w: content type must be application/json", errCIMDInvalid)
@@ -329,6 +440,32 @@ func newSafeHTTPClient() *http.Client {
 				return fmt.Errorf("%w: redirect must use https", errCIMDUnavailable)
 			}
 			return nil
+		},
+	}
+}
+
+// newCIMDProxyHTTPClient builds the client used only to reach the configured
+// CIMD fetch proxy. The proxy host is operator-configured (not attacker
+// controlled), so it uses ordinary DNS instead of the direct path's SSRF
+// dialer. Redirects are not followed: a 3xx fails the fetch, so the shared
+// secret is never forwarded to a different origin.
+func newCIMDProxyHTTPClient() *http.Client {
+	dialer := &net.Dialer{Timeout: cimdFetchTimeout, KeepAlive: 30 * time.Second}
+	transport := &http.Transport{
+		Proxy:                 nil, // explicit operator endpoint; no env proxy
+		DialContext:           dialer.DialContext,
+		TLSHandshakeTimeout:   cimdFetchTimeout,
+		ResponseHeaderTimeout: cimdFetchTimeout,
+		MaxIdleConns:          4,
+		MaxIdleConnsPerHost:   2,
+		IdleConnTimeout:       30 * time.Second,
+		ForceAttemptHTTP2:     true,
+	}
+	return &http.Client{
+		Transport: transport,
+		Timeout:   cimdFetchTimeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
 		},
 	}
 }
