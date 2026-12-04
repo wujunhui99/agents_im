@@ -1,0 +1,93 @@
+Name: api-gateway
+Host: 0.0.0.0
+Port: 8080
+
+# HTTP 路由表（ConfigMap agents-im-routes 的本地副本）。相对路径按本配置文件
+# 所在目录解析；环境变量 GATEWAY_ROUTES_FILE 优先。
+RoutesFile: ../../../deploy/k8s/etc/routes.yaml
+
+Auth:
+  AccessSecret: dev-jwt-secret-change-me
+  AccessExpire: 86400
+Redis:
+  Addr: localhost:6379
+  Password: ""
+  DB: 0
+
+SessionCache:
+  TTLMillis: 2000
+  MaxEntries: 20000
+
+User:
+  UserRPC:
+    Endpoints:
+      - 127.0.0.1:9090
+    Timeout: 5000
+
+AuthAPI:
+  AuthRPC:
+    Endpoints:
+      - 127.0.0.1:9091
+    Timeout: 5000
+
+Friends:
+  FriendsRPC:
+    Endpoints:
+      - 127.0.0.1:9092
+    Timeout: 5000
+  UserRPC:
+    Endpoints:
+      - 127.0.0.1:9090
+    Timeout: 5000
+
+Groups:
+  GroupsRPC:
+    Endpoints:
+      - 127.0.0.1:9093
+    Timeout: 5000
+  UserRPC:
+    Endpoints:
+      - 127.0.0.1:9090
+    Timeout: 5000
+
+Msg:
+  MsgRPC:
+    Endpoints:
+      - 127.0.0.1:9098
+    Timeout: 5000
+  AdminRPC:
+    Endpoints:
+      - 127.0.0.1:9097
+    Timeout: 5000
+
+Admin:
+  AdminRPC:
+    Endpoints:
+      - 127.0.0.1:9097
+    Timeout: 5000
+  UserRPC:
+    Endpoints:
+      - 127.0.0.1:9090
+    Timeout: 5000
+  AuthRPC:
+    Endpoints:
+      - 127.0.0.1:9091
+    Timeout: 5000
+
+Media:
+  ResourceRPC:
+    Endpoints:
+      - 127.0.0.1:9096
+    Timeout: 5000
+  MsgRPC:
+    Endpoints:
+      - 127.0.0.1:9098
+    Timeout: 5000
+  FriendsRPC:
+    Endpoints:
+      - 127.0.0.1:9092
+    Timeout: 5000
+  GroupsRPC:
+    Endpoints:
+      - 127.0.0.1:9093
+    Timeout: 5000

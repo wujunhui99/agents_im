@@ -8,8 +8,12 @@
   ],
   "backend": [
     {
-      "name": "gateway",
-      "package": "./service/gateway"
+      "name": "api-gateway",
+      "package": "./service/api-gateway"
+    },
+    {
+      "name": "msg-gateway",
+      "package": "./service/msg-gateway"
     },
     {
       "name": "resource-rpc",

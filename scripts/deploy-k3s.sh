@@ -405,6 +405,12 @@ cleanup_obsolete_resources() {
   # kubectl apply does not prune resources that were removed from manifests.
   # Keep explicit tombstones here for renamed/retired public entrypoints.
   ${KUBECTL} -n "${NAMESPACE}" delete ingress agents-im-prometheus --ignore-not-found=true
+  # gateway split (#704): the single consolidated edge is replaced by
+  # api-gateway + msg-gateway. Delete the old Deployment/Services first: they
+  # use hostNetwork and hold 8080/8084/9101 on the node, so the new pods cannot
+  # bind until the old edge is gone.
+  ${KUBECTL} -n "${NAMESPACE}" delete deployment gateway --ignore-not-found=true
+  ${KUBECTL} -n "${NAMESPACE}" delete service gateway gateway-headless --ignore-not-found=true
 }
 
 apply_manifests() {

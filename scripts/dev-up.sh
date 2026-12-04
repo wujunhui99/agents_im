@@ -152,7 +152,7 @@ load_env() {
   export GATEWAY_WS_COMMAND_RATE_LIMIT_BURST="${GATEWAY_WS_COMMAND_RATE_LIMIT_BURST:-40}"
   export MESSAGE_TRANSFER_RETRY_BACKOFF_MILLIS="${MESSAGE_TRANSFER_RETRY_BACKOFF_MILLIS:-1000}"
   export MESSAGE_TRANSFER_MAX_ATTEMPTS="${MESSAGE_TRANSFER_MAX_ATTEMPTS:-5}"
-  # push（03 §6 / §9 C2-C3）：下行投递调度器。gateway gRPC 推送面 + push 自身。
+  # push（03 §6 / §9 C2-C3）：下行投递调度器。msg-gateway 的 gRPC 推送面 + push 自身。
   export GATEWAY_GRPC_PORT="${GATEWAY_GRPC_PORT:-9101}"
   export PUSH_GATEWAY_TARGET="${PUSH_GATEWAY_TARGET:-127.0.0.1:${GATEWAY_GRPC_PORT}}"
   export PUSH_OBSERVABILITY_PORT="${PUSH_OBSERVABILITY_PORT:-8091}"
@@ -361,11 +361,12 @@ main() {
   start_service "social-rpc"
   start_service "admin-rpc"
   start_service "identity-rpc"
-  # 唯一 HTTP 入口：原 8 个 *-api 已合并进 apigateway（所有域名都在 8080）。
-  start_service "gateway"
+  # 边缘拆成两个进程：msg-gateway（WS/push，有状态）先起，api-gateway（REST BFF）随后。
+  start_service "msg-gateway"
+  start_service "api-gateway"
 
-  wait_http "apigateway" "http://127.0.0.1:${GATEWAY_HTTP_PORT:-8080}/healthz"
-  wait_http "msggateway" "http://127.0.0.1:${GATEWAY_WS_PORT:-8084}/healthz"
+  wait_http "msg-gateway" "http://127.0.0.1:${GATEWAY_WS_PORT:-8084}/healthz"
+  wait_http "api-gateway" "http://127.0.0.1:${GATEWAY_HTTP_PORT:-8080}/healthz"
   if [[ "${MESSAGE_TRANSFER_OBSERVABILITY_ENABLED}" == "true" ]]; then
     wait_http "msgtransfer" "http://127.0.0.1:${MESSAGE_TRANSFER_OBSERVABILITY_PORT}/healthz"
   fi

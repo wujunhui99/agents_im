@@ -1,0 +1,98 @@
+Name: api-gateway
+Host: 127.0.0.1
+Port: ${GATEWAY_HTTP_PORT}
+
+RoutesFile: ${GATEWAY_ROUTES_FILE}
+
+Auth:
+  AccessSecret: ${JWT_ACCESS_SECRET}
+  AccessExpire: ${JWT_ACCESS_EXPIRE}
+Redis:
+  Addr: ${REDIS_ADDR}
+  Password: ${REDIS_PASSWORD}
+  DB: ${REDIS_DB}
+
+# jti 正向缓存：本地保持与生产一致；TTLMillis=0 可关闭（回滚）。
+SessionCache:
+  TTLMillis: 2000
+  MaxEntries: 20000
+
+User:
+  UserRPC:
+    Endpoints:
+      - 127.0.0.1:${USER_RPC_PORT}
+    Timeout: 5000
+
+AuthAPI:
+  AuthRPC:
+    Endpoints:
+      - 127.0.0.1:${AUTH_RPC_PORT}
+    Timeout: 5000
+
+Friends:
+  FriendsRPC:
+    Endpoints:
+      - 127.0.0.1:${FRIENDS_RPC_PORT}
+    Timeout: 5000
+  UserRPC:
+    Endpoints:
+      - 127.0.0.1:${USER_RPC_PORT}
+    Timeout: 5000
+
+Groups:
+  GroupsRPC:
+    Endpoints:
+      - 127.0.0.1:${GROUPS_RPC_PORT}
+    Timeout: 5000
+  UserRPC:
+    Endpoints:
+      - 127.0.0.1:${USER_RPC_PORT}
+    Timeout: 5000
+
+Msg:
+  MsgRPC:
+    Endpoints:
+      - 127.0.0.1:${MSG_RPC_PORT}
+    Timeout: 5000
+  AdminRPC:
+    Endpoints:
+      - 127.0.0.1:${ADMIN_RPC_PORT}
+    Timeout: 5000
+
+Admin:
+  AdminRPC:
+    Endpoints:
+      - 127.0.0.1:${ADMIN_RPC_PORT}
+    Timeout: 5000
+  UserRPC:
+    Endpoints:
+      - 127.0.0.1:${USER_RPC_PORT}
+    Timeout: 5000
+  AuthRPC:
+    Endpoints:
+      - 127.0.0.1:${AUTH_RPC_PORT}
+    Timeout: 5000
+
+Media:
+  ResourceRPC:
+    Endpoints:
+      - 127.0.0.1:${RESOURCE_RPC_PORT}
+    Timeout: 5000
+  MsgRPC:
+    Endpoints:
+      - 127.0.0.1:${MSG_RPC_PORT}
+    Timeout: 5000
+  FriendsRPC:
+    Endpoints:
+      - 127.0.0.1:${FRIENDS_RPC_PORT}
+    Timeout: 5000
+  GroupsRPC:
+    Endpoints:
+      - 127.0.0.1:${GROUPS_RPC_PORT}
+    Timeout: 5000
+
+Telemetry:
+  Name: api-gateway
+  Endpoint: 127.0.0.1:${TEMPO_OTLP_GRPC_PORT}
+  Sampler: 1.0
+  Batcher: otlpgrpc

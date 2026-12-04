@@ -401,25 +401,27 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: gateway
+  name: api-gateway
   namespace: agents-im
 spec:
+  # 无状态 REST BFF：不持有连接/会话状态，可提高副本数。单节点 + hostNetwork
+  # 时 8080 每节点只能起一个；多副本需多节点或关闭 hostNetwork。
   replicas: 1
   strategy:
     type: Recreate
   selector:
     matchLabels:
-      app: gateway
+      app: api-gateway
   template:
     metadata:
       labels:
-        app: gateway
+        app: api-gateway
     spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       containers:
-        - name: gateway
-          image: ghcr.io/wujunhui99/agents_im/gateway:__IMAGE_TAG_REQUIRED__
+        - name: api-gateway
+          image: ghcr.io/wujunhui99/agents_im/api-gateway:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
           resources:
             requests:
@@ -430,10 +432,9 @@ spec:
               memory: 512Mi
           # 路由表独立挂载在 /config/routes.yaml（ConfigMap agents-im-routes），
           # 其余配置在 /config/etc/ 下；改路由表即可热加载，无需重建镜像。
-          args: ["-f", "/config/etc/gateway.yaml"]
+          args: ["-f", "/config/etc/api-gateway.yaml"]
           env:
             # GOGC=200：用更多堆换更少的 GC CPU（issue #704 perf round2）。
-            # 只加在本容器，避免全局 ConfigMap 影响其它服务；回滚改为 "100"。
             - name: GOGC
               value: "200"
           envFrom:
@@ -451,10 +452,6 @@ spec:
           ports:
             - name: http
               containerPort: 8080
-            - name: ws
-              containerPort: 8084
-            - name: grpc
-              containerPort: 9101
           livenessProbe:
             httpGet:
               path: /healthz
@@ -474,3 +471,70 @@ spec:
         - name: routes-config
           configMap:
             name: agents-im-routes
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: msg-gateway
+  namespace: agents-im
+spec:
+  # 有状态：进程内 WS 连接注册表，单实例。扩副本需要跨实例连接路由。
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: msg-gateway
+  template:
+    metadata:
+      labels:
+        app: msg-gateway
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      containers:
+        - name: msg-gateway
+          image: ghcr.io/wujunhui99/agents_im/msg-gateway:__IMAGE_TAG_REQUIRED__
+          imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          args: ["-f", "/config/etc/msg-gateway.yaml"]
+          env:
+            # GOGC=200：用更多堆换更少的 GC CPU（issue #704 perf round2）。
+            - name: GOGC
+              value: "200"
+          envFrom:
+            - configMapRef:
+                name: agents-im-config
+            - secretRef:
+                name: agents-im-secrets
+          volumeMounts:
+            - name: etc-config
+              mountPath: /config/etc
+              readOnly: true
+          ports:
+            - name: http
+              containerPort: 8084
+            - name: grpc
+              containerPort: 9101
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      volumes:
+        - name: etc-config
+          configMap:
+            name: agents-im-etc

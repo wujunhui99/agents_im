@@ -47,7 +47,7 @@ bash scripts/ci/verify-migration-immutability.sh
 # storage/object-storage content there rather than inline in the script.
 assert_present "-qF" scripts/dev-up.sh -- \
   "docker compose up -d postgres redis rustfs" "bash scripts/migrate-postgres.sh" \
-  "scripts/dev/etc" "msggateway"
+  "scripts/dev/etc" "api-gateway" "msg-gateway"
 assert_present "-qF" scripts/dev/etc -- \
   "StorageDriver: postgres" "ObjectStorage:"
 assert_present "-qF" scripts/dev-demo-data.sh -- \
@@ -67,9 +67,9 @@ assert_present "-q" .env.example deploy/middleware/.env.example deploy/k8s/secre
   "OBJECT_STORAGE_REGION" "OBJECT_STORAGE_USE_SSL" "OBJECT_STORAGE_EXTERNAL_USE_SSL" \
   "OBJECT_STORAGE_ACCESS_KEY_ID" "OBJECT_STORAGE_SECRET_ACCESS_KEY"
 
-# --- production msggateway origin / query-token config ---
-assert_present "-q" service/gateway/gateway.go etc/gateway.yaml -- "GatewayWS"
-assert_present "-q" deploy/k8s/etc/gateway.yaml -- "AllowQueryToken: true"
+# --- production msg-gateway origin / query-token config ---
+assert_present "-q" service/msg-gateway/main.go etc/msg-gateway.yaml -- "GatewayWS"
+assert_present "-q" deploy/k8s/etc/msg-gateway.yaml -- "AllowQueryToken: true"
 assert_present "-q" deploy/k8s/configmap.yaml -- 'GATEWAY_WS_ALLOW_QUERY_TOKEN: "true"'
 assert_present "-q" deploy/k8s/configmap.yaml -- 'GATEWAY_WS_ALLOWED_ORIGINS: "https://agenticim\.xyz(,https://agtim\.xyz)?"'
 if rg -q 'GATEWAY_WS_ALLOWED_ORIGINS:\s*""' deploy/k8s/configmap.yaml; then
@@ -77,11 +77,11 @@ if rg -q 'GATEWAY_WS_ALLOWED_ORIGINS:\s*""' deploy/k8s/configmap.yaml; then
   exit 1
 fi
 # AllowedOrigins is a YAML list; k8s uses env-var placeholder as a single list item.
-assert_present "-qF" deploy/k8s/etc/gateway.yaml -- '- ${GATEWAY_WS_ALLOWED_ORIGINS}'
-assert_present "-q" etc/gateway.yaml -- '- http://localhost:5173'
-assert_present "-q" etc/gateway.yaml -- "AllowQueryToken: true"
-if ! grep -q 'AllowQueryToken: true' deploy/k8s/etc/gateway.yaml; then
-  echo "production msggateway must allow query token for browser WebSocket" >&2
+assert_present "-qF" deploy/k8s/etc/msg-gateway.yaml -- '- ${GATEWAY_WS_ALLOWED_ORIGINS}'
+assert_present "-q" etc/msg-gateway.yaml -- '- http://localhost:5173'
+assert_present "-q" etc/msg-gateway.yaml -- "AllowQueryToken: true"
+if ! grep -q 'AllowQueryToken: true' deploy/k8s/etc/msg-gateway.yaml; then
+  echo "production msg-gateway must allow query token for browser WebSocket" >&2
   exit 1
 fi
 
@@ -103,27 +103,31 @@ if grep -q '^Kafka:' deploy/k8s/etc/msgtransfer.yaml; then
   exit 1
 fi
 
-# --- production push (03 §9 C2-C3) + gateway gRPC push surface (§6.2) ---
-# push 经 msggateway HEADLESS Service 广播在线投递（k8s 原生发现，无 etcd）。
-if ! grep -A4 '^Gateway:' deploy/k8s/etc/push.yaml | grep -q 'Target: msggateway-headless\.agents-im\.svc\.cluster\.local:9101'; then
-  echo "production push must broadcast via the msggateway headless service" >&2
+# --- production push (03 §9 C2-C3) + msg-gateway gRPC push surface (§6.2) ---
+# msg-rpc 经 msg-gateway HEADLESS Service 广播在线投递（k8s 原生发现，无 etcd）。
+if ! grep -A4 '^Gateway:' deploy/k8s/etc/msg-rpc.yaml | grep -q 'Target: msg-gateway-headless\.agents-im\.svc\.cluster\.local:9101'; then
+  echo "production msg-rpc must broadcast via the msg-gateway headless service" >&2
+  exit 1
+fi
+if ! grep -A4 '^Gateway:' deploy/k8s/etc/push.yaml | grep -q 'Target: msg-gateway-headless\.agents-im\.svc\.cluster\.local:9101'; then
+  echo "production push must broadcast via the msg-gateway headless service" >&2
   exit 1
 fi
 if grep -q '^Kafka:' deploy/k8s/etc/push.yaml; then
-  echo "production push must not configure Kafka (MQ removed; push receives via msggateway gRPC)" >&2
+  echo "production push must not configure Kafka (MQ removed; push receives via msg-gateway gRPC)" >&2
   exit 1
 fi
-if ! grep -A2 '^GatewayGRPC:' deploy/k8s/etc/gateway.yaml | grep -q 'ListenOn: 0\.0\.0\.0:9101'; then
-  echo "production msggateway must expose the downstream-push gRPC server" >&2
+if ! grep -A2 '^GatewayGRPC:' deploy/k8s/etc/msg-gateway.yaml | grep -q 'ListenOn: 0\.0\.0\.0:9101'; then
+  echo "production msg-gateway must expose the downstream-push gRPC server" >&2
   exit 1
 fi
 
-# --- apigateway 装配了 AuthRPC（登录/注册）与 identity-rpc 的 ResourceRPC（验证码邮件） ---
+# --- api-gateway 装配了 AuthRPC（登录/注册）与 identity-rpc 的 ResourceRPC（验证码邮件） ---
 python3 - <<'PY2'
 import sys
 import yaml
 
-path = "deploy/k8s/etc/gateway.yaml"
+path = "deploy/k8s/etc/api-gateway.yaml"
 with open(path, encoding="utf-8") as f:
     data = yaml.safe_load(f) or {}
 auth_api = data.get("AuthAPI") or {}
@@ -332,6 +336,9 @@ for key, cap_mib in ((("Deployment", "loki"), 192), (("DaemonSet", "alloy"), 64)
 
 with open("deploy/k8s/ingress.yaml", encoding="utf-8") as f:
     docs = [doc for doc in yaml.safe_load_all(f) if doc]
+# Route assertions below cover both public hosts (agtim lives in its own file).
+with open("deploy/k8s/ingress-agtim.yaml", encoding="utf-8") as f:
+    docs += [doc for doc in yaml.safe_load_all(f) if doc]
 
 
 def ingress_by_host(host):
@@ -435,7 +442,7 @@ if retired_logs_ingress:
     sys.exit(1)
 
 ms_media_expectations = {
-    "/media": ("gateway", 8080),
+    "/media": ("api-gateway", 8080),
 }
 for path, expected_backend in ms_media_expectations.items():
     _, service_name, service_port = backend_for_host_path("ms.agenticim.xyz", path)
@@ -445,6 +452,30 @@ for path, expected_backend in ms_media_expectations.items():
             file=sys.stderr,
         )
         sys.exit(1)
+
+# Edge split routing: /ws must reach msg-gateway:8084; REST paths api-gateway:8080.
+edge_expectations = {
+    "agenticim.xyz": {
+        "/ws": ("msg-gateway", 8084),
+        "/auth": ("api-gateway", 8080),
+        "/messages": ("api-gateway", 8080),
+        "/media": ("api-gateway", 8080),
+    },
+    "agtim.xyz": {
+        "/ws": ("msg-gateway", 8084),
+        "/auth": ("api-gateway", 8080),
+        "/groups": ("api-gateway", 8080),
+    },
+}
+for host, expectations in edge_expectations.items():
+    for path, expected_backend in expectations.items():
+        _, service_name, service_port = backend_for_host_path(host, path)
+        if (service_name, service_port) != expected_backend:
+            print(
+                f"deploy/k8s/ingress.yaml: {host}{path} routes to {(service_name, service_port)}, want {expected_backend}",
+                file=sys.stderr,
+            )
+            sys.exit(1)
 
 with open("deploy/k8s/secrets.example.yaml", encoding="utf-8") as f:
     secrets_text = f.read()

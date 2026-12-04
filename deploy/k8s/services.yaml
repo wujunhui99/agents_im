@@ -1,16 +1,42 @@
-
-# Headless Service: DNS A records resolve to EVERY msggateway pod IP, so
-# service/push can dial each instance and broadcast BatchPushOneMsg (k8s-native
-# service discovery, no etcd; 03 §6.2). Target: msggateway-headless:9101.
+# 边缘拆成两个 Service：
+#   api-gateway        — 无状态 REST BFF，8080，给 ingress 的其余路径用；
+#   msg-gateway        — WS/健康面，8084，给 ingress /ws 用；
+#   msg-gateway-headless — gateway.v1 push gRPC，9101。DNS A 记录解析到每个
+#     msg-gateway pod IP，msg-rpc 对每个 IP 建一条 gRPC 长连并广播
+#     BatchPushEvents（k8s 原生服务发现，无 etcd；03 §6.2）。
 apiVersion: v1
 kind: Service
 metadata:
-  name: msggateway-headless
+  name: api-gateway
+  namespace: agents-im
+spec:
+  selector: { app: api-gateway }
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: msg-gateway
+  namespace: agents-im
+spec:
+  selector: { app: msg-gateway }
+  ports:
+    - name: http
+      port: 8084
+      targetPort: 8084
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: msg-gateway-headless
   namespace: agents-im
 spec:
   clusterIP: None
   publishNotReadyAddresses: true
-  selector: { app: msggateway }
+  selector: { app: msg-gateway }
   ports:
     - { name: grpc, port: 9101, targetPort: 9101 }
 ---
@@ -72,35 +98,3 @@ metadata:
 spec:
   selector: { app: resource-rpc }
   ports: [{ name: grpc, port: 9096, targetPort: 9096 }]
-
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: gateway
-  namespace: agents-im
-spec:
-  selector: { app: gateway }
-  ports:
-    - name: http
-      port: 8080
-      targetPort: 8080
-    - name: ws
-      port: 8084
-      targetPort: 8084
-    - name: grpc
-      port: 9101
-      targetPort: 9101
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: gateway-headless
-  namespace: agents-im
-spec:
-  clusterIP: None
-  selector: { app: gateway }
-  ports:
-    - name: grpc
-      port: 9101
-      targetPort: 9101

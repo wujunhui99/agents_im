@@ -348,7 +348,7 @@ func ResolveMailRPCConfig(cfg zrpc.RpcClientConf) zrpc.RpcClientConf {
 	return resolveRPCClientConfig(cfg, mailRPCSpec)
 }
 
-// ResolveMsgRPCConfig 解析 msggateway → msg-rpc 客户端配置；env 兜底 MSG_RPC_TARGET /
+// ResolveMsgRPCConfig 解析 msg-gateway → msg-rpc 客户端配置；env 兜底 MSG_RPC_TARGET /
 // AGENTS_IM_MSG_RPC_TARGET。
 func ResolveMsgRPCConfig(cfg zrpc.RpcClientConf) zrpc.RpcClientConf {
 	return resolveRPCClientConfig(cfg, msgRPCSpec)

@@ -32,7 +32,7 @@ if [[ -d internal/auth/svc ]]; then
   exit 1
 fi
 
-root_svc_import_files="$(rg -l '"github.com/wujunhui99/agents_im/internal/svc"' service/gateway tests --glob '*.go' || true)"
+root_svc_import_files="$(rg -l '"github.com/wujunhui99/agents_im/internal/svc"' service/api-gateway service/msg-gateway pkg/gateway tests --glob '*.go' || true)"
 if [[ -n "${root_svc_import_files}" ]]; then
   echo "core REST, gateway, and tests must not import legacy root internal/svc:" >&2
   echo "${root_svc_import_files}" >&2
@@ -71,10 +71,10 @@ forbid_match "rpc service mains must not own business wiring; keep dependencies 
 
 # api services own no data access — they call rpc/BFF instead.
 for api_spec in \
-  "service/gateway/internal/http/user:(repository|model|objectstorage|servicecontext/user)" \
-  "service/gateway/internal/http/auth:(repository|model|objectstorage|auth/repository|servicecontext/auth)" \
-  "service/gateway/internal/http/groups:(repository|model|objectstorage|servicecontext/groups)" \
-  "service/gateway/internal/http/friends:(repository|model|objectstorage|servicecontext/friends)"; do
+  "service/api-gateway/internal/http/user:(repository|model|objectstorage|servicecontext/user)" \
+  "service/api-gateway/internal/http/auth:(repository|model|objectstorage|auth/repository|servicecontext/auth)" \
+  "service/api-gateway/internal/http/groups:(repository|model|objectstorage|servicecontext/groups)" \
+  "service/api-gateway/internal/http/friends:(repository|model|objectstorage|servicecontext/friends)"; do
   api_dir="${api_spec%%:*}"
   api_pkgs="${api_spec##*:}"
   forbid_match "${api_dir} must not own data access; use RPC/BFF calls" \
@@ -84,9 +84,9 @@ done
 
 # Generated api/rpc logic must not still contain empty scaffold behavior.
 for logic_dir in \
-  service/gateway/internal/http/user/logic \
-  service/gateway/internal/http/auth/logic \
-  service/gateway/internal/http/friends/logic; do
+  service/api-gateway/internal/http/user/logic \
+  service/api-gateway/internal/http/auth/logic \
+  service/api-gateway/internal/http/friends/logic; do
   forbid_match "generated API logic still contains empty scaffold behavior: ${logic_dir}" \
     -n "todo: add your logic here|return &.*Response\{\}, nil" "${logic_dir}"
 done
