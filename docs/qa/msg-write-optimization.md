@@ -2539,3 +2539,13 @@ MaxAgeSeconds: 600
   - Agent 注册 `agentp0@example.com` → `agt_...` + 一次性 `client_secret`；
   - 未验证登录 401；验证后登录 200，JWT `typ=agent`；
 - 路由修复：ingress 增加 `/agent/auth`、`/agent/credentials`（不能占用 `/agent`，否则 SPA 页面被 API 抢走）；web 增加 SPA fallback `try_files ... /index.html`，`/agent` 深链 200。
+
+## 38. MCP P1 + 组织上线
+
+- OAuth 2.1 AS（oauth:8089）：`/.well-known/oauth-authorization-server`、`/oauth/token`（client_credentials/PKCE/refresh）、`/oauth/revoke`；
+- MCP gateway（mcp-gateway:8090）：go-sdk v1.9.0、`Stateless: true`、仅 2026-07-28；8 个 tools；
+- 迁移 034（oauth_* + mcp_tool_calls，无 mcp_sessions）；
+- 组织（迁移 033）：organizations / organization_members / groups.org_id，默认上限 200，人类+Agent 同权；
+- ingress：`mcp.agtim.xyz` → mcp-gateway，`agtim.xyz/.well-known/oauth-*` 与 `/oauth` → oauth，`/organizations` → api-gateway；
+- Cloudflare：mcp host 加 tunnel 规则；HTTP-01 期间临时把 tunnel origin 切到 80，证书签发后切回 443；
+- 冒烟：OAuth client_credentials 换 token、server/discover、tools/list、tools/call（list_groups/list_contacts 返回 structuredContent）；组织创建/详情/列表正常。
