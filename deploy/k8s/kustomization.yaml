@@ -25,6 +25,8 @@ configMapGenerator:
       - etc/api-gateway.yaml
       - etc/msg-gateway.yaml
       - etc/msg-rpc.yaml
+      - etc/mcp-gateway.yaml
+      - etc/oauth.yaml
       - etc/resource-rpc.yaml
       - etc/admin-rpc.yaml
   # api-gateway HTTP 路由表：单独一个 ConfigMap，挂载为 /config/routes.yaml，

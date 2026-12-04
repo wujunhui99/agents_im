@@ -1,0 +1,51 @@
+package config
+
+import (
+	"testing"
+
+	appconfig "github.com/wujunhui99/agents_im/pkg/config"
+	"github.com/zeromicro/go-zero/core/conf"
+)
+
+func TestLoadShippedConfig(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://agents_im:agents_im@127.0.0.1:5432/agents_im")
+	var c Config
+	if err := conf.Load("../../etc/mcp-gateway.yaml", &c, conf.UseEnv()); err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	c = c.Normalize()
+	if err := c.Validate(); err != nil {
+		t.Fatalf("validate config: %v", err)
+	}
+	if c.Port != 8090 || c.PublicURL != "http://127.0.0.1:8090" || c.IssuerURL != "http://127.0.0.1:8089" {
+		t.Fatalf("config = %+v", c)
+	}
+	if c.TokenAuth.AccessSecret == "" {
+		t.Fatal("TokenAuth.AccessSecret did not load")
+	}
+	if c.RateLimit.RPS != 5 || c.RateLimit.Burst != 10 {
+		t.Fatalf("rate limit = %+v", c.RateLimit)
+	}
+	if len(c.MsgRPC.Endpoints) == 0 || len(c.SocialRPC.Endpoints) == 0 || len(c.IdentityRPC.Endpoints) == 0 {
+		t.Fatalf("rpc endpoints = msg:%v social:%v identity:%v", c.MsgRPC.Endpoints, c.SocialRPC.Endpoints, c.IdentityRPC.Endpoints)
+	}
+}
+
+func TestValidateRequiresCoreFields(t *testing.T) {
+	base := Config{
+		PublicURL: "https://mcp.example", IssuerURL: "https://issuer.example",
+		DataSource: "postgres://test",
+		TokenAuth:  appconfig.JWTAuthConfig{AccessSecret: "secret"},
+	}.Normalize()
+	if err := base.Validate(); err == nil {
+		// RPC endpoints are still missing; validation must catch that too.
+		t.Fatal("expected missing RPC config to be rejected")
+	}
+
+	base.MsgRPC.Endpoints = []string{"127.0.0.1:1"}
+	base.SocialRPC.Endpoints = []string{"127.0.0.1:2"}
+	base.IdentityRPC.Endpoints = []string{"127.0.0.1:3"}
+	if err := base.Validate(); err != nil {
+		t.Fatalf("valid config rejected: %v", err)
+	}
+}

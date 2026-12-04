@@ -1,0 +1,116 @@
+// Package config holds the stateless MCP gateway configuration.
+package config
+
+import (
+	"errors"
+	"strconv"
+	"strings"
+
+	appconfig "github.com/wujunhui99/agents_im/pkg/config"
+	"github.com/wujunhui99/agents_im/pkg/observability"
+	"github.com/zeromicro/go-zero/zrpc"
+)
+
+// Config is the YAML config of service/mcp-gateway.
+type Config struct {
+	Name string
+	Host string `json:",default=0.0.0.0"`
+	Port int    `json:",default=8090"`
+
+	// PublicURL is the MCP resource origin (RFC 9728 resource / JWT aud).
+	PublicURL string
+	// IssuerURL is the OAuth authorization server (JWT iss + discovery).
+	IssuerURL string
+
+	// DataSource is used only for the tools/call audit table and access-token
+	// revocation lookups; MCP itself is stateless.
+	DataSource string
+
+	// TokenAuth carries the shared HS256 secret used by the OAuth server.
+	TokenAuth appconfig.JWTAuthConfig
+
+	// MsgRPC + SocialRPC are the existing domain RPCs the tools map onto.
+	MsgRPC      zrpc.RpcClientConf
+	SocialRPC   zrpc.RpcClientConf
+	IdentityRPC zrpc.RpcClientConf
+
+	RateLimit RateLimitConfig `json:",optional"`
+
+	Log     LogConfig                   `json:",optional"`
+	Tracing observability.TracingConfig `json:",optional"`
+}
+
+// RateLimitConfig is the per (agent, tool) token bucket.
+type RateLimitConfig struct {
+	// RPS is the sustained refill rate, Burst the bucket size.
+	RPS   float64 `json:",default=5"`
+	Burst int     `json:",default=10"`
+	// MaxBuckets bounds the in-process bucket map. When exceeded the gateway
+	// drops the oldest half instead of growing without bound.
+	MaxBuckets int `json:",default=10000"`
+}
+
+// LogConfig keeps the go-zero logger quiet by default.
+type LogConfig struct {
+	Level string `json:",default=error"`
+}
+
+// Normalize fills defaults.
+func (c Config) Normalize() Config {
+	if strings.TrimSpace(c.Host) == "" {
+		c.Host = "0.0.0.0"
+	}
+	if c.Port <= 0 {
+		c.Port = 8090
+	}
+	if strings.TrimSpace(c.Name) == "" {
+		c.Name = "mcp-gateway"
+	}
+	c.PublicURL = strings.TrimRight(strings.TrimSpace(c.PublicURL), "/")
+	c.IssuerURL = strings.TrimRight(strings.TrimSpace(c.IssuerURL), "/")
+	if c.RateLimit.RPS <= 0 {
+		c.RateLimit.RPS = 5
+	}
+	if c.RateLimit.Burst <= 0 {
+		c.RateLimit.Burst = 10
+	}
+	if c.RateLimit.MaxBuckets <= 0 {
+		c.RateLimit.MaxBuckets = 10000
+	}
+	return c
+}
+
+// Validate rejects unsafe/incomplete configurations.
+func (c Config) Validate() error {
+	if strings.TrimSpace(c.PublicURL) == "" {
+		return errors.New("mcp-gateway: PublicURL is required")
+	}
+	if strings.TrimSpace(c.IssuerURL) == "" {
+		return errors.New("mcp-gateway: IssuerURL is required")
+	}
+	if strings.TrimSpace(c.DataSource) == "" {
+		return errors.New("mcp-gateway: DataSource (DATABASE_URL) is required")
+	}
+	if strings.TrimSpace(c.TokenAuth.AccessSecret) == "" {
+		return errors.New("mcp-gateway: TokenAuth.AccessSecret is required")
+	}
+	if !hasRPCClientConfig(c.MsgRPC) {
+		return errors.New("mcp-gateway: MsgRPC is required")
+	}
+	if !hasRPCClientConfig(c.SocialRPC) {
+		return errors.New("mcp-gateway: SocialRPC is required")
+	}
+	if !hasRPCClientConfig(c.IdentityRPC) {
+		return errors.New("mcp-gateway: IdentityRPC is required")
+	}
+	return nil
+}
+
+// Addr is the listen address.
+func (c Config) Addr() string {
+	return c.Host + ":" + strconv.Itoa(c.Port)
+}
+
+func hasRPCClientConfig(conf zrpc.RpcClientConf) bool {
+	return conf.Target != "" || len(conf.Endpoints) > 0 || (len(conf.Etcd.Hosts) > 0 && conf.Etcd.Key != "")
+}

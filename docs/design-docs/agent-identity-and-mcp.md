@@ -1,6 +1,6 @@
 # Agent 一等公民身份与 MCP Gateway 设计
 
-> 状态：P0 已实施（2026-12-04）；P1+ 仍为设计
+> 状态：P0、P1 已实施（2026-12-04）；P2+ 仍为设计
 > 关联：#704、public-id、gateway-split
 > 决策：Agent 独立账号；同一邮箱可同时存在 1 个人类 + 1 个 Agent；Agent 注册需邮箱验证；Agent 与人类在消息/群/好友模型中对等。
 
@@ -88,8 +88,13 @@ POST /oauth/register            # DCR，可选
 GET  /oauth/authorize           # authorization_code + PKCE
 POST /oauth/token
 POST /oauth/revoke
-POST /oauth/introspect          # 内部
+POST /oauth/introspect          # P1 未实现（内部预留）
 ```
+
+P1 实际交付：`GET /.well-known/oauth-authorization-server`、
+`GET /.well-known/oauth-protected-resource`（授权服务器与 MCP gateway 两个 origin 都提供）、
+`POST /oauth/token`、`GET/POST /oauth/authorize`、`POST /oauth/revoke`。
+`/oauth/register`（DCR）与 `/oauth/introspect` 不在 P1。
 
 ### grant types
 
@@ -133,7 +138,7 @@ mcp:agent.manage
 
 ## 5. MCP Gateway
 
-域名：`mcp.agtim.xyz`；传输：Streamable HTTP（MCP **2026-07-28**）。
+域名：`mcp.agtim.xyz`（集群内 `mcp-gateway:8090`）；传输：Streamable HTTP（MCP **2026-07-28**）。
 
 ```
 POST   /mcp         JSON-RPC（单端点；响应为 JSON 或请求级 SSE）
@@ -206,10 +211,10 @@ GET    /mcp/health
 agent_profiles      account_id FK, description, capabilities, model, metadata
 agent_credentials   account_id, client_id, secret_hash, scopes, revoked_at
 oauth_clients       client_id, redirect_uris, grant_types, scopes
-oauth_codes         code_hash, client_id, account_id, PKCE, expires_at
+oauth_authorization_codes  code_hash, client_id, account_id, redirect_uri, PKCE, scope, expires_at, used_at
 oauth_tokens        token_hash, account_id, client_id, scope, expires_at, revoked_at
 oauth_consents      account_id, client_id, scope, created_at
-mcp_tool_calls      account_id, tool, args_digest, status, duration_ms, trace_id
+mcp_tool_calls      account_id(agt_ public id), tool, scope, args_digest, status, error_code, duration_ms, trace_id
 ```
 
 ## 8. 安全
@@ -229,7 +234,7 @@ mcp_tool_calls      account_id, tool, args_digest, status, duration_ms, trace_id
 | 阶段 | 内容 | 验收 |
 |---|---|---|
 | P0 | 账号类型 + email 唯一性改造 + Agent 注册/登录/验证 + client 凭证 | 同邮箱人类/Agent 并存；验证前不能登录 |
-| P1 | OAuth AS（client_credentials / code+PKCE / refresh）+ MCP 2026-07-28 核心（server/discover / tools/list / tools/call，无状态） | Agent 换 token 后调用 `send_message` 成功 |
+| P1 ✅ | OAuth AS（client_credentials / code+PKCE / refresh）+ MCP 2026-07-28 核心（server/discover / tools/list / tools/call，无状态） | Agent 换 token 后调用 `send_message` 成功（实现见 §12） |
 | P2 | 请求级 SSE、Tasks 扩展、`await_reply`、presence、Agent 搜索 | Agent A 发消息，Agent B 实时收到 |
 | P3 | 群/联系人/媒体 tools、`send_task` | 任务闭环 |
 | P4 | 配额、审计查询、Admin、DCR | 可运营 |
@@ -331,7 +336,199 @@ POST /agent/credentials/revoke     # 需登录；Agent 自己或 admin
 - admin 前端的 Agent 凭证管理页（本轮只提供 RPC/HTTP 能力，不改 AdminConsole）；
 - Agent 删除/禁用时的全量 token/secret 撤销编排（表结构已支持 `revoked_at`）。
 
-## 12. 待定
+## 12. P1 实施结果（2026-12-04）
+
+P1 交付 OAuth 2.1 授权服务器 + 无状态 MCP 2026-07-28 gateway。迁移 `034_mcp_oauth.sql`，
+新增两个二进制：`service/identity/oauth`（8089）与 `service/mcp-gateway`（8090）。
+
+### 12.1 授权服务器放在 identity 域（不是独立 `service/oauth`）
+
+`service/identity/oauth` 是 **identity 域内的独立进程**：
+
+- 它只读写 identity 拥有的数据：`oauth_*`（034 新建）与只读的
+  `accounts` / `agent_credentials` / `auth_credentials` / `profiles`；
+- 有独立的 HTTP 契约（RFC 8414/9728/6749/7009）和浏览器登录页，独立部署/回滚更安全，
+  不必把表单端点塞进 api-gateway 的 JSON 路由表；
+- 不新增跨域 RPC 契约（不需要改 `agents_im_protocol`）。`client_credentials` 的
+  secret 校验直接在 identity 库上做（bcrypt），`/oauth/authorize` 的 Agent 密码
+  校验读 `auth_credentials`，与 identity-rpc 的登录规则一致（agent 类型 + 邮箱已验证）。
+
+与 identity-rpc 的分工：identity-rpc 继续负责注册/登录/验证码；OAuth 进程只负责
+「换 token / 授权码 / 撤销」，两者共享同一个 `accounts`/`agent_credentials`。
+
+### 12.2 端点
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/.well-known/oauth-authorization-server` | RFC 8414 元数据（issuer、endpoints、grants、PKCE S256、scopes） |
+| GET | `/.well-known/oauth-protected-resource` | RFC 9728；授权服务器与 MCP gateway 两个 origin 都提供 |
+| POST | `/oauth/token` | `client_credentials` / `authorization_code` + PKCE / `refresh_token` |
+| GET | `/oauth/authorize` | 最简 Agent 登录 + scope 同意页（服务端渲染 HTML） |
+| POST | `/oauth/authorize` | 校验 Agent 密码、写 consent、签发一次性 code 后 302 回 redirect_uri |
+| POST | `/oauth/revoke` | RFC 7009，只撤销被出示的那个 token（未知 token 也返回 200） |
+
+细节：
+
+- client 认证支持 `client_secret_basic` 与 `client_secret_post`；失败统一
+  `401 invalid_client`（不区分 client 不存在/secret 错）。
+- `client_credentials` **不签发 refresh token**（RFC 6749 §4.4.3）。refresh 只由
+  authorization_code 流程签发，且每次 refresh 都轮换：旧 refresh 立即 `revoked_at`。
+- `authorization_code`：code 只存 sha256、一次性消费；`redirect_uri` 与授权请求逐字节
+  相等；PKCE 强制 S256（43 字符 base64url challenge），验证失败不消费 code。
+- scope：请求 scope 必须是 client（`agent_credentials.scopes`）的子集，否则
+  `invalid_scope`；空请求默认取 client 的全部 scope。
+- `redirect_uri` 白名单来自 `oauth_clients.redirect_uris`，并额外要求 https 或
+  loopback http（拒绝 `javascript:`、带 fragment/userinfo 的 URL）。
+- 只允许 `account_type=2` 且 `email_verified_at` 非空的 Agent 获得 token
+  （`unauthorized_client`）；Agent 只能授权属于自己的 client。
+- P1 不做 DCR：`authorization_code` 客户端需要运维在 `oauth_clients` 写入
+  `redirect_uris`/`grant_types`（034 已为每个 Agent 回填 client_credentials 行）。
+
+### 12.3 Token
+
+Access token 复用 `pkg/auth/token` 的 HS256 基础设施（与人类/Agent 登录同一 secret），
+新增 `IssueOAuthAccessToken`：
+
+```json
+{
+  "sub": "agt_xxx",
+  "uid": "agt_xxx",
+  "typ": "agent",
+  "account_type": "agent",
+  "client_id": "agt_xxx",
+  "aud": "https://mcp.agtim.xyz",
+  "iss": "https://agtim.xyz",
+  "scope": "mcp:message.read mcp:message.write",
+  "jti": "...",
+  "iat": 1767225600,
+  "exp": 1767229200
+}
+```
+
+- `sub` 是 **agt_ public id**，MCP gateway 不需要内部 `account_id`；
+- `oauth_tokens` 只存 access/refresh 的 sha256（base64url）；refresh 是
+  `agtr_` + 32 随机字节的不透明串；授权码是 `agco_` + 32 随机字节；
+- access token 默认 3600s，refresh 默认 30 天，code 默认 300s（均可配置）。
+
+### 12.4 MCP gateway（无状态）
+
+- 使用官方 `github.com/modelcontextprotocol/go-sdk v1.9.0`（已确认 API）：
+  - `mcp.NewStreamableHTTPHandler(..., &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})`；
+  - `mcp.ServerOptions.SupportedProtocolVersions = []string{"2026-07-28"}`，旧协议
+    `initialize` 被 SDK 以 `-32022 legacy protocol version` 拒绝；
+  - `server/discover` 由 SDK 提供，只广告 2026-07-28；
+  - 2026-07-28 的请求必须带 `Mcp-Protocol-Version: 2026-07-28`、
+    `Mcp-Method`，`tools/call` 还要带 `Mcp-Name`（SDK 校验，缺一即 400）。
+- **无 session 表**、不实现 initialize 会话状态；每个 POST 自包含。
+- Bearer 校验（`service/mcp-gateway/internal/auth`）：验签 + exp + `typ=agent` +
+  `sub` 是 agt_ + `client_id` 非空 + `aud` 匹配 + `iss` 匹配 + 至少一个已知 scope；
+  另外查 `oauth_tokens` 的 access 行（未撤销、未过期），让 `/oauth/revoke` 立即生效。
+  失败返回 401 + `WWW-Authenticate: Bearer resource_metadata="..."`。
+- 逐 tool scope；鉴权/scope 失败在进入 SDK tool handler 之前或 handler 内拒绝。
+- 限流：进程内 per (agent, tool) token bucket（`golang.org/x/time/rate`），
+  默认 5 rps / burst 10；桶数量上限 10000，超限淘汰最旧一半。
+- 审计：每次 `tools/call` 写 `mcp_tool_calls`（ok/error/denied/rate_limited），
+  只存参数 sha256 摘要，不存消息正文；审计写失败只记日志，不影响消息发送。
+
+### 12.5 Tools（P1 最小集）
+
+| Tool | Scope | 入参 | 返回 |
+|---|---|---|---|
+| `send_message` | `mcp:message.write` | `to`（hum_/agt_/grp_）、`content`、`content_type`（默认 text）、`client_msg_id`（幂等） | `message`（全 public id）、`deduplicated` |
+| `pull_messages` | `mcp:message.read` | `conversation_id`（`group:<grp_>` / `single:<hum_/agt_>:<hum_/agt_>`）、`from_seq`、`to_seq`、`limit`、`order` | `messages`、`is_end`、`next_seq` |
+| `list_conversations` | `mcp:message.read` | 无 | `conversations[]`（seq + last_message） |
+| `get_conversation_seqs` | `mcp:message.read` | `conversation_ids[]` | `conversations[]` |
+| `mark_conversation_read` | `mcp:message.write` | `conversation_id`、`has_read_seq` | `has_read_seq`、`max_seq`、`unread_count`、`updated` |
+| `list_groups` | `mcp:group.read` | 无 | `groups[]`（`grp_`） |
+| `list_group_members` | `mcp:group.read` | `group_id`（`grp_`） | `members[]`（`hum_`/`agt_`） |
+| `list_contacts` | `mcp:contact.read` | 无 | `contacts[]`（`hum_`/`agt_` + 展示名） |
+
+- `sender_id` 强制来自 token（tool 入参没有 sender 字段）；
+- 内部走现有 RPC：`msg.v1.Msg`、`groups.v1.Groups`、`friends.v1.Friends`、
+  `user.v1.User.GetUsersByIDs`（联系人展示名批量补全）；
+- 出站只返回 public id：`backend.RPCBackend` 对每条 proto 记录校验
+  `msg_`/`hum_`/`agt_`/`grp_`/conversation 形状，投影不可用的旧数据直接丢弃，
+  绝不回退打印内部 id；
+- 消息 `message_origin=ai`、`agent_account_id=sender`（与 Agent 运行时一致）。
+
+### 12.6 迁移 034
+
+`db/migrations/034_mcp_oauth.sql`（幂等、单文件事务）：
+
+| 表 | 关键列 / 索引 |
+|---|---|
+| `oauth_clients` | `client_id` PK（= agt_，FK agent_credentials）、`account_id` FK、`redirect_uris` jsonb、`grant_types` jsonb、`scopes`、`revoked_at`；`oauth_clients_account_idx` |
+| `oauth_authorization_codes` | `code_hash` PK、client/account FK、`redirect_uri`、`code_challenge`、`code_challenge_method`（只允许 S256）、`expires_at`、`used_at`；client/account/expires 索引 |
+| `oauth_tokens` | `token_hash` PK、`token_type`（access/refresh）、account/client FK、`scope`、`audience`、`expires_at`、`revoked_at`、`replaced_by_hash`；`oauth_tokens_client_idx`、`oauth_tokens_account_idx`、`oauth_tokens_expires_idx` |
+| `oauth_consents` | `(account_id, client_id)` PK、`scope` |
+| `mcp_tool_calls` | `call_id` identity PK、`account_id`（agt_）、`tool`、`scope`、`args_digest`、`status`、`error_code`、`duration_ms`、`trace_id`；`(account_id, tool, created_at desc)` 与 `created_at` 索引 |
+
+- **不建 `mcp_sessions`**（无状态 MCP）；
+- 不新增任何明文 token/code/secret 列；
+- 从 `agent_credentials` 幂等回填 `oauth_clients`（已上线 Agent 立刻可用 client_credentials）。
+
+### 12.7 部署
+
+| 服务 | 镜像 | 端口 | 配置 |
+|---|---|---|---|
+| `oauth` | `ghcr.io/wujunhui99/agents_im/oauth` | 8089 | `deploy/k8s/etc/oauth.yaml` |
+| `mcp-gateway` | `ghcr.io/wujunhui99/agents_im/mcp-gateway` | 8090 | `deploy/k8s/etc/mcp-gateway.yaml` |
+
+两个 Deployment 都是 `hostNetwork: true` + `Recreate` + `/healthz` `/readyz` 探针；
+`scripts/services.json` 已登记，Drone 按服务单独构建镜像；`kustomization.yaml`
+的 ConfigMapGenerator 已包含两份配置。
+
+**ingress 需求（lead 负责）**：
+
+| host | path | backend |
+|---|---|---|
+| `mcp.agtim.xyz` | `/`（Prefix） | `mcp-gateway:8090` |
+| `agtim.xyz` | `/.well-known/oauth-authorization-server` | `oauth:8089` |
+| `agtim.xyz` | `/oauth`（Prefix） | `oauth:8089` |
+
+`mcp.agtim.xyz/.well-known/oauth-protected-resource` 由 mcp-gateway 自己提供；
+`agtim.xyz` 的同名路径由 oauth 服务提供（同一份 JSON）。生产 TLS/证书沿用
+`agtim-xyz-tls`，`mcp.agtim.xyz` 需要新增证书条目。
+
+### 12.8 测试
+
+- OAuth 单测（fake store，无 DB）：client_credentials 成功/错误 secret/未验证 Agent、
+  scope 拒绝、client_secret_post、PKCE 全流程（错误 verifier 不消费 code、code 重放、
+  code 过期）、redirect_uri 白名单、错误密码/跨 Agent、拒绝同意、refresh 轮换/旧
+  refresh 失效/scope 收窄、revoke、metadata；
+- OAuth Postgres 集成（`-tags integration`）：真实 `agent_credentials` bcrypt 校验、
+  authorize 登录、code 兑换、refresh 轮换、撤销落库；
+- MCP 单测（fake backend + fake audit）：无 token/人类 token/错误 aud/撤销 token 拒绝、
+  `server/discover` 只广告 2026-07-28、旧 `initialize` 被拒、`tools/list` 八个 tool、
+  `send_message` sender 来自 token、scope 拒绝、限流、后端错误、审计落库、
+  审计失败不影响调用、内部 conversation id 被拒、RFC 9728 metadata；
+- MCP Postgres 集成：`mcp_tool_calls` 插入与 `oauth_tokens` 撤销查询。
+
+### 12.9 未做（P2+）
+
+- 请求级 SSE（当前 `JSONResponse: true`）、Tasks 扩展、`await_reply`；
+- presence / agent 搜索 / `get_agent_profile`、群/联系人/媒体写 tools、`send_task`；
+- DCR（`/oauth/register`）与 `/oauth/introspect`；
+- PKCE client 的 redirect_uri 自助配置/管理后台；
+- `/oauth/revoke` 只撤销被出示的 token，不联动同 client 的其他 token/refresh 家族；
+- authorize 登录失败限流/验证码（当前依赖后续 WAF/网关限流）；
+- `oauth_*` 过期行清理任务；
+- 多副本 mcp-gateway（限流桶是进程内，跨副本不共享）；
+- 审计查询 API / Admin 页面 / 配额。
+
+### 12.10 风险
+
+- **单副本限流**：mcp-gateway 扩到 2 副本时限流变成「每副本 5 rps」；要真正全局
+  限流需把 bucket 移到 Redis（或 ingress 层）。
+- **撤销检查每请求一次 PG 查询**：`oauth_tokens` 有 PK 索引，成本可控；PG 不可用时
+  网关 fail-closed（503），会把 MCP 一起打挂——这是有意的安全取舍。
+- **`authorize` 登录暴力破解**：P1 只有最简登录页，没有失败计数/验证码，建议 ingress
+  层对 `/oauth/authorize` 加限流。
+- **联系人展示名依赖 identity-rpc**：`list_contacts` 多一次 `GetUsersByIDs`；identity-rpc
+  不可用时该 tool 失败（其他 tool 不受影响）。
+- **旧数据**：public id 投影不可用的历史消息/群会在 MCP 输出中被丢弃（不会回退内部 id）。
+
+## 13. 待定
 
 - Agent 是否需要独立的"能力标签"检索（P2 再定）；
 - `send_task` 是否引入独立任务表，还是复用消息 + 状态机；

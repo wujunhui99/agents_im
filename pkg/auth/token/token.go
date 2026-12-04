@@ -32,6 +32,14 @@ type Claims struct {
 	LoginIP     string
 	IssuedAt    time.Time
 	ExpiresAt   time.Time
+
+	// OAuth 2.1 access-token claims (issue #704 P1). For agent MCP tokens the
+	// subject is the agt_ public id and these fields bind the token to one
+	// client, one resource audience and one scope set.
+	ClientID string
+	Audience string
+	Scope    string
+	Issuer   string
 }
 
 // Kind returns the logical account kind, defaulting legacy tokens (no typ) to human.
@@ -50,6 +58,21 @@ type Manager interface {
 	IssueForAccount(userID, publicUserID, email, accountType, device, loginIP string) (string, Claims, error)
 	Parse(raw string) (Claims, error)
 	Validate(raw string) (Claims, error)
+}
+
+// OAuthAccessTokenParams describes one OAuth 2.1 access token. Subject is the
+// external agt_... public id (never the internal account_id), which keeps the
+// MCP gateway free of internal identifiers.
+type OAuthAccessTokenParams struct {
+	Subject  string
+	ClientID string
+	Audience string
+	Scope    string
+	Issuer   string
+	Email    string
+	TTL      time.Duration
+	Device   string
+	LoginIP  string
 }
 
 type HMACTokenManager struct {
@@ -102,6 +125,75 @@ func (m *HMACTokenManager) IssueForAccount(userID, publicUserID, email, accountT
 		publicUserID = userID
 	}
 	return m.issue(userID, publicUserID, email, string(kind), device, loginIP)
+}
+
+// IssueOAuthAccessToken signs an OAuth 2.1 access token for an Agent. It uses
+// the same HS256 infrastructure as human/agent login tokens, but the subject is
+// the agt_ public id and the token carries client_id / aud / scope so the MCP
+// gateway can enforce audience and per-tool scope without a database lookup.
+func (m *HMACTokenManager) IssueOAuthAccessToken(params OAuthAccessTokenParams) (string, Claims, error) {
+	subject := strings.TrimSpace(params.Subject)
+	clientID := strings.TrimSpace(params.ClientID)
+	audience := strings.TrimSpace(params.Audience)
+	if subject == "" {
+		return "", Claims{}, apperror.InvalidArgument("subject is required")
+	}
+	if clientID == "" {
+		return "", Claims{}, apperror.InvalidArgument("client_id is required")
+	}
+	if audience == "" {
+		return "", Claims{}, apperror.InvalidArgument("audience is required")
+	}
+	ttl := params.TTL
+	if ttl <= 0 {
+		ttl = m.ttl
+	}
+	issuedAt := m.now().UTC()
+	claims := Claims{
+		UserID:       subject,
+		PublicUserID: subject,
+		Email:        strings.TrimSpace(params.Email),
+		AccountType:  string(sharemodel.AccountKindAgent),
+		JTI:          uuid.NewString(),
+		Device:       strings.TrimSpace(params.Device),
+		LoginIP:      strings.TrimSpace(params.LoginIP),
+		IssuedAt:     issuedAt,
+		ExpiresAt:    issuedAt.Add(ttl),
+		ClientID:     clientID,
+		Audience:     audience,
+		Scope:        strings.TrimSpace(params.Scope),
+		Issuer:       strings.TrimSpace(params.Issuer),
+	}
+
+	headerSegment, err := encodeJSON(tokenHeader{Algorithm: "HS256", Type: "JWT"})
+	if err != nil {
+		return "", Claims{}, err
+	}
+	payloadSegment, err := encodeJSON(tokenPayload{
+		Subject:     claims.UserID,
+		UserID:      claims.UserID,
+		UID:         claims.PublicUserID,
+		Email:       claims.Email,
+		AccountType: claims.AccountType,
+		Typ:         claims.AccountType,
+		JTI:         claims.JTI,
+		SessionID:   claims.JTI,
+		Device:      claims.Device,
+		LoginIP:     claims.LoginIP,
+		IssuedAt:    claims.IssuedAt.Unix(),
+		ExpiresAt:   claims.ExpiresAt.Unix(),
+		ClientID:    claims.ClientID,
+		Audience:    claims.Audience,
+		Scope:       claims.Scope,
+		Issuer:      claims.Issuer,
+	})
+	if err != nil {
+		return "", Claims{}, err
+	}
+
+	signingInput := headerSegment + "." + payloadSegment
+	signature := sign(signingInput, m.secret)
+	return signingInput + "." + base64.RawURLEncoding.EncodeToString(signature), claims, nil
 }
 
 func (m *HMACTokenManager) issue(userID, publicUserID, email, accountType, device, loginIP string) (string, Claims, error) {
@@ -205,6 +297,10 @@ func (m *HMACTokenManager) Parse(raw string) (Claims, error) {
 		LoginIP:      payload.LoginIP,
 		IssuedAt:     time.Unix(payload.IssuedAt, 0).UTC(),
 		ExpiresAt:    time.Unix(payload.ExpiresAt, 0).UTC(),
+		ClientID:     payload.ClientID,
+		Audience:     payload.Audience,
+		Scope:        payload.Scope,
+		Issuer:       payload.Issuer,
 	}, nil
 }
 
@@ -249,6 +345,11 @@ type tokenPayload struct {
 	LoginIP     string `json:"login_ip,omitempty"`
 	IssuedAt    int64  `json:"iat"`
 	ExpiresAt   int64  `json:"exp"`
+	// OAuth 2.1 access-token claims (agents only); omitted on login tokens.
+	ClientID string `json:"client_id,omitempty"`
+	Audience string `json:"aud,omitempty"`
+	Scope    string `json:"scope,omitempty"`
+	Issuer   string `json:"iss,omitempty"`
 }
 
 func encodeJSON(value interface{}) (string, error) {

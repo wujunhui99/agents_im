@@ -1,0 +1,38 @@
+Name: mcp-gateway
+Host: 0.0.0.0
+Port: 8090
+
+# MCP 资源 origin（RFC 9728 `resource`，也是 access token 的 aud）。
+PublicURL: http://127.0.0.1:8090
+# OAuth 授权服务器（access token 的 iss，与 identity/oauth 的 IssuerURL 一致）。
+IssuerURL: http://127.0.0.1:8089
+
+DataSource: ${DATABASE_URL}
+
+# 与 identity/oauth 共用同一份 HS256 secret。
+TokenAuth:
+  AccessSecret: dev-jwt-secret-change-me
+  AccessExpire: 3600
+
+MsgRPC:
+  Endpoints:
+    - 127.0.0.1:9098
+  Timeout: 5000
+
+SocialRPC:
+  Endpoints:
+    - 127.0.0.1:9092
+  Timeout: 5000
+
+IdentityRPC:
+  Endpoints:
+    - 127.0.0.1:9090
+  Timeout: 5000
+
+RateLimit:
+  RPS: 5
+  Burst: 10
+  MaxBuckets: 10000
+
+Log:
+  Level: error

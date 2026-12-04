@@ -98,3 +98,27 @@ metadata:
 spec:
   selector: { app: resource-rpc }
   ports: [{ name: grpc, port: 9096, targetPort: 9096 }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: oauth
+  namespace: agents-im
+spec:
+  selector: { app: oauth }
+  ports:
+    - name: http
+      port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp-gateway
+  namespace: agents-im
+spec:
+  selector: { app: mcp-gateway }
+  ports:
+    - name: http
+      port: 8090
+      targetPort: 8090
