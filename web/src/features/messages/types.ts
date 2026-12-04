@@ -23,6 +23,11 @@ export type MessagesPageProps = {
   pendingGroup?: Group | null;
   onPendingChatConsumed?: () => void;
   onPendingGroupConsumed?: () => void;
+  /** External (WebMCP) request to open an existing conversation by id. */
+  pendingConversationId?: string | null;
+  onPendingConversationConsumed?: () => void;
+  /** Reports the visible conversation so app-level tools can read current state. */
+  onConversationChange?: (conversationId: string | null) => void;
 };
 
 export type AttachmentKind = 'image' | 'file';

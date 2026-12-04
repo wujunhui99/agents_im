@@ -63,6 +63,9 @@ export function MessagesPage({
   pendingGroup = null,
   onPendingChatConsumed,
   onPendingGroupConsumed,
+  pendingConversationId = null,
+  onPendingConversationConsumed,
+  onConversationChange,
 }: MessagesPageProps) {
   const { t, translateError } = useI18n();
   const messageApi = useMemo(() => messageApiProp ?? createMessageApi(), [messageApiProp]);
@@ -181,6 +184,18 @@ export function MessagesPage({
     void handleOpenGroup(pendingGroup);
     onPendingGroupConsumed?.();
   }, [pendingGroup, onPendingGroupConsumed]);
+
+  // ── External conversation open (WebMCP tools) ───────────────────────────
+  useEffect(() => {
+    if (!pendingConversationId) return;
+    setSelectedConversationId(pendingConversationId);
+    setShowStartChat(false);
+    onPendingConversationConsumed?.();
+  }, [pendingConversationId, onPendingConversationConsumed]);
+
+  useEffect(() => {
+    onConversationChange?.(selectedConversationId);
+  }, [onConversationChange, selectedConversationId]);
 
   // ── Draft → loaded conversation promotion ───────────────────────────────
   useEffect(() => {

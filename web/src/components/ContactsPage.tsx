@@ -804,7 +804,7 @@ function FriendDirectory({
   );
 }
 
-function isAcceptedFriendship(friendship: Friendship) {
+export function isAcceptedFriendship(friendship: Friendship) {
   return friendship.status === 'accepted' || friendship.status === 'active' || friendship.is_friend;
 }
 
