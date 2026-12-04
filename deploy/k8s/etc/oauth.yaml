@@ -10,6 +10,8 @@ DataSource: ${DATABASE_URL}
 # 指到 oauth:8089，把 mcp.agtim.xyz/* 指到 mcp-gateway:8090。
 IssuerURL: https://agtim.xyz
 ResourceURL: https://mcp.agtim.xyz
+# 人类登录页与 /auth、/oauth 同源（host-only Cookie 依赖同源）。
+WebBaseURL: https://agtim.xyz
 
 AccessTokenTTL: 3600
 RefreshTokenTTL: 2592000

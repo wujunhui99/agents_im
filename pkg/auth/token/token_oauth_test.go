@@ -111,3 +111,59 @@ func TestOAuthAccessTokenExpires(t *testing.T) {
 		t.Fatal("expired token must be rejected")
 	}
 }
+
+func TestIssueOAuthAccessTokenCarriesActClaimWhenPresent(t *testing.T) {
+	m := NewHMACTokenManager("secret", 24*time.Hour)
+	params := oauthParams()
+	params.ActSubject = "hum_AAAAAAAAAAAAAAAAAAAAAA"
+	raw, claims, err := m.IssueOAuthAccessToken(params)
+	if err != nil {
+		t.Fatalf("IssueOAuthAccessToken: %v", err)
+	}
+	if claims.ActSubject != "hum_AAAAAAAAAAAAAAAAAAAAAA" {
+		t.Fatalf("claims act = %q", claims.ActSubject)
+	}
+
+	parts := strings.Split(raw, ".")
+	payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		t.Fatalf("decode payload: %v", err)
+	}
+	var payload struct {
+		Sub string `json:"sub"`
+		Act *struct {
+			Sub string `json:"sub"`
+		} `json:"act"`
+	}
+	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+	if payload.Sub != "agt_AAAAAAAAAAAAAAAAAAAAAA" || payload.Act == nil || payload.Act.Sub != "hum_AAAAAAAAAAAAAAAAAAAAAA" {
+		t.Fatalf("payload sub/act = %+v", payload)
+	}
+
+	parsed, err := m.Parse(raw)
+	if err != nil || parsed.ActSubject != "hum_AAAAAAAAAAAAAAAAAAAAAA" || parsed.Kind() != "agent" {
+		t.Fatalf("parsed = %+v err=%v", parsed, err)
+	}
+}
+
+func TestIssueOAuthAccessTokenOmitsActClaimWhenEmpty(t *testing.T) {
+	m := NewHMACTokenManager("secret", time.Hour)
+	raw, _, err := m.IssueOAuthAccessToken(oauthParams())
+	if err != nil {
+		t.Fatalf("issue: %v", err)
+	}
+	parts := strings.Split(raw, ".")
+	payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		t.Fatalf("decode payload: %v", err)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+	if _, ok := payload["act"]; ok {
+		t.Fatalf("act must be omitted when there is no acting human: %+v", payload)
+	}
+}

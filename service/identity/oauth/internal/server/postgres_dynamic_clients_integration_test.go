@@ -25,6 +25,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/auth/token"
 	appconfig "github.com/wujunhui99/agents_im/pkg/config"
+	gatewayauth "github.com/wujunhui99/agents_im/pkg/gateway/auth"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/config"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/store"
 )
@@ -55,6 +56,8 @@ func TestDynamicClientFlowsAgainstPostgres(t *testing.T) {
 
 	uniq := time.Now().UnixNano()
 	accountID := fmt.Sprintf("it-oauth-dcr-%d", uniq)
+	humanID := fmt.Sprintf("it-oauth-dcr-human-%d", uniq)
+	humanPublicID := fmt.Sprintf("hum_%022d", uniq%1_000_000_000_000_000_000)
 	email := fmt.Sprintf("it-oauth-dcr-%d@example.test", uniq)
 	password := "integration-password"
 	redirectURI := "http://127.0.0.1:1455/callback"
@@ -70,9 +73,15 @@ insert into auth_credentials (account_id, password_hash, password_algo) values (
 		accountID, string(passwordHash)); err != nil {
 		t.Fatalf("seed auth credential: %v", err)
 	}
+	if _, err := db.ExecContext(ctx, `
+insert into accounts (account_id, account_type, email_normalized, email_verified_at, public_id)
+values ($1, 1, $2, now(), $3)`, humanID, email, humanPublicID); err != nil {
+		t.Fatalf("seed human account: %v", err)
+	}
 	t.Cleanup(func() {
 		_, _ = db.ExecContext(context.Background(), `delete from auth_credentials where account_id = $1`, accountID)
 		_, _ = db.ExecContext(context.Background(), `delete from accounts where account_id = $1`, accountID)
+		_, _ = db.ExecContext(context.Background(), `delete from accounts where account_id = $1`, humanID)
 	})
 
 	st, err := store.NewPostgres(dsn)
@@ -88,6 +97,10 @@ insert into auth_credentials (account_id, password_hash, password_algo) values (
 		TokenAuth: appconfig.JWTAuthConfig{AccessSecret: "integration-secret", AccessExpire: 3600},
 	}
 	tokens := token.NewHMACTokenManager(cfg.TokenAuth.AccessSecret, time.Hour)
+	humanToken, _, err := tokens.IssueForAccount(humanID, humanPublicID, email, "human", "integration", "127.0.0.1")
+	if err != nil {
+		t.Fatalf("issue human token: %v", err)
+	}
 	srv := New(cfg, st, tokens, log.New(io.Discard, "", 0))
 	handler := srv.Handler(nil)
 
@@ -136,10 +149,15 @@ insert into auth_credentials (account_id, password_hash, password_algo) values (
 			"code_challenge_method": {"S256"},
 		}
 		page := httptest.NewRequest(http.MethodGet, "/oauth/authorize?"+query.Encode(), nil)
+		page.AddCookie(&http.Cookie{Name: gatewayauth.HumanSessionCookieName, Value: humanToken})
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, page)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("authorize page = %d body=%s", rec.Code, rec.Body.String())
+		}
+		match := consentTokenPattern.FindStringSubmatch(rec.Body.String())
+		if len(match) != 2 {
+			t.Fatalf("consent token missing: %s", rec.Body.String())
 		}
 		form := url.Values{}
 		for key, values := range query {
@@ -147,10 +165,13 @@ insert into auth_credentials (account_id, password_hash, password_algo) values (
 				form.Add(key, value)
 			}
 		}
-		form.Set("email", email)
-		form.Set("password", password)
 		form.Set("consent", "approve")
-		rec = postForm("/oauth/authorize", form)
+		form.Set("consent_token", match[1])
+		req := httptest.NewRequest(http.MethodPost, "/oauth/authorize", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.AddCookie(&http.Cookie{Name: gatewayauth.HumanSessionCookieName, Value: humanToken})
+		rec = httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
 		if rec.Code != http.StatusFound {
 			t.Fatalf("authorize = %d body=%s", rec.Code, rec.Body.String())
 		}

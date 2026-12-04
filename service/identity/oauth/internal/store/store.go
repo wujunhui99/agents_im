@@ -103,11 +103,25 @@ type Account struct {
 	EmailVerified bool
 }
 
-// AgentLogin adds the password hash used by the /oauth/authorize login form.
-type AgentLogin struct {
-	Account
-	PasswordHash string
-	PasswordAlgo int16
+// IsAgent reports whether the account is an agent (accounts.account_type=2).
+func (a Account) IsAgent() bool { return a.AccountTypeDB == 2 }
+
+// AgentProvision is the row set used when the human's first consent has to
+// auto-create the paired Agent account. IDs are minted by the server (idgen /
+// publicid) so the database stays free of id-generation policy.
+type AgentProvision struct {
+	AccountID   string
+	PublicID    string
+	Email       string
+	DisplayName string
+}
+
+// Consent is the (agent, client, scope) grant plus the human who gave it.
+type Consent struct {
+	AccountID    string
+	ActAccountID string
+	ClientID     string
+	Scope        string
 }
 
 // AuthorizationCode is one PKCE authorization code row.
@@ -115,6 +129,7 @@ type AuthorizationCode struct {
 	CodeHash      string
 	ClientID      string
 	AccountID     string
+	ActAccountID  string
 	RedirectURI   string
 	CodeChallenge string
 	Scope         string
@@ -127,6 +142,7 @@ type Token struct {
 	TokenHash      string
 	TokenType      string
 	AccountID      string
+	ActAccountID   string
 	ClientID       string
 	Scope          string
 	Audience       string
@@ -148,11 +164,19 @@ type Store interface {
 	UpsertClientMetadata(ctx context.Context, client Client) error
 	FindCredential(ctx context.Context, clientID string) (*Credential, error)
 	FindAccount(ctx context.Context, accountID string) (*Account, error)
-	FindAgentLogin(ctx context.Context, email string) (*AgentLogin, error)
+	// FindHumanAccountByPublicID resolves the human behind the /auth/login
+	// session cookie. Agent accounts never match.
+	FindHumanAccountByPublicID(ctx context.Context, publicID string) (*Account, error)
+	// FindAgentByEmail finds the paired Agent account for a normalized email.
+	FindAgentByEmail(ctx context.Context, email string) (*Account, error)
 
-	UpsertConsent(ctx context.Context, accountID, clientID, scope string) error
+	// EnsureAgentAndSaveGrant atomically reuses or provisions the Agent account
+	// for human.Email and stores the authorization code plus the consent row.
+	// provision is only used when no Agent exists for that email; the insert is
+	// idempotent under concurrent first-time authorizations (unique index on
+	// (account kind, email_normalized) wins, the winner is re-read).
+	EnsureAgentAndSaveGrant(ctx context.Context, human Account, provision AgentProvision, code AuthorizationCode, consent Consent) (*Account, error)
 
-	SaveAuthorizationCode(ctx context.Context, code AuthorizationCode) error
 	FindAuthorizationCode(ctx context.Context, codeHash string) (*AuthorizationCode, error)
 	// ConsumeCodeAndSaveTokens atomically marks the code used and inserts the
 	// issued token pair. It returns ErrNotFound when the code was already used or

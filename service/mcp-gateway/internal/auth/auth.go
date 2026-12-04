@@ -21,10 +21,13 @@ import (
 
 // Session is the authenticated Agent behind one MCP request.
 type Session struct {
-	AgentID   string // agt_ public id (JWT sub)
-	ClientID  string
-	Scope     string
-	TokenHash string
+	AgentID string // agt_ public id (JWT sub)
+	// ActAccountID is the hum_ public id of the authorizing human (JWT
+	// act.sub). Audit/attribution only: it never changes scope checks.
+	ActAccountID string
+	ClientID     string
+	Scope        string
+	TokenHash    string
 }
 
 type sessionContextKey struct{}
@@ -133,10 +136,11 @@ func (v *Validator) Authenticate(r *http.Request) (Session, error) {
 		}
 	}
 	return Session{
-		AgentID:   claims.UserID,
-		ClientID:  claims.ClientID,
-		Scope:     claims.Scope,
-		TokenHash: hash,
+		AgentID:      claims.UserID,
+		ActAccountID: claims.ActSubject,
+		ClientID:     claims.ClientID,
+		Scope:        claims.Scope,
+		TokenHash:    hash,
 	}, nil
 }
 

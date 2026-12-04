@@ -40,6 +40,12 @@ type Claims struct {
 	Audience string
 	Scope    string
 	Issuer   string
+
+	// ActSubject is the human on whose behalf an agent token was issued
+	// (RFC 8693 `act.sub`, a hum_ public id). It is audit/attribution only and
+	// never widens or narrows the token's permissions. Empty when the token has
+	// no acting human (legacy agent tokens / client_credentials).
+	ActSubject string
 }
 
 // Kind returns the logical account kind, defaulting legacy tokens (no typ) to human.
@@ -70,9 +76,12 @@ type OAuthAccessTokenParams struct {
 	Scope    string
 	Issuer   string
 	Email    string
-	TTL      time.Duration
-	Device   string
-	LoginIP  string
+	// ActSubject is the hum_ public id of the authorizing human. Optional; when
+	// empty the token carries no `act` claim (legacy behaviour).
+	ActSubject string
+	TTL        time.Duration
+	Device     string
+	LoginIP    string
 }
 
 type HMACTokenManager struct {
@@ -163,11 +172,16 @@ func (m *HMACTokenManager) IssueOAuthAccessToken(params OAuthAccessTokenParams) 
 		Audience:     audience,
 		Scope:        strings.TrimSpace(params.Scope),
 		Issuer:       strings.TrimSpace(params.Issuer),
+		ActSubject:   strings.TrimSpace(params.ActSubject),
 	}
 
 	headerSegment, err := encodeJSON(tokenHeader{Algorithm: "HS256", Type: "JWT"})
 	if err != nil {
 		return "", Claims{}, err
+	}
+	var act *actorClaim
+	if claims.ActSubject != "" {
+		act = &actorClaim{Subject: claims.ActSubject}
 	}
 	payloadSegment, err := encodeJSON(tokenPayload{
 		Subject:     claims.UserID,
@@ -186,6 +200,7 @@ func (m *HMACTokenManager) IssueOAuthAccessToken(params OAuthAccessTokenParams) 
 		Audience:    claims.Audience,
 		Scope:       claims.Scope,
 		Issuer:      claims.Issuer,
+		Act:         act,
 	})
 	if err != nil {
 		return "", Claims{}, err
@@ -287,6 +302,10 @@ func (m *HMACTokenManager) Parse(raw string) (Claims, error) {
 		// Legacy tokens (pre-#704) have no typ and are human tokens.
 		accountType = string(sharemodel.AccountKindHuman)
 	}
+	actSubject := ""
+	if payload.Act != nil {
+		actSubject = strings.TrimSpace(payload.Act.Subject)
+	}
 	return Claims{
 		UserID:       payload.Subject,
 		PublicUserID: payload.UID,
@@ -301,6 +320,7 @@ func (m *HMACTokenManager) Parse(raw string) (Claims, error) {
 		Audience:     payload.Audience,
 		Scope:        payload.Scope,
 		Issuer:       payload.Issuer,
+		ActSubject:   actSubject,
 	}, nil
 }
 
@@ -350,6 +370,14 @@ type tokenPayload struct {
 	Audience string `json:"aud,omitempty"`
 	Scope    string `json:"scope,omitempty"`
 	Issuer   string `json:"iss,omitempty"`
+	// Act is the RFC 8693 actor claim: the human on whose behalf an agent token
+	// acts. Absent on legacy/self-authorized agent tokens.
+	Act *actorClaim `json:"act,omitempty"`
+}
+
+// actorClaim is the RFC 8693 `act` claim; only `sub` is used today.
+type actorClaim struct {
+	Subject string `json:"sub"`
 }
 
 func encodeJSON(value interface{}) (string, error) {

@@ -23,6 +23,12 @@ type Config struct {
 	IssuerURL string
 	// ResourceURL is the MCP gateway audience (RFC 9728 `resource`).
 	ResourceURL string
+	// WebBaseURL is the human-facing web origin that serves /login. When
+	// /oauth/authorize has no valid human session cookie it redirects to
+	// <WebBaseURL>/login?return_to=<authorize URL>. It must share the web
+	// origin with the api-gateway /auth routes so the host-only session cookie
+	// is sent back to /oauth/authorize.
+	WebBaseURL string
 
 	// AllTokenTTL values are seconds.
 	AccessTokenTTL  int64 `json:",default=3600"`
@@ -56,6 +62,10 @@ func (c Config) Normalize() Config {
 	}
 	c.IssuerURL = strings.TrimRight(strings.TrimSpace(c.IssuerURL), "/")
 	c.ResourceURL = strings.TrimRight(strings.TrimSpace(c.ResourceURL), "/")
+	if strings.TrimSpace(c.WebBaseURL) == "" {
+		c.WebBaseURL = "https://agtim.xyz"
+	}
+	c.WebBaseURL = strings.TrimRight(strings.TrimSpace(c.WebBaseURL), "/")
 	if c.AccessTokenTTL <= 0 {
 		c.AccessTokenTTL = 3600
 	}

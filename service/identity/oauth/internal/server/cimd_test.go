@@ -77,7 +77,7 @@ func TestCIMDClientEndToEnd(t *testing.T) {
 
 	// The POST reuses the cached document.
 	recorder := env.authorizePOST(t, query, url.Values{
-		"email": {"agent@example.test"}, "password": {testPassword}, "consent": {"approve"},
+		"consent": {"approve"},
 	})
 	if recorder.Code != http.StatusFound {
 		t.Fatalf("authorize POST = %d body=%s", recorder.Code, recorder.Body.String())
