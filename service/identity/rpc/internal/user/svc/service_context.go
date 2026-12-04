@@ -20,9 +20,10 @@ type AvatarValidator interface {
 }
 
 type ServiceContext struct {
-	Config   config.Config
-	Accounts model.AccountsModel
-	Profiles model.ProfilesModel
+	Config        config.Config
+	Accounts      model.AccountsModel
+	Profiles      model.ProfilesModel
+	AgentProfiles model.AgentProfilesModel
 
 	AvatarValidator AvatarValidator
 
@@ -35,6 +36,7 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	conn := postgres.New(c.DataSource)
 	accountsModel := model.NewAccountsModel(conn)
 	profilesModel := model.NewProfilesModel(conn)
+	agentProfilesModel := model.NewAgentProfilesModel(conn)
 
 	// 头像 media 校验经 media-rpc（#533，脱 internal/mediavalidate 直读 media_objects）。
 	mediaCli, err := zrpc.NewClient(c.ResourceRPC)
@@ -46,6 +48,7 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		Config:          c,
 		Accounts:        accountsModel,
 		Profiles:        profilesModel,
+		AgentProfiles:   agentProfilesModel,
 		AvatarValidator: newResourceRPCAvatarValidator(mediaclient.NewMedia(mediaCli)),
 		Directory:       publicidpg.New(conn),
 	}

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/wujunhui99/agents_im/pkg/idgen"
+	sharemodel "github.com/wujunhui99/agents_im/pkg/model"
 	"github.com/wujunhui99/agents_im/pkg/publicid"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/user/model"
@@ -55,7 +56,12 @@ func (l *CreateUserLogic) CreateUser(in *userpb.CreateUserRequest) (*userpb.User
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	publicID, err := publicid.New(publicid.KindHum)
+	// 对外前缀由逻辑类型决定：Agent 用 agt_，人类（user/admin/test）用 hum_。
+	publicIDKind := publicid.KindHum
+	if sharemodel.AccountKindForDB(accountTypeDB) == sharemodel.AccountKindAgent {
+		publicIDKind = publicid.KindAgt
+	}
+	publicID, err := publicid.New(publicIDKind)
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
@@ -71,6 +77,7 @@ func (l *CreateUserLogic) CreateUser(in *userpb.CreateUserRequest) (*userpb.User
 	err = l.svcCtx.Accounts.Transact(l.ctx, func(ctx context.Context, session sqlx.Session) error {
 		accounts := l.svcCtx.Accounts.WithSession(session)
 		profiles := l.svcCtx.Profiles.WithSession(session)
+		agentProfiles := l.svcCtx.AgentProfiles.WithSession(session)
 
 		if _, err := accounts.InsertAccount(ctx, &model.Accounts{
 			AccountId:       accountID,
@@ -90,6 +97,18 @@ func (l *CreateUserLogic) CreateUser(in *userpb.CreateUserRequest) (*userpb.User
 			Region:      region,
 		}); err != nil {
 			return err
+		}
+		// Agent 专属资料与 accounts/profiles 同一事务落库；人类账号不写该表。
+		if sharemodel.AccountKindForDB(accountTypeDB) == sharemodel.AccountKindAgent {
+			if err := agentProfiles.UpsertAgentProfile(ctx, model.AgentProfileInsert{
+				AccountID:    accountID,
+				Description:  strings.TrimSpace(in.GetDescription()),
+				Capabilities: in.GetCapabilities(),
+				Model:        strings.TrimSpace(in.GetModel()),
+				Metadata:     in.GetMetadata(),
+			}); err != nil {
+				return err
+			}
 		}
 		ap, err := accounts.FindAccountProfileByID(ctx, accountID)
 		if err != nil {

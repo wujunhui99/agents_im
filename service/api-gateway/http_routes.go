@@ -102,6 +102,16 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 		{"auth.request_registration_email_code", auth.RequestRegistrationEmailCodeHandler(authCtx)},
 		{"auth.validate_token", auth.ValidateTokenHandler(authCtx)},
 
+		// agent auth domain (public register/login/verify; credential routes require auth).
+		{"agent.register", auth.AgentRegisterHandler(authCtx)},
+		{"agent.login", auth.AgentLoginHandler(authCtx)},
+		{"agent.verify_email", auth.AgentVerifyEmailHandler(authCtx)},
+		{"agent.resend_verification", auth.AgentResendVerificationHandler(authCtx)},
+		{"agent.forgot_password", auth.AgentForgotPasswordHandler(authCtx)},
+		{"agent.reset_password", auth.AgentResetPasswordHandler(authCtx)},
+		{"agent.credential_rotate", auth.AgentCredentialRotateHandler(authCtx)},
+		{"agent.credential_revoke", auth.AgentCredentialRevokeHandler(authCtx)},
+
 		// friends domain.
 		{"friends.add_friend", friends.AddFriendHandler(friendsCtx)},
 		{"friends.list_friends", friends.ListFriendsHandler(friendsCtx)},

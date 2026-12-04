@@ -77,3 +77,133 @@ type ValidateTokenResp struct {
 	Message string            `json:"message"`
 	Data    ValidateTokenData `json:"data"`
 }
+
+// ---- Agent auth (P0) ----
+
+type AgentRegisterReq struct {
+	Email        string            `json:"email"`
+	Password     string            `json:"password"`
+	DisplayName  string            `json:"display_name,optional"`
+	Name         string            `json:"name,optional"`
+	Description  string            `json:"description,optional"`
+	Capabilities []string          `json:"capabilities,optional"`
+	Model        string            `json:"model,optional"`
+	Metadata     map[string]string `json:"metadata,optional"`
+	Scopes       []string          `json:"scopes,optional"`
+	Device       string            `json:"device,optional"`
+}
+
+type AgentRegisterData struct {
+	UserID        string `json:"user_id"`
+	Email         string `json:"email"`
+	DisplayName   string `json:"display_name,optional"`
+	AccountType   string `json:"account_type"`
+	ClientID      string `json:"client_id"`
+	ClientSecret  string `json:"client_secret"`
+	Scopes        string `json:"scopes"`
+	EmailVerified bool   `json:"email_verified"`
+	ExpireMinutes int    `json:"expire_minutes"`
+}
+
+type AgentRegisterResp struct {
+	Code    string            `json:"code"`
+	Message string            `json:"message"`
+	Data    AgentRegisterData `json:"data"`
+}
+
+type AgentVerifyEmailReq struct {
+	Email string `json:"email"`
+	Code  string `json:"code"`
+}
+
+type AgentVerifyEmailData struct {
+	UserID        string `json:"user_id"`
+	Email         string `json:"email"`
+	EmailVerified bool   `json:"email_verified"`
+}
+
+type AgentVerifyEmailResp struct {
+	Code    string               `json:"code"`
+	Message string               `json:"message"`
+	Data    AgentVerifyEmailData `json:"data"`
+}
+
+type AgentResendVerificationReq struct {
+	Email string `json:"email"`
+}
+
+type AgentResendVerificationData struct {
+	Email         string `json:"email"`
+	ExpireMinutes int    `json:"expire_minutes"`
+}
+
+type AgentResendVerificationResp struct {
+	Code    string                      `json:"code"`
+	Message string                      `json:"message"`
+	Data    AgentResendVerificationData `json:"data"`
+}
+
+type AgentForgotPasswordReq struct {
+	Email string `json:"email"`
+}
+
+type AgentForgotPasswordData struct {
+	Email         string `json:"email"`
+	ExpireMinutes int    `json:"expire_minutes"`
+}
+
+type AgentForgotPasswordResp struct {
+	Code    string                  `json:"code"`
+	Message string                  `json:"message"`
+	Data    AgentForgotPasswordData `json:"data"`
+}
+
+type AgentResetPasswordReq struct {
+	Email    string `json:"email"`
+	Code     string `json:"code"`
+	Password string `json:"password"`
+}
+
+type AgentResetPasswordData struct {
+	Reset bool `json:"reset"`
+}
+
+type AgentResetPasswordResp struct {
+	Code    string                 `json:"code"`
+	Message string                 `json:"message"`
+	Data    AgentResetPasswordData `json:"data"`
+}
+
+type AgentCredentialRotateReq struct {
+	// AccountID 为空表示操作调用者自己；admin 可指定目标 Agent（内部 id 或 agt_）。
+	AccountID string `json:"account_id,optional"`
+}
+
+type AgentCredentialRotateData struct {
+	AccountID    string `json:"account_id"`
+	ClientID     string `json:"client_id"`
+	ClientSecret string `json:"client_secret"`
+	Scopes       string `json:"scopes"`
+}
+
+type AgentCredentialRotateResp struct {
+	Code    string                    `json:"code"`
+	Message string                    `json:"message"`
+	Data    AgentCredentialRotateData `json:"data"`
+}
+
+type AgentCredentialRevokeReq struct {
+	AccountID string `json:"account_id,optional"`
+}
+
+type AgentCredentialRevokeData struct {
+	AccountID string `json:"account_id"`
+	ClientID  string `json:"client_id"`
+	Revoked   bool   `json:"revoked"`
+}
+
+type AgentCredentialRevokeResp struct {
+	Code    string                    `json:"code"`
+	Message string                    `json:"message"`
+	Data    AgentCredentialRevokeData `json:"data"`
+}

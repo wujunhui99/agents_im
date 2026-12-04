@@ -38,7 +38,7 @@ func parseEmailVerifiedAt(value string) (sql.NullTime, error) {
 // facet bit in lockstep with accounts.account_type — the D16 double-source
 // invariant asserted at the creation boundary.
 func facetForAccountType(accountTypeDB int64) idgen.Facet {
-	if accountTypeDB == model.AccountTypeAgent {
+	if sharemodel.AccountKindForDB(accountTypeDB) == sharemodel.AccountKindAgent {
 		return idgen.FacetAgent
 	}
 	return idgen.FacetHuman
@@ -169,29 +169,15 @@ func accountTypeToDB(accountType string) (int64, error) {
 	if !ok {
 		return 0, apperror.InvalidArgument("account_type must be user, agent, admin, or test")
 	}
-	switch normalized {
-	case sharemodel.AccountTypeAdmin:
-		return model.AccountTypeAdmin, nil
-	case sharemodel.AccountTypeAgent:
-		return model.AccountTypeAgent, nil
-	case sharemodel.AccountTypeTest:
-		return model.AccountTypeTest, nil
-	default:
-		return model.AccountTypeUser, nil
+	value, ok := sharemodel.AccountTypeDBValue(normalized)
+	if !ok {
+		return 0, apperror.InvalidArgument("account_type must be user, agent, admin, or test")
 	}
+	return value, nil
 }
 
 func accountTypeFromDB(v int64) string {
-	switch v {
-	case model.AccountTypeAdmin:
-		return string(sharemodel.AccountTypeAdmin)
-	case model.AccountTypeAgent:
-		return string(sharemodel.AccountTypeAgent)
-	case model.AccountTypeTest:
-		return string(sharemodel.AccountTypeTest)
-	default:
-		return string(sharemodel.AccountTypeUser)
-	}
+	return string(sharemodel.AccountTypeFromDB(v))
 }
 
 func genderToDB(gender string) int64 {

@@ -13,6 +13,7 @@ func newTestSvc(store *fakeStore, val *fakeAvatarValidator) *svc.ServiceContext 
 	return &svc.ServiceContext{
 		Accounts:        newFakeAccountsModel(store),
 		Profiles:        newFakeProfilesModel(store),
+		AgentProfiles:   newFakeAgentProfilesModel(store),
 		AvatarValidator: val,
 	}
 }

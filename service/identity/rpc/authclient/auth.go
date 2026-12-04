@@ -14,17 +14,31 @@ import (
 )
 
 type (
-	AuthResponse                  = auth.AuthResponse
-	EnsureAdminCredentialRequest  = auth.EnsureAdminCredentialRequest
-	EnsureAdminCredentialResponse = auth.EnsureAdminCredentialResponse
-	EnsureTestCredentialRequest   = auth.EnsureTestCredentialRequest
-	EnsureTestCredentialResponse  = auth.EnsureTestCredentialResponse
-	LoginRequest                  = auth.LoginRequest
-	RegisterRequest               = auth.RegisterRequest
-	RegistrationEmailCodeRequest  = auth.RegistrationEmailCodeRequest
-	RegistrationEmailCodeResponse = auth.RegistrationEmailCodeResponse
-	ValidateTokenRequest          = auth.ValidateTokenRequest
-	ValidateTokenResponse         = auth.ValidateTokenResponse
+	AuthResponse                    = auth.AuthResponse
+	EnsureAdminCredentialRequest    = auth.EnsureAdminCredentialRequest
+	EnsureAdminCredentialResponse   = auth.EnsureAdminCredentialResponse
+	EnsureTestCredentialRequest     = auth.EnsureTestCredentialRequest
+	EnsureTestCredentialResponse    = auth.EnsureTestCredentialResponse
+	LoginRequest                    = auth.LoginRequest
+	RegisterRequest                 = auth.RegisterRequest
+	RegisterAgentRequest            = auth.RegisterAgentRequest
+	RegisterAgentResponse           = auth.RegisterAgentResponse
+	VerifyAgentEmailRequest         = auth.VerifyAgentEmailRequest
+	VerifyAgentEmailResponse        = auth.VerifyAgentEmailResponse
+	ResendAgentVerificationRequest  = auth.ResendAgentVerificationRequest
+	ResendAgentVerificationResponse = auth.ResendAgentVerificationResponse
+	AgentPasswordResetRequest       = auth.AgentPasswordResetRequest
+	AgentPasswordResetResponse      = auth.AgentPasswordResetResponse
+	ResetAgentPasswordRequest       = auth.ResetAgentPasswordRequest
+	ResetAgentPasswordResponse      = auth.ResetAgentPasswordResponse
+	RotateAgentCredentialRequest    = auth.RotateAgentCredentialRequest
+	RotateAgentCredentialResponse   = auth.RotateAgentCredentialResponse
+	RevokeAgentCredentialRequest    = auth.RevokeAgentCredentialRequest
+	RevokeAgentCredentialResponse   = auth.RevokeAgentCredentialResponse
+	RegistrationEmailCodeRequest    = auth.RegistrationEmailCodeRequest
+	RegistrationEmailCodeResponse   = auth.RegistrationEmailCodeResponse
+	ValidateTokenRequest            = auth.ValidateTokenRequest
+	ValidateTokenResponse           = auth.ValidateTokenResponse
 
 	Auth interface {
 		RequestRegistrationEmailCode(ctx context.Context, in *RegistrationEmailCodeRequest, opts ...grpc.CallOption) (*RegistrationEmailCodeResponse, error)
@@ -43,10 +57,28 @@ type (
 	}
 )
 
+// AgentAuth 是 Agent 身份 RPC 面。与 Auth 分开声明，避免给既有 fake/实现
+// 增加方法而破坏兼容；*defaultAuth 同时实现两者。
+type AgentAuth interface {
+	RegisterAgent(ctx context.Context, in *RegisterAgentRequest, opts ...grpc.CallOption) (*RegisterAgentResponse, error)
+	LoginAgent(ctx context.Context, in *LoginRequest, opts ...grpc.CallOption) (*AuthResponse, error)
+	VerifyAgentEmail(ctx context.Context, in *VerifyAgentEmailRequest, opts ...grpc.CallOption) (*VerifyAgentEmailResponse, error)
+	ResendAgentVerification(ctx context.Context, in *ResendAgentVerificationRequest, opts ...grpc.CallOption) (*ResendAgentVerificationResponse, error)
+	RequestAgentPasswordReset(ctx context.Context, in *AgentPasswordResetRequest, opts ...grpc.CallOption) (*AgentPasswordResetResponse, error)
+	ResetAgentPassword(ctx context.Context, in *ResetAgentPasswordRequest, opts ...grpc.CallOption) (*ResetAgentPasswordResponse, error)
+	RotateAgentCredential(ctx context.Context, in *RotateAgentCredentialRequest, opts ...grpc.CallOption) (*RotateAgentCredentialResponse, error)
+	RevokeAgentCredential(ctx context.Context, in *RevokeAgentCredentialRequest, opts ...grpc.CallOption) (*RevokeAgentCredentialResponse, error)
+}
+
 func NewAuth(cli zrpc.Client) Auth {
 	return &defaultAuth{
 		cli: cli,
 	}
+}
+
+// NewAgentAuth returns the Agent identity surface over the same connection.
+func NewAgentAuth(cli zrpc.Client) AgentAuth {
+	return &defaultAuth{cli: cli}
 }
 
 func (m *defaultAuth) RequestRegistrationEmailCode(ctx context.Context, in *RegistrationEmailCodeRequest, opts ...grpc.CallOption) (*RegistrationEmailCodeResponse, error) {
@@ -84,4 +116,44 @@ func (m *defaultAuth) EnsureTestCredential(ctx context.Context, in *EnsureTestCr
 func (m *defaultAuth) EnsureAdminCredential(ctx context.Context, in *EnsureAdminCredentialRequest, opts ...grpc.CallOption) (*EnsureAdminCredentialResponse, error) {
 	client := auth.NewAuthClient(m.cli.Conn())
 	return client.EnsureAdminCredential(ctx, in, opts...)
+}
+
+func (m *defaultAuth) RegisterAgent(ctx context.Context, in *RegisterAgentRequest, opts ...grpc.CallOption) (*RegisterAgentResponse, error) {
+	client := auth.NewAuthClient(m.cli.Conn())
+	return client.RegisterAgent(ctx, in, opts...)
+}
+
+func (m *defaultAuth) LoginAgent(ctx context.Context, in *LoginRequest, opts ...grpc.CallOption) (*AuthResponse, error) {
+	client := auth.NewAuthClient(m.cli.Conn())
+	return client.LoginAgent(ctx, in, opts...)
+}
+
+func (m *defaultAuth) VerifyAgentEmail(ctx context.Context, in *VerifyAgentEmailRequest, opts ...grpc.CallOption) (*VerifyAgentEmailResponse, error) {
+	client := auth.NewAuthClient(m.cli.Conn())
+	return client.VerifyAgentEmail(ctx, in, opts...)
+}
+
+func (m *defaultAuth) ResendAgentVerification(ctx context.Context, in *ResendAgentVerificationRequest, opts ...grpc.CallOption) (*ResendAgentVerificationResponse, error) {
+	client := auth.NewAuthClient(m.cli.Conn())
+	return client.ResendAgentVerification(ctx, in, opts...)
+}
+
+func (m *defaultAuth) RequestAgentPasswordReset(ctx context.Context, in *AgentPasswordResetRequest, opts ...grpc.CallOption) (*AgentPasswordResetResponse, error) {
+	client := auth.NewAuthClient(m.cli.Conn())
+	return client.RequestAgentPasswordReset(ctx, in, opts...)
+}
+
+func (m *defaultAuth) ResetAgentPassword(ctx context.Context, in *ResetAgentPasswordRequest, opts ...grpc.CallOption) (*ResetAgentPasswordResponse, error) {
+	client := auth.NewAuthClient(m.cli.Conn())
+	return client.ResetAgentPassword(ctx, in, opts...)
+}
+
+func (m *defaultAuth) RotateAgentCredential(ctx context.Context, in *RotateAgentCredentialRequest, opts ...grpc.CallOption) (*RotateAgentCredentialResponse, error) {
+	client := auth.NewAuthClient(m.cli.Conn())
+	return client.RotateAgentCredential(ctx, in, opts...)
+}
+
+func (m *defaultAuth) RevokeAgentCredential(ctx context.Context, in *RevokeAgentCredentialRequest, opts ...grpc.CallOption) (*RevokeAgentCredentialResponse, error) {
+	client := auth.NewAuthClient(m.cli.Conn())
+	return client.RevokeAgentCredential(ctx, in, opts...)
 }

@@ -14,23 +14,27 @@ import (
 )
 
 type (
-	CreateTestAccountRequest  = user.CreateTestAccountRequest
-	CreateTestAccountResponse = user.CreateTestAccountResponse
-	CountAccountsRequest      = user.CountAccountsRequest
-	CountAccountsResponse     = user.CountAccountsResponse
-	CreateUserRequest         = user.CreateUserRequest
-	ExistsByEmailRequest      = user.ExistsByEmailRequest
-	ExistsByEmailResponse     = user.ExistsByEmailResponse
-	GetUserByIDRequest        = user.GetUserByIDRequest
-	GetUserByEmailRequest     = user.GetUserByEmailRequest
-	GetUsersByIDsRequest      = user.GetUsersByIDsRequest
-	GetUsersByIDsResponse     = user.GetUsersByIDsResponse
-	SearchAccountsRequest     = user.SearchAccountsRequest
-	SearchAccountsResponse    = user.SearchAccountsResponse
-	UpdateUserAvatarRequest   = user.UpdateUserAvatarRequest
-	UpdateUserProfileRequest  = user.UpdateUserProfileRequest
-	UserEntity                = user.UserEntity
-	UserResponse              = user.UserResponse
+	CreateTestAccountRequest       = user.CreateTestAccountRequest
+	CreateTestAccountResponse      = user.CreateTestAccountResponse
+	CountAccountsRequest           = user.CountAccountsRequest
+	CountAccountsResponse          = user.CountAccountsResponse
+	CreateUserRequest              = user.CreateUserRequest
+	ExistsByEmailRequest           = user.ExistsByEmailRequest
+	ExistsByEmailResponse          = user.ExistsByEmailResponse
+	GetUserByIDRequest             = user.GetUserByIDRequest
+	GetUserByEmailRequest          = user.GetUserByEmailRequest
+	GetAccountByEmailRequest       = user.GetAccountByEmailRequest
+	ExistsAccountByEmailRequest    = user.ExistsAccountByEmailRequest
+	ExistsAccountByEmailResponse   = user.ExistsAccountByEmailResponse
+	SetAccountEmailVerifiedRequest = user.SetAccountEmailVerifiedRequest
+	GetUsersByIDsRequest           = user.GetUsersByIDsRequest
+	GetUsersByIDsResponse          = user.GetUsersByIDsResponse
+	SearchAccountsRequest          = user.SearchAccountsRequest
+	SearchAccountsResponse         = user.SearchAccountsResponse
+	UpdateUserAvatarRequest        = user.UpdateUserAvatarRequest
+	UpdateUserProfileRequest       = user.UpdateUserProfileRequest
+	UserEntity                     = user.UserEntity
+	UserResponse                   = user.UserResponse
 
 	User interface {
 		CreateUser(ctx context.Context, in *CreateUserRequest, opts ...grpc.CallOption) (*UserResponse, error)
@@ -53,10 +57,23 @@ type (
 	}
 )
 
+// AccountDirectory 是类型化账号查询接口（GetAccountByEmail 等）。它与 User
+// 分开声明，避免给既有 fake/实现增加方法而破坏兼容；*defaultUser 同时实现两者。
+type AccountDirectory interface {
+	GetAccountByEmail(ctx context.Context, in *GetAccountByEmailRequest, opts ...grpc.CallOption) (*UserResponse, error)
+	ExistsAccountByEmail(ctx context.Context, in *ExistsAccountByEmailRequest, opts ...grpc.CallOption) (*ExistsAccountByEmailResponse, error)
+	SetAccountEmailVerified(ctx context.Context, in *SetAccountEmailVerifiedRequest, opts ...grpc.CallOption) (*UserResponse, error)
+}
+
 func NewUser(cli zrpc.Client) User {
 	return &defaultUser{
 		cli: cli,
 	}
+}
+
+// NewAccountDirectory returns the typed lookup surface over the same connection.
+func NewAccountDirectory(cli zrpc.Client) AccountDirectory {
+	return &defaultUser{cli: cli}
 }
 
 func (m *defaultUser) CreateUser(ctx context.Context, in *CreateUserRequest, opts ...grpc.CallOption) (*UserResponse, error) {
@@ -72,6 +89,21 @@ func (m *defaultUser) GetUserByEmail(ctx context.Context, in *GetUserByEmailRequ
 func (m *defaultUser) ExistsByEmail(ctx context.Context, in *ExistsByEmailRequest, opts ...grpc.CallOption) (*ExistsByEmailResponse, error) {
 	client := user.NewUserClient(m.cli.Conn())
 	return client.ExistsByEmail(ctx, in, opts...)
+}
+
+func (m *defaultUser) GetAccountByEmail(ctx context.Context, in *GetAccountByEmailRequest, opts ...grpc.CallOption) (*UserResponse, error) {
+	client := user.NewUserClient(m.cli.Conn())
+	return client.GetAccountByEmail(ctx, in, opts...)
+}
+
+func (m *defaultUser) ExistsAccountByEmail(ctx context.Context, in *ExistsAccountByEmailRequest, opts ...grpc.CallOption) (*ExistsAccountByEmailResponse, error) {
+	client := user.NewUserClient(m.cli.Conn())
+	return client.ExistsAccountByEmail(ctx, in, opts...)
+}
+
+func (m *defaultUser) SetAccountEmailVerified(ctx context.Context, in *SetAccountEmailVerifiedRequest, opts ...grpc.CallOption) (*UserResponse, error) {
+	client := user.NewUserClient(m.cli.Conn())
+	return client.SetAccountEmailVerified(ctx, in, opts...)
 }
 
 func (m *defaultUser) GetUserByID(ctx context.Context, in *GetUserByIDRequest, opts ...grpc.CallOption) (*UserResponse, error) {

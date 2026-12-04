@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/wujunhui99/agents_im/pkg/apperror"
+	sharemodel "github.com/wujunhui99/agents_im/pkg/model"
 )
 
 type Claims struct {
@@ -21,17 +22,32 @@ type Claims struct {
 	PublicUserID string
 	// Email 是账号唯一标识。旧 token 可能没有该 claim（只有已废弃的 identifier），
 	// 鉴权不依赖它，缺失时为空串。
-	Email     string
-	JTI       string
-	Device    string
-	LoginIP   string
-	IssuedAt  time.Time
-	ExpiresAt time.Time
+	Email string
+	// AccountType is the logical account kind carried by the `typ` claim:
+	// "human" or "agent". Tokens issued before issue #704 have no typ and are
+	// treated as human.
+	AccountType string
+	JTI         string
+	Device      string
+	LoginIP     string
+	IssuedAt    time.Time
+	ExpiresAt   time.Time
+}
+
+// Kind returns the logical account kind, defaulting legacy tokens (no typ) to human.
+func (c Claims) Kind() string {
+	if strings.TrimSpace(c.AccountType) == "" {
+		return string(sharemodel.AccountKindHuman)
+	}
+	return c.AccountType
 }
 
 type Manager interface {
 	Issue(userID string, email string, device string, loginIP string) (string, Claims, error)
 	IssueWithPublicID(userID, publicUserID, email, device, loginIP string) (string, Claims, error)
+	// IssueForAccount mints a token for a typed account (human/agent); the type
+	// is carried in the `typ` claim.
+	IssueForAccount(userID, publicUserID, email, accountType, device, loginIP string) (string, Claims, error)
 	Parse(raw string) (Claims, error)
 	Validate(raw string) (Claims, error)
 }
@@ -59,8 +75,8 @@ func NewHMACTokenManager(secret string, ttl time.Duration) *HMACTokenManager {
 
 func (m *HMACTokenManager) Issue(userID string, email string, device string, loginIP string) (string, Claims, error) {
 	// Pre-#704 callers did not have a public id; issue without uid so consumers
-	// exercise the explicit "no uid" fallback.
-	return m.issue(userID, "", email, device, loginIP)
+	// exercise the explicit "no uid" fallback. Issue always means a human token.
+	return m.issue(userID, "", email, string(sharemodel.AccountKindHuman), device, loginIP)
 }
 
 // IssueWithPublicID signs a token whose sub is the internal account id and
@@ -72,10 +88,23 @@ func (m *HMACTokenManager) IssueWithPublicID(userID, publicUserID, email, device
 		// to the internal id so the token always names an account.
 		publicUserID = userID
 	}
-	return m.issue(userID, publicUserID, email, device, loginIP)
+	return m.issue(userID, publicUserID, email, string(sharemodel.AccountKindHuman), device, loginIP)
 }
 
-func (m *HMACTokenManager) issue(userID, publicUserID, email, device, loginIP string) (string, Claims, error) {
+// IssueForAccount signs a token whose `typ` claim is the logical account kind.
+// Only human/agent are issuable; an empty or unknown kind is rejected.
+func (m *HMACTokenManager) IssueForAccount(userID, publicUserID, email, accountType, device, loginIP string) (string, Claims, error) {
+	kind := sharemodel.AccountKind(strings.TrimSpace(accountType))
+	if kind != sharemodel.AccountKindHuman && kind != sharemodel.AccountKindAgent {
+		return "", Claims{}, apperror.InvalidArgument("account_type must be human or agent")
+	}
+	if strings.TrimSpace(publicUserID) == "" {
+		publicUserID = userID
+	}
+	return m.issue(userID, publicUserID, email, string(kind), device, loginIP)
+}
+
+func (m *HMACTokenManager) issue(userID, publicUserID, email, accountType, device, loginIP string) (string, Claims, error) {
 	userID = strings.TrimSpace(userID)
 	publicUserID = strings.TrimSpace(publicUserID)
 	email = strings.TrimSpace(email)
@@ -88,6 +117,7 @@ func (m *HMACTokenManager) issue(userID, publicUserID, email, device, loginIP st
 		UserID:       userID,
 		PublicUserID: publicUserID,
 		Email:        email,
+		AccountType:  accountType,
 		JTI:          uuid.NewString(),
 		Device:       strings.TrimSpace(device),
 		LoginIP:      strings.TrimSpace(loginIP),
@@ -100,16 +130,18 @@ func (m *HMACTokenManager) issue(userID, publicUserID, email, device, loginIP st
 		return "", Claims{}, err
 	}
 	payloadSegment, err := encodeJSON(tokenPayload{
-		Subject:   claims.UserID,
-		UserID:    claims.UserID,
-		UID:       claims.PublicUserID,
-		Email:     claims.Email,
-		JTI:       claims.JTI,
-		SessionID: claims.JTI,
-		Device:    claims.Device,
-		LoginIP:   claims.LoginIP,
-		IssuedAt:  claims.IssuedAt.Unix(),
-		ExpiresAt: claims.ExpiresAt.Unix(),
+		Subject:     claims.UserID,
+		UserID:      claims.UserID,
+		UID:         claims.PublicUserID,
+		Email:       claims.Email,
+		AccountType: claims.AccountType,
+		Typ:         claims.AccountType,
+		JTI:         claims.JTI,
+		SessionID:   claims.JTI,
+		Device:      claims.Device,
+		LoginIP:     claims.LoginIP,
+		IssuedAt:    claims.IssuedAt.Unix(),
+		ExpiresAt:   claims.ExpiresAt.Unix(),
 	})
 	if err != nil {
 		return "", Claims{}, err
@@ -158,10 +190,16 @@ func (m *HMACTokenManager) Parse(raw string) (Claims, error) {
 		return Claims{}, apperror.Unauthenticated("token payload is invalid")
 	}
 
+	accountType := strings.TrimSpace(payload.Typ)
+	if accountType == "" {
+		// Legacy tokens (pre-#704) have no typ and are human tokens.
+		accountType = string(sharemodel.AccountKindHuman)
+	}
 	return Claims{
 		UserID:       payload.Subject,
 		PublicUserID: payload.UID,
 		Email:        payload.Email,
+		AccountType:  accountType,
 		JTI:          payload.JTI,
 		Device:       payload.Device,
 		LoginIP:      payload.LoginIP,
@@ -199,13 +237,18 @@ type tokenPayload struct {
 	// issue #704; consumers fall back to user_id/sub when it is absent.
 	UID string `json:"uid,omitempty"`
 	// Email 是账号唯一标识；旧 token 的 identifier claim 不再写入也不再读取。
-	Email     string `json:"email,omitempty"`
-	JTI       string `json:"jti"`
-	SessionID string `json:"session_id"`
-	Device    string `json:"device_type,omitempty"`
-	LoginIP   string `json:"login_ip,omitempty"`
-	IssuedAt  int64  `json:"iat"`
-	ExpiresAt int64  `json:"exp"`
+	Email string `json:"email,omitempty"`
+	// Typ / AccountType 是逻辑账号类型（human/agent）。Typ 是契约要求的 `typ`
+	// claim，AccountType 是同一值的可读镜像，供网关 context 使用。
+	// 旧 token 没有这两个 claim，解析时按 human 处理。
+	Typ         string `json:"typ,omitempty"`
+	AccountType string `json:"account_type,omitempty"`
+	JTI         string `json:"jti"`
+	SessionID   string `json:"session_id"`
+	Device      string `json:"device_type,omitempty"`
+	LoginIP     string `json:"login_ip,omitempty"`
+	IssuedAt    int64  `json:"iat"`
+	ExpiresAt   int64  `json:"exp"`
 }
 
 func encodeJSON(value interface{}) (string, error) {

@@ -52,20 +52,43 @@ func integrationDB(t *testing.T) *sql.DB {
 	return db
 }
 
+func migration032SQL(t *testing.T) string {
+	t.Helper()
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("cannot resolve test file path")
+	}
+	root := filepath.Clean(filepath.Join(filepath.Dir(file), "../../../../../.."))
+	raw, err := os.ReadFile(filepath.Join(root, "db/migrations/032_agent_identity.sql"))
+	if err != nil {
+		t.Fatalf("read migration 032: %v", err)
+	}
+	return string(raw)
+}
+
 func TestMigration030IsIdempotentAndEnforcesEmailUniqueness(t *testing.T) {
 	ctx := context.Background()
 	db := integrationDB(t)
 	migration := migration030SQL(t)
+	migration032 := migration032SQL(t)
+
+	// 整个测试在一条事务里执行并回滚：DDL 在 PostgreSQL 中可事务化，这样
+	// 并行运行的其它集成测试看不到全局索引被临时重建/删除，也不会污染共享库。
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("begin tx: %v", err)
+	}
+	defer func() { _ = tx.Rollback() }()
 
 	// 连续执行两次：所有 DDL / 回填都必须可重复执行。
 	for i := 0; i < 2; i++ {
-		if _, err := db.ExecContext(ctx, migration); err != nil {
+		if _, err := tx.ExecContext(ctx, migration); err != nil {
 			t.Fatalf("apply migration 030 (run %d): %v", i+1, err)
 		}
 	}
 
 	var nullable string
-	if err := db.QueryRowContext(ctx, `select is_nullable from information_schema.columns
+	if err := tx.QueryRowContext(ctx, `select is_nullable from information_schema.columns
 where table_schema = 'public' and table_name = 'accounts' and column_name = 'identifier'`).Scan(&nullable); err != nil {
 		t.Fatalf("read identifier nullability: %v", err)
 	}
@@ -74,21 +97,12 @@ where table_schema = 'public' and table_name = 'accounts' and column_name = 'ide
 	}
 
 	var identifierConstraint int
-	if err := db.QueryRowContext(ctx, `select count(*) from pg_constraint
+	if err := tx.QueryRowContext(ctx, `select count(*) from pg_constraint
 where conname = 'accounts_identifier_uniq' and conrelid = 'accounts'::regclass`).Scan(&identifierConstraint); err != nil {
 		t.Fatalf("read identifier constraint: %v", err)
 	}
 	if identifierConstraint != 0 {
 		t.Fatalf("accounts_identifier_uniq still present (%d)", identifierConstraint)
-	}
-
-	var emailIndex int
-	if err := db.QueryRowContext(ctx, `select count(*) from pg_indexes
-where schemaname = 'public' and tablename = 'accounts' and indexname = 'accounts_email_normalized_uniq'`).Scan(&emailIndex); err != nil {
-		t.Fatalf("read email index: %v", err)
-	}
-	if emailIndex != 1 {
-		t.Fatalf("accounts_email_normalized_uniq missing")
 	}
 
 	base := time.Now().UnixNano() % 1_000_000_000
@@ -103,46 +117,96 @@ where schemaname = 'public' and tablename = 'accounts' and indexname = 'accounts
 		{prefix + "_a", prefix + "_a", emailA},
 		{prefix + "_b", nil, emailB}, // identifier 可空：新代码不再读写它。
 	}
+	agentID := prefix + "_agent"
 	t.Cleanup(func() {
 		for _, account := range accounts {
-			_, _ = db.ExecContext(context.Background(), `delete from accounts where account_id = $1`, account.id)
+			_, _ = tx.ExecContext(context.Background(), `delete from accounts where account_id = $1`, account.id)
 		}
-		_, _ = db.ExecContext(context.Background(), `delete from accounts where identifier like $1`, prefix+"%")
+		_, _ = tx.ExecContext(context.Background(), `delete from accounts where account_id = $1`, agentID)
+		_, _ = tx.ExecContext(context.Background(), `delete from accounts where identifier like $1`, prefix+"%")
 	})
 
 	for _, account := range accounts {
-		if _, err := db.ExecContext(ctx,
+		if _, err := tx.ExecContext(ctx,
 			`insert into accounts (account_id, identifier, email_normalized) values ($1, $2, $3)`,
 			account.id, account.identifier, account.email); err != nil {
 			t.Fatalf("insert account %s: %v", account.id, err)
 		}
 	}
 
-	// 同一规范化邮箱必须被唯一索引拒绝。
-	if _, err := db.ExecContext(ctx,
+	// 030 的全局唯一索引仍然生效：同一规范化邮箱必须被拒绝。
+	// 用 savepoint 隔离预期失败，避免整条测试事务被 PostgreSQL 中止。
+	if _, err := tx.ExecContext(ctx, `savepoint duplicate_email`); err != nil {
+		t.Fatalf("savepoint: %v", err)
+	}
+	if _, err := tx.ExecContext(ctx,
 		`insert into accounts (account_id, identifier, email_normalized) values ($1, null, $2)`,
 		prefix+"_dup", emailA); err == nil {
 		t.Fatal("duplicate email_normalized should violate accounts_email_normalized_uniq")
 	} else if !strings.Contains(err.Error(), "23505") && !strings.Contains(strings.ToLower(err.Error()), "duplicate") {
 		t.Fatalf("duplicate email error = %v, want unique violation", err)
 	}
+	if _, err := tx.ExecContext(ctx, `rollback to savepoint duplicate_email`); err != nil {
+		t.Fatalf("rollback to savepoint: %v", err)
+	}
 
 	// 回填幂等：无邮箱的老账号重跑迁移后得到 <identifier>@test.local。
 	legacyID := prefix + "_legacy"
 	legacyIdentifier := prefix + "_legacy"
-	if _, err := db.ExecContext(ctx,
+	if _, err := tx.ExecContext(ctx,
 		`insert into accounts (account_id, identifier, email_normalized) values ($1, $2, '')`,
 		legacyID, legacyIdentifier); err != nil {
 		t.Fatalf("insert legacy account: %v", err)
 	}
-	if _, err := db.ExecContext(ctx, migration); err != nil {
+	if _, err := tx.ExecContext(ctx, migration); err != nil {
 		t.Fatalf("re-apply migration for backfill: %v", err)
 	}
 	var backfilled string
-	if err := db.QueryRowContext(ctx, `select email_normalized from accounts where account_id = $1`, legacyID).Scan(&backfilled); err != nil {
+	if err := tx.QueryRowContext(ctx, `select email_normalized from accounts where account_id = $1`, legacyID).Scan(&backfilled); err != nil {
 		t.Fatalf("read backfilled email: %v", err)
 	}
 	if want := legacyIdentifier + "@test.local"; backfilled != want {
 		t.Fatalf("backfilled email = %q, want %q", backfilled, want)
+	}
+
+	// 032 接管唯一性：删除全局索引，改为 human/agent 分类内唯一；可重复执行。
+	for i := 0; i < 2; i++ {
+		if _, err := tx.ExecContext(ctx, migration032); err != nil {
+			t.Fatalf("apply migration 032 (run %d): %v", i+1, err)
+		}
+	}
+	var newIndex int
+	if err := tx.QueryRowContext(ctx, `select count(*) from pg_indexes
+where schemaname = 'public' and tablename = 'accounts' and indexname = 'accounts_account_type_email_uniq'`).Scan(&newIndex); err != nil {
+		t.Fatalf("read new email index: %v", err)
+	}
+	if newIndex != 1 {
+		t.Fatal("accounts_account_type_email_uniq missing after 032")
+	}
+	var oldIndex int
+	if err := tx.QueryRowContext(ctx, `select count(*) from pg_indexes
+where schemaname = 'public' and tablename = 'accounts' and indexname = 'accounts_email_normalized_uniq'`).Scan(&oldIndex); err != nil {
+		t.Fatalf("read old email index: %v", err)
+	}
+	if oldIndex != 0 {
+		t.Fatal("accounts_email_normalized_uniq should be removed by 032")
+	}
+
+	// 同一邮箱的 Agent 与 human 可以并存；第二个同类账号仍被拒绝。
+	if _, err := tx.ExecContext(ctx,
+		`insert into accounts (account_id, account_type, email_normalized) values ($1, 2, $2)`,
+		agentID, emailA); err != nil {
+		t.Fatalf("insert agent with human email: %v", err)
+	}
+	if _, err := tx.ExecContext(ctx, `savepoint duplicate_agent`); err != nil {
+		t.Fatalf("savepoint: %v", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`insert into accounts (account_id, account_type, email_normalized) values ($1, 2, $2)`,
+		prefix+"_agent_dup", emailA); err == nil {
+		t.Fatal("second agent with the same email should violate the per-kind unique index")
+	}
+	if _, err := tx.ExecContext(ctx, `rollback to savepoint duplicate_agent`); err != nil {
+		t.Fatalf("rollback to savepoint: %v", err)
 	}
 }

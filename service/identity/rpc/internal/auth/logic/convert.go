@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/wujunhui99/agents_im/pkg/auth/token"
+	sharemodel "github.com/wujunhui99/agents_im/pkg/model"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/auth/svc"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 	auth "github.com/wujunhui99/agents_im_protocol/auth/v1"
@@ -11,7 +12,13 @@ import (
 
 // issueToken 签发 JWT、写活跃会话，并用 user 域 返回的资料拼装 AuthResponse。
 func issueToken(ctx context.Context, svcCtx *svc.ServiceContext, user *userclient.UserEntity, device string, loginIP string) (*auth.AuthResponse, error) {
-	rawToken, claims, err := svcCtx.Tokens.IssueWithPublicID(user.GetUserId(), user.GetPublicUserId(), user.GetEmail(), device, loginIP)
+	accountType, ok := sharemodel.NormalizeAccountType(user.GetAccountType())
+	if !ok {
+		accountType = sharemodel.AccountTypeUser
+	}
+	rawToken, claims, err := svcCtx.Tokens.IssueForAccount(
+		user.GetUserId(), user.GetPublicUserId(), user.GetEmail(),
+		string(sharemodel.AccountKindForType(accountType)), device, loginIP)
 	if err != nil {
 		return nil, err
 	}

@@ -188,3 +188,48 @@ func TestPublicIDMigrationDoesNotRewriteLegacyKeys(t *testing.T) {
 		}
 	}
 }
+
+// 032 把邮箱唯一性从全局改成 human/agent 分类内唯一，并新增 Agent 资料/凭证表。
+// 迁移不得改写存量 account_type（0/1/2/3 语义保持不变）。
+func TestAgentIdentityMigrationKeepsAccountTypeAndAddsPerKindEmail(t *testing.T) {
+	migration := readMigration(t, "032_agent_identity.sql")
+	lower := strings.ToLower(migration)
+
+	for _, fragment := range []string{
+		"drop index if exists accounts_email_normalized_uniq",
+		"create unique index if not exists accounts_account_type_email_uniq",
+		"case when account_type = 2 then 'agent' else 'human' end",
+		"where email_normalized <> ''",
+		"create table if not exists agent_profiles",
+		"create table if not exists agent_credentials",
+		"secret_hash",
+		"revoked_at",
+	} {
+		if !strings.Contains(lower, strings.ToLower(fragment)) {
+			t.Fatalf("migration 032 is missing %q", fragment)
+		}
+	}
+
+	// 只允许新增/删除索引与表，禁止改写存量账号类型/邮箱。
+	for _, forbidden := range []string{
+		"update accounts set account_type",
+		"update accounts\nset account_type",
+		"alter table accounts alter column account_type",
+	} {
+		if strings.Contains(lower, forbidden) {
+			t.Fatalf("migration 032 must not rewrite existing account_type (%q)", forbidden)
+		}
+	}
+
+	// 回滚说明必须给出恢复全局唯一索引的路径。
+	for _, fragment := range []string{
+		"回滚",
+		"drop table if exists agent_credentials",
+		"drop table if exists agent_profiles",
+		"create unique index if not exists accounts_email_normalized_uniq",
+	} {
+		if !strings.Contains(migration, fragment) {
+			t.Fatalf("migration 032 rollback note is missing %q", fragment)
+		}
+	}
+}

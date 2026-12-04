@@ -20,6 +20,7 @@ import { TopBar } from './components/ui/TopBar';
 import { MessagesPage } from './features/messages/MessagesPage';
 import { DiscoverPage } from './pages/DiscoverPage';
 import { AdminConsole } from './pages/AdminConsole';
+import { AgentAuthPage } from './pages/AgentAuthPage';
 import { FeedbackPage } from './pages/FeedbackPage';
 import { MePage } from './pages/MePage';
 import { uploadAvatarForProfile } from './utils/avatarUpload';
@@ -69,6 +70,13 @@ function AuthGate(props: AppProps) {
       return <AuthPage prompt={session ? '请使用管理员账号登录管理后台' : authPrompt} adminMode />;
     }
     return <AdminConsole adminApi={adminApi} mediaApi={adminMediaApi} />;
+  }
+
+  if (isAgentRoute()) {
+    if (session) {
+      return <AuthenticatedApp {...props} authUser={session.user} />;
+    }
+    return <AgentAuthPage />;
   }
 
   if (!session) {
@@ -283,6 +291,10 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
       </section>
     </main>
   );
+}
+
+function isAgentRoute() {
+  return window.location.pathname === '/agent' || window.location.pathname.startsWith('/agent/');
 }
 
 function isAdminRoute() {

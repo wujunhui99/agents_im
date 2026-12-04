@@ -42,7 +42,9 @@ func run(configFile string) {
 	ctx := svc.NewServiceContext(c)
 	userSrv := userserver.NewUserServer(ctx.User)
 	// auth 读用户资料走进程内 user 实现，避免 dial 自身 9090 端口的额外一跳。
-	ctx.Auth.SetUsers(authsvc.NewLocalUsers(userSrv))
+	localUsers := authsvc.NewLocalUsers(userSrv)
+	ctx.Auth.SetUsers(localUsers)
+	ctx.Auth.SetAccounts(localUsers)
 
 	s := zrpc.MustNewServer(c.RpcServerConf, func(grpcServer *grpc.Server) {
 		// 两个域并行注册到同一个 gRPC server：user.v1 与 auth.v1 各自独立，

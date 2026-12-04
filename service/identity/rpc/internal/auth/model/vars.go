@@ -8,6 +8,11 @@ var ErrNotFound = sqlx.ErrNotFound
 const (
 	// EmailVerificationPurposeRegister 是 auth_email_verification_tokens.purpose 的注册取值。
 	EmailVerificationPurposeRegister int64 = 1
+	// EmailVerificationPurposeAgentRegister 是 Agent 注册邮箱验证的 purpose；
+	// 与人类注册分开，保证同一邮箱的人类/Agent 验证码互不影响。
+	EmailVerificationPurposeAgentRegister int64 = 2
+	// EmailVerificationPurposeAgentReset 是 Agent 忘记密码/重置密码的 purpose。
+	EmailVerificationPurposeAgentReset int64 = 3
 	// PasswordAlgoBcrypt 是 password_algo / code_hash_algo 的 bcrypt 取值。
 	PasswordAlgoBcrypt int64 = 1
 )

@@ -16,9 +16,10 @@ import (
 var ErrAuthRPCConfigRequired = errors.New("auth rpc client config is required")
 
 type ServiceContext struct {
-	Config   config.Config
-	AuthConn *grpc.ClientConn
-	AuthRPC  authclient.Auth
+	Config       config.Config
+	AuthConn     *grpc.ClientConn
+	AuthRPC      authclient.Auth
+	AgentAuthRPC authclient.AgentAuth
 }
 
 func NewServiceContext(c config.Config) (*ServiceContext, error) {
@@ -30,9 +31,10 @@ func NewServiceContext(c config.Config) (*ServiceContext, error) {
 		return nil, err
 	}
 	return &ServiceContext{
-		AuthConn: cli.Conn(),
-		Config:   c,
-		AuthRPC:  authclient.NewAuth(cli),
+		AuthConn:     cli.Conn(),
+		Config:       c,
+		AuthRPC:      authclient.NewAuth(cli),
+		AgentAuthRPC: authclient.NewAgentAuth(cli),
 	}, nil
 }
 

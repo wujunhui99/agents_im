@@ -2,10 +2,12 @@ package model
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/wujunhui99/agents_im/pkg/apperror"
+	sharemodel "github.com/wujunhui99/agents_im/pkg/model"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
@@ -19,9 +21,11 @@ var _ AuthCredentialsModel = (*customAuthCredentialsModel)(nil)
 // CredentialAuth 是登录校验所需的凭据投影：经 accounts.email_normalized 关联取得。
 // auth_credentials 不存 email（#014 后归 accounts），登录后用 user 域取资料。
 type CredentialAuth struct {
-	AccountID    string `db:"account_id"`
-	PasswordHash string `db:"password_hash"`
-	PasswordAlgo int64  `db:"password_algo"`
+	AccountID       string       `db:"account_id"`
+	PasswordHash    string       `db:"password_hash"`
+	PasswordAlgo    int64        `db:"password_algo"`
+	AccountType     int64        `db:"account_type"`
+	EmailVerifiedAt sql.NullTime `db:"email_verified_at"`
 }
 
 type (
@@ -36,10 +40,15 @@ type (
 		InsertPasswordIfAbsent(ctx context.Context, accountID string, passwordHash string, passwordAlgo int64) (created bool, err error)
 		// InsertCredential 为注册新建凭据；account_id 已有凭据返回 AlreadyExists、account 不存在返回 NotFound。
 		InsertCredential(ctx context.Context, accountID string, passwordHash string, passwordAlgo int64) error
-		// FindAuthByEmail 经 accounts.email_normalized 取登录凭据；无记录返回 ErrNotFound。
+		// FindAuthByEmail 经 accounts.email_normalized 取人类账号（admin/user/test）
+		// 的登录凭据；无记录返回 ErrNotFound。旧登录路径使用。
 		FindAuthByEmail(ctx context.Context, email string) (*CredentialAuth, error)
-		// EmailExists 判断该规范化邮箱是否已被账号占用（注册前查重）。
+		// FindAuthByEmailAndKind 按逻辑账号类型（human/agent）取登录凭据。
+		FindAuthByEmailAndKind(ctx context.Context, email string, kind sharemodel.AccountKind) (*CredentialAuth, error)
+		// EmailExists 判断该规范化邮箱是否已有人类账号（注册前查重，旧路径）。
 		EmailExists(ctx context.Context, emailNormalized string) (bool, error)
+		// EmailExistsByKind 判断同一逻辑类型内邮箱是否已被占用。
+		EmailExistsByKind(ctx context.Context, emailNormalized string, kind sharemodel.AccountKind) (bool, error)
 		// WithSession 返回绑定到给定事务 session 的 model，供 Logic 层在事务内复用。
 		WithSession(session sqlx.Session) AuthCredentialsModel
 		// Transact 暴露事务入口，事务边界由 Logic 层控制（Model 不自行编排业务事务）。
@@ -111,13 +120,23 @@ func (m *customAuthCredentialsModel) InsertCredential(ctx context.Context, accou
 	return nil
 }
 
+const credentialAccountKindPredicate = `((a.account_type = $2) = $3)`
+
 func (m *customAuthCredentialsModel) FindAuthByEmail(ctx context.Context, email string) (*CredentialAuth, error) {
+	return m.findAuthByEmailKind(ctx, email, sharemodel.AccountKindHuman)
+}
+
+func (m *customAuthCredentialsModel) FindAuthByEmailAndKind(ctx context.Context, email string, kind sharemodel.AccountKind) (*CredentialAuth, error) {
+	return m.findAuthByEmailKind(ctx, email, kind)
+}
+
+func (m *customAuthCredentialsModel) findAuthByEmailKind(ctx context.Context, email string, kind sharemodel.AccountKind) (*CredentialAuth, error) {
 	var row CredentialAuth
 	err := m.conn.QueryRowCtx(ctx, &row, `
-select c.account_id, c.password_hash, c.password_algo
+select c.account_id, c.password_hash, c.password_algo, a.account_type, a.email_verified_at
 from `+m.table+` c
 join "public"."accounts" a on a.account_id = c.account_id
-where a.email_normalized = $1`, email)
+where a.email_normalized = $1 and `+credentialAccountKindPredicate, email, sharemodel.AccountTypeDBAgent, kind == sharemodel.AccountKindAgent)
 	switch err {
 	case nil:
 		return &row, nil
@@ -129,12 +148,16 @@ where a.email_normalized = $1`, email)
 }
 
 func (m *customAuthCredentialsModel) EmailExists(ctx context.Context, emailNormalized string) (bool, error) {
+	return m.EmailExistsByKind(ctx, emailNormalized, sharemodel.AccountKindHuman)
+}
+
+func (m *customAuthCredentialsModel) EmailExistsByKind(ctx context.Context, emailNormalized string, kind sharemodel.AccountKind) (bool, error) {
 	var accountID string
 	err := m.conn.QueryRowCtx(ctx, &accountID, `
 select a.account_id
 from "public"."accounts" a
-where a.email_normalized = $1 and a.email_normalized <> ''
-limit 1`, emailNormalized)
+where a.email_normalized = $1 and a.email_normalized <> '' and `+credentialAccountKindPredicate+`
+limit 1`, emailNormalized, sharemodel.AccountTypeDBAgent, kind == sharemodel.AccountKindAgent)
 	switch err {
 	case nil:
 		return true, nil

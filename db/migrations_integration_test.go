@@ -4,12 +4,14 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/zeromicro/go-zero/core/stores/postgres"
 )
 
@@ -203,5 +205,131 @@ where table_schema = 'public' and table_name = $1 and column_name = 'public_id'
 	if _, err := conn.ExecCtx(ctx,
 		`insert into accounts (account_id, public_id) values ($1, $2)`, accountID+"-dup", accountPublicID); err == nil {
 		t.Fatalf("duplicate public_id %q was accepted; unique index is missing", accountPublicID)
+	}
+}
+
+// 032 迁移的在线 / 幂等 / 唯一性验证：
+//   - 文件可重复执行；
+//   - 旧的全局 email 唯一索引被删除，新的 (human/agent, email) 唯一索引生效；
+//   - 同一邮箱可以并存 1 个人类 + 1 个 Agent，但同类内仍拒绝重复；
+//   - 存量 account_type 不被改写；
+//   - agent_profiles / agent_credentials 表存在。
+//
+// 需要 DATABASE_URL / AGENTS_IM_POSTGRES_DSN 指向已应用 001..031 的库。
+func TestAgentIdentityMigrationIsIdempotentAndEnforcesPerKindEmail(t *testing.T) {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		dsn = os.Getenv("AGENTS_IM_POSTGRES_DSN")
+	}
+	if dsn == "" {
+		t.Skip("DATABASE_URL or AGENTS_IM_POSTGRES_DSN is required for migration integration tests")
+	}
+	content, err := os.ReadFile("migrations/032_agent_identity.sql")
+	if err != nil {
+		t.Fatalf("read migration: %v", err)
+	}
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	ctx := context.Background()
+	// 事务内执行并回滚：避免并行集成测试看到 032 的临时 DDL，也不污染共享库。
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("begin tx: %v", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	apply := func(attempt string) {
+		t.Helper()
+		if _, err := tx.ExecContext(ctx, string(content)); err != nil {
+			t.Fatalf("apply migration (%s): %v", attempt, err)
+		}
+	}
+
+	uniq := time.Now().UnixNano()
+	prefix := fmt.Sprintf("it-agent-id-%d", uniq)
+	humanID := prefix + "-human"
+	agentID := prefix + "-agent"
+	email := prefix + "@example.test"
+	// 先播种一条“迁移前”的 test 账号（account_type=3），迁移后必须保持原值。
+	testID := prefix + "-test"
+	if _, err := tx.ExecContext(ctx, `
+insert into accounts (account_id, account_type, email_normalized, email_verified_at)
+values ($1, 3, $2, now())
+on conflict (account_id) do nothing`, testID, prefix+"-test@example.test"); err != nil {
+		t.Fatalf("seed pre-migration account: %v", err)
+	}
+
+	apply("first")
+	apply("second")
+
+	var accountType int64
+	if err := tx.QueryRowContext(ctx, `select account_type from accounts where account_id = $1`, testID).Scan(&accountType); err != nil {
+		t.Fatalf("read preserved account_type: %v", err)
+	}
+	if accountType != 3 {
+		t.Fatalf("existing account_type = %d, want 3 (unchanged)", accountType)
+	}
+
+	var oldIndex, newIndex int
+	if err := tx.QueryRowContext(ctx, `
+select count(*) from pg_indexes where schemaname='public' and tablename='accounts' and indexname='accounts_email_normalized_uniq'`).Scan(&oldIndex); err != nil {
+		t.Fatalf("read old index: %v", err)
+	}
+	if int64(oldIndex) != 0 {
+		t.Fatalf("accounts_email_normalized_uniq still exists")
+	}
+	if err := tx.QueryRowContext(ctx, `
+select count(*) from pg_indexes where schemaname='public' and tablename='accounts' and indexname='accounts_account_type_email_uniq'`).Scan(&newIndex); err != nil {
+		t.Fatalf("read new index: %v", err)
+	}
+	if int64(newIndex) != 1 {
+		t.Fatalf("accounts_account_type_email_uniq missing")
+	}
+
+	for _, table := range []string{"agent_profiles", "agent_credentials"} {
+		var exists bool
+		if err := tx.QueryRowContext(ctx, `
+select exists(select 1 from information_schema.tables where table_schema='public' and table_name=$1)`, table).Scan(&exists); err != nil {
+			t.Fatalf("read table %s: %v", table, err)
+		}
+		if !exists {
+			t.Fatalf("table %s is missing after migration", table)
+		}
+	}
+
+	insert := func(id string, accountType int64, email string) error {
+		_, err := tx.ExecContext(ctx, `
+insert into accounts (account_id, account_type, email_normalized, email_verified_at)
+values ($1, $2, $3, now())`, id, accountType, email)
+		return err
+	}
+	if err := insert(humanID, 1, email); err != nil {
+		t.Fatalf("insert human: %v", err)
+	}
+	// 同一邮箱的 Agent 必须允许。
+	if err := insert(agentID, 2, email); err != nil {
+		t.Fatalf("insert agent with the same email as human: %v", err)
+	}
+	// 第二个人类 / 第二个 Agent 必须被拒绝。savepoint 隔离预期失败，
+	// 否则第一条失败会把整个事务置为 aborted，后一条就无法真正验证唯一索引。
+	for _, tc := range []struct {
+		savepoint string
+		id        string
+		kind      int64
+	}{
+		{"dup_human", prefix + "-human-2", 1},
+		{"dup_agent", prefix + "-agent-2", 2},
+	} {
+		if _, err := tx.ExecContext(ctx, "savepoint "+tc.savepoint); err != nil {
+			t.Fatalf("savepoint: %v", err)
+		}
+		if err := insert(tc.id, tc.kind, email); err == nil {
+			t.Fatalf("duplicate account %s (type %d) was accepted", tc.id, tc.kind)
+		}
+		if _, err := tx.ExecContext(ctx, "rollback to savepoint "+tc.savepoint); err != nil {
+			t.Fatalf("rollback to savepoint: %v", err)
+		}
 	}
 }

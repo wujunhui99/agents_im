@@ -1,16 +1,19 @@
 package model
 
-import "github.com/zeromicro/go-zero/core/stores/sqlx"
+import (
+	sharemodel "github.com/wujunhui99/agents_im/pkg/model"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
+)
 
 var ErrNotFound = sqlx.ErrNotFound
 
-// accounts.account_type 的数据库整型取值（smallint），单一来源：model 写 SQL、
-// logic 做字符串映射都引用此处。与 db/migrations/001 一致。
+// accounts.account_type 的数据库整型取值（smallint），单一来源是 pkg/model，
+// 这里只做本域别名，保证既有调用方不 import 顶层 model。（禁止裸数字。）
 const (
-	AccountTypeAdmin int64 = 0
-	AccountTypeUser  int64 = 1
-	AccountTypeAgent int64 = 2
-	AccountTypeTest  int64 = 3
+	AccountTypeAdmin = sharemodel.AccountTypeDBAdmin
+	AccountTypeUser  = sharemodel.AccountTypeDBUser
+	AccountTypeAgent = sharemodel.AccountTypeDBAgent
+	AccountTypeTest  = sharemodel.AccountTypeDBTest
 )
 
 // profiles.gender 的数据库整型取值（smallint），单一来源。与 db/migrations/001 一致。

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"testing"
 
+	sharemodel "github.com/wujunhui99/agents_im/pkg/model"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/auth/model"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/auth/svc"
 	"github.com/wujunhui99/agents_im_protocol/auth/v1"
@@ -52,6 +53,14 @@ func (m *fakeCredentialsModel) FindAuthByEmail(context.Context, string) (*model.
 
 func (m *fakeCredentialsModel) EmailExists(context.Context, string) (bool, error) {
 	panic("fakeCredentialsModel.EmailExists: unused")
+}
+
+func (m *fakeCredentialsModel) EmailExistsByKind(context.Context, string, sharemodel.AccountKind) (bool, error) {
+	panic("fakeCredentialsModel.EmailExistsByKind: unused")
+}
+
+func (m *fakeCredentialsModel) FindAuthByEmailAndKind(context.Context, string, sharemodel.AccountKind) (*model.CredentialAuth, error) {
+	panic("fakeCredentialsModel.FindAuthByEmailAndKind: unused")
 }
 
 func (m *fakeCredentialsModel) WithSession(_ sqlx.Session) model.AuthCredentialsModel { return m }

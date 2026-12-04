@@ -30,14 +30,33 @@ func (s *UserServer) CreateUser(ctx context.Context, in *user.CreateUserRequest)
 	return l.CreateUser(in)
 }
 
+// GetUserByEmail 已废弃：只按人类账号（admin/user/test）解释 email，保证旧
+// 客户端行为不变；同邮箱 Agent 不会被返回。新调用方用 GetAccountByEmail。
 func (s *UserServer) GetUserByEmail(ctx context.Context, in *user.GetUserByEmailRequest) (*user.UserResponse, error) {
 	l := logic.NewGetUserByEmailLogic(ctx, s.svcCtx)
 	return l.GetUserByEmail(in)
 }
 
+// ExistsByEmail 已废弃：只按人类账号（admin/user/test）解释 email。新调用方
+// 必须使用 ExistsAccountByEmail 并显式传 account_type。
 func (s *UserServer) ExistsByEmail(ctx context.Context, in *user.ExistsByEmailRequest) (*user.ExistsByEmailResponse, error) {
 	l := logic.NewExistsByEmailLogic(ctx, s.svcCtx)
 	return l.ExistsByEmail(in)
+}
+
+func (s *UserServer) GetAccountByEmail(ctx context.Context, in *user.GetAccountByEmailRequest) (*user.UserResponse, error) {
+	l := logic.NewGetAccountByEmailLogic(ctx, s.svcCtx)
+	return l.GetAccountByEmail(in)
+}
+
+func (s *UserServer) ExistsAccountByEmail(ctx context.Context, in *user.ExistsAccountByEmailRequest) (*user.ExistsAccountByEmailResponse, error) {
+	l := logic.NewExistsAccountByEmailLogic(ctx, s.svcCtx)
+	return l.ExistsAccountByEmail(in)
+}
+
+func (s *UserServer) SetAccountEmailVerified(ctx context.Context, in *user.SetAccountEmailVerifiedRequest) (*user.UserResponse, error) {
+	l := logic.NewSetAccountEmailVerifiedLogic(ctx, s.svcCtx)
+	return l.SetAccountEmailVerified(in)
 }
 
 // GetUserByIdentifier 已废弃：identifier 不再是账号标识。保留方法只为让旧调用方
