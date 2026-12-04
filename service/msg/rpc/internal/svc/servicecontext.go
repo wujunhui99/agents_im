@@ -3,6 +3,7 @@ package svc
 import (
 	"context"
 	"log"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/idgen"
 	"github.com/wujunhui99/agents_im/pkg/observability"
 	"github.com/wujunhui99/agents_im/pkg/publicid/pg"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/application/port"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/asyncwrite"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/config"
 	domainerrors "github.com/wujunhui99/agents_im/service/msg/rpc/internal/domain/errors"
@@ -27,7 +29,6 @@ import (
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/publicmap"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/rediscache"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/relationcache"
-	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/stateapply"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/writebatch"
 	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
 	"github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
@@ -94,7 +95,20 @@ type ServiceContext struct {
 
 	// StateApplier 是两阶段写的异步状态落库实现（issue #704 P1）。它是 Pipeline 的
 	// state lane 后端，同时在 state lane 排不进时被 logic 同步调用（fail-safe）。
-	StateApplier *stateapply.Applier
+	// Postgres 后端用 stateapply.Applier；memory/redis/discard 后端由存储实现自己
+	// 承接（与 messaging 的 Append 共用同一份数据）。
+	StateApplier pipeline.StateApplier
+
+	// Storage 是按 Storage.Backend 选中的持久化后端（postgres|redis|memory|discard）。
+	// 默认 postgres；非 postgres 时应用层只经由它读写，不再直连 goctl model。
+	Storage port.Store
+	// StorageBackend 是解析后的后端名（启动日志与 /readyz 用）。
+	StorageBackend string
+	// storageRedis 是 redis 后端独享的连接（复用 CacheRedis 配置，但单独持有，
+	// 避免与缓存共用池/生命周期）；Close 时只关闭它。
+	storageRedis *redis.Client
+	// ProbeServer 是可选 /healthz + /readyz HTTP 监听（Probe.ListenOn 非空时）。
+	ProbeServer *http.Server
 
 	// WriteBatcher 是写关键路径的同会话组提交实现（issue #704 P1 剩余项）：
 	// 一批并发发送共用一次 seq 区间分配 + 一条多行 insert。
@@ -132,6 +146,13 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	// 异步写开关（issue #704）：默认关闭。开关解析放在最前面，配置写错立即失败，
 	// 不会在连完 gateway / DB 之后才发现。
 	asyncConfig, asyncEnabled := resolveAsyncWriteConfig(c.AsyncWrite)
+
+	// 存储后端开关（issue #704 压测对比）：默认 postgres，配置写错/未开 discard
+	// 门禁时启动失败，不会带着错误后端静默运行。
+	backend, err := resolveStorageBackend(c.Storage)
+	if err != nil {
+		log.Fatalf("messages storage: %v", err)
+	}
 
 	// 群成员鉴权经属主 groups-rpc ListMembers（#617，脱 internal GroupsLogic 直读 groups 表；
 	// 单向叶子调用，不成环）。
@@ -202,13 +223,22 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	messagesModel := model.NewMessagesModel(conn)
 	threadsModel := model.NewConversationThreadsModel(conn)
 	statesModel := model.NewUserConversationStatesModel(conn)
-	stateApplier := stateapply.New(messagesModel, threadsModel, statesModel)
 
 	// 写关键路径：同会话组提交（批量 seq 区间 + 多行 insert，issue #704 P1）。
+	// 非 postgres 后端不使用它（seq 由后端自己分配），但仍保留 model 供 admin 只读
+	// 投影与 public-id 目录使用。
 	writeBatcher, err := writebatch.New(messagesModel, threadsModel, resolveWriteBatchConfig(c.WriteBatch))
 	if err != nil {
 		log.Fatalf("build message write batcher: %v", err)
 	}
+
+	// 选择并构造持久化后端。Postgres 的 state applier 仍是 stateapply（goctl
+	// model）；其余后端的 state applier 就是 store 自身。
+	storage, stateApplier, storageRedis, err := buildStorage(backend, c.Storage, c.CacheRedis, messagesModel, threadsModel, statesModel, writeBatcher)
+	if err != nil {
+		log.Fatalf("build %s message storage: %v", backend, err)
+	}
+	logStorageBackend(backend, c.Storage)
 
 	var pusher pipeline.Pusher = gatewayPusher{client: gateway}
 	if shadowTarget := strings.TrimSpace(c.ShadowTarget); shadowTarget != "" {
@@ -255,22 +285,25 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	}
 
 	svcCtx := &ServiceContext{
-		Config:       c,
-		Messages:     messagesModel,
-		MsgIDGen:     msgIDGen,
-		Threads:      threadsModel,
-		States:       statesModel,
-		Groups:       groupLister,
-		Friends:      friendshipChecker,
-		Media:        mediaValidator,
-		MediaURLs:    newMediaURLSigner(mediaClient),
-		Gateway:      gateway,
-		Pipeline:     pipe,
-		StateApplier: stateApplier,
-		WriteBatcher: writeBatcher,
-		RedisClient:  redisClient,
-		Directory:    directory,
-		PublicMap:    publicmap.New(directory),
+		Config:         c,
+		Messages:       messagesModel,
+		MsgIDGen:       msgIDGen,
+		Threads:        threadsModel,
+		States:         statesModel,
+		Groups:         groupLister,
+		Friends:        friendshipChecker,
+		Media:          mediaValidator,
+		MediaURLs:      newMediaURLSigner(mediaClient),
+		Gateway:        gateway,
+		Pipeline:       pipe,
+		StateApplier:   stateApplier,
+		Storage:        storage,
+		StorageBackend: string(backend),
+		storageRedis:   storageRedis,
+		WriteBatcher:   writeBatcher,
+		RedisClient:    redisClient,
+		Directory:      directory,
+		PublicMap:      publicmap.New(directory),
 	}
 
 	// 异步写链路：producer 把 SendMessage 变成 XADD + 立即 ACK；consumer 每分片一个
@@ -297,6 +330,11 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		log.Printf("messages write path: async (redis-stream, shards=%d batch=%d max_len=%d group=%q consumer=%q)",
 			producer.Config().Shards, producer.Config().BatchSize, producer.Config().MaxLen,
 			producer.Config().Group, producer.Config().ConsumerName)
+	}
+
+	// 可选探针监听（Probe.ListenOn）；空值保持纯 gRPC 形态。
+	if err := svcCtx.startProbeServer(); err != nil {
+		log.Fatalf("start msg-rpc probe server: %v", err)
 	}
 	return svcCtx
 }
@@ -391,6 +429,15 @@ func (c *ServiceContext) Close() {
 	if c == nil {
 		return
 	}
+	// Stop the probe listener first: a shutting-down process must stop reporting
+	// ready while the consumers/pipeline drain.
+	if c.ProbeServer != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		if err := c.ProbeServer.Shutdown(ctx); err != nil {
+			log.Printf("msg-rpc: probe server shutdown: %v", err)
+		}
+		cancel()
+	}
 	// Stop the persist consumers first: their in-flight groups must finish writing
 	// and enqueue state/delivery into the pipeline BEFORE the pipeline drains.
 	if c.AsyncConsumer != nil {
@@ -411,6 +458,11 @@ func (c *ServiceContext) Close() {
 	if c.RedisClient != nil {
 		if err := c.RedisClient.Close(); err != nil {
 			log.Printf("msg-rpc: close redis client: %v", err)
+		}
+	}
+	if c.storageRedis != nil && c.storageRedis != c.RedisClient {
+		if err := c.storageRedis.Close(); err != nil {
+			log.Printf("msg-rpc: close redis storage client: %v", err)
 		}
 	}
 }

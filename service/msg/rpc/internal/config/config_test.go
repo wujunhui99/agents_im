@@ -18,6 +18,7 @@ func TestDeployMsgRPCConfigBinds(t *testing.T) {
 	t.Setenv("REDIS_DB", "0")
 	t.Setenv("DATABASE_URL", "postgres://user:pw@postgres:5432/db?sslmode=disable")
 	t.Setenv("AGENTS_IM_OTLP_ENDPOINT", "")
+	t.Setenv("MESSAGES_STORAGE_BACKEND", "postgres")
 
 	path := filepath.Join("..", "..", "..", "..", "..", "deploy", "k8s", "etc", "msg-rpc.yaml")
 	var c Config
@@ -69,5 +70,22 @@ func TestDeployMsgRPCConfigBinds(t *testing.T) {
 	// 可能出现空洞），只能作为 A/B 显式打开。yaml 漏写会静默退回 0，这里锁定。
 	if c.WriteBatch.SegmentSize != 0 {
 		t.Fatalf("WriteBatch.SegmentSize = %d, want 0 (seq segments are opt-in)", c.WriteBatch.SegmentSize)
+	}
+	// 存储后端（issue #704 压测对比）：默认 postgres；redis 复用 CacheRedis 的
+	// REDIS_* env；discard 门禁必须默认关闭；探针默认不监听。
+	if c.Storage.Backend != "postgres" {
+		t.Fatalf("Storage.Backend = %q, want postgres from MESSAGES_STORAGE_BACKEND", c.Storage.Backend)
+	}
+	if c.Storage.Redis.Addr != "redis:6379" || c.Storage.Redis.Password != "pw" || c.Storage.Redis.DB != 0 {
+		t.Fatalf("Storage.Redis = %+v, want the REDIS_* values", c.Storage.Redis)
+	}
+	if c.Storage.Redis.KeyPrefix != "agents_im:msg:" {
+		t.Fatalf("Storage.Redis.KeyPrefix = %q, want agents_im:msg:", c.Storage.Redis.KeyPrefix)
+	}
+	if c.Storage.AllowDiscard {
+		t.Fatal("Storage.AllowDiscard must default to false")
+	}
+	if c.Probe.ListenOn != "" {
+		t.Fatalf("Probe.ListenOn = %q, want empty (probe disabled by default)", c.Probe.ListenOn)
 	}
 }

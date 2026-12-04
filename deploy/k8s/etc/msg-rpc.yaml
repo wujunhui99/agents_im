@@ -128,3 +128,23 @@ WriteBatch:
   # 前提：数据库已应用 db/migrations/029_conversation_threads_reserved_seq.sql。
   # 回滚：SegmentSize: 0（或 env MESSAGES_WRITE_BATCH_SEGMENT_SIZE=0）。
   SegmentSize: 0
+
+# 存储后端（issue #704 压测对比）：postgres（默认）| redis | memory | discard。
+# 默认 postgres，行为不变；redis/memory/discard 只用于压测/单测，不用于生产默认。
+# env MESSAGES_STORAGE_BACKEND 覆盖 Backend（回滚：置空或 postgres）。
+Storage:
+  Backend: ${MESSAGES_STORAGE_BACKEND}
+  # redis 后端；Addr/Password/DB 留空时回落到 CacheRedis / REDIS_*。
+  Redis:
+    Addr: ${REDIS_ADDR}
+    Password: ${REDIS_PASSWORD}
+    DB: ${REDIS_DB}
+    # 所有 storage key 的前缀，压测后用 SCAN <prefix>* + DEL 清理。
+    KeyPrefix: "agents_im:msg:"
+  # discard 是压测专用黑洞后端：不持久化消息，必须显式 true 才允许启动。
+  AllowDiscard: false
+
+# 可选 HTTP 探针（/healthz、/readyz）；空值保持纯 gRPC 形态。
+# redis 后端时 /readyz 会 PING Redis。
+Probe:
+  ListenOn: ""
