@@ -27,19 +27,16 @@ func TestNewGitHubHTTPClientPrefersGitHubProxy(t *testing.T) {
 	}
 }
 
-func TestNewGitHubHTTPClientFallsBackToGoogleProxy(t *testing.T) {
+func TestNewGitHubHTTPClientIgnoresOtherProxies(t *testing.T) {
 	t.Setenv("GITHUB_FETCH_PROXY", "")
 	t.Setenv("GITHUB_FETCH_SECRET", "")
 	t.Setenv("GOOGLE_FETCH_PROXY", "https://google-proxy.example/fetch")
 	t.Setenv("GOOGLE_FETCH_SECRET", "google-secret")
-	t.Setenv("CIMD_FETCH_PROXY", "")
+	t.Setenv("CIMD_FETCH_PROXY", "https://cimd-proxy.example/fetch")
+	t.Setenv("CIMD_FETCH_SECRET", "cimd-secret")
 
-	transport, ok := newGitHubHTTPClient().Transport.(*fetchProxyTransport)
-	if !ok {
-		t.Fatal("expected the Google fetch proxy to be reused")
-	}
-	if transport.base != "https://google-proxy.example/fetch" || transport.secret != "google-secret" {
-		t.Fatalf("transport = %+v", transport)
+	if client := newGitHubHTTPClient(); client != nil {
+		t.Fatalf("client = %+v, want nil (direct, no cross-provider fallback)", client)
 	}
 }
 

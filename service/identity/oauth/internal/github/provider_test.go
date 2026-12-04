@@ -68,7 +68,7 @@ func TestAuthorizeURL(t *testing.T) {
 	if query.Get("redirect_uri") != fake.RedirectURL {
 		t.Fatalf("redirect_uri = %q", query.Get("redirect_uri"))
 	}
-	if query.Get("scope") != "user:email" {
+	if query.Get("scope") != "read:user user:email" {
 		t.Fatalf("scope = %q", query.Get("scope"))
 	}
 	if query.Get("state") != "state-value" {

@@ -174,7 +174,7 @@ func TestGitHubNewEmailCreatesVerifiedHumanAndIdentity(t *testing.T) {
 		t.Fatalf("authorize location = %s", start.location.Redacted())
 	}
 	query := start.location.Query()
-	if query.Get("scope") != "user:email" || query.Get("allow_signup") != "true" {
+	if query.Get("scope") != "read:user user:email" || query.Get("allow_signup") != "true" {
 		t.Fatalf("unexpected authorization query: %s", start.location.RawQuery)
 	}
 	if query.Get("client_id") != env.fake.ClientID || query.Get("redirect_uri") != env.fake.RedirectURL {
