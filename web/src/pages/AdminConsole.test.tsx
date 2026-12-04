@@ -224,6 +224,36 @@ function createAdminApi(overrides?: Partial<AdminApi>): AdminApi {
         updatedAt: '2026-05-25T01:05:00Z',
       },
     })),
+    listConfigMaps: vi.fn(async () => ({
+      items: [
+        { name: 'agents-im-config', key_count: 3, created_at: '2026-01-01T00:00:00Z' },
+        { name: 'runtime-flags', key_count: 1, created_at: '2026-01-02T00:00:00Z' },
+      ],
+    })),
+    getConfigMap: vi.fn(async (name: string) => ({
+      name,
+      namespace: 'agents-im',
+      created_at: '2026-01-01T00:00:00Z',
+      data: [
+        { key: 'LOG_LEVEL', value: 'info', masked: false, length: 4 },
+        { key: 'JWT_SECRET', value: '••••••••', masked: true, length: 64 },
+      ],
+    })),
+    listSecrets: vi.fn(async () => ({
+      items: [
+        { name: 'agents-im-secrets', type: 'Opaque', key_count: 2, created_at: '2026-01-03T00:00:00Z' },
+      ],
+    })),
+    getSecret: vi.fn(async (name: string) => ({
+      name,
+      namespace: 'agents-im',
+      type: 'Opaque',
+      created_at: '2026-01-03T00:00:00Z',
+      keys: [
+        { key: 'JWT_SECRET', length: 64, masked: '••••••••' },
+        { key: 'DB_PASSWORD', length: 16, masked: '••••••••' },
+      ],
+    })),
     ...overrides,
   };
 }
@@ -239,6 +269,8 @@ describe('AdminConsole', () => {
     expect(screen.getByRole('button', { name: 'Conversation' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Users' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Feedback' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '配置' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '集群配置' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Task Reports' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Observability' })).not.toBeInTheDocument();
     expect(screen.queryByText('LLM Traces')).not.toBeInTheDocument();
@@ -475,5 +507,102 @@ describe('AdminConsole', () => {
     render(<AdminConsole adminApi={adminApi} />);
 
     expect(await screen.findByText('Could not load admin dashboard: gateway returned 502')).toBeInTheDocument();
+  });
+});
+
+describe('AdminConsole config viewer', () => {
+  it('lists ConfigMaps and opens a copyable value detail', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    const adminApi = createAdminApi();
+
+    render(<AdminConsole adminApi={adminApi} />);
+    await user.click(await screen.findByRole('button', { name: '配置' }));
+
+    const list = await screen.findByRole('table', { name: 'ConfigMap list' });
+    expect(within(list).getByText('agents-im-config')).toBeInTheDocument();
+    expect(within(list).getByText('3')).toBeInTheDocument();
+
+    await user.click(within(list).getByRole('button', { name: 'Open ConfigMap agents-im-config' }));
+
+    const detail = await screen.findByRole('region', { name: 'ConfigMap detail' });
+    expect(within(detail).getByText('LOG_LEVEL')).toBeInTheDocument();
+    expect(within(detail).getByText('info')).toBeInTheDocument();
+    expect(within(detail).getByText('JWT_SECRET')).toBeInTheDocument();
+    expect(within(detail).getByText('••••••••')).toBeInTheDocument();
+    expect(within(detail).getByText('敏感 key，已掩码')).toBeInTheDocument();
+
+    await user.click(within(detail).getByRole('button', { name: '复制 LOG_LEVEL' }));
+    expect(writeText).toHaveBeenCalledWith('info');
+    expect(await screen.findByRole('status')).toHaveTextContent('LOG_LEVEL 已复制');
+  });
+
+  it('shows Secret keys, lengths and masks but never a value', async () => {
+    const user = userEvent.setup();
+    const adminApi = createAdminApi();
+
+    render(<AdminConsole adminApi={adminApi} />);
+    await user.click(await screen.findByRole('button', { name: '配置' }));
+    await user.click(await screen.findByRole('tab', { name: 'Secrets' }));
+
+    const list = await screen.findByRole('table', { name: 'Secret list' });
+    expect(within(list).getByText('agents-im-secrets')).toBeInTheDocument();
+    expect(within(list).getByText('Opaque')).toBeInTheDocument();
+
+    await user.click(within(list).getByRole('button', { name: 'Open Secret agents-im-secrets' }));
+
+    const detail = await screen.findByRole('region', { name: 'Secret detail' });
+    expect(within(detail).getByText('Secret 值不可查看。这里只显示 key、字节长度和固定掩码，接口不会返回 Secret 值。')).toBeInTheDocument();
+    const keys = within(detail).getByRole('table', { name: 'Secret keys' });
+    expect(within(keys).getByText('JWT_SECRET')).toBeInTheDocument();
+    expect(within(keys).getByText('64')).toBeInTheDocument();
+    expect(within(keys).getAllByText('••••••••')).toHaveLength(2);
+    expect(within(detail).queryByRole('button', { name: /复制/ })).not.toBeInTheDocument();
+  });
+
+  it('shows empty states for both configuration tabs', async () => {
+    const user = userEvent.setup();
+    const adminApi = createAdminApi({
+      listConfigMaps: vi.fn(async () => ({ items: [] })),
+      listSecrets: vi.fn(async () => ({ items: [] })),
+    });
+
+    render(<AdminConsole adminApi={adminApi} />);
+    await user.click(await screen.findByRole('button', { name: '配置' }));
+
+    const emptyConfigMaps = await screen.findByRole('region', { name: 'Empty ConfigMap list' });
+    expect(within(emptyConfigMaps).getByText('No ConfigMaps found')).toBeInTheDocument();
+    expect(within(emptyConfigMaps).getByText('agents-im 命名空间没有 ConfigMap')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Secrets' }));
+    const emptySecrets = await screen.findByRole('region', { name: 'Empty Secret list' });
+    expect(within(emptySecrets).getByText('No Secrets found')).toBeInTheDocument();
+  });
+
+  it('shows the configuration API error', async () => {
+    const user = userEvent.setup();
+    const adminApi = createAdminApi({
+      listSecrets: vi.fn(async () => {
+        throw new Error('kubernetes API unavailable');
+      }),
+    });
+
+    render(<AdminConsole adminApi={adminApi} />);
+    await user.click(await screen.findByRole('button', { name: '配置' }));
+
+    expect(await screen.findByText('Could not load configuration: kubernetes API unavailable')).toBeInTheDocument();
+  });
+
+  it('opens the configuration view directly for the /admin/config SPA route', async () => {
+    window.history.pushState({}, '', '/admin/config');
+    render(<AdminConsole adminApi={createAdminApi()} />);
+
+    expect(await screen.findByRole('heading', { name: '配置' })).toBeInTheDocument();
+    expect(await screen.findByRole('table', { name: 'ConfigMap list' })).toBeInTheDocument();
+    window.history.pushState({}, '', '/');
   });
 });

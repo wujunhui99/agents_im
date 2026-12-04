@@ -33,6 +33,10 @@ const deploymentRouteTableFile = "../../deploy/k8s/etc/routes.yaml"
 
 type stubConn struct{}
 
+type stubRoleResolver struct{}
+
+func (stubRoleResolver) HasRole(context.Context, string, string) (bool, error) { return true, nil }
+
 func (stubConn) Invoke(context.Context, string, any, any, ...grpc.CallOption) error { return nil }
 
 func (stubConn) NewStream(context.Context, *grpc.StreamDesc, string, ...grpc.CallOption) (grpc.ClientStream, error) {
@@ -84,6 +88,7 @@ func loadDefaultTable(t *testing.T) *routes.Table {
 	table, err := routes.LoadTable(routeTableFile, routes.Options{
 		Handlers: handlers,
 		Catalog:  testCatalog(),
+		Roles:    stubRoleResolver{},
 		Auth:     func(next http.HandlerFunc) http.HandlerFunc { return next },
 	})
 	if err != nil {
@@ -163,6 +168,10 @@ var expectedEndpoints = []string{
 	"GET /api/admin/feedback",
 	"GET /api/admin/feedback/:feedback_id",
 	"PATCH /api/admin/feedback/:feedback_id",
+	"GET /admin/config/configmaps",
+	"GET /admin/config/configmaps/:name",
+	"GET /admin/config/secrets",
+	"GET /admin/config/secrets/:name",
 }
 
 func TestDefaultRouteTableCoversEveryExistingEndpoint(t *testing.T) {
@@ -292,6 +301,40 @@ func TestDefaultRouteTableKeepsPublicAllowlist(t *testing.T) {
 		route, _ := table.Route(id)
 		if route.Kind != "rpc" {
 			t.Fatalf("%s kind=%q, want rpc", id, route.Kind)
+		}
+	}
+}
+
+func TestAdminConfigRoutesAreReadOnlyAndAdminOnly(t *testing.T) {
+	table := loadDefaultTable(t)
+	paths := []string{
+		"/admin/config/configmaps",
+		"/admin/config/configmaps/agents-im-config",
+		"/admin/config/secrets",
+		"/admin/config/secrets/agents-im-secrets",
+	}
+	for _, target := range paths {
+		for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+			recorder := httptest.NewRecorder()
+			table.ServeHTTP(recorder, httptest.NewRequest(method, target, nil))
+			if recorder.Code != http.StatusMethodNotAllowed {
+				t.Fatalf("%s %s status=%d, want 405", method, target, recorder.Code)
+			}
+		}
+	}
+
+	for _, id := range []string{
+		"admin-config-list-configmaps",
+		"admin-config-get-configmap",
+		"admin-config-list-secrets",
+		"admin-config-get-secret",
+	} {
+		route, ok := table.Route(id)
+		if !ok {
+			t.Fatalf("route %s missing", id)
+		}
+		if !route.Auth.Required || len(route.Auth.Roles) != 1 || route.Auth.Roles[0] != "admin" {
+			t.Fatalf("route %s auth = %+v, want required admin", id, route.Auth)
 		}
 	}
 }

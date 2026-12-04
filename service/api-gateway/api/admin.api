@@ -53,6 +53,18 @@ type AdminFeedbackUpdateReq {
 	AdminNote  string `json:"adminNote,optional"`
 }
 
+type AdminConfigMapListReq {}
+
+type AdminConfigMapReq {
+	Name string `path:"name"`
+}
+
+type AdminSecretListReq {}
+
+type AdminSecretReq {
+	Name string `path:"name"`
+}
+
 // ---- 实体 ----
 type AdminDashboardTotals {
 	Users         int64 `json:"users"`
@@ -131,6 +143,47 @@ type AdminFeedback {
 	UpdatedAt  string                 `json:"updatedAt"`
 }
 
+type AdminConfigMapSummary {
+	Name      string `json:"name"`
+	KeyCount  int64  `json:"key_count"`
+	CreatedAt string `json:"created_at"`
+}
+
+type AdminConfigMapKey {
+	Key    string `json:"key"`
+	Value  string `json:"value"`
+	Masked bool   `json:"masked"`
+	Length int64  `json:"length"`
+}
+
+type AdminConfigMapDetail {
+	Name      string              `json:"name"`
+	Namespace string              `json:"namespace"`
+	CreatedAt string              `json:"created_at"`
+	Data      []AdminConfigMapKey `json:"data"`
+}
+
+type AdminSecretSummary {
+	Name      string `json:"name"`
+	Type      string `json:"type"`
+	KeyCount  int64  `json:"key_count"`
+	CreatedAt string `json:"created_at"`
+}
+
+type AdminSecretKey {
+	Key    string `json:"key"`
+	Length int64  `json:"length"`
+	Masked string `json:"masked"`
+}
+
+type AdminSecretDetail {
+	Name      string           `json:"name"`
+	Namespace string           `json:"namespace"`
+	Type      string           `json:"type"`
+	CreatedAt string           `json:"created_at"`
+	Keys      []AdminSecretKey `json:"keys"`
+}
+
 // ---- data + 响应包封 ----
 type AdminDashboardData {
 	Totals              AdminDashboardTotals `json:"totals"`
@@ -174,6 +227,38 @@ type AdminFeedbackListData {
 
 type AdminFeedbackDetailData {
 	Feedback AdminFeedback `json:"feedback"`
+}
+
+type AdminConfigMapListData {
+	Items []AdminConfigMapSummary `json:"items"`
+}
+
+type AdminSecretListData {
+	Items []AdminSecretSummary `json:"items"`
+}
+
+type AdminConfigMapListResp {
+	Code    string                  `json:"code"`
+	Message string                  `json:"message"`
+	Data    AdminConfigMapListData `json:"data"`
+}
+
+type AdminConfigMapDetailResp {
+	Code    string                `json:"code"`
+	Message string                `json:"message"`
+	Data    AdminConfigMapDetail `json:"data"`
+}
+
+type AdminSecretListResp {
+	Code    string              `json:"code"`
+	Message string              `json:"message"`
+	Data    AdminSecretListData `json:"data"`
+}
+
+type AdminSecretDetailResp {
+	Code    string            `json:"code"`
+	Message string            `json:"message"`
+	Data    AdminSecretDetail `json:"data"`
 }
 
 type AdminDashboardResp {
@@ -265,5 +350,17 @@ service admin-api {
 
 	@handler updateFeedback
 	patch /api/admin/feedback/:feedback_id (AdminFeedbackUpdateReq) returns (AdminFeedbackDetailResp)
+
+	@handler listConfigMaps
+	get /admin/config/configmaps (AdminConfigMapListReq) returns (AdminConfigMapListResp)
+
+	@handler getConfigMap
+	get /admin/config/configmaps/:name (AdminConfigMapReq) returns (AdminConfigMapDetailResp)
+
+	@handler listSecrets
+	get /admin/config/secrets (AdminSecretListReq) returns (AdminSecretListResp)
+
+	@handler getSecret
+	get /admin/config/secrets/:name (AdminSecretReq) returns (AdminSecretDetailResp)
 }
 

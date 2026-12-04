@@ -561,5 +561,65 @@ if [[ "$(grep -c 'DRONE_EXPORT_BACKEND_CACHE: "false"' .drone.yml)" -lt 2 ]]; th
   exit 1
 fi
 
+# --- admin config viewer: least-privilege read-only RBAC ---
+python3 - <<'PY3'
+import sys
+import yaml
+
+with open("deploy/k8s/rbac.yaml", encoding="utf-8") as f:
+    docs = [doc for doc in yaml.safe_load_all(f) if doc]
+by_key = {(doc.get("kind"), doc.get("metadata", {}).get("name")): doc for doc in docs}
+
+sa = by_key.get(("ServiceAccount", "agents-im-admin"))
+if not sa or sa.get("metadata", {}).get("namespace") != "agents-im":
+    print("deploy/k8s/rbac.yaml: missing ServiceAccount agents-im-admin in namespace agents-im", file=sys.stderr)
+    sys.exit(1)
+
+role = by_key.get(("Role", "agents-im-config-reader"))
+if not role or role.get("metadata", {}).get("namespace") != "agents-im":
+    print("deploy/k8s/rbac.yaml: missing Role agents-im-config-reader in namespace agents-im", file=sys.stderr)
+    sys.exit(1)
+rules = {}
+for rule in role.get("rules") or []:
+    for resource in rule.get("resources") or []:
+        rules.setdefault(resource, set()).update(rule.get("verbs") or [])
+for resource in ("configmaps", "secrets"):
+    if rules.get(resource) != {"get", "list"}:
+        print(f"deploy/k8s/rbac.yaml: Role {resource} verbs = {sorted(rules.get(resource) or [])}, want get+list only", file=sys.stderr)
+        sys.exit(1)
+for verbs in rules.values():
+    if verbs - {"get", "list"}:
+        print(f"deploy/k8s/rbac.yaml: Role grants non-read verbs: {sorted(verbs)}", file=sys.stderr)
+        sys.exit(1)
+
+binding = by_key.get(("RoleBinding", "agents-im-admin-config-reader"))
+if not binding or binding.get("metadata", {}).get("namespace") != "agents-im":
+    print("deploy/k8s/rbac.yaml: missing RoleBinding agents-im-admin-config-reader", file=sys.stderr)
+    sys.exit(1)
+if binding.get("roleRef", {}).get("kind") != "Role":
+    print("deploy/k8s/rbac.yaml: RoleBinding must reference a namespaced Role", file=sys.stderr)
+    sys.exit(1)
+subjects = binding.get("subjects") or []
+if not any(s.get("kind") == "ServiceAccount" and s.get("name") == "agents-im-admin" and s.get("namespace") == "agents-im" for s in subjects):
+    print("deploy/k8s/rbac.yaml: RoleBinding must bind ServiceAccount agents-im-admin", file=sys.stderr)
+    sys.exit(1)
+
+with open("deploy/k8s/kustomization.yaml", encoding="utf-8") as f:
+    kustomization = yaml.safe_load(f) or {}
+if "rbac.yaml" not in (kustomization.get("resources") or []):
+    print("deploy/k8s/kustomization.yaml: rbac.yaml must be a resource", file=sys.stderr)
+    sys.exit(1)
+
+with open("deploy/k8s/deployments.yaml", encoding="utf-8") as f:
+    deployments = [doc for doc in yaml.safe_load_all(f) if doc]
+gateway = next((doc for doc in deployments if doc.get("kind") == "Deployment" and doc.get("metadata", {}).get("name") == "api-gateway"), None)
+if not gateway:
+    print("deploy/k8s/deployments.yaml: missing api-gateway Deployment", file=sys.stderr)
+    sys.exit(1)
+if gateway.get("spec", {}).get("template", {}).get("spec", {}).get("serviceAccountName") != "agents-im-admin":
+    print("deploy/k8s/deployments.yaml: api-gateway must run as ServiceAccount agents-im-admin", file=sys.stderr)
+    sys.exit(1)
+PY3
+
 bash scripts/test-deploy-k3s.sh
 bash scripts/test-no-latest-images.sh

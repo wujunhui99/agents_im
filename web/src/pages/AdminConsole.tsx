@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Database, Filter, Inbox, MessageSquareText, RefreshCw, Search, Users } from 'lucide-react';
+import { Copy, Database, Filter, Inbox, KeyRound, MessageSquareText, RefreshCw, Search, Settings2, ShieldAlert, Users } from 'lucide-react';
 import {
   createAdminApi,
   type AdminApi,
   type AdminConversation,
   type AdminConversationMessagesResponse,
+  type AdminConfigMapDetail,
+  type AdminConfigMapSummary,
   type AdminDashboard,
   type AdminFeedback,
+  type AdminSecretDetail,
+  type AdminSecretSummary,
   type AdminTestAccountCreateResponse,
   type AdminUser,
   type AdminUserConversationsResponse,
@@ -19,7 +23,7 @@ import {
   type MediaApi,
 } from '../api/media';
 
-type AdminView = 'dashboard' | 'conversation' | 'users' | 'feedback';
+type AdminView = 'dashboard' | 'conversation' | 'users' | 'feedback' | 'config';
 
 type FeedbackAttachment = {
   mediaId: string;
@@ -40,6 +44,7 @@ const navItems: Array<{ key: AdminView; label: string }> = [
   { key: 'conversation', label: 'Conversation' },
   { key: 'users', label: 'Users' },
   { key: 'feedback', label: 'Feedback' },
+  { key: 'config', label: '配置' },
 ];
 
 const CONVERSATION_ID_PLACEHOLDER = 'group:grp_... 或 single:hum_...:hum_...';
@@ -79,6 +84,17 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
   const [feedbackAttachmentURLs, setFeedbackAttachmentURLs] = useState<Record<string, string>>({});
   const [feedbackAttachmentError, setFeedbackAttachmentError] = useState('');
   const [feedbackLoaded, setFeedbackLoaded] = useState(false);
+  const [configTab, setConfigTab] = useState<'configmaps' | 'secrets'>('configmaps');
+  const [configMaps, setConfigMaps] = useState<AdminConfigMapSummary[]>([]);
+  const [configMapDetail, setConfigMapDetail] = useState<AdminConfigMapDetail | null>(null);
+  const [secrets, setSecrets] = useState<AdminSecretSummary[]>([]);
+  const [secretDetail, setSecretDetail] = useState<AdminSecretDetail | null>(null);
+  const [configLoading, setConfigLoading] = useState(false);
+  const [configDetailLoading, setConfigDetailLoading] = useState(false);
+  const [configError, setConfigError] = useState('');
+  const [configDetailError, setConfigDetailError] = useState('');
+  const [configLoaded, setConfigLoaded] = useState(false);
+  const [configNotice, setConfigNotice] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -141,6 +157,13 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
   useEffect(() => {
     if (activeView === 'feedback') {
       void loadFeedback('new');
+    }
+    // 只在首屏按 URL 直达时触发；后续切 tab 由 switchView 懒加载。
+  }, []);
+
+  useEffect(() => {
+    if (activeView === 'config' && !configLoaded && !configLoading) {
+      void loadConfig();
     }
     // 只在首屏按 URL 直达时触发；后续切 tab 由 switchView 懒加载。
   }, []);
@@ -303,6 +326,68 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
     if (view === 'feedback' && !feedbackLoaded && !feedbackLoading) {
       void loadFeedback(feedbackStatusFilter);
     }
+    if (view === 'config' && !configLoaded && !configLoading) {
+      void loadConfig();
+    }
+  }
+
+  async function loadConfig() {
+    setConfigLoading(true);
+    setConfigError('');
+    setConfigNotice('');
+    try {
+      const [configMapList, secretList] = await Promise.all([api.listConfigMaps(), api.listSecrets()]);
+      setConfigMaps(configMapList.items);
+      setSecrets(secretList.items);
+      setConfigLoaded(true);
+    } catch (error) {
+      setConfigError(errorMessage(error, 'Could not load configuration'));
+    } finally {
+      setConfigLoading(false);
+    }
+  }
+
+  async function openConfigMap(name: string) {
+    setConfigDetailLoading(true);
+    setConfigDetailError('');
+    setConfigNotice('');
+    setSecretDetail(null);
+    try {
+      setConfigMapDetail(await api.getConfigMap(name));
+    } catch (error) {
+      setConfigMapDetail(null);
+      setConfigDetailError(errorMessage(error, 'Could not load ConfigMap'));
+    } finally {
+      setConfigDetailLoading(false);
+    }
+  }
+
+  async function openSecret(name: string) {
+    setConfigDetailLoading(true);
+    setConfigDetailError('');
+    setConfigNotice('');
+    setConfigMapDetail(null);
+    try {
+      setSecretDetail(await api.getSecret(name));
+    } catch (error) {
+      setSecretDetail(null);
+      setConfigDetailError(errorMessage(error, 'Could not load Secret'));
+    } finally {
+      setConfigDetailLoading(false);
+    }
+  }
+
+  async function copyConfigValue(value: string, label: string) {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+      } else {
+        fallbackCopy(value);
+      }
+      setConfigNotice(`${label} 已复制`);
+    } catch {
+      setConfigNotice('复制失败，请手动选择文本');
+    }
   }
 
   return (
@@ -369,6 +454,33 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
             testAccountLoading,
             onCreateTestAccount: createTestAccount,
           })}
+        {activeView === 'config' &&
+          renderConfig({
+            tab: configTab,
+            setTab: (nextTab) => {
+              setConfigTab(nextTab);
+              setConfigDetailError('');
+              setConfigNotice('');
+            },
+            configMaps,
+            configMapDetail,
+            secrets,
+            secretDetail,
+            loading: configLoading,
+            detailLoading: configDetailLoading,
+            error: configError,
+            detailError: configDetailError,
+            notice: configNotice,
+            onReload: loadConfig,
+            onOpenConfigMap: openConfigMap,
+            onOpenSecret: openSecret,
+            onCopy: copyConfigValue,
+            onCloseDetail: () => {
+              setConfigMapDetail(null);
+              setSecretDetail(null);
+              setConfigDetailError('');
+            },
+          })}
         {activeView === 'feedback' &&
           renderFeedback({
             statusFilter: feedbackStatusFilter,
@@ -398,6 +510,9 @@ function initialAdminViewFromPath(): AdminView {
   const { pathname } = window.location;
   if (pathname === '/admin/feedback' || pathname.startsWith('/admin/feedback/')) {
     return 'feedback';
+  }
+  if (pathname === '/admin/config' || pathname.startsWith('/admin/config/')) {
+    return 'config';
   }
   return 'dashboard';
 }
@@ -1065,3 +1180,242 @@ function formatAdminTimestamp(value?: number) {
 }
 
 export default AdminConsole;
+
+function renderConfig({
+  tab,
+  setTab,
+  configMaps,
+  configMapDetail,
+  secrets,
+  secretDetail,
+  loading,
+  detailLoading,
+  error,
+  detailError,
+  notice,
+  onReload,
+  onOpenConfigMap,
+  onOpenSecret,
+  onCopy,
+  onCloseDetail,
+}: {
+  tab: 'configmaps' | 'secrets';
+  setTab: (tab: 'configmaps' | 'secrets') => void;
+  configMaps: AdminConfigMapSummary[];
+  configMapDetail: AdminConfigMapDetail | null;
+  secrets: AdminSecretSummary[];
+  secretDetail: AdminSecretDetail | null;
+  loading: boolean;
+  detailLoading: boolean;
+  error: string;
+  detailError: string;
+  notice: string;
+  onReload: () => void;
+  onOpenConfigMap: (name: string) => void;
+  onOpenSecret: (name: string) => void;
+  onCopy: (value: string, label: string) => void;
+  onCloseDetail: () => void;
+}) {
+  return (
+    <div className="admin-page admin-config-page">
+      <header className="admin-page-header">
+        <div>
+          <h2>配置</h2>
+          <p className="admin-page-copy">
+            只读查看 <code>agents-im</code> 命名空间的 ConfigMap 与 Secret。Secret 只展示 key、长度和掩码，值不可查看。
+          </p>
+        </div>
+        <button type="button" className="admin-secondary-button" onClick={onReload} disabled={loading}>
+          <RefreshCw aria-hidden="true" size={16} />
+          刷新
+        </button>
+      </header>
+
+      <div className="admin-config-tabs" role="tablist" aria-label="Configuration resources">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'configmaps'}
+          className={tab === 'configmaps' ? 'admin-config-tab active' : 'admin-config-tab'}
+          onClick={() => setTab('configmaps')}
+        >
+          <Settings2 aria-hidden="true" size={16} />
+          ConfigMaps
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'secrets'}
+          className={tab === 'secrets' ? 'admin-config-tab active' : 'admin-config-tab'}
+          onClick={() => setTab('secrets')}
+        >
+          <KeyRound aria-hidden="true" size={16} />
+          Secrets
+        </button>
+      </div>
+
+      {notice ? <p className="admin-status" role="status">{notice}</p> : null}
+      {loading ? <p className="admin-status">Loading configuration</p> : null}
+      {error ? <p className="admin-error">{error}</p> : null}
+      {detailLoading ? <p className="admin-status">Loading detail</p> : null}
+      {detailError ? <p className="admin-error">{detailError}</p> : null}
+
+      {!loading && !error && tab === 'configmaps' && configMaps.length === 0 ? (
+        <section className="admin-empty admin-config-empty" aria-label="Empty ConfigMap list">
+          <Settings2 aria-hidden="true" size={24} />
+          <div>
+            <h3>No ConfigMaps found</h3>
+            <p>agents-im 命名空间没有 ConfigMap</p>
+          </div>
+        </section>
+      ) : null}
+
+      {!loading && !error && tab === 'configmaps' && configMaps.length > 0 ? (
+        <div className="admin-table" role="table" aria-label="ConfigMap list">
+          <TableHeader className="admin-row-config" labels={['Name', 'Keys', 'Created']} />
+          {configMaps.map((item) => (
+            <button
+              type="button"
+              className="admin-row admin-row-config"
+              key={item.name}
+              onClick={() => onOpenConfigMap(item.name)}
+              aria-label={`Open ConfigMap ${item.name}`}
+            >
+              <span><code>{item.name}</code></span>
+              <span>{item.key_count}</span>
+              <span>{item.created_at || 'Unknown'}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {!loading && !error && tab === 'secrets' && secrets.length === 0 ? (
+        <section className="admin-empty admin-config-empty" aria-label="Empty Secret list">
+          <KeyRound aria-hidden="true" size={24} />
+          <div>
+            <h3>No Secrets found</h3>
+            <p>agents-im 命名空间没有 Secret</p>
+          </div>
+        </section>
+      ) : null}
+
+      {!loading && !error && tab === 'secrets' && secrets.length > 0 ? (
+        <div className="admin-table" role="table" aria-label="Secret list">
+          <TableHeader className="admin-row-secret" labels={['Name', 'Type', 'Keys', 'Created']} />
+          {secrets.map((item) => (
+            <button
+              type="button"
+              className="admin-row admin-row-secret"
+              key={item.name}
+              onClick={() => onOpenSecret(item.name)}
+              aria-label={`Open Secret ${item.name}`}
+            >
+              <span><code>{item.name}</code></span>
+              <span>{item.type}</span>
+              <span>{item.key_count}</span>
+              <span>{item.created_at || 'Unknown'}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {tab === 'configmaps' && configMapDetail ? (
+        <section className="admin-detail-panel admin-config-detail" aria-label="ConfigMap detail">
+          <header className="admin-config-detail-header">
+            <div>
+              <h3>{configMapDetail.name}</h3>
+              <p className="admin-page-copy">
+                namespace <code>{configMapDetail.namespace}</code> · created {configMapDetail.created_at || 'unknown'}
+              </p>
+            </div>
+            <button type="button" className="admin-secondary-button" onClick={onCloseDetail}>关闭</button>
+          </header>
+          {configMapDetail.data.length === 0 ? (
+            <p className="admin-empty">ConfigMap 没有数据</p>
+          ) : (
+            <div className="admin-config-kv-list" role="table" aria-label="ConfigMap data">
+              <div className="admin-config-kv-row admin-config-kv-header" role="row">
+                <span role="columnheader">Key</span>
+                <span role="columnheader">Value</span>
+                <span role="columnheader">Length</span>
+                <span role="columnheader">Copy</span>
+              </div>
+              {configMapDetail.data.map((entry) => (
+                <div className="admin-config-kv-row" role="row" key={entry.key}>
+                  <span role="cell"><code>{entry.key}</code></span>
+                  <span role="cell">
+                    <pre className={entry.masked ? 'admin-config-value masked' : 'admin-config-value'}>{entry.value}</pre>
+                    {entry.masked ? <small className="admin-config-mask-note">敏感 key，已掩码</small> : null}
+                  </span>
+                  <span role="cell">{entry.length}</span>
+                  <span role="cell">
+                    {entry.masked ? (
+                      <span className="admin-config-mask-note">不可复制</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="admin-secondary-button admin-config-copy"
+                        onClick={() => onCopy(entry.value, entry.key)}
+                        aria-label={`复制 ${entry.key}`}
+                      >
+                        <Copy aria-hidden="true" size={14} />
+                        复制
+                      </button>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : null}
+
+      {tab === 'secrets' && secretDetail ? (
+        <section className="admin-detail-panel admin-config-detail" aria-label="Secret detail">
+          <header className="admin-config-detail-header">
+            <div>
+              <h3>{secretDetail.name}</h3>
+              <p className="admin-page-copy">
+                type <code>{secretDetail.type || 'Unknown'}</code> · created {secretDetail.created_at || 'unknown'}
+              </p>
+            </div>
+            <button type="button" className="admin-secondary-button" onClick={onCloseDetail}>关闭</button>
+          </header>
+          <p className="admin-config-warning" role="note">
+            <ShieldAlert aria-hidden="true" size={16} />
+            Secret 值不可查看。这里只显示 key、字节长度和固定掩码，接口不会返回 Secret 值。
+          </p>
+          {secretDetail.keys.length === 0 ? (
+            <p className="admin-empty">Secret 没有 key</p>
+          ) : (
+            <div className="admin-table" role="table" aria-label="Secret keys">
+              <TableHeader className="admin-row-secret-key" labels={['Key', 'Length', 'Masked']} />
+              {secretDetail.keys.map((key) => (
+                <div className="admin-row-static admin-row-secret-key" role="row" key={key.key}>
+                  <span role="cell"><code>{key.key}</code></span>
+                  <span role="cell">{key.length}</span>
+                  <span role="cell"><code>{key.masked}</code></span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function fallbackCopy(value: string) {
+  const textarea = document.createElement('textarea');
+  textarea.value = value;
+  textarea.setAttribute('readonly', '');
+  textarea.style.position = 'fixed';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  textarea.select();
+  const copied = document.execCommand('copy');
+  document.body.removeChild(textarea);
+  if (!copied) {
+    throw new Error('copy command failed');
+  }
+}

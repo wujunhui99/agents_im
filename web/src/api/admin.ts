@@ -139,6 +139,55 @@ export type AdminFeedbackUpdateRequest = {
   adminNote?: string;
 };
 
+export type AdminConfigMapSummary = {
+  name: string;
+  key_count: number;
+  created_at: string;
+};
+
+export type AdminConfigMapListResponse = {
+  items: AdminConfigMapSummary[];
+};
+
+export type AdminConfigMapKey = {
+  key: string;
+  value: string;
+  masked: boolean;
+  length: number;
+};
+
+export type AdminConfigMapDetail = {
+  name: string;
+  namespace: string;
+  created_at: string;
+  data: AdminConfigMapKey[];
+};
+
+export type AdminSecretSummary = {
+  name: string;
+  type: string;
+  key_count: number;
+  created_at: string;
+};
+
+export type AdminSecretListResponse = {
+  items: AdminSecretSummary[];
+};
+
+export type AdminSecretKey = {
+  key: string;
+  length: number;
+  masked: string;
+};
+
+export type AdminSecretDetail = {
+  name: string;
+  namespace: string;
+  type: string;
+  created_at: string;
+  keys: AdminSecretKey[];
+};
+
 export type AdminApi = {
   getDashboard: () => Promise<AdminDashboard>;
   getConversationMessages: (conversationId: string) => Promise<AdminConversationMessagesResponse>;
@@ -150,6 +199,10 @@ export type AdminApi = {
   listFeedback: (request?: AdminFeedbackListRequest) => Promise<AdminFeedbackListResponse>;
   getFeedback: (feedbackId: string) => Promise<AdminFeedbackDetailResponse>;
   updateFeedback: (feedbackId: string, request: AdminFeedbackUpdateRequest) => Promise<AdminFeedbackDetailResponse>;
+  listConfigMaps: () => Promise<AdminConfigMapListResponse>;
+  getConfigMap: (name: string) => Promise<AdminConfigMapDetail>;
+  listSecrets: () => Promise<AdminSecretListResponse>;
+  getSecret: (name: string) => Promise<AdminSecretDetail>;
 };
 
 export function createAdminApi(api: ApiClient = createApiClient()): AdminApi {
@@ -194,6 +247,18 @@ export function createAdminApi(api: ApiClient = createApiClient()): AdminApi {
     },
     updateFeedback(feedbackId, request) {
       return api.patch<AdminFeedbackDetailResponse>(`${feedbackBasePath}/${encodeURIComponent(feedbackId)}`, request);
+    },
+    listConfigMaps() {
+      return api.get<AdminConfigMapListResponse>('/admin/config/configmaps');
+    },
+    getConfigMap(name) {
+      return api.get<AdminConfigMapDetail>(`/admin/config/configmaps/${encodeURIComponent(name)}`);
+    },
+    listSecrets() {
+      return api.get<AdminSecretListResponse>('/admin/config/secrets');
+    },
+    getSecret(name) {
+      return api.get<AdminSecretDetail>(`/admin/config/secrets/${encodeURIComponent(name)}`);
     },
   };
 }

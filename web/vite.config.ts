@@ -16,6 +16,8 @@ export default defineConfig({
       // 单一 HTTP 入口：原 8 个 *-api 已合并进 apigateway（默认 8080）。
       // /ws 仍走独立的 msggateway（WebSocket 长连接）。
       '/admin/dashboard': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
+      '/admin/config/configmaps': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
+      '/admin/config/secrets': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
       '/admin/conversations': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
       '/admin/users': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
       '/admin/test-accounts': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },

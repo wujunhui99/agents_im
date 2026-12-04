@@ -540,6 +540,165 @@
   color: #52606d;
 }
 
+.admin-config-page {
+  gap: 18px;
+}
+
+.admin-config-tabs {
+  display: inline-flex;
+  gap: 6px;
+  padding: 4px;
+  width: fit-content;
+  border: 1px solid #d9dee7;
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.admin-config-tab {
+  min-height: 36px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #344054;
+  font: inherit;
+  cursor: pointer;
+}
+
+.admin-config-tab.active,
+.admin-config-tab:hover {
+  background: #e7f5ee;
+  color: #0f6b45;
+}
+
+.admin-config-empty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px;
+}
+
+.admin-config-empty svg {
+  color: #0f6b45;
+}
+
+.admin-config-empty h3,
+.admin-config-empty p {
+  margin: 0;
+}
+
+.admin-config-empty h3 {
+  color: #1f2933;
+  font-size: 1rem;
+}
+
+.admin-row-config {
+  grid-template-columns: minmax(0, 1.5fr) minmax(70px, 0.3fr) minmax(0, 1fr);
+}
+
+.admin-row-secret {
+  grid-template-columns: minmax(0, 1.3fr) minmax(90px, 0.45fr) minmax(70px, 0.3fr) minmax(0, 1fr);
+}
+
+.admin-row-secret-key {
+  grid-template-columns: minmax(0, 1fr) minmax(80px, 0.3fr) minmax(100px, 0.4fr);
+}
+
+.admin-config-detail {
+  gap: 14px;
+}
+
+.admin-config-detail-header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-config-detail-header h3 {
+  margin: 0;
+}
+
+.admin-config-kv-list {
+  display: grid;
+  gap: 6px;
+  overflow-x: auto;
+}
+
+.admin-config-kv-row {
+  min-width: 560px;
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(200px, 2.2fr) minmax(60px, 0.3fr) minmax(100px, 0.4fr);
+  gap: 10px;
+  align-items: center;
+  padding: 9px 10px;
+  border: 1px solid #d9dee7;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.admin-config-kv-header {
+  min-height: 34px;
+  border-color: #c7d1dd;
+  background: #eef4f8;
+  color: #344054;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.admin-config-kv-row span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-config-value {
+  margin: 0;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #1f2933;
+  font: inherit;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.admin-config-value.masked {
+  color: #52606d;
+  letter-spacing: 0.08em;
+}
+
+.admin-config-mask-note {
+  display: inline-block;
+  margin-top: 4px;
+  color: #697586;
+  font-size: 0.78rem;
+}
+
+.admin-config-warning {
+  margin: 0;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #f3d38a;
+  border-radius: 8px;
+  background: #fffaeb;
+  color: #7a4a00;
+  font-size: 0.88rem;
+}
+
+.admin-config-copy {
+  min-height: 32px;
+  padding: 0 10px;
+}
+
 @media (max-width: 840px) {
   .admin-shell {
     grid-template-columns: 1fr;
@@ -567,7 +726,15 @@
   .admin-table-header,
   .admin-row-conversation,
   .admin-row-user,
-  .admin-row-feedback {
+  .admin-row-feedback,
+  .admin-row-config,
+  .admin-row-secret,
+  .admin-row-secret-key {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-config-kv-row {
+    min-width: 0;
     grid-template-columns: 1fr;
   }
 }

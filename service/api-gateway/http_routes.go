@@ -167,6 +167,11 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 		{"admin.list_feedback", admin.ListFeedbackHandler(adminCtx)},
 		{"admin.get_feedback", admin.GetFeedbackHandler(adminCtx)},
 		{"admin.update_feedback", admin.UpdateFeedbackHandler(adminCtx)},
+		// Read-only config viewer: only the agents-im namespace, no write path.
+		{"admin.list_configmaps", admin.ListConfigMapsHandler(adminCtx)},
+		{"admin.get_configmap", admin.GetConfigMapHandler(adminCtx)},
+		{"admin.list_secrets", admin.ListSecretsHandler(adminCtx)},
+		{"admin.get_secret", admin.GetSecretHandler(adminCtx)},
 
 		// media domain: upload/download lifecycle (auth) + public avatar redirect.
 		{"media.create_upload_intent", mediahandler.CreateUploadIntentHandler(mediaCtx)},

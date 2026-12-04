@@ -461,3 +461,40 @@ routes:
     path: /api/admin/feedback/:feedback_id
     kind: handler
     handler: admin.update_feedback
+
+  # ---- admin 配置查看（只读；固定 agents-im 命名空间；admin 角色）----
+  - id: admin-config-list-configmaps
+    method: GET
+    path: /admin/config/configmaps
+    kind: handler
+    handler: admin.list_configmaps
+    auth:
+      required: true
+      roles: [admin]
+
+  - id: admin-config-get-configmap
+    method: GET
+    path: /admin/config/configmaps/:name
+    kind: handler
+    handler: admin.get_configmap
+    auth:
+      required: true
+      roles: [admin]
+
+  - id: admin-config-list-secrets
+    method: GET
+    path: /admin/config/secrets
+    kind: handler
+    handler: admin.list_secrets
+    auth:
+      required: true
+      roles: [admin]
+
+  - id: admin-config-get-secret
+    method: GET
+    path: /admin/config/secrets/:name
+    kind: handler
+    handler: admin.get_secret
+    auth:
+      required: true
+      roles: [admin]
