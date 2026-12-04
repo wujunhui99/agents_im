@@ -243,6 +243,20 @@ spec:
             name: api-gateway
             port:
               number: 8080
+      - path: /healthz
+        pathType: Prefix
+        backend:
+          service:
+            name: api-gateway
+            port:
+              number: 8080
+      - path: /readyz
+        pathType: Prefix
+        backend:
+          service:
+            name: api-gateway
+            port:
+              number: 8080
       - path: /
         pathType: Prefix
         backend:
@@ -345,6 +359,20 @@ spec:
             port:
               number: 8080
       - path: /media
+        pathType: Prefix
+        backend:
+          service:
+            name: api-gateway
+            port:
+              number: 8080
+      - path: /healthz
+        pathType: Prefix
+        backend:
+          service:
+            name: api-gateway
+            port:
+              number: 8080
+      - path: /readyz
         pathType: Prefix
         backend:
           service:
