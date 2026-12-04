@@ -59,3 +59,43 @@ func (s *AuthServer) EnsureAdminCredential(ctx context.Context, in *auth.EnsureA
 	l := logic.NewEnsureAdminCredentialLogic(ctx, s.svcCtx)
 	return l.EnsureAdminCredential(in)
 }
+
+func (s *AuthServer) RegisterAgent(ctx context.Context, in *auth.RegisterAgentRequest) (*auth.RegisterAgentResponse, error) {
+	l := logic.NewRegisterAgentLogic(ctx, s.svcCtx)
+	return l.RegisterAgent(in)
+}
+
+func (s *AuthServer) LoginAgent(ctx context.Context, in *auth.LoginRequest) (*auth.AuthResponse, error) {
+	l := logic.NewLoginAgentLogic(ctx, s.svcCtx)
+	return l.LoginAgent(in)
+}
+
+func (s *AuthServer) VerifyAgentEmail(ctx context.Context, in *auth.VerifyAgentEmailRequest) (*auth.VerifyAgentEmailResponse, error) {
+	l := logic.NewVerifyAgentEmailLogic(ctx, s.svcCtx)
+	return l.VerifyAgentEmail(in)
+}
+
+func (s *AuthServer) ResendAgentVerification(ctx context.Context, in *auth.ResendAgentVerificationRequest) (*auth.ResendAgentVerificationResponse, error) {
+	l := logic.NewResendAgentVerificationLogic(ctx, s.svcCtx)
+	return l.ResendAgentVerification(in)
+}
+
+func (s *AuthServer) RequestAgentPasswordReset(ctx context.Context, in *auth.AgentPasswordResetRequest) (*auth.AgentPasswordResetResponse, error) {
+	l := logic.NewRequestAgentPasswordResetLogic(ctx, s.svcCtx)
+	return l.RequestAgentPasswordReset(in)
+}
+
+func (s *AuthServer) ResetAgentPassword(ctx context.Context, in *auth.ResetAgentPasswordRequest) (*auth.ResetAgentPasswordResponse, error) {
+	l := logic.NewResetAgentPasswordLogic(ctx, s.svcCtx)
+	return l.ResetAgentPassword(in)
+}
+
+func (s *AuthServer) RotateAgentCredential(ctx context.Context, in *auth.RotateAgentCredentialRequest) (*auth.RotateAgentCredentialResponse, error) {
+	l := logic.NewRotateAgentCredentialLogic(ctx, s.svcCtx)
+	return l.RotateAgentCredential(in)
+}
+
+func (s *AuthServer) RevokeAgentCredential(ctx context.Context, in *auth.RevokeAgentCredentialRequest) (*auth.RevokeAgentCredentialResponse, error) {
+	l := logic.NewRevokeAgentCredentialLogic(ctx, s.svcCtx)
+	return l.RevokeAgentCredential(in)
+}

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	sharemodel "github.com/wujunhui99/agents_im/pkg/model"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
@@ -48,15 +49,27 @@ type (
 		InsertAccount(ctx context.Context, data *Accounts) (sql.Result, error)
 		// FindAccountProfileByID 按 account_id 取回 account⋈profile；不存在返回 ErrNotFound。
 		FindAccountProfileByID(ctx context.Context, accountID string) (*AccountProfile, error)
-		// FindAccountProfileByEmail 按规范化邮箱取回 account⋈profile；不存在返回 ErrNotFound。
+		// FindAccountProfileByEmail 按规范化邮箱取回人类账号（admin/user/test）的
+		// account⋈profile；同邮箱的 Agent 不会被返回。旧 API 兼容路径使用。
 		FindAccountProfileByEmail(ctx context.Context, email string) (*AccountProfile, error)
+		// FindAccountProfileByEmailAndKind 按规范化邮箱 + 逻辑分类（human/agent）
+		// 取回 account⋈profile；不存在返回 ErrNotFound。同一邮箱可以同时有
+		// 1 个人类 + 1 个 Agent，因此类型是查询的必要维度。
+		FindAccountProfileByEmailAndKind(ctx context.Context, email string, kind sharemodel.AccountKind) (*AccountProfile, error)
 		// ListAccountProfilesByIDs 批量取 account⋈profile（去重，WHERE account_id IN (...)）；
 		// 不存在的 id 静默跳过，返回找到的子集（不保证顺序）。
 		ListAccountProfilesByIDs(ctx context.Context, accountIDs []string) ([]*AccountProfile, error)
 		// ListAccountProfilesByType 按 account_type 取 account⋈profile（account_id 升序）。
 		ListAccountProfilesByType(ctx context.Context, accountType int64) ([]*AccountProfile, error)
-		// ExistsByEmail 报告规范化邮箱是否已被账号占用。
+		// ExistsByEmail 报告规范化邮箱是否已被任一账号（human/agent）占用。
+		// 旧 API 兼容路径使用；人类注册是否可用由 auth 域的 EmailExists（human）
+		// 单独判断，不依赖此方法。
 		ExistsByEmail(ctx context.Context, email string) (bool, error)
+		// ExistsByEmailAndKind 报告同一逻辑分类内该邮箱是否已被占用。
+		ExistsByEmailAndKind(ctx context.Context, email string, kind sharemodel.AccountKind) (bool, error)
+		// SetEmailVerified 把 (email, kind) 对应账号标记为邮箱已验证并返回最新资料；
+		// 已验证时是幂等 no-op。账号不存在返回 ErrNotFound。
+		SetEmailVerified(ctx context.Context, email string, kind sharemodel.AccountKind, verifiedAt time.Time) (*AccountProfile, error)
 		// SearchAccountProfiles 按 query 模糊搜 account⋈profile（account_id/email_normalized/
 		// display_name/name LIKE，大小写不敏感）；query 空则返回最近创建的 limit 条。管理后台用。
 		SearchAccountProfiles(ctx context.Context, query string, limit int) ([]*AccountProfile, error)
@@ -118,7 +131,26 @@ func (m *customAccountsModel) FindAccountProfileByID(ctx context.Context, accoun
 
 func (m *customAccountsModel) FindAccountProfileByEmail(ctx context.Context, email string) (*AccountProfile, error) {
 	var resp AccountProfile
-	err := m.conn.QueryRowCtx(ctx, &resp, accountProfileSelectPrefix+"where a.email_normalized = $1", email)
+	err := m.conn.QueryRowCtx(ctx, &resp, accountProfileSelectPrefix+"where a.email_normalized = $1 and a.account_type <> $2", email, AccountTypeAgent)
+	switch err {
+	case nil:
+		return &resp, nil
+	case sqlx.ErrNotFound:
+		return nil, ErrNotFound
+	default:
+		return nil, err
+	}
+}
+
+// accountKindPredicate is the SQL twin of sharemodel.AccountKindForDB:
+// only account_type=agent is an agent; every other value is human.
+const accountKindPredicate = `((a.account_type = $2) = $3)`
+
+func (m *customAccountsModel) FindAccountProfileByEmailAndKind(ctx context.Context, email string, kind sharemodel.AccountKind) (*AccountProfile, error) {
+	var resp AccountProfile
+	err := m.conn.QueryRowCtx(ctx, &resp,
+		accountProfileSelectPrefix+"where a.email_normalized = $1 and "+accountKindPredicate,
+		email, AccountTypeAgent, kind == sharemodel.AccountKindAgent)
 	switch err {
 	case nil:
 		return &resp, nil
@@ -166,8 +198,31 @@ func (m *customAccountsModel) ListAccountProfilesByType(ctx context.Context, acc
 
 func (m *customAccountsModel) ExistsByEmail(ctx context.Context, email string) (bool, error) {
 	var exists bool
-	err := m.conn.QueryRowCtx(ctx, &exists, "select exists(select 1 from accounts where email_normalized = $1)", email)
+	err := m.conn.QueryRowCtx(ctx, &exists,
+		"select exists(select 1 from accounts where email_normalized = $1 and email_normalized <> '')",
+		email)
 	return exists, err
+}
+
+func (m *customAccountsModel) ExistsByEmailAndKind(ctx context.Context, email string, kind sharemodel.AccountKind) (bool, error) {
+	var exists bool
+	err := m.conn.QueryRowCtx(ctx, &exists,
+		"select exists(select 1 from accounts a where a.email_normalized = $1 and "+accountKindPredicate+")",
+		email, AccountTypeAgent, kind == sharemodel.AccountKindAgent)
+	return exists, err
+}
+
+func (m *customAccountsModel) SetEmailVerified(ctx context.Context, email string, kind sharemodel.AccountKind, verifiedAt time.Time) (*AccountProfile, error) {
+	// 条件更新只为未验证账号写值；已验证时 0 行受影响，随后按同一键读取，
+	// 因此重复调用是幂等的。
+	if _, err := m.conn.ExecCtx(ctx, `
+update accounts a
+set email_verified_at = coalesce(a.email_verified_at, $4), updated_at = now()
+where a.email_normalized = $1 and `+accountKindPredicate+` and a.email_verified_at is null`,
+		email, AccountTypeAgent, kind == sharemodel.AccountKindAgent, verifiedAt.UTC()); err != nil {
+		return nil, err
+	}
+	return m.FindAccountProfileByEmailAndKind(ctx, email, kind)
 }
 
 // SearchAccountProfiles 复刻旧管理后台 SearchAccounts 的行为（identifier 改为 email）。

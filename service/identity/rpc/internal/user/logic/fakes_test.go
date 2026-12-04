@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	sharemodel "github.com/wujunhui99/agents_im/pkg/model"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/user/model"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
@@ -75,7 +76,7 @@ func (m *fakeAccountsModel) FindAccountProfileByID(_ context.Context, accountID 
 
 func (m *fakeAccountsModel) FindAccountProfileByEmail(_ context.Context, email string) (*model.AccountProfile, error) {
 	for _, rec := range m.store.byID {
-		if rec.EmailNormalized == email {
+		if rec.EmailNormalized == email && sharemodel.AccountKindForDB(rec.AccountType) == sharemodel.AccountKindHuman {
 			clone := *rec
 			return &clone, nil
 		}
@@ -90,6 +91,38 @@ func (m *fakeAccountsModel) ExistsByEmail(_ context.Context, email string) (bool
 		}
 	}
 	return false, nil
+}
+
+func (m *fakeAccountsModel) FindAccountProfileByEmailAndKind(_ context.Context, email string, kind sharemodel.AccountKind) (*model.AccountProfile, error) {
+	for _, rec := range m.store.byID {
+		if rec.EmailNormalized == email && sharemodel.AccountKindForDB(rec.AccountType) == kind {
+			clone := *rec
+			return &clone, nil
+		}
+	}
+	return nil, model.ErrNotFound
+}
+
+func (m *fakeAccountsModel) ExistsByEmailAndKind(_ context.Context, email string, kind sharemodel.AccountKind) (bool, error) {
+	for _, rec := range m.store.byID {
+		if rec.EmailNormalized == email && sharemodel.AccountKindForDB(rec.AccountType) == kind {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (m *fakeAccountsModel) SetEmailVerified(_ context.Context, email string, kind sharemodel.AccountKind, verifiedAt time.Time) (*model.AccountProfile, error) {
+	for _, rec := range m.store.byID {
+		if rec.EmailNormalized == email && sharemodel.AccountKindForDB(rec.AccountType) == kind {
+			if !rec.EmailVerifiedAt.Valid {
+				rec.EmailVerifiedAt = sql.NullTime{Time: verifiedAt, Valid: true}
+			}
+			clone := *rec
+			return &clone, nil
+		}
+	}
+	return nil, model.ErrNotFound
 }
 
 func (m *fakeAccountsModel) ListAccountProfilesByIDs(_ context.Context, accountIDs []string) ([]*model.AccountProfile, error) {
@@ -259,6 +292,55 @@ func (m *fakeProfilesModel) Update(context.Context, *model.Profiles) error {
 }
 func (m *fakeProfilesModel) Delete(context.Context, string) error {
 	panic("fakeProfilesModel.Delete: unused")
+}
+
+// --- fakeAgentProfilesModel implements model.AgentProfilesModel ---
+
+type fakeAgentProfiles struct {
+	store *fakeStore
+	rows  map[string]*model.AgentProfile
+}
+
+func newFakeAgentProfilesModel(store *fakeStore) *fakeAgentProfiles {
+	return &fakeAgentProfiles{store: store, rows: map[string]*model.AgentProfile{}}
+}
+
+func (m *fakeAgentProfiles) WithSession(_ sqlx.Session) model.AgentProfilesModel { return m }
+
+func (m *fakeAgentProfiles) UpsertAgentProfile(_ context.Context, in model.AgentProfileInsert) error {
+	m.rows[in.AccountID] = &model.AgentProfile{
+		AccountID:    in.AccountID,
+		Description:  in.Description,
+		Capabilities: in.Capabilities,
+		Model:        in.Model,
+		Metadata:     in.Metadata,
+		CreatedAt:    fixedTime,
+		UpdatedAt:    fixedTime,
+	}
+	return nil
+}
+
+func (m *fakeAgentProfiles) FindAgentProfileByAccountID(_ context.Context, accountID string) (*model.AgentProfile, error) {
+	row, ok := m.rows[accountID]
+	if !ok {
+		return nil, model.ErrNotFound
+	}
+	clone := *row
+	return &clone, nil
+}
+
+// gen agentProfilesModel methods unused by Logic unit tests.
+func (m *fakeAgentProfiles) Insert(context.Context, *model.AgentProfiles) (sql.Result, error) {
+	panic("fakeAgentProfiles.Insert: unused")
+}
+func (m *fakeAgentProfiles) FindOne(context.Context, string) (*model.AgentProfiles, error) {
+	panic("fakeAgentProfiles.FindOne: unused")
+}
+func (m *fakeAgentProfiles) Update(context.Context, *model.AgentProfiles) error {
+	panic("fakeAgentProfiles.Update: unused")
+}
+func (m *fakeAgentProfiles) Delete(context.Context, string) error {
+	panic("fakeAgentProfiles.Delete: unused")
 }
 
 // --- keystone fakes ---

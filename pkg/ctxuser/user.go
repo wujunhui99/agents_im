@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
+	sharemodel "github.com/wujunhui99/agents_im/pkg/model"
 )
 
 // UserIDClaim is a custom (non-registered) claim. go-zero's jwt middleware strips
@@ -19,6 +20,16 @@ const UserIDClaim = "user_id"
 // UserIDClaim. Tokens issued before issue #704 have no uid claim; PublicUserID
 // then falls back to the internal id so handlers never see an empty value.
 const PublicUserIDClaim = "public_user_id"
+
+// AccountTypeClaim carries the logical account kind (human/agent) next to the
+// JWT `typ` claim. Tokens issued before issue #704 have no typ; AccountType
+// then falls back to human.
+const AccountTypeClaim = "account_type"
+
+const (
+	AccountTypeHuman = string(sharemodel.AccountKindHuman)
+	AccountTypeAgent = string(sharemodel.AccountKindAgent)
+)
 
 func UserID(ctx context.Context) (string, error) {
 	return stringClaim(ctx, UserIDClaim)
@@ -34,6 +45,27 @@ func PublicUserID(ctx context.Context) (string, error) {
 		}
 	}
 	return UserID(ctx)
+}
+
+// AccountType returns the authenticated account kind: "human" or "agent".
+// Missing/empty claims (legacy tokens) default to human.
+func AccountType(ctx context.Context) string {
+	if ctx != nil {
+		if raw, ok := ctx.Value(AccountTypeClaim).(string); ok {
+			switch strings.TrimSpace(raw) {
+			case AccountTypeAgent:
+				return AccountTypeAgent
+			case AccountTypeHuman:
+				return AccountTypeHuman
+			}
+		}
+	}
+	return AccountTypeHuman
+}
+
+// IsAgent reports whether the authenticated account is an agent.
+func IsAgent(ctx context.Context) bool {
+	return AccountType(ctx) == AccountTypeAgent
 }
 
 func stringClaim(ctx context.Context, claim string) (string, error) {

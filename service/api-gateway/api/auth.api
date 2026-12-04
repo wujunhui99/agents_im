@@ -86,6 +86,132 @@ type ValidateTokenResp {
 	Data    ValidateTokenData `json:"data"`
 }
 
+type AgentRegisterReq {
+	Email        string   `json:"email"`
+	Password     string   `json:"password"`
+	DisplayName  string   `json:"display_name,optional"`
+	Name         string   `json:"name,optional"`
+	Description  string   `json:"description,optional"`
+	Capabilities []string `json:"capabilities,optional"`
+	Model        string   `json:"model,optional"`
+	Scopes       []string `json:"scopes,optional"`
+	Device       string   `json:"device,optional"`
+}
+
+type AgentRegisterData {
+	UserID        string `json:"user_id"`
+	Email         string `json:"email"`
+	DisplayName   string `json:"display_name,optional"`
+	AccountType   string `json:"account_type"`
+	ClientID      string `json:"client_id"`
+	ClientSecret  string `json:"client_secret"`
+	Scopes        string `json:"scopes"`
+	EmailVerified bool   `json:"email_verified"`
+	ExpireMinutes int    `json:"expire_minutes"`
+}
+
+type AgentRegisterResp {
+	Code    string            `json:"code"`
+	Message string            `json:"message"`
+	Data    AgentRegisterData `json:"data"`
+}
+
+type AgentVerifyEmailReq {
+	Email string `json:"email"`
+	Code  string `json:"code"`
+}
+
+type AgentVerifyEmailData {
+	UserID        string `json:"user_id"`
+	Email         string `json:"email"`
+	EmailVerified bool   `json:"email_verified"`
+}
+
+type AgentVerifyEmailResp {
+	Code    string               `json:"code"`
+	Message string               `json:"message"`
+	Data    AgentVerifyEmailData `json:"data"`
+}
+
+type AgentResendVerificationReq {
+	Email string `json:"email"`
+}
+
+type AgentResendVerificationData {
+	Email         string `json:"email"`
+	ExpireMinutes int    `json:"expire_minutes"`
+}
+
+type AgentResendVerificationResp {
+	Code    string                      `json:"code"`
+	Message string                      `json:"message"`
+	Data    AgentResendVerificationData `json:"data"`
+}
+
+type AgentForgotPasswordReq {
+	Email string `json:"email"`
+}
+
+type AgentForgotPasswordData {
+	Email         string `json:"email"`
+	ExpireMinutes int    `json:"expire_minutes"`
+}
+
+type AgentForgotPasswordResp {
+	Code    string                  `json:"code"`
+	Message string                  `json:"message"`
+	Data    AgentForgotPasswordData `json:"data"`
+}
+
+type AgentResetPasswordReq {
+	Email    string `json:"email"`
+	Code     string `json:"code"`
+	Password string `json:"password"`
+}
+
+type AgentResetPasswordData {
+	Reset bool `json:"reset"`
+}
+
+type AgentResetPasswordResp {
+	Code    string                 `json:"code"`
+	Message string                 `json:"message"`
+	Data    AgentResetPasswordData `json:"data"`
+}
+
+type AgentCredentialRotateReq {
+	AccountID string `json:"account_id,optional"`
+}
+
+type AgentCredentialRotateData {
+	AccountID    string `json:"account_id"`
+	ClientID     string `json:"client_id"`
+	ClientSecret string `json:"client_secret"`
+	Scopes       string `json:"scopes"`
+}
+
+type AgentCredentialRotateResp {
+	Code    string                    `json:"code"`
+	Message string                    `json:"message"`
+	Data    AgentCredentialRotateData `json:"data"`
+}
+
+type AgentCredentialRevokeReq {
+	AccountID string `json:"account_id,optional"`
+}
+
+type AgentCredentialRevokeData {
+	AccountID string `json:"account_id"`
+	ClientID  string `json:"client_id"`
+	Revoked   bool   `json:"revoked"`
+}
+
+type AgentCredentialRevokeResp {
+	Code    string                    `json:"code"`
+	Message string                    `json:"message"`
+	Data    AgentCredentialRevokeData `json:"data"`
+}
+
 @server (
 	group: auth
 )
@@ -101,4 +227,28 @@ service auth-api {
 
 	@handler validateToken
 	post /auth/validate (ValidateTokenReq) returns (ValidateTokenResp)
+
+	@handler agentRegister
+	post /agent/auth/register (AgentRegisterReq) returns (AgentRegisterResp)
+
+	@handler agentLogin
+	post /agent/auth/login (LoginReq) returns (AuthResp)
+
+	@handler agentVerifyEmail
+	post /agent/auth/verify-email (AgentVerifyEmailReq) returns (AgentVerifyEmailResp)
+
+	@handler agentResendVerification
+	post /agent/auth/resend-verification (AgentResendVerificationReq) returns (AgentResendVerificationResp)
+
+	@handler agentForgotPassword
+	post /agent/auth/forgot-password (AgentForgotPasswordReq) returns (AgentForgotPasswordResp)
+
+	@handler agentResetPassword
+	post /agent/auth/reset-password (AgentResetPasswordReq) returns (AgentResetPasswordResp)
+
+	@handler agentCredentialRotate
+	post /agent/credentials/rotate (AgentCredentialRotateReq) returns (AgentCredentialRotateResp)
+
+	@handler agentCredentialRevoke
+	post /agent/credentials/revoke (AgentCredentialRevokeReq) returns (AgentCredentialRevokeResp)
 }

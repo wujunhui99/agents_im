@@ -19,7 +19,7 @@ type localUsers struct {
 
 // NewLocalUsers adapts a user gRPC server implementation to the user client
 // interface used by auth logic.
-func NewLocalUsers(s *server.UserServer) userclient.User {
+func NewLocalUsers(s *server.UserServer) *localUsers {
 	return &localUsers{server: s}
 }
 
@@ -33,6 +33,18 @@ func (l *localUsers) GetUserByEmail(ctx context.Context, in *userclient.GetUserB
 
 func (l *localUsers) ExistsByEmail(ctx context.Context, in *userclient.ExistsByEmailRequest, _ ...grpc.CallOption) (*userclient.ExistsByEmailResponse, error) {
 	return l.server.ExistsByEmail(ctx, in)
+}
+
+func (l *localUsers) GetAccountByEmail(ctx context.Context, in *userclient.GetAccountByEmailRequest, _ ...grpc.CallOption) (*userclient.UserResponse, error) {
+	return l.server.GetAccountByEmail(ctx, in)
+}
+
+func (l *localUsers) ExistsAccountByEmail(ctx context.Context, in *userclient.ExistsAccountByEmailRequest, _ ...grpc.CallOption) (*userclient.ExistsAccountByEmailResponse, error) {
+	return l.server.ExistsAccountByEmail(ctx, in)
+}
+
+func (l *localUsers) SetAccountEmailVerified(ctx context.Context, in *userclient.SetAccountEmailVerifiedRequest, _ ...grpc.CallOption) (*userclient.UserResponse, error) {
+	return l.server.SetAccountEmailVerified(ctx, in)
 }
 
 func (l *localUsers) GetUserByID(ctx context.Context, in *userclient.GetUserByIDRequest, _ ...grpc.CallOption) (*userclient.UserResponse, error) {
@@ -64,3 +76,4 @@ func (l *localUsers) CreateTestAccount(ctx context.Context, in *userclient.Creat
 }
 
 var _ userclient.User = (*localUsers)(nil)
+var _ userclient.AccountDirectory = (*localUsers)(nil)

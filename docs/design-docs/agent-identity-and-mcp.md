@@ -1,6 +1,6 @@
 # Agent 一等公民身份与 MCP Gateway 设计
 
-> 状态：设计确认（P0 未实施）
+> 状态：P0 已实施（2026-12-04）；P1+ 仍为设计
 > 关联：#704、public-id、gateway-split
 > 决策：Agent 独立账号；同一邮箱可同时存在 1 个人类 + 1 个 Agent；Agent 注册需邮箱验证；Agent 与人类在消息/群/好友模型中对等。
 
@@ -241,7 +241,97 @@ mcp_tool_calls      account_id, tool, args_digest, status, duration_ms, trace_id
 - 回滚：恢复全局唯一索引需先清理同邮箱 Agent；应用回退到按 email 单类型查询；
 - MCP 为新增入口，回滚只需下线 `mcp-gateway` 与 OAuth 路由。
 
-## 11. 待定
+## 11. P0 实施结果（2026-12-04）
+
+### 11.1 账号类型
+
+`accounts.account_type` 的既有取值**保持不变**（0=admin、1=user、2=agent、3=test），
+没有重排、没有回写。新增逻辑分类：
+
+| account_type | logical kind | public_id 前缀 |
+|---|---|---|
+| 0 admin / 1 user / 3 test | human | `hum_` |
+| 2 agent | agent | `agt_` |
+
+- 常量单一来源：`pkg/model/account_type.go`（`AccountTypeDB*`、`AccountKind`、
+  `AccountKindForDB`），identity 域与 auth 鉴权域只做别名，不再出现裸数字。
+- `CreateUser` 按 logical kind mint `hum_`/`agt_`；Agent 在同一事务内写
+  `agent_profiles`。历史 `agents` 表（agent-rpc 注册表）保留不动，P0 不写它；
+  新的 Agent 身份资料以 `agent_profiles` 为准。
+
+### 11.2 邮箱唯一性
+
+迁移 `032_agent_identity.sql`（详见
+[agent-identity-p0-migration.md](./agent-identity-p0-migration.md)）：
+
+- 删除 `accounts_email_normalized_uniq`；
+- 新建 `accounts_account_type_email_uniq`，键为
+  `(case account_type=2 then 'agent' else 'human' end, email_normalized)`；
+- 同一邮箱允许 1 个人类 + 1 个 Agent，同类内仍唯一；
+- 迁移内置查重、可重复执行、单文件事务；回滚脚本与上线检查见迁移说明。
+
+### 11.3 identity-rpc
+
+- user.v1 新增 `GetAccountByEmail` / `ExistsAccountByEmail`（`account_type` 必填）与
+  `SetAccountEmailVerified`；旧 `GetUserByEmail` / `ExistsByEmail` 标记 deprecated、
+  保留一个发布周期：同邮箱 human+agent 时 `GetUserByEmail` 优先返回 human，
+  仅有 Agent 时回退到 Agent（保留 032 之前的可查性）；`ExistsByEmail` 对任一类型
+  都返回 true。新调用方必须使用 typed API。
+- auth.v1 新增 `RegisterAgent` / `LoginAgent` / `VerifyAgentEmail` /
+  `ResendAgentVerification` / `RequestAgentPasswordReset` / `ResetAgentPassword` /
+  `RotateAgentCredential` / `RevokeAgentCredential`。
+- 注册 Agent：创建未验证账号（`email_verified_at = null`）→ 密码凭据 →
+  `agent_credentials`（`client_id = agt_ public_id`，bcrypt secret）→ 发送验证码。
+  响应不含 token；`client_secret` 只返回一次。
+- 登录 Agent：`account_type=agent` 内查凭据；`email_verified_at` 为空直接
+  `Unauthenticated("email is not verified")`。
+- 验证/重发/忘记密码用独立 `purpose`（2/3）隔离同邮箱人类/Agent 的验证码；
+  重发与忘记密码对不存在的邮箱返回同样的成功形状，避免枚举。
+- 旧人类注册/登录路径改为只查 human 类型；人类注册不再因为同邮箱存在 Agent 而失败。
+
+### 11.4 JWT 与 ctxuser
+
+- JWT payload 增加 `typ`（`human`/`agent`）和镜像 claim `account_type`；
+- 旧 token 无 `typ` 解析为 `human`；`Issue`/`IssueWithPublicID` 默认 human；
+- `pkg/ctxuser` 暴露 `AccountType(ctx)` / `IsAgent(ctx)` / `AccountTypeClaim`；
+  网关 `WithClaims` 注入 `account_type`，handler 无需解析 token。
+
+### 11.5 HTTP / web
+
+新增公开路由（api-gateway 路由表，两处副本保持一致）：
+
+```
+POST /agent/auth/register
+POST /agent/auth/login
+POST /agent/auth/verify-email
+POST /agent/auth/resend-verification
+POST /agent/auth/forgot-password
+POST /agent/auth/reset-password
+POST /agent/credentials/rotate     # 需登录；Agent 自己或 admin
+POST /agent/credentials/revoke     # 需登录；Agent 自己或 admin
+```
+
+人类 `/auth/*` 与既有路由不变。web 新增 `/agent`、`/agent/register` 页面与
+`src/api/agentAuth.ts`，复用 AuthContext 的 session；未修改 `AdminConsole.tsx`
+与 admin 后端。
+
+### 11.6 测试
+
+- migration：幂等、旧索引删除/新索引生效、同类邮箱唯一、同类可并存、
+  `account_type` 不被改写（`db` + `identity/user/model` integration）；
+- 账号：同邮箱 human+agent、`hum_`/`agt_` 前缀、Agent profile 行；
+- 认证：验证前不能登录、JWT `typ=agent`、旧 token 视为 human；
+- 凭证：secret 只存哈希、轮换使旧 secret 失效、撤销后 active 查询失效；
+- 兼容：旧 `GetUserByEmail` 只返回 human；人类 `/auth/*` 单测保持通过。
+
+### 11.7 未做（P1+）
+
+- OAuth 2.1 AS（`client_credentials` / PKCE / refresh）与 MCP Gateway/tools；
+- Agent 能力检索、presence、任务工具；
+- admin 前端的 Agent 凭证管理页（本轮只提供 RPC/HTTP 能力，不改 AdminConsole）；
+- Agent 删除/禁用时的全量 token/secret 撤销编排（表结构已支持 `revoked_at`）。
+
+## 12. 待定
 
 - Agent 是否需要独立的"能力标签"检索（P2 再定）；
 - `send_task` 是否引入独立任务表，还是复用消息 + 状态机；

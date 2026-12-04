@@ -51,7 +51,7 @@ func (l *RegisterLogic) Register(in *auth.RegisterRequest) (*auth.AuthResponse, 
 	if err := l.ensureEmailAvailable(email); err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	verifiedAt, err := l.consumeRegistrationEmailCode(email, code)
+	verifiedAt, err := consumeEmailCode(l.ctx, l.svcCtx, model.EmailVerificationPurposeRegister, email, code)
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
@@ -98,13 +98,15 @@ func (l *RegisterLogic) ensureEmailAvailable(email string) error {
 	return nil
 }
 
-// consumeRegistrationEmailCode 校验并消费注册邮箱验证码，返回验证完成时间。
-func (l *RegisterLogic) consumeRegistrationEmailCode(email string, code string) (time.Time, error) {
+// consumeEmailCode 校验并消费指定用途的邮箱验证码，返回验证完成时间。
+// 人类注册（purpose=1）与 Agent 注册/重置（purpose=2/3）共用，但用 purpose
+// 隔离，保证同一邮箱的人类/Agent 验证码互不影响。
+func consumeEmailCode(ctx context.Context, svcCtx *svc.ServiceContext, purpose int64, email string, code string) (time.Time, error) {
 	if err := validateVerificationCodeFormat(code); err != nil {
 		return time.Time{}, err
 	}
 	now := time.Now().UTC()
-	verification, err := l.svcCtx.EmailVerifications.Latest(l.ctx, model.EmailVerificationPurposeRegister, email)
+	verification, err := svcCtx.EmailVerifications.Latest(ctx, purpose, email)
 	if err != nil {
 		if errors.Is(err, model.ErrNotFound) {
 			return time.Time{}, apperror.InvalidArgument("email verification code is invalid or expired")
@@ -118,7 +120,7 @@ func (l *RegisterLogic) consumeRegistrationEmailCode(email string, code string) 
 		return time.Time{}, apperror.RateLimited("email verification attempts exceeded")
 	}
 	if !verifyPassword(code, verification.CodeHash, verification.CodeHashAlgo) {
-		attempts, err := l.svcCtx.EmailVerifications.IncrementAttempts(l.ctx, verification.Id, now)
+		attempts, err := svcCtx.EmailVerifications.IncrementAttempts(ctx, verification.Id, now)
 		if err != nil {
 			return time.Time{}, err
 		}
@@ -127,7 +129,7 @@ func (l *RegisterLogic) consumeRegistrationEmailCode(email string, code string) 
 		}
 		return time.Time{}, apperror.InvalidArgument("email verification code is invalid or expired")
 	}
-	consumedAt, err := l.svcCtx.EmailVerifications.Consume(l.ctx, verification.Id, now)
+	consumedAt, err := svcCtx.EmailVerifications.Consume(ctx, verification.Id, now)
 	if err != nil {
 		if errors.Is(err, model.ErrNotFound) {
 			return time.Time{}, apperror.InvalidArgument("email verification code is invalid or expired")

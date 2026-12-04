@@ -36,6 +36,7 @@ import (
 const (
 	UserIDClaim       = ctxuser.UserIDClaim
 	PublicUserIDClaim = ctxuser.PublicUserIDClaim
+	AccountTypeClaim  = ctxuser.AccountTypeClaim
 	SessionIDClaim    = "session_id"
 	DeviceClaim       = "device_type"
 )
@@ -141,6 +142,7 @@ func WithClaims(ctx context.Context, claims token.Claims) context.Context {
 		publicUserID = claims.UserID
 	}
 	ctx = context.WithValue(ctx, PublicUserIDClaim, publicUserID)
+	ctx = context.WithValue(ctx, AccountTypeClaim, claims.Kind())
 	ctx = context.WithValue(ctx, SessionIDClaim, claims.JTI)
 	ctx = context.WithValue(ctx, DeviceClaim, claims.Device)
 	return ctx

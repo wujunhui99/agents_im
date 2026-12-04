@@ -3,14 +3,16 @@ package model
 import (
 	"context"
 
+	sharemodel "github.com/wujunhui99/agents_im/pkg/model"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-// accounts.account_type 的 DB 整型取值（smallint）。单一来源在 user 域
-// `service/identity/rpc/internal/user/model/vars.go`；这里是跨域鉴权读所需的本地副本。
+// accounts.account_type 的 DB 整型取值（smallint）。单一来源是 pkg/model；
+// 这里是跨域鉴权读所需的本地别名（禁止裸数字）。
 const (
-	AccountTypeDBAdmin int64 = 0
-	AccountTypeDBTest  int64 = 3
+	AccountTypeDBAdmin = sharemodel.AccountTypeDBAdmin
+	AccountTypeDBAgent = sharemodel.AccountTypeDBAgent
+	AccountTypeDBTest  = sharemodel.AccountTypeDBTest
 )
 
 // AccountsGuardModel 是跨域鉴权读（keystone 例外）：accounts 是 user 域的表，

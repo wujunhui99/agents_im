@@ -1,5 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createAuthApi, type AuthResponse, type RegistrationEmailCodeData } from '../api/auth';
+import {
+  createAgentAuthApi,
+  type AgentEmailCodeData,
+  type AgentRegisterRequest,
+  type AgentRegisterResponse,
+  type AgentResetPasswordData,
+  type AgentVerifyEmailResponse,
+} from '../api/agentAuth';
 import { ApiError, createApiClient } from '../api/client';
 import { clearStoredSession, readStoredSession, writeStoredSession, type AuthSession, type AuthUser } from './session';
 import { emailHandle } from '../utils/profileDisplay';
@@ -14,12 +22,20 @@ type RegisterInput = LoginInput & {
   displayName: string;
 };
 
+type AgentLoginInput = LoginInput;
+
 type AuthContextValue = {
   session: AuthSession | null;
   authPrompt: string;
   login(input: LoginInput): Promise<AuthSession>;
   register(input: RegisterInput): Promise<AuthSession>;
   requestRegistrationEmailCode(email: string): Promise<RegistrationEmailCodeData>;
+  loginAgent(input: AgentLoginInput): Promise<AuthSession>;
+  registerAgent(input: AgentRegisterRequest): Promise<AgentRegisterResponse>;
+  verifyAgentEmail(email: string, code: string): Promise<AgentVerifyEmailResponse>;
+  resendAgentVerification(email: string): Promise<AgentEmailCodeData>;
+  requestAgentPasswordReset(email: string): Promise<AgentEmailCodeData>;
+  resetAgentPassword(email: string, code: string, password: string): Promise<AgentResetPasswordData>;
   updateSessionUser(input: Partial<AuthUser>): void;
   logout(): void;
   handleAuthFailure(input?: AuthFailureInput): void;
@@ -46,6 +62,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ),
     [session?.token],
   );
+  const agentApi = useMemo(
+    () =>
+      createAgentAuthApi(
+        createApiClient({
+          getToken: () => session?.token,
+        }),
+      ),
+    [session?.token],
+  );
 
   useEffect(() => {
     sessionRef.current = session;
@@ -63,6 +88,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function requestRegistrationEmailCode(email: string) {
     return api.requestRegistrationEmailCode(email);
+  }
+
+  async function loginAgent(input: AgentLoginInput) {
+    const response = await agentApi.login(input);
+    return persistSession(toSession(response));
+  }
+
+  async function registerAgent(input: AgentRegisterRequest) {
+    return agentApi.register(input);
+  }
+
+  async function verifyAgentEmail(email: string, code: string) {
+    return agentApi.verifyEmail({ email, code });
+  }
+
+  async function resendAgentVerification(email: string) {
+    return agentApi.resendVerification(email);
+  }
+
+  async function requestAgentPasswordReset(email: string) {
+    return agentApi.forgotPassword(email);
+  }
+
+  async function resetAgentPassword(email: string, code: string, password: string) {
+    return agentApi.resetPassword({ email, code, password });
   }
 
   function logout() {
@@ -118,11 +168,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       register,
       requestRegistrationEmailCode,
+      loginAgent,
+      registerAgent,
+      verifyAgentEmail,
+      resendAgentVerification,
+      requestAgentPasswordReset,
+      resetAgentPassword,
       updateSessionUser,
       logout,
       handleAuthFailure,
     }),
-    [authPrompt, handleAuthFailure, session],
+    [
+      authPrompt,
+      handleAuthFailure,
+      session,
+      login,
+      register,
+      requestRegistrationEmailCode,
+      loginAgent,
+      registerAgent,
+      verifyAgentEmail,
+      resendAgentVerification,
+      requestAgentPasswordReset,
+      resetAgentPassword,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

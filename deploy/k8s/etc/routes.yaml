@@ -79,6 +79,61 @@ routes:
     handler: auth.validate_token
     auth: public
 
+  # ---- agent auth（公开：注册/登录/验证/重置；凭证接口需登录）----
+  - id: agent-register
+    method: POST
+    path: /agent/auth/register
+    kind: handler
+    handler: agent.register
+    auth: public
+
+  - id: agent-login
+    method: POST
+    path: /agent/auth/login
+    kind: handler
+    handler: agent.login
+    auth: public
+
+  - id: agent-verify-email
+    method: POST
+    path: /agent/auth/verify-email
+    kind: handler
+    handler: agent.verify_email
+    auth: public
+
+  - id: agent-resend-verification
+    method: POST
+    path: /agent/auth/resend-verification
+    kind: handler
+    handler: agent.resend_verification
+    auth: public
+
+  - id: agent-forgot-password
+    method: POST
+    path: /agent/auth/forgot-password
+    kind: handler
+    handler: agent.forgot_password
+    auth: public
+
+  - id: agent-reset-password
+    method: POST
+    path: /agent/auth/reset-password
+    kind: handler
+    handler: agent.reset_password
+    auth: public
+
+  - id: agent-credential-rotate
+    method: POST
+    path: /agent/credentials/rotate
+    kind: handler
+    handler: agent.credential_rotate
+
+  - id: agent-credential-revoke
+    method: POST
+    path: /agent/credentials/revoke
+    kind: handler
+    handler: agent.credential_revoke
+
   # ---- user：/me 需要登录；账号查询/创建保持原样（公开）----
   - id: user-get-me
     method: GET
