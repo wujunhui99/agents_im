@@ -1,0 +1,200 @@
+# Isolated copy of the agents_im application stack.
+#
+# This is a *selective* kustomize overlay: only the base files needed to exercise
+# /readyz, MCP, messages and unread state are included. Ingresses, cert-manager,
+# observability, the Rust wsfanout prototype and the production middleware are
+# intentionally NOT referenced, so they cannot leak into agents-im-chaos.
+#
+# Because the overlay borrows files from `deploy/k8s`, build it with:
+#
+#   kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/chaos/app
+#
+# or use `deploy/chaos/render.sh`, which also validates that the render stays
+# namespace-isolated.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: agents-im-chaos
+
+resources:
+  # Base building blocks, re-namespaced by the transformer above.
+  - ../../k8s/configmap.yaml
+  - ../../k8s/services.yaml
+  - ../../k8s/rbac.yaml
+  - ../../k8s/deployments.yaml
+
+configMapGenerator:
+  # Same keys as deploy/k8s/kustomization.yaml. `etc/msg-rpc.yaml` is the local
+  # copy whose only difference is the namespaced gateway headless Service.
+  - name: agents-im-etc
+    namespace: agents-im-chaos
+    files:
+      - ../../k8s/etc/identity-rpc.yaml
+      - ../../k8s/etc/social-rpc.yaml
+      - ../../k8s/etc/api-gateway.yaml
+      - ../../k8s/etc/msg-gateway.yaml
+      - etc/msg-rpc.yaml
+      - ../../k8s/etc/mcp-gateway.yaml
+      - ../../k8s/etc/oauth.yaml
+      - ../../k8s/etc/resource-rpc.yaml
+      - ../../k8s/etc/admin-rpc.yaml
+      - ../../k8s/etc/credit.yaml
+  - name: agents-im-routes
+    namespace: agents-im-chaos
+    files:
+      - ../../k8s/routes.yaml
+
+generatorOptions:
+  disableNameSuffixHash: true
+
+# ${CHAOS_IMAGE_TAG} is substituted by render.sh (and only that variable).
+images:
+  - name: ghcr.io/wujunhui99/agents_im/api-gateway
+    newTag: ${CHAOS_IMAGE_TAG}
+  - name: ghcr.io/wujunhui99/agents_im/msg-gateway
+    newTag: ${CHAOS_IMAGE_TAG}
+  - name: ghcr.io/wujunhui99/agents_im/mcp-gateway
+    newTag: ${CHAOS_IMAGE_TAG}
+  - name: ghcr.io/wujunhui99/agents_im/identity-rpc
+    newTag: ${CHAOS_IMAGE_TAG}
+  - name: ghcr.io/wujunhui99/agents_im/social-rpc
+    newTag: ${CHAOS_IMAGE_TAG}
+  - name: ghcr.io/wujunhui99/agents_im/msg-rpc
+    newTag: ${CHAOS_IMAGE_TAG}
+  - name: ghcr.io/wujunhui99/agents_im/oauth
+    newTag: ${CHAOS_IMAGE_TAG}
+  - name: ghcr.io/wujunhui99/agents_im/admin-rpc
+    newTag: ${CHAOS_IMAGE_TAG}
+  - name: ghcr.io/wujunhui99/agents_im/resource-rpc
+    newTag: ${CHAOS_IMAGE_TAG}
+  - name: ghcr.io/wujunhui99/agents_im/credit
+    newTag: ${CHAOS_IMAGE_TAG}
+  - name: ghcr.io/wujunhui99/agents_im/web
+    newTag: ${CHAOS_IMAGE_TAG}
+
+patches:
+  # ---- hard safety: no host networking, no NodePort, no production endpoints ----
+  # Every base Deployment that used hostNetwork would otherwise bind the same
+  # 8080/8084/9090... ports as production on this single node.
+  - target:
+      kind: Deployment
+    patch: |-
+      - op: add
+        path: /spec/template/spec/hostNetwork
+        value: false
+      - op: add
+        path: /spec/template/spec/dnsPolicy
+        value: ClusterFirst
+      # Same pull secret name as deploy/k8s; render.sh requires it to exist in
+      # the chaos namespace before applying (see runbook prerequisites).
+      - op: add
+        path: /spec/template/spec/imagePullSecrets
+        value:
+          - name: ghcr-pull-secret
+
+  # The base web Service is NodePort 30080, which is a node-wide port owned by
+  # production. Keep the Service but make it cluster-internal and port-free.
+  - target:
+      kind: Service
+      name: web
+    patch: |-
+      - op: replace
+        path: /spec/type
+        value: ClusterIP
+      - op: remove
+        path: /spec/ports/0/nodePort
+
+  # Base Services whose workloads are not part of the drill (or are replaced by
+  # chaos-postgres/chaos-redis) must not linger as dead selectors.
+  - target:
+      kind: Service
+      name: postgres
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: postgres
+        namespace: agents-im-chaos
+  - target:
+      kind: Service
+      name: redis
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: redis
+        namespace: agents-im-chaos
+
+  # ---- keep the drill small: only the request path is needed ----
+  - target:
+      kind: Deployment
+      name: web
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 0
+  - target:
+      kind: Deployment
+      name: resource-rpc
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 0
+  - target:
+      kind: Deployment
+      name: credit
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 0
+  - target:
+      kind: Deployment
+      name: agents-im-minio-proxy
+    patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: agents-im-minio-proxy
+        namespace: agents-im-chaos
+
+  # Trim the two edge gateways' memory ceiling so the namespace's
+  # `limits.memory: 3Gi` quota fits all drill pods with headroom. Sum after
+  # this patch: 6x256Mi (small services) + 2x384Mi (gateways) + 640Mi
+  # (PG/Redis/Toxiproxy) = 2944Mi < 3072Mi.
+  - target:
+      kind: Deployment
+      name: api-gateway
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/memory
+        value: 384Mi
+  - target:
+      kind: Deployment
+      name: msg-gateway
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/memory
+        value: 384Mi
+
+  # ---- point the app at the in-namespace Toxiproxy ----
+  - target:
+      kind: ConfigMap
+      name: agents-im-config
+    patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: agents-im-config
+        namespace: agents-im-chaos
+      data:
+        AGENTS_IM_ENV: "chaos"
+        REDIS_ADDR: "toxiproxy.agents-im-chaos.svc.cluster.local:16379"
+        GATEWAY_WS_ALLOWED_ORIGINS: "http://127.0.0.1:5173,http://localhost:5173"
+        # Keep ingress/HTTP fetch paths inside the drill; no external providers.
+        GOOGLE_CLIENT_ID: ""
+        GITHUB_CLIENT_ID: ""
+        DEEPSEEK_BASE_URL: ""
+        DEEPSEEK_MODEL: ""

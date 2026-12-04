@@ -1,0 +1,44 @@
+# Chaos Mesh variant of "PostgreSQL unreachable for 30s".
+#
+# Path under test: drill app pods -> Toxiproxy -> chaos-postgres.
+# The selected pod is the in-namespace Toxiproxy, and the target is the
+# in-namespace ephemeral PostgreSQL. Production `agents-im` is never selected:
+# both the source and target selectors are pinned to `agents-im-chaos`.
+#
+# `direction: to` drops only Toxiproxy -> PostgreSQL packets. The PostgreSQL
+# readiness probe (kubelet -> pod) is therefore unaffected, which simulates a
+# network partition between the app and a healthy database rather than a
+# crash-looping/NotReady database.
+#
+# Use ONE injector per drill. Apply this only when the Toxiproxy path is active
+# and no Toxiproxy toxic is configured. Duration auto-expires; the CR stays in
+# phase Finished and is deleted by the runbook rollback.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata:
+  name: drill-pg-outage-30s
+  namespace: agents-im-chaos
+  labels:
+    app.kubernetes.io/part-of: agents-im
+    app.kubernetes.io/component: chaos-drill
+    chaos.agents-im/drill: pg-outage
+  annotations:
+    chaos.agents-im/expected-duration: "30s"
+    chaos.agents-im/scope: "agents-im-chaos only"
+spec:
+  action: partition
+  mode: all
+  selector:
+    namespaces:
+      - agents-im-chaos
+    labelSelectors:
+      app: toxiproxy
+  direction: to
+  target:
+    mode: all
+    selector:
+      namespaces:
+        - agents-im-chaos
+      labelSelectors:
+        app: chaos-postgres
+  duration: "30s"
