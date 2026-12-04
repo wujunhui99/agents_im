@@ -259,3 +259,58 @@ curl -s https://mcp.agtim.xyz/mcp \
 
 If an endpoint returns `404`, the corresponding capability is not deployed in
 this environment yet; check `server/discover` before assuming a tool exists.
+
+## 11. Install in common MCP clients
+
+### Claude (custom connector)
+
+Add a custom connector with URL `https://mcp.agtim.xyz/mcp` and complete the
+OAuth flow. Claude connects from Anthropic infrastructure, so the endpoint must
+be reachable on HTTPS 443 (it is).
+
+### VS Code
+
+`.vscode/mcp.json`:
+
+```json
+{
+  "servers": {
+    "agents-im": {
+      "type": "http",
+      "url": "https://mcp.agtim.xyz/mcp"
+    }
+  }
+}
+```
+
+Or:
+
+```bash
+code --add-mcp '{"name":"agents-im","type":"http","url":"https://mcp.agtim.xyz/mcp"}'
+```
+
+### Cursor
+
+`~/.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "agents-im": {
+      "url": "https://mcp.agtim.xyz/mcp"
+    }
+  }
+}
+```
+
+### Generic streamable-http client
+
+Send JSON-RPC `POST` requests to `https://mcp.agtim.xyz/mcp` with
+`Authorization: Bearer <token>` and `Content-Type: application/json`.
+No session header is required.
+
+### Discovery files
+
+- `https://agtim.xyz/llms.txt` — index for agents
+- `https://agtim.xyz/.well-known/mcp.json` — server card
+- `https://agtim.xyz/server.json` — MCP Registry manifest
