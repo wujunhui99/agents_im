@@ -9,11 +9,23 @@ type ListItemProps = {
   onClick?: () => void;
   ariaLabel?: string;
   ariaDisabled?: boolean;
+  /** 渲染为原生 disabled button（仍保留可读文本，但不进入 Tab 焦点）。 */
+  disabled?: boolean;
 };
 
-export function ListItem({ leading, headline, supportingText, trailing, className = '', onClick, ariaLabel, ariaDisabled }: ListItemProps) {
+export function ListItem({
+  leading,
+  headline,
+  supportingText,
+  trailing,
+  className = '',
+  onClick,
+  ariaLabel,
+  ariaDisabled,
+  disabled = false,
+}: ListItemProps) {
   const classes = ['md-list-item', className].filter(Boolean).join(' ');
-  const ariaDisabledValue = ariaDisabled ? true : undefined;
+  const ariaDisabledValue = ariaDisabled || disabled ? true : undefined;
   const content = (
     <>
       {leading ? <span className="md-list-item-leading">{leading}</span> : null}
@@ -25,9 +37,16 @@ export function ListItem({ leading, headline, supportingText, trailing, classNam
     </>
   );
 
-  if (onClick) {
+  if (onClick || disabled) {
     return (
-      <button type="button" className={classes} aria-label={ariaLabel} aria-disabled={ariaDisabledValue} onClick={onClick}>
+      <button
+        type="button"
+        className={classes}
+        aria-label={ariaLabel}
+        aria-disabled={ariaDisabledValue}
+        disabled={disabled}
+        onClick={onClick}
+      >
         {content}
       </button>
     );

@@ -104,8 +104,28 @@ describe('OrganizationsPage', () => {
     expect(await screen.findByText('Agents Team')).toBeInTheDocument();
     expect(screen.getByText(/个人模式：单聊与独立群完整可用/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: '切换' }));
+    await user.click(screen.getByRole('button', { name: /切换到 Agents Team/ }));
     expect(onSelectOrganization).toHaveBeenCalledWith({ id: organization.org_id, name: organization.name });
+  });
+
+  it('distinguishes duplicate organization names by short id in row and switch labels', async () => {
+    const duplicate: Organization = {
+      ...organization,
+      org_id: 'org_0000000000000000000002',
+      invite_code: 'invite-code-2',
+    };
+    const api = makeApi({
+      listOrganizations: vi.fn(async () => ({ organizations: [organization, duplicate] })),
+    });
+
+    render(<OrganizationsPage api={api} context={null} onSelectOrganization={vi.fn()} />);
+
+    await screen.findAllByText('Agents Team');
+    const switches = screen.getAllByRole('button', { name: /切换到 Agents Team/ });
+    expect(switches).toHaveLength(2);
+    expect(switches[0]).toHaveAttribute('aria-label', '切换到 Agents Team（ID 00000001）');
+    expect(switches[1]).toHaveAttribute('aria-label', '切换到 Agents Team（ID 00000002）');
+    expect(screen.getAllByText(/ID 0000000[12]/)).toHaveLength(2);
   });
 
   it('clears a stale organization context when the account is no longer a member', async () => {

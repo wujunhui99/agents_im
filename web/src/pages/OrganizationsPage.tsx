@@ -20,6 +20,13 @@ type OrganizationsPageProps = {
 
 const memberPageSize = 50;
 
+// 组织允许重名：列表与 aria-label 都带上短 id，保证两个同名组织的
+// 打开/切换按钮可被人和自动化唯一区分。
+function shortOrgId(orgId: string) {
+  const trimmed = orgId.trim();
+  return trimmed.length > 8 ? trimmed.slice(-8) : trimmed;
+}
+
 function memberName(member: OrganizationMember): string {
   return member.display_name?.trim() || member.name?.trim() || member.account_id;
 }
@@ -314,9 +321,15 @@ export function OrganizationsPage({ api = createOrganizationsApi(), context, onS
           {organizations.map((org) => {
             const isActive = context?.id === org.org_id;
             const isSelected = selected?.org_id === org.org_id;
+            const orgId = shortOrgId(org.org_id);
             return (
               <li key={org.org_id} className={isSelected ? 'org-list-item org-list-item-selected' : 'org-list-item'}>
-                <button type="button" className="org-list-button" onClick={() => void openOrganization(org.org_id)}>
+                <button
+                  type="button"
+                  className="org-list-button"
+                  aria-label={t('organizations.item.openAria', { name: org.name, id: orgId })}
+                  onClick={() => void openOrganization(org.org_id)}
+                >
                   <Avatar label={org.name.slice(0, 1)} color="blue" />
                   <span className="org-list-copy">
                     <strong>{org.name}</strong>
@@ -326,6 +339,7 @@ export function OrganizationsPage({ api = createOrganizationsApi(), context, onS
                         max: formatNumber(org.max_members),
                         role: org.current_user_role ?? 'member',
                       })}
+                      {` · ${t('organizations.item.id', { id: orgId })}`}
                       {isActive ? ` · ${t('organizations.item.current')}` : ''}
                     </span>
                   </span>
@@ -333,6 +347,11 @@ export function OrganizationsPage({ api = createOrganizationsApi(), context, onS
                 <Button
                   variant={isActive ? 'tonal' : 'outlined'}
                   size="small"
+                  aria-label={
+                    isActive
+                      ? t('organizations.item.activeAria', { name: org.name, id: orgId })
+                      : t('organizations.item.switchAria', { name: org.name, id: orgId })
+                  }
                   onClick={() => onSelectOrganization({ id: org.org_id, name: org.name })}
                 >
                   {isActive ? t('organizations.item.active') : t('organizations.item.switch')}

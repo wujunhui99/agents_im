@@ -184,6 +184,12 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
     });
   }, []);
 
+  // 浏览器标题随 tab 与语言变化，便于多标签页/自动化区分当前页面。
+  useEffect(() => {
+    const label = appRoute === 'feedback' ? t('me.feedback.title') : t(`nav.${activeTab}`);
+    document.title = `${label} · ${t('common.app.name')}`;
+  }, [activeTab, appRoute, t]);
+
   const handleConversationChange = useCallback((conversationId: string | null) => {
     webMcpStateRef.current = { ...webMcpStateRef.current, conversation_id: conversationId };
   }, []);
@@ -466,6 +472,11 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
     displayName.trim() !== '' &&
     password !== '';
   const isSubmitDisabled = submitting || (isRegister && !canSubmitRegister);
+
+  useEffect(() => {
+    const titleKey = adminMode ? 'auth.admin.title' : isRegister ? 'auth.register.title' : 'auth.login.title';
+    document.title = t(titleKey);
+  }, [adminMode, isRegister, t]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -766,17 +777,13 @@ function renderPage(
   }
 
   return (
-    <>
-      <MePage
-        profile={currentUser}
-        onUpdateProfile={onUpdateProfile}
-        onUploadAvatar={onUploadAvatar}
-        onOpenFeedback={onOpenFeedback}
-      />
-      <Button variant="tonal" className="logout-button" onClick={onLogout}>
-        {t('me.logout')}
-      </Button>
-    </>
+    <MePage
+      profile={currentUser}
+      onUpdateProfile={onUpdateProfile}
+      onUploadAvatar={onUploadAvatar}
+      onOpenFeedback={onOpenFeedback}
+      onLogout={onLogout}
+    />
   );
 }
 

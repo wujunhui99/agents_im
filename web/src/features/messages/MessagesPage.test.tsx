@@ -2022,6 +2022,8 @@ describe('MessagesPage real API mode', () => {
     render(<MessagesPage currentUserId={currentUserId} messageApi={messageApi} userApi={createUserApi()} />);
 
     expect(await screen.findByText('暂无会话')).toBeInTheDocument();
+    // 空态只出现一次：顶部状态行不再重复渲染同一条文案。
+    expect(screen.getAllByText('暂无会话')).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: '发起聊天' }));
 
     expect(screen.getByRole('region', { name: '发起聊天' })).toBeInTheDocument();

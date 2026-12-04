@@ -291,6 +291,33 @@ describe('AdminConsole', () => {
     expect(screen.getByText(ALICE_CONVERSATION_ID)).toBeInTheDocument();
   });
 
+  it('formats dashboard totals with Intl thousands separators', async () => {
+    const adminApi = createAdminApi({
+      getDashboard: vi.fn(async () => ({
+        ...dashboard,
+        totals: { users: 311, conversations: 340, messages: 335348 },
+        recentConversations: [{ ...dashboard.recentConversations[0], maxSeq: 12345 }],
+      })),
+    });
+
+    render(<AdminConsole adminApi={adminApi} />);
+
+    expect(await screen.findByText('335,348')).toBeInTheDocument();
+    expect(screen.getByText(/12,345/)).toBeInTheDocument();
+    expect(screen.queryByText('335348')).not.toBeInTheDocument();
+  });
+
+  it('updates document.title per admin view with the management brand', async () => {
+    const user = userEvent.setup();
+    render(<AdminConsole adminApi={createAdminApi()} />);
+
+    await screen.findByRole('heading', { name: 'AgenticIM Management' });
+    expect(document.title).toBe('Dashboard · AgenticIM Management');
+
+    await user.click(screen.getByRole('button', { name: 'Config' }));
+    expect(document.title).toBe('Config · AgenticIM Management');
+  });
+
   it('loads messages after entering a public conversation id and shows msg_ server ids', async () => {
     const user = userEvent.setup();
     const adminApi = createAdminApi();
@@ -320,7 +347,7 @@ describe('AdminConsole', () => {
 
     const browseList = await screen.findByRole('table', { name: 'Conversation browse list' });
     expect(within(browseList).getByText(ALICE_CONVERSATION_ID)).toBeInTheDocument();
-    expect(within(browseList).getByText('max seq 2')).toBeInTheDocument();
+    expect(within(browseList).getByText('Max seq 2')).toBeInTheDocument();
     expect(within(browseList).getByText('AI response for inspector')).toBeInTheDocument();
     expect(within(browseList).getByText(/2026/)).toBeInTheDocument();
 
@@ -572,6 +599,33 @@ describe('AdminConsole config viewer', () => {
     expect(within(keys).getByText('64')).toBeInTheDocument();
     expect(within(keys).getAllByText('••••••••')).toHaveLength(2);
     expect(within(detail).queryByRole('button', { name: /复制/ })).not.toBeInTheDocument();
+  });
+
+  it('scrolls to the selected Secret detail and highlights the clicked row', async () => {
+    const user = userEvent.setup();
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    });
+    const adminApi = createAdminApi();
+
+    try {
+      render(<AdminConsole adminApi={adminApi} />);
+      await user.click(await screen.findByRole('button', { name: '配置' }));
+      await user.click(await screen.findByRole('tab', { name: 'Secrets' }));
+
+      const list = await screen.findByRole('table', { name: 'Secret list' });
+      const row = within(list).getByRole('button', { name: 'Open Secret agents-im-secrets' });
+      await user.click(row);
+
+      await screen.findByRole('region', { name: 'Secret detail' });
+      await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
+      expect(row).toHaveAttribute('aria-current', 'true');
+      expect(row).toHaveClass('admin-row-selected');
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    }
   });
 
   it('shows empty states for both configuration tabs', async () => {

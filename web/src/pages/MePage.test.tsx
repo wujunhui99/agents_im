@@ -29,15 +29,15 @@ describe('MePage', () => {
     expect(screen.getByText('地区：Shanghai')).toBeInTheDocument();
   });
 
-  it('keeps Me-scoped menu entries and marks placeholder entries as MVP except feedback', () => {
+  it('keeps Me-scoped menu entries and marks placeholder entries as coming soon except feedback', () => {
     render(<MePage profile={profile} onUpdateProfile={vi.fn()} onUploadAvatar={vi.fn()} />);
 
     expect(screen.getByText('服务')).toBeInTheDocument();
     expect(screen.getByText('收藏')).toBeInTheDocument();
     expect(screen.getByText('设置')).toBeInTheDocument();
-    expect(screen.getAllByText('MVP 占位')).toHaveLength(3);
+    expect(screen.getAllByText('即将上线')).toHaveLength(3);
     expect(screen.getByText('反馈')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /反馈.*MVP 占位/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /反馈.*即将上线/ })).not.toBeInTheDocument();
     expect(screen.queryByText('朋友圈')).not.toBeInTheDocument();
   });
 
@@ -94,4 +94,33 @@ describe('MePage', () => {
     expect(status).toHaveTextContent('object storage unavailable');
   });
 
+
+
+  it('shows a friendly placeholder instead of a dangling region label', () => {
+    render(
+      <MePage
+        profile={{ ...profile, region: '' }}
+        onUpdateProfile={vi.fn()}
+        onUploadAvatar={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('地区：未设置')).toBeInTheDocument();
+  });
+
+  it('exposes a visible 更多 section with an explicit collapse/expand control', async () => {
+    const user = userEvent.setup();
+    render(<MePage profile={profile} onUpdateProfile={vi.fn()} onUploadAvatar={vi.fn()} />);
+
+    expect(screen.getByRole('heading', { name: '更多' })).toBeInTheDocument();
+    const toggle = screen.getByRole('button', { name: '收起' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+    await user.click(toggle);
+    expect(screen.getByRole('button', { name: '展开' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('收藏')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '展开' }));
+    expect(screen.getByText('收藏')).toBeInTheDocument();
+  });
 });

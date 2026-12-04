@@ -55,9 +55,9 @@
 .content-area > .tab-panel {
   display: flex;
   flex-direction: column;
-  /* 兜底：即使某个页面没有自带滚动容器，面板本身也能滚动。 */
-  overflow-x: hidden;
-  overflow-y: auto;
+  /* 单一滚动容器：滚动交给页面自己的 .page-stack / .chat-window，
+     避免 tab-panel 与 page-stack 双层滚动导致的滚轮/焦点歧义。 */
+  overflow: hidden;
 }
 
 .content-area > .page-stack,

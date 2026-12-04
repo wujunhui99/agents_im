@@ -125,6 +125,29 @@
   font-size: var(--md-type-body-small);
 }
 
+.me-more-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  /* 在短视口下保持整卡高度，由 page-stack 统一滚动而不是压扁卡片。 */
+  flex-shrink: 0;
+}
+
+.me-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 18px;
+}
+
+.me-section-header h2 {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-label-medium);
+  font-weight: 650;
+}
+
 .logout-button {
   min-height: 44px;
   margin: 8px 16px 0;

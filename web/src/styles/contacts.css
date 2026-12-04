@@ -70,8 +70,22 @@
   display: grid;
   place-items: center;
   gap: 10px;
-  padding: 20px 16px;
+  margin: 6px 16px 0;
+  padding: 24px 16px;
   color: #7d828a;
+}
+
+.conversation-list-page {
+  gap: var(--md-space-2);
+}
+
+/* 空态吃掉剩余高度并垂直居中，避免列表下方留下约 220px 的死空白。 */
+.conversation-list-page .empty-state-action {
+  flex: 1 1 auto;
+  align-content: center;
+  justify-items: center;
+  margin: 6px 16px 0;
+  background: transparent;
 }
 
 .empty-state-action p {
@@ -80,6 +94,7 @@
 
 .action-row-disabled {
   opacity: 0.72;
+  cursor: default;
 }
 
 .action-row-disabled .row-main p {
@@ -228,4 +243,19 @@
 .discover-page,
 .me-page {
   padding-top: 10px;
+}
+
+.discover-header {
+  padding: 4px 18px 0;
+}
+
+.discover-header h1 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.discover-header p {
+  margin: 4px 0 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-body-small);
 }

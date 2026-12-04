@@ -80,6 +80,20 @@ describe('narrow viewport shell layout', () => {
     expect(getComputedStyle(content).overflow).toBe('hidden');
   });
 
+  it('leaves scrolling to the page stack instead of nesting two scroll containers', async () => {
+    installStyles();
+    renderShell();
+    await screen.findByText(/还没有组织/);
+
+    const panel = document.querySelector('.tab-panel') as HTMLElement;
+    const organizationPage = panel.querySelector('.organizations-page') as HTMLElement;
+
+    // tab-panel 只做布局；唯一滚动容器是 .page-stack。
+    expect(getComputedStyle(panel).overflow).toBe('hidden');
+    expect(getComputedStyle(organizationPage).overflowY).toBe('auto');
+    expect(stylesCss).toMatch(/\.content-area\s*>\s*\.tab-panel\s*{[^}]*overflow:\s*hidden/);
+  });
+
   it('keeps the organizations page as a scrollable page stack', async () => {
     installStyles();
     renderShell();
@@ -102,6 +116,13 @@ describe('narrow viewport shell layout', () => {
     expect(screen.getByRole('heading', { name: '我的组织' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '创建组织' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '用邀请码加入' })).toBeInTheDocument();
+  });
+
+  it('keeps the organization card header on one row on narrow viewports', () => {
+    // 390px 下「刷新」不再换行居中：标题与按钮同排，按钮不伸缩。
+    expect(stylesCss).toMatch(/@media \(max-width: 520px\)[\s\S]*?\.org-section-header\s*{[^}]*flex-wrap:\s*nowrap/);
+    expect(stylesCss).toMatch(/@media \(max-width: 520px\)[\s\S]*?\.org-section-header\s*\.md-button\s*{[^}]*flex:\s*0 0 auto/);
+    expect(stylesCss).not.toMatch(/\.org-context-row,\s*\n\s*\.org-section-header\s*{/);
   });
 
   it('uses dynamic viewport height with a vh fallback and no fixed 3-row frame grid', () => {
