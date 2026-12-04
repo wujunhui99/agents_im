@@ -100,6 +100,27 @@ describe('admin API adapter', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
+  it('fetches the read-only configuration resources', async () => {
+    const requested: string[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      requested.push(fetchPath(input));
+      return jsonResponse({ code: 'OK', message: 'ok', data: { items: [] } });
+    });
+    const api = createAdminApi(createApiClient({ fetchImpl }));
+
+    await api.listConfigMaps();
+    await api.getConfigMap('agents-im config');
+    await api.listSecrets();
+    await api.getSecret('agents-im-secrets');
+
+    expect(requested).toEqual([
+      '/admin/config/configmaps',
+      '/admin/config/configmaps/agents-im%20config',
+      '/admin/config/secrets',
+      '/admin/config/secrets/agents-im-secrets',
+    ]);
+  });
+
   it('surfaces the server error message from the envelope', async () => {
     const fetchImpl = vi.fn(async () =>
       jsonResponse({ code: 'UNAUTHENTICATED', message: 'token expired', data: null }, { status: 401 }),

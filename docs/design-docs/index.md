@@ -35,6 +35,7 @@
 - [gateway-push-delivery.md](./gateway-push-delivery.md)：Gateway push delivery 第一阶段 dispatcher、server push envelope 和 in-memory fanout
 - [gateway-split.md](./gateway-split.md)：把合并版 `service/gateway` 拆成无状态 `api-gateway`（REST BFF）与有状态 `msg-gateway`（WS + push gRPC）的边界、端口、配置、迁移与回滚（#704）
 - [admin-alignment.md](./admin-alignment.md)：admin console 对齐 email-only 身份与 public id（hum_/grp_/msg_）、下线 Task Reports/Observability、保留功能清单/API 变更/数据来源（issue #704）
+- [admin-config.md](./admin-config.md)：admin「配置」只读查看 ConfigMaps/Secrets、Secret 掩码与不返回值、in-cluster RBAC、审计与风险（issue #704）
 - [transfer-gateway-dispatcher.md](./transfer-gateway-dispatcher.md)：Transfer worker 到 Gateway delivery dispatcher 的本进程适配器契约
 - [message-delivery-reliability.md](./message-delivery-reliability.md)：MVP 投递尝试模型、状态流转和重试/失败记录规则
 - [gateway-presence-routing.md](./gateway-presence-routing.md)：Gateway 连接生命周期接入 PresenceStore，并为未来跨实例投递提供路由 metadata

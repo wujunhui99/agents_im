@@ -107,6 +107,20 @@ spec:
             name: api-gateway
             port:
               number: 8080
+      - path: /admin/config/configmaps
+        pathType: Prefix
+        backend:
+          service:
+            name: api-gateway
+            port:
+              number: 8080
+      - path: /admin/config/secrets
+        pathType: Prefix
+        backend:
+          service:
+            name: api-gateway
+            port:
+              number: 8080
       - path: /api/admin/feedback
         pathType: Prefix
         backend:

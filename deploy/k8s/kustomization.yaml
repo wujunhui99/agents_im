@@ -9,6 +9,7 @@ resources:
   # 日志 only：loki + alloy（7 天保留）。metrics/tracing/LLM 观测与 Grafana 已移除。
   - observability-logs.yaml
   - services.yaml
+  - rbac.yaml
   - deployments.yaml
   # Phase 1 Rust WebSocket fanout prototype (ports 8085/9102). Not behind Traefik.
   - wsfanout.yaml

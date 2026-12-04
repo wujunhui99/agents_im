@@ -419,6 +419,9 @@ spec:
     spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
+      # Admin HTTP API (including /admin/config/*) runs in this Deployment;
+      # the read-only ConfigMap/Secret Role is bound to this ServiceAccount.
+      serviceAccountName: agents-im-admin
       containers:
         - name: api-gateway
           image: ghcr.io/wujunhui99/agents_im/api-gateway:__IMAGE_TAG_REQUIRED__

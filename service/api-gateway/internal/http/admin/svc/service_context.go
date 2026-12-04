@@ -15,8 +15,10 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/model"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
 	"github.com/wujunhui99/agents_im/service/admin/rpc/adminclient"
+	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/audit"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/bootstrap"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/config"
+	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/kube"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/authclient"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 	adminpb "github.com/wujunhui99/agents_im_protocol/admin/v1"
@@ -43,6 +45,13 @@ type ServiceContext struct {
 	// DeviceAuth：admin 路由组中间件。先走 gateway/internal/auth 的 JWT + 活跃会话校验，
 	// 再过 admin 账号闸（经 admin-rpc 校验请求者是 admin）。健康检查/metrics 不挂此中间件。
 	DeviceAuth rest.Middleware
+	// ConfigReader 只读 agents-im 命名空间的 ConfigMaps/Secrets。它通过
+	// in-cluster ServiceAccount 访问 K8s API；本地开发缺少挂载时构造失败，
+	// 请求返回 503，而不是让进程 panic 或静默降级。
+	ConfigReader    kube.Reader
+	ConfigReaderErr error
+	// ConfigAudit 记录每次配置读取（结构化日志；不新建审计表）。
+	ConfigAudit *audit.Recorder
 }
 
 func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceContext, error) {
@@ -70,18 +79,26 @@ func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceCon
 		return nil, err
 	}
 	authRPC := authclient.NewAuth(authCli)
+	configReader, configReaderErr := kube.NewInClusterReader()
+	if configReaderErr != nil {
+		log.Printf("admin config viewer unavailable (not running in-cluster with agents-im-admin): %v", configReaderErr)
+	}
+
 	if created, err := bootstrap.EnsureAdminAccount(context.Background(), c.AdminBootstrap, userRPC, authRPC); err != nil {
 		return nil, fmt.Errorf("bootstrap admin account: %w", err)
 	} else if created {
 		log.Printf("admin bootstrap account ensured for email %q", c.AdminBootstrap.BootstrapEmail())
 	}
 	return &ServiceContext{
-		AdminConn:  cli.Conn(),
-		Config:     c,
-		AdminRPC:   adminRPC,
-		UserRPC:    userRPC,
-		AuthRPC:    authRPC,
-		DeviceAuth: chainMiddlewares(deviceAuth, adminOnlyMiddleware(adminRPC)),
+		AdminConn:       cli.Conn(),
+		Config:          c,
+		AdminRPC:        adminRPC,
+		UserRPC:         userRPC,
+		AuthRPC:         authRPC,
+		DeviceAuth:      chainMiddlewares(deviceAuth, adminOnlyMiddleware(adminRPC)),
+		ConfigReader:    configReader,
+		ConfigReaderErr: configReaderErr,
+		ConfigAudit:     audit.NewRecorder(),
 	}, nil
 }
 

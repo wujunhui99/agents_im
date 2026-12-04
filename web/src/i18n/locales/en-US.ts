@@ -320,6 +320,7 @@ export const enUS = {
   'admin.nav.conversation': 'Conversation',
   'admin.nav.users': 'Users',
   'admin.nav.feedback': 'Feedback',
+  'admin.nav.config': 'Config',
   'admin.brand.kicker': 'Management System',
   'admin.brand.title': 'AgenticIM Management',
   'admin.page.dashboard': 'Dashboard',

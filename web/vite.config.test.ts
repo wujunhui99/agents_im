@@ -8,6 +8,8 @@ describe('Vite local backend proxy', () => {
     // 单一 HTTP 入口：所有域前缀都指向 apigateway（默认 8080）。
     for (const prefix of [
       '/admin/dashboard',
+      '/admin/config/configmaps',
+      '/admin/config/secrets',
       '/admin/conversations',
       '/admin/users',
       '/admin/test-accounts',

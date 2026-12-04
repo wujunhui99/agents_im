@@ -322,6 +322,7 @@ export const zhCN = {
   'admin.nav.conversation': '会话',
   'admin.nav.users': '用户',
   'admin.nav.feedback': '反馈',
+  'admin.nav.config': '配置',
   'admin.brand.kicker': 'Management System',
   'admin.brand.title': 'AgenticIM Management',
   'admin.page.dashboard': '仪表盘',
