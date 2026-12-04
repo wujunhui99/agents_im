@@ -108,7 +108,6 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   const [pendingChatProfile, setPendingChatProfile] = useState<UserProfile | null>(null);
   const [pendingGroup, setPendingGroup] = useState<Group | null>(null);
   const [organizationContext, setOrganizationContext] = useState<OrganizationContext | null>(() => readOrganizationContext());
-  const activeLabel = useMemo(() => tabs.find((tab) => tab.key === activeTab)?.label ?? '消息', [activeTab]);
   const { handleAuthFailure, session, logout, updateSessionUser } = useAuth();
   const effectiveUserApi = useMemo(
     () =>
@@ -258,7 +257,6 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
     <main className="app-shell" aria-label="Agents IM Material 3-inspired 微信式主框架">
       <section className="phone-frame">
         <TopBar
-          title={activeLabel}
           onAdd={activeTab === 'messages' ? () => setStartChatSignal((current) => current + 1) : undefined}
         />
 

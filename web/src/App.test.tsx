@@ -208,7 +208,7 @@ describe('Auth flow', () => {
     await user.type(screen.getByLabelText('密码'), 'test-password');
     await user.click(screen.getByRole('button', { name: '登录' }));
 
-    expect(await screen.findByRole('heading', { name: '消息' })).toBeInTheDocument();
+    expect(await screen.findByRole('tabpanel', { name: '消息' })).toBeInTheDocument();
     // 登录前不再探测账号是否存在：避免向客户端泄露“邮箱已注册”。
     expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/users/exists'), expect.anything());
     expect(fetchMock).toHaveBeenCalledWith(
@@ -345,7 +345,7 @@ describe('Auth flow', () => {
     await user.type(screen.getByLabelText('验证码'), '123456');
     await user.click(screen.getByRole('button', { name: '注册并登录' }));
 
-    expect(await screen.findByRole('heading', { name: '消息' })).toBeInTheDocument();
+    expect(await screen.findByRole('tabpanel', { name: '消息' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /我的/i })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
       '/auth/register/email-code',
@@ -553,7 +553,7 @@ describe('Auth flow', () => {
 
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: '消息' })).toBeInTheDocument();
+    expect(await screen.findByRole('tabpanel', { name: '消息' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /消息/i })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'AgenticIM Management' })).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith('/conversations/seqs?conversationIds=', expect.anything());
@@ -772,19 +772,19 @@ describe('WeChat-inspired app shell', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    expect(screen.getByRole('heading', { name: '消息' })).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: '消息' })).toBeInTheDocument();
     expect(screen.getByText('暂无会话')).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: /联系人/i }));
-    expect(screen.getByRole('heading', { name: '联系人' })).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: '联系人' })).toBeInTheDocument();
     expect(screen.getByText('新的朋友')).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: /发现/i }));
-    expect(screen.getByRole('heading', { name: '发现' })).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: '发现' })).toBeInTheDocument();
     expect(screen.getByText('朋友圈')).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: /我的/i }));
-    expect(screen.getByRole('heading', { name: '我的' })).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: '我的' })).toBeInTheDocument();
     expect(screen.getAllByText(/alice@example.test/).length).toBeGreaterThan(0);
   });
 
@@ -798,10 +798,10 @@ describe('WeChat-inspired app shell', () => {
     render(<App />);
 
     await user.click(screen.getByRole('tab', { name: /联系人/i }));
-    expect(screen.getByRole('heading', { name: '联系人' })).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: '联系人' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: /我的/i }));
-    expect(screen.getByRole('heading', { name: '我的' })).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: '我的' })).toBeInTheDocument();
 
     const messagesPanel = getTabPanel('消息');
     const contactsPanel = getTabPanel('联系人');
@@ -1442,7 +1442,7 @@ describe('WeChat-inspired app shell', () => {
     render(<App initialUser={initialProfile} />);
 
     await user.click(screen.getByRole('tab', { name: /我的/i }));
-    expect(screen.getByRole('heading', { name: '我的' })).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: '我的' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: '意见反馈表单' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '反馈' }));
@@ -1457,7 +1457,7 @@ describe('WeChat-inspired app shell', () => {
     });
 
     await waitFor(() => expect(window.location.pathname).toBe('/'));
-    expect(await screen.findByRole('heading', { name: '我的' })).toBeInTheDocument();
+    expect(await screen.findByRole('tabpanel', { name: '我的' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /我的/i })).toBeInTheDocument();
   });
 
