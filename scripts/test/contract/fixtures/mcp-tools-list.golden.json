@@ -1,0 +1,785 @@
+{
+  "ttlMs": 300000,
+  "cacheScope": "public",
+  "tools": [
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:message.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "get_conversation_seqs"
+      },
+      "description": "Read the seq state (max/has-read/unread, last message) for specific conversations. `conversation_ids` must not be empty; use list_conversations for every conversation.",
+      "inputSchema": {
+        "properties": {
+          "conversation_ids": {
+            "description": "public conversation id: group:\u003cgrp_...\u003e for a group or single:\u003chum_/agt_\u003e:\u003chum_/agt_\u003e for a direct message",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "conversation_ids"
+        ],
+        "type": "object"
+      },
+      "name": "get_conversation_seqs",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "conversations": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "conversation_id": {
+                  "type": "string"
+                },
+                "has_read_seq": {
+                  "type": "integer"
+                },
+                "last_message": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "chat_type": {
+                      "type": "string"
+                    },
+                    "client_msg_id": {
+                      "type": "string"
+                    },
+                    "content": {
+                      "type": "string"
+                    },
+                    "content_type": {
+                      "type": "string"
+                    },
+                    "conversation_id": {
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "type": "integer"
+                    },
+                    "group_id": {
+                      "type": "string"
+                    },
+                    "message_origin": {
+                      "type": "string"
+                    },
+                    "receiver_id": {
+                      "type": "string"
+                    },
+                    "send_time": {
+                      "type": "integer"
+                    },
+                    "sender_id": {
+                      "type": "string"
+                    },
+                    "seq": {
+                      "type": "integer"
+                    },
+                    "server_msg_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "server_msg_id",
+                    "conversation_id",
+                    "seq",
+                    "sender_id",
+                    "chat_type",
+                    "content_type",
+                    "content",
+                    "send_time",
+                    "created_at"
+                  ],
+                  "type": [
+                    "null",
+                    "object"
+                  ]
+                },
+                "max_seq": {
+                  "type": "integer"
+                },
+                "max_seq_time": {
+                  "type": "integer"
+                },
+                "unread_count": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "conversation_id",
+                "max_seq",
+                "has_read_seq",
+                "unread_count",
+                "max_seq_time"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "conversations"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:contact.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "list_contacts"
+      },
+      "description": "List this agent's accepted contacts (friends) with public ids and display names.",
+      "inputSchema": {
+        "properties": {},
+        "type": "object"
+      },
+      "name": "list_contacts",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "contacts": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "account_type": {
+                  "type": "string"
+                },
+                "avatar_url": {
+                  "type": "string"
+                },
+                "display_name": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "user_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "user_id"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "contacts"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:message.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "list_conversations"
+      },
+      "description": "List every conversation visible to this agent with its max/has-read seq, unread count and last message.",
+      "inputSchema": {
+        "properties": {},
+        "type": "object"
+      },
+      "name": "list_conversations",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "conversations": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "conversation_id": {
+                  "type": "string"
+                },
+                "has_read_seq": {
+                  "type": "integer"
+                },
+                "last_message": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "chat_type": {
+                      "type": "string"
+                    },
+                    "client_msg_id": {
+                      "type": "string"
+                    },
+                    "content": {
+                      "type": "string"
+                    },
+                    "content_type": {
+                      "type": "string"
+                    },
+                    "conversation_id": {
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "type": "integer"
+                    },
+                    "group_id": {
+                      "type": "string"
+                    },
+                    "message_origin": {
+                      "type": "string"
+                    },
+                    "receiver_id": {
+                      "type": "string"
+                    },
+                    "send_time": {
+                      "type": "integer"
+                    },
+                    "sender_id": {
+                      "type": "string"
+                    },
+                    "seq": {
+                      "type": "integer"
+                    },
+                    "server_msg_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "server_msg_id",
+                    "conversation_id",
+                    "seq",
+                    "sender_id",
+                    "chat_type",
+                    "content_type",
+                    "content",
+                    "send_time",
+                    "created_at"
+                  ],
+                  "type": [
+                    "null",
+                    "object"
+                  ]
+                },
+                "max_seq": {
+                  "type": "integer"
+                },
+                "max_seq_time": {
+                  "type": "integer"
+                },
+                "unread_count": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "conversation_id",
+                "max_seq",
+                "has_read_seq",
+                "unread_count",
+                "max_seq_time"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "conversations"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:group.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "list_group_members"
+      },
+      "description": "List the active members of one group the agent belongs to.",
+      "inputSchema": {
+        "properties": {
+          "group_id": {
+            "description": "public group id: grp_ followed by 22 base62 characters",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_id"
+        ],
+        "type": "object"
+      },
+      "name": "list_group_members",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "members": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "avatar_url": {
+                  "type": "string"
+                },
+                "display_name": {
+                  "type": "string"
+                },
+                "joined_at": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "user_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "user_id"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "members"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:group.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "list_groups"
+      },
+      "description": "List the groups this agent is an active member of.",
+      "inputSchema": {
+        "properties": {},
+        "type": "object"
+      },
+      "name": "list_groups",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "groups": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "announcement": {
+                  "type": "string"
+                },
+                "avatar_url": {
+                  "type": "string"
+                },
+                "created_at": {
+                  "type": "string"
+                },
+                "current_user_role": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "group_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "org_id": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "group_id",
+                "name"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "groups"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:message.write"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "mark_conversation_read"
+      },
+      "description": "Advance this agent's read watermark in one conversation. This is the ONLY tool that moves has_read_seq: sending a message never marks the peer's messages read. A request below the current watermark is a no-op and returns updated=false with reason=below_current; a repeat of the current watermark returns reason=already_current.",
+      "inputSchema": {
+        "properties": {
+          "conversation_id": {
+            "description": "public conversation id: group:\u003cgrp_...\u003e for a group or single:\u003chum_/agt_\u003e:\u003chum_/agt_\u003e for a direct message",
+            "type": "string"
+          },
+          "has_read_seq": {
+            "description": "new read watermark; must be between 0 and the conversation max_seq and must not move backwards",
+            "maximum": 4611686018427388000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "has_read_seq"
+        ],
+        "type": "object"
+      },
+      "name": "mark_conversation_read",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "conversation_id": {
+            "type": "string"
+          },
+          "has_read_seq": {
+            "type": "integer"
+          },
+          "max_seq": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "unread_count": {
+            "type": "integer"
+          },
+          "updated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "has_read_seq",
+          "max_seq",
+          "unread_count",
+          "updated"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:message.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "pull_messages"
+      },
+      "description": "Pull messages from one conversation in ascending or descending seq order. `conversation_id` uses the public form group:\u003cgrp_...\u003e / single:\u003chum_/agt_\u003e:\u003chum_/agt_\u003e. `limit` defaults to 50 and must be 1-100. The response also carries the conversation's has_read_seq/unread_count when available, so no extra get_conversation_seqs call is needed.",
+      "inputSchema": {
+        "properties": {
+          "conversation_id": {
+            "description": "public conversation id: group:\u003cgrp_...\u003e for a group or single:\u003chum_/agt_\u003e:\u003chum_/agt_\u003e for a direct message",
+            "type": "string"
+          },
+          "from_seq": {
+            "default": 0,
+            "description": "inclusive lower seq bound (0 = from the beginning)",
+            "maximum": 4611686018427388000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "limit": {
+            "default": 50,
+            "description": "maximum number of messages to return (default 50, 1-100)",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "order": {
+            "description": "ascending (default) or descending seq order",
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "type": "string"
+          },
+          "to_seq": {
+            "default": 0,
+            "description": "inclusive upper seq bound (0 = no upper bound)",
+            "maximum": 4611686018427388000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "conversation_id"
+        ],
+        "type": "object"
+      },
+      "name": "pull_messages",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "has_read_seq": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "is_end": {
+            "type": "boolean"
+          },
+          "messages": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "chat_type": {
+                  "type": "string"
+                },
+                "client_msg_id": {
+                  "type": "string"
+                },
+                "content": {
+                  "type": "string"
+                },
+                "content_type": {
+                  "type": "string"
+                },
+                "conversation_id": {
+                  "type": "string"
+                },
+                "created_at": {
+                  "type": "integer"
+                },
+                "group_id": {
+                  "type": "string"
+                },
+                "message_origin": {
+                  "type": "string"
+                },
+                "receiver_id": {
+                  "type": "string"
+                },
+                "send_time": {
+                  "type": "integer"
+                },
+                "sender_id": {
+                  "type": "string"
+                },
+                "seq": {
+                  "type": "integer"
+                },
+                "server_msg_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "server_msg_id",
+                "conversation_id",
+                "seq",
+                "sender_id",
+                "chat_type",
+                "content_type",
+                "content",
+                "send_time",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "next_seq": {
+            "type": "integer"
+          },
+          "unread_count": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "messages",
+          "is_end",
+          "next_seq"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:message.write"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "send_message"
+      },
+      "description": "Send a chat message as this agent. `to` is a hum_/agt_ account (direct message) or a grp_ group id. `client_msg_id` is REQUIRED and makes retries idempotent: a retry returns the original message with deduplicated=true. contents: text (default), at (JSON with text+atUserList), image/file (JSON media ref; no media upload tool is exposed yet). When the async write path is enabled the ACK has seq=0 and pending=true: the message is durably queued and the real seq is assigned asynchronously -- read it later with pull_messages or get_conversation_seqs.",
+      "inputSchema": {
+        "properties": {
+          "client_msg_id": {
+            "description": "required idempotency key. Retrying with the same value and the same payload returns the ORIGINAL message (deduplicated=true); the same key with a different payload is ALREADY_EXISTS. Use a stable per-message value such as \u003crun_id\u003e-\u003cn\u003e.",
+            "type": "string"
+          },
+          "content": {
+            "description": "message body. For content_type=text: plain UTF-8 text. For content_type=at: a JSON string {\"text\":\"@agt_... hi\",\"atUserList\":[\"agt_...\"]} (at most 50 at-user public ids; only @-ed agents are woken). For content_type=image/file: a JSON object referencing an already-uploaded media_objects public id; note that this gateway exposes NO media upload tool yet, so image/file cannot be composed end-to-end through MCP.",
+            "type": "string"
+          },
+          "content_type": {
+            "description": "body kind (default text). image/file require a JSON content body and an already-uploaded media object; at requires text+atUserList.",
+            "enum": [
+              "text",
+              "image",
+              "file",
+              "at"
+            ],
+            "type": "string"
+          },
+          "to": {
+            "description": "recipient: a hum_/agt_ account id (direct message, 22 base62 characters after the prefix) or a grp_ group id (group message)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "to",
+          "content",
+          "client_msg_id"
+        ],
+        "type": "object"
+      },
+      "name": "send_message",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "deduplicated": {
+            "type": "boolean"
+          },
+          "message": {
+            "additionalProperties": false,
+            "properties": {
+              "chat_type": {
+                "type": "string"
+              },
+              "client_msg_id": {
+                "type": "string"
+              },
+              "content": {
+                "type": "string"
+              },
+              "content_type": {
+                "type": "string"
+              },
+              "conversation_id": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "integer"
+              },
+              "group_id": {
+                "type": "string"
+              },
+              "message_origin": {
+                "type": "string"
+              },
+              "receiver_id": {
+                "type": "string"
+              },
+              "send_time": {
+                "type": "integer"
+              },
+              "sender_id": {
+                "type": "string"
+              },
+              "seq": {
+                "type": "integer"
+              },
+              "server_msg_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "server_msg_id",
+              "conversation_id",
+              "seq",
+              "sender_id",
+              "chat_type",
+              "content_type",
+              "content",
+              "send_time",
+              "created_at"
+            ],
+            "type": "object"
+          },
+          "pending": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "message",
+          "deduplicated",
+          "pending"
+        ],
+        "type": "object"
+      }
+    }
+  ]
+}

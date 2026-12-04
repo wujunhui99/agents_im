@@ -3,6 +3,9 @@
 .dev
 bin/
 
+# Layered test reports (scripts/test/run.sh)
+reports/
+
 # Frontend artifacts
 web/node_modules/
 web/dist/
