@@ -138,6 +138,27 @@ spec:
             name: msg-gateway
             port:
               number: 8084
+      - path: /.well-known/oauth-authorization-server
+        pathType: Exact
+        backend:
+          service:
+            name: oauth
+            port:
+              number: 8089
+      - path: /.well-known/oauth-protected-resource
+        pathType: Exact
+        backend:
+          service:
+            name: oauth
+            port:
+              number: 8089
+      - path: /oauth
+        pathType: Prefix
+        backend:
+          service:
+            name: oauth
+            port:
+              number: 8089
       - path: /
         pathType: Prefix
         backend:

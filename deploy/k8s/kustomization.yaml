@@ -15,6 +15,7 @@ resources:
   - ingress.yaml
   - ingress-agtim.yaml
   - ingress-agtim-admin.yaml
+  - ingress-mcp-agtim.yaml
   - cert-manager-issuers.yaml
 configMapGenerator:
   - name: agents-im-etc
