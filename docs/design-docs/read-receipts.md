@@ -74,13 +74,25 @@ Default state:
 - If no row exists, `has_read_seq = 0`.
 - `0` means the user has not marked any message in this conversation as read.
 
-Derived state:
+Derived state (peer-authored unread only):
 
 ```text
-unread_count = max(0, max_seq - has_read_seq)
+unread_count = count(messages m
+                     where m.conversation_id = conversation_id
+                       and m.seq > has_read_seq
+                       and m.seq >= visible_start_seq
+                       and m.sender_account_id <> user_id)
 ```
 
-`unread_count` is derived from authoritative conversation state and user read state. It may be cached later, but the cache must be invalidated or recomputed when either `max_seq` or `has_read_seq` changes.
+`unread_count` counts only messages written by the OTHER participants: a message
+the viewer sent never increments the viewer's unread count (issue #704 MCP
+regression N1). `max_seq` and `has_read_seq` keep their original meaning; only
+the derived unread projection is peer-scoped. `visible_start_seq` still floors
+the window, so messages before the viewer became visible are excluded.
+
+`unread_count` is derived from authoritative conversation state, user read state
+and the message rows. It may be cached later, but the cache must be invalidated
+or recomputed when any of those inputs changes.
 
 ## Mark-as-Read Normalization
 
@@ -110,7 +122,11 @@ else:
     next_has_read_seq = current_has_read_seq
     updated = false
 
-unread_count = max(0, max_seq - next_has_read_seq)
+# The mark-read response returns the same peer-only projection:
+unread_count = count(m.id
+                     where m.seq > next_has_read_seq
+                       and m.seq >= visible_start_seq
+                       and m.sender_account_id <> user_id)
 ```
 
 Important boundary cases:
@@ -151,7 +167,11 @@ The send path MUST NOT advance the sender's own `has_read_seq`.
 
 An earlier design advanced it to the sent message's `seq` so the sender would not see their own new message as unread. That silently marked every peer message between the old watermark and the new one as read, even though the user never opened the conversation: with `has_read_seq = 8` and peer messages 9/10 unread, sending seq 11 jumped the watermark to 11/12 and cleared the unread state (issue #704 MCP e2e B1).
 
-Only `MarkConversationAsRead` may move `has_read_seq`. A sender's own newly sent messages may therefore appear in the derived `unread_count` until the client marks the conversation read; the peer-authored unread messages never disappear because of a send.
+Only `MarkConversationAsRead` may move `has_read_seq`. The sender's own newly
+sent messages never count towards the sender's `unread_count` (they are filtered
+out by `sender_account_id <> user_id`), so a send cannot wake a client that
+watches unread for peer activity. Peer-authored unread messages are unaffected by
+a send.
 
 ### Receiver Read Meaning
 

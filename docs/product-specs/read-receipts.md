@@ -52,10 +52,12 @@ has_read_seq = 0
 The unread count shown in the conversation list is:
 
 ```text
-unread_count = max(0, max_seq - has_read_seq)
+unread_count = count(peer-authored messages where seq > has_read_seq
+                     and seq >= visible_start_seq)
 ```
 
-Examples:
+Examples (assuming every message is peer-authored; self-authored messages are
+excluded from the count):
 
 | max_seq | has_read_seq | unread_count |
 | --- | --- | --- |
@@ -203,7 +205,7 @@ Phase 1 clients may use this only for the current user's unread count. Future cl
 ## Acceptance Criteria
 
 - The client can mark a conversation read up to a valid seq.
-- Unread count is derived as `max(0, max_seq - has_read_seq)`.
+- Unread count is derived by counting peer-authored messages above the read watermark (a user's own sends never count).
 - Duplicate mark-as-read requests are successful and idempotent.
 - Lower mark-as-read requests do not reduce read state.
 - Requests greater than `max_seq` are rejected.

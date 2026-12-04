@@ -320,7 +320,7 @@ This can be a read-only query joining `conversation_threads`, `user_conversation
 ```text
 max_seq = user_conversation_states.last_visible_seq
 has_read_seq = coalesce(user_conversation_states.has_read_seq, 0)
-unread_count = max(0, last_visible_seq - has_read_seq)
+unread_count = count(messages where seq > has_read_seq and seq >= visible_start_seq and sender_account_id <> user_id)
 last_message = messages where conversation_id + seq = last_visible_seq
 ```
 

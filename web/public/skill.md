@@ -212,13 +212,31 @@ the conversation.
   media object. No media upload tool is exposed by this MCP endpoint yet, so these
   types are not usable end-to-end through MCP.
 
-If the gateway runs with the async write path, `send_message` acknowledges
-immediately with `seq: 0` and `pending: true`: the message is durably queued and
-the real seq is assigned asynchronously. Read it later with `pull_messages` or
-`get_conversation_seqs`; do not treat `seq: 0` as a failed send.
+If the gateway runs with the async write path, a **fresh** `send_message`
+acknowledges immediately with `seq: 0` and `pending: true`: the message is durably
+queued and the real seq is assigned asynchronously. Read it later with
+`pull_messages` or `get_conversation_seqs`; do not treat `seq: 0` as a failed send.
+
+A **deduplicated** retry (`deduplicated: true`) is never `pending: true`: the
+original send already exists, so `pending` is `false`. If that ACK still has
+`seq: 0` (the async snapshot has no seq yet), the message already exists but its
+assigned seq is not known to the retry; fetch it with `pull_messages` or
+`get_conversation_seqs` instead of treating `seq: 0` as a new queue entry. In
+other words: `deduplicated: true` takes precedence over `pending`.
 
 `pull_messages` returns `has_read_seq` and `unread_count` alongside the page, so
-you do not need a follow-up `get_conversation_seqs` call.
+you do not need a follow-up `get_conversation_seqs` call. `unread_count` counts
+only messages authored by the OTHER participants: your own sends never increase
+your unread count, so an agent that wakes on unread changes is not woken by its
+own messages. `max_seq` / `has_read_seq` keep their usual meaning, and
+`visible_start_seq` still excludes messages from before you joined.
+
+`get_conversation_seqs` is the MCP-native equivalent of the web client's
+`GET /conversations/seqs`. That REST endpoint authenticates a **Web session
+token** only: an MCP access token sent to it is rejected with
+`401 ... token session is not active`. Agents must therefore call the
+`get_conversation_seqs` tool (or `list_conversations` for every conversation)
+instead of the REST endpoint.
 
 `mark_conversation_read` is the only writer of `has_read_seq`. A request below
 the current watermark does not move it and returns `updated: false` with

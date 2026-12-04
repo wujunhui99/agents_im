@@ -25,9 +25,13 @@ func (s *Server) registerTools() {
 			"(direct message) or a grp_ group id. `client_msg_id` is REQUIRED and makes retries " +
 			"idempotent: a retry returns the original message with deduplicated=true. " +
 			"contents: text (default), at (JSON with text+atUserList), image/file (JSON media ref; " +
-			"no media upload tool is exposed yet). When the async write path is enabled the ACK has " +
+			"no media upload tool is exposed yet). A fresh send on the async write path ACKs with " +
 			"seq=0 and pending=true: the message is durably queued and the real seq is assigned " +
-			"asynchronously -- read it later with pull_messages or get_conversation_seqs.",
+			"asynchronously -- read it later with pull_messages or get_conversation_seqs. A retried " +
+			"send with the same client_msg_id is deduplicated=true and NEVER pending=true: the " +
+			"message already exists, and when its seq is still 0 (async path) fetch the assigned " +
+			"seq with pull_messages or get_conversation_seqs. deduplicated=true takes precedence " +
+			"over pending.",
 		Scope:       scope.MessageWrite,
 		InputSchema: sendMessageSchema(),
 		Idempotent:  true,
@@ -38,7 +42,8 @@ func (s *Server) registerTools() {
 		Description: "Pull messages from one conversation in ascending or descending seq order. " +
 			"`conversation_id` uses the public form group:<grp_...> / single:<hum_/agt_>:<hum_/agt_>. " +
 			"`limit` defaults to 50 and must be 1-100. The response also carries the conversation's " +
-			"has_read_seq/unread_count when available, so no extra get_conversation_seqs call is needed.",
+			"has_read_seq/unread_count when available, so no extra get_conversation_seqs call is needed. " +
+			"unread_count counts peer-authored messages only; your own sends never count.",
 		Scope:       scope.MessageRead,
 		InputSchema: pullMessagesSchema(),
 		ReadOnly:    true,
@@ -57,7 +62,7 @@ func (s *Server) registerTools() {
 
 	addTool(s, toolSpec{
 		Name:        "get_conversation_seqs",
-		Description: "Read the seq state (max/has-read/unread, last message) for specific conversations. `conversation_ids` must not be empty; use list_conversations for every conversation.",
+		Description: "Read the seq state (max/has-read/unread, last message) for specific conversations. `conversation_ids` must not be empty; use list_conversations for every conversation. unread_count counts peer-authored messages only; your own sends never count.",
 		Scope:       scope.MessageRead,
 		InputSchema: getConversationSeqsSchema(),
 		ReadOnly:    true,
@@ -113,9 +118,12 @@ type sendMessageInput struct {
 type sendMessageOutput struct {
 	Message      backend.Message `json:"message"`
 	Deduplicated bool            `json:"deduplicated"`
-	// Pending is true when the ACK is seq-less (message.seq == 0): the message
-	// is durably queued on the async write path and the consumer assigns the
-	// real seq later. Fetch it with pull_messages / get_conversation_seqs.
+	// Pending is true only for a FRESH, seq-less ACK (message.seq == 0): the
+	// message is durably queued on the async write path and the consumer
+	// assigns the real seq later. A deduplicated retry is never pending: the
+	// original send already exists (N2). When such a retry still carries seq=0
+	// the assigned seq must be fetched with pull_messages /
+	// get_conversation_seqs; deduplicated=true takes precedence over pending.
 	Pending bool `json:"pending"`
 }
 
@@ -166,7 +174,11 @@ func (s *Server) sendMessage(ctx context.Context, in sendMessageInput, session a
 	return sendMessageOutput{
 		Message:      *message,
 		Deduplicated: deduplicated,
-		Pending:      message.Seq == 0,
+		// A deduplicated send already exists, so it is never a new pending
+		// write even when the async snapshot is seq-less (N2). The seq on a
+		// deduplicated async ACK may still be 0; callers resolve it with
+		// pull_messages / get_conversation_seqs.
+		Pending: message.Seq == 0 && !deduplicated,
 	}, nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,6 +38,10 @@ type conversationStateRow struct {
 	MaxSeqTime      sql.NullTime `db:"max_seq_time"`
 	LastMessageID   string       `db:"last_message_id"`
 	UpdatedAt       time.Time    `db:"updated_at"`
+	// UnreadCount is the number of peer-authored messages above the read
+	// watermark and inside the visibility window. It is computed by SQL so a
+	// sender's own messages never count as unread.
+	UnreadCount int64 `db:"unread_count"`
 }
 
 var _ UserConversationStatesModel = (*customUserConversationStatesModel)(nil)
@@ -82,7 +87,12 @@ type (
 		// UserScopedBounds 读取用户视角的 (max_seq, visible_start_seq)；不存在返回 ErrNotFound。
 		UserScopedBounds(ctx context.Context, userID, conversationID string) (ReadStateBounds, error)
 		// QuerySeqState 返回单个会话的 seq 同步视图（join threads + states + last message）。
+		// unread_count 由相关子查询统计「seq > last_read_seq 且 seq >= visible_start_seq
+		// 且 sender_account_id != 当前用户」的消息数，因此本人消息不计入未读。
 		QuerySeqState(ctx context.Context, userID, conversationID string) (ConversationSeqState, error)
+		// QuerySeqStates 一次分组查询返回多个会话的 seq 同步视图，避免 N+1。
+		// 入参为空的返回 nil；返回行只包含「线程 + 状态行都存在」的会话。
+		QuerySeqStates(ctx context.Context, userID string, conversationIDs []string) ([]ConversationSeqState, error)
 	}
 
 	// StateInsert 是待首建的一条用户会话状态行（issue #704 P1 lazy-state）。
@@ -330,10 +340,17 @@ select t.conversation_id,
        s.visible_start_seq,
        lm.client_send_time as max_seq_time,
        case when t.max_seq > s.visible_start_seq then coalesce(t.last_message_id, '') else '' end as last_message_id,
-       s.updated_at
+       s.updated_at,
+       (select count(*)
+          from messages m
+         where m.conversation_id = t.conversation_id
+           and m.seq > s.last_read_seq
+           and m.seq >= s.visible_start_seq
+           and m.sender_account_id <> s.account_id) as unread_count
 from conversation_threads t
 join user_conversation_states s on s.conversation_id = t.conversation_id
-left join messages lm on lm.message_id::text = t.last_message_id
+left join messages lm
+       on lm.message_id = case when t.last_message_id ~ '^[0-9]+$' then t.last_message_id::bigint end
 where s.account_id = $1 and t.conversation_id = $2
 `, userID, conversationID); err != nil {
 		return ConversationSeqState{}, err
@@ -343,7 +360,7 @@ where s.account_id = $1 and t.conversation_id = $2
 		ConversationID: row.ConversationID,
 		MaxSeq:         row.MaxSeq,
 		HasReadSeq:     row.HasReadSeq,
-		UnreadCount:    unreadCountFromVisibleStart(row.MaxSeq, row.HasReadSeq, row.VisibleStartSeq),
+		UnreadCount:    row.UnreadCount,
 	}
 	if row.MaxSeqTime.Valid {
 		state.MaxSeqTime = row.MaxSeqTime.Time.UTC().UnixMilli()
@@ -356,6 +373,110 @@ where s.account_id = $1 and t.conversation_id = $2
 		state.LastMessage = last
 	}
 	return state, nil
+}
+
+// QuerySeqStates is the batch form of QuerySeqState: one grouped query computes
+// every requested conversation's state (including the peer-only unread count),
+// so a reconnect sync does not issue O(conversations) state queries. The
+// last-message previews are loaded in a second batched query.
+func (m *customUserConversationStatesModel) QuerySeqStates(ctx context.Context, userID string, conversationIDs []string) ([]ConversationSeqState, error) {
+	if len(conversationIDs) == 0 {
+		return nil, nil
+	}
+	var rows []conversationStateRow
+	if err := m.conn.QueryRowsCtx(ctx, &rows, `
+select t.conversation_id,
+       t.max_seq,
+       s.last_read_seq as has_read_seq,
+       s.visible_start_seq,
+       lm.client_send_time as max_seq_time,
+       case when t.max_seq > s.visible_start_seq then coalesce(t.last_message_id, '') else '' end as last_message_id,
+       s.updated_at,
+       coalesce(uc.unread_count, 0) as unread_count
+from conversation_threads t
+join user_conversation_states s on s.conversation_id = t.conversation_id
+left join messages lm
+       on lm.message_id = case when t.last_message_id ~ '^[0-9]+$' then t.last_message_id::bigint end
+left join (
+    select m.conversation_id, count(*) as unread_count
+    from user_conversation_states us
+    join messages m
+      on m.conversation_id = us.conversation_id
+     and m.seq > us.last_read_seq
+     and m.seq >= us.visible_start_seq
+     and m.sender_account_id <> us.account_id
+    where us.account_id = $1 and us.conversation_id = any($2::text[])
+    group by m.conversation_id
+) uc on uc.conversation_id = t.conversation_id
+where s.account_id = $1 and t.conversation_id = any($2::text[])
+`, userID, conversationIDs); err != nil {
+		return nil, err
+	}
+
+	states := make([]ConversationSeqState, 0, len(rows))
+	lastMessageIDs := make([]string, 0, len(rows))
+	for _, row := range rows {
+		state := ConversationSeqState{
+			ConversationID: row.ConversationID,
+			MaxSeq:         row.MaxSeq,
+			HasReadSeq:     row.HasReadSeq,
+			UnreadCount:    row.UnreadCount,
+		}
+		if row.MaxSeqTime.Valid {
+			state.MaxSeqTime = row.MaxSeqTime.Time.UTC().UnixMilli()
+		}
+		if row.LastMessageID != "" {
+			lastMessageIDs = append(lastMessageIDs, row.LastMessageID)
+		}
+		states = append(states, state)
+	}
+	if len(lastMessageIDs) == 0 {
+		return states, nil
+	}
+	byID, err := m.fetchMessagesByIDs(ctx, lastMessageIDs)
+	if err != nil {
+		return nil, err
+	}
+	for i, row := range rows {
+		if row.LastMessageID == "" {
+			continue
+		}
+		id, err := strconv.ParseInt(row.LastMessageID, 10, 64)
+		if err != nil {
+			return nil, sqlx.ErrNotFound
+		}
+		last, ok := byID[strconv.FormatInt(id, 10)]
+		if !ok {
+			return nil, sqlx.ErrNotFound
+		}
+		states[i].LastMessage = last
+	}
+	return states, nil
+}
+
+// fetchMessagesByIDs batch-loads the conversation previews by primary key.
+func (m *customUserConversationStatesModel) fetchMessagesByIDs(ctx context.Context, messageIDs []string) (map[string]*Messages, error) {
+	ids := make([]int64, 0, len(messageIDs))
+	for _, raw := range messageIDs {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return map[string]*Messages{}, nil
+	}
+	query := fmt.Sprintf(`select %s from messages where message_id = any($1::bigint[])`, messagesRows)
+	var rows []Messages
+	if err := m.conn.QueryRowsCtx(ctx, &rows, query, ids); err != nil {
+		return nil, err
+	}
+	out := make(map[string]*Messages, len(rows))
+	for i := range rows {
+		out[strconv.FormatInt(rows[i].MessageId, 10)] = &rows[i]
+	}
+	return out, nil
 }
 
 func (m *customUserConversationStatesModel) fetchMessageByID(ctx context.Context, serverMsgID string) (*Messages, error) {

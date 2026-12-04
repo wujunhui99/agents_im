@@ -125,6 +125,23 @@ func TestMessageRepositoryAppendReadAndState(t *testing.T) {
 		t.Fatalf("state max/unread = %d/%d, want 2/2", state.MaxSeq, state.UnreadCount)
 	}
 
+	// N1: the sender's own messages never count as the sender's unread, and the
+	// batch read returns the same projection as the single-conversation read.
+	senderState, err := store.States().QueryState(ctx, sender, conversation.ID)
+	if err != nil {
+		t.Fatalf("QueryState(sender): %v", err)
+	}
+	if senderState.MaxSeq != 2 || senderState.UnreadCount != 0 {
+		t.Fatalf("sender state max/unread = %d/%d, want 2/0", senderState.MaxSeq, senderState.UnreadCount)
+	}
+	batchStates, err := store.States().QueryStates(ctx, receiver, []domainmodel.ConversationID{conversation.ID})
+	if err != nil {
+		t.Fatalf("QueryStates(receiver): %v", err)
+	}
+	if len(batchStates) != 1 || batchStates[0].UnreadCount != state.UnreadCount || batchStates[0].MaxSeq != state.MaxSeq {
+		t.Fatalf("batch state = %+v, want single state %+v", batchStates, state)
+	}
+
 	// Mark-read runs in the unit of work's transaction: lock, advance, re-read.
 	updated := false
 	err = store.WithinTransaction(ctx, func(ctx context.Context, repos port.Repositories) error {

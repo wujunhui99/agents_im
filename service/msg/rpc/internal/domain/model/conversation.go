@@ -132,8 +132,13 @@ type MessagePage struct {
 	NextSeq  Seq
 }
 
-// UnreadCount is the user-visible unread count: the written max seq minus the
-// read watermark, floored at the visibility boundary and never negative.
+// UnreadCount is the raw seq distance between the written max seq and the read
+// watermark, floored at the visibility boundary and never negative.
+//
+// Deprecated: the authoritative unread count is peer-authored only (it excludes
+// the viewer's own messages) and is computed by the state query in
+// internal/model; this helper cannot see message authorship and is kept only for
+// seq-distance fixtures.
 func UnreadCount(maxSeq, hasReadSeq, visibleStartSeq Seq) int64 {
 	hasRead := hasReadSeq
 	if hasRead < visibleStartSeq {

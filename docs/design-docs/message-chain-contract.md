@@ -324,7 +324,7 @@ message GetConversationSeqsResponse {
 Behavior:
 
 - If `conversation_ids` is empty, return all visible conversations for the user.
-- `unread_count = max(0, max_seq - has_read_seq)`.
+- `unread_count` counts only peer-authored messages: `seq > has_read_seq`, `seq >= visible_start_seq`, and `sender_account_id != user_id`. `max_seq` and `has_read_seq` keep their original meaning; a user's own sends never increment their unread count.
 
 ### MarkConversationAsRead
 

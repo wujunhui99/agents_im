@@ -233,7 +233,7 @@ Clients can query conversation state:
 
 - `max_seq`: latest message seq in that conversation.
 - `has_read_seq`: latest seq this user has marked as read.
-- `unread_count`: derived as `max_seq - has_read_seq`, never below zero.
+- `unread_count`: derived by counting peer-authored messages with `seq > has_read_seq` and `seq >= visible_start_seq`, never below zero; a user's own sends never count.
 - `last_message`: optional summary for conversation list.
 
 If a user has never read a conversation, `has_read_seq` defaults to 0.

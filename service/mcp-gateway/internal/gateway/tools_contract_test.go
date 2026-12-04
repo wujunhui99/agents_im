@@ -311,7 +311,7 @@ func TestSendMessageSchemaValidationErrors(t *testing.T) {
 	assertStructuredError(t, badContentType, "INVALID_ARGUMENT", "content_type", "text, image, file, at")
 }
 
-// TestSendMessagePendingWhenSeqIsZero covers B6.
+// TestSendMessagePendingWhenSeqIsZero covers B6: a FRESH seq-less ACK is pending.
 func TestSendMessagePendingWhenSeqIsZero(t *testing.T) {
 	env := newTestEnv(t)
 	env.backend.sendSeqSet = true // explicit seq 0: the async ACK placeholder
@@ -325,7 +325,60 @@ func TestSendMessagePendingWhenSeqIsZero(t *testing.T) {
 	}
 	pending, _ := result.StructuredContent["pending"].(bool)
 	if !pending {
-		t.Fatalf("pending = %v, want true for a seq=0 ACK: %+v", pending, result.StructuredContent)
+		t.Fatalf("pending = %v, want true for a fresh seq=0 ACK: %+v", pending, result.StructuredContent)
+	}
+}
+
+// TestSendMessageDeduplicatedIsNotPending covers N2: a dedupe hit is never a
+// new pending write. When the replayed snapshot is seq-less (async write path)
+// the ACK keeps seq=0 but reports pending=false; the real seq is fetched with
+// pull_messages / get_conversation_seqs.
+func TestSendMessageDeduplicatedIsNotPending(t *testing.T) {
+	env := newTestEnv(t)
+	env.backend.sendSeqSet = true // seq 0 snapshot: already accepted, not yet observed
+	env.backend.sendDedup = true
+	result := env.callTool(t, "mcp:message.write", "send_message", map[string]any{
+		"to":            "hum_BBBBBBBBBBBBBBBBBBBBBB",
+		"content":       "hello",
+		"client_msg_id": "cmid-dedup-1",
+	})
+	if result.IsError {
+		t.Fatalf("send failed: %s", result.text())
+	}
+	if deduplicated, _ := result.StructuredContent["deduplicated"].(bool); !deduplicated {
+		t.Fatalf("deduplicated = %v, want true: %+v", deduplicated, result.StructuredContent)
+	}
+	if pending, _ := result.StructuredContent["pending"].(bool); pending {
+		t.Fatalf("pending = %v, want false for a deduplicated ACK: %+v", pending, result.StructuredContent)
+	}
+	message, _ := result.StructuredContent["message"].(map[string]any)
+	if seq, _ := message["seq"].(float64); seq != 0 {
+		t.Fatalf("seq = %v, want 0 (resolve with pull_messages): %+v", message["seq"], result.StructuredContent)
+	}
+}
+
+// TestSendMessageDeduplicatedKeepsRealSeq covers the preferred N2 path: when
+// the dedupe hit already carries a persisted seq, the ACK returns it verbatim
+// with pending=false.
+func TestSendMessageDeduplicatedKeepsRealSeq(t *testing.T) {
+	env := newTestEnv(t)
+	env.backend.sendSeq = 9
+	env.backend.sendSeqSet = true
+	env.backend.sendDedup = true
+	result := env.callTool(t, "mcp:message.write", "send_message", map[string]any{
+		"to":            "hum_BBBBBBBBBBBBBBBBBBBBBB",
+		"content":       "hello",
+		"client_msg_id": "cmid-dedup-2",
+	})
+	if result.IsError {
+		t.Fatalf("send failed: %s", result.text())
+	}
+	if pending, _ := result.StructuredContent["pending"].(bool); pending {
+		t.Fatalf("pending = %v, want false for a deduplicated ACK: %+v", pending, result.StructuredContent)
+	}
+	message, _ := result.StructuredContent["message"].(map[string]any)
+	if seq, _ := message["seq"].(float64); seq != 9 {
+		t.Fatalf("seq = %v, want the persisted seq 9: %+v", message["seq"], result.StructuredContent)
 	}
 }
 
