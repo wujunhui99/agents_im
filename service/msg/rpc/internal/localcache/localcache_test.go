@@ -199,3 +199,76 @@ func TestConcurrentAccess(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// TestPutTTLExpiresIndependentlyOfCacheTTL covers the per-entry lifetime used by
+// the public-map negative cache: a short-lived value in a long-lived cache.
+func TestPutTTLExpiresIndependentlyOfCacheTTL(t *testing.T) {
+	cache, clock := newTestCache[string](10*time.Minute, 4)
+	cache.PutTTL("hit", "public", time.Minute)
+	cache.PutTTL("negative", "", 30*time.Second)
+
+	clock.Advance(31 * time.Second)
+	if _, ok := cache.Get("negative"); ok {
+		t.Fatal("a 30s entry must be gone after 31s, even though the cache TTL is 10min")
+	}
+	if value, ok := cache.Get("hit"); !ok || value != "public" {
+		t.Fatalf("the 1min entry must still be live at 31s, got %q/%v", value, ok)
+	}
+
+	clock.Advance(30 * time.Second) // 61s total
+	if _, ok := cache.Get("hit"); ok {
+		t.Fatal("the 1min entry must expire at its own TTL")
+	}
+}
+
+// TestPutTTLNonPositiveUsesCacheTTL guards the "no immortal entries" fallback.
+func TestPutTTLNonPositiveUsesCacheTTL(t *testing.T) {
+	cache, clock := newTestCache[bool](time.Minute, 4)
+	cache.PutTTL("k", true, 0)
+	clock.Advance(59 * time.Second)
+	if _, ok := cache.Get("k"); !ok {
+		t.Fatal("ttl<=0 must fall back to the cache TTL")
+	}
+	clock.Advance(2 * time.Second)
+	if _, ok := cache.Get("k"); ok {
+		t.Fatal("fallback entry must expire with the cache TTL")
+	}
+}
+
+// TestNewWithClockInjection proves NewWithClock is the single time source for
+// the cache (the publicmap cache tests rely on it).
+func TestNewWithClockInjection(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+	cache := NewWithClock[string](time.Second, 2, func() time.Time { return now })
+	cache.Put("k", "v")
+	if _, ok := cache.Get("k"); !ok {
+		t.Fatal("entry must be live at the injected time")
+	}
+	now = now.Add(time.Second)
+	if _, ok := cache.Get("k"); ok {
+		t.Fatal("entry must expire when the injected clock advances")
+	}
+}
+
+// TestEvictionsCountsCapacityDropsOnly pins the eviction metric semantics: TTL
+// expiry is churn, only LRU-bound drops are capacity pressure.
+func TestEvictionsCountsCapacityDropsOnly(t *testing.T) {
+	cache, clock := newTestCache[int](time.Minute, 2)
+	cache.Put("a", 1)
+	cache.Put("b", 2)
+	if got := cache.Evictions(); got != 0 {
+		t.Fatalf("Evictions() = %d before the bound is exceeded", got)
+	}
+	cache.Put("c", 3)
+	if got := cache.Evictions(); got != 1 {
+		t.Fatalf("Evictions() = %d after one capacity drop, want 1", got)
+	}
+	// A TTL expiry removes an entry too, but must not be reported as an eviction.
+	clock.Advance(2 * time.Minute)
+	if _, ok := cache.Get("c"); ok {
+		t.Fatal("entry must have expired")
+	}
+	if got := cache.Evictions(); got != 1 {
+		t.Fatalf("Evictions() = %d after a TTL expiry, want 1", got)
+	}
+}

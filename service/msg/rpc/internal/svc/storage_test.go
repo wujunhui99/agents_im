@@ -2,12 +2,15 @@ package svc
 
 import (
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
 
 	appconfig "github.com/wujunhui99/agents_im/pkg/config"
+	"github.com/wujunhui99/agents_im/pkg/observability"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/config"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/infrastructure/persistence/redisstore"
 )
@@ -137,5 +140,34 @@ func TestReadinessChecksInProcessBackends(t *testing.T) {
 		if len(checks) != 1 || checks[0].Status != "ready" {
 			t.Fatalf("%s checks = %+v, want ready", backend, checks)
 		}
+	}
+}
+
+// TestProbeMuxExposesMetricsToPrivateCallers pins the observability contract:
+// the opt-in probe listener also serves the process's Prometheus registry, but
+// only to in-cluster/loopback callers (never through the public ingress).
+func TestProbeMuxExposesMetricsToPrivateCallers(t *testing.T) {
+	observability.RecordPublicMapCacheHit(observability.PublicMapCacheKindAccount)
+	ctx := &ServiceContext{}
+	mux := ctx.probeMux()
+
+	private := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	private.RemoteAddr = "10.42.0.7:51234"
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, private)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("private /metrics status = %d, want 200", rec.Code)
+	}
+	if body := rec.Body.String(); !strings.Contains(body, "agents_im_publicmap_cache_hit_total") {
+		t.Fatalf("/metrics missing publicmap cache metric:\n%s", body)
+	}
+
+	public := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	public.RemoteAddr = "203.0.113.9:51234"
+	public.Header.Set("X-Forwarded-For", "203.0.113.9")
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, public)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("public /metrics status = %d, want 404 (metrics must stay private)", rec.Code)
 	}
 }

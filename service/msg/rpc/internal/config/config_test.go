@@ -51,6 +51,19 @@ func TestDeployMsgRPCConfigBinds(t *testing.T) {
 		t.Fatalf("RelationCache L1 = %dms/%d, want 1000ms/10000",
 			c.RelationCache.LocalTTLMillis, c.RelationCache.LocalCapacity)
 	}
+	// public-id enrichment L1（issue #704 publicmap-cache）：默认必须开启，三类容量与
+	// TTL/负缓存 TTL 必须随部署 yaml 下发，否则线上会静默退回默认值（或关闭缓存）。
+	if !c.PublicMapCache.IsEnabled() {
+		t.Fatal("PublicMapCache.Enabled = false, want the cache enabled by default")
+	}
+	if c.PublicMapCache.TTLSeconds != 600 || c.PublicMapCache.NegativeTTLSeconds != 30 {
+		t.Fatalf("PublicMapCache TTL = %ds/%ds, want 600s/30s",
+			c.PublicMapCache.TTLSeconds, c.PublicMapCache.NegativeTTLSeconds)
+	}
+	if c.PublicMapCache.AccountCapacity != 100000 ||
+		c.PublicMapCache.GroupCapacity != 20000 || c.PublicMapCache.MessageCapacity != 20000 {
+		t.Fatalf("PublicMapCache capacities = %+v, want 100000/20000/20000", c.PublicMapCache)
+	}
 	if c.FriendsRPC.Target == "" && len(c.FriendsRPC.Endpoints) == 0 {
 		t.Fatal("FriendsRPC is unset in the deploy yaml (single-chat friendship check would fail at boot)")
 	}
@@ -87,5 +100,22 @@ func TestDeployMsgRPCConfigBinds(t *testing.T) {
 	}
 	if c.Probe.ListenOn != "" {
 		t.Fatalf("Probe.ListenOn = %q, want empty (probe disabled by default)", c.Probe.ListenOn)
+	}
+}
+
+// TestPublicMapCacheDefaultEnabled pins the "enabled unless explicitly disabled"
+// contract: an omitted yaml block (zero value) must still build the cache, while
+// Enabled: false is the rollback switch.
+func TestPublicMapCacheDefaultEnabled(t *testing.T) {
+	var omitted PublicMapCacheConfig
+	if !omitted.IsEnabled() {
+		t.Fatal("an omitted PublicMapCache block must default to enabled")
+	}
+	enabled, disabled := true, false
+	if !(PublicMapCacheConfig{Enabled: &enabled}).IsEnabled() {
+		t.Fatal("Enabled: true must stay enabled")
+	}
+	if (PublicMapCacheConfig{Enabled: &disabled}).IsEnabled() {
+		t.Fatal("Enabled: false must disable the cache (rollback switch)")
 	}
 }

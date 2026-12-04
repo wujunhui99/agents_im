@@ -60,6 +60,10 @@ type Config struct {
 	// 能发单聊"的最终一致窗口（有效值收敛到 30–300s，默认 60s）。
 	RelationCache RelationCacheConfig `json:",optional"`
 
+	// PublicMapCache 配置 public-id enrichment 的进程内 L1 缓存（issue #704
+	// publicmap-cache）。默认开启；显式 Enabled: false 回滚到每条消息一次目录查询。
+	PublicMapCache PublicMapCacheConfig `json:",optional"`
+
 	// Snowflake 配置 message_id 雪花生成器的机器位（EPIC #527 §0：多副本同毫秒不碰撞）。
 	Snowflake SnowflakeConfig `json:",optional"`
 
@@ -194,6 +198,34 @@ type RelationCacheConfig struct {
 	LocalTTLMillis int `json:",optional"`
 	// LocalCapacity 是 L1 的最大条目数；0 用默认 10000。
 	LocalCapacity int `json:",optional"`
+}
+
+// PublicMapCacheConfig 配置跨域 public_id 解析（internal -> public）的进程内缓存。
+//
+// 背景：消息行只拥有自己的 public_id，sender/receiver/group/trigger 的内部 id 要经
+// publicidpg.Directory 批量查 PostgreSQL。该映射一旦生成不可变（迁移 031 在建行时
+// 就写入 public_id），所以适合长 TTL 缓存；"查不到"的负结果只缓存短 TTL，避免
+// 新建行被挡住，也避免不存在的 id 反复穿透。
+type PublicMapCacheConfig struct {
+	// Enabled 默认 true（缺省即开启）。显式 false 是回滚开关：Enricher 直接查目录，
+	// 行为与加缓存前完全一致。指针用于区分"未配置"和"显式关闭"。
+	Enabled *bool `json:",optional"`
+	// TTLSeconds 是 positive 映射的缓存时长；<=0 用默认 600s（有效范围 1s–24h）。
+	// public_id 不可变，TTL 只用于限制内存，不是一致性窗口。
+	TTLSeconds int `json:",optional"`
+	// NegativeTTLSeconds 是"查不到"负缓存的时长；<=0 用默认 30s，且不会超过 TTL。
+	NegativeTTLSeconds int `json:",optional"`
+	// AccountCapacity / GroupCapacity / MessageCapacity 是三类映射的 LRU 条目上限；
+	// <=0 用默认 100000 / 20000 / 20000。容量满时按 LRU 淘汰并计入 evict 指标。
+	AccountCapacity int `json:",optional"`
+	GroupCapacity   int `json:",optional"`
+	MessageCapacity int `json:",optional"`
+}
+
+// IsEnabled reports whether the cache should be built. An omitted Enabled means
+// enabled: the cache is the default and only an explicit false rolls it back.
+func (c PublicMapCacheConfig) IsEnabled() bool {
+	return c.Enabled == nil || *c.Enabled
 }
 
 // AsyncWriteConfig 配置 Redis-Stream 异步写链路（issue #704，默认关闭）。

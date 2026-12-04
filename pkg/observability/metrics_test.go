@@ -20,6 +20,12 @@ func TestMetricsHandlerExposesPrometheusText(t *testing.T) {
 	RecordLocalCache(LocalCacheKindGroup, "hit")
 	RecordLocalCache(LocalCacheKindGroup, "hit")
 	RecordLocalCache(LocalCacheKindRelation, "miss")
+	RecordPublicMapCacheHit(PublicMapCacheKindAccount)
+	RecordPublicMapCacheHit(PublicMapCacheKindAccount)
+	RecordPublicMapCacheMiss(PublicMapCacheKindGroup)
+	RecordPublicMapCacheNegative(PublicMapCacheKindMessage)
+	RecordPublicMapCacheEvict(PublicMapCacheKindGroup, 3)
+	SetPublicMapCacheSize(PublicMapCacheKindAccount, 42)
 	RecordSeqSegmentAlloc()
 
 	rec := httptest.NewRecorder()
@@ -40,6 +46,13 @@ func TestMetricsHandlerExposesPrometheusText(t *testing.T) {
 		"# TYPE agents_im_msg_cache_l1_total counter",
 		`agents_im_msg_cache_l1_total{kind="group",result="hit"} 2`,
 		`agents_im_msg_cache_l1_total{kind="relation",result="miss"} 1`,
+		"# TYPE agents_im_publicmap_cache_hit_total counter",
+		`agents_im_publicmap_cache_hit_total{kind="account"} 2`,
+		`agents_im_publicmap_cache_miss_total{kind="group"} 1`,
+		`agents_im_publicmap_cache_negative_total{kind="message"} 1`,
+		`agents_im_publicmap_cache_evict_total{kind="group"} 3`,
+		"# TYPE agents_im_publicmap_cache_size gauge",
+		`agents_im_publicmap_cache_size{kind="account"} 42`,
 		"# TYPE agents_im_messages_seq_segment_alloc_total counter",
 		"agents_im_messages_seq_segment_alloc_total 1",
 	} {

@@ -57,20 +57,32 @@ func (e *Enricher) Enrich(ctx context.Context, messages ...*domainmodel.Message)
 		messageIDs = append(messageIDs, m.Agent.TriggerMessageID)
 	}
 
-	accounts, err := e.dir.AccountPublicIDs(ctx, accountIDs)
-	if err != nil {
-		logx.WithContext(ctx).Errorf("public id enrichment: account lookup failed: %v", err)
-		return
+	// Trim empty refs and de-duplicate before any lookup: one page can repeat the
+	// same sender/receiver dozens of times, and a single-chat page has no group or
+	// trigger refs at all. Empty buckets skip the directory call entirely.
+	var accounts map[string]string
+	if accountIDs = normalizeIDs(accountIDs); len(accountIDs) > 0 {
+		var err error
+		if accounts, err = e.dir.AccountPublicIDs(ctx, accountIDs); err != nil {
+			logx.WithContext(ctx).Errorf("public id enrichment: account lookup failed: %v", err)
+			return
+		}
 	}
-	groups, err := e.dir.GroupPublicIDs(ctx, groupIDs)
-	if err != nil {
-		logx.WithContext(ctx).Errorf("public id enrichment: group lookup failed: %v", err)
-		return
+	var groups map[string]string
+	if groupIDs = normalizeIDs(groupIDs); len(groupIDs) > 0 {
+		var err error
+		if groups, err = e.dir.GroupPublicIDs(ctx, groupIDs); err != nil {
+			logx.WithContext(ctx).Errorf("public id enrichment: group lookup failed: %v", err)
+			return
+		}
 	}
-	triggers, err := e.dir.MessagePublicIDs(ctx, messageIDs)
-	if err != nil {
-		logx.WithContext(ctx).Errorf("public id enrichment: trigger message lookup failed: %v", err)
-		return
+	var triggers map[string]string
+	if messageIDs = normalizeIDs(messageIDs); len(messageIDs) > 0 {
+		var err error
+		if triggers, err = e.dir.MessagePublicIDs(ctx, messageIDs); err != nil {
+			logx.WithContext(ctx).Errorf("public id enrichment: trigger message lookup failed: %v", err)
+			return
+		}
 	}
 
 	for _, m := range messages {
@@ -140,15 +152,23 @@ func (e *Enricher) refsForConversation(ctx context.Context, conversationIDs []st
 			}
 		}
 	}
-	accounts, err := e.dir.AccountPublicIDs(ctx, accountIDs)
-	if err != nil {
-		logx.WithContext(ctx).Errorf("public id enrichment: conversation account lookup failed: %v", err)
-		accounts = nil
+	// Same trim/de-dupe/skip-empty contract as Enrich: a page of conversations
+	// often shares peers, and a group-only page has no account refs.
+	var accounts map[string]string
+	if accountIDs = normalizeIDs(accountIDs); len(accountIDs) > 0 {
+		var err error
+		if accounts, err = e.dir.AccountPublicIDs(ctx, accountIDs); err != nil {
+			logx.WithContext(ctx).Errorf("public id enrichment: conversation account lookup failed: %v", err)
+			accounts = nil
+		}
 	}
-	groups, err := e.dir.GroupPublicIDs(ctx, groupIDs)
-	if err != nil {
-		logx.WithContext(ctx).Errorf("public id enrichment: conversation group lookup failed: %v", err)
-		groups = nil
+	var groups map[string]string
+	if groupIDs = normalizeIDs(groupIDs); len(groupIDs) > 0 {
+		var err error
+		if groups, err = e.dir.GroupPublicIDs(ctx, groupIDs); err != nil {
+			logx.WithContext(ctx).Errorf("public id enrichment: conversation group lookup failed: %v", err)
+			groups = nil
+		}
 	}
 	return accounts, groups
 }
@@ -181,6 +201,50 @@ func lookupOrDefault(mapping map[string]string, key string) string {
 		return value
 	}
 	return key
+}
+
+// normalizeIDs trims, drops empty values and de-duplicates ids while preserving
+// first-seen order. It mirrors the directory's own normalisation so an Enricher
+// without a cache also queries each id at most once.
+//
+// Small batches (the overwhelmingly common case: one sender + one receiver) use a
+// linear scan instead of a map: this runs three times per enrichment on the hot
+// path, and avoiding two map allocations per call matters under load.
+func normalizeIDs(values []string) []string {
+	const linearScanMax = 8
+	out := make([]string, 0, len(values))
+	if len(values) <= linearScanMax {
+		for _, value := range values {
+			value = strings.TrimSpace(value)
+			if value == "" || containsID(out, value) {
+				continue
+			}
+			out = append(out, value)
+		}
+		return out
+	}
+	seen := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		if _, ok := seen[value]; ok {
+			continue
+		}
+		seen[value] = struct{}{}
+		out = append(out, value)
+	}
+	return out
+}
+
+func containsID(ids []string, id string) bool {
+	for _, existing := range ids {
+		if existing == id {
+			return true
+		}
+	}
+	return false
 }
 
 func lookup(mapping map[string]string, key string) string {
