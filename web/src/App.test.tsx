@@ -202,7 +202,7 @@ describe('Auth flow', () => {
 
     expect(screen.getByRole('heading', { name: '登录 Agents IM' })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /消息/i })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Continue with Google' })).toHaveAttribute('href', '/auth/google/start');
+    expect(screen.getByRole('link', { name: '使用 Google 登录' })).toHaveAttribute('href', '/auth/google/start');
 
     await user.type(screen.getByLabelText('邮箱'), 'alice@example.test');
     await user.type(screen.getByLabelText('密码'), 'test-password');

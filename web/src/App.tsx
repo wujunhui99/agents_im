@@ -20,6 +20,7 @@ import { TabBar, type TabDefinition } from './components/ui/TabBar';
 import { TopBar } from './components/ui/TopBar';
 import { TextField } from './components/ui/TextField';
 import { MessagesPage } from './features/messages/MessagesPage';
+import { OAuthButton } from './components/OAuthButtons';
 import { DiscoverPage } from './pages/DiscoverPage';
 import { AdminConsole } from './pages/AdminConsole';
 import { AgentAuthPage } from './pages/AgentAuthPage';
@@ -537,11 +538,12 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
         </form>
 
         {!adminMode ? (
-          <div className="auth-google">
-            <span className="auth-google-divider">或</span>
-            <a className="auth-google-button" href="/auth/google/start">
-              Continue with Google
-            </a>
+          <div className="auth-oauth">
+            <span className="auth-oauth-divider">或</span>
+            <OAuthButton href="/auth/google/start" label="使用 Google 登录" provider="google" />
+            {import.meta.env.VITE_GITHUB_LOGIN_ENABLED === 'true' ? (
+              <OAuthButton href="/auth/github/start" label="使用 GitHub 登录" provider="github" />
+            ) : null}
           </div>
         ) : null}
 
