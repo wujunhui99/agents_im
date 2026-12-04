@@ -29,7 +29,7 @@ const (
 	DefaultAPIBaseURL = "https://api.github.com"
 	// Scope asks only for the account's email addresses; the user profile is
 	// readable with any token, and no repository scope is needed to log in.
-	Scope = "user:email"
+	Scope = "read:user user:email"
 
 	maxBodyBytes = 1 << 20
 )
