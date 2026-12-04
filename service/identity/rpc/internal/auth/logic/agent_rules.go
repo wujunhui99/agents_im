@@ -3,65 +3,18 @@ package logic
 import (
 	"crypto/rand"
 	"encoding/base64"
-	"strings"
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
+	mcpscope "github.com/wujunhui99/agents_im/pkg/mcp/scope"
 	sharemodel "github.com/wujunhui99/agents_im/pkg/model"
 )
 
-// Agent MCP scope 集合（P1 起逐 tool 校验）。注册时按请求写入
-// agent_credentials.scopes；未知 scope 直接拒绝，避免写入拼写错误。
-var allowedAgentScopes = map[string]struct{}{
-	"mcp:message.read":  {},
-	"mcp:message.write": {},
-	"mcp:group.read":    {},
-	"mcp:group.write":   {},
-	"mcp:contact.read":  {},
-	"mcp:contact.write": {},
-	"mcp:media.write":   {},
-	"mcp:presence":      {},
-	"mcp:agent.invoke":  {},
-	"mcp:agent.manage":  {},
-}
-
-// defaultAgentScopes 是 P0 注册时授予的默认 scope：消息/联系人/群/媒体/在线状态。
-var defaultAgentScopes = []string{
-	"mcp:message.read",
-	"mcp:message.write",
-	"mcp:group.read",
-	"mcp:group.write",
-	"mcp:contact.read",
-	"mcp:contact.write",
-	"mcp:media.write",
-	"mcp:presence",
-}
-
+// Agent MCP scope 集合与默认集合的唯一来源是 pkg/mcp/scope（OAuth AS 与 MCP
+// Gateway 共用同一份注册表）。register/rotate 只做一次薄包装。
 // normalizeAgentScopes 校验并规范化 scope 列表（去空、去重、保持顺序）。
 // 空列表使用默认集合。
 func normalizeAgentScopes(requested []string) (string, error) {
-	if len(requested) == 0 {
-		return strings.Join(defaultAgentScopes, " "), nil
-	}
-	seen := make(map[string]struct{}, len(requested))
-	out := make([]string, 0, len(requested))
-	for _, raw := range requested {
-		scope := strings.TrimSpace(raw)
-		if scope == "" {
-			continue
-		}
-		if _, ok := allowedAgentScopes[scope]; !ok {
-			return "", apperror.InvalidArgument("unknown agent scope: " + scope)
-		}
-		if _, dup := seen[scope]; dup {
-			continue
-		}
-		seen[scope] = struct{}{}
-		out = append(out, scope)
-	}
-	if len(out) == 0 {
-		return strings.Join(defaultAgentScopes, " "), nil
-	}
-	return strings.Join(out, " "), nil
+	return mcpscope.NormalizeRequested(requested, mcpscope.DefaultAgentScopes)
 }
 
 // generateAgentClientSecret 生成一次性 client_secret（32 随机字节，base64url）。

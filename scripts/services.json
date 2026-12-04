@@ -16,12 +16,20 @@
       "package": "./service/msg-gateway"
     },
     {
+      "name": "mcp-gateway",
+      "package": "./service/mcp-gateway"
+    },
+    {
       "name": "resource-rpc",
       "package": "./service/resource/rpc"
     },
     {
       "name": "identity-rpc",
       "package": "./service/identity/rpc"
+    },
+    {
+      "name": "oauth",
+      "package": "./service/identity/oauth"
     },
     {
       "name": "social-rpc",

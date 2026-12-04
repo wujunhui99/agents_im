@@ -233,3 +233,49 @@ func TestAgentIdentityMigrationKeepsAccountTypeAndAddsPerKindEmail(t *testing.T)
 		}
 	}
 }
+
+// 034 建 OAuth 2.1 AS 与 MCP 审计表。MCP 2026-07-28 是无状态传输，迁移里不得
+// 出现 mcp_sessions；token/code 只存 hash；索引覆盖 token hash、client 与 Agent 账号。
+func TestMCPOAuthMigrationIsStatelessAndHashesTokens(t *testing.T) {
+	migration := readMigration(t, "034_mcp_oauth.sql")
+	lower := strings.ToLower(migration)
+
+	for _, fragment := range []string{
+		"create table if not exists oauth_clients",
+		"create table if not exists oauth_authorization_codes",
+		"create table if not exists oauth_tokens",
+		"create table if not exists oauth_consents",
+		"create table if not exists mcp_tool_calls",
+		"code_hash text primary key",
+		"token_hash text primary key",
+		"revoked_at",
+		"replaced_by_hash",
+		"code_challenge_method text not null default 's256'",
+		"on conflict (client_id) do nothing",
+		"create index if not exists oauth_tokens_client_idx",
+		"create index if not exists oauth_tokens_account_idx",
+		"create index if not exists mcp_tool_calls_account_tool_idx",
+	} {
+		if !strings.Contains(lower, strings.ToLower(fragment)) {
+			t.Fatalf("migration 034 is missing %q", fragment)
+		}
+	}
+
+	// 无状态 MCP：不得建 session 表，也不得存 token/code/secret 明文。
+	for _, forbidden := range []string{
+		"create table if not exists mcp_sessions",
+		"references mcp_sessions",
+		"access_token text",
+		"refresh_token text",
+		"\n  code text",
+		"client_secret text",
+	} {
+		if strings.Contains(lower, forbidden) {
+			t.Fatalf("migration 034 must not contain %q", forbidden)
+		}
+	}
+
+	if !strings.Contains(migration, "回滚") {
+		t.Fatal("migration 034 is missing a rollback note")
+	}
+}

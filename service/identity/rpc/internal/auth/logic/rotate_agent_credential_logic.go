@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
+	mcpscope "github.com/wujunhui99/agents_im/pkg/mcp/scope"
 	sharemodel "github.com/wujunhui99/agents_im/pkg/model"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/auth/model"
@@ -32,7 +33,7 @@ func (l *RotateAgentCredentialLogic) RotateAgentCredential(in *auth.RotateAgentC
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	scopes := strings.Join(defaultAgentScopes, " ")
+	scopes := mcpscope.String(mcpscope.DefaultAgentScopes)
 	if existing, err := l.svcCtx.AgentCredentials.FindActiveByAccountID(l.ctx, target.UserId); err == nil && existing.Scopes != "" {
 		scopes = existing.Scopes
 	}

@@ -1,0 +1,21 @@
+Name: oauth
+Host: 0.0.0.0
+Port: 8089
+
+DataSource: ${DATABASE_URL}
+
+# RFC 8414 issuer / RFC 9728 resource. 生产值见 deploy/k8s/etc/oauth.yaml。
+IssuerURL: http://127.0.0.1:8089
+ResourceURL: http://127.0.0.1:8090
+
+AccessTokenTTL: 3600
+RefreshTokenTTL: 2592000
+AuthCodeTTL: 300
+
+# 与 api-gateway / identity-rpc 共用同一份 HS256 secret；MCP gateway 用它验签。
+TokenAuth:
+  AccessSecret: dev-jwt-secret-change-me
+  AccessExpire: 3600
+
+Log:
+  Level: error

@@ -1,0 +1,24 @@
+Name: oauth
+Host: 0.0.0.0
+Port: 8089
+
+# identity 库：oauth_* 表由 034 创建；agent_credentials/accounts/auth_credentials 只读。
+DataSource: ${DATABASE_URL}
+
+# RFC 8414 issuer / RFC 9728 resource。ingress 需把
+#   agtim.xyz/.well-known/oauth-authorization-server 与 agtim.xyz/oauth/*
+# 指到 oauth:8089，把 mcp.agtim.xyz/* 指到 mcp-gateway:8090。
+IssuerURL: https://agtim.xyz
+ResourceURL: https://mcp.agtim.xyz
+
+AccessTokenTTL: 3600
+RefreshTokenTTL: 2592000
+AuthCodeTTL: 300
+
+# 与 api-gateway / identity-rpc / mcp-gateway 共用同一份 HS256 secret。
+TokenAuth:
+  AccessSecret: ${JWT_ACCESS_SECRET}
+  AccessExpire: 3600
+
+Log:
+  Level: error
