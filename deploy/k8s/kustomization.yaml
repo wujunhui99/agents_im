@@ -14,6 +14,7 @@ resources:
   - wsfanout.yaml
   - ingress.yaml
   - ingress-agtim.yaml
+  - ingress-agtim-admin.yaml
   - cert-manager-issuers.yaml
 configMapGenerator:
   - name: agents-im-etc
