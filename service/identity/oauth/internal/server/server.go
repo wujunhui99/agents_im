@@ -271,22 +271,29 @@ func (s *Server) authenticateOAuthClient(ctx context.Context, r *http.Request) (
 // client_credentials grant: the secret lives in agent_credentials and
 // client_credentials is only allowed for source=agent clients.
 //
-// An Agent credential created after migration 034 may not have an
-// oauth_clients row yet (the row is backfilled from agent_credentials at
-// migration time, not on every new registration). A valid agent_credentials
-// secret is itself proof of an Agent client, so the missing row keeps the
-// legacy behaviour; a row with source=dcr/cimd is always rejected.
+// Registration and rotation upsert the oauth_clients row in the same transaction
+// as agent_credentials, and migration 039 backfills rows created before that.
+// If an older row is still missing, it is provisioned here from the already
+// authenticated credential before the client is read again: oauth_tokens.client_id
+// is a foreign key, so continuing without a client would fail when the token is
+// persisted. A row with source=dcr/cimd is always rejected.
 func (s *Server) authenticateAgentClient(ctx context.Context, r *http.Request) (*store.Credential, *oauthError) {
 	credential, oauthErr := s.authenticateClient(ctx, r)
 	if oauthErr != nil {
 		return nil, oauthErr
 	}
 	client, err := s.store.FindClient(ctx, credential.ClientID)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return credential, nil
+	if errors.Is(err, store.ErrNotFound) {
+		if ensureErr := s.store.EnsureAgentClient(ctx, *credential); ensureErr != nil {
+			s.logger.Printf("oauth: provision missing client %q: %v", credential.ClientID, ensureErr)
+			return nil, errServerError()
 		}
-		s.logger.Printf("oauth: find client %q: %v", credential.ClientID, err)
+		client, err = s.store.FindClient(ctx, credential.ClientID)
+	}
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			s.logger.Printf("oauth: find client %q: %v", credential.ClientID, err)
+		}
 		return nil, errInvalidClient()
 	}
 	if client.Revoked || client.Source != store.ClientSourceAgent {

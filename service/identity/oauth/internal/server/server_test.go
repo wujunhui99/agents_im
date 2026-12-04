@@ -88,6 +88,27 @@ func (f *fakeStore) UpsertClientMetadata(_ context.Context, client store.Client)
 	return nil
 }
 
+func (f *fakeStore) EnsureAgentClient(_ context.Context, credential store.Credential) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, exists := f.clients[credential.ClientID]; exists {
+		return nil
+	}
+	client := store.Client{
+		ClientID:                credential.ClientID,
+		AccountID:               credential.AccountID,
+		GrantTypes:              []string{"client_credentials"},
+		Scopes:                  credential.Scopes,
+		TokenEndpointAuthMethod: store.AuthMethodClientSecretPost,
+		Source:                  store.ClientSourceAgent,
+	}
+	if account, ok := f.accounts[credential.AccountID]; ok {
+		client.ClientName = account.DisplayName
+	}
+	f.clients[credential.ClientID] = &client
+	return nil
+}
+
 func (f *fakeStore) FindCredential(_ context.Context, clientID string) (*store.Credential, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -522,6 +543,28 @@ func TestClientCredentialsIssuesAgentToken(t *testing.T) {
 	}
 	if body["refresh_token"] != nil {
 		t.Fatal("client_credentials must not issue a refresh token")
+	}
+}
+
+func TestClientCredentialsProvisionsMissingAgentClient(t *testing.T) {
+	env := newTestEnv(t)
+	// Simulate an Agent credential created while registration only wrote
+	// agent_credentials (the bug): no oauth_clients row exists yet.
+	delete(env.store.clients, testClientID)
+
+	rec := env.tokenRequest(t, env.clientCredentialsForm(), false)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s; a missing Agent client must be provisioned instead of failing the token FK", rec.Code, rec.Body.String())
+	}
+	client, ok := env.store.clients[testClientID]
+	if !ok {
+		t.Fatal("client_credentials did not provision the missing oauth_clients row")
+	}
+	if client.Source != store.ClientSourceAgent || client.TokenEndpointAuthMethod != store.AuthMethodClientSecretPost {
+		t.Fatalf("provisioned client = %+v, want source=agent auth=client_secret_post", client)
+	}
+	if client.Scopes != env.store.credentials[testClientID].Scopes {
+		t.Fatalf("provisioned scopes = %q", client.Scopes)
 	}
 }
 
