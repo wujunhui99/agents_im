@@ -13,7 +13,7 @@
         "readOnlyHint": true,
         "title": "get_conversation_seqs"
       },
-      "description": "Read the seq state (max/has-read/unread, last message) for specific conversations. `conversation_ids` must not be empty; use list_conversations for every conversation.",
+      "description": "Read the seq state (max/has-read/unread, last message) for specific conversations. `conversation_ids` must not be empty; use list_conversations for every conversation. unread_count counts peer-authored messages only; your own sends never count.",
       "inputSchema": {
         "properties": {
           "conversation_ids": {
@@ -527,7 +527,7 @@
         "readOnlyHint": true,
         "title": "pull_messages"
       },
-      "description": "Pull messages from one conversation in ascending or descending seq order. `conversation_id` uses the public form group:\u003cgrp_...\u003e / single:\u003chum_/agt_\u003e:\u003chum_/agt_\u003e. `limit` defaults to 50 and must be 1-100. The response also carries the conversation's has_read_seq/unread_count when available, so no extra get_conversation_seqs call is needed.",
+      "description": "Pull messages from one conversation in ascending or descending seq order. `conversation_id` uses the public form group:\u003cgrp_...\u003e / single:\u003chum_/agt_\u003e:\u003chum_/agt_\u003e. `limit` defaults to 50 and must be 1-100. The response also carries the conversation's has_read_seq/unread_count when available, so no extra get_conversation_seqs call is needed. unread_count counts peer-authored messages only; your own sends never count.",
       "inputSchema": {
         "properties": {
           "conversation_id": {
@@ -673,7 +673,7 @@
         "readOnlyHint": false,
         "title": "send_message"
       },
-      "description": "Send a chat message as this agent. `to` is a hum_/agt_ account (direct message) or a grp_ group id. `client_msg_id` is REQUIRED and makes retries idempotent: a retry returns the original message with deduplicated=true. contents: text (default), at (JSON with text+atUserList), image/file (JSON media ref; no media upload tool is exposed yet). When the async write path is enabled the ACK has seq=0 and pending=true: the message is durably queued and the real seq is assigned asynchronously -- read it later with pull_messages or get_conversation_seqs.",
+      "description": "Send a chat message as this agent. `to` is a hum_/agt_ account (direct message) or a grp_ group id. `client_msg_id` is REQUIRED and makes retries idempotent: a retry returns the original message with deduplicated=true. contents: text (default), at (JSON with text+atUserList), image/file (JSON media ref; no media upload tool is exposed yet). A fresh send on the async write path ACKs with seq=0 and pending=true: the message is durably queued and the real seq is assigned asynchronously -- read it later with pull_messages or get_conversation_seqs. A retried send with the same client_msg_id is deduplicated=true and NEVER pending=true: the message already exists, and when its seq is still 0 (async path) fetch the assigned seq with pull_messages or get_conversation_seqs. deduplicated=true takes precedence over pending.",
       "inputSchema": {
         "properties": {
           "client_msg_id": {
