@@ -81,6 +81,9 @@ type Connection struct {
 	binary atomic.Bool
 	// outbox buffers binary outbound events for the coalescing writer.
 	outbox *outboundQueue
+	// outboundScratch is the writer's reusable take() destination. It is owned
+	// by the single outbound goroutine and bounded by the queue's event cap.
+	outboundScratch []outboundItem
 }
 
 type commandFrame struct {

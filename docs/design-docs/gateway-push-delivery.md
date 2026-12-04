@@ -114,6 +114,8 @@ The first implementation lives in `internal/gateway/ws` as `InMemoryDeliveryDisp
 - If a write fails, it unregisters the stale connection from the local manager and records the failed connection ID in the result.
 - It never persists messages and never advances read state.
 
+The batch entry point `DeliverEvents` encodes one binary `ServerFrame` per distinct ordered event set and shares that immutable `[]byte` across every matching binary connection instead of re-marshalling per connection. JSON connections keep the per-event text frame path, event-only batches still coalesce, and an oversized batch falls back to per-connection encoding so the writer can split it. See [`go-ws-fanout-zerocopy.md`](./go-ws-fanout-zerocopy.md).
+
 `Server` exposes `DeliveryDispatcher()`, `PushToUser(...)`, and `PushToConversation(...)` so tests and future worker wiring can call the same surface without reaching into unexported WebSocket connection internals.
 
 ## Future Integration

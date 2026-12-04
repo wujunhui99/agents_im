@@ -37,21 +37,30 @@ var (
 
 // encodeServerFrame wraps one coalesced ServerFrame in the wire envelope:
 // uint32 big-endian payload length followed by the protobuf payload.
+//
+// The frame is allocated once at its final size and the protobuf is marshalled
+// directly into the payload region (Size + MarshalAppend) instead of marshalling
+// into a temporary buffer and copying it. The returned slice is immutable: the
+// fanout path enqueues the same frame on many connections.
 func encodeServerFrame(events []*wspb.ServerEvent) ([]byte, error) {
 	if len(events) == 0 {
 		return nil, errors.New("server frame has no events")
 	}
-	payload, err := proto.Marshal(&wspb.ServerFrame{Events: events})
+	frame := &wspb.ServerFrame{Events: events}
+	size := proto.Size(frame)
+	if size > maxBinaryFrameBytes {
+		return nil, errBinaryFrameTooLarge
+	}
+	raw := make([]byte, binaryFrameHeaderSize+size)
+	binary.BigEndian.PutUint32(raw[:binaryFrameHeaderSize], uint32(size))
+	payload, err := (proto.MarshalOptions{}).MarshalAppend(raw[binaryFrameHeaderSize:binaryFrameHeaderSize], frame)
 	if err != nil {
 		return nil, fmt.Errorf("marshal server frame: %w", err)
 	}
-	if len(payload) > maxBinaryFrameBytes {
-		return nil, errBinaryFrameTooLarge
+	if len(payload) != size {
+		return nil, fmt.Errorf("marshal server frame: encoded %d bytes, want %d", len(payload), size)
 	}
-	frame := make([]byte, binaryFrameHeaderSize+len(payload))
-	binary.BigEndian.PutUint32(frame[:binaryFrameHeaderSize], uint32(len(payload)))
-	copy(frame[binaryFrameHeaderSize:], payload)
-	return frame, nil
+	return raw, nil
 }
 
 // decodeClientFrame validates the length prefix and unmarshals one ClientFrame.
