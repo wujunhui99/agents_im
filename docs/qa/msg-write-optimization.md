@@ -2507,3 +2507,5 @@ MaxAgeSeconds: 600
   - 拉取消息 → `serverMsgId=msg_...`，seq 正常；
   - 旧数字 ID 入站仍兼容（按 email 查询的 `/users/:id` 除外，这是去 identifier 后的既有行为）。
 - 已知小偏差：发送响应里的 `conversationId` 仍是内部 `group:<internal>`，而文档规划为对外 public 组件；前端 `group:${publicGroupId}` 入站可用，但出站不一致，列为 Phase 2 修正项。
+
+补充（同上，已修复）：`domainMessageToPB` 现在使用 `ConversationPublicID`，发送与拉取响应统一返回 `group:grp_...` / `single:hum_...:hum_...`；入站两种写法继续兼容。`msg-rpc:convpub` 已部署并冒烟通过。
