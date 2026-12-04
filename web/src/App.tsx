@@ -25,6 +25,7 @@ import { DiscoverPage } from './pages/DiscoverPage';
 import { AdminConsole } from './pages/AdminConsole';
 import { AgentAuthPage } from './pages/AgentAuthPage';
 import { FeedbackPage } from './pages/FeedbackPage';
+import { GitHubCompletePage } from './pages/GitHubCompletePage';
 import { GoogleCompletePage } from './pages/GoogleCompletePage';
 import { MePage } from './pages/MePage';
 import { OrganizationsPage, type OrganizationContext } from './pages/OrganizationsPage';
@@ -87,6 +88,10 @@ function AuthGate(props: AppProps) {
 
   if (isGoogleCompleteRoute()) {
     return <GoogleCompletePage />;
+  }
+
+  if (isGitHubCompleteRoute()) {
+    return <GitHubCompletePage />;
   }
 
   if (!session) {
@@ -321,6 +326,10 @@ function isGoogleCompleteRoute() {
   return window.location.pathname === '/auth/google/complete';
 }
 
+function isGitHubCompleteRoute() {
+  return window.location.pathname === '/auth/github/complete';
+}
+
 function isAdminRoute() {
   const { hostname, pathname } = window.location;
   return hostname === 'ms.agenticim.xyz' || pathname === '/admin' || pathname.startsWith('/admin/');
@@ -541,9 +550,7 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
           <div className="auth-oauth">
             <span className="auth-oauth-divider">或</span>
             <OAuthButton href="/auth/google/start" label="使用 Google 登录" provider="google" />
-            {import.meta.env.VITE_GITHUB_LOGIN_ENABLED === 'true' ? (
-              <OAuthButton href="/auth/github/start" label="使用 GitHub 登录" provider="github" />
-            ) : null}
+            <OAuthButton href="/auth/github/start" label="使用 GitHub 登录" provider="github" />
           </div>
         ) : null}
 

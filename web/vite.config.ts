@@ -31,6 +31,16 @@ export default defineConfig({
         changeOrigin: true,
         bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined),
       },
+      // GitHub 登录：start/callback/exchange 同样由 oauth 服务处理；complete 是
+      // SPA 页面，HTML 导航交给 Vite 的 history fallback。
+      '/auth/github/start': { target: httpTarget('OAUTH_HTTP_PORT', 8089), changeOrigin: true },
+      '/auth/github/callback': { target: httpTarget('OAUTH_HTTP_PORT', 8089), changeOrigin: true },
+      '/auth/github/exchange': { target: httpTarget('OAUTH_HTTP_PORT', 8089), changeOrigin: true },
+      '/auth/github/complete': {
+        target: httpTarget('OAUTH_HTTP_PORT', 8089),
+        changeOrigin: true,
+        bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined),
+      },
       '/auth': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
       '/messages': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
       '/conversations': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },

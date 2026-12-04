@@ -31,6 +31,7 @@ type AuthContextValue = {
   register(input: RegisterInput): Promise<AuthSession>;
   requestRegistrationEmailCode(email: string): Promise<RegistrationEmailCodeData>;
   completeGoogleLogin(code: string): Promise<AuthSession>;
+  completeGitHubLogin(code: string): Promise<AuthSession>;
   loginAgent(input: AgentLoginInput): Promise<AuthSession>;
   registerAgent(input: AgentRegisterRequest): Promise<AgentRegisterResponse>;
   verifyAgentEmail(email: string, code: string): Promise<AgentVerifyEmailResponse>;
@@ -93,6 +94,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function completeGoogleLogin(code: string) {
     const response = await api.exchangeGoogle(code);
+    return persistSession(toSession(response));
+  }
+
+  async function completeGitHubLogin(code: string) {
+    const response = await api.exchangeGitHub(code);
     return persistSession(toSession(response));
   }
 
@@ -175,6 +181,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       register,
       requestRegistrationEmailCode,
       completeGoogleLogin,
+      completeGitHubLogin,
       loginAgent,
       registerAgent,
       verifyAgentEmail,
@@ -193,6 +200,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       register,
       requestRegistrationEmailCode,
       completeGoogleLogin,
+      completeGitHubLogin,
       loginAgent,
       registerAgent,
       verifyAgentEmail,

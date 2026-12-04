@@ -80,6 +80,34 @@ spec:
             name: web
             port:
               number: 80
+      - path: /auth/github/start
+        pathType: Exact
+        backend:
+          service:
+            name: oauth
+            port:
+              number: 8089
+      - path: /auth/github/callback
+        pathType: Exact
+        backend:
+          service:
+            name: oauth
+            port:
+              number: 8089
+      - path: /auth/github/exchange
+        pathType: Exact
+        backend:
+          service:
+            name: oauth
+            port:
+              number: 8089
+      - path: /auth/github/complete
+        pathType: Prefix
+        backend:
+          service:
+            name: web
+            port:
+              number: 80
       - path: /auth
         pathType: Prefix
         backend:
@@ -88,6 +116,13 @@ spec:
             port:
               number: 8080
       - path: /auth/google
+        pathType: Prefix
+        backend:
+          service:
+            name: oauth
+            port:
+              number: 8089
+      - path: /auth/github
         pathType: Prefix
         backend:
           service:
@@ -251,6 +286,13 @@ spec:
             name: oauth
             port:
               number: 8089
+      - path: /auth/github
+        pathType: Prefix
+        backend:
+          service:
+            name: oauth
+            port:
+              number: 8089
       - path: /agent/auth
         pathType: Prefix
         backend:
@@ -394,6 +436,13 @@ spec:
             port:
               number: 8080
       - path: /auth/google
+        pathType: Prefix
+        backend:
+          service:
+            name: oauth
+            port:
+              number: 8089
+      - path: /auth/github
         pathType: Prefix
         backend:
           service:

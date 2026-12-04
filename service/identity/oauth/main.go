@@ -33,6 +33,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/middleware"
 	"github.com/wujunhui99/agents_im/pkg/observability"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/config"
+	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/github"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/google"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/server"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/store"
@@ -91,6 +92,20 @@ func run(configFile string) {
 		server.WithLoginTokens(loginTokens),
 		server.WithSessions(sessions),
 	}
+	if c.Google.Enabled() || c.GitHub.Enabled() {
+		// Both social-login flows resolve/create human accounts through
+		// identity-rpc and record the login session in Redis.
+		userRPC, err := zrpc.NewClient(c.UserRPC)
+		if err != nil {
+			log.Fatalf("build user rpc client: %v", err)
+		}
+		defer func() {
+			if err := userRPC.Conn().Close(); err != nil {
+				log.Printf("close user rpc: %v", err)
+			}
+		}()
+		options = append(options, server.WithUsers(userclient.NewUser(userRPC), userclient.NewAccountDirectory(userRPC)))
+	}
 	if c.Google.Enabled() {
 		provider, err := google.NewProvider(google.Config{
 			Issuer:       c.Google.Issuer,
@@ -102,19 +117,20 @@ func run(configFile string) {
 		if err != nil {
 			log.Fatalf("google oidc config: %v", err)
 		}
-		userRPC, err := zrpc.NewClient(c.UserRPC)
+		options = append(options, server.WithGoogle(provider, google.NewRedisStateStore(redisClient)))
+	}
+	if c.GitHub.Enabled() {
+		provider, err := github.NewProvider(github.Config{
+			ClientID:     c.GitHub.ClientID,
+			ClientSecret: c.GitHub.ClientSecret,
+			RedirectURL:  c.GitHub.RedirectURL,
+			CompleteURL:  c.GitHub.CompleteURL,
+			HTTPClient:   newGitHubHTTPClient(),
+		})
 		if err != nil {
-			log.Fatalf("build user rpc client: %v", err)
+			log.Fatalf("github oauth config: %v", err)
 		}
-		defer func() {
-			if err := userRPC.Conn().Close(); err != nil {
-				log.Printf("close user rpc: %v", err)
-			}
-		}()
-		options = append(options,
-			server.WithGoogle(provider, google.NewRedisStateStore(redisClient)),
-			server.WithUsers(userclient.NewUser(userRPC), userclient.NewAccountDirectory(userRPC)),
-		)
+		options = append(options, server.WithGitHub(provider, github.NewRedisStateStore(redisClient)))
 	}
 	srv := server.New(c, st, tokens, log.Default(), options...)
 

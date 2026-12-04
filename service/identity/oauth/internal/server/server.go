@@ -19,6 +19,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/mcp/scope"
 	"github.com/wujunhui99/agents_im/pkg/middleware"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/config"
+	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/github"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/google"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/store"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
@@ -36,7 +37,7 @@ type Server struct {
 	cimd          *cimdResolver
 	consentSigner *consentTokenSigner
 
-	// Human Google login (optional). All of these are nil unless the service is
+	// Human social login (optional). All of these are nil unless the service is
 	// configured for it; handlers then answer 503 without affecting MCP OAuth.
 	loginTokens  *token.HMACTokenManager
 	sessions     middleware.SessionStore
@@ -44,6 +45,8 @@ type Server struct {
 	accounts     userclient.AccountDirectory
 	google       *google.Provider
 	googleStates google.StateStore
+	github       *github.Provider
+	githubStates github.StateStore
 }
 
 // Option configures the optional human login surface.
@@ -54,6 +57,15 @@ func WithGoogle(provider *google.Provider, states google.StateStore) Option {
 	return func(s *Server) {
 		s.google = provider
 		s.googleStates = states
+	}
+}
+
+// WithGitHub enables the /auth/github/* endpoints. GitHub and Google share the
+// account-linking rules but keep separate one-time state stores.
+func WithGitHub(provider *github.Provider, states github.StateStore) Option {
+	return func(s *Server) {
+		s.github = provider
+		s.githubStates = states
 	}
 }
 
@@ -113,11 +125,14 @@ func (s *Server) Handler(metrics http.HandlerFunc) *http.ServeMux {
 	mux.HandleFunc("GET /oauth/authorize", s.handleAuthorizeGet)
 	mux.HandleFunc("POST /oauth/authorize", s.handleAuthorizePost)
 	mux.HandleFunc("POST /oauth/revoke", s.handleRevoke)
-	// Human Google login (issue #704). These are browser endpoints on the same
+	// Human social login (issue #704). These are browser endpoints on the same
 	// issuer origin; the SPA exchange call returns the normal auth JSON envelope.
 	mux.HandleFunc("GET /auth/google/start", s.handleGoogleStart)
 	mux.HandleFunc("GET /auth/google/callback", s.handleGoogleCallback)
 	mux.HandleFunc("POST /auth/google/exchange", s.handleGoogleExchange)
+	mux.HandleFunc("GET /auth/github/start", s.handleGitHubStart)
+	mux.HandleFunc("GET /auth/github/callback", s.handleGitHubCallback)
+	mux.HandleFunc("POST /auth/github/exchange", s.handleGitHubExchange)
 	if metrics != nil {
 		mux.HandleFunc("GET /metrics", metrics)
 	}
