@@ -45,6 +45,12 @@ func (l *AddMemberLogic) AddMember(in *groups.AddMemberRequest) (*groups.MemberR
 	if userID != operatorUserID && group.CreatorAccountId != operatorUserID {
 		return nil, rpcerror.ToStatus(apperror.Forbidden("only group owner can add another member"))
 	}
+	// 组织群默认只有组织成员可加入（跨组织/访客 P2）。
+	if isOrganizationGroup(group) {
+		if err := ensureOrganizationMember(l.ctx, l.svcCtx, group.OrgId.Int64, userID); err != nil {
+			return nil, rpcerror.ToStatus(err)
+		}
+	}
 
 	member, alreadyMember, err := addActiveMember(l.ctx, l.svcCtx.GroupMembersModel, group, userID)
 	if err != nil {

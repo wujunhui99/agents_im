@@ -289,6 +289,61 @@ routes:
     kind: handler
     handler: groups.leave_group
 
+  # ---- organizations（issue #704；组织可选，个人模式不经过这些路由）----
+  - id: organizations-create
+    method: POST
+    path: /organizations
+    kind: handler
+    handler: organizations.create_organization
+
+  - id: organizations-list
+    method: GET
+    path: /organizations
+    kind: handler
+    handler: organizations.list_organizations
+
+  - id: organizations-join
+    method: POST
+    path: /organizations/join
+    kind: handler
+    handler: organizations.join_organization
+
+  - id: organizations-get
+    method: GET
+    path: /organizations/:org_id
+    kind: handler
+    handler: organizations.get_organization
+
+  - id: organizations-update
+    method: PATCH
+    path: /organizations/:org_id
+    kind: handler
+    handler: organizations.update_organization
+
+  - id: organizations-add-member
+    method: POST
+    path: /organizations/:org_id/members
+    kind: handler
+    handler: organizations.add_member
+
+  - id: organizations-list-members
+    method: GET
+    path: /organizations/:org_id/members
+    kind: handler
+    handler: organizations.list_members
+
+  - id: organizations-remove-member
+    method: DELETE
+    path: /organizations/:org_id/members/:account_id
+    kind: handler
+    handler: organizations.remove_member
+
+  - id: organizations-leave
+    method: POST
+    path: /organizations/:org_id/leave
+    kind: handler
+    handler: organizations.leave_organization
+
   # ---- messages ----
   - id: msg-send
     method: POST

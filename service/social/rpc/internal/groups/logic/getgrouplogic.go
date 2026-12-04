@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
+	"github.com/wujunhui99/agents_im/service/social/rpc/internal/groups/model"
 	"github.com/wujunhui99/agents_im/service/social/rpc/internal/groups/svc"
 	groups "github.com/wujunhui99/agents_im_protocol/groups/v1"
 
@@ -43,5 +44,10 @@ func (l *GetGroupLogic) GetGroup(in *groups.GetGroupRequest) (*groups.GroupRespo
 		}
 		role = memberRoleToString(member.Role)
 	}
-	return &groups.GroupResponse{Group: toGroup(group, role)}, nil
+	publicOrgs, err := organizationPublicIDs(l.ctx, l.svcCtx, []*model.Groups{group})
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	_, publicOrgID := groupOrgIDs(group, publicOrgs)
+	return &groups.GroupResponse{Group: toGroup(group, role, publicOrgID)}, nil
 }

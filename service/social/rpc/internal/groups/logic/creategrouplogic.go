@@ -2,6 +2,7 @@ package logic
 
 import (
 	"context"
+	"database/sql"
 
 	"github.com/wujunhui99/agents_im/pkg/idgen"
 	"github.com/wujunhui99/agents_im/pkg/publicid"
@@ -41,6 +42,21 @@ func (l *CreateGroupLogic) CreateGroup(in *groups.CreateGroupRequest) (*groups.G
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
+	// 组织群（issue #704）：org_id 非空时必须存在，且创建者与初始成员都是该组织
+	// 的 active 成员；个人群（org_id 空）的既有行为完全不变。
+	orgID, err := resolveOrganizationID(l.ctx, l.svcCtx, in.GetOrgId())
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	orgColumn := sql.NullInt64{}
+	if orgID > 0 {
+		orgColumn = sql.NullInt64{Int64: orgID, Valid: true}
+		for _, memberID := range memberUserIDs {
+			if err := ensureOrganizationMember(l.ctx, l.svcCtx, orgID, memberID); err != nil {
+				return nil, rpcerror.ToStatus(err)
+			}
+		}
+	}
 
 	groupID, err := idgen.NewString()
 	if err != nil {
@@ -64,6 +80,7 @@ func (l *CreateGroupLogic) CreateGroup(in *groups.CreateGroupRequest) (*groups.G
 			Name:             name,
 			Description:      description,
 			CreatorAccountId: creatorUserID,
+			OrgId:            orgColumn,
 		})
 		if err != nil {
 			return err
@@ -84,5 +101,10 @@ func (l *CreateGroupLogic) CreateGroup(in *groups.CreateGroupRequest) (*groups.G
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	return &groups.GroupResponse{Group: toGroup(created, "")}, nil
+	publicOrgs, err := organizationPublicIDs(l.ctx, l.svcCtx, []*model.Groups{created})
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	_, publicOrgID := groupOrgIDs(created, publicOrgs)
+	return &groups.GroupResponse{Group: toGroup(created, "", publicOrgID)}, nil
 }

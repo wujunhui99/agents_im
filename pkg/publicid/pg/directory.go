@@ -9,8 +9,9 @@
 // groups rendering member accounts, ...) uses this directory instead of copying
 // a query per call site.
 //
-// This is deliberately a read-only projection of the four public_id columns
-// added by migration 031; it never writes. The architecture follow-up is to
+// This is deliberately a read-only projection of the public_id columns added by
+// migrations 031 (accounts/groups/messages/media) and 033 (organizations); it
+// never writes. The architecture follow-up is to
 // replace it with a public-id lookup RPC once every domain exposes one, at which
 // point this package can be retired without changing call sites' semantics.
 package publicidpg
@@ -118,6 +119,101 @@ func (d *Directory) AccountPublicIDs(ctx context.Context, internalIDs []string) 
 	}
 	if err := d.conn.QueryRowsCtx(ctx, &rows,
 		`select account_id as internal, public_id as public from "accounts" where account_id = any($1::text[])`, internalIDs); err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(rows))
+	for _, row := range rows {
+		out[row.Internal] = row.Public
+	}
+	return out, nil
+}
+
+// AccountKinds maps internal account ids to their logical kind ("human" or
+// "agent"). Organization member lists use it to show that humans and agents are
+// peers; unknown ids are absent from the returned map.
+func (d *Directory) AccountKinds(ctx context.Context, internalIDs []string) (map[string]string, error) {
+	if err := d.ready(); err != nil {
+		return nil, err
+	}
+	internalIDs = normalizeRefs(internalIDs)
+	if len(internalIDs) == 0 {
+		return map[string]string{}, nil
+	}
+	var rows []struct {
+		Internal string `db:"internal"`
+		Kind     string `db:"kind"`
+	}
+	if err := d.conn.QueryRowsCtx(ctx, &rows,
+		`select account_id as internal,
+		        case when account_type = 2 then 'agent' else 'human' end as kind
+		 from "accounts" where account_id = any($1::text[])`, internalIDs); err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(rows))
+	for _, row := range rows {
+		out[row.Internal] = row.Kind
+	}
+	return out, nil
+}
+
+// Organization resolves one organization reference (org_ public id or legacy
+// numeric org_id) to both forms.
+func (d *Directory) Organization(ctx context.Context, ref string) (Resolved, error) {
+	if err := d.ready(); err != nil {
+		return Resolved{}, err
+	}
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return Resolved{}, sqlx.ErrNotFound
+	}
+	var row struct {
+		Internal string `db:"internal"`
+		Public   string `db:"public"`
+	}
+	err := d.conn.QueryRowCtx(ctx, &row,
+		`select org_id::text as internal, public_id as public from "organizations" where org_id::text = $1 or public_id = $1 limit 1`, ref)
+	if err != nil {
+		return Resolved{}, err
+	}
+	return Resolved{Internal: row.Internal, Public: row.Public}, nil
+}
+
+// OrganizationMember reports whether accountInternal is an active member of
+// organization orgInternal. It is the authorization check for org-owned groups.
+func (d *Directory) OrganizationMember(ctx context.Context, orgInternal, accountInternal string) (bool, error) {
+	if err := d.ready(); err != nil {
+		return false, err
+	}
+	orgInternal = strings.TrimSpace(orgInternal)
+	accountInternal = strings.TrimSpace(accountInternal)
+	if orgInternal == "" || accountInternal == "" {
+		return false, nil
+	}
+	var count int64
+	if err := d.conn.QueryRowCtx(ctx, &count,
+		`select count(*) from "organization_members"
+		 where org_id::text = $1 and account_id = $2 and status = 1`, orgInternal, accountInternal); err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// OrganizationPublicIDs maps internal organization ids (decimal) to their
+// public ids.
+func (d *Directory) OrganizationPublicIDs(ctx context.Context, internalIDs []string) (map[string]string, error) {
+	if err := d.ready(); err != nil {
+		return nil, err
+	}
+	internalIDs = normalizeRefs(internalIDs)
+	if len(internalIDs) == 0 {
+		return map[string]string{}, nil
+	}
+	var rows []struct {
+		Internal string `db:"internal"`
+		Public   string `db:"public"`
+	}
+	if err := d.conn.QueryRowsCtx(ctx, &rows,
+		`select org_id::text as internal, public_id as public from "organizations" where org_id::text = any($1::text[])`, internalIDs); err != nil {
 		return nil, err
 	}
 	out := make(map[string]string, len(rows))

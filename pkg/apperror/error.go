@@ -8,15 +8,19 @@ import (
 type Code string
 
 const (
-	CodeOK                 Code = "OK"
-	CodeInvalidArgument    Code = "INVALID_ARGUMENT"
-	CodeUnauthenticated    Code = "UNAUTHENTICATED"
-	CodeForbidden          Code = "FORBIDDEN"
-	CodeNotFound           Code = "NOT_FOUND"
-	CodeAlreadyExists      Code = "ALREADY_EXISTS"
-	CodeRateLimited        Code = "RATE_LIMITED"
-	CodeServiceUnavailable Code = "SERVICE_UNAVAILABLE"
-	CodeInternal           Code = "INTERNAL"
+	CodeOK              Code = "OK"
+	CodeInvalidArgument Code = "INVALID_ARGUMENT"
+	CodeUnauthenticated Code = "UNAUTHENTICATED"
+	CodeForbidden       Code = "FORBIDDEN"
+	CodeNotFound        Code = "NOT_FOUND"
+	CodeAlreadyExists   Code = "ALREADY_EXISTS"
+	// CodeOrgMemberLimitReached is a domain-specific conflict: the organization
+	// is at max_members. It is distinct from ALREADY_EXISTS so clients can show
+	// "组织成员已满" instead of a generic duplicate error.
+	CodeOrgMemberLimitReached Code = "ORG_MEMBER_LIMIT_REACHED"
+	CodeRateLimited           Code = "RATE_LIMITED"
+	CodeServiceUnavailable    Code = "SERVICE_UNAVAILABLE"
+	CodeInternal              Code = "INTERNAL"
 )
 
 type Error struct {
@@ -50,6 +54,11 @@ func NotFound(message string) *Error {
 
 func AlreadyExists(message string) *Error {
 	return New(CodeAlreadyExists, message)
+}
+
+// OrgMemberLimitReached reports that an organization reached its member cap.
+func OrgMemberLimitReached(message string) *Error {
+	return New(CodeOrgMemberLimitReached, message)
 }
 
 func RateLimited(message string) *Error {
@@ -92,7 +101,7 @@ func HTTPStatus(err error) int {
 		return http.StatusForbidden
 	case CodeNotFound:
 		return http.StatusNotFound
-	case CodeAlreadyExists:
+	case CodeAlreadyExists, CodeOrgMemberLimitReached:
 		return http.StatusConflict
 	case CodeRateLimited:
 		return http.StatusTooManyRequests

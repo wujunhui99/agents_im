@@ -3,6 +3,7 @@
 package config
 
 import (
+	organizationconfig "github.com/wujunhui99/agents_im/service/social/rpc/internal/organizations/config"
 	"github.com/zeromicro/go-zero/zrpc"
 )
 
@@ -14,5 +15,8 @@ type Config struct {
 	// 目前 friends / groups 都没有领域专属的 Redis 或开关（鉴权与限流在 BFF/中间件层完成），
 	// 因此聚合配置只保留共享字段。若后续某个域新增专属配置，在该域的 domain config 中加字段，
 	// 由 internal/svc 从本结构注入，避免 yaml 顶层字段分叉。
+	// Organization 是组织子域专属配置（默认成员上限 / 硬顶）；不配置时使用
+	// 200 / 1000 的默认值。
+	Organization organizationconfig.Config `json:",optional"`
 	// tracing 用 go-zero 自带 Telemetry（ServiceConf 内，由 yaml 配置），不用 pkg/observability。
 }

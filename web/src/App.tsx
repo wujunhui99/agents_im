@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Compass, Contact, MessageCircle, ShieldCheck, UserRound } from 'lucide-react';
+import { Building2, Compass, Contact, MessageCircle, ShieldCheck, UserRound } from 'lucide-react';
 import { AuthProvider, authErrorMessage, useAuth } from './auth/AuthContext';
 import type { AuthUser } from './auth/session';
 import { createAdminApi } from './api/admin';
@@ -9,6 +9,7 @@ import { createFeedbackApi, type SubmitFeedbackRequest } from './api/feedback';
 import { createGroupsApi, type Group, type GroupsApi } from './api/groups';
 import { createMediaApi, type MediaApi } from './api/media';
 import { createMessageApi, type MessageApi } from './api/messages';
+import { createOrganizationsApi } from './api/organizations';
 import { createUserApi, type UserApi, type UserProfile, type UserProfilePatch } from './api/user';
 import type { WebSocketFactory } from './api/websocketClient';
 import ContactsPage from './components/ContactsPage';
@@ -23,15 +24,17 @@ import { AdminConsole } from './pages/AdminConsole';
 import { AgentAuthPage } from './pages/AgentAuthPage';
 import { FeedbackPage } from './pages/FeedbackPage';
 import { MePage } from './pages/MePage';
+import { OrganizationsPage, type OrganizationContext } from './pages/OrganizationsPage';
 import { uploadAvatarForProfile } from './utils/avatarUpload';
 import { emailHandle } from './utils/profileDisplay';
 
-type TabKey = 'messages' | 'contacts' | 'discover' | 'me';
+type TabKey = 'messages' | 'contacts' | 'organizations' | 'discover' | 'me';
 type AppRoute = 'main' | 'feedback';
 
 const tabs: TabDefinition<TabKey>[] = [
   { key: 'messages', label: '消息', icon: MessageCircle },
   { key: 'contacts', label: '联系人', icon: Contact },
+  { key: 'organizations', label: '组织', icon: Building2 },
   { key: 'discover', label: '发现', icon: Compass },
   { key: 'me', label: '我的', icon: UserRound },
 ];
@@ -98,6 +101,7 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   const [startChatSignal, setStartChatSignal] = useState(0);
   const [pendingChatProfile, setPendingChatProfile] = useState<UserProfile | null>(null);
   const [pendingGroup, setPendingGroup] = useState<Group | null>(null);
+  const [organizationContext, setOrganizationContext] = useState<OrganizationContext | null>(() => readOrganizationContext());
   const activeLabel = useMemo(() => tabs.find((tab) => tab.key === activeTab)?.label ?? '消息', [activeTab]);
   const { handleAuthFailure, session, logout, updateSessionUser } = useAuth();
   const effectiveUserApi = useMemo(
@@ -124,6 +128,7 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   const mediaApi = useMemo(() => createMediaApi(authedApiClient), [authedApiClient]);
   const contactsApi = useMemo(() => createContactsApi(authedApiClient), [authedApiClient]);
   const groupsApi = useMemo(() => createGroupsApi(authedApiClient), [authedApiClient]);
+  const organizationsApi = useMemo(() => createOrganizationsApi(authedApiClient), [authedApiClient]);
   const adminApi = useMemo(() => createAdminApi(authedApiClient), [authedApiClient]);
   const activeWebSocketToken = webSocketToken ?? session?.token;
   const handleWebSocketAuthFailure = useCallback(() => {
@@ -160,6 +165,17 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
     setPendingChatProfile({ ...profile });
     switchTab('messages');
   }
+
+  const selectOrganization = useCallback((next: OrganizationContext | null) => {
+    setOrganizationContext(next);
+    persistOrganizationContext(next);
+  }, []);
+
+  const handleLogout = useCallback(() => {
+    // 组织上下文是本地查询范围，不写 JWT；退出登录时清掉，避免下一个账号继承。
+    selectOrganization(null);
+    logout();
+  }, [logout, selectOrganization]);
 
   function openGroupFromContact(group: Group) {
     setPendingGroup({ ...group });
@@ -262,7 +278,7 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
                   tab.key,
                   currentUser,
                   updateProfile,
-                  logout,
+                  handleLogout,
                   effectiveUserApi,
                   contactsApi,
                   groupsApi,
@@ -281,6 +297,9 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
                   clearPendingGroup,
                   openChatFromContact,
                   openGroupFromContact,
+                  organizationsApi,
+                  organizationContext,
+                  selectOrganization,
                 )}
               </section>
             );
@@ -548,6 +567,9 @@ function renderPage(
   onPendingGroupConsumed: () => void,
   onOpenChatFromContact: (profile: UserProfile) => void,
   onOpenGroupFromContact: (group: Group) => void,
+  organizationsApi: ReturnType<typeof createOrganizationsApi>,
+  organizationContext: OrganizationContext | null,
+  onSelectOrganization: (context: OrganizationContext | null) => void,
 ) {
   if (tab === 'messages') {
     return (
@@ -577,8 +599,20 @@ function renderPage(
         userApi={userApi}
         contactsApi={contactsApi}
         groupsApi={groupsApi}
+        orgId={organizationContext?.id}
+        orgName={organizationContext?.name}
         onStartChat={onOpenChatFromContact}
         onOpenGroup={onOpenGroupFromContact}
+      />
+    );
+  }
+
+  if (tab === 'organizations') {
+    return (
+      <OrganizationsPage
+        api={organizationsApi}
+        context={organizationContext}
+        onSelectOrganization={onSelectOrganization}
       />
     );
   }
@@ -600,6 +634,34 @@ function renderPage(
       </Button>
     </>
   );
+}
+
+function readOrganizationContext(): OrganizationContext | null {
+  try {
+    const raw = window.localStorage.getItem('agents-im.org-context');
+    if (!raw) {
+      return null;
+    }
+    const parsed = JSON.parse(raw) as Partial<OrganizationContext>;
+    if (typeof parsed.id === 'string' && parsed.id.trim() && typeof parsed.name === 'string') {
+      return { id: parsed.id, name: parsed.name };
+    }
+  } catch {
+    // ignore malformed persisted context
+  }
+  return null;
+}
+
+function persistOrganizationContext(context: OrganizationContext | null) {
+  try {
+    if (context) {
+      window.localStorage.setItem('agents-im.org-context', JSON.stringify(context));
+    } else {
+      window.localStorage.removeItem('agents-im.org-context');
+    }
+  } catch {
+    // localStorage may be unavailable; the in-memory context still works.
+  }
 }
 
 function userProfileFromAuth(user: AuthUser): UserProfile {

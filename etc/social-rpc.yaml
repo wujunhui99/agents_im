@@ -8,3 +8,9 @@ Telemetry:
   Endpoint: 127.0.0.1:4317
   Sampler: 1.0
   Batcher: otlpgrpc
+
+# 组织子域（issue #704）：默认成员上限 200，绝对硬顶 1000。硬顶是运维配置，
+# 单个组织不能超过它；默认值在创建组织未传 max_members 时使用。
+Organization:
+  DefaultMaxMembers: 200
+  MaxMembersHardCap: 1000

@@ -2,6 +2,7 @@ package logic
 
 import (
 	"context"
+	"database/sql"
 	"strings"
 	"testing"
 	"time"
@@ -519,5 +520,106 @@ func TestIsMemberUnknownPublicRefsReturnFalse(t *testing.T) {
 	}
 	if resp.GetIsMember() {
 		t.Fatal("unknown public user must not be a member")
+	}
+}
+
+// --- 组织群（issue #704）：org_id 非空时只有组织 active 成员可创建/加入 ---
+
+type fakeOrgDirectory struct {
+	resolved map[string]publicidpg.Resolved // ref -> resolved
+	members  map[string]bool                // "orgID|accountID" -> active
+}
+
+func (f *fakeOrgDirectory) Organization(_ context.Context, ref string) (publicidpg.Resolved, error) {
+	if resolved, ok := f.resolved[ref]; ok {
+		return resolved, nil
+	}
+	return publicidpg.Resolved{}, sqlx.ErrNotFound
+}
+
+func (f *fakeOrgDirectory) OrganizationMember(_ context.Context, orgInternal, accountInternal string) (bool, error) {
+	return f.members[orgInternal+"|"+accountInternal], nil
+}
+
+func (f *fakeOrgDirectory) OrganizationPublicIDs(_ context.Context, internalIDs []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, id := range internalIDs {
+		if resolved, ok := f.resolved[id]; ok {
+			out[id] = resolved.Public
+		}
+	}
+	return out, nil
+}
+
+func newFakeOrgDirectory(orgInternal, orgPublic string, memberIDs ...string) *fakeOrgDirectory {
+	f := &fakeOrgDirectory{resolved: map[string]publicidpg.Resolved{}, members: map[string]bool{}}
+	resolved := publicidpg.Resolved{Internal: orgInternal, Public: orgPublic}
+	f.resolved[orgInternal] = resolved
+	f.resolved[orgPublic] = resolved
+	for _, id := range memberIDs {
+		f.members[orgInternal+"|"+id] = true
+	}
+	return f
+}
+
+func TestCreateOrganizationGroupRequiresOrganizationMembership(t *testing.T) {
+	ctx := context.Background()
+	g := &fakeGroupsModel{groups: map[string]*model.Groups{}}
+	m := &fakeMembersModel{byKey: map[string]*model.GroupMembers{}, active: map[string][]*model.GroupMembers{}}
+	dir := newFakeDirectory()
+	dir.addAccount("creator", humOwner)
+	dir.addAccount("outsider", humU2)
+	svcCtx := newSvc(g, m, dir)
+	// org_ 公共 id -> 内部 500；只有 creator 是该组织成员。
+	svcCtx.Organizations = newFakeOrgDirectory("500", "org_0000000000000000000001", "creator")
+
+	// 初始成员不是组织成员 -> 拒绝。
+	_, err := NewCreateGroupLogic(ctx, svcCtx).CreateGroup(&groups.CreateGroupRequest{
+		CreatorUserId: humOwner,
+		Name:          "org group",
+		OrgId:         "org_0000000000000000000001",
+		MemberUserIds: []string{humU2},
+	})
+	wantCode(t, err, codes.PermissionDenied)
+
+	// 只有组织内 creator -> 成功，且组带 org_id。
+	resp, err := NewCreateGroupLogic(ctx, svcCtx).CreateGroup(&groups.CreateGroupRequest{
+		CreatorUserId: humOwner,
+		Name:          "org group",
+		OrgId:         "500",
+	})
+	if err != nil {
+		t.Fatalf("create org group: %v", err)
+	}
+	if resp.GetGroup().GetOrgId() != "500" {
+		t.Fatalf("group org_id = %q, want 500", resp.GetGroup().GetOrgId())
+	}
+	if resp.GetGroup().GetPublicOrgId() != "org_0000000000000000000001" {
+		t.Fatalf("group public_org_id = %q", resp.GetGroup().GetPublicOrgId())
+	}
+	row := g.groups[resp.GetGroup().GetGroupId()]
+	if row == nil || !row.OrgId.Valid || row.OrgId.Int64 != 500 {
+		t.Fatalf("stored group org_id = %+v, want 500", row)
+	}
+}
+
+func TestJoinOrganizationGroupRequiresOrganizationMembership(t *testing.T) {
+	ctx := context.Background()
+	g := &fakeGroupsModel{groups: map[string]*model.Groups{
+		"g1": {GroupId: "g1", Name: "org group", CreatorAccountId: "owner", OrgId: sql.NullInt64{Int64: 500, Valid: true}},
+	}}
+	m := &fakeMembersModel{byKey: map[string]*model.GroupMembers{
+		"g1|owner": member("g1", "owner", model.MemberRoleOwner, model.MemberStatusActive),
+	}}
+	svcCtx := newSvc(g, m)
+	svcCtx.Organizations = newFakeOrgDirectory("500", "org_0000000000000000000001", "owner", "insider")
+
+	// 非组织成员不能加入组织群。
+	_, err := NewJoinGroupLogic(ctx, svcCtx).JoinGroup(&groups.JoinGroupRequest{GroupId: "g1", UserId: "outsider"})
+	wantCode(t, err, codes.PermissionDenied)
+
+	// 组织成员可以加入。
+	if _, err := NewJoinGroupLogic(ctx, svcCtx).JoinGroup(&groups.JoinGroupRequest{GroupId: "g1", UserId: "insider"}); err != nil {
+		t.Fatalf("organization member should join org group: %v", err)
 	}
 }

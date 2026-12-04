@@ -38,13 +38,14 @@ type (
 	}
 
 	Groups struct {
-		GroupId          string    `db:"group_id"`
-		Name             string    `db:"name"`
-		Description      string    `db:"description"`
-		CreatorAccountId string    `db:"creator_account_id"`
-		CreatedAt        time.Time `db:"created_at"`
-		UpdatedAt        time.Time `db:"updated_at"`
-		PublicId         string    `db:"public_id"`
+		GroupId          string        `db:"group_id"`
+		Name             string        `db:"name"`
+		Description      string        `db:"description"`
+		CreatorAccountId string        `db:"creator_account_id"`
+		CreatedAt        time.Time     `db:"created_at"`
+		UpdatedAt        time.Time     `db:"updated_at"`
+		PublicId         string        `db:"public_id"`
+		OrgId            sql.NullInt64 `db:"org_id"`
 	}
 )
 

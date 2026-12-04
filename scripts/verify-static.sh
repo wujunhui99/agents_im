@@ -31,6 +31,7 @@ required_files=(
   "service/api-gateway/api/auth.api"
   "service/api-gateway/api/friends.api"
   "service/api-gateway/api/groups.api"
+  "service/api-gateway/api/organizations.api"
   "service/api-gateway/api/msg.api"
   "etc/api-gateway.yaml"
   "etc/msg-gateway.yaml"

@@ -1,0 +1,160 @@
+syntax = "v1"
+
+info (
+	title:   "Organizations API"
+	desc:    "Organization (team) profile and membership service HTTP API"
+	author:  "Codex"
+	version: "v0.1.0"
+)
+
+type Organization {
+	OrgID           string `json:"org_id"`
+	Name            string `json:"name"`
+	Description     string `json:"description"`
+	AvatarMediaID   string `json:"avatar_media_id,optional"`
+	AvatarURL       string `json:"avatar_url,optional"`
+	MaxMembers      int32  `json:"max_members"`
+	MemberCount     int32  `json:"member_count"`
+	CurrentUserRole string `json:"current_user_role,optional"`
+	InviteCode      string `json:"invite_code,optional"`
+	CreatedBy       string `json:"created_by,optional"`
+	CreatedAt       string `json:"created_at"`
+	UpdatedAt       string `json:"updated_at"`
+	Status          string `json:"status"`
+}
+
+type OrganizationMember {
+	OrgID         string `json:"org_id"`
+	AccountID     string `json:"account_id"`
+	Role          string `json:"role"`
+	Status        string `json:"status"`
+	JoinedAt      string `json:"joined_at"`
+	DisplayName   string `json:"display_name,optional"`
+	Name          string `json:"name,optional"`
+	AvatarMediaID string `json:"avatar_media_id,optional"`
+	AvatarURL     string `json:"avatar_url,optional"`
+	AccountKind   string `json:"account_kind,optional"`
+}
+
+type CreateOrganizationReq {
+	Name          string `json:"name"`
+	Description   string `json:"description,optional"`
+	MaxMembers    int32  `json:"max_members,optional"`
+	AvatarMediaID string `json:"avatar_media_id,optional"`
+}
+
+type ListOrganizationsReq {
+	OrgID string `form:"org_id,optional"`
+}
+
+type GetOrganizationReq {
+	OrgID string `path:"org_id"`
+}
+
+type UpdateOrganizationReq {
+	OrgID         string `path:"org_id"`
+	Name          string `json:"name,optional"`
+	Description   string `json:"description,optional"`
+	MaxMembers    int32  `json:"max_members,optional"`
+	AvatarMediaID string `json:"avatar_media_id,optional"`
+}
+
+type AddOrganizationMemberReq {
+	OrgID     string `path:"org_id"`
+	AccountID string `json:"account_id"`
+	Role      string `json:"role,optional"`
+}
+
+type RemoveOrganizationMemberReq {
+	OrgID     string `path:"org_id"`
+	AccountID string `path:"account_id"`
+}
+
+type JoinOrganizationReq {
+	InviteCode string `json:"invite_code"`
+}
+
+type ListOrganizationMembersReq {
+	OrgID  string `path:"org_id"`
+	Limit  int32  `form:"limit,optional"`
+	Offset int32  `form:"offset,optional"`
+}
+
+type LeaveOrganizationReq {
+	OrgID string `path:"org_id"`
+}
+
+type OrganizationResp {
+	Code    string       `json:"code"`
+	Message string       `json:"message"`
+	Data    Organization `json:"data"`
+}
+
+type ListOrganizationsData {
+	Organizations []Organization `json:"organizations"`
+}
+
+type ListOrganizationsResp {
+	Code    string                `json:"code"`
+	Message string                `json:"message"`
+	Data    ListOrganizationsData `json:"data"`
+}
+
+type OrganizationMemberData {
+	Member        OrganizationMember `json:"member"`
+	AlreadyMember bool               `json:"already_member"`
+}
+
+type OrganizationMemberResp {
+	Code    string                 `json:"code"`
+	Message string                 `json:"message"`
+	Data    OrganizationMemberData `json:"data"`
+}
+
+type ListOrganizationMembersData {
+	OrgID   string               `json:"org_id"`
+	Members []OrganizationMember `json:"members"`
+	Total   int32                `json:"total"`
+	Limit   int32                `json:"limit"`
+	Offset  int32                `json:"offset"`
+}
+
+type ListOrganizationMembersResp {
+	Code    string                      `json:"code"`
+	Message string                      `json:"message"`
+	Data    ListOrganizationMembersData `json:"data"`
+}
+
+@server (
+	jwt:        Auth
+	middleware: DeviceAuth
+	group:      organizations
+)
+service organizations-api {
+	@handler createOrganization
+	post /organizations (CreateOrganizationReq) returns (OrganizationResp)
+
+	@handler listOrganizations
+	get /organizations (ListOrganizationsReq) returns (ListOrganizationsResp)
+
+	@handler joinOrganization
+	post /organizations/join (JoinOrganizationReq) returns (OrganizationMemberResp)
+
+	@handler getOrganization
+	get /organizations/:org_id (GetOrganizationReq) returns (OrganizationResp)
+
+	@handler updateOrganization
+	patch /organizations/:org_id (UpdateOrganizationReq) returns (OrganizationResp)
+
+	@handler addMember
+	post /organizations/:org_id/members (AddOrganizationMemberReq) returns (OrganizationMemberResp)
+
+	@handler listMembers
+	get /organizations/:org_id/members (ListOrganizationMembersReq) returns (ListOrganizationMembersResp)
+
+	@handler removeMember
+	delete /organizations/:org_id/members/:account_id (RemoveOrganizationMemberReq) returns (OrganizationMemberResp)
+
+	@handler leaveOrganization
+	post /organizations/:org_id/leave (LeaveOrganizationReq) returns (OrganizationMemberResp)
+}

@@ -233,3 +233,38 @@ func TestAgentIdentityMigrationKeepsAccountTypeAndAddsPerKindEmail(t *testing.T)
 		}
 	}
 }
+
+// 033 是组织域的地基：organizations 主表（org_ 公共 id、默认 200 上限）、
+// organization_members 多对多成员关系（角色/状态 + 唯一成员键），以及
+// groups.org_id（null = 个人/独立群）。测试钉住迁移形状，防止静默改模型。
+func TestOrganizationMigrationAddsOrganizationTablesAndGroupOwnership(t *testing.T) {
+	migration := readMigration(t, "033_organizations.sql")
+
+	for _, fragment := range []string{
+		"create table if not exists organizations",
+		"org_id bigint primary key",
+		"public_id varchar(32) not null default agents_im_public_id('org')",
+		"max_members integer not null default 200",
+		"invite_code varchar(32) not null",
+		"created_by text not null references accounts(account_id)",
+		"organizations_max_members_positive",
+		"organizations_status_valid",
+		"create unique index if not exists organizations_public_id_uidx",
+		"create unique index if not exists organizations_invite_code_uidx",
+		"create table if not exists organization_members",
+		"primary key (org_id, account_id)",
+		"references organizations(org_id) on delete cascade",
+		"references accounts(account_id) on delete cascade",
+		"organization_members_role_valid",
+		"organization_members_status_valid",
+		"create index if not exists organization_members_account_status_idx\n  on organization_members (account_id, status, org_id)",
+		"alter table groups add column if not exists org_id bigint",
+		"groups_org_id_fkey",
+		"foreign key (org_id) references organizations(org_id) on delete set null",
+		"create index if not exists groups_org_id_idx\n  on groups (org_id)\n  where org_id is not null",
+	} {
+		if !strings.Contains(migration, fragment) {
+			t.Fatalf("migration 033 is missing %q", fragment)
+		}
+	}
+}

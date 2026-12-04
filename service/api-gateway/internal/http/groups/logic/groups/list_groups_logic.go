@@ -26,7 +26,7 @@ func (l *ListGroupsLogic) ListGroups(req *types.ListGroupsReq) (*types.ListGroup
 	if err != nil {
 		return nil, err
 	}
-	resp, err := l.svcCtx.GroupsRPC.ListGroups(l.ctx, &groupspb.ListGroupsRequest{UserId: userID})
+	resp, err := l.svcCtx.GroupsRPC.ListGroups(l.ctx, &groupspb.ListGroupsRequest{UserId: userID, OrgId: req.OrgID})
 	if err != nil {
 		return nil, apiError(err)
 	}

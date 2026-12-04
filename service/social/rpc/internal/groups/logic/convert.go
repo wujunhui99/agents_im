@@ -1,6 +1,7 @@
 package logic
 
 import (
+	"strconv"
 	"time"
 
 	"github.com/wujunhui99/agents_im/service/social/rpc/internal/groups/model"
@@ -10,7 +11,8 @@ import (
 // toGroup 把 groups 行映射为 proto。group 表无 announcement/avatar 列：
 // announcement 沿用 description，avatar 字段恒空（与历史行为一致）。
 // 内部 group_id 保持内部值，另填 public_group_id（issue #704）。
-func toGroup(g *model.Groups, currentUserRole string) *groups.Group {
+func toGroup(g *model.Groups, currentUserRole, publicOrgID string) *groups.Group {
+	orgID, publicOrg := groupOrgIDs(g, map[string]string{strconv.FormatInt(g.OrgId.Int64, 10): publicOrgID})
 	return &groups.Group{
 		GroupId:         g.GroupId,
 		PublicGroupId:   groupPublicID(g),
@@ -21,6 +23,8 @@ func toGroup(g *model.Groups, currentUserRole string) *groups.Group {
 		CurrentUserRole: currentUserRole,
 		CreatedAt:       formatTime(g.CreatedAt),
 		UpdatedAt:       formatTime(g.UpdatedAt),
+		OrgId:           orgID,
+		PublicOrgId:     publicOrg,
 	}
 }
 

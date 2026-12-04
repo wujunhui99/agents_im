@@ -41,6 +41,7 @@ import (
 	groupssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/groups/svc"
 	mediasvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/media/svc"
 	msgsvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/svc"
+	organizationssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/organizations/svc"
 	usersvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/user/svc"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/routes"
 )
@@ -102,6 +103,10 @@ func run(configFile string) {
 	if err != nil {
 		log.Fatalf("build groups api context: %v", err)
 	}
+	organizationsCtx, err := organizationssvc.NewServiceContext(c.Organizations, httpAuth)
+	if err != nil {
+		log.Fatalf("build organizations api context: %v", err)
+	}
 	msgCtx, err := msgsvc.NewServiceContext(c.Msg, httpAuth)
 	if err != nil {
 		log.Fatalf("build msg api context: %v", err)
@@ -127,13 +132,14 @@ func run(configFile string) {
 		"metrics": observability.MetricsHandler(),
 	}
 	contexts := httpDomainContexts{
-		User:    userCtx,
-		Auth:    authCtx,
-		Friends: friendsCtx,
-		Groups:  groupsCtx,
-		Msg:     msgCtx,
-		Admin:   adminCtx,
-		Media:   mediaCtx,
+		User:          userCtx,
+		Auth:          authCtx,
+		Friends:       friendsCtx,
+		Groups:        groupsCtx,
+		Organizations: organizationsCtx,
+		Msg:           msgCtx,
+		Admin:         adminCtx,
+		Media:         mediaCtx,
 	}
 	catalog, err := buildUpstreamCatalog(contexts)
 	if err != nil {

@@ -34,6 +34,12 @@ func (l *JoinGroupLogic) JoinGroup(in *groups.JoinGroupRequest) (*groups.MemberR
 	if err != nil {
 		return nil, rpcerror.ToStatus(notFoundAs(err, "group not found"))
 	}
+	// 组织群默认只有组织成员可加入（跨组织/访客 P2）；个人群不受影响。
+	if isOrganizationGroup(group) {
+		if err := ensureOrganizationMember(l.ctx, l.svcCtx, group.OrgId.Int64, userID); err != nil {
+			return nil, rpcerror.ToStatus(err)
+		}
+	}
 
 	member, alreadyMember, err := addActiveMember(l.ctx, l.svcCtx.GroupMembersModel, group, userID)
 	if err != nil {

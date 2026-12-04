@@ -21,6 +21,7 @@ import (
 	groupsconfig "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/groups/config"
 	mediaconfig "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/media/config"
 	msgconfig "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/config"
+	organizationsconfig "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/organizations/config"
 	userconfig "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/user/config"
 )
 
@@ -44,11 +45,12 @@ type Config struct {
 	Tracing observability.TracingConfig `json:",optional"`
 
 	// HTTP domain configs (downstream RPC clients).
-	User    userconfig.Config
-	AuthAPI authconfig.Config
-	Friends friendsconfig.Config
-	Groups  groupsconfig.Config
-	Msg     msgconfig.Config
-	Admin   adminconfig.Config
-	Media   mediaconfig.Config
+	User          userconfig.Config
+	AuthAPI       authconfig.Config
+	Friends       friendsconfig.Config
+	Groups        groupsconfig.Config
+	Organizations organizationsconfig.Config
+	Msg           msgconfig.Config
+	Admin         adminconfig.Config
+	Media         mediaconfig.Config
 }
