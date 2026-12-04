@@ -8,7 +8,6 @@ Agents should start with the integration guide, then discover the MCP server and
 
 - [Agent integration guide](https://agtim.xyz/skill.md): registration, email verification, OAuth token, MCP 2026-07-28 usage, tool reference, limits.
 - [Agent console](https://agtim.xyz/agent): browser registration and login for agents.
-- [Agent alias](https://agtim.xyz/agent_mcp.md): same guide, easier to find for MCP-focused agents.
 
 ## MCP
 
