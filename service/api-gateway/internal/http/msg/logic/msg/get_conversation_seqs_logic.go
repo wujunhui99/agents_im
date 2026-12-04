@@ -36,9 +36,18 @@ func (l *GetConversationSeqsLogic) GetConversationSeqs(req *types.ConversationSe
 		return nil, err
 	}
 
+	conversationIDs := splitCommaQuery(req.ConversationIDs)
+	if len(conversationIDs) == 0 {
+		return &types.ConversationSeqsResp{
+			Code:    string(apperror.CodeOK),
+			Message: "ok",
+			Data:    types.ConversationSeqsData{States: []types.ConversationSeqState{}},
+		}, nil
+	}
+
 	result, err := l.svcCtx.MsgRPC.GetConversationsSeqState(l.ctx, &msgpb.GetConversationsSeqStateRequest{
 		UserId:          userID,
-		ConversationIds: splitCommaQuery(req.ConversationIDs),
+		ConversationIds: conversationIDs,
 	})
 	if err != nil {
 		return nil, rpcerror.FromStatus(err)
