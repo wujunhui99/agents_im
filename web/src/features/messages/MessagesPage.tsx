@@ -76,6 +76,9 @@ export function MessagesPage({
 
   const [items, setItems] = useState<ReturnType<typeof mergeLoadedConversations>>([]);
   const [status, setStatus] = useState(() => t('messages.status.loading'));
+  // 首次列表加载是否已成功结束；空态只在「确实没有会话」时展示。
+  const [initialLoadSettled, setInitialLoadSettled] = useState(false);
+  const [initialLoadFailed, setInitialLoadFailed] = useState(false);
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
   const [showStartChat, setShowStartChat] = useState(false);
   const [uploadingConversationId, setUploadingConversationId] = useState<string | null>(null);
@@ -120,9 +123,14 @@ export function MessagesPage({
         if (!cancelled) {
           setItems((current) => mergeLoadedConversations(current, hydrateConversationTitles(conversations, friendProfiles)));
           setStatus(conversations.length > 0 ? t('messages.status.loaded', { count: conversations.length }) : t('messages.status.empty'));
+          setInitialLoadSettled(true);
         }
       } catch (error) {
-        if (!cancelled) setStatus(translateError(error, 'messages.status.loadFailed'));
+        if (!cancelled) {
+          setStatus(translateError(error, 'messages.status.loadFailed'));
+          setInitialLoadFailed(true);
+          setInitialLoadSettled(true);
+        }
       }
     }
     void run();
@@ -378,6 +386,7 @@ export function MessagesPage({
       onCloseStartChat={() => setShowStartChat(false)}
       onStartChat={handleStartChat}
       onSelect={(id) => setSelectedConversationId(id)}
+      emptyStateReady={initialLoadSettled && !initialLoadFailed}
     />
   );
 }

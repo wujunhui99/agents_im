@@ -17,6 +17,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
+  flex-wrap: nowrap;
 }
 
 .org-section-header h2,
@@ -245,9 +246,26 @@
 }
 
 @media (max-width: 520px) {
-  .org-context-row,
-  .org-section-header {
+  .org-context-row {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  /* 标题与刷新/退出按钮保持同一行，不再整行掉到第二行居中。 */
+  .org-section-header {
+    align-items: center;
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+
+  .org-section-header > div,
+  .org-section-header h2 {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .org-section-header .md-button {
+    flex: 0 0 auto;
+    white-space: nowrap;
   }
 }

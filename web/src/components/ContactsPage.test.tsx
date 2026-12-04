@@ -192,6 +192,27 @@ describe('ContactsPage', () => {
     expect(screen.queryByText('2002')).not.toBeInTheDocument();
   });
 
+  it('uses friendly empty values instead of sync-status placeholders', async () => {
+    const profile: UserProfile = {
+      ...bobProfile,
+      user_id: '2003',
+      display_name: 'Quiet Friend',
+      name: 'Quiet Friend',
+      email: '',
+      account_type: undefined,
+      avatar_url: '',
+      avatar_media_id: '',
+    };
+    const contactsApi = createContactsApiWithFriends([profile]);
+
+    render(<ContactsPage userApi={createUserApi()} contactsApi={contactsApi} onStartChat={vi.fn()} />);
+
+    const row = await screen.findByRole('button', { name: '和 Quiet Friend 聊天' });
+    expect(within(row).getByText('暂无简介')).toBeInTheDocument();
+    expect(screen.queryByText('账号类型未同步')).not.toBeInTheDocument();
+    expect(screen.queryByText('资料未同步')).not.toBeInTheDocument();
+  });
+
   it('renders the accepted contact avatar image when the friend profile provides one', async () => {
     const contactsApi = createContactsApiWithFriend();
 

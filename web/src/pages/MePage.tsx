@@ -24,9 +24,11 @@ type MePageProps = {
   onUploadAvatar: (file: File) => Promise<UserProfile>;
   onAvatarUpdated?: (profile: UserProfile) => void;
   onOpenFeedback?: () => void;
+  /** 退出登录按钮随页面一起滚动，避免固定在列表下方遮住「收藏/设置」。 */
+  onLogout?: () => void;
 };
 
-export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdated, onOpenFeedback }: MePageProps) {
+export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdated, onOpenFeedback, onLogout }: MePageProps) {
   const { t, translateError } = useI18n();
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState<ProfileDraft>(() => createDraft(profile));
@@ -35,6 +37,9 @@ export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdat
   const [avatarStatus, setAvatarStatus] = useState('');
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [avatarURL, setAvatarURL] = useState(profile.avatar_url ?? '');
+  // 「更多」默认展开，但标题与展开/收起按钮始终可见：
+  // 桌面 577px 高时收藏/设置落在首屏外，也有明确的展开入口而不是凭空截断。
+  const [moreOpen, setMoreOpen] = useState(true);
   const visibleProfile = { ...profile, avatar_url: avatarURL };
 
   useEffect(() => {
@@ -123,7 +128,11 @@ export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdat
         <div className="profile-main">
           <strong>{profileDisplayName(visibleProfile)}</strong>
           <p>{t('me.profile.email', { email: visibleProfile.email ?? t('me.profile.unbound') })}</p>
-          <p>{t('me.profile.region', { region: visibleProfile.region })}</p>
+          <p>
+            {t('me.profile.region', {
+              region: visibleProfile.region?.trim() || t('me.profile.regionUnset'),
+            })}
+          </p>
           {avatarStatus ? (
             <p className="profile-avatar-status" role="status">
               {avatarStatus}
@@ -201,28 +210,52 @@ export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdat
         />
       </ListCard>
 
-      <ListCard>
-        <ActionRow
-          label={t('me.feedback.title')}
-          helper={t('me.feedback.helper')}
-          accent="blue"
-          icon={MessageSquareWarning}
-          onClick={onOpenFeedback}
-        />
-        <ActionRow
-          label={t('me.favorites.title')}
-          helper={t('me.favorites.helper')}
-          accent="orange"
-          badge={t('common.badge.placeholder')}
-        />
-        <ActionRow
-          label={t('me.settings.title')}
-          helper={t('me.settings.helper')}
-          accent="gray"
-          badge={t('common.badge.placeholder')}
-          trailingIcon={Settings}
-        />
-      </ListCard>
+      <section className="me-more-section" aria-labelledby="me-more-heading">
+        <header className="me-section-header">
+          <h2 id="me-more-heading">{t('me.more.title')}</h2>
+          <Button
+            variant="text"
+            size="small"
+            aria-expanded={moreOpen}
+            aria-controls="me-more-items"
+            onClick={() => setMoreOpen((current) => !current)}
+          >
+            {moreOpen ? t('common.action.collapse') : t('common.action.expand')}
+          </Button>
+        </header>
+        <div id="me-more-items">
+          {moreOpen ? (
+            <ListCard>
+              <ActionRow
+                label={t('me.feedback.title')}
+                helper={t('me.feedback.helper')}
+                accent="blue"
+                icon={MessageSquareWarning}
+                onClick={onOpenFeedback}
+              />
+              <ActionRow
+                label={t('me.favorites.title')}
+                helper={t('me.favorites.helper')}
+                accent="orange"
+                badge={t('common.badge.placeholder')}
+              />
+              <ActionRow
+                label={t('me.settings.title')}
+                helper={t('me.settings.helper')}
+                accent="gray"
+                badge={t('common.badge.placeholder')}
+                trailingIcon={Settings}
+              />
+            </ListCard>
+          ) : null}
+        </div>
+      </section>
+
+      {onLogout ? (
+        <Button variant="tonal" className="logout-button" onClick={onLogout}>
+          {t('me.logout')}
+        </Button>
+      ) : null}
     </div>
   );
 }

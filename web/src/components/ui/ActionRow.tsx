@@ -13,16 +13,35 @@ type ActionRowProps = {
   icon?: ComponentType<{ size?: number }>;
   trailingIcon?: ComponentType<{ size?: number }>;
   onClick?: () => void;
+  /** 即将上线/不可用的入口：不渲染 chevron，行本身标记为 disabled。 */
+  disabled?: boolean;
+  /** disabled 行的可访问名称（例如「朋友圈 即将上线」）。 */
+  disabledAriaLabel?: string;
 };
 
-export function ActionRow({ label, helper, accent, badge, icon, trailingIcon: TrailingIcon = ChevronRight, onClick }: ActionRowProps) {
+export function ActionRow({
+  label,
+  helper,
+  accent,
+  badge,
+  icon,
+  trailingIcon,
+  onClick,
+  disabled = false,
+  disabledAriaLabel,
+}: ActionRowProps) {
   const LeadingIcon = icon ?? defaultIconForAccent(accent);
+  const interactive = Boolean(onClick) && !disabled;
+  // 只有可点击的行才默认显示 chevron；显式传入的图标始终保留。
+  const TrailingIcon = trailingIcon === undefined ? (interactive ? ChevronRight : null) : trailingIcon;
 
   return (
     <ListItem
-      className="action-row"
-      onClick={onClick}
-      ariaLabel={onClick ? label : undefined}
+      className={`action-row${disabled ? ' action-row-disabled' : ''}`}
+      onClick={interactive ? onClick : undefined}
+      disabled={disabled}
+      ariaLabel={disabled ? (disabledAriaLabel ?? label) : interactive ? label : undefined}
+      ariaDisabled={disabled || undefined}
       leading={
         <div className={`action-icon action-${accent}`}>
           <LeadingIcon size={19} />
@@ -33,7 +52,7 @@ export function ActionRow({ label, helper, accent, badge, icon, trailingIcon: Tr
       trailing={
         <>
           {badge ? <Badge className="row-badge">{badge}</Badge> : null}
-          <TrailingIcon size={18} />
+          {TrailingIcon ? <TrailingIcon size={18} /> : null}
         </>
       }
     />

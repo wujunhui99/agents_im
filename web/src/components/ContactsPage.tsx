@@ -934,7 +934,8 @@ function accountTypeText(
   if (accountType === 'user') {
     return t('common.accountType.user');
   }
-  return t('common.accountType.unknown');
+  // 未同步的账号类型不展示占位文案，避免用户把内部同步状态读成故障。
+  return '';
 }
 
 function ProfileSupportingLines({
@@ -947,10 +948,11 @@ function ProfileSupportingLines({
   helper?: string;
 }) {
   const { t } = useI18n();
+  const typeLabel = accountTypeText(t, accountType);
   return (
     <span className="friend-supporting-lines">
-      <span>{handle || t('contacts.profile.unsynced')}</span>
-      <span>{accountTypeText(t, accountType)}</span>
+      <span>{handle || t('contacts.profile.empty')}</span>
+      {typeLabel ? <span>{typeLabel}</span> : null}
       {helper ? <span>{helper}</span> : null}
     </span>
   );

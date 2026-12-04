@@ -8,7 +8,7 @@ import type { UserProfile, UserProfilePatch } from './api/user';
 import type { WebSocketFactory, WebSocketLike } from './api/websocketClient';
 import { AUTH_STORAGE_KEY, type AuthSession } from './auth/session';
 import { navigateBackAfterLogin } from './auth/returnTo';
-import { setLocale } from './i18n';
+import { I18nProvider, setLocale } from './i18n';
 
 vi.mock('./auth/returnTo', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./auth/returnTo')>();
@@ -767,6 +767,27 @@ describe('WeChat-inspired app shell', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/conversations/seqs?conversationIds=', expect.anything()));
   });
 
+  it('reflects the active tab and interface language in document.title', async () => {
+    const user = userEvent.setup();
+    render(
+      <I18nProvider initialLocale="zh-CN">
+        <App />
+      </I18nProvider>,
+    );
+
+    expect(await screen.findByText('暂无会话')).toBeInTheDocument();
+    expect(document.title).toBe('消息 · Agents IM');
+
+    await user.click(screen.getByRole('tab', { name: '联系人' }));
+    await waitFor(() => expect(document.title).toBe('联系人 · Agents IM'));
+
+    await user.click(screen.getByRole('tab', { name: '我的' }));
+    await waitFor(() => expect(document.title).toBe('我的 · Agents IM'));
+
+    await user.click(screen.getByRole('button', { name: 'English' }));
+    await waitFor(() => expect(document.title).toBe('Me · Agents IM'));
+  });
+
   it('defines a desktop shell breakpoint that expands beyond the mobile phone frame', () => {
     expect(stylesCss).toContain('@media (min-width: 900px)');
     expect(stylesCss).toMatch(/@media \(min-width: 900px\)[\s\S]*\.app-shell\s*{[\s\S]*place-items:\s*stretch/);
@@ -783,7 +804,7 @@ describe('WeChat-inspired app shell', () => {
     render(<App />);
 
     expect(screen.getByRole('tabpanel', { name: '消息' })).toBeInTheDocument();
-    expect(screen.getByText('暂无会话')).toBeInTheDocument();
+    expect(await screen.findByText('暂无会话')).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: /联系人/i }));
     expect(screen.getByRole('tabpanel', { name: '联系人' })).toBeInTheDocument();
@@ -1045,17 +1066,26 @@ describe('WeChat-inspired app shell', () => {
     expect(countFetchCalls(fetchMock, '/conversations/seqs?conversationIds=')).toBe(1);
   });
 
-  it('shows MVP placeholder entrances on the discover page without real scan behavior', async () => {
+  it('renders discover entries as clearly disabled coming-soon rows', async () => {
     const user = userEvent.setup();
     render(<App />);
 
     await user.click(screen.getByRole('tab', { name: /发现/i }));
 
+    expect(screen.getByRole('heading', { name: '发现' })).toBeInTheDocument();
     expect(screen.getByText('朋友圈')).toBeInTheDocument();
     expect(screen.getByText('扫一扫')).toBeInTheDocument();
     expect(screen.getByText('小程序')).toBeInTheDocument();
-    expect(screen.getAllByText('MVP 占位')).toHaveLength(4);
-    expect(screen.getByText('暂不启动真实扫码')).toBeInTheDocument();
+    expect(screen.getByText('视频号')).toBeInTheDocument();
+    expect(screen.getAllByText('即将上线')).toHaveLength(4);
+    expect(screen.queryByText('MVP 占位')).not.toBeInTheDocument();
+
+    // 4 个入口都是明确的 disabled 按钮，页面不再暗示可点却无任何可交互元素。
+    for (const label of ['朋友圈', '扫一扫', '小程序', '视频号']) {
+      const row = screen.getByRole('button', { name: `${label} 即将上线` });
+      expect(row).toBeDisabled();
+    }
+    expect(screen.getByText('扫码能力正在开发中')).toBeInTheDocument();
   });
 
   it('edits mutable profile fields from the me page through the user API adapter', async () => {

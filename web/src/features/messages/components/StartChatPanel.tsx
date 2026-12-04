@@ -5,7 +5,8 @@ import { Avatar } from '../../../components/ui/Avatar';
 import { Button } from '../../../components/ui/Button';
 import { ListItem } from '../../../components/ui/ListItem';
 import { TextField } from '../../../components/ui/TextField';
-import { accountTypeLabel, avatarText, profileDisplayName, profileHandle } from '../../../utils/profileDisplay';
+import { useI18n } from '../../../i18n';
+import { avatarText, profileDisplayName, profileHandle } from '../../../utils/profileDisplay';
 
 export function StartChatPanel({
   userApi,
@@ -16,6 +17,7 @@ export function StartChatPanel({
   onStartChat: (profile: UserProfile) => void;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   const [query, setQuery] = useState('');
   const [result, setResult] = useState<UserProfile | null>(null);
   const [status, setStatus] = useState('输入邮箱搜索用户');
@@ -83,8 +85,8 @@ export function StartChatPanel({
           headline={profileDisplayName(result)}
           supportingText={
             <span className="friend-supporting-lines">
-              <span>{profileHandle(result) || '资料未同步'}</span>
-              <span>{accountTypeLabel(result.account_type)}</span>
+              <span>{profileHandle(result) || t('contacts.profile.empty')}</span>
+              {result.account_type ? <span>{t(`common.accountType.${result.account_type}`)}</span> : null}
             </span>
           }
           trailing={

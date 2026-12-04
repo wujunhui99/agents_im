@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { Copy, Database, Filter, Inbox, KeyRound, MessageSquareText, RefreshCw, Search, Settings2, ShieldAlert, Users } from 'lucide-react';
 import {
   createAdminApi,
@@ -97,6 +97,23 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
   const [configDetailError, setConfigDetailError] = useState('');
   const [configLoaded, setConfigLoaded] = useState(false);
   const [configNotice, setConfigNotice] = useState('');
+  const configDetailRef = useRef<HTMLElement | null>(null);
+
+  // 页面标题跟随当前管理页，便于浏览器多标签与自动化区分。
+  useEffect(() => {
+    const labelKey = navItems.find((item) => item.key === activeView)?.labelKey ?? 'admin.page.dashboard';
+    document.title = `${t(labelKey)} · ${t('admin.brand.title')}`;
+  }, [activeView, t]);
+
+  // Secret / ConfigMap 详情位于列表下方（首屏外）：数据到达后滚动到详情，
+  // 让点击行有可见反馈；jsdom 没有 scrollIntoView，测试环境做能力判断。
+  useEffect(() => {
+    if (!configMapDetail && !secretDetail) {
+      return;
+    }
+    const node = configDetailRef.current;
+    node?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+  }, [configMapDetail, secretDetail]);
 
   useEffect(() => {
     let active = true;
@@ -484,6 +501,7 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
               setSecretDetail(null);
               setConfigDetailError('');
             },
+            detailRef: configDetailRef,
           })}
         {activeView === 'feedback' &&
           renderFeedback({
@@ -567,9 +585,9 @@ function renderDashboard(
   }
 
   const cards = [
-    { label: t('admin.metrics.totalUsers'), value: dashboard.totals.users, icon: Users },
-    { label: t('admin.metrics.conversations'), value: dashboard.totals.conversations, icon: MessageSquareText },
-    { label: t('admin.metrics.messages'), value: dashboard.totals.messages, icon: Database },
+    { label: t('admin.metrics.totalUsers'), value: formatCount(dashboard.totals.users), icon: Users },
+    { label: t('admin.metrics.conversations'), value: formatCount(dashboard.totals.conversations), icon: MessageSquareText },
+    { label: t('admin.metrics.messages'), value: formatCount(dashboard.totals.messages), icon: Database },
   ];
 
   return (
@@ -604,7 +622,7 @@ function renderDashboard(
                 onClick={() => onOpenConversation(conversation.conversationId)}
               >
                 <span>{conversation.conversationId}</span>
-                <span>max seq {conversation.maxSeq}</span>
+                <span>{t('admin.table.maxSeq')} {formatCount(conversation.maxSeq)}</span>
               </button>
             ))}
           </div>
@@ -684,7 +702,7 @@ function renderConversation({
                 aria-label={`Open conversation ${item.conversationId}`}
               >
                 <span>{item.conversationId}</span>
-                <span>max seq {item.maxSeq}</span>
+                <span>{t('admin.table.maxSeq')} {formatCount(item.maxSeq)}</span>
                 <span>{conversationSummary(item)}</span>
                 <span>{formatAdminTimestamp(item.maxSeqTime || item.lastMessage?.createdAt || item.lastMessage?.sendTime)}</span>
               </button>
@@ -925,7 +943,7 @@ function renderUsers({
                   aria-label={`Open ${conversation.conversationId}`}
                 >
                   <span>{conversation.conversationId}</span>
-                  <span>max seq {conversation.maxSeq}</span>
+                  <span>{t('admin.table.maxSeq')} {formatCount(conversation.maxSeq)}</span>
                 </button>
               ))}
             </div>
@@ -1180,6 +1198,11 @@ function conversationSummary(conversation: AdminConversation) {
   return 'No message summary';
 }
 
+// 计数统一走 Intl：335348 → 335,348（中文/英文分组符号一致可读）。
+function formatCount(value: number) {
+  return new Intl.NumberFormat(getLocale()).format(value);
+}
+
 function formatAdminTimestamp(value?: number) {
   if (!value || value <= 0) {
     return 'No timestamp';
@@ -1216,6 +1239,7 @@ function renderConfig({
   onOpenSecret,
   onCopy,
   onCloseDetail,
+  detailRef,
 }: {
   tab: 'configmaps' | 'secrets';
   setTab: (tab: 'configmaps' | 'secrets') => void;
@@ -1233,6 +1257,7 @@ function renderConfig({
   onOpenSecret: (name: string) => void;
   onCopy: (value: string, label: string) => void;
   onCloseDetail: () => void;
+  detailRef: RefObject<HTMLElement | null>;
 }) {
   return (
     <div className="admin-page admin-config-page">
@@ -1291,19 +1316,23 @@ function renderConfig({
       {!loading && !error && tab === 'configmaps' && configMaps.length > 0 ? (
         <div className="admin-table" role="table" aria-label="ConfigMap list">
           <TableHeader className="admin-row-config" labels={['Name', 'Keys', 'Created']} />
-          {configMaps.map((item) => (
-            <button
-              type="button"
-              className="admin-row admin-row-config"
-              key={item.name}
-              onClick={() => onOpenConfigMap(item.name)}
-              aria-label={`Open ConfigMap ${item.name}`}
-            >
-              <span><code>{item.name}</code></span>
-              <span>{item.key_count}</span>
-              <span>{item.created_at || 'Unknown'}</span>
-            </button>
-          ))}
+          {configMaps.map((item) => {
+            const isSelected = configMapDetail?.name === item.name;
+            return (
+              <button
+                type="button"
+                className={`admin-row admin-row-config${isSelected ? ' admin-row-selected' : ''}`}
+                key={item.name}
+                onClick={() => onOpenConfigMap(item.name)}
+                aria-current={isSelected ? 'true' : undefined}
+                aria-label={`Open ConfigMap ${item.name}`}
+              >
+                <span><code>{item.name}</code></span>
+                <span>{item.key_count}</span>
+                <span>{item.created_at || 'Unknown'}</span>
+              </button>
+            );
+          })}
         </div>
       ) : null}
 
@@ -1320,25 +1349,29 @@ function renderConfig({
       {!loading && !error && tab === 'secrets' && secrets.length > 0 ? (
         <div className="admin-table" role="table" aria-label="Secret list">
           <TableHeader className="admin-row-secret" labels={['Name', 'Type', 'Keys', 'Created']} />
-          {secrets.map((item) => (
-            <button
-              type="button"
-              className="admin-row admin-row-secret"
-              key={item.name}
-              onClick={() => onOpenSecret(item.name)}
-              aria-label={`Open Secret ${item.name}`}
-            >
-              <span><code>{item.name}</code></span>
-              <span>{item.type}</span>
-              <span>{item.key_count}</span>
-              <span>{item.created_at || 'Unknown'}</span>
-            </button>
-          ))}
+          {secrets.map((item) => {
+            const isSelected = secretDetail?.name === item.name;
+            return (
+              <button
+                type="button"
+                className={`admin-row admin-row-secret${isSelected ? ' admin-row-selected' : ''}`}
+                key={item.name}
+                onClick={() => onOpenSecret(item.name)}
+                aria-current={isSelected ? 'true' : undefined}
+                aria-label={`Open Secret ${item.name}`}
+              >
+                <span><code>{item.name}</code></span>
+                <span>{item.type}</span>
+                <span>{item.key_count}</span>
+                <span>{item.created_at || 'Unknown'}</span>
+              </button>
+            );
+          })}
         </div>
       ) : null}
 
       {tab === 'configmaps' && configMapDetail ? (
-        <section className="admin-detail-panel admin-config-detail" aria-label="ConfigMap detail">
+        <section ref={detailRef} tabIndex={-1} className="admin-detail-panel admin-config-detail" aria-label="ConfigMap detail">
           <header className="admin-config-detail-header">
             <div>
               <h3>{configMapDetail.name}</h3>
@@ -1389,7 +1422,7 @@ function renderConfig({
       ) : null}
 
       {tab === 'secrets' && secretDetail ? (
-        <section className="admin-detail-panel admin-config-detail" aria-label="Secret detail">
+        <section ref={detailRef} tabIndex={-1} className="admin-detail-panel admin-config-detail" aria-label="Secret detail">
           <header className="admin-config-detail-header">
             <div>
               <h3>{secretDetail.name}</h3>

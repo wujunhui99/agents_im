@@ -181,6 +181,18 @@
   background: #f3fbf7;
 }
 
+/* 选中的 ConfigMap/Secret 行：点击后详情在下方滚动出现，行本身保持高亮。 */
+.admin-row-selected,
+.admin-row-selected:hover {
+  border-color: #0f6b45;
+  background: #e7f5ee;
+  box-shadow: inset 3px 0 0 #0f6b45;
+}
+
+.admin-config-detail:focus {
+  outline: none;
+}
+
 .admin-row span,
 .admin-row-static span {
   min-width: 0;
