@@ -29,6 +29,7 @@ import (
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/publicmap"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/rediscache"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/relationcache"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/seqalloc"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/writebatch"
 	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
 	"github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
@@ -113,6 +114,13 @@ type ServiceContext struct {
 	// WriteBatcher 是写关键路径的同会话组提交实现（issue #704 P1 剩余项）：
 	// 一批并发发送共用一次 seq 区间分配 + 一条多行 insert。
 	WriteBatcher *writebatch.Batcher
+
+	// seqAllocator 是 Redis seq 分配器（SeqAllocator.Backend=redis）；postgres
+	// 后端为 nil。/readyz 用它 PING Redis，Close 时关闭它的连接池。
+	seqAllocator *seqalloc.Redis
+	// seqAllocatorFallback 为 true 表示 Redis 故障时回退 PG（Redis 因此是可选依赖，
+	// /readyz 把它标成 optional）。
+	seqAllocatorFallback bool
 
 	// 进程内共享的 Redis 连接（群成员 / 单聊关系缓存）。未配置时为 nil，缓存禁用。
 	RedisClient *redis.Client
@@ -224,10 +232,33 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	threadsModel := model.NewConversationThreadsModel(conn)
 	statesModel := model.NewUserConversationStatesModel(conn)
 
+	// seq 分配器（issue #704 方案 B）：默认 postgres（会话行锁，行为不变）；
+	// redis 时写批次用 INCRBY 领号。非 postgres 存储后端自己分配 seq，不使用
+	// WriteBatcher，所以此时 Redis 分配器也没有作用（仅告警，不建立连接）。
+	seqConfig, err := resolveSeqAllocatorConfig(c.SeqAllocator, c.CacheRedis)
+	if err != nil {
+		log.Fatalf("messages seq allocator: %v", err)
+	}
+	var seqRedis *seqalloc.Redis
+	if backend == backendPostgres {
+		seqRedis, err = buildSeqAllocator(seqConfig)
+		if err != nil {
+			log.Fatalf("build redis seq allocator: %v", err)
+		}
+	} else if seqConfig.Backend == seqalloc.BackendRedis {
+		log.Printf("WARNING: SeqAllocator.Backend=redis is ignored because Storage.Backend=%s allocates seq itself", backend)
+	}
+	logSeqAllocatorBackend(seqConfig)
+
 	// 写关键路径：同会话组提交（批量 seq 区间 + 多行 insert，issue #704 P1）。
 	// 非 postgres 后端不使用它（seq 由后端自己分配），但仍保留 model 供 admin 只读
 	// 投影与 public-id 目录使用。
-	writeBatcher, err := writebatch.New(messagesModel, threadsModel, resolveWriteBatchConfig(c.WriteBatch))
+	writeBatchConfig := resolveWriteBatchConfig(c.WriteBatch)
+	if seqRedis != nil {
+		writeBatchConfig.SeqAllocator = seqRedis
+		writeBatchConfig.SeqAllocatorFallback = seqConfig.OnRedisError == seqalloc.OnRedisErrorFallbackPostgres
+	}
+	writeBatcher, err := writebatch.New(messagesModel, threadsModel, writeBatchConfig)
 	if err != nil {
 		log.Fatalf("build message write batcher: %v", err)
 	}
@@ -285,25 +316,27 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	}
 
 	svcCtx := &ServiceContext{
-		Config:         c,
-		Messages:       messagesModel,
-		MsgIDGen:       msgIDGen,
-		Threads:        threadsModel,
-		States:         statesModel,
-		Groups:         groupLister,
-		Friends:        friendshipChecker,
-		Media:          mediaValidator,
-		MediaURLs:      newMediaURLSigner(mediaClient),
-		Gateway:        gateway,
-		Pipeline:       pipe,
-		StateApplier:   stateApplier,
-		Storage:        storage,
-		StorageBackend: string(backend),
-		storageRedis:   storageRedis,
-		WriteBatcher:   writeBatcher,
-		RedisClient:    redisClient,
-		Directory:      directory,
-		PublicMap:      publicmap.NewCached(directory, resolvePublicMapCacheConfig(c.PublicMapCache)),
+		Config:               c,
+		Messages:             messagesModel,
+		MsgIDGen:             msgIDGen,
+		Threads:              threadsModel,
+		States:               statesModel,
+		Groups:               groupLister,
+		Friends:              friendshipChecker,
+		Media:                mediaValidator,
+		MediaURLs:            newMediaURLSigner(mediaClient),
+		Gateway:              gateway,
+		Pipeline:             pipe,
+		StateApplier:         stateApplier,
+		Storage:              storage,
+		StorageBackend:       string(backend),
+		storageRedis:         storageRedis,
+		WriteBatcher:         writeBatcher,
+		seqAllocator:         seqRedis,
+		seqAllocatorFallback: seqRedis != nil && seqConfig.OnRedisError == seqalloc.OnRedisErrorFallbackPostgres,
+		RedisClient:          redisClient,
+		Directory:            directory,
+		PublicMap:            publicmap.NewCached(directory, resolvePublicMapCacheConfig(c.PublicMapCache)),
 	}
 
 	// 异步写链路：producer 把 SendMessage 变成 XADD + 立即 ACK；consumer 每分片一个
@@ -467,6 +500,11 @@ func (c *ServiceContext) Close() {
 	if c.Gateway != nil {
 		if err := c.Gateway.Close(); err != nil {
 			log.Printf("msg-rpc: close gateway push client: %v", err)
+		}
+	}
+	if c.seqAllocator != nil {
+		if err := c.seqAllocator.Close(); err != nil {
+			log.Printf("msg-rpc: close redis seq allocator: %v", err)
 		}
 	}
 	if c.RedisClient != nil {

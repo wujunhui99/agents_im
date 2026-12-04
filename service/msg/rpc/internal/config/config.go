@@ -44,6 +44,12 @@ type Config struct {
 	// 批量 seq 区间分配 + 多行 insert）。零值走 writebatch 包默认值（3ms/32/5s/3）。
 	WriteBatch WriteBatchConfig `json:",optional"`
 
+	// SeqAllocator 选择每条会话 seq 的分配器（issue #704 方案 B）。
+	// 默认 postgres（会话行锁 `max_seq + N`，行为不变）；redis 时用
+	// `INCRBY <KeyPrefix><conversation_id> N` 分配，多实例原子、不重号，
+	// 但失败批次会留下空洞（见 docs/qa/msg-seq-allocator-redis.md）。
+	SeqAllocator SeqAllocatorConfig `json:",optional"`
+
 	// CacheRedis 是 msg-rpc 进程内共享的 Redis 连接（群成员 / 单聊关系缓存用）。
 	// 缺省时缓存自动禁用（每次 SendMessage 仍走 RPC）。REDIS_ADDR/REDIS_PASSWORD/
 	// REDIS_DB 由 env 覆盖（与其它服务同一套 env）。
@@ -140,6 +146,31 @@ type PipelineConfig struct {
 	StateWorkers          int `json:",optional"`
 	StateBatchSize        int `json:",optional"`
 	StateEnqueueTimeoutMs int `json:",optional"`
+}
+
+// SeqAllocatorConfig 选择 per-conversation seq 分配器（issue #704 方案 B）。
+// 字段可用 env 覆盖：MESSAGES_SEQ_ALLOCATOR_BACKEND / MESSAGES_SEQ_ALLOCATOR_ON_REDIS_ERROR。
+type SeqAllocatorConfig struct {
+	// Backend 是 postgres | redis；空值默认 postgres（行为不变）。
+	Backend string `json:",optional"`
+	// Redis 是 redis 分配器的连接 + key 命名空间。Addr/Password/DB 留空时回落
+	// 到 CacheRedis / REDIS_*（与 Storage.Redis 一致）。
+	Redis SeqAllocatorRedisConfig `json:",optional"`
+	// OnRedisError 是 Redis 分配失败时的行为：fail（默认，fail-closed，整批失败）
+	// 或 fallback_postgres（回退到会话行锁分配，消息照常写入）。
+	// env：MESSAGES_SEQ_ALLOCATOR_ON_REDIS_ERROR。
+	OnRedisError string `json:",optional"`
+}
+
+// SeqAllocatorRedisConfig 是 redis seq 分配器的连接 + key 前缀。
+type SeqAllocatorRedisConfig struct {
+	Addr     string `json:",optional"`
+	Password string `json:",optional"`
+	DB       int    `json:",optional"`
+	// KeyPrefix 是所有 seq 计数器 key 的前缀，默认 "agents_im:seq:"。
+	// 压测用独立前缀，清理用 `redis-cli --scan --pattern '<prefix>*' | xargs redis-cli del`
+	// 或 seqalloc.Redis.Cleanup。多实例必须用同一前缀。
+	KeyPrefix string `json:",optional"`
 }
 
 // WriteBatchConfig 配置同会话组提交（批量 seq 区间 + 多行 insert，issue #704 P1）。

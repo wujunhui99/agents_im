@@ -192,8 +192,31 @@ func (c *ServiceContext) probeMux() *http.ServeMux {
 
 // readinessChecks is the /readyz dependency report. The storage check is
 // backend-specific: a Redis backend pings Redis, the in-process backends are
-// always ready (they have no external dependency).
+// always ready (they have no external dependency). When the Redis seq allocator
+// is enabled it is reported too: required (fail-closed) by default, optional
+// when OnRedisError=fallback_postgres, because then a send still succeeds
+// through the conversation-row allocator.
 func (c *ServiceContext) readinessChecks(_ *http.Request) []health.Check {
+	checks := c.storageReadinessChecks()
+	if c.seqAllocator != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		err := c.seqAllocator.Ping(ctx)
+		cancel()
+		if err != nil {
+			if c.seqAllocatorFallback {
+				checks = append(checks, health.OptionalComponentCheck("seq_allocator_redis", false, err.Error()))
+			} else {
+				checks = append(checks, health.ComponentCheck("seq_allocator_redis", false, err.Error()))
+			}
+		} else {
+			checks = append(checks, health.ComponentCheck("seq_allocator_redis", true, "ping ok"))
+		}
+	}
+	return checks
+}
+
+// storageReadinessChecks is the storage half of /readyz.
+func (c *ServiceContext) storageReadinessChecks() []health.Check {
 	switch storageBackend(c.StorageBackend) {
 	case backendRedis:
 		pinger, ok := c.Storage.(interface{ Ping(context.Context) error })

@@ -27,6 +27,10 @@ func TestMetricsHandlerExposesPrometheusText(t *testing.T) {
 	RecordPublicMapCacheEvict(PublicMapCacheKindGroup, 3)
 	SetPublicMapCacheSize(PublicMapCacheKindAccount, 42)
 	RecordSeqSegmentAlloc()
+	RecordSeqAllocatorRedis()
+	RecordSeqAllocatorError()
+	RecordSeqAllocatorFallback()
+	RecordSeqAllocatorWastedSeqs(7)
 
 	rec := httptest.NewRecorder()
 	MetricsHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
@@ -55,6 +59,14 @@ func TestMetricsHandlerExposesPrometheusText(t *testing.T) {
 		`agents_im_publicmap_cache_size{kind="account"} 42`,
 		"# TYPE agents_im_messages_seq_segment_alloc_total counter",
 		"agents_im_messages_seq_segment_alloc_total 1",
+		"# TYPE agents_im_seq_allocator_redis_total counter",
+		"agents_im_seq_allocator_redis_total 1",
+		"# TYPE agents_im_seq_allocator_fallback_total counter",
+		"agents_im_seq_allocator_fallback_total 1",
+		"# TYPE agents_im_seq_allocator_errors_total counter",
+		"agents_im_seq_allocator_errors_total 1",
+		"# TYPE agents_im_seq_allocator_wasted_seqs_total counter",
+		"agents_im_seq_allocator_wasted_seqs_total 7",
 	} {
 		if !strings.Contains(body, expected) {
 			t.Fatalf("metrics output missing %q:\n%s", expected, body)

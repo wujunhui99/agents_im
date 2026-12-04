@@ -65,6 +65,34 @@
 // a rolled-back batch also rolls back the block it just reserved, and the block
 // only becomes visible to later batches after that transaction commits.
 //
+// Optional Redis seq allocation (issue #704 方案 B, Config.SeqAllocator).
+// When a SeqAllocator is configured the batch takes its range from
+// `INCRBY <KeyPrefix><conversation_id> N` instead of the conversation-row
+// UPDATE. INCRBY is atomic across instances, so disjoint ranges are guaranteed
+// even for several msg-rpc replicas writing the same conversation; the batch
+// still inserts the rows and advances max_seq in ONE Postgres transaction, so
+// the read model (max_seq / unread / preview / markRead bound) keeps seeing
+// only written messages. Two consequences are deliberate and documented:
+//
+//   - INCRBY is never rolled back. A batch whose INSERT fails (or a retry after
+//     a duplicate race) leaves a hole: the seqs are consumed, max_seq is not
+//     advanced, and the next successful batch jumps over them. Seq uniqueness
+//     survives; contiguity does not. That is strictly weaker than the default
+//     Postgres path (which gives the range back on rollback) and is the price
+//     of a counter that cannot participate in the transaction;
+//   - the conversation row is still written: AdvanceMaxSeq runs in the same
+//     transaction after the INSERT (`max_seq = greatest(max_seq, $2)`), which
+//     takes the conversation row lock until commit. Redis removes the
+//     allocation bottleneck, not the row lock. It is not asynchronous: an
+//     asynchronous watermark could publish max_seq ahead of committed rows and
+//     make a pull skip messages, so it is intentionally not implemented.
+//
+// Idempotent replay does not consume a seq: the batch resolves existing
+// (sender_account_id, client_msg_id) rows with one SELECT before allocating and
+// only the remaining fresh rows get a range. A duplicate that races past that
+// SELECT and hits the unique index is resolved by the retry path; its range is
+// already spent (hole) but it is never written twice.
+//
 // The batch transaction runs on its own bounded context rather than the caller's:
 // one client disconnecting must not abort rows that other callers' requests in
 // the same batch depend on. A canceled caller gets ctx.Err() only when its request
@@ -143,6 +171,42 @@ type Config struct {
 	// the same transaction to the greatest seq this batch actually wrote, so the
 	// read paths keep seeing the last written seq (see the package comment).
 	SegmentSize int
+
+	// SeqAllocator, when non-nil, takes the batch's seq range from an external
+	// atomic counter (Redis INCRBY, see the seqalloc package) instead of the
+	// conversation row. SeqAllocatorFallback decides what a failed allocation
+	// does.
+	//
+	// SegmentSize is ignored on the Redis path (INCRBY already hands out a
+	// contiguous range per batch, so there is nothing to pre-allocate); only a
+	// SeqAllocatorFallback batch may still use in-memory segments. The batch
+	// always calls EnsureConversation and AdvanceMaxSeq in its transaction (see
+	// the package comment).
+	SeqAllocator SeqAllocator
+	// SeqAllocatorFallback makes a failed SeqAllocator allocation fall back to
+	// the Postgres conversation-row allocator for that batch instead of failing
+	// the send (SeqAllocator.OnRedisError=fallback_postgres). The fallback range
+	// may be lower or higher than the Redis counter; uniqueness holds because it
+	// comes from the row's max_seq, but the seq stream can jump.
+	SeqAllocatorFallback bool
+}
+
+// SeqAllocator allocates count consecutive seqs for one conversation and
+// returns the FIRST seq of the range. It may be called from several goroutines
+// and from several processes; implementations must hand out disjoint ranges.
+// *seqalloc.Redis implements it with INCRBY.
+type SeqAllocator interface {
+	Allocate(ctx context.Context, conversationID string, count int) (first int64, err error)
+}
+
+// SeqAllocatorSyncer is the extra capability Config.SeqAllocatorFallback needs.
+// After the Postgres row allocated a range, SyncAtLeast raises the external
+// counter so a recovered allocator can never reissue one of those seqs (which
+// would collide with the messages (conversation_id, seq) unique index). A
+// fallback without this capability is refused: correctness is not negotiable,
+// and the default fail mode is the alternative.
+type SeqAllocatorSyncer interface {
+	SyncAtLeast(ctx context.Context, conversationID string, seq int64) error
 }
 
 func (c Config) withDefaults() Config {
@@ -201,6 +265,17 @@ type seqSegment struct {
 // would hand out seqs from a block the database rolled back.
 type seqReservation struct {
 	first int64
+	// count is the number of seqs reserved (one per fresh row).
+	count int
+	// advance is true when the allocator did not advance max_seq itself, so the
+	// batch must call AdvanceMaxSeq after the INSERT: the segment path (which
+	// only advances reserved_seq) and the Redis path (which advances nothing in
+	// Postgres). The default Postgres path advances max_seq inside
+	// AllocateSeqRange and leaves this false.
+	advance bool
+	// redis marks a reservation that came from Config.SeqAllocator, so a
+	// rolled-back transaction can be reported as permanent holes.
+	redis bool
 	// segment is false for the per-batch fallback (SegmentSize = 0 or a batch
 	// larger than the block), whose in-memory state must not change.
 	segment bool
@@ -608,12 +683,15 @@ func (b *Batcher) executeOnce(conversationID string, batch []*request) error {
 		}
 
 		// The rows are in: move the WRITTEN watermark to this batch's greatest seq.
-		// Segments only ever advanced reserved_seq, so without this max_seq would
-		// lag behind and read paths (unread / preview / markRead bound) would stop
-		// at the previous batch. Same transaction as the insert: a rollback takes
-		// the max_seq bump with it, and a late batch from an older block cannot
-		// move the watermark backwards (greatest in AdvanceMaxSeq).
-		if b.cfg.SegmentSize > 0 {
+		// Segments only ever advanced reserved_seq and Redis INCRBY advances
+		// nothing in Postgres, so without this max_seq would lag behind and read
+		// paths (unread / preview / markRead bound) would stop at the previous
+		// batch. Same transaction as the insert: a rollback takes the max_seq bump
+		// with it, and a late batch from an older block cannot move the watermark
+		// backwards (greatest in AdvanceMaxSeq). The UPDATE still takes the
+		// conversation row lock until commit — Redis removes the allocation
+		// bottleneck, not this row lock.
+		if reservation.advance {
 			if err := threads.AdvanceMaxSeq(ctx, conversationID, firstSeq+int64(len(fresh))-1); err != nil {
 				return err
 			}
@@ -638,6 +716,13 @@ func (b *Batcher) executeOnce(conversationID string, batch []*request) error {
 		return nil
 	})
 	if err != nil {
+		// A Redis range is spent even though the transaction rolled back: INCRBY
+		// cannot be undone without risking a duplicate seq. Count the permanent
+		// holes so an operator can see them (migration: pull clients must not
+		// assume seq contiguity).
+		if reservation != nil && reservation.redis {
+			observability.RecordSeqAllocatorWastedSeqs(int64(reservation.count))
+		}
 		return err
 	}
 	b.installSeqReservation(conversationID, reservation)
@@ -654,13 +739,60 @@ func (b *Batcher) executeOnce(conversationID string, batch []*request) error {
 //
 // Reservation never advances max_seq; the caller advances the written watermark
 // with AdvanceMaxSeq once the rows are inserted (see executeOnce).
+//
+// With Config.SeqAllocator set the range comes from that allocator (Redis
+// INCRBY) and this function only ensures the conversation row exists (the
+// batch's AdvanceMaxSeq needs it). A failed allocation either fails the batch
+// (default) or falls through to the Postgres path below
+// (Config.SeqAllocatorFallback).
 func (b *Batcher) reserveSeq(ctx context.Context, threads model.ConversationThreadsModel, conversationID string, conversation model.UpsertConversationParams, count int) (*seqReservation, error) {
+	if b.cfg.SeqAllocator == nil {
+		return b.reservePostgresSeq(ctx, threads, conversationID, conversation, count)
+	}
+
+	reservation, err := b.reserveRedisSeq(ctx, threads, conversationID, conversation, count)
+	if err == nil {
+		return reservation, nil
+	}
+	observability.RecordSeqAllocatorError()
+	if !b.cfg.SeqAllocatorFallback {
+		return nil, fmt.Errorf("seq allocator: %w", err)
+	}
+
+	// fallback_postgres: the batch is still written, from the row's max_seq.
+	// The Redis range, if INCRBY had already applied, stays a hole. More
+	// importantly the row can now be ahead of the Redis counter, so the counter
+	// must be raised to the reserved upper bound before anyone uses it again —
+	// otherwise a recovered Redis would hand out a seq that already has a row
+	// (the unique index would reject it and wedge the conversation). When the
+	// counter cannot be reconciled the batch fails rather than risk that.
+	syncer, ok := b.cfg.SeqAllocator.(SeqAllocatorSyncer)
+	if !ok {
+		return nil, fmt.Errorf("seq allocator: fallback_postgres requires a reconcilable allocator (SyncAtLeast): %w", err)
+	}
+	reservation, fallbackErr := b.reservePostgresSeq(ctx, threads, conversationID, conversation, count)
+	if fallbackErr != nil {
+		return nil, fallbackErr
+	}
+	if syncErr := syncer.SyncAtLeast(ctx, conversationID, reservation.highWatermark()); syncErr != nil {
+		return nil, fmt.Errorf("seq allocator fallback: cannot raise redis counter to %d: %w", reservation.highWatermark(), syncErr)
+	}
+	observability.RecordSeqAllocatorFallback()
+	return reservation, nil
+}
+
+// reservePostgresSeq is the historical allocation: one row-locking UPDATE (plus
+// optional in-memory segments). It is used unchanged when no external allocator
+// is configured and as the fallback when Redis allocation fails.
+func (b *Batcher) reservePostgresSeq(ctx context.Context, threads model.ConversationThreadsModel, conversationID string, conversation model.UpsertConversationParams, count int) (*seqReservation, error) {
 	if b.cfg.SegmentSize > 0 && count <= b.cfg.SegmentSize {
 		b.segmentsMu.Lock()
 		segment := b.segments[conversationID]
 		if segment != nil && segment.high-segment.next+1 >= int64(count) {
 			reservation := &seqReservation{
 				first:   segment.next,
+				count:   count,
+				advance: true,
 				segment: true,
 				next:    segment.next + int64(count),
 				high:    segment.high,
@@ -684,6 +816,8 @@ func (b *Batcher) reserveSeq(ctx context.Context, threads model.ConversationThre
 		first := upper - int64(b.cfg.SegmentSize) + 1
 		return &seqReservation{
 			first:   first,
+			count:   count,
+			advance: true,
 			segment: true,
 			next:    first + int64(count),
 			high:    upper,
@@ -696,7 +830,8 @@ func (b *Batcher) reserveSeq(ctx context.Context, threads model.ConversationThre
 		if err != nil {
 			return nil, err
 		}
-		return &seqReservation{first: lastSeq - int64(count) + 1}, nil
+		// AllocateSeqRange already moved max_seq to lastSeq.
+		return &seqReservation{first: lastSeq - int64(count) + 1, count: count}, nil
 	}
 
 	// ... or a batch larger than the configured block (defence): reserve exactly
@@ -709,7 +844,37 @@ func (b *Batcher) reserveSeq(ctx context.Context, threads model.ConversationThre
 	if err != nil {
 		return nil, err
 	}
-	return &seqReservation{first: upper - int64(count) + 1}, nil
+	return &seqReservation{first: upper - int64(count) + 1, count: count, advance: true}, nil
+}
+
+// highWatermark is the greatest seq this reservation makes visible to Postgres.
+// For a segment block that is the block's reserved upper bound (later batches
+// may consume the rest of it), otherwise the last seq of this batch.
+func (r *seqReservation) highWatermark() int64 {
+	if r == nil {
+		return 0
+	}
+	if r.segment && r.high > 0 {
+		return r.high
+	}
+	return r.first + int64(r.count) - 1
+}
+
+// reserveRedisSeq takes a range from Config.SeqAllocator and makes sure the
+// conversation row exists, because the batch's AdvanceMaxSeq/UpdateAfterMessage
+// need it. EnsureConversation runs first so a Redis failure cannot leave a
+// half-created conversation behind; a rolled-back transaction rolls the row
+// back with the rows, which only costs the (already consumed) Redis range.
+func (b *Batcher) reserveRedisSeq(ctx context.Context, threads model.ConversationThreadsModel, conversationID string, conversation model.UpsertConversationParams, count int) (*seqReservation, error) {
+	if err := threads.EnsureConversation(ctx, conversationID, conversation); err != nil {
+		return nil, err
+	}
+	first, err := b.cfg.SeqAllocator.Allocate(ctx, conversationID, count)
+	if err != nil {
+		return nil, err
+	}
+	observability.RecordSeqAllocatorRedis()
+	return &seqReservation{first: first, count: count, advance: true, redis: true}, nil
 }
 
 // installSeqReservation publishes a block after its transaction committed. A
