@@ -47,6 +47,21 @@ RelationCache:
   LocalTTLMillis: 1000
   LocalCapacity: 10000
 
+# 跨域 public_id 解析的进程内 L1 缓存（issue #704 publicmap-cache）：消息只拥有自己的
+# public_id，sender/receiver/group/trigger 的内部 id 要批量查 PostgreSQL。映射一旦生成
+# 不可变（迁移 031），所以 positive 用长 TTL；"查不到"只缓存短 TTL，避免新行被挡。
+# account/group/message 三类各自 LRU 容量上限，满了按 LRU 淘汰。
+# 回滚：Enabled: false（或删除整段）即回到每条消息一次目录查询。
+PublicMapCache:
+  Enabled: true
+  # positive 映射 10min；public_id 不可变，TTL 只用于限制内存。
+  TTLSeconds: 600
+  AccountCapacity: 100000
+  GroupCapacity: 20000
+  MessageCapacity: 20000
+  # 负缓存 30s：不存在的 id 不会反复穿透，新建行最迟 30s 后可见。
+  NegativeTTLSeconds: 30
+
 Pipeline:
   Buffer: 4096
   Workers: 8

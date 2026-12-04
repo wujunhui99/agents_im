@@ -64,12 +64,29 @@ const (
 	// miss 表示回源 Redis；负结果不缓存，所以该比例也反映真实 Redis 校验量。
 	MetricGatewaySessionCache = "gateway_session_cache_total"
 
+	// public_id enrichment 的进程内缓存（issue #704 publicmap-cache）：msg-rpc 读/投递
+	// 路径把 sender/receiver/group/trigger 的内部 id 映射成 public_id，未命中时一次批量
+	// 查询 PostgreSQL 的 accounts/groups/messages。hit/miss 按实体种类计，hit 直接被省掉
+	// 的目录查询；negative 是"查不到"的短 TTL 负缓存命中（避免不存在的 id 反复穿透）。
+	// size 是当前条目数（含未惰性清理的过期条目，仅用于容量观测）。
+	MetricPublicMapCacheHit      = "agents_im_publicmap_cache_hit_total"
+	MetricPublicMapCacheMiss     = "agents_im_publicmap_cache_miss_total"
+	MetricPublicMapCacheNegative = "agents_im_publicmap_cache_negative_total"
+	MetricPublicMapCacheEvict    = "agents_im_publicmap_cache_evict_total"
+	MetricPublicMapCacheSize     = "agents_im_publicmap_cache_size"
+
 	defaultUnknownLabelValue = "unknown"
 
 	// LocalCacheKindGroup / LocalCacheKindRelation are the "kind" label values of
 	// MetricLocalCache, one per msg-rpc L1 cache.
 	LocalCacheKindGroup    = "group"
 	LocalCacheKindRelation = "relation"
+
+	// PublicMapCacheKindAccount / Group / Message are the "kind" label values of
+	// the public-map enrichment cache metrics, one per cached Directory lookup.
+	PublicMapCacheKindAccount = "account"
+	PublicMapCacheKindGroup   = "group"
+	PublicMapCacheKindMessage = "message"
 )
 
 // registry holds only the agents_im business metrics so /metrics output stays
@@ -167,6 +184,31 @@ var (
 		Help: "Gateway jti session validation cache lookups by result (hit/miss).",
 	}, []string{"result"})
 
+	publicMapCacheHit = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: MetricPublicMapCacheHit,
+		Help: "public id enrichment cache hits by entity kind (account/group/message); a hit avoids the PostgreSQL directory query.",
+	}, []string{"kind"})
+
+	publicMapCacheMiss = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: MetricPublicMapCacheMiss,
+		Help: "public id enrichment cache misses by entity kind (not served from the cache; concurrent identical misses collapse into one PostgreSQL query, and negative results are cached briefly).",
+	}, []string{"kind"})
+
+	publicMapCacheNegative = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: MetricPublicMapCacheNegative,
+		Help: "public id enrichment negative cache hits by entity kind (the id was looked up, found absent, and served from the short negative TTL).",
+	}, []string{"kind"})
+
+	publicMapCacheEvict = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: MetricPublicMapCacheEvict,
+		Help: "public id enrichment cache entries dropped by the LRU capacity bound, by entity kind (TTL expiry is not an eviction).",
+	}, []string{"kind"})
+
+	publicMapCacheSize = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: MetricPublicMapCacheSize,
+		Help: "Current number of entries in the public id enrichment cache by entity kind.",
+	}, []string{"kind"})
+
 	pushBatchSize = prometheus.NewHistogram(prometheus.HistogramOpts{
 		Name:    MetricPushBatchSize,
 		Help:    "Delivery events carried by one gateway push RPC (issue #704 P1 batch push).",
@@ -246,6 +288,11 @@ func init() {
 		relationCache,
 		localCache,
 		gatewaySessionCache,
+		publicMapCacheHit,
+		publicMapCacheMiss,
+		publicMapCacheNegative,
+		publicMapCacheEvict,
+		publicMapCacheSize,
 		pushBatchSize,
 		writeBatchSize,
 		seqSegmentAlloc,
@@ -316,6 +363,42 @@ func RecordLocalCache(kind, result string) {
 // result (hit / miss). miss means the validation went to Redis.
 func RecordGatewaySessionCache(result string) {
 	gatewaySessionCache.WithLabelValues(labelValue(result)).Inc()
+}
+
+// RecordPublicMapCacheHit counts one public-id enrichment lookup served from the
+// process cache, so the equivalent PostgreSQL directory query did not run.
+func RecordPublicMapCacheHit(kind string) {
+	publicMapCacheHit.WithLabelValues(labelValue(kind)).Inc()
+}
+
+// RecordPublicMapCacheMiss counts one public-id enrichment lookup that had to go
+// to the PostgreSQL directory.
+func RecordPublicMapCacheMiss(kind string) {
+	publicMapCacheMiss.WithLabelValues(labelValue(kind)).Inc()
+}
+
+// RecordPublicMapCacheNegative counts one negative (id not found) cache hit. It is
+// also counted as a hit: both avoid the directory query.
+func RecordPublicMapCacheNegative(kind string) {
+	publicMapCacheNegative.WithLabelValues(labelValue(kind)).Inc()
+}
+
+// RecordPublicMapCacheEvict counts entries dropped by the public-id cache's LRU
+// capacity bound. A steadily growing value means the configured capacity is
+// below the working set; TTL expiries are deliberately not counted here.
+func RecordPublicMapCacheEvict(kind string, count int) {
+	if count <= 0 {
+		return
+	}
+	publicMapCacheEvict.WithLabelValues(labelValue(kind)).Add(float64(count))
+}
+
+// SetPublicMapCacheSize publishes the current entry count of one public-id cache.
+func SetPublicMapCacheSize(kind string, size int) {
+	if size < 0 {
+		size = 0
+	}
+	publicMapCacheSize.WithLabelValues(labelValue(kind)).Set(float64(size))
 }
 
 // RecordMessageStateApply counts one application of the messages write path's

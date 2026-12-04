@@ -28,6 +28,7 @@
 - [adapter-layer-framework-research.md](./adapter-layer-framework-research.md)：适配器层框架选型调研（go-zero / gin / echo / chi / fiber / goframe / kratos / net-http+grpc-go）与分阶段迁移路径（截至 2026-11-30）
 - [clink-user-id-research.md](./clink-user-id-research.md)：clink 用户/客户 ID、wallet 关系、email 唯一性与对外 ID 格式调研（issue #704，2026-12-02）
 - [public-id.md](./public-id.md)：双层 ID — 内部雪花主键 + 对外 `<prefix>_<22 base62>`（hum_/grp_/msg_/med_，Phase 2 conv_/agt_/bot_）、迁移/兼容/回滚（issue #704）
+- [publicmap-cache.md](./publicmap-cache.md)：public-id enrichment 的进程内 L1 缓存 — 不可变 internal→public 映射 + LRU/TTL + 负缓存 + singleflight、指标与配置、memory 后端压测对比（issue #704）
 - [oauth-dcr-cimd.md](./oauth-dcr-cimd.md)：OAuth 动态客户端注册（RFC 7591）与 Client ID Metadata Document（CIMD）、SSRF/redirect 校验、缓存、Codex 接入与迁移 035（issue #704）
 - [websocket-production-runbook.md](./websocket-production-runbook.md)：生产 WebSocket、message-transfer fanout 与 k8s/Ingress/ConfigMap 排查坑位手册
 - [websocket-reconnect-sync.md](./websocket-reconnect-sync.md)：WebSocket 重连、缺失消息同步、稳定 ACK error envelope 和重复拉取契约

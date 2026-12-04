@@ -303,7 +303,7 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		WriteBatcher:   writeBatcher,
 		RedisClient:    redisClient,
 		Directory:      directory,
-		PublicMap:      publicmap.New(directory),
+		PublicMap:      publicmap.NewCached(directory, resolvePublicMapCacheConfig(c.PublicMapCache)),
 	}
 
 	// 异步写链路：producer 把 SendMessage 变成 XADD + 立即 ACK；consumer 每分片一个
@@ -364,6 +364,20 @@ func (p asyncPersister) PersistBatch(ctx context.Context, messages []*domainmode
 		}
 	}
 	return out, nil
+}
+
+// resolvePublicMapCacheConfig maps the yaml block onto publicmap.CacheConfig.
+// Seconds are converted here (the yaml stays human-readable) and a disabled block
+// is passed through as Enabled=false so NewCached builds no cache at all.
+func resolvePublicMapCacheConfig(cfg config.PublicMapCacheConfig) publicmap.CacheConfig {
+	return publicmap.CacheConfig{
+		Enabled:         cfg.IsEnabled(),
+		TTL:             time.Duration(cfg.TTLSeconds) * time.Second,
+		NegativeTTL:     time.Duration(cfg.NegativeTTLSeconds) * time.Second,
+		AccountCapacity: cfg.AccountCapacity,
+		GroupCapacity:   cfg.GroupCapacity,
+		MessageCapacity: cfg.MessageCapacity,
+	}
 }
 
 // resolveAsyncWriteConfig reads the async write mode (env overrides yaml) and

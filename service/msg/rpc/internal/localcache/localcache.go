@@ -40,6 +40,9 @@ type Cache[V any] struct {
 	now     func() time.Time
 	order   *list.List // front = most recently used
 	entries map[string]*list.Element
+	// evicted counts LRU-bound evictions (not TTL expiries). It is exposed for
+	// capacity observability: a cache that evicts steadily is undersized.
+	evicted uint64
 }
 
 type entry[V any] struct {
@@ -54,16 +57,26 @@ type entry[V any] struct {
 // process should not pay for 10k buckets at startup, and the LRU bound keeps the
 // steady-state size finite either way.
 func New[V any](ttl time.Duration, capacity int) *Cache[V] {
+	return NewWithClock[V](ttl, capacity, time.Now)
+}
+
+// NewWithClock is New with an explicit time source. Production callers use New
+// (wall clock); tests use it to advance time deterministically instead of
+// sleeping, and a caller that already reads a monotonic clock can share it.
+func NewWithClock[V any](ttl time.Duration, capacity int, now func() time.Time) *Cache[V] {
 	if ttl <= 0 {
 		return nil
 	}
 	if capacity <= 0 {
 		capacity = DefaultCapacity
 	}
+	if now == nil {
+		now = time.Now
+	}
 	return &Cache[V]{
 		ttl:     ttl,
 		max:     capacity,
-		now:     time.Now,
+		now:     now,
 		order:   list.New(),
 		entries: make(map[string]*list.Element),
 	}
@@ -86,6 +99,18 @@ func (c *Cache[V]) Capacity() int {
 		return 0
 	}
 	return c.max
+}
+
+// Evictions reports how many entries have been dropped by the LRU bound since the
+// cache was created. TTL expiries are not counted: they are expected churn, while
+// evictions mean the capacity is too small for the working set.
+func (c *Cache[V]) Evictions() uint64 {
+	if c == nil {
+		return 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.evicted
 }
 
 // Len reports the number of tracked entries. It counts entries that have expired
@@ -129,9 +154,24 @@ func (c *Cache[V]) Put(key string, value V) {
 	if c == nil {
 		return
 	}
+	c.PutTTL(key, value, c.ttl)
+}
+
+// PutTTL is Put with a per-entry lifetime instead of the cache-wide TTL. It
+// exists for entries whose staleness cost differs from the default: a negative
+// ("not found") result is cheap to recompute and must expire fast, while a
+// positive one can live for the full TTL. ttl <= 0 falls back to the cache TTL,
+// so a caller cannot accidentally create an immortal entry.
+func (c *Cache[V]) PutTTL(key string, value V, ttl time.Duration) {
+	if c == nil {
+		return
+	}
+	if ttl <= 0 {
+		ttl = c.ttl
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	expiresAt := c.now().Add(c.ttl)
+	expiresAt := c.now().Add(ttl)
 	if element, ok := c.entries[key]; ok {
 		elementValue := element.Value.(*entry[V])
 		elementValue.value = value
@@ -146,6 +186,7 @@ func (c *Cache[V]) Put(key string, value V) {
 		if oldest == nil {
 			break
 		}
+		c.evicted++
 		c.remove(oldest)
 	}
 }

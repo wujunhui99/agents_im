@@ -15,6 +15,7 @@ import (
 
 	appconfig "github.com/wujunhui99/agents_im/pkg/config"
 	"github.com/wujunhui99/agents_im/pkg/health"
+	"github.com/wujunhui99/agents_im/pkg/observability"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/application/port"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/config"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/infrastructure/persistence/discard"
@@ -161,9 +162,7 @@ func (c *ServiceContext) startProbeServer() error {
 	if listenOn == "" {
 		return nil
 	}
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", health.LivenessHandler("msg-rpc"))
-	mux.HandleFunc("GET /readyz", health.ReadinessHandler("msg-rpc", c.readinessChecks))
+	mux := c.probeMux()
 	listener, err := net.Listen("tcp", listenOn)
 	if err != nil {
 		return err
@@ -177,6 +176,18 @@ func (c *ServiceContext) startProbeServer() error {
 	}()
 	log.Printf("msg-rpc probe server listening on %s", listenOn)
 	return nil
+}
+
+// probeMux is the opt-in HTTP surface: liveness, readiness and the process's
+// Prometheus registry. /metrics goes through PrivateMetricsHandler (in-cluster
+// callers only), matching api-gateway/mcp-gateway: the public ingress must not
+// expose it. Caching hit/miss for public-id enrichment is only observable here.
+func (c *ServiceContext) probeMux() *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", health.LivenessHandler("msg-rpc"))
+	mux.HandleFunc("GET /readyz", health.ReadinessHandler("msg-rpc", c.readinessChecks))
+	mux.HandleFunc("GET /metrics", observability.PrivateMetricsHandler())
+	return mux
 }
 
 // readinessChecks is the /readyz dependency report. The storage check is
