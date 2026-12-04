@@ -39,6 +39,7 @@ required_files=(
   "etc/push.yaml"
   "etc/msg-rpc.yaml"
   "service/resource/rpc/etc/resource-rpc.yaml"
+  "service/credit/etc/credit.yaml"
   ".drone.yml"
 )
 require_files "${required_files[@]}"

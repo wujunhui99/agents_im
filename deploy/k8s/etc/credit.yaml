@@ -1,0 +1,20 @@
+Name: credit
+Host: 0.0.0.0
+Port: 8092
+
+# 与其它服务同库；credit 表在独立 schema credit。连接串由 agents-im-secrets 注入。
+DataSource: ${DATABASE_URL}
+
+# 复用 identity-rpc 签发的 HS256 JWT（人类/Agent）。本服务只校验签名与过期时间；
+# jti 会话撤销仍由 api-gateway 在边缘完成（见 docs/design-docs/credit-service.md）。
+Auth:
+  AccessSecret: ${JWT_ACCESS_SECRET}
+  AccessExpire: 86400
+
+# 服务间共享 secret：admin 用 X-Admin-Token，业务内部调用用 X-Internal-Token。
+# 两者都放在 agents-im-secrets；为空时对应入口 fail-closed。
+Admin:
+  Token: ${CREDIT_ADMIN_TOKEN}
+
+Internal:
+  Token: ${CREDIT_INTERNAL_TOKEN}

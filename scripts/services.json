@@ -42,6 +42,10 @@
     {
       "name": "admin-rpc",
       "package": "./service/admin/rpc"
+    },
+    {
+      "name": "credit",
+      "package": "./service/credit"
     }
   ]
 }

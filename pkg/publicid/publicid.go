@@ -45,6 +45,12 @@ const (
 	KindAgt Kind = "agt"
 	// KindBot is a bot account. Reserved for Phase 2, same as KindAgt.
 	KindBot Kind = "bot"
+	// KindCrd is a prepaid credit account (credit.credit_account.account_id).
+	KindCrd Kind = "crd"
+	// KindGrt is a credit grant (credit.credit_grant.grant_id).
+	KindGrt Kind = "grt"
+	// KindCtx is one credit ledger transaction (credit.credit_ledger.tx_id).
+	KindCtx Kind = "ctx"
 )
 
 // prefixLen is the fixed prefix length ("hum", "grp", ... all three letters).
@@ -69,6 +75,9 @@ var registry = map[string]Kind{
 	string(KindMed): KindMed,
 	string(KindAgt): KindAgt,
 	string(KindBot): KindBot,
+	string(KindCrd): KindCrd,
+	string(KindGrt): KindGrt,
+	string(KindCtx): KindCtx,
 }
 
 // ErrUnknownKind reports a Kind outside the registry.
@@ -80,7 +89,7 @@ var ErrMalformed = errors.New("publicid: malformed public id")
 // Kinds returns every registered Kind. Order follows the prefix table in the
 // design doc (human-facing entities first, reserved ones last).
 func Kinds() []Kind {
-	return []Kind{KindHum, KindOrg, KindGrp, KindMsg, KindMed, KindAgt, KindBot}
+	return []Kind{KindHum, KindOrg, KindGrp, KindMsg, KindMed, KindAgt, KindBot, KindCrd, KindGrt, KindCtx}
 }
 
 // Prefix returns the registry prefix for k, or an error when k is unregistered.
