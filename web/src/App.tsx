@@ -439,7 +439,8 @@ function isGitHubCompleteRoute() {
 
 function isAdminRoute() {
   const { hostname, pathname } = window.location;
-  return hostname === 'ms.agenticim.xyz' || pathname === '/admin' || pathname.startsWith('/admin/');
+  const adminHosts = new Set(['ms.agenticim.xyz', 'ms.agtim.xyz', 'admin.agtim.xyz']);
+  return adminHosts.has(hostname) || pathname === '/admin' || pathname.startsWith('/admin/');
 }
 
 function appRouteFromLocation(): AppRoute {
