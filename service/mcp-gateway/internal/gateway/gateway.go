@@ -78,7 +78,9 @@ func New(opts Options) *Server {
 				"tools are scoped per tool and audited.",
 			// Only the stateless 2026-07-28 protocol. Older initialize-based
 			// versions are rejected by the SDK before any tool runs.
-			SupportedProtocolVersions: []string{"2026-07-28"},
+			// New stateless revision plus the legacy initialize-handshake revisions
+			// still used by Codex, Claude Code and Trae.
+			SupportedProtocolVersions: []string{"2026-07-28", "2025-11-25", "2025-06-18"},
 			Capabilities:              &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 			Logger:                    slog.New(slog.NewTextHandler(logWriter{logger}, &slog.HandlerOptions{Level: slog.LevelWarn})),
 		},

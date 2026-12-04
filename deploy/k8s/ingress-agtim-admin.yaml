@@ -23,6 +23,13 @@ spec:
             name: api-gateway
             port:
               number: 8080
+      - path: /auth/google
+        pathType: Prefix
+        backend:
+          service:
+            name: oauth
+            port:
+              number: 8089
       - path: /agent/auth
         pathType: Prefix
         backend:

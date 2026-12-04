@@ -282,15 +282,24 @@ func TestServerDiscoverAdvertisesOnly20260728(t *testing.T) {
 	if err := json.Unmarshal(response.Result, &result); err != nil {
 		t.Fatalf("decode discover: %v", err)
 	}
-	if len(result.SupportedVersions) != 1 || result.SupportedVersions[0] != "2026-07-28" {
+	if len(result.SupportedVersions) < 2 || result.SupportedVersions[0] != "2026-07-28" {
 		t.Fatalf("supportedVersions = %v", result.SupportedVersions)
+	}
+	foundLegacy := false
+	for _, v := range result.SupportedVersions {
+		if v == "2025-06-18" {
+			foundLegacy = true
+		}
+	}
+	if !foundLegacy {
+		t.Fatalf("supportedVersions = %v, want 2025-06-18", result.SupportedVersions)
 	}
 	if _, ok := result.Capabilities["tools"]; !ok {
 		t.Fatalf("capabilities = %v", result.Capabilities)
 	}
 }
 
-func TestLegacyProtocolIsRejected(t *testing.T) {
+func TestLegacyProtocolInitializeSupported(t *testing.T) {
 	env := newTestEnv(t)
 	body := `{"jsonrpc":"2.0","id":9,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"old","version":"1"}}}`
 	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
@@ -299,10 +308,10 @@ func TestLegacyProtocolIsRejected(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+env.accessToken(t, "mcp:message.read"))
 	rec := httptest.NewRecorder()
 	env.handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusBadRequest {
+	if rec.Code != http.StatusOK {
 		t.Fatalf("legacy initialize status = %d body=%s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "legacy protocol version") {
+	if !strings.Contains(rec.Body.String(), `"protocolVersion":"2025-06-18"`) {
 		t.Fatalf("legacy initialize body = %s", rec.Body.String())
 	}
 }
