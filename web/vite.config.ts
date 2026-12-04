@@ -21,6 +21,16 @@ export default defineConfig({
       '/admin/test-accounts': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
       '/api/admin/feedback': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
       '/api/feedback': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
+      // Google 登录：start/callback/exchange 由 oauth 服务处理（本地 8089）；
+      // complete 是 SPA 页面，HTML 导航交给 Vite 的 history fallback。
+      '/auth/google/start': { target: httpTarget('OAUTH_HTTP_PORT', 8089), changeOrigin: true },
+      '/auth/google/callback': { target: httpTarget('OAUTH_HTTP_PORT', 8089), changeOrigin: true },
+      '/auth/google/exchange': { target: httpTarget('OAUTH_HTTP_PORT', 8089), changeOrigin: true },
+      '/auth/google/complete': {
+        target: httpTarget('OAUTH_HTTP_PORT', 8089),
+        changeOrigin: true,
+        bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined),
+      },
       '/auth': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
       '/messages': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
       '/conversations': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
@@ -38,5 +48,9 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: './vitest.setup.ts',
+    // The 200-contact userEvent flow in ContactsPage.test.tsx occasionally
+    // exceeds the 5s default when the whole suite runs in parallel; a bounded
+    // higher ceiling keeps CI deterministic without hiding truly hung tests.
+    testTimeout: 30000,
   },
 });

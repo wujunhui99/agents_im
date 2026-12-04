@@ -13,6 +13,10 @@ import (
 // matching OAuth error (invalid_client / invalid_grant).
 var ErrNotFound = errors.New("oauth store: not found")
 
+// ErrConflict reports a unique/foreign-key conflict while binding an identity.
+// Callers treat it as a concurrent link and re-read the row.
+var ErrConflict = errors.New("oauth store: conflict")
+
 // Token types stored in oauth_tokens.token_type.
 const (
 	TokenTypeAccess  = "access"
@@ -122,6 +126,19 @@ type AuthorizationCode struct {
 	UsedAt        *time.Time
 }
 
+// Identity is one bound external OIDC identity (currently Google) for a human
+// account. Subject is the provider-stable user id, never derived from email.
+type Identity struct {
+	Provider      string
+	Subject       string
+	AccountID     string
+	Email         string
+	EmailVerified bool
+	Picture       string
+	CreatedAt     time.Time
+	LastLoginAt   *time.Time
+}
+
 // Token is one hashed access/refresh token row.
 type Token struct {
 	TokenHash      string
@@ -151,6 +168,15 @@ type Store interface {
 	FindAgentLogin(ctx context.Context, email string) (*AgentLogin, error)
 
 	UpsertConsent(ctx context.Context, accountID, clientID, scope string) error
+
+	// FindIdentity looks up a bound OIDC identity by (provider, subject).
+	FindIdentity(ctx context.Context, provider, subject string) (*Identity, error)
+	// BindIdentity inserts a new binding; ErrConflict means the subject or the
+	// (account, provider) pair is already bound.
+	BindIdentity(ctx context.Context, identity Identity) error
+	// TouchIdentity refreshes the email/picture snapshot and last_login_at after
+	// a successful login.
+	TouchIdentity(ctx context.Context, provider, subject, email string, emailVerified bool, picture string, at time.Time) error
 
 	SaveAuthorizationCode(ctx context.Context, code AuthorizationCode) error
 	FindAuthorizationCode(ctx context.Context, codeHash string) (*AuthorizationCode, error)

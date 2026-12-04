@@ -47,3 +47,88 @@ func TestNormalizeAndValidate(t *testing.T) {
 		t.Fatalf("trailing slashes not trimmed: %+v", c)
 	}
 }
+
+func TestGoogleDefaultsAndDisabledByDefault(t *testing.T) {
+	c := Config{DataSource: "postgres://test", IssuerURL: "https://issuer.example", ResourceURL: "https://mcp.example"}
+	c.TokenAuth.AccessSecret = "secret"
+	c = c.Normalize()
+
+	if c.Google.Enabled() {
+		t.Fatal("Google must be disabled when ClientID/ClientSecret are empty")
+	}
+	if c.Google.RedirectURL != DefaultGoogleRedirectURL {
+		t.Fatalf("RedirectURL = %q, want %q", c.Google.RedirectURL, DefaultGoogleRedirectURL)
+	}
+	if c.Google.Issuer != "https://accounts.google.com" {
+		t.Fatalf("Issuer = %q", c.Google.Issuer)
+	}
+	if c.Google.CompleteURL != "https://agtim.xyz/auth/google/complete" {
+		t.Fatalf("CompleteURL = %q", c.Google.CompleteURL)
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("disabled Google login must remain valid: %v", err)
+	}
+}
+
+func TestGoogleEnabledRequiresRedisAndUserRPC(t *testing.T) {
+	c := Config{DataSource: "postgres://test", IssuerURL: "https://issuer.example", ResourceURL: "https://mcp.example"}
+	c.TokenAuth.AccessSecret = "secret"
+	c.Google.ClientID = "client-id"
+	c.Google.ClientSecret = "client-secret"
+	c = c.Normalize()
+
+	if err := c.Validate(); err == nil {
+		t.Fatal("enabled Google login without UserRPC/SessionRedis must be rejected")
+	}
+
+	c.UserRPC.Endpoints = []string{"identity-rpc:9090"}
+	c.UserRPC.Timeout = 5000
+	if err := c.Validate(); err == nil {
+		t.Fatal("enabled Google login without SessionRedis must be rejected")
+	}
+
+	c.SessionRedis.Addr = "redis:6379"
+	if err := c.Validate(); err != nil {
+		t.Fatalf("valid Google config rejected: %v", err)
+	}
+}
+
+func TestLoadProductionConfigEnablesGoogleFromEnv(t *testing.T) {
+	for key, value := range map[string]string{
+		"DATABASE_URL":         "postgres://agents_im:agents_im@127.0.0.1:5432/agents_im",
+		"JWT_ACCESS_SECRET":    "test-jwt-secret",
+		"REDIS_ADDR":           "redis:6379",
+		"REDIS_PASSWORD":       "test-redis-password",
+		"REDIS_DB":             "0",
+		"GOOGLE_CLIENT_ID":     "google-client-id",
+		"GOOGLE_CLIENT_SECRET": "google-client-secret",
+		"GOOGLE_REDIRECT_URL":  "https://agtim.xyz/auth/google/callback",
+		"GOOGLE_COMPLETE_URL":  "https://agtim.xyz/auth/google/complete",
+	} {
+		t.Setenv(key, value)
+	}
+
+	var c Config
+	if err := conf.Load("../../../../../deploy/k8s/etc/oauth.yaml", &c, conf.UseEnv()); err != nil {
+		t.Fatalf("load production oauth config: %v", err)
+	}
+	c = c.Normalize()
+	if err := c.Validate(); err != nil {
+		t.Fatalf("validate production oauth config: %v", err)
+	}
+	if !c.Google.Enabled() {
+		t.Fatal("Google login should be enabled when both credentials are set")
+	}
+	if c.Google.RedirectURL != "https://agtim.xyz/auth/google/callback" {
+		t.Fatalf("RedirectURL = %q", c.Google.RedirectURL)
+	}
+	if c.Google.CompleteURL != "https://agtim.xyz/auth/google/complete" {
+		t.Fatalf("CompleteURL = %q", c.Google.CompleteURL)
+	}
+	if len(c.UserRPC.Endpoints) != 1 || c.UserRPC.Endpoints[0] != "identity-rpc:9090" {
+		t.Fatalf("UserRPC = %+v", c.UserRPC)
+	}
+	if c.SessionRedis.Addr != "redis:6379" || c.TokenAuth.AccessExpire != 86400 {
+		t.Fatalf("session redis / login TTL = %+v / %d", c.SessionRedis, c.TokenAuth.AccessExpire)
+	}
+}

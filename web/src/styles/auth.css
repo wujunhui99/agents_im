@@ -114,3 +114,50 @@
 .agent-credential-secret {
   color: var(--md-sys-color-error);
 }
+
+.auth-google {
+  display: flex;
+  flex-direction: column;
+  gap: var(--md-space-3);
+  margin-top: var(--md-space-4);
+}
+
+.auth-google-divider {
+  display: flex;
+  align-items: center;
+  gap: var(--md-space-2);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-body-small);
+}
+
+.auth-google-divider::before,
+.auth-google-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--md-sys-color-outline-variant);
+}
+
+.auth-google-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 var(--md-space-4);
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: 999px;
+  color: var(--md-sys-color-on-surface);
+  background: var(--md-sys-color-surface);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.auth-google-button:hover {
+  background: var(--md-sys-color-surface-container-high);
+}
+
+.auth-complete {
+  display: flex;
+  flex-direction: column;
+  gap: var(--md-space-3);
+}

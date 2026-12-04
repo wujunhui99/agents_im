@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
-// Postgres is the production Store implementation. It owns only the OAuth
-// tables plus read-only joins onto the identity-owned accounts /
-// agent_credentials / auth_credentials / profiles tables (same identity domain).
+// Postgres is the production Store implementation. It owns the oauth_* tables
+// and account_identities, plus read-only joins onto accounts / agent_credentials
+// / auth_credentials / profiles (same identity domain). Human account rows are
+// created through user.v1.User, never written here.
 type Postgres struct {
 	db *sql.DB
 }
@@ -407,4 +409,85 @@ values ($1, $2, $3, $4, $5, $6, $7)`,
 		}
 	}
 	return nil
+}
+
+// FindIdentity returns the binding for (provider, subject).
+func (p *Postgres) FindIdentity(ctx context.Context, provider, subject string) (*Identity, error) {
+	var (
+		identity    Identity
+		lastLoginAt sql.NullTime
+	)
+	err := p.db.QueryRowContext(ctx, `
+select provider, subject, account_id, email, email_verified, picture, created_at, last_login_at
+from account_identities
+where provider = $1 and subject = $2`, provider, subject).Scan(
+		&identity.Provider, &identity.Subject, &identity.AccountID, &identity.Email,
+		&identity.EmailVerified, &identity.Picture, &identity.CreatedAt, &lastLoginAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("oauth store: find identity: %w", err)
+	}
+	if lastLoginAt.Valid {
+		value := lastLoginAt.Time
+		identity.LastLoginAt = &value
+	}
+	return &identity, nil
+}
+
+// BindIdentity inserts a binding. A unique violation (same subject or same
+// account+provider already bound) is reported as ErrConflict so the caller can
+// re-read instead of racing.
+func (p *Postgres) BindIdentity(ctx context.Context, identity Identity) error {
+	createdAt := identity.CreatedAt
+	if createdAt.IsZero() {
+		createdAt = time.Now().UTC()
+	}
+	var lastLoginAt any
+	if identity.LastLoginAt != nil {
+		lastLoginAt = *identity.LastLoginAt
+	}
+	_, err := p.db.ExecContext(ctx, `
+insert into account_identities
+  (provider, subject, account_id, email, email_verified, picture, created_at, last_login_at)
+values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		identity.Provider, identity.Subject, identity.AccountID, identity.Email,
+		identity.EmailVerified, identity.Picture, createdAt, lastLoginAt)
+	if err != nil {
+		if isUniqueViolation(err) {
+			return ErrConflict
+		}
+		return fmt.Errorf("oauth store: bind identity: %w", err)
+	}
+	return nil
+}
+
+// TouchIdentity refreshes the mutable snapshot columns after a login.
+func (p *Postgres) TouchIdentity(ctx context.Context, provider, subject, email string, emailVerified bool, picture string, at time.Time) error {
+	result, err := p.db.ExecContext(ctx, `
+update account_identities
+set email = $1, email_verified = $2, picture = $3, last_login_at = $4
+where provider = $5 and subject = $6`,
+		email, emailVerified, picture, at, provider, subject)
+	if err != nil {
+		return fmt.Errorf("oauth store: touch identity: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("oauth store: touch identity rows: %w", err)
+	}
+	if affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func isUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code == "23505"
+	}
+	return false
 }

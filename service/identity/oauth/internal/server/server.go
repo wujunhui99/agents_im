@@ -17,8 +17,11 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/auth/token"
 	"github.com/wujunhui99/agents_im/pkg/mcp/scope"
+	"github.com/wujunhui99/agents_im/pkg/middleware"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/config"
+	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/google"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/store"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 )
 
 // Server is the OAuth 2.1 authorization server HTTP face.
@@ -30,16 +33,58 @@ type Server struct {
 
 	now    func() time.Time
 	random io.Reader
-	cimd   *cimdResolver
+
+	cimd *cimdResolver
+	// Human Google login (optional). All of these are nil unless the service is
+	// configured for it; handlers then answer 503 without affecting MCP OAuth.
+	loginTokens  *token.HMACTokenManager
+	sessions     middleware.SessionStore
+	users        userclient.User
+	accounts     userclient.AccountDirectory
+	google       *google.Provider
+	googleStates google.StateStore
+}
+
+// Option configures the optional human login surface.
+type Option func(*Server)
+
+// WithGoogle enables the /auth/google/* endpoints.
+func WithGoogle(provider *google.Provider, states google.StateStore) Option {
+	return func(s *Server) {
+		s.google = provider
+		s.googleStates = states
+	}
+}
+
+// WithLoginTokens supplies the human login JWT signer (same secret as the
+// gateway; TTL comes from TokenAuth.AccessExpire).
+func WithLoginTokens(tokens *token.HMACTokenManager) Option {
+	return func(s *Server) { s.loginTokens = tokens }
+}
+
+// WithSessions supplies the active-session store so Google-issued JWTs pass the
+// same jti check as password-issued JWTs.
+func WithSessions(sessions middleware.SessionStore) Option {
+	return func(s *Server) { s.sessions = sessions }
+}
+
+// WithUsers supplies the identity-rpc user client used for typed account lookup,
+// human account creation and profile hydration.
+func WithUsers(users userclient.User, accounts userclient.AccountDirectory) Option {
+	return func(s *Server) {
+		s.users = users
+		s.accounts = accounts
+	}
+
 }
 
 // New builds the authorization server. cfg is normalized here so tests and main
 // share the same defaults.
-func New(cfg config.Config, st store.Store, tokens *token.HMACTokenManager, logger *log.Logger) *Server {
+func New(cfg config.Config, st store.Store, tokens *token.HMACTokenManager, logger *log.Logger, opts ...Option) *Server {
 	if logger == nil {
 		logger = log.Default()
 	}
-	return &Server{
+	server := &Server{
 		cfg:    cfg.Normalize(),
 		store:  st,
 		tokens: tokens,
@@ -48,6 +93,12 @@ func New(cfg config.Config, st store.Store, tokens *token.HMACTokenManager, logg
 		random: rand.Reader,
 		cimd:   newCIMDResolver(),
 	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(server)
+		}
+	}
+	return server
 }
 
 // Handler returns the HTTP mux for the OAuth endpoints plus /metrics. Probes are
@@ -61,6 +112,11 @@ func (s *Server) Handler(metrics http.HandlerFunc) *http.ServeMux {
 	mux.HandleFunc("GET /oauth/authorize", s.handleAuthorizeGet)
 	mux.HandleFunc("POST /oauth/authorize", s.handleAuthorizePost)
 	mux.HandleFunc("POST /oauth/revoke", s.handleRevoke)
+	// Human Google login (issue #704). These are browser endpoints on the same
+	// issuer origin; the SPA exchange call returns the normal auth JSON envelope.
+	mux.HandleFunc("GET /auth/google/start", s.handleGoogleStart)
+	mux.HandleFunc("GET /auth/google/callback", s.handleGoogleCallback)
+	mux.HandleFunc("POST /auth/google/exchange", s.handleGoogleExchange)
 	if metrics != nil {
 		mux.HandleFunc("GET /metrics", metrics)
 	}

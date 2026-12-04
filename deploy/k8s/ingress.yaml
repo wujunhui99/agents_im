@@ -52,6 +52,35 @@ spec:
   - host: agenticim.xyz
     http:
       paths:
+      # Google 人类登录：浏览器端点直连 oauth 服务；SPA complete 页仍由 web 提供。
+      - path: /auth/google/start
+        pathType: Exact
+        backend:
+          service:
+            name: oauth
+            port:
+              number: 8089
+      - path: /auth/google/callback
+        pathType: Exact
+        backend:
+          service:
+            name: oauth
+            port:
+              number: 8089
+      - path: /auth/google/exchange
+        pathType: Exact
+        backend:
+          service:
+            name: oauth
+            port:
+              number: 8089
+      - path: /auth/google/complete
+        pathType: Prefix
+        backend:
+          service:
+            name: web
+            port:
+              number: 80
       - path: /auth
         pathType: Prefix
         backend:

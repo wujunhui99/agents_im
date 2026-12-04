@@ -13,9 +13,27 @@ RefreshTokenTTL: 2592000
 AuthCodeTTL: 300
 
 # 与 api-gateway / identity-rpc 共用同一份 HS256 secret；MCP gateway 用它验签。
+# AccessExpire 是人类登录 JWT（含 Google 登录）的有效期。
 TokenAuth:
   AccessSecret: dev-jwt-secret-change-me
-  AccessExpire: 3600
+  AccessExpire: 86400
+
+UserRPC:
+  Endpoints:
+    - 127.0.0.1:9090
+  Timeout: 5000
+
+SessionRedis:
+  Addr: localhost:6379
+  Password: ""
+  DB: 0
+
+Google:
+  ClientID: ${GOOGLE_CLIENT_ID}
+  ClientSecret: ${GOOGLE_CLIENT_SECRET}
+  RedirectURL: ${GOOGLE_REDIRECT_URL}
+  Issuer: https://accounts.google.com
+  CompleteURL: ${GOOGLE_COMPLETE_URL}
 
 Log:
   Level: error

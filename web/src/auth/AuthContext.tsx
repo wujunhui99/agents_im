@@ -30,6 +30,7 @@ type AuthContextValue = {
   login(input: LoginInput): Promise<AuthSession>;
   register(input: RegisterInput): Promise<AuthSession>;
   requestRegistrationEmailCode(email: string): Promise<RegistrationEmailCodeData>;
+  completeGoogleLogin(code: string): Promise<AuthSession>;
   loginAgent(input: AgentLoginInput): Promise<AuthSession>;
   registerAgent(input: AgentRegisterRequest): Promise<AgentRegisterResponse>;
   verifyAgentEmail(email: string, code: string): Promise<AgentVerifyEmailResponse>;
@@ -88,6 +89,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function requestRegistrationEmailCode(email: string) {
     return api.requestRegistrationEmailCode(email);
+  }
+
+  async function completeGoogleLogin(code: string) {
+    const response = await api.exchangeGoogle(code);
+    return persistSession(toSession(response));
   }
 
   async function loginAgent(input: AgentLoginInput) {
@@ -168,6 +174,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       register,
       requestRegistrationEmailCode,
+      completeGoogleLogin,
       loginAgent,
       registerAgent,
       verifyAgentEmail,
@@ -185,6 +192,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       register,
       requestRegistrationEmailCode,
+      completeGoogleLogin,
       loginAgent,
       registerAgent,
       verifyAgentEmail,
