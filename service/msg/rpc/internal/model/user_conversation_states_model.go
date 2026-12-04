@@ -62,9 +62,12 @@ type (
 		// 已存在的行保持原样：不写新版本、不产生新 WAL。rows 必须按
 		// (account_id, conversation_id) 去重。
 		InsertStates(ctx context.Context, rows []StateInsert) error
-		// AdvanceReadSeq 把发送者的已读水位推进到 max(last_read_seq, seq)。
-		// 只更新已存在的行（发送者行由 InsertStates 同事务保证存在）；greatest
-		// 使重复/乱序调用天然幂等，不会回退。
+		// AdvanceReadSeq 把已读水位推进到 max(last_read_seq, seq)。
+		// 只更新已存在的行；greatest 使重复/乱序调用天然幂等，不会回退。
+		//
+		// Deprecated: 写路径（stateapply）不再调用它。send_message 不得推进
+		// 发送者的已读水位（issue #704 MCP e2e B1）：未读只能由
+		// mark_conversation_read 推进。保留该方法是给显式的高级调用方/测试使用。
 		AdvanceReadSeq(ctx context.Context, userID, conversationID string, seq int64) error
 		// RepairDirect 为单聊补建当前用户的可见状态行（visible_start 归零修复）。
 		RepairDirect(ctx context.Context, userID, conversationID string) error
@@ -86,7 +89,7 @@ type (
 	//
 	// 写路径只为「本批第一次出现」的 (account_id, conversation_id) 建行：
 	//
-	//   - last_read_seq 恒为 0（发送者的已读推进由 AdvanceReadSeq 单独完成）；
+	//   - last_read_seq 恒为 0（写路径不再推进任何人的已读水位，见 B1）；
 	//   - visible_start_seq 取该用户在本批首次出现事件之前的最大 seq（群聊
 	//     seq-1、单聊 0），也就是「该用户从哪条开始可见」：新成员不计入历史
 	//     未读，但本批消息仍在可见边界之内。

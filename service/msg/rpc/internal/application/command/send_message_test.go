@@ -114,6 +114,20 @@ func TestSendMessageIdempotentReplayReturnsOriginalSeq(t *testing.T) {
 	if replay.Message.Seq != first.Message.Seq {
 		t.Fatalf("replay seq = %d, want original %d", replay.Message.Seq, first.Message.Seq)
 	}
+	// The replay must be the ORIGINAL snapshot (B2): same ids and timestamps,
+	// only Deduplicated differs.
+	if replay.Message.ID != first.Message.ID || replay.Message.PublicID != first.Message.PublicID {
+		t.Fatalf("replay ids = %d/%s, want %d/%s", replay.Message.ID.Int64(), replay.Message.PublicID, first.Message.ID.Int64(), first.Message.PublicID)
+	}
+	if !replay.Message.SendTime().Equal(first.Message.SendTime()) {
+		t.Fatalf("replay send_time = %s, want original %s", replay.Message.SendTime(), first.Message.SendTime())
+	}
+	if !replay.Message.ServerReceivedAt.Equal(first.Message.ServerReceivedAt) {
+		t.Fatalf("replay created_at = %s, want original %s", replay.Message.ServerReceivedAt, first.Message.ServerReceivedAt)
+	}
+	if replay.Message.Content.Raw() != first.Message.Content.Raw() || replay.Message.ClientMsgID != first.Message.ClientMsgID {
+		t.Fatalf("replay payload differs from the original")
+	}
 	if env.messages.appendCount() != 1 {
 		t.Fatalf("appends = %d, want 1 (no second row)", env.messages.appendCount())
 	}
@@ -351,6 +365,44 @@ func TestAsyncSendRejectsBackpressureAndDedupe(t *testing.T) {
 	}
 	if result.Message.ID != 424242 {
 		t.Fatalf("deduplicated ACK server_msg_id = %d, want the original 424242", result.Message.ID.Int64())
+	}
+}
+
+// TestAsyncSendRetryReturnsOriginalSnapshot is the B2 regression: a deduplicated
+// async send must answer with the first ACK's message (send_time/created_at
+// included), not the retry instant.
+func TestAsyncSendRetryReturnsOriginalSnapshot(t *testing.T) {
+	env, async := newAsyncSendEnv(t)
+
+	first, err := env.handler.Handle(context.Background(), singleSend("cmid-async-replay", "hello"))
+	if err != nil {
+		t.Fatalf("first async send: %v", err)
+	}
+	original := *first.Message
+	// The retry happens later: a different clock instant and a fresh id would
+	// leak into the ACK without the producer snapshot.
+	async.deduplicated = true
+	async.existingID = original.ID
+	async.snapshot = &original
+
+	retry, err := env.handler.Handle(context.Background(), singleSend("cmid-async-replay", "hello"))
+	if err != nil {
+		t.Fatalf("retry async send: %v", err)
+	}
+	if !retry.Deduplicated {
+		t.Fatal("retry must be reported as deduplicated")
+	}
+	if retry.Message.ID != original.ID {
+		t.Fatalf("retry server_msg_id = %d, want original %d", retry.Message.ID.Int64(), original.ID.Int64())
+	}
+	if !retry.Message.ServerReceivedAt.Equal(original.ServerReceivedAt) {
+		t.Fatalf("retry created_at = %s, want original %s", retry.Message.ServerReceivedAt, original.ServerReceivedAt)
+	}
+	if !retry.Message.SendTime().Equal(original.SendTime()) {
+		t.Fatalf("retry send_time = %s, want original %s", retry.Message.SendTime(), original.SendTime())
+	}
+	if retry.Message.Content.Raw() != original.Content.Raw() || retry.Message.ClientMsgID != original.ClientMsgID {
+		t.Fatalf("retry payload differs from the original: %+v", retry.Message)
 	}
 }
 

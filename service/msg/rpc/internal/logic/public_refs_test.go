@@ -2,6 +2,7 @@ package logic
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
@@ -103,5 +104,29 @@ func TestNormalizeConversationRefResolvesPublicComponents(t *testing.T) {
 	got, err = normalizeConversationRef(ctx, svcCtx, "group:333")
 	if err != nil || got != "group:333" {
 		t.Fatalf("legacy group conversation = %q, %v", got, err)
+	}
+}
+
+// TestNormalizeConversationRefNotFoundNamesTheArgument is the N2 regression: an
+// unknown conversation must be reported as conversation_id, never as the
+// internal user_id component.
+func TestNormalizeConversationRefNotFoundNamesTheArgument(t *testing.T) {
+	ctx := context.Background()
+	dir := &fakeDirectory{accounts: map[string]string{"hum_AAAAAAAAAAAAAAAAAAAAAA": "222"}}
+	svcCtx := testSvcCtx(dir)
+
+	_, err := normalizeConversationRef(ctx, svcCtx, "single:hum_AAAAAAAAAAAAAAAAAAAAAA:hum_BBBBBBBBBBBBBBBBBBBBBB")
+	if err == nil {
+		t.Fatal("unknown conversation component must fail")
+	}
+	appErr := apperror.From(err)
+	if appErr.Code != apperror.CodeNotFound {
+		t.Fatalf("code = %q, want NOT_FOUND", appErr.Code)
+	}
+	if !strings.Contains(appErr.Message, "conversation_id not found") {
+		t.Fatalf("message = %q, want conversation_id not found", appErr.Message)
+	}
+	if strings.Contains(appErr.Message, "user_id") {
+		t.Fatalf("message = %q, must not name the internal user_id field", appErr.Message)
 	}
 }

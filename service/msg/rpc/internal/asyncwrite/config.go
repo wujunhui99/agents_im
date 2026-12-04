@@ -229,6 +229,13 @@ func DedupeKey(senderID, clientMsgID string) string {
 	return dedupeKeyPrefix + hex.EncodeToString(sum[:16])
 }
 
+// SnapshotKey stores the first enqueue's payload next to its dedupe key, so a
+// retry can replay the original ACK byte-for-byte (MCP e2e B2). It shares the
+// dedupe key's TTL and is written in the same atomic script.
+func SnapshotKey(senderID, clientMsgID string) string {
+	return DedupeKey(senderID, clientMsgID) + ":snapshot"
+}
+
 func (c Config) consumerName(shard int) string {
 	return fmt.Sprintf("%s-%d", c.ConsumerName, shard)
 }

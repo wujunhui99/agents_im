@@ -463,8 +463,8 @@ func TestSendMessagePersistsSynchronouslyAndAcksRealSeq(t *testing.T) {
 	}
 
 	// The critical path wrote the message and allocated seq 1; the derived state
-	// rows (visible/read/thread preview) land asynchronously (issue #704 P1) and
-	// must converge to exactly the pre-#704 values.
+	// rows (visible/thread preview) land asynchronously (issue #704 P1). No read
+	// pointer is advanced by the send (B1).
 	env.store.mu.Lock()
 	inserts := env.store.inserts
 	maxSeq := env.store.maxSeq["single:usr_alice:usr_bob"]
@@ -473,7 +473,7 @@ func TestSendMessagePersistsSynchronouslyAndAcksRealSeq(t *testing.T) {
 		t.Fatalf("critical path mismatch inserts=%d maxSeq=%d, want 1/1", inserts, maxSeq)
 	}
 
-	env.waitForStateRows(t, 1, 1)
+	env.waitForStateRows(t, 1, 0)
 	env.store.mu.Lock()
 	lastID := env.store.lastID["single:usr_alice:usr_bob"]
 	visibleIDs := append([]string(nil), env.store.visibleIDs...)
@@ -495,8 +495,8 @@ func TestSendMessagePersistsSynchronouslyAndAcksRealSeq(t *testing.T) {
 	if len(visibleStarts) != 1 || visibleStarts[0] != 0 {
 		t.Fatalf("single-chat visible_start_seq = %v, want [0]", visibleStarts)
 	}
-	if len(readSeqs) != 1 || readSeqs[0] != 1 {
-		t.Fatalf("sender read seq = %v, want [1]", readSeqs)
+	if len(readSeqs) != 0 {
+		t.Fatalf("sender read seq = %v, want none (a send must not advance has_read_seq)", readSeqs)
 	}
 
 	events := env.waitForDeliveries(t, 1)

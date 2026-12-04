@@ -4,14 +4,18 @@ package gateway
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"log"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"time"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.opentelemetry.io/otel/trace"
 
@@ -83,6 +87,10 @@ func New(opts Options) *Server {
 			SupportedProtocolVersions: []string{"2026-07-28", "2025-11-25", "2025-06-18"},
 			Capabilities:              &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 			Logger:                    slog.New(slog.NewTextHandler(logWriter{logger}, &slog.HandlerOptions{Level: slog.LevelWarn})),
+			// tools/list and server/discover are static for the lifetime of a
+			// deployment: let clients cache them for 5 minutes instead of the
+			// protocol default (ttlMs=0 = immediately stale).
+			SetCacheable: staticCacheable,
 		},
 	)
 	s.registerTools()
@@ -127,28 +135,63 @@ func (s *Server) handleProtectedResourceMetadata(w http.ResponseWriter, _ *http.
 	_ = json.NewEncoder(w).Encode(oauthmeta.ProtectedResourceMetadata(s.cfg.PublicURL, s.cfg.IssuerURL))
 }
 
+// staticCacheable marks the static list/discover results cacheable for 5
+// minutes. They only change on deploy, and a generic client that sees ttlMs=0
+// re-fetches the tool list on every connection.
+func staticCacheable(_ context.Context, _ mcp.Request, cache *mcp.Cacheable) {
+	cache.TTLMs = 300_000 // 300s
+	cache.CacheScope = "public"
+}
+
 // toolSpec describes one MCP tool registration.
 type toolSpec struct {
 	Name        string
 	Description string
 	Scope       string
+	InputSchema any
+	ReadOnly    bool
+	Idempotent  bool
 }
 
-// addTool registers one typed tool with auth/scope/rate-limit/audit. The audit
-// row is written for every outcome: ok, error, denied and rate_limited.
+// addTool registers one typed tool with auth/scope/rate-limit/audit. The tool
+// definition (hand-written schema, annotations, scope metadata) is part of the
+// contract; the handler still validates every argument so a missing/invalid
+// value always surfaces as a structured INVALID_ARGUMENT instead of the SDK's
+// raw JSON-Schema validator text. The audit row is written for every outcome:
+// ok, error, denied and rate_limited.
 func addTool[In, Out any](s *Server, spec toolSpec, handler func(context.Context, In, auth.Session) (Out, error)) {
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
+	destructive := false
+	openWorld := false
+	tool := &mcp.Tool{
 		Name:        spec.Name,
 		Description: spec.Description,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (result *mcp.CallToolResult, output Out, err error) {
-		var zero Out
+		InputSchema: spec.InputSchema,
+		Annotations: &mcp.ToolAnnotations{
+			Title:           spec.Name,
+			ReadOnlyHint:    spec.ReadOnly,
+			IdempotentHint:  spec.Idempotent,
+			DestructiveHint: &destructive,
+			OpenWorldHint:   &openWorld,
+		},
+		// Scope is not an MCP annotation; expose it in _meta so a client can
+		// pre-check its token before calling.
+		Meta: mcp.Meta{"agents_im/scope": spec.Scope},
+	}
+	if outputSchema, err := jsonschema.ForType(reflect.TypeFor[Out](), nil); err == nil {
+		tool.OutputSchema = outputSchema
+	} else {
+		s.logger.Printf("mcp-gateway: tool %s output schema: %v", spec.Name, err)
+	}
+
+	s.mcpServer.AddTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		session, ok := auth.SessionFrom(ctx)
 		if !ok {
-			return nil, zero, apperror.Unauthenticated("authenticated agent is required")
+			return toolErrorResult(ctx, apperror.Unauthenticated("authenticated agent is required")), nil
 		}
 		started := time.Now()
 		status := store.StatusOK
 		errorCode := ""
+		var in In
 		defer func() {
 			s.recordToolCall(ctx, spec, session, in, status, errorCode, time.Since(started))
 		}()
@@ -156,20 +199,76 @@ func addTool[In, Out any](s *Server, spec toolSpec, handler func(context.Context
 		if !session.HasScope(spec.Scope) {
 			status = store.StatusDenied
 			errorCode = "insufficient_scope"
-			return nil, zero, apperror.Forbidden("token does not grant " + spec.Scope)
+			return toolErrorResult(ctx, apperror.Forbidden("token does not grant "+spec.Scope)), nil
 		}
 		if !s.limiter.Allow(session.AgentID, spec.Name) {
 			status = store.StatusRateLimited
 			errorCode = "rate_limited"
-			return nil, zero, apperror.RateLimited("too many calls for this tool; retry later")
+			return toolErrorResult(ctx, apperror.RateLimited("too many calls for this tool; retry later")), nil
 		}
-		output, err = handler(ctx, in, session)
+
+		if raw := req.Params.Arguments; len(raw) > 0 {
+			if err := json.Unmarshal(raw, &in); err != nil {
+				status = store.StatusError
+				errorCode = string(apperror.CodeInvalidArgument)
+				return toolErrorResult(ctx, apperror.InvalidArgument("arguments must be a JSON object")), nil
+			}
+		}
+		output, err := handler(ctx, in, session)
 		if err != nil {
 			status = store.StatusError
 			errorCode = errorCodeOf(err)
+			return toolErrorResult(ctx, err), nil
 		}
-		return nil, output, err
+		raw, err := json.Marshal(output)
+		if err != nil {
+			status = store.StatusError
+			errorCode = string(apperror.CodeInternal)
+			return toolErrorResult(ctx, apperror.Internal("failed to encode tool output")), nil
+		}
+		return toolResult(ctx, raw), nil
 	})
+}
+
+// toolResult is a successful tool response: the JSON output is carried both as
+// structuredContent and as the legacy text content, and _meta.trace_id lets a
+// client correlate the call with the server logs/trace.
+func toolResult(ctx context.Context, raw json.RawMessage) *mcp.CallToolResult {
+	return &mcp.CallToolResult{
+		Content:           []mcp.Content{&mcp.TextContent{Text: string(raw)}},
+		StructuredContent: raw,
+		Meta:              mcp.Meta{"trace_id": responseTraceID(ctx)},
+	}
+}
+
+// toolErrorResult is an MCP tool error (isError=true) with the stable text form
+// "CODE: message" for pre-existing clients plus structuredContent.error
+// {code,message,field} and _meta.trace_id.
+func toolErrorResult(ctx context.Context, err error) *mcp.CallToolResult {
+	var appErr *apperror.Error
+	if !errors.As(err, &appErr) {
+		// Keep the underlying text for a non-domain failure (the pre-existing
+		// SDK behaviour exposed it); the code is still INTERNAL and the response
+		// carries a trace id.
+		appErr = apperror.Internal(err.Error())
+	}
+	payload := map[string]any{
+		"code":    string(appErr.Code),
+		"message": appErr.Message,
+	}
+	if appErr.Field != "" {
+		payload["field"] = appErr.Field
+	}
+	structured, marshalErr := json.Marshal(map[string]any{"error": payload})
+	if marshalErr != nil {
+		structured = []byte(`{"error":{"code":"INTERNAL","message":"internal server error"}}`)
+	}
+	return &mcp.CallToolResult{
+		Content:           []mcp.Content{&mcp.TextContent{Text: appErr.Error()}},
+		StructuredContent: json.RawMessage(structured),
+		IsError:           true,
+		Meta:              mcp.Meta{"trace_id": responseTraceID(ctx)},
+	}
 }
 
 // recordToolCall writes the audit row. A failed insert is logged and dropped:
@@ -213,6 +312,20 @@ func traceID(ctx context.Context) string {
 		return ""
 	}
 	return spanContext.TraceID().String()
+}
+
+// responseTraceID always yields an id: the request's OTel trace when tracing is
+// installed, otherwise a random per-response id so an error report still has a
+// correlation key.
+func responseTraceID(ctx context.Context) string {
+	if id := traceID(ctx); id != "" {
+		return id
+	}
+	var buf [8]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(buf[:])
 }
 
 func errorCodeOf(err error) string {

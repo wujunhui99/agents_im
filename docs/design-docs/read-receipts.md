@@ -147,9 +147,11 @@ Event emission:
 
 ### Sender's Own Read State
 
-When a user sends a message, the send path should advance the sender's own `has_read_seq` to at least the sent message `seq`.
+The send path MUST NOT advance the sender's own `has_read_seq`.
 
-This prevents the sender from seeing their own newly sent message as unread in the conversation list.
+An earlier design advanced it to the sent message's `seq` so the sender would not see their own new message as unread. That silently marked every peer message between the old watermark and the new one as read, even though the user never opened the conversation: with `has_read_seq = 8` and peer messages 9/10 unread, sending seq 11 jumped the watermark to 11/12 and cleared the unread state (issue #704 MCP e2e B1).
+
+Only `MarkConversationAsRead` may move `has_read_seq`. A sender's own newly sent messages may therefore appear in the derived `unread_count` until the client marks the conversation read; the peer-authored unread messages never disappear because of a send.
 
 ### Receiver Read Meaning
 

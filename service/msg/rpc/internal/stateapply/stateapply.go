@@ -12,18 +12,18 @@
 // event; it applies each batch in ONE transaction so a burst of sends costs one
 // commit instead of five statements per message.
 //
-// Lazy-state shape: a message no longer rewrites every recipient's state row.
-// The batch writes exactly two things per conversation:
+// Lazy-state shape: a message no longer rewrites any read pointer. The batch
+// writes exactly one thing per conversation:
 //
-//  1. ONE multi-row INSERT ... ON CONFLICT DO NOTHING that creates the state rows
-//     that do not exist yet (first message of a participant), and
-//  2. one UPDATE per (conversation, sender) that advances the sender's own read
-//     pointer with greatest(last_read_seq, seq).
+//	ONE multi-row INSERT ... ON CONFLICT DO NOTHING that creates the state rows
+//	that do not exist yet (first message of a participant).
 //
-// Recipients' existing rows are therefore never touched again: no new tuple
-// version, no new WAL, and no `updated_at` churn. Unread still reads the same
-// columns, so the read path is unchanged: unread = max_seq -
-// greatest(last_read_seq, visible_start_seq).
+// Existing rows are therefore never touched by a send: no new tuple version, no
+// new WAL, and no `updated_at` churn. In particular the SENDER's has_read_seq is
+// NOT advanced by its own send (issue #704 MCP e2e B1): doing so used to jump
+// the watermark over the peer's unread messages and silently clear them. The
+// read watermark is advanced only by mark_conversation_read; the read path is
+// unchanged: unread = max_seq - greatest(last_read_seq, visible_start_seq).
 //
 // Coalescing (kept from round2): one row per (conversation, user) per batch.
 //   - visible_start_seq is seeded from the FIRST event of the batch that touches
@@ -31,15 +31,12 @@
 //     user became visible", so a new member does not inherit history. Seeding
 //     from the batch's latest seq instead would push the same batch's earlier
 //     messages out of the visible window and undercount unread.
-//   - the sender advance takes the greatest seq seen for that user as sender, so
-//     out-of-order batches never rewind it.
+//   - no read advance is emitted at all, so no ordering can move the watermark.
 //
 // Idempotency (required: a failed batch is retried from the start, and the read
 // path may also replay an event after an idempotent send retry):
-//   - INSERT ... ON CONFLICT DO NOTHING never changes an existing row, so a
-//     replay is a no-op for it;
-//   - the sender UPDATE uses greatest(...), so re-running it never rewinds
-//     last_read_seq;
+//   - InsertStates is INSERT ... ON CONFLICT DO NOTHING, so a replay never
+//     changes an existing row;
 //   - UpdateAfterMessage is guarded by max_seq = seq, so a replayed or out-of-order
 //     event cannot move the conversation preview back to an older message.
 package stateapply
@@ -82,13 +79,8 @@ func (a *Applier) ApplyBatch(ctx context.Context, events []pipeline.StateEvent) 
 		if err := states.InsertStates(ctx, plan.rows); err != nil {
 			return err
 		}
-		// Then advance the senders' own read pointers. Insert runs first so a
-		// brand-new sender row exists for the UPDATE to hit.
-		for _, advance := range plan.advances {
-			if err := states.AdvanceReadSeq(ctx, advance.userID, advance.conversationID, advance.seq); err != nil {
-				return err
-			}
-		}
+		// No read-pointer update here: the sender's own send must never advance
+		// has_read_seq (B1). mark_conversation_read is the only writer.
 		for _, event := range events {
 			if err := threads.UpdateAfterMessage(ctx, event.ConversationID, event.ServerMsgID, event.Seq, event.SendTime); err != nil {
 				return err
@@ -117,26 +109,16 @@ type stateKey struct {
 type stateAggregate struct {
 	key             stateKey
 	visibleStartSeq int64 // seed for INSERT; from the first event touching the user
-	latestSenderSeq int64 // greatest seq where this user is the sender
 }
 
-// readAdvance is one sender's read-pointer advance inside a batch. There is at
-// most one per (conversation, sender), carrying the greatest seq of the batch.
-type readAdvance struct {
-	conversationID string
-	userID         string
-	seq            int64
-}
-
-// statePlan is the coalesced batch: rows to first-insert and senders to advance.
+// statePlan is the coalesced batch: one insert row per (user, conversation).
 type statePlan struct {
-	rows     []model.StateInsert
-	advances []readAdvance
+	rows []model.StateInsert
 }
 
-// coalesceStateRows folds the batch into at most one insert row and at most one
-// read advance per (sender, conversation). The slice order follows first
-// appearance so the generated SQL is deterministic.
+// coalesceStateRows folds the batch into at most one insert row per (user,
+// conversation). The slice order follows first appearance so the generated SQL
+// is deterministic.
 func coalesceStateRows(events []pipeline.StateEvent) statePlan {
 	aggregates := make(map[stateKey]*stateAggregate, len(events))
 	order := make([]*stateAggregate, 0, len(events))
@@ -169,31 +151,17 @@ func coalesceStateRows(events []pipeline.StateEvent) statePlan {
 			ensure(event.ConversationID, userID, visibleStartSeq)
 		}
 		// The sender is always part of VisibleUserIDs in the write path, but keep
-		// the sender-only path explicit: it inserts visible_start_seq = 0, the
-		// same as the old UpsertSenderRead.
-		sender := ensure(event.ConversationID, event.SenderID, 0)
-		if event.Seq > sender.latestSenderSeq {
-			sender.latestSenderSeq = event.Seq
-		}
+		// the sender-only path explicit: it inserts visible_start_seq = 0.
+		ensure(event.ConversationID, event.SenderID, 0)
 	}
 
-	plan := statePlan{
-		rows:     make([]model.StateInsert, 0, len(order)),
-		advances: make([]readAdvance, 0, len(order)),
-	}
+	plan := statePlan{rows: make([]model.StateInsert, 0, len(order))}
 	for _, aggregate := range order {
 		plan.rows = append(plan.rows, model.StateInsert{
 			UserID:          aggregate.key.userID,
 			ConversationID:  aggregate.key.conversationID,
 			VisibleStartSeq: aggregate.visibleStartSeq,
 		})
-		if aggregate.latestSenderSeq > 0 {
-			plan.advances = append(plan.advances, readAdvance{
-				conversationID: aggregate.key.conversationID,
-				userID:         aggregate.key.userID,
-				seq:            aggregate.latestSenderSeq,
-			})
-		}
 	}
 	return plan
 }

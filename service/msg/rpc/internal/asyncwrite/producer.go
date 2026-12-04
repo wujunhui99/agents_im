@@ -26,10 +26,14 @@ import (
 //  3. otherwise XADD appends the message and the retry mapping is stored with
 //     the configured TTL.
 //
-// KEYS[1] = shard stream, KEYS[2] = retry dedupe key.
+// KEYS[1] = shard stream, KEYS[2] = retry dedupe key, KEYS[3] = original ACK
+// snapshot key.
 // ARGV[1] = max length, ARGV[2] = server_msg_id, ARGV[3] = payload,
 // ARGV[4] = conversation_id, ARGV[5] = client_msg_id, ARGV[6] = dedupe TTL (s),
-// ARGV[7] = payload hash. The stored value is "<server_msg_id>|<payload_hash>".
+// ARGV[7] = payload hash, ARGV[8] = public id. The dedupe value is
+// "<server_msg_id>|<payload_hash>|<public_id>"; the snapshot key holds the
+// original payload, so a retry can answer with the FIRST ACK (send_time,
+// created_at, content) instead of the retry instant (MCP e2e B2).
 var enqueueScript = redis.NewScript(`
 local existing = redis.call('GET', KEYS[2])
 if existing then
@@ -39,10 +43,11 @@ if existing then
   local sep2 = string.find(rest, '|', 1, true)
   local existing_hash = string.sub(rest, 1, sep2 - 1)
   local existing_public = string.sub(rest, sep2 + 1)
+  local snapshot = redis.call('GET', KEYS[3]) or ''
   if existing_hash ~= ARGV[7] then
-    return {3, existing_id, existing_public}
+    return {3, existing_id, existing_public, snapshot}
   end
-  return {1, existing_id, existing_public}
+  return {1, existing_id, existing_public, snapshot}
 end
 local length = redis.call('XLEN', KEYS[1])
 if length >= tonumber(ARGV[1]) then
@@ -54,7 +59,8 @@ redis.call('XADD', KEYS[1], '*',
   'client_msg_id', ARGV[5],
   'payload', ARGV[3])
 redis.call('SET', KEYS[2], ARGV[2] .. '|' .. ARGV[7] .. '|' .. ARGV[8], 'EX', tonumber(ARGV[6]))
-return {0, ARGV[2], ARGV[8]}
+redis.call('SET', KEYS[3], ARGV[3], 'EX', tonumber(ARGV[6]))
+return {0, ARGV[2], ARGV[8], ARGV[3]}
 `)
 
 // Producer implements port.AsyncWriter on top of the sharded Redis Streams.
@@ -95,6 +101,7 @@ func (p *Producer) Enqueue(ctx context.Context, message *model.Message) (port.As
 	keys := []string{
 		StreamKey(shard),
 		DedupeKey(message.SenderID, message.ClientMsgID),
+		SnapshotKey(message.SenderID, message.ClientMsgID),
 	}
 	result, err := enqueueScript.Run(ctx, p.client, keys,
 		p.cfg.MaxLen,
@@ -134,7 +141,24 @@ func (p *Producer) Enqueue(ctx context.Context, message *model.Message) (port.As
 		if parseErr != nil || existingID <= 0 {
 			return port.AsyncEnqueueResult{}, domainerrors.Internal("message queue returned a malformed dedupe result")
 		}
-		return port.AsyncEnqueueResult{Deduplicated: true, ServerMsgID: model.MessageID(existingID), PublicID: stringValueOrEmpty(valuesAt(values, 2))}, nil
+		result := port.AsyncEnqueueResult{
+			Deduplicated: true,
+			ServerMsgID:  model.MessageID(existingID),
+			PublicID:     stringValueOrEmpty(valuesAt(values, 2)),
+		}
+		// The original ACK snapshot makes the retry answer the first response,
+		// not the retry instant. An empty snapshot is a dedupe entry written by
+		// a pre-upgrade producer; the caller falls back to id/public only.
+		if snapshot := stringValueOrEmpty(valuesAt(values, 3)); snapshot != "" {
+			original, decodeErr := decodeMessagePayload(snapshot, strconv.FormatInt(existingID, 10))
+			if decodeErr != nil {
+				logx.WithContext(ctx).Errorf(
+					"async write: dedupe snapshot is malformed server_msg_id=%d: %v", existingID, decodeErr)
+				return port.AsyncEnqueueResult{}, domainerrors.Internal("message queue returned a malformed dedupe snapshot")
+			}
+			result.Snapshot = original
+		}
+		return result, nil
 	case 2:
 		logx.WithContext(ctx).Errorf(
 			"async write: shard %d backlog at/over threshold %d, rejected conversation_id=%q",

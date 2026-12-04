@@ -19,9 +19,10 @@ import (
 
 // TestApplyBatchLazyStatePostgres is the acceptance test for issue #704
 // lazy-state: a send creates the missing state rows with ONE multi-row
-// INSERT ... ON CONFLICT DO NOTHING and advances only the sender's read pointer,
-// so a second send writes no recipient row at all. It also pins the unread
-// semantics (new members start at visible_start, old members at last_read).
+// INSERT ... ON CONFLICT DO NOTHING and advances NO read pointer (the B1 fix:
+// only mark_conversation_read may move has_read_seq), so a second send writes no
+// state row at all. It also pins the unread semantics (new members start at
+// visible_start, old members at last_read).
 //
 // Requires a Postgres with db/migrations applied:
 //
@@ -74,17 +75,17 @@ func TestApplyBatchLazyStatePostgres(t *testing.T) {
 		}
 	}
 
-	// ---- first send: build rows for every participant, advance the sender ----
+	// ---- first send: build rows for every participant, advance nobody ----
 	apply(t, applier, event(conv, 1, "usr_a", "usr_a", "usr_b", "usr_c"))
 
-	assertStateRow(t, conn, conv, "usr_a", 1, 0)
+	assertStateRow(t, conn, conv, "usr_a", 0, 0)
 	assertStateRow(t, conn, conv, "usr_b", 0, 0)
 	assertStateRow(t, conn, conv, "usr_c", 0, 0)
-	assertUnread(t, conn, conv, "usr_a", 0)
+	assertUnread(t, conn, conv, "usr_a", 1) // sender's own message stays unread until mark_read
 	assertUnread(t, conn, conv, "usr_b", 1)
 	assertUnread(t, conn, conv, "usr_c", 1)
-	if got := auditUsers(t, conn, conv); len(got) != 1 || got[0] != "usr_a" {
-		t.Fatalf("first send updated rows for %v, want only the sender", got)
+	if got := auditUsers(t, conn, conv); len(got) != 0 {
+		t.Fatalf("first send updated rows for %v, want none", got)
 	}
 	recipientXmin := xminOf(t, conn, conv, "usr_b")
 
@@ -94,24 +95,24 @@ func TestApplyBatchLazyStatePostgres(t *testing.T) {
 	apply(t, applier, event(conv, 2, "usr_a", "usr_a", "usr_b", "usr_c"))
 	insAfter, updAfter := stateTableCounts(t, conn)
 
-	assertStateRow(t, conn, conv, "usr_a", 2, 0)
+	assertStateRow(t, conn, conv, "usr_a", 0, 0)
 	assertStateRow(t, conn, conv, "usr_b", 0, 0)
 	assertStateRow(t, conn, conv, "usr_c", 0, 0)
-	assertUnread(t, conn, conv, "usr_a", 0)
+	assertUnread(t, conn, conv, "usr_a", 2)
 	assertUnread(t, conn, conv, "usr_b", 2)
 	assertUnread(t, conn, conv, "usr_c", 2)
 
 	if got := xminOf(t, conn, conv, "usr_b"); got != recipientXmin {
 		t.Fatalf("recipient row was rewritten on the second send: xmin %q -> %q", recipientXmin, got)
 	}
-	if got := auditUsers(t, conn, conv); len(got) != 1 || got[0] != "usr_a" {
-		t.Fatalf("second send updated rows for %v, want only the sender", got)
+	if got := auditUsers(t, conn, conv); len(got) != 0 {
+		t.Fatalf("second send updated rows for %v, want none", got)
 	}
 	if insAfter-insBefore != 0 {
 		t.Fatalf("second send inserted %d state rows, want 0", insAfter-insBefore)
 	}
-	if updAfter-updBefore != 1 {
-		t.Fatalf("second send updated %d state rows, want 1 (the sender only)", updAfter-updBefore)
+	if updAfter-updBefore != 0 {
+		t.Fatalf("second send updated %d state rows, want 0 (no read advance)", updAfter-updBefore)
 	}
 
 	// ---- a member added later starts at visible_start, not at seq 0 ----
@@ -121,7 +122,7 @@ func TestApplyBatchLazyStatePostgres(t *testing.T) {
 	assertStateRow(t, conn, conv, "usr_d", 0, 2) // seq 3 -> visible from seq 2
 	assertUnread(t, conn, conv, "usr_d", 1)      // only the message that added them
 	assertUnread(t, conn, conv, "usr_b", 3)      // old member counts the whole backlog
-	assertUnread(t, conn, conv, "usr_a", 0)      // sender read pointer advanced
+	assertUnread(t, conn, conv, "usr_a", 3)      // sender has not marked anything read
 
 	// Replaying the same event is idempotent: no new tuple, no new row.
 	usrDXmin := xminOf(t, conn, conv, "usr_d")
@@ -135,14 +136,14 @@ func TestApplyBatchLazyStatePostgres(t *testing.T) {
 		t.Fatalf("replay rewrote the new member's row: xmin %q -> %q", usrDXmin, got)
 	}
 	assertStateRow(t, conn, conv, "usr_d", 0, 2)
-	assertStateRow(t, conn, conv, "usr_a", 3, 0)
+	assertStateRow(t, conn, conv, "usr_a", 0, 0)
 
 	// ---- single chat keeps visible_start_seq = 0 ----
 	seedThread(t, conn, singleConv, model.ChatTypeSingle, 1)
 	single := event(singleConv, 1, "usr_x", "usr_x", "usr_y")
 	single.ChatType = model.ChatTypeSingle
 	apply(t, applier, single)
-	assertStateRow(t, conn, singleConv, "usr_x", 1, 0)
+	assertStateRow(t, conn, singleConv, "usr_x", 0, 0)
 	assertStateRow(t, conn, singleConv, "usr_y", 0, 0)
 	assertUnread(t, conn, singleConv, "usr_y", 1)
 	singleXmin := xminOf(t, conn, singleConv, "usr_y")
@@ -150,7 +151,7 @@ func TestApplyBatchLazyStatePostgres(t *testing.T) {
 	single = event(singleConv, 2, "usr_x", "usr_x", "usr_y")
 	single.ChatType = model.ChatTypeSingle
 	apply(t, applier, single)
-	assertStateRow(t, conn, singleConv, "usr_x", 2, 0)
+	assertStateRow(t, conn, singleConv, "usr_x", 0, 0)
 	assertUnread(t, conn, singleConv, "usr_y", 2)
 	if got := xminOf(t, conn, singleConv, "usr_y"); got != singleXmin {
 		t.Fatalf("single-chat recipient row was rewritten: xmin %q -> %q", singleXmin, got)
@@ -168,15 +169,15 @@ func TestApplyBatchLazyStatePostgres(t *testing.T) {
 	if insAfter-insBefore != 3 {
 		t.Fatalf("batch inserted %d state rows, want 3 (one per user, not per event)", insAfter-insBefore)
 	}
-	if updAfter-updBefore != 1 {
-		t.Fatalf("batch updated %d state rows, want 1 (one sender)", updAfter-updBefore)
+	if updAfter-updBefore != 0 {
+		t.Fatalf("batch updated %d state rows, want 0 (no read advance)", updAfter-updBefore)
 	}
-	assertStateRow(t, conn, batchConv, "usr_a", 3, 0)
+	assertStateRow(t, conn, batchConv, "usr_a", 0, 0)
 	assertStateRow(t, conn, batchConv, "usr_b", 0, 0)
 	assertUnread(t, conn, batchConv, "usr_b", 3)
-	assertUnread(t, conn, batchConv, "usr_a", 0)
-	if got := auditUsers(t, conn, batchConv); len(got) != 1 || got[0] != "usr_a" {
-		t.Fatalf("batch updated rows for %v, want only the sender", got)
+	assertUnread(t, conn, batchConv, "usr_a", 3)
+	if got := auditUsers(t, conn, batchConv); len(got) != 0 {
+		t.Fatalf("batch updated rows for %v, want none", got)
 	}
 }
 

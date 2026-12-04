@@ -53,7 +53,7 @@ func TestRealRedisProducerConsumerDrains(t *testing.T) {
 	t.Cleanup(func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_ = client.Del(cleanupCtx, stream, dedupe).Err()
+		_ = client.Del(cleanupCtx, stream, dedupe, SnapshotKey(message.SenderID, message.ClientMsgID)).Err()
 	})
 
 	producer, err := NewProducer(client, cfg)

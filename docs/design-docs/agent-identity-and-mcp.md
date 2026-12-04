@@ -434,11 +434,11 @@ Access token 复用 `pkg/auth/token` 的 HS256 基础设施（与人类/Agent �
 
 | Tool | Scope | 入参 | 返回 |
 |---|---|---|---|
-| `send_message` | `mcp:message.write` | `to`（hum_/agt_/grp_）、`content`、`content_type`（默认 text）、`client_msg_id`（幂等） | `message`（全 public id）、`deduplicated` |
-| `pull_messages` | `mcp:message.read` | `conversation_id`（`group:<grp_>` / `single:<hum_/agt_>:<hum_/agt_>`）、`from_seq`、`to_seq`、`limit`、`order` | `messages`、`is_end`、`next_seq` |
+| `send_message` | `mcp:message.write` | `to`（hum_/agt_/grp_）、`content`、`client_msg_id`（**必填**，幂等键）、`content_type`（text/at/image/file，默认 text） | `message`（全 public id）、`deduplicated`、`pending` |
+| `pull_messages` | `mcp:message.read` | `conversation_id`（`group:<grp_>` / `single:<hum_/agt_>:<hum_/agt_>`）、`from_seq`、`to_seq`、`limit`（1-100，默认 50）、`order` | `messages`、`is_end`、`next_seq`、`has_read_seq`、`unread_count` |
 | `list_conversations` | `mcp:message.read` | 无 | `conversations[]`（seq + last_message） |
 | `get_conversation_seqs` | `mcp:message.read` | `conversation_ids[]` | `conversations[]` |
-| `mark_conversation_read` | `mcp:message.write` | `conversation_id`、`has_read_seq` | `has_read_seq`、`max_seq`、`unread_count`、`updated` |
+| `mark_conversation_read` | `mcp:message.write` | `conversation_id`、`has_read_seq` | `has_read_seq`、`max_seq`、`unread_count`、`updated`、`reason`（`below_current`/`already_current`） |
 | `list_groups` | `mcp:group.read` | 无 | `groups[]`（`grp_`） |
 | `list_group_members` | `mcp:group.read` | `group_id`（`grp_`） | `members[]`（`hum_`/`agt_`） |
 | `list_contacts` | `mcp:contact.read` | 无 | `contacts[]`（`hum_`/`agt_` + 展示名） |
@@ -450,6 +450,15 @@ Access token 复用 `pkg/auth/token` 的 HS256 基础设施（与人类/Agent �
   `msg_`/`hum_`/`agt_`/`grp_`/conversation 形状，投影不可用的旧数据直接丢弃，
   绝不回退打印内部 id；
 - 消息 `message_origin=ai`、`agent_account_id=sender`（与 Agent 运行时一致）。
+- `send_message` 不推进发送者的 `has_read_seq`（issue #704 MCP e2e B1）：
+  未读只能由 `mark_conversation_read` 推进，否则会把对端已发但尚未读的消息静默清掉。
+  响应 `pending=true` 表示 `seq=0` 的异步写占位，真实 seq 由 `pull_messages` /
+  `get_conversation_seqs` 读取；幂等重试返回首次 ACK 的原始快照（包括 `send_time`）。
+- tool 定义显式声明 JSON Schema（`required`、enum、`minimum/maximum/default`）、
+  MCP annotations（`readOnlyHint`/`idempotentHint`/`destructiveHint:false`）和
+  `_meta["agents_im/scope"]`；`tools/list`、`server/discover` 可缓存 300s。
+- tool 错误保留 `<CODE>: <message>` 文本，同时返回
+  `structuredContent.error{code,message,field}` 与 `_meta.trace_id`。
 
 ### 12.6 迁移 034
 
@@ -520,6 +529,9 @@ Access token 复用 `pkg/auth/token` 的 HS256 基础设施（与人类/Agent �
   `server/discover` 只广告 2026-07-28、旧 `initialize` 被拒、`tools/list` 八个 tool、
   `send_message` sender 来自 token、scope 拒绝、限流、后端错误、审计落库、
   审计失败不影响调用、内部 conversation id 被拒、RFC 9728 metadata；
+  e2e 回归：schema `client_msg_id` 必填、非法 `agt_` 文案、空 content 文案、缺
+  `conversation_id` 文案、`limit` 范围、`pending`、结构化错误 + trace id、
+  annotations、缓存 TTL、mark-read `reason`；
 - MCP Postgres 集成：`mcp_tool_calls` 插入与 `oauth_tokens` 撤销查询。
 
 ### 12.9 未做（P2+）

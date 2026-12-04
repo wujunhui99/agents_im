@@ -26,6 +26,10 @@ const (
 type Error struct {
 	Code    Code
 	Message string
+	// Field names the request field the error is about, when the caller can
+	// point at one (e.g. "conversation_id"). It is excluded from Error() so the
+	// wire text stays "<CODE>: <message>" for existing clients.
+	Field string
 }
 
 func (e *Error) Error() string {
@@ -38,6 +42,21 @@ func New(code Code, message string) *Error {
 
 func InvalidArgument(message string) *Error {
 	return New(CodeInvalidArgument, message)
+}
+
+// InvalidArgumentField is InvalidArgument with the offending request field, so
+// structured tool errors can carry {code,message,field}. The argument order is
+// (message, field) to match the other constructors.
+func InvalidArgumentField(message, field string) *Error {
+	return New(CodeInvalidArgument, message).WithField(field)
+}
+
+// WithField returns the same error with its field set (chainable).
+func (e *Error) WithField(field string) *Error {
+	if e != nil {
+		e.Field = field
+	}
+	return e
 }
 
 func Unauthenticated(message string) *Error {
