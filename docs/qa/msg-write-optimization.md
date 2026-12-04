@@ -2529,3 +2529,13 @@ MaxAgeSeconds: 600
 - 新增 `admin.agtim.xyz` Ingress（复用 agtim 路由）并把该 host 加进 cloudflared ingress，修掉 404；
 - ingress 补 `/admin/conversations`，会话详情不再 404；
 - 冒烟：admin 页面 200、新 JS、搜索 email、dashboard、会话消息均正常。
+
+## 37. Agent 身份 P0 上线
+
+- 迁移 `032_agent_identity.sql`：expression unique `(account kind, email_normalized)`，保留 `account_type` 0/1/2/3 语义；新增 `agent_profiles` / `agent_credentials`；
+- 重建 identity-rpc、api-gateway、web；
+- 冒烟：
+  - 人类 `admin@test.local` 登录 200；
+  - Agent 注册 `agentp0@example.com` → `agt_...` + 一次性 `client_secret`；
+  - 未验证登录 401；验证后登录 200，JWT `typ=agent`；
+- 路由修复：ingress 增加 `/agent/auth`、`/agent/credentials`（不能占用 `/agent`，否则 SPA 页面被 API 抢走）；web 增加 SPA fallback `try_files ... /index.html`，`/agent` 深链 200。
