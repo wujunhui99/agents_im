@@ -52,6 +52,15 @@ RelationCache:
 # 不可变（迁移 031），所以 positive 用长 TTL；"查不到"只缓存短 TTL，避免新行被挡。
 # account/group/message 三类各自 LRU 容量上限，满了按 LRU 淘汰。
 # 回滚：Enabled: false（或删除整段）即回到每条消息一次目录查询。
+# public-id 目录后端（issue #704 memory 端到端）。默认跟随 Storage.Backend：
+# Storage.Backend=memory 自动用 memory 目录，其余用 postgres。
+# memory 只在 Storage.Backend=memory 时允许；SeedFile 同时提供目录映射与
+# friendships / group_members（内存 ACL），空值 = 目录按稳定哈希生成、ACL 默认拒绝。
+# env MESSAGES_PUBLICMAP_BACKEND / MESSAGES_MEMORY_SEED_FILE 覆盖。
+PublicMap:
+  Backend: ${MESSAGES_PUBLICMAP_BACKEND}
+  SeedFile: ${MESSAGES_MEMORY_SEED_FILE}
+
 PublicMapCache:
   Enabled: true
   # positive 映射 10min；public_id 不可变，TTL 只用于限制内存。
@@ -164,6 +173,8 @@ Kafka:
 
 # 存储后端（issue #704 压测对比）：postgres（默认）| redis | memory | discard。
 # 默认 postgres，行为不变；redis/memory/discard 只用于压测/单测，不用于生产默认。
+# memory 搭配 PublicMap.Backend=memory 时，Send/Pull/State 热路径不再访问 PG 或 social-rpc
+#（目录/ACL 进程内，seed 见 etc/msg-memory-seed.example.json；见 docs/design-docs/msg-memory-mode.md）。
 # env MESSAGES_STORAGE_BACKEND 覆盖 Backend（回滚：置空或 postgres）。
 Storage:
   Backend: ${MESSAGES_STORAGE_BACKEND}

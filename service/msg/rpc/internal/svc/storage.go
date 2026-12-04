@@ -76,13 +76,14 @@ func buildStorage(
 	threads msgmodel.ConversationThreadsModel,
 	states msgmodel.UserConversationStatesModel,
 	batcher *writebatch.Batcher,
+	registrar memory.PublicIDRegistrar,
 ) (port.Store, pipeline.StateApplier, *redis.Client, error) {
 	switch backend {
 	case backendPostgres:
 		store := postgres.NewStore(messages, threads, states, batcher)
 		return store, stateapply.New(messages, threads, states), nil, nil
 	case backendMemory:
-		store := memory.NewStore()
+		store := memory.NewStore(memory.WithPublicIDRegistrar(registrar))
 		return store, store, nil, nil
 	case backendDiscard:
 		store := discard.NewStore(discard.Config{})
@@ -147,7 +148,7 @@ func logStorageBackend(backend storageBackend, cfg config.StorageConfig) {
 		log.Printf("msg-rpc storage backend: redis (prefix=%q); data is durable only as far as Redis persistence/eviction allows",
 			redisstore.NormalizeKeyPrefix(cfg.Redis.KeyPrefix))
 	case backendMemory:
-		log.Printf("msg-rpc storage backend: memory (single instance, not durable; benchmarks/tests only)")
+		log.Printf("WARNING: msg-rpc storage backend: memory (single instance, NOT durable; benchmarks/tests only)")
 	case backendDiscard:
 		log.Printf("WARNING: msg-rpc storage backend: discard (messages are NOT persisted; benchmark write-path upper bound only)")
 	default:

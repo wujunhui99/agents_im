@@ -58,3 +58,61 @@ func TestMemoryCleanup(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 }
+
+type recordingPublicIDs struct {
+	pairs map[string]string
+}
+
+func (r *recordingPublicIDs) RegisterMessagePublicID(internal, public string) {
+	r.pairs[internal] = public
+}
+
+// TestMemoryStoreRegistersMintedPublicID pins the registrar hook: the memory
+// public-id directory must be able to reverse a message id this process minted.
+func TestMemoryStoreRegistersMintedPublicID(t *testing.T) {
+	ctx := context.Background()
+	registrar := &recordingPublicIDs{pairs: map[string]string{}}
+	store := memory.NewStore(memory.WithPublicIDRegistrar(registrar))
+
+	conversation := storetest.NewSingleConversation(t, "registrar")
+	message := storetest.NewTextMessage(t, conversation, storetest.NextMessageID(), "registrar-1", "hello")
+	result, err := store.Messages().Append(ctx, message, conversation)
+	if err != nil {
+		t.Fatalf("Append: %v", err)
+	}
+	if result.Message.PublicID == "" {
+		t.Fatal("Append must mint a public id")
+	}
+	if got := registrar.pairs[result.Message.ID.String()]; got != result.Message.PublicID {
+		t.Fatalf("registered %q = %q, want %q", result.Message.ID.String(), got, result.Message.PublicID)
+	}
+}
+
+// TestMemoryStoreReplayDoesNotOverwritePublicID pins the registrar's fresh-write
+// contract: an idempotent replay mints a throwaway public id but must not replace
+// the committed row's mapping.
+func TestMemoryStoreReplayDoesNotOverwritePublicID(t *testing.T) {
+	ctx := context.Background()
+	registrar := &recordingPublicIDs{pairs: map[string]string{}}
+	store := memory.NewStore(memory.WithPublicIDRegistrar(registrar))
+
+	conversation := storetest.NewSingleConversation(t, "replay-registrar")
+	first := storetest.NewTextMessage(t, conversation, storetest.NextMessageID(), "replay-1", "hello")
+	result, err := store.Messages().Append(ctx, first, conversation)
+	if err != nil {
+		t.Fatalf("Append(first): %v", err)
+	}
+	committedPublicID := result.Message.PublicID
+
+	replay := storetest.NewTextMessage(t, conversation, storetest.NextMessageID(), "replay-1", "hello")
+	replayed, err := store.Messages().Append(ctx, replay, conversation)
+	if err != nil {
+		t.Fatalf("Append(replay): %v", err)
+	}
+	if !replayed.Deduplicated {
+		t.Fatal("the replay must be deduplicated")
+	}
+	if got := registrar.pairs[result.Message.ID.String()]; got != committedPublicID {
+		t.Fatalf("registrar overwritten by replay: %q, want %q", got, committedPublicID)
+	}
+}

@@ -60,8 +60,14 @@ type Config struct {
 	// 能发单聊"的最终一致窗口（有效值收敛到 30–300s，默认 60s）。
 	RelationCache RelationCacheConfig `json:",optional"`
 
+	// PublicMap 选择 public-id 目录的实现（issue #704 memory 端到端）。
+	// postgres（默认）读共享库的 public_id 列；memory 只在 Storage.Backend=memory
+	// 时允许，用进程内种子/规则映射，Send/Pull/State 热路径完全不访问 PG。
+	PublicMap PublicMapConfig `json:",optional"`
+
 	// PublicMapCache 配置 public-id enrichment 的进程内 L1 缓存（issue #704
 	// publicmap-cache）。默认开启；显式 Enabled: false 回滚到每条消息一次目录查询。
+	// 只在 PublicMap.Backend=postgres 时生效（memory 目录本身已是纯内存查询）。
 	PublicMapCache PublicMapCacheConfig `json:",optional"`
 
 	// Snowflake 配置 message_id 雪花生成器的机器位（EPIC #527 §0：多副本同毫秒不碰撞）。
@@ -198,6 +204,19 @@ type RelationCacheConfig struct {
 	LocalTTLMillis int `json:",optional"`
 	// LocalCapacity 是 L1 的最大条目数；0 用默认 10000。
 	LocalCapacity int `json:",optional"`
+}
+
+// PublicMapConfig selects the public-id directory backend.
+type PublicMapConfig struct {
+	// Backend 是 postgres | memory；空值时跟随 Storage.Backend（memory 存储
+	// 自动用 memory 目录，其余用 postgres）。memory 必须搭配
+	// Storage.Backend=memory，否则启动失败（避免生成与真实库不一致的 public id）。
+	Backend string `json:",optional"`
+	// SeedFile 是 memory 目录/ACL 的 JSON 种子（internal -> public、friendships、
+	// group_members），只在 memory 模式使用。可用 env
+	// MESSAGES_MEMORY_SEED_FILE / MESSAGES_PUBLICMAP_SEED_FILE 覆盖。
+	// 空值表示不加载：目录按规则生成公开 id，ACL 默认拒绝（fail-closed）。
+	SeedFile string `json:",optional"`
 }
 
 // PublicMapCacheConfig 配置跨域 public_id 解析（internal -> public）的进程内缓存。

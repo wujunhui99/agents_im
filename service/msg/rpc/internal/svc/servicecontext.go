@@ -23,6 +23,7 @@ import (
 	domainmodel "github.com/wujunhui99/agents_im/service/msg/rpc/internal/domain/model"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/friendsrpc"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/groupsrpc"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/infrastructure/persistence/memory"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/membercache"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/model"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/pipeline"
@@ -135,9 +136,6 @@ type ServiceContext struct {
 }
 
 func NewServiceContext(c config.Config) *ServiceContext {
-	conn := postgres.New(c.DataSource)
-	directory := publicidpg.New(conn)
-
 	msgIDGen, err := newMsgIDGenerator(c.Snowflake)
 	if err != nil {
 		log.Fatalf("build message id generator: %v", err)
@@ -154,31 +152,62 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		log.Fatalf("messages storage: %v", err)
 	}
 
-	// 群成员鉴权经属主 groups-rpc ListMembers（#617，脱 internal GroupsLogic 直读 groups 表；
-	// 单向叶子调用，不成环）。
-	if !hasRPCClientConfig(c.GroupsRPC) {
-		log.Fatalf("msg-rpc requires groups rpc client config (GroupsRPC)")
-	}
-	groupsRPCClient, err := zrpc.NewClient(c.GroupsRPC)
+	// public-id 目录后端（issue #704 memory 端到端）：默认跟随存储后端。memory
+	// 目录/ACL 只在 Storage.Backend=memory 时允许，避免合成 id 与真实库不一致。
+	publicMap, err := resolvePublicMapBackend(c.PublicMap, backend)
 	if err != nil {
-		log.Fatalf("build groups rpc client: %v", err)
+		log.Fatalf("public id directory: %v", err)
 	}
-	groupsClient := groupsrpc.NewClient(groupsclient.NewGroups(groupsRPCClient))
 
-	// friends.v1 由 social-rpc 同进程提供（与 groups.v1 同端口）；未单独配置时复用
-	// GroupsRPC 的连接参数，避免多一份端点漂移（issue #704 P0-3）。
-	friendsRPCConf := c.FriendsRPC
-	if !hasRPCClientConfig(friendsRPCConf) {
-		friendsRPCConf = c.GroupsRPC
-	}
-	if !hasRPCClientConfig(friendsRPCConf) {
-		log.Fatalf("msg-rpc requires friends rpc client config (FriendsRPC or GroupsRPC)")
-	}
-	friendsRPCClient, err := zrpc.NewClient(friendsRPCConf)
+	// conn 是惰性连接（pgx 在第一次查询时才拨号）：memory 模式下 Send/Pull/State
+	// 不会触达它，但 admin / get_message_ref 仍按原有语义读写 PG。
+	conn := postgres.New(c.DataSource)
+
+	memoryRuntime, err := buildMemoryRuntime(c.PublicMap, backend, publicMap)
 	if err != nil {
-		log.Fatalf("build friends rpc client: %v", err)
+		log.Fatalf("memory mode seed: %v", err)
 	}
-	friendsClient := friendsrpc.NewClient(friendsclient.NewFriends(friendsRPCClient))
+	var directory PublicIDDirectory
+	if memoryRuntime.directory != nil {
+		directory = memoryRuntime.directory
+	} else {
+		directory = publicidpg.New(conn)
+	}
+
+	// 跨域鉴权：postgres 模式仍经 groups-rpc / friends-rpc（单向叶子）；
+	// Storage.Backend=memory 时改用进程内 ACL（同一份 seed，不发 social RPC）。
+	var groupLister groupsrpc.GroupMemberLister
+	var friendshipChecker friendsrpc.FriendshipChecker
+	if memoryRuntime.social != nil {
+		groupLister = memoryRuntime.social
+		friendshipChecker = memoryRuntime.social
+	} else {
+		// 群成员鉴权经属主 groups-rpc ListMembers（#617，脱 internal GroupsLogic 直读 groups 表；
+		// 单向叶子调用，不成环）。
+		if !hasRPCClientConfig(c.GroupsRPC) {
+			log.Fatalf("msg-rpc requires groups rpc client config (GroupsRPC)")
+		}
+		groupsRPCClient, clientErr := zrpc.NewClient(c.GroupsRPC)
+		if clientErr != nil {
+			log.Fatalf("build groups rpc client: %v", clientErr)
+		}
+		groupLister = groupsrpc.NewClient(groupsclient.NewGroups(groupsRPCClient))
+
+		// friends.v1 由 social-rpc 同进程提供（与 groups.v1 同端口）；未单独配置时复用
+		// GroupsRPC 的连接参数，避免多一份端点漂移（issue #704 P0-3）。
+		friendsRPCConf := c.FriendsRPC
+		if !hasRPCClientConfig(friendsRPCConf) {
+			friendsRPCConf = c.GroupsRPC
+		}
+		if !hasRPCClientConfig(friendsRPCConf) {
+			log.Fatalf("msg-rpc requires friends rpc client config (FriendsRPC or GroupsRPC)")
+		}
+		friendsRPCClient, clientErr := zrpc.NewClient(friendsRPCConf)
+		if clientErr != nil {
+			log.Fatalf("build friends rpc client: %v", clientErr)
+		}
+		friendshipChecker = friendsrpc.NewClient(friendsclient.NewFriends(friendsRPCClient))
+	}
 
 	// 图片/文件附件校验经属主 media-rpc（#533，脱 internal/mediavalidate 直读 media_objects）。
 	if !hasRPCClientConfig(c.ResourceRPC) {
@@ -233,12 +262,18 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	}
 
 	// 选择并构造持久化后端。Postgres 的 state applier 仍是 stateapply（goctl
-	// model）；其余后端的 state applier 就是 store 自身。
-	storage, stateApplier, storageRedis, err := buildStorage(backend, c.Storage, c.CacheRedis, messagesModel, threadsModel, statesModel, writeBatcher)
+	// model）；其余后端的 state applier 就是 store 自身。memory 后端挂上目录
+	// registrar，使本进程铸造的 msg_ id 能被后续 trigger 引用反查。
+	var publicIDRegistrar memory.PublicIDRegistrar
+	if memoryRuntime.directory != nil {
+		publicIDRegistrar = memoryRuntime.directory
+	}
+	storage, stateApplier, storageRedis, err := buildStorage(backend, c.Storage, c.CacheRedis, messagesModel, threadsModel, statesModel, writeBatcher, publicIDRegistrar)
 	if err != nil {
 		log.Fatalf("build %s message storage: %v", backend, err)
 	}
 	logStorageBackend(backend, c.Storage)
+	logMemoryRuntime(memoryRuntime, backend)
 
 	var pusher pipeline.Pusher = gatewayPusher{client: gateway}
 	if shadowTarget := strings.TrimSpace(c.ShadowTarget); shadowTarget != "" {
@@ -267,21 +302,21 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	// fail-open 回源 RPC，绝不让缓存故障拒绝消息（issue #704 P0-2 / P0-3）。
 	// 前置的进程内 L1（默认 1s / 10000 条）让热群、热好友对不再每条消息一次 Redis GET；
 	// LocalTTLMillis=0 时 L1 关闭，退回纯 Redis 行为（回滚开关）。
+	// memory ACL 是进程内 map，不需要也不创建这层缓存。
 	redisClient := newCacheRedisClient(c.CacheRedis)
-	groupCache := membercache.New(redisStoreOrNil(redisClient), c.GroupMemberCache.KeyPrefix,
-		cacheTTL(c.GroupMemberCache.TTLSeconds, membercache.DefaultTTL),
-		membercache.WithLocalCache(localCacheTTL(c.GroupMemberCache.LocalTTLMillis), c.GroupMemberCache.LocalCapacity))
-	relationCache := relationcache.New(redisStoreOrNil(redisClient), c.RelationCache.KeyPrefix,
-		cacheTTL(c.RelationCache.TTLSeconds, relationcache.DefaultTTL),
-		relationcache.WithLocalCache(localCacheTTL(c.RelationCache.LocalTTLMillis), c.RelationCache.LocalCapacity))
-
-	groupLister := groupsrpc.GroupMemberLister(groupsClient)
-	if !c.GroupMemberCache.Disabled && groupCache.Enabled() {
-		groupLister = groupsrpc.NewCachedMemberLister(groupLister, groupCache)
-	}
-	friendshipChecker := friendsrpc.FriendshipChecker(friendsClient)
-	if !c.RelationCache.Disabled && relationCache.Enabled() {
-		friendshipChecker = friendsrpc.NewCachedChecker(friendshipChecker, relationCache)
+	if memoryRuntime.social == nil {
+		groupCache := membercache.New(redisStoreOrNil(redisClient), c.GroupMemberCache.KeyPrefix,
+			cacheTTL(c.GroupMemberCache.TTLSeconds, membercache.DefaultTTL),
+			membercache.WithLocalCache(localCacheTTL(c.GroupMemberCache.LocalTTLMillis), c.GroupMemberCache.LocalCapacity))
+		relationCache := relationcache.New(redisStoreOrNil(redisClient), c.RelationCache.KeyPrefix,
+			cacheTTL(c.RelationCache.TTLSeconds, relationcache.DefaultTTL),
+			relationcache.WithLocalCache(localCacheTTL(c.RelationCache.LocalTTLMillis), c.RelationCache.LocalCapacity))
+		if !c.GroupMemberCache.Disabled && groupCache.Enabled() {
+			groupLister = groupsrpc.NewCachedMemberLister(groupLister, groupCache)
+		}
+		if !c.RelationCache.Disabled && relationCache.Enabled() {
+			friendshipChecker = friendsrpc.NewCachedChecker(friendshipChecker, relationCache)
+		}
 	}
 
 	svcCtx := &ServiceContext{
@@ -303,7 +338,7 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		WriteBatcher:   writeBatcher,
 		RedisClient:    redisClient,
 		Directory:      directory,
-		PublicMap:      publicmap.NewCached(directory, resolvePublicMapCacheConfig(c.PublicMapCache)),
+		PublicMap:      newPublicMapEnricher(directory, memoryRuntime, c.PublicMapCache),
 	}
 
 	// 异步写链路：producer 把 SendMessage 变成 XADD + 立即 ACK；consumer 每分片一个

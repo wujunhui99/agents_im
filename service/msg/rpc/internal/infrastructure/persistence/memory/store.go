@@ -83,6 +83,29 @@ type Store struct {
 	messagesRepo      repository.MessageRepository
 	conversationsRepo repository.ConversationRepository
 	statesRepo        repository.StateRepository
+
+	// publicIDRegistrar is an optional hook (the memory public-id directory):
+	// every minted message public id is registered for reverse resolution so a
+	// trigger_server_msg_id returned to a client can be sent back to this
+	// process. Nil disables the hook.
+	publicIDRegistrar PublicIDRegistrar
+}
+
+// PublicIDRegistrar receives minted message public ids. It must be cheap and
+// non-failing: a directory problem must never fail a message write.
+type PublicIDRegistrar interface {
+	RegisterMessagePublicID(internal, public string)
+}
+
+// Option customises a Store.
+type Option func(*Store)
+
+// WithPublicIDRegistrar wires the memory public-id directory so messages minted
+// by this store can be resolved by their external id later.
+func WithPublicIDRegistrar(registrar PublicIDRegistrar) Option {
+	return func(store *Store) {
+		store.publicIDRegistrar = registrar
+	}
 }
 
 var (
@@ -92,13 +115,18 @@ var (
 )
 
 // NewStore builds an empty in-process store.
-func NewStore() *Store {
+func NewStore(opts ...Option) *Store {
 	store := &Store{
 		messages:               make(map[model.MessageID]*model.Message),
 		messagesByConversation: make(map[model.ConversationID][]*model.Message),
 		bySenderClient:         make(map[idempotencyKey]model.MessageID),
 		conversations:          make(map[model.ConversationID]*conversation),
 		states:                 make(map[stateKey]*codec.State),
+	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(store)
+		}
 	}
 	store.messagesRepo = &messageRepository{store: store}
 	store.conversationsRepo = &conversationRepository{store: store}

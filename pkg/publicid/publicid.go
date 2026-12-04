@@ -17,6 +17,7 @@ package publicid
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -113,6 +114,27 @@ func (k Kind) Valid() bool {
 // falls back to a weaker source.
 func New(kind Kind) (string, error) {
 	return newWithRand(rand.Reader, kind)
+}
+
+// Derive returns a deterministic public id for a stable internal key:
+//
+//	<prefix>_<22 base62 chars of sha256(prefix + "\x00" + internal)>
+//
+// It exists for the benchmark/test memory backends, which must mint the same
+// mapping on every run without a database. Production ids always come from New
+// (crypto/rand): a derived id is stable and therefore guessable, so it must
+// never be used for a real account.
+func Derive(kind Kind, internal string) (string, error) {
+	prefix, err := kind.Prefix()
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(prefix + "\x00" + internal))
+	encoded := encodeBase62(sum[:16])
+	if pad := BodyLen - len(encoded); pad > 0 {
+		encoded = strings.Repeat(string(alphabet[0]), pad) + encoded
+	}
+	return prefix + "_" + encoded, nil
 }
 
 // newWithRand is the testable seam. Production always passes crypto/rand.Reader.
