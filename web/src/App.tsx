@@ -548,7 +548,7 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
 
         {!adminMode ? (
           <div className="auth-oauth">
-            <span className="auth-oauth-divider">或</span>
+            <span className="auth-oauth-label">其他登录方式</span>
             <OAuthButton href="/auth/google/start" label="使用 Google 登录" provider="google" />
             <OAuthButton href="/auth/github/start" label="使用 GitHub 登录" provider="github" />
           </div>

@@ -49,3 +49,6 @@ data:
   GOOGLE_CLIENT_ID: "771247481758-l3p445ff8pb0o9vmqn9ngpbra3vth4tu.apps.googleusercontent.com"
   GOOGLE_REDIRECT_URL: "https://agtim.xyz/auth/google/callback"
   GOOGLE_COMPLETE_URL: "https://agtim.xyz/auth/google/complete"
+  GITHUB_CLIENT_ID: "Ov23liAPgfdAaWo882ra"
+  GITHUB_REDIRECT_URL: "https://agtim.xyz/auth/github/callback"
+  GITHUB_COMPLETE_URL: "https://agtim.xyz/auth/github/complete"
