@@ -35,6 +35,7 @@ export type AuthApi = {
   register(input: RegisterRequest): Promise<AuthResponse>;
   requestRegistrationEmailCode(email: string): Promise<RegistrationEmailCodeData>;
   exchangeGoogle(code: string): Promise<AuthResponse>;
+  exchangeGitHub(code: string): Promise<AuthResponse>;
 };
 
 export function createAuthApi(api: ApiClient = createApiClient()): AuthApi {
@@ -63,6 +64,9 @@ export function createAuthApi(api: ApiClient = createApiClient()): AuthApi {
     },
     exchangeGoogle(code) {
       return api.post<AuthResponse>('/auth/google/exchange', { code }, { auth: false });
+    },
+    exchangeGitHub(code) {
+      return api.post<AuthResponse>('/auth/github/exchange', { code }, { auth: false });
     },
   };
 }

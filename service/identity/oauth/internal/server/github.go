@@ -1,0 +1,236 @@
+package server
+
+import (
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/wujunhui99/agents_im/pkg/apperror"
+	"github.com/wujunhui99/agents_im/pkg/response"
+	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/github"
+)
+
+// githubProvider is the provider key stored in account_identities. Migration
+// 036 keeps the table provider-agnostic, so no new migration is needed.
+const githubProvider = "github"
+
+// githubStateCookie binds the browser that started the flow to the callback.
+// The Redis state is still the source of truth and is consumed exactly once.
+const githubStateCookie = "agtim_github_state"
+
+func (s *Server) githubReady(w http.ResponseWriter) bool {
+	if s.github != nil && s.githubStates != nil && s.loginTokens != nil && s.sessions != nil && s.users != nil && s.accounts != nil {
+		return true
+	}
+	response.WriteJSON(w, http.StatusServiceUnavailable,
+		string(apperror.CodeServiceUnavailable), "github login is not configured", nil)
+	return false
+}
+
+// handleGitHubStart creates a one-time Redis state and redirects the browser to
+// GitHub's authorization screen.
+func (s *Server) handleGitHubStart(w http.ResponseWriter, r *http.Request) {
+	if !s.githubReady(w) {
+		return
+	}
+	state, err := github.NewState()
+	if err != nil {
+		s.writeGitHubError(w, apperror.Internal("github login could not start"))
+		return
+	}
+	if err := s.githubStates.PutState(r.Context(), state, github.StateTTL); err != nil {
+		s.logger.Printf("github oauth: store state: %v", err)
+		s.writeGitHubError(w, apperror.ServiceUnavailable("github login is temporarily unavailable"))
+		return
+	}
+	target, err := s.github.AuthorizeURL(state)
+	if err != nil {
+		s.logger.Printf("github oauth: build authorization url: %v", err)
+		s.writeGitHubError(w, apperror.ServiceUnavailable("github login is temporarily unavailable"))
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     githubStateCookie,
+		Value:    state,
+		Path:     "/auth/github",
+		MaxAge:   int(github.StateTTL.Seconds()),
+		HttpOnly: true,
+		Secure:   requestIsHTTPS(r),
+		SameSite: http.SameSiteLaxMode,
+	})
+	http.Redirect(w, r, target, http.StatusFound)
+}
+
+// handleGitHubCallback consumes the state, exchanges the code for an access
+// token, requires a verified primary email, resolves/creates the human account,
+// then hands a 60-second one-time code to the SPA.
+func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
+	if !s.githubReady(w) {
+		return
+	}
+	query := r.URL.Query()
+	if query.Get("error") != "" {
+		s.clearGitHubStateCookie(w, r)
+		s.redirectGitHubError(w, r, "access_denied")
+		return
+	}
+	code := strings.TrimSpace(query.Get("code"))
+	state := strings.TrimSpace(query.Get("state"))
+	if code == "" || state == "" || len(code) > 512 || len(state) > 512 {
+		s.redirectGitHubError(w, r, "invalid_request")
+		return
+	}
+	cookie, err := r.Cookie(githubStateCookie)
+	if err != nil || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(state)) != 1 {
+		s.redirectGitHubError(w, r, "invalid_state")
+		return
+	}
+	consumed, err := s.githubStates.ConsumeState(r.Context(), state)
+	if err != nil {
+		s.logger.Printf("github oauth: consume state: %v", err)
+		s.redirectGitHubError(w, r, "server_error")
+		return
+	}
+	if !consumed {
+		s.redirectGitHubError(w, r, "invalid_state")
+		return
+	}
+	s.clearGitHubStateCookie(w, r)
+
+	accessToken, err := s.github.Exchange(r.Context(), code)
+	if err != nil {
+		if errors.Is(err, github.ErrInvalidUser) {
+			s.logger.Printf("github oauth: invalid authorization code: %v", err)
+			s.redirectGitHubError(w, r, "invalid_request")
+			return
+		}
+		s.logger.Printf("github oauth: token exchange: %v", err)
+		s.redirectGitHubError(w, r, "github_unavailable")
+		return
+	}
+	user, err := s.github.User(r.Context(), accessToken)
+	if err != nil {
+		switch {
+		case errors.Is(err, github.ErrEmailUnverified):
+			s.logger.Printf("github oauth: rejected github account without a verified primary email")
+			s.redirectGitHubError(w, r, "email_unverified")
+		case errors.Is(err, github.ErrInvalidUser):
+			s.logger.Printf("github oauth: invalid github user response: %v", err)
+			s.redirectGitHubError(w, r, "invalid_token")
+		default:
+			s.logger.Printf("github oauth: fetch user: %v", err)
+			s.redirectGitHubError(w, r, "github_unavailable")
+		}
+		return
+	}
+
+	accountID, err := s.resolveSocialAccount(r.Context(), socialIdentity{
+		Provider: githubProvider,
+		Subject:  user.Subject,
+		Email:    user.Email,
+		Name:     user.Name,
+		Picture:  user.Picture,
+	})
+	if err != nil {
+		if errors.Is(err, errSocialAccountLinked) || errors.Is(err, errSocialAccountKind) {
+			s.logger.Printf("github oauth: account conflict for github subject %q: %v", user.Subject, err)
+			s.redirectGitHubError(w, r, "account_conflict")
+			return
+		}
+		s.logger.Printf("github oauth: resolve account: %v", err)
+		s.redirectGitHubError(w, r, "login_failed")
+		return
+	}
+
+	payload, err := s.issueSocialLogin(r.Context(), accountID, githubProvider, clientIP(r))
+	if err != nil {
+		s.logger.Printf("github oauth: issue login for %s: %v", accountID, err)
+		s.redirectGitHubError(w, r, "login_failed")
+		return
+	}
+	loginCode, err := github.NewLoginCode()
+	if err != nil {
+		s.redirectGitHubError(w, r, "server_error")
+		return
+	}
+	if err := s.githubStates.PutLoginCode(r.Context(), loginCode, payload, github.LoginCodeTTL); err != nil {
+		s.logger.Printf("github oauth: store login code: %v", err)
+		s.redirectGitHubError(w, r, "server_error")
+		return
+	}
+	target := s.github.CompleteURL()
+	if target == nil {
+		s.writeGitHubError(w, apperror.Internal("github login redirect is not configured"))
+		return
+	}
+	targetQuery := target.Query()
+	targetQuery.Set("code", loginCode)
+	target.RawQuery = targetQuery.Encode()
+	http.Redirect(w, r, target.String(), http.StatusFound)
+}
+
+// handleGitHubExchange swaps the one-time login code for the same JWT/user
+// payload /auth/login returns. The code is consumed atomically.
+func (s *Server) handleGitHubExchange(w http.ResponseWriter, r *http.Request) {
+	if !s.githubReady(w) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	var request struct {
+		Code string `json:"code"`
+	}
+	decoder := json.NewDecoder(r.Body)
+	if err := decoder.Decode(&request); err != nil {
+		s.writeGitHubError(w, apperror.InvalidArgument("code is required"))
+		return
+	}
+	code := strings.TrimSpace(request.Code)
+	if code == "" || len(code) > 512 {
+		s.writeGitHubError(w, apperror.InvalidArgument("code is required"))
+		return
+	}
+	payload, ok, err := s.githubStates.ConsumeLoginCode(r.Context(), code)
+	if err != nil {
+		s.logger.Printf("github oauth: consume login code: %v", err)
+		s.writeGitHubError(w, apperror.Internal("login code could not be consumed"))
+		return
+	}
+	if !ok {
+		s.writeGitHubError(w, apperror.Unauthenticated("login code is invalid or expired"))
+		return
+	}
+	response.WriteOK(w, json.RawMessage(payload))
+}
+
+func (s *Server) writeGitHubError(w http.ResponseWriter, err error) {
+	appErr := apperror.From(err)
+	response.WriteJSON(w, apperror.HTTPStatus(appErr), string(appErr.Code), appErr.Message, nil)
+}
+
+func (s *Server) redirectGitHubError(w http.ResponseWriter, r *http.Request, code string) {
+	target := s.github.CompleteURL()
+	if target == nil {
+		s.writeGitHubError(w, apperror.Internal("github login redirect is not configured"))
+		return
+	}
+	query := target.Query()
+	query.Set("error", code)
+	target.RawQuery = query.Encode()
+	http.Redirect(w, r, target.String(), http.StatusFound)
+}
+
+func (s *Server) clearGitHubStateCookie(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     githubStateCookie,
+		Value:    "",
+		Path:     "/auth/github",
+		MaxAge:   -1,
+		Expires:  time.Unix(1, 0),
+		HttpOnly: true,
+		Secure:   requestIsHTTPS(r),
+		SameSite: http.SameSiteLaxMode,
+	})
+}

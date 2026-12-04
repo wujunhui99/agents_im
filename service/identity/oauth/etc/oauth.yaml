@@ -42,5 +42,15 @@ Google:
   Issuer: https://accounts.google.com
   CompleteURL: ${GOOGLE_COMPLETE_URL}
 
+# GitHub OAuth 2.0（非 OIDC）：ClientID/ClientSecret 为空时 /auth/github/*
+# 返回 503，不影响密码 / Google 登录。RedirectURL 必须与 GitHub OAuth App
+# 的 Authorization callback URL 逐字节一致（默认
+# http://127.0.0.1:8089/auth/github/callback）。
+GitHub:
+  ClientID: ${GITHUB_CLIENT_ID}
+  ClientSecret: ${GITHUB_CLIENT_SECRET}
+  RedirectURL: ${GITHUB_REDIRECT_URL}
+  CompleteURL: ${GITHUB_COMPLETE_URL}
+
 Log:
   Level: error

@@ -138,3 +138,88 @@ func TestLoadProductionConfigEnablesGoogleFromEnv(t *testing.T) {
 		t.Fatalf("session redis / login TTL = %+v / %d", c.SessionRedis, c.TokenAuth.AccessExpire)
 	}
 }
+
+func TestGitHubDefaultsAndDisabledByDefault(t *testing.T) {
+	c := Config{DataSource: "postgres://test", IssuerURL: "https://issuer.example", ResourceURL: "https://mcp.example"}
+	c.TokenAuth.AccessSecret = "secret"
+	c = c.Normalize()
+
+	if c.GitHub.Enabled() {
+		t.Fatal("GitHub must be disabled when ClientID/ClientSecret are empty")
+	}
+	if c.GitHub.RedirectURL != DefaultGitHubRedirectURL {
+		t.Fatalf("RedirectURL = %q, want %q", c.GitHub.RedirectURL, DefaultGitHubRedirectURL)
+	}
+	if c.GitHub.CompleteURL != "https://agtim.xyz/auth/github/complete" {
+		t.Fatalf("CompleteURL = %q", c.GitHub.CompleteURL)
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("disabled GitHub login must remain valid: %v", err)
+	}
+}
+
+func TestGitHubEnabledRequiresRedirectCompleteRedisAndUserRPC(t *testing.T) {
+	c := Config{DataSource: "postgres://test", IssuerURL: "https://issuer.example", ResourceURL: "https://mcp.example"}
+	c.TokenAuth.AccessSecret = "secret"
+	c.GitHub.ClientID = "client-id"
+	c.GitHub.ClientSecret = "client-secret"
+	c = c.Normalize()
+
+	if err := c.Validate(); err == nil {
+		t.Fatal("enabled GitHub login without UserRPC/SessionRedis must be rejected")
+	}
+
+	c.UserRPC.Endpoints = []string{"identity-rpc:9090"}
+	c.UserRPC.Timeout = 5000
+	if err := c.Validate(); err == nil {
+		t.Fatal("enabled GitHub login without SessionRedis must be rejected")
+	}
+
+	c.SessionRedis.Addr = "redis:6379"
+	if err := c.Validate(); err != nil {
+		t.Fatalf("valid GitHub config rejected: %v", err)
+	}
+
+	c.GitHub.CompleteURL = "/auth/github/complete"
+	if err := c.Validate(); err == nil {
+		t.Fatal("relative GitHub CompleteURL must be rejected")
+	}
+}
+
+func TestLoadProductionConfigEnablesBothSocialLoginsFromEnv(t *testing.T) {
+	for key, value := range map[string]string{
+		"DATABASE_URL":         "postgres://agents_im:agents_im@127.0.0.1:5432/agents_im",
+		"JWT_ACCESS_SECRET":    "test-jwt-secret",
+		"REDIS_ADDR":           "redis:6379",
+		"REDIS_PASSWORD":       "test-redis-password",
+		"REDIS_DB":             "0",
+		"GOOGLE_CLIENT_ID":     "google-client-id",
+		"GOOGLE_CLIENT_SECRET": "google-client-secret",
+		"GOOGLE_REDIRECT_URL":  "https://agtim.xyz/auth/google/callback",
+		"GOOGLE_COMPLETE_URL":  "https://agtim.xyz/auth/google/complete",
+		"GITHUB_CLIENT_ID":     "github-client-id",
+		"GITHUB_CLIENT_SECRET": "github-client-secret",
+		"GITHUB_REDIRECT_URL":  "https://agtim.xyz/auth/github/callback",
+		"GITHUB_COMPLETE_URL":  "https://agtim.xyz/auth/github/complete",
+	} {
+		t.Setenv(key, value)
+	}
+
+	var c Config
+	if err := conf.Load("../../../../../deploy/k8s/etc/oauth.yaml", &c, conf.UseEnv()); err != nil {
+		t.Fatalf("load production oauth config: %v", err)
+	}
+	c = c.Normalize()
+	if err := c.Validate(); err != nil {
+		t.Fatalf("validate production oauth config: %v", err)
+	}
+	if !c.Google.Enabled() || !c.GitHub.Enabled() {
+		t.Fatalf("both social logins should be enabled: google=%v github=%v", c.Google.Enabled(), c.GitHub.Enabled())
+	}
+	if c.GitHub.RedirectURL != "https://agtim.xyz/auth/github/callback" {
+		t.Fatalf("GitHub RedirectURL = %q", c.GitHub.RedirectURL)
+	}
+	if c.GitHub.CompleteURL != "https://agtim.xyz/auth/github/complete" {
+		t.Fatalf("GitHub CompleteURL = %q", c.GitHub.CompleteURL)
+	}
+}
