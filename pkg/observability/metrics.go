@@ -16,11 +16,60 @@ const (
 	MetricWebSocketCurrent = "agents_im_websocket_connections"
 	MetricWebSocketEvents  = "agents_im_websocket_connection_events_total"
 	MetricHTTPRequests     = "agents_im_http_requests_total"
-	MetricLLMObsDropped    = "agents_im_llmobs_events_dropped_total"
 	MetricPushOnline       = "agents_im_push_online_total"
 	MetricPushOffline      = "agents_im_push_offline_total"
 
+	// In-process messages delivery pipeline (msg-rpc): admission depth + enqueue
+	// outcomes + per-message gateway delivery result.
+	MetricPipelineDepth    = "agents_im_messages_pipeline_depth"
+	MetricPipelineEnqueued = "agents_im_messages_pipeline_enqueued_total"
+	MetricPipelineDropped  = "agents_im_messages_pipeline_dropped_total"
+	MetricMessageDelivery  = "agents_im_messages_delivery_total"
+	// 群成员校验缓存（msg-rpc SendMessage）：hit/miss/error。error 表示 Redis 不可用
+	// 后回退到 groups-rpc（fail-open，不拒绝消息）。
+	MetricGroupMemberCache = "agents_im_group_member_cache_total"
+	// 两阶段写的异步状态落库（可见态/已读态/会话末条消息）结果。
+	MetricMessageStateApply = "agents_im_messages_state_apply_total"
+	// 单聊好友关系缓存（msg-rpc SendMessage）：hit/miss/error。
+	MetricRelationCache = "agents_im_relation_cache_total"
+	// msg-rpc 群成员 / 单聊关系的进程内 L1 缓存：kind=group|relation，result=hit|miss。
+	// miss 表示该次查询回源 Redis（L2），因此 hit/miss 直接反映被省掉的 Redis GET。
+	MetricLocalCache = "agents_im_msg_cache_l1_total"
+	// 批量推送（issue #704 P1）每一批的事件数：push batch size / write batch size。
+	// 前者验证下行 RPC 合并效果（1 批 = 1 次 BatchPushEvents），后者验证同会话组提交。
+	MetricPushBatchSize  = "agents_im_messages_push_batch_size"
+	MetricWriteBatchSize = "agents_im_messages_write_batch_size"
+	// 可选的 Redis-Stream 异步写链路（issue #704，MESSAGES_ASYNC_WRITE=redis-stream）。
+	// enqueued/persisted/failed 是消息条数；lag 是 16 个分片的 XINFO GROUPS lag 之和
+	// （无法计算时退回 XLEN；ack 后条目会被 XDEL，所以 XLEN 也是真实积压），
+	// pending 是各分片 PEL 条数之和。
+	MetricAsyncWriteEnqueued     = "agents_im_async_write_enqueued_total"
+	MetricAsyncWritePersisted    = "agents_im_async_write_persisted_total"
+	MetricAsyncWriteDeduplicated = "agents_im_async_write_deduplicated_total"
+	MetricAsyncWriteFailed       = "agents_im_async_write_failed_total"
+	MetricAsyncWriteLag          = "agents_im_async_write_lag"
+	MetricAsyncWritePending      = "agents_im_async_write_pending"
+
+	// Postgres seq 号段预分配（issue #704，writebatch.Config.SegmentSize）：每成功
+	// 领到一个新号段 +1。关闭时恒为 0；开启后 ≈ 消息数 / SegmentSize，也就是每
+	// SegmentSize 条消息才做一次 `update ... max_seq + N returning max_seq`。
+	MetricSeqSegmentAlloc = "agents_im_messages_seq_segment_alloc_total"
+
+	// WebSocket 二进制协议（issue #704 P2）：帧计数按方向/编码拆分，
+	// events_per_frame 直方图验证下行合并窗口的实际批大小。
+	MetricWSFrames         = "agents_im_ws_frames_total"
+	MetricWSEventsPerFrame = "agents_im_ws_events_per_frame"
+
+	// Gateway jti 会话校验的进程内正向缓存（issue #704 perf round2）：hit/miss。
+	// miss 表示回源 Redis；负结果不缓存，所以该比例也反映真实 Redis 校验量。
+	MetricGatewaySessionCache = "gateway_session_cache_total"
+
 	defaultUnknownLabelValue = "unknown"
+
+	// LocalCacheKindGroup / LocalCacheKindRelation are the "kind" label values of
+	// MetricLocalCache, one per msg-rpc L1 cache.
+	LocalCacheKindGroup    = "group"
+	LocalCacheKindRelation = "relation"
 )
 
 // registry holds only the agents_im business metrics so /metrics output stays
@@ -59,11 +108,10 @@ var (
 		Help: "HTTP requests by method, path, and status code.",
 	}, []string{"method", "path", "status"})
 
-	llmObsDropped = prometheus.NewCounterVec(prometheus.CounterOpts{
-		Name: MetricLLMObsDropped,
-		Help: "LLM observability events dropped due to async sink backpressure, by backend.",
-	}, []string{"backend"})
-
+	shadowPush = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "agents_im_shadow_push_total",
+		Help: "Shadow fanout pushes by result (ok/error).",
+	}, []string{"result"})
 	pushOnline = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: MetricPushOnline,
 		Help: "Online push recipients by gateway broadcast result (delivered/offline).",
@@ -73,6 +121,109 @@ var (
 		Name: MetricPushOffline,
 		Help: "Offline (vendor) push recipients by channel and result.",
 	}, []string{"channel", "result"})
+
+	pipelineDepth = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: MetricPipelineDepth,
+		Help: "Current number of delivery events waiting in the messages pipeline admission queue.",
+	})
+
+	pipelineEnqueued = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: MetricPipelineEnqueued,
+		Help: "Delivery events accepted into the messages pipeline.",
+	})
+
+	pipelineDropped = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: MetricPipelineDropped,
+		Help: "Delivery events dropped after persistence (enqueue timeout or shutdown); clients recover via PullMessages.",
+	})
+
+	messageDelivery = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: MetricMessageDelivery,
+		Help: "Messages pipeline gateway delivery attempts by result (delivered/failed).",
+	}, []string{"result"})
+
+	groupMemberCache = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: MetricGroupMemberCache,
+		Help: "Group member set cache lookups by result (hit/miss/error).",
+	}, []string{"result"})
+
+	messageStateApply = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: MetricMessageStateApply,
+		Help: "Async message state applications by result (applied/inline/retried/failed).",
+	}, []string{"result"})
+
+	relationCache = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: MetricRelationCache,
+		Help: "Single-chat friendship cache lookups by result (hit/miss/error).",
+	}, []string{"result"})
+
+	localCache = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: MetricLocalCache,
+		Help: "In-process L1 cache lookups for membership and relation checks by kind and result (hit/miss).",
+	}, []string{"kind", "result"})
+
+	gatewaySessionCache = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: MetricGatewaySessionCache,
+		Help: "Gateway jti session validation cache lookups by result (hit/miss).",
+	}, []string{"result"})
+
+	pushBatchSize = prometheus.NewHistogram(prometheus.HistogramOpts{
+		Name:    MetricPushBatchSize,
+		Help:    "Delivery events carried by one gateway push RPC (issue #704 P1 batch push).",
+		Buckets: []float64{1, 2, 4, 8, 16, 32, 64},
+	})
+
+	writeBatchSize = prometheus.NewHistogram(prometheus.HistogramOpts{
+		Name:    MetricWriteBatchSize,
+		Help:    "Messages rows committed by one write-path transaction (per-conversation group commit).",
+		Buckets: []float64{1, 2, 4, 8, 16, 32, 64},
+	})
+
+	seqSegmentAlloc = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: MetricSeqSegmentAlloc,
+		Help: "Seq segments reserved from Postgres by the messages write path (writebatch.Config.SegmentSize; one update per segment).",
+	})
+
+	asyncWriteEnqueued = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: MetricAsyncWriteEnqueued,
+		Help: "Messages accepted by the Redis-Stream async write producer (acked with seq 0).",
+	})
+
+	asyncWritePersisted = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: MetricAsyncWritePersisted,
+		Help: "Messages committed to Postgres by the Redis-Stream async write consumer.",
+	})
+
+	asyncWriteDeduplicated = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: MetricAsyncWriteDeduplicated,
+		Help: "Async write consumer deliveries resolved by the idempotency key (at-least-once replay, nothing written).",
+	})
+
+	asyncWriteFailed = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: MetricAsyncWriteFailed,
+		Help: "Messages the async write consumer could not persist (left pending for XAUTOCLAIM) or could not decode.",
+	})
+
+	asyncWriteLag = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: MetricAsyncWriteLag,
+		Help: "Approximate async write backlog: sum of XLEN over the per-conversation streams.",
+	})
+
+	asyncWritePending = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: MetricAsyncWritePending,
+		Help: "Async write consumer pending entries (PEL) across all stream shards.",
+	})
+
+	wsFrames = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: MetricWSFrames,
+		Help: "WebSocket frames by direction (inbound/outbound) and wire encoding (json/pb).",
+	}, []string{"direction", "encoding"})
+
+	wsEventsPerFrame = prometheus.NewHistogram(prometheus.HistogramOpts{
+		Name:    MetricWSEventsPerFrame,
+		Help:    "Server events carried by one WebSocket frame (binary frames coalesce a flush window).",
+		Buckets: []float64{1, 2, 3, 4, 8, 16, 32, 64, 128},
+	})
 )
 
 func init() {
@@ -83,10 +234,197 @@ func init() {
 		websocketConnections,
 		websocketEvents,
 		httpRequests,
-		llmObsDropped,
 		pushOnline,
+		shadowPush,
 		pushOffline,
+		pipelineDepth,
+		pipelineEnqueued,
+		pipelineDropped,
+		messageDelivery,
+		groupMemberCache,
+		messageStateApply,
+		relationCache,
+		localCache,
+		gatewaySessionCache,
+		pushBatchSize,
+		writeBatchSize,
+		seqSegmentAlloc,
+		asyncWriteEnqueued,
+		asyncWritePersisted,
+		asyncWriteDeduplicated,
+		asyncWriteFailed,
+		asyncWriteLag,
+		asyncWritePending,
+		wsFrames,
+		wsEventsPerFrame,
 	)
+}
+
+// RegisterCollectors adds collectors to the shared business-metrics registry so a
+// service can expose its own domain metrics without teaching this package about
+// them. Registered collectors show up on the same /metrics endpoint.
+func RegisterCollectors(collectors ...prometheus.Collector) {
+	for _, collector := range collectors {
+		if collector == nil {
+			continue
+		}
+		registry.MustRegister(collector)
+	}
+}
+
+// SetPipelineDepth publishes the current admission-queue length.
+func SetPipelineDepth(depth int) {
+	if depth < 0 {
+		depth = 0
+	}
+	pipelineDepth.Set(float64(depth))
+}
+
+// RecordPipelineEnqueued counts one delivery event accepted into the pipeline.
+func RecordPipelineEnqueued() {
+	pipelineEnqueued.Inc()
+}
+
+// RecordPipelineDropped counts one persisted message whose delivery event was
+// dropped (enqueue timeout or shutdown). The message stays durable; clients
+// reconcile through pull_messages.
+func RecordPipelineDropped() {
+	pipelineDropped.Inc()
+}
+
+// RecordGroupMemberCache counts one group member cache lookup by result
+// (hit / miss / error). error means Redis was unusable and the write path fell
+// back to groups-rpc.
+func RecordGroupMemberCache(result string) {
+	groupMemberCache.WithLabelValues(labelValue(result)).Inc()
+}
+
+// RecordRelationCache counts one single-chat friendship cache lookup by result
+// (hit / miss / error). error means Redis was unusable and the write path fell
+// back to friends-rpc.
+func RecordRelationCache(result string) {
+	relationCache.WithLabelValues(labelValue(result)).Inc()
+}
+
+// RecordLocalCache counts one process-local L1 lookup for kind (group / relation)
+// by result (hit / miss). miss means membership/relation was read from Redis.
+func RecordLocalCache(kind, result string) {
+	localCache.WithLabelValues(labelValue(kind), labelValue(result)).Inc()
+}
+
+// RecordGatewaySessionCache counts one jti session validation cache lookup by
+// result (hit / miss). miss means the validation went to Redis.
+func RecordGatewaySessionCache(result string) {
+	gatewaySessionCache.WithLabelValues(labelValue(result)).Inc()
+}
+
+// RecordMessageStateApply counts one application of the messages write path's
+// deferred state rows by result (applied / retried / failed / inline).
+func RecordMessageStateApply(result string) {
+	messageStateApply.WithLabelValues(labelValue(result)).Inc()
+}
+
+// RecordMessageDelivery counts one pipeline delivery attempt by result
+// (delivered / failed).
+// RecordShadowPush counts a shadow fanout attempt (Phase C A/B).
+func RecordShadowPush(result string) {
+	shadowPush.WithLabelValues(labelValue(result)).Inc()
+}
+
+func RecordMessageDelivery(result string) {
+	messageDelivery.WithLabelValues(labelValue(result)).Inc()
+}
+
+// ObservePushBatch records how many delivery events one gateway push RPC carried
+// (issue #704 P1: 1 batch = 1 BatchPushEvents per gateway instance).
+func ObservePushBatch(size int) {
+	if size <= 0 {
+		return
+	}
+	pushBatchSize.Observe(float64(size))
+}
+
+// ObserveWriteBatch records how many messages rows one write-path transaction
+// committed (1 = no batching, >1 = per-conversation group commit).
+func ObserveWriteBatch(size int) {
+	if size <= 0 {
+		return
+	}
+	writeBatchSize.Observe(float64(size))
+}
+
+// RecordSeqSegmentAlloc counts one Postgres seq segment reservation (the
+// allocation statement succeeded; a later rollback of the batch does not
+// decrement it).
+// With writebatch.Config.SegmentSize = 100 it grows roughly once per 100
+// messages instead of once per batch; a process that is restarted before
+// exhausting a segment reserves a new one on its first write (the unused seqs of
+// the old segment become holes).
+func RecordSeqSegmentAlloc() {
+	seqSegmentAlloc.Inc()
+}
+
+// RecordAsyncWriteEnqueued counts messages accepted by the async write producer.
+func RecordAsyncWriteEnqueued() {
+	asyncWriteEnqueued.Inc()
+}
+
+// RecordAsyncWritePersisted counts messages the async write consumer committed.
+func RecordAsyncWritePersisted(n int) {
+	if n <= 0 {
+		return
+	}
+	asyncWritePersisted.Add(float64(n))
+}
+
+// RecordAsyncWriteDeduplicated counts replayed async messages resolved by the
+// idempotency key (no new row written).
+func RecordAsyncWriteDeduplicated(n int) {
+	if n <= 0 {
+		return
+	}
+	asyncWriteDeduplicated.Add(float64(n))
+}
+
+// RecordAsyncWriteFailed counts async messages that could not be persisted or
+// decoded. Failed entries stay in the consumer group's PEL (except poison
+// entries, which are acked) and are retried by XAUTOCLAIM.
+func RecordAsyncWriteFailed(n int) {
+	if n <= 0 {
+		return
+	}
+	asyncWriteFailed.Add(float64(n))
+}
+
+// SetAsyncWriteLag publishes the approximate stream backlog (sum of XLEN).
+func SetAsyncWriteLag(lag int64) {
+	if lag < 0 {
+		lag = 0
+	}
+	asyncWriteLag.Set(float64(lag))
+}
+
+// SetAsyncWritePending publishes the consumer group's pending-entry count.
+func SetAsyncWritePending(pending int64) {
+	if pending < 0 {
+		pending = 0
+	}
+	asyncWritePending.Set(float64(pending))
+}
+
+// RecordWSFrame counts one WebSocket frame by direction (inbound/outbound) and
+// wire encoding (json legacy text / pb binary protobuf).
+func RecordWSFrame(direction, encoding string) {
+	wsFrames.WithLabelValues(labelValue(direction), labelValue(encoding)).Inc()
+}
+
+// ObserveWSEventsPerFrame records how many server events one outbound frame
+// carried; JSON frames always carry one, binary frames carry a coalesced batch.
+func ObserveWSEventsPerFrame(size int) {
+	if size <= 0 {
+		return
+	}
+	wsEventsPerFrame.Observe(float64(size))
 }
 
 // RecordPushOnline counts online push recipients by broadcast result
@@ -104,10 +442,6 @@ func RecordPushOffline(channel, result string, n int) {
 		return
 	}
 	pushOffline.WithLabelValues(labelValue(channel), labelValue(result)).Add(float64(n))
-}
-
-func RecordLLMObservabilityDrop(backend string) {
-	llmObsDropped.WithLabelValues(labelValue(backend)).Inc()
 }
 
 func MetricsHandler() http.HandlerFunc {

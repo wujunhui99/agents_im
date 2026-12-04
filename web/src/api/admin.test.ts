@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createAdminApi } from './admin';
-import { createApiClient } from './client';
+import { ApiError, createApiClient } from './client';
 
-function jsonResponse(body: unknown) {
+function jsonResponse(body: unknown, init?: ResponseInit) {
   return new Response(JSON.stringify(body), {
     status: 200,
     headers: { 'Content-Type': 'application/json' },
+    ...init,
   });
 }
 
@@ -35,18 +36,81 @@ describe('admin API adapter', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
-  it('fetches task reports from the task-management JSON API route', async () => {
+  it('passes email or hum_ public id through user search', async () => {
+    const requested: string[] = [];
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
-      expect(fetchPath(input)).toBe('/api/admin/task-reports?outcome=success&limit=100');
-      return jsonResponse({
-        code: 'OK',
-        message: 'ok',
-        data: { items: [] },
-      });
+      requested.push(fetchPath(input));
+      return jsonResponse({ code: 'OK', message: 'ok', data: { users: [] } });
     });
     const api = createAdminApi(createApiClient({ fetchImpl }));
 
-    await expect(api.listTaskReports({ outcome: 'success', limit: 100 })).resolves.toEqual({ items: [] });
+    await api.searchUsers('alice@test.local');
+    await api.searchUsers('hum_AAAAAAAAAAAAAAAAAAAAAA');
+
+    expect(requested).toEqual([
+      '/admin/users?query=alice%40test.local&limit=20',
+      '/admin/users?query=hum_AAAAAAAAAAAAAAAAAAAAAA&limit=20',
+    ]);
+  });
+
+  it('addresses user detail and friends by public id', async () => {
+    const requested: string[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      requested.push(fetchPath(input));
+      return jsonResponse({ code: 'OK', message: 'ok', data: {} });
+    });
+    const api = createAdminApi(createApiClient({ fetchImpl }));
+
+    await api.getUserDetail('hum_AAAAAAAAAAAAAAAAAAAAAA');
+    await api.getUserFriends('hum_AAAAAAAAAAAAAAAAAAAAAA');
+    await api.getUserConversations('hum_AAAAAAAAAAAAAAAAAAAAAA');
+
+    expect(requested).toEqual([
+      '/admin/users/hum_AAAAAAAAAAAAAAAAAAAAAA',
+      '/admin/users/hum_AAAAAAAAAAAAAAAAAAAAAA/friends',
+      '/admin/users/hum_AAAAAAAAAAAAAAAAAAAAAA/conversations',
+    ]);
+  });
+
+  it('encodes group:grp_... conversation ids', async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      expect(fetchPath(input)).toBe(
+        '/admin/conversations/group%3Agrp_CCCCCCCCCCCCCCCCCCCCCC/messages?fromSeq=1&limit=200&order=asc',
+      );
+      return jsonResponse({ code: 'OK', message: 'ok', data: { messages: [] } });
+    });
+    const api = createAdminApi(createApiClient({ fetchImpl }));
+
+    await api.getConversationMessages('group:grp_CCCCCCCCCCCCCCCCCCCCCC');
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('creates test accounts by email', async () => {
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      expect(init?.method).toBe('POST');
+      expect(JSON.parse(String(init?.body))).toEqual({
+        email: 'test_user1@test.local',
+        displayName: '测试账户',
+      });
+      return jsonResponse({ code: 'OK', message: 'ok', data: { password: 'pw' } });
+    });
+    const api = createAdminApi(createApiClient({ fetchImpl }));
+
+    await api.createTestAccount({ email: 'test_user1@test.local', displayName: '测试账户' });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('surfaces the server error message from the envelope', async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({ code: 'UNAUTHENTICATED', message: 'token expired', data: null }, { status: 401 }),
+    );
+    const api = createAdminApi(createApiClient({ fetchImpl }));
+
+    await expect(api.getDashboard()).rejects.toMatchObject({
+      code: 'UNAUTHENTICATED',
+      message: 'token expired',
+      status: 401,
+    });
+    await expect(api.getDashboard()).rejects.toBeInstanceOf(ApiError);
   });
 });

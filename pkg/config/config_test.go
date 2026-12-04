@@ -9,10 +9,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func TestAuthRPCConfigExamplesUseMailRPCEndpointLists(t *testing.T) {
+func TestIdentityRPCConfigExamplesUseResourceRPCEndpointLists(t *testing.T) {
 	for _, path := range []string{
-		filepath.Join("..", "..", "etc", "auth-rpc.yaml"),
-		filepath.Join("..", "..", "deploy", "k8s", "etc", "auth-rpc.yaml"),
+		filepath.Join("..", "..", "etc", "identity-rpc.yaml"),
+		filepath.Join("..", "..", "deploy", "k8s", "etc", "identity-rpc.yaml"),
 	} {
 		t.Run(path, func(t *testing.T) {
 			raw, err := os.ReadFile(path)
@@ -23,93 +23,21 @@ func TestAuthRPCConfigExamplesUseMailRPCEndpointLists(t *testing.T) {
 			if err := yaml.Unmarshal(raw, &data); err != nil {
 				t.Fatalf("parse config: %v", err)
 			}
-			mailRPC, ok := data["MailRPC"].(map[string]any)
+			resourceRPC, ok := data["ResourceRPC"].(map[string]any)
 			if !ok {
-				t.Fatalf("MailRPC section is required")
+				t.Fatalf("ResourceRPC section is required")
 			}
-			endpoints, ok := mailRPC["Endpoints"].([]any)
+			endpoints, ok := resourceRPC["Endpoints"].([]any)
 			if !ok || len(endpoints) == 0 {
-				t.Fatalf("MailRPC.Endpoints must be a non-empty YAML list")
+				t.Fatalf("ResourceRPC.Endpoints must be a non-empty YAML list")
 			}
 			for i, endpoint := range endpoints {
 				value, ok := endpoint.(string)
 				if !ok || strings.TrimSpace(value) == "" {
-					t.Fatalf("MailRPC.Endpoints[%d] must be a non-empty string", i)
+					t.Fatalf("ResourceRPC.Endpoints[%d] must be a non-empty string", i)
 				}
 			}
 		})
-	}
-}
-
-func clearPythonExecutorEnv(t *testing.T) {
-	t.Helper()
-	for _, key := range []string{
-		"PYTHON_EXECUTOR_BACKEND",
-		"AGENTS_IM_PYTHON_EXECUTOR_BACKEND",
-		"PYTHON_EXECUTOR_K8S_NAMESPACE",
-		"AGENTS_IM_PYTHON_EXECUTOR_K8S_NAMESPACE",
-		"PYTHON_EXECUTOR_K8S_IMAGE",
-		"AGENTS_IM_PYTHON_EXECUTOR_K8S_IMAGE",
-		"PYTHON_EXECUTOR_K8S_SERVICE_ACCOUNT_NAME",
-		"AGENTS_IM_PYTHON_EXECUTOR_K8S_SERVICE_ACCOUNT_NAME",
-		"PYTHON_EXECUTOR_K8S_RUNTIME_CLASS_NAME",
-		"AGENTS_IM_PYTHON_EXECUTOR_K8S_RUNTIME_CLASS_NAME",
-		"PYTHON_EXECUTOR_DEFAULT_TIMEOUT_SECONDS",
-		"AGENTS_IM_PYTHON_EXECUTOR_DEFAULT_TIMEOUT_SECONDS",
-		"PYTHON_EXECUTOR_MAX_TIMEOUT_SECONDS",
-		"AGENTS_IM_PYTHON_EXECUTOR_MAX_TIMEOUT_SECONDS",
-		"PYTHON_EXECUTOR_DEFAULT_MEMORY_MIB",
-		"AGENTS_IM_PYTHON_EXECUTOR_DEFAULT_MEMORY_MIB",
-		"PYTHON_EXECUTOR_MAX_MEMORY_MIB",
-		"AGENTS_IM_PYTHON_EXECUTOR_MAX_MEMORY_MIB",
-		"PYTHON_EXECUTOR_MAX_OUTPUT_BYTES",
-		"AGENTS_IM_PYTHON_EXECUTOR_MAX_OUTPUT_BYTES",
-	} {
-		t.Setenv(key, "")
-	}
-}
-
-func TestResolvePythonExecutorConfigDefaultsDisabled(t *testing.T) {
-	clearPythonExecutorEnv(t)
-
-	cfg, err := ResolvePythonExecutorConfig(PythonExecutorConfig{})
-	if err != nil {
-		t.Fatalf("resolve python executor config: %v", err)
-	}
-	if cfg.Backend != PythonExecutorBackendDisabled {
-		t.Fatalf("python executor backend = %q, want %q", cfg.Backend, PythonExecutorBackendDisabled)
-	}
-	if cfg.MaxTimeoutSeconds != 30 || cfg.DefaultTimeoutSeconds != 10 {
-		t.Fatalf("python executor timeout defaults mismatch: %+v", cfg)
-	}
-	if cfg.DefaultMemoryMiB != 256 || cfg.MaxMemoryMiB != 256 {
-		t.Fatalf("python executor memory defaults mismatch: %+v", cfg)
-	}
-	if cfg.MaxOutputBytes != 64*1024 {
-		t.Fatalf("python executor max output bytes = %d, want %d", cfg.MaxOutputBytes, 64*1024)
-	}
-}
-
-func TestResolvePythonExecutorConfigRequiresK8SNamespaceAndImage(t *testing.T) {
-	clearPythonExecutorEnv(t)
-
-	_, err := ResolvePythonExecutorConfig(PythonExecutorConfig{Backend: PythonExecutorBackendK8S})
-	if err == nil || !strings.Contains(err.Error(), "namespace") || !strings.Contains(err.Error(), "image") {
-		t.Fatalf("expected k8s namespace/image validation error, got %v", err)
-	}
-
-	cfg, err := ResolvePythonExecutorConfig(PythonExecutorConfig{
-		Backend: PythonExecutorBackendK8S,
-		K8S: PythonExecutorK8SConfig{
-			Namespace: "agent-python-sandbox",
-			Image:     "ghcr.io/wujunhui99/agents_im/python-sandbox:test",
-		},
-	})
-	if err != nil {
-		t.Fatalf("resolve k8s python executor config: %v", err)
-	}
-	if cfg.Backend != PythonExecutorBackendK8S || cfg.K8S.Namespace != "agent-python-sandbox" || cfg.K8S.Image == "" {
-		t.Fatalf("k8s python executor config mismatch: %+v", cfg)
 	}
 }
 
@@ -209,83 +137,5 @@ func TestResolveRedisAndPresenceConfigFromEnv(t *testing.T) {
 	}
 	if presenceConfig.Driver != PresenceDriverRedis || presenceConfig.HeartbeatTTLSeconds != 75 || presenceConfig.KeyPrefix != "agents_im:env_presence" {
 		t.Fatalf("presence env config mismatch: %+v", presenceConfig)
-	}
-}
-
-func TestLoadMessageTransferConfig(t *testing.T) {
-	configPath := filepath.Join(t.TempDir(), "msgtransfer.yaml")
-	err := os.WriteFile(configPath, []byte(`
-Name: msgtransfer-test
-WorkerID: worker-a
-DryRun: true
-StorageDriver: postgres
-DataSource: postgres://example.invalid/agents_im
-Consumer:
-  Driver: memory
-  Topic: message.accepted.test
-  Group: transfer-test
-Dispatcher:
-  Driver: noop
-Worker:
-  PollIntervalMillis: 25
-  RetryBackoffMillis: 250
-  MaxAttempts: 3
-Observability:
-  Enabled: true
-  Host: 127.0.0.1
-  Port: 18085
-Kafka:
-  Enabled: true
-  Brokers: redpanda.test:9092,redpanda2.test:9092
-  Workers: 4
-  Redis:
-    Addr: redis.test:6379
-    Password: kafka-redis-pass
-    DB: 2
-`), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	cfg, err := LoadMessageTransferConfig(configPath)
-	if err != nil {
-		t.Fatalf("load message transfer config: %v", err)
-	}
-	if cfg.Name != "msgtransfer-test" || cfg.WorkerID != "worker-a" || !cfg.DryRun {
-		t.Fatalf("basic transfer config mismatch: %+v", cfg)
-	}
-	if cfg.StorageDriver != StorageDriverPostgres || cfg.DataSource != "postgres://example.invalid/agents_im" {
-		t.Fatalf("storage config mismatch: %+v", cfg)
-	}
-	if cfg.Consumer.Driver != TransferConsumerMemory || cfg.Consumer.Topic != "message.accepted.test" || cfg.Consumer.Group != "transfer-test" {
-		t.Fatalf("consumer config mismatch: %+v", cfg.Consumer)
-	}
-	if cfg.Dispatcher.Driver != TransferDispatcherNoop {
-		t.Fatalf("dispatcher config mismatch: %+v", cfg.Dispatcher)
-	}
-	if cfg.Worker.PollIntervalMillis != 25 || cfg.Worker.RetryBackoffMillis != 250 || cfg.Worker.MaxAttempts != 3 {
-		t.Fatalf("worker config mismatch: %+v", cfg.Worker)
-	}
-	if !cfg.Kafka.Enabled || cfg.Kafka.Brokers != "redpanda.test:9092,redpanda2.test:9092" || cfg.Kafka.Workers != 4 {
-		t.Fatalf("kafka config mismatch: %+v", cfg.Kafka)
-	}
-	if cfg.Kafka.Redis.Addr != "redis.test:6379" || cfg.Kafka.Redis.Password != "kafka-redis-pass" || cfg.Kafka.Redis.DB != 2 {
-		t.Fatalf("kafka redis config mismatch: %+v", cfg.Kafka.Redis)
-	}
-	if got := KafkaBrokerList(cfg.Kafka.Brokers); len(got) != 2 || got[0] != "redpanda.test:9092" {
-		t.Fatalf("kafka broker list mismatch: %v", got)
-	}
-	if !cfg.Observability.Enabled || cfg.Observability.Host != "127.0.0.1" || cfg.Observability.Port != 18085 {
-		t.Fatalf("observability config mismatch: %+v", cfg.Observability)
-	}
-}
-
-func TestResolveMessageTransferConsumerDriverSupportsOutbox(t *testing.T) {
-	t.Setenv("MESSAGE_TRANSFER_CONSUMER_DRIVER", "")
-
-	for _, value := range []string{"outbox", "postgres_outbox", "postgres-outbox"} {
-		if got := ResolveTransferConsumerDriver(value); got != TransferConsumerOutbox {
-			t.Fatalf("ResolveTransferConsumerDriver(%q) = %q, want %q", value, got, TransferConsumerOutbox)
-		}
 	}
 }

@@ -1,9 +1,16 @@
-import type { MessageApi } from '../../../api/messages';
+import type { MessageApi, ServerMessage } from '../../../api/messages';
 import type { ChatMessage, Conversation } from '../../../models/messages';
 import type { PendingMessageInput } from '../types';
 import { attachGroupSenderDisplayName } from './groupUtils';
 import { messageDisplayText } from './mediaUtils';
-import { canonicalChatMessages, maxReadableSeq, nextConversationMaxSeq, upsertCanonicalMessage } from './messageOrdering';
+import {
+  canonicalChatMessages,
+  hasAuthoritativeSeq,
+  maxReadableSeq,
+  nextConversationMaxSeq,
+  orderedChatMessages,
+  upsertCanonicalMessage,
+} from './messageOrdering';
 import { serverMessageToChatMessage } from './serverMessageParser';
 import {
   conversationPreview,
@@ -78,6 +85,16 @@ export function updateMessage(conversations: Conversation[], conversationId: str
   });
 }
 
+/**
+ * WS `message_received` 合并（issue #704 异步写的回填入口）。
+ *
+ * - 若本地已有同一条消息的占位/ACK（clientMsgId 或 serverMsgId 任一命中），
+ *   `upsertCanonicalMessage` 会把推送里的权威 seq/status=sent 合并进去：
+ *   回填 seq、状态从 sending/accepted 变 sent，且只保留一条；
+ * - 否则按正常新消息插入/创建会话（原行为）；
+ * - 发送者也会收到自己消息的推送：direction=outgoing，不增加未读；
+ * - 重复推送、推送与 pull 结果重叠也走同一套身份键去重，不会重复渲染。
+ */
 export function upsertLiveServerMessage(conversations: Conversation[], message: ChatMessage) {
   let matched = false;
   const nextConversations = conversations.map((conversation) => {
@@ -103,6 +120,17 @@ export function upsertLiveServerMessage(conversations: Conversation[], message: 
   return [liveMessageToConversation(message), ...conversations];
 }
 
+/**
+ * ACK 落库：把 HTTP send ACK 应用到本地占位。
+ *
+ * - 同步模式（ACK 带权威 seq）：与旧实现一致，占位被 ACK 消息替换，status=sent；
+ * - 异步模式（ACK seq=0/缺失，status=accepted）：写入 serverMsgId 但**不写 seq**，
+ *   占位留在末尾等 WS 推送或之后 pull 回填；
+ * - 若同一条消息的推送已经先到（status=sent + 权威 seq），后到的 ACK 不得降级：
+ *   由 upsertCanonicalMessage/chooseCanonicalMessage 保住已 sent 的那条；
+ * - `messageId` 可能是本地 clientMsgId，也可能是已被推送替换后的 serverMsgId，
+ *   两种身份都通过 messageIdentityKeys 收敛，避免重复气泡。
+ */
 export function confirmSentMessage(conversations: Conversation[], conversationId: string, messageId: string, nextMessage: ChatMessage) {
   return conversations.map((conversation) => {
     if (
@@ -112,18 +140,23 @@ export function confirmSentMessage(conversations: Conversation[], conversationId
     ) {
       return conversation;
     }
+    const nextMessages = upsertCanonicalMessage(conversation.messages, messageId, nextMessage);
+    // 预览取合并后的末条（而不是盲目用 ACK 消息）：异步模式下 ACK 可能晚于
+    // 推送/新消息到达，不能让旧消息把预览拽回去。
+    const ordered = orderedChatMessages(nextMessages);
+    const previewMessage = ordered[ordered.length - 1];
     return {
       ...conversation,
       id: nextMessage.conversationId,
-      preview: messageDisplayText(nextMessage),
-      previewOrigin: nextMessage.messageOrigin,
+      preview: previewMessage ? messageDisplayText(previewMessage) : conversation.preview,
+      previewOrigin: previewMessage?.messageOrigin ?? conversation.previewOrigin,
       time: '刚刚',
       unread: 0,
       maxSeq: nextConversationMaxSeq(conversation, nextMessage),
       hasReadSeq: conversation.hasReadSeq,
       receiverId: nextMessage.receiverId ?? conversation.receiverId,
       groupId: nextMessage.groupId ?? conversation.groupId,
-      messages: conversation.messages.map((m) => (m.id === messageId ? nextMessage : m)),
+      messages: nextMessages,
     };
   });
 }
@@ -150,6 +183,20 @@ export function createPendingMessage(conversation: Conversation, messageInput: P
   };
 }
 
+/**
+ * 发送 ACK → 本地状态：ACK 带真实 seq 时就是 sent（同步模式，行为不变）；
+ * ACK seq=0/缺失时是 accepted——占位保留，等推送/pull 回填权威 seq。
+ */
+export function acknowledgedChatMessage(serverMessage: ServerMessage, senderId: string): ChatMessage {
+  const acknowledged = serverMessageToChatMessage(serverMessage, senderId);
+  return {
+    ...acknowledged,
+    // id 已经在 parser 里按 serverMsgId → clientMsgId 回退；这里保持同样的
+    // 身份字段，让 ACK/推送/拉取在 upsertCanonicalMessage 里收敛到一条。
+    status: hasAuthoritativeSeq(acknowledged) ? 'sent' : 'accepted',
+  };
+}
+
 export function sendMessageWithApi(messageApi: MessageApi, message: ChatMessage): Promise<ChatMessage> {
   const request =
     message.chatType === 'group'
@@ -167,7 +214,7 @@ export function sendMessageWithApi(messageApi: MessageApi, message: ChatMessage)
           contentType: message.contentType,
           content: message.content,
         };
-  return messageApi.sendMessage(request).then((response) => serverMessageToChatMessage(response.message, message.senderId));
+  return messageApi.sendMessage(request).then((response) => acknowledgedChatMessage(response.message, message.senderId));
 }
 
 export function sendErrorMessage(error: unknown, chatType: Conversation['chatType']) {

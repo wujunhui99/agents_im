@@ -43,11 +43,19 @@ class DetectDeployChangesTest(unittest.TestCase):
         self.assertNotIn("user-api", out["backend_services"])
 
     def test_backend_only_builds_affected_service(self):
-        out = self.detect(["service/user/api/user.go"])
+        # 8 个 *-api 合并进 api-gateway 后，任一域 handler 变更只重建这一个入口。
+        out = self.detect(["service/api-gateway/internal/http/user/logic/user/update_user_profile_logic.go"])
         self.assertEqual(out["build_required"], "true")
         self.assertEqual(out["web_required"], "false")
-        self.assertIn("user-api", out["backend_services"])
-        self.assertNotIn("auth-api", out["backend_services"])
+        self.assertIn("api-gateway", out["backend_services"])
+        self.assertNotIn("msg-gateway", out["backend_services"])
+        self.assertNotIn("agent-rpc", out["backend_services"])
+
+    def test_ws_backend_change_builds_only_msg_gateway(self):
+        out = self.detect(["service/msg-gateway/internal/ws/server.go"])
+        self.assertEqual(out["build_required"], "true")
+        self.assertIn("msg-gateway", out["backend_services"])
+        self.assertNotIn("api-gateway", out["backend_services"])
 
     def test_migration_sets_migration_required(self):
         out = self.detect(["db/migrations/0001_init.sql"])
@@ -55,14 +63,21 @@ class DetectDeployChangesTest(unittest.TestCase):
         self.assertEqual(out["build_required"], "true")
 
     def test_config_only_skips_image_build(self):
-        out = self.detect(["deploy/k8s/etc/user-api.yaml"])
+        out = self.detect(["deploy/k8s/etc/api-gateway.yaml"])
         self.assertEqual(out["build_required"], "false")
         self.assertEqual(out["deploy_required"], "true")
         self.assertEqual(out["config_only"], "true")
-        self.assertIn("user-api", out["rollout_services"])
+        self.assertIn("api-gateway", out["rollout_services"])
+        self.assertNotIn("msg-gateway", out["rollout_services"])
+
+    def test_msg_gateway_config_rolls_only_msg_gateway(self):
+        out = self.detect(["deploy/k8s/etc/msg-gateway.yaml"])
+        self.assertEqual(out["config_only"], "true")
+        self.assertIn("msg-gateway", out["rollout_services"])
+        self.assertNotIn("api-gateway", out["rollout_services"])
 
     def test_non_release_ref_is_inert(self):
-        out = self.detect(["service/user/api/user.go"], ref="refs/heads/fix/claude/issue-1-x")
+        out = self.detect(["service/api-gateway/main.go"], ref="refs/heads/fix/claude/issue-1-x")
         self.assertEqual(out["build_required"], "false")
         self.assertEqual(out["deploy_required"], "false")
 
@@ -77,31 +92,17 @@ class DetectDeployChangesTest(unittest.TestCase):
         self.assertEqual(out["web_required"], "true")
         self.assertEqual(out["migration_required"], "true")
 
-    def test_shared_pkg_package_uses_import_graph(self):
-        # Shared packages are routed by go list -deps when the package is present;
-        # this keeps deploys narrower than the old fail-safe all-backends path.
-        # #618 retired the top-level internal/ god-package; shared code now lives in
-        # pkg/. pkg/authruntime (the AuthRuntime moved out of internal/servicecontext/
-        # common) is imported only by agent-api + agent-rpc, so a change there must
-        # route to exactly those two and no other backend.
-        out = self.detect(["pkg/authruntime/auth.go"])
-        self.assertEqual(out["build_required"], "true")
-        self.assertIn("agent-api", out["backend_services"])
-        self.assertIn("agent-rpc", out["backend_services"])
-        self.assertNotIn("user-rpc", out["backend_services"])
-        self.assertNotIn("admin-rpc", out["backend_services"])
-        self.assertNotIn("msg-rpc", out["backend_services"])
-        self.assertNotIn("msg-api", out["backend_services"])
-
     def test_go_test_files_do_not_deploy(self):
-        out = self.detect(["service/agent/rpc/internal/aihosting/service_context_test.go"])
+        out = self.detect(["service/social/rpc/internal/friends/logic/friendship_test.go"])
         self.assertEqual(out["build_required"], "false")
         self.assertEqual(out["deploy_required"], "false")
 
     def test_pkg_change_uses_import_graph(self):
+        # Both edge services import pkg/gateway (session cache config / contract).
         out = self.detect(["pkg/gateway/contract.go"])
         self.assertEqual(out["build_required"], "true")
-        self.assertIn("msggateway", out["backend_services"])
+        self.assertIn("api-gateway", out["backend_services"])
+        self.assertIn("msg-gateway", out["backend_services"])
         self.assertNotIn("user-api", out["backend_services"])
 
     def test_local_tooling_scripts_do_not_deploy(self):
@@ -140,7 +141,7 @@ class DetectDeployChangesTest(unittest.TestCase):
     def test_ci_verification_scripts_do_not_deploy(self):
         # Verification-only CI scripts run inside the pipeline; the deploy
         # orchestration trio (drone-build-images/drone-deploy/drone-detect-deploy)
-        # keeps its groups-rpc canary instead (#488).
+        # keeps its social-rpc canary instead (#488).
         for path in [
             "scripts/ci/drone-backend-verify.sh",
             "scripts/ci/drone-detect-changes.sh",
@@ -171,20 +172,19 @@ class DetectDeployChangesTest(unittest.TestCase):
 
     def test_k8s_apply_only_manifests_deploy_without_infra_restart(self):
         # Routing/RBAC/ingress manifests take effect on kubectl apply — deploy runs
-        # but no infra middleware restart (groups-rpc canary, restart=False).
+        # but no infra middleware restart (social-rpc canary, restart=False).
         for path in [
             "deploy/k8s/kustomization.yaml",
             "deploy/k8s/namespace.yaml",
             "deploy/k8s/ingress.yaml",
             "deploy/k8s/services.yaml",
-            "deploy/k8s/python-executor-rbac.yaml",
             "deploy/k8s/cert-manager-issuers.yaml",
         ]:
             out = self.detect([path])
             self.assertEqual(out["build_required"], "false", path)
             self.assertEqual(out["deploy_required"], "true", path)
             self.assertEqual(out["config_only"], "true", path)
-            self.assertIn("groups-rpc", out["rollout_services"], path)
+            self.assertIn("social-rpc", out["rollout_services"], path)
             # No explicit restart — infra middleware not in restart_services.
             self.assertEqual(out["restart_services"], "''", path)
 

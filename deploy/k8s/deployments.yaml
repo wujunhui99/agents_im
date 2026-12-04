@@ -1,7 +1,8 @@
+
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: user-api
+  name: identity-rpc
   namespace: agents-im
 spec:
   replicas: 1
@@ -9,590 +10,26 @@ spec:
     type: Recreate
   selector:
     matchLabels:
-      app: user-api
+      app: identity-rpc
   template:
     metadata:
       labels:
-        app: user-api
-      annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/path: "/metrics"
-        prometheus.io/port: "8080"
+        app: identity-rpc
     spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       containers:
-        - name: user-api
-          image: ghcr.io/wujunhui99/agents_im/user-api:__IMAGE_TAG_REQUIRED__
+        - name: identity-rpc
+          image: ghcr.io/wujunhui99/agents_im/identity-rpc:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
-          args: ["-f", "/config/user-api.yaml"]
-          envFrom:
-            - configMapRef:
-                name: agents-im-config
-            - secretRef:
-                name: agents-im-secrets
-          volumeMounts:
-            - name: etc-config
-              mountPath: /config
-              readOnly: true
-          ports:
-            - name: http
-              containerPort: 8080
-          livenessProbe:
-            httpGet:
-              path: /healthz
-              port: http
-            initialDelaySeconds: 10
-            periodSeconds: 10
-          readinessProbe:
-            httpGet:
-              path: /readyz
-              port: http
-            initialDelaySeconds: 5
-            periodSeconds: 10
-      volumes:
-        - name: etc-config
-          configMap:
-            name: agents-im-etc
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: auth-api
-  namespace: agents-im
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: auth-api
-  template:
-    metadata:
-      labels:
-        app: auth-api
-      annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/path: "/metrics"
-        prometheus.io/port: "8081"
-    spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
-      containers:
-        - name: auth-api
-          image: ghcr.io/wujunhui99/agents_im/auth-api:__IMAGE_TAG_REQUIRED__
-          imagePullPolicy: IfNotPresent
-          args: ["-f", "/config/auth-api.yaml"]
-          envFrom:
-            - configMapRef:
-                name: agents-im-config
-            - secretRef:
-                name: agents-im-secrets
-          volumeMounts:
-            - name: etc-config
-              mountPath: /config
-              readOnly: true
-          ports:
-            - name: http
-              containerPort: 8081
-          livenessProbe:
-            httpGet:
-              path: /healthz
-              port: http
-            initialDelaySeconds: 10
-            periodSeconds: 10
-          readinessProbe:
-            httpGet:
-              path: /readyz
-              port: http
-            initialDelaySeconds: 5
-            periodSeconds: 10
-      volumes:
-        - name: etc-config
-          configMap:
-            name: agents-im-etc
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: friends-api
-  namespace: agents-im
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: friends-api
-  template:
-    metadata:
-      labels:
-        app: friends-api
-      annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/path: "/metrics"
-        prometheus.io/port: "8082"
-    spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
-      containers:
-        - name: friends-api
-          image: ghcr.io/wujunhui99/agents_im/friends-api:__IMAGE_TAG_REQUIRED__
-          imagePullPolicy: IfNotPresent
-          args: ["-f", "/config/friends-api.yaml"]
-          envFrom:
-            - configMapRef:
-                name: agents-im-config
-            - secretRef:
-                name: agents-im-secrets
-          volumeMounts:
-            - name: etc-config
-              mountPath: /config
-              readOnly: true
-          ports:
-            - name: http
-              containerPort: 8082
-          livenessProbe:
-            httpGet:
-              path: /healthz
-              port: http
-            initialDelaySeconds: 10
-            periodSeconds: 10
-          readinessProbe:
-            httpGet:
-              path: /readyz
-              port: http
-            initialDelaySeconds: 5
-            periodSeconds: 10
-      volumes:
-        - name: etc-config
-          configMap:
-            name: agents-im-etc
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: msg-api
-  namespace: agents-im
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: msg-api
-  template:
-    metadata:
-      labels:
-        app: msg-api
-      annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/path: "/metrics"
-        prometheus.io/port: "8090"
-    spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
-      containers:
-        - name: msg-api
-          image: ghcr.io/wujunhui99/agents_im/msg-api:__IMAGE_TAG_REQUIRED__
-          imagePullPolicy: IfNotPresent
-          args: ["-f", "/config/msg-api.yaml"]
-          envFrom:
-            - configMapRef:
-                name: agents-im-config
-            - secretRef:
-                name: agents-im-secrets
-          volumeMounts:
-            - name: etc-config
-              mountPath: /config
-              readOnly: true
-          ports:
-            - name: http
-              containerPort: 8090
-          livenessProbe:
-            httpGet:
-              path: /healthz
-              port: http
-            initialDelaySeconds: 10
-            periodSeconds: 10
-          readinessProbe:
-            httpGet:
-              path: /readyz
-              port: http
-            initialDelaySeconds: 5
-            periodSeconds: 10
-      volumes:
-        - name: etc-config
-          configMap:
-            name: agents-im-etc
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: admin-api
-  namespace: agents-im
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: admin-api
-  template:
-    metadata:
-      labels:
-        app: admin-api
-      annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/path: "/metrics"
-        prometheus.io/port: "8088"
-    spec:
-      containers:
-        - name: admin-api
-          image: ghcr.io/wujunhui99/agents_im/admin-api:__IMAGE_TAG_REQUIRED__
-          imagePullPolicy: IfNotPresent
-          args: ["-f", "/config/admin-api.yaml"]
-          envFrom:
-            - configMapRef:
-                name: agents-im-config
-            - secretRef:
-                name: agents-im-secrets
-          volumeMounts:
-            - name: etc-config
-              mountPath: /config
-              readOnly: true
-          ports:
-            - name: http
-              containerPort: 8088
-          livenessProbe:
-            httpGet:
-              path: /healthz
-              port: http
-            initialDelaySeconds: 10
-            periodSeconds: 10
-          readinessProbe:
-            httpGet:
-              path: /readyz
-              port: http
-            initialDelaySeconds: 5
-            periodSeconds: 10
-      volumes:
-        - name: etc-config
-          configMap:
-            name: agents-im-etc
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: msggateway
-  namespace: agents-im
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: msggateway
-  template:
-    metadata:
-      labels:
-        app: msggateway
-      annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/path: "/metrics"
-        prometheus.io/port: "8084"
-    spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
-      containers:
-        - name: msggateway
-          image: ghcr.io/wujunhui99/agents_im/msggateway:__IMAGE_TAG_REQUIRED__
-          imagePullPolicy: IfNotPresent
-          args: ["-f", "/config/msggateway.yaml"]
-          envFrom:
-            - configMapRef:
-                name: agents-im-config
-            - secretRef:
-                name: agents-im-secrets
-          volumeMounts:
-            - name: etc-config
-              mountPath: /config
-              readOnly: true
-          ports:
-            - name: http
-              containerPort: 8084
-            - name: grpc
-              containerPort: 9101
-          livenessProbe:
-            httpGet:
-              path: /healthz
-              port: http
-            initialDelaySeconds: 10
-            periodSeconds: 10
-          readinessProbe:
-            httpGet:
-              path: /readyz
-              port: http
-            initialDelaySeconds: 5
-            periodSeconds: 10
-      volumes:
-        - name: etc-config
-          configMap:
-            name: agents-im-etc
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: groups-api
-  namespace: agents-im
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: groups-api
-  template:
-    metadata:
-      labels:
-        app: groups-api
-      annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/path: "/metrics"
-        prometheus.io/port: "8085"
-    spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
-      containers:
-        - name: groups-api
-          image: ghcr.io/wujunhui99/agents_im/groups-api:__IMAGE_TAG_REQUIRED__
-          imagePullPolicy: IfNotPresent
-          args: ["-f", "/config/groups-api.yaml"]
-          envFrom:
-            - configMapRef:
-                name: agents-im-config
-            - secretRef:
-                name: agents-im-secrets
-          volumeMounts:
-            - name: etc-config
-              mountPath: /config
-              readOnly: true
-          ports:
-            - name: http
-              containerPort: 8085
-          livenessProbe:
-            httpGet:
-              path: /healthz
-              port: http
-            initialDelaySeconds: 10
-            periodSeconds: 10
-          readinessProbe:
-            httpGet:
-              path: /readyz
-              port: http
-            initialDelaySeconds: 5
-            periodSeconds: 10
-      volumes:
-        - name: etc-config
-          configMap:
-            name: agents-im-etc
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: agent-api
-  namespace: agents-im
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: agent-api
-  template:
-    metadata:
-      labels:
-        app: agent-api
-      annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/path: "/metrics"
-        prometheus.io/port: "8086"
-    spec:
-      serviceAccountName: python-executor-controller
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
-      containers:
-        - name: agent-api
-          image: ghcr.io/wujunhui99/agents_im/agent-api:__IMAGE_TAG_REQUIRED__
-          imagePullPolicy: IfNotPresent
-          args: ["-f", "/config/agent-api.yaml"]
-          envFrom:
-            - configMapRef:
-                name: agents-im-config
-            - secretRef:
-                name: agents-im-secrets
-          volumeMounts:
-            - name: etc-config
-              mountPath: /config
-              readOnly: true
-          ports:
-            - name: http
-              containerPort: 8091
-          livenessProbe:
-            httpGet:
-              path: /healthz
-              port: http
-            initialDelaySeconds: 10
-            periodSeconds: 10
-          readinessProbe:
-            httpGet:
-              path: /readyz
-              port: http
-            initialDelaySeconds: 5
-            periodSeconds: 10
-      volumes:
-        - name: etc-config
-          configMap:
-            name: agents-im-etc
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: msgtransfer
-  namespace: agents-im
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: msgtransfer
-  template:
-    metadata:
-      labels:
-        app: msgtransfer
-      annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/path: "/metrics"
-        prometheus.io/port: "8087"
-    spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
-      containers:
-        - name: msgtransfer
-          image: ghcr.io/wujunhui99/agents_im/msgtransfer:__IMAGE_TAG_REQUIRED__
-          imagePullPolicy: IfNotPresent
-          args: ["-f", "/config/msgtransfer.yaml"]
-          envFrom:
-            - configMapRef:
-                name: agents-im-config
-            - secretRef:
-                name: agents-im-secrets
-          volumeMounts:
-            - name: etc-config
-              mountPath: /config
-              readOnly: true
-          ports:
-            - name: http
-              containerPort: 8087
-          livenessProbe:
-            httpGet:
-              path: /healthz
-              port: http
-            initialDelaySeconds: 10
-            periodSeconds: 10
-          readinessProbe:
-            httpGet:
-              path: /readyz
-              port: http
-            initialDelaySeconds: 5
-            periodSeconds: 10
-      volumes:
-        - name: etc-config
-          configMap:
-            name: agents-im-etc
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: push
-  namespace: agents-im
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: push
-  template:
-    metadata:
-      labels:
-        app: push
-      annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/path: "/metrics"
-        prometheus.io/port: "8091"
-    spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
-      containers:
-        - name: push
-          image: ghcr.io/wujunhui99/agents_im/push:__IMAGE_TAG_REQUIRED__
-          imagePullPolicy: IfNotPresent
-          args: ["-f", "/config/push.yaml"]
-          envFrom:
-            - configMapRef:
-                name: agents-im-config
-            - secretRef:
-                name: agents-im-secrets
-          volumeMounts:
-            - name: etc-config
-              mountPath: /config
-              readOnly: true
-          ports:
-            - name: http
-              containerPort: 8086
-          livenessProbe:
-            httpGet:
-              path: /healthz
-              port: http
-            initialDelaySeconds: 10
-            periodSeconds: 10
-          readinessProbe:
-            httpGet:
-              path: /readyz
-              port: http
-            initialDelaySeconds: 5
-            periodSeconds: 10
-      volumes:
-        - name: etc-config
-          configMap:
-            name: agents-im-etc
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: user-rpc
-  namespace: agents-im
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: user-rpc
-  template:
-    metadata:
-      labels:
-        app: user-rpc
-    spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
-      containers:
-        - name: user-rpc
-          image: ghcr.io/wujunhui99/agents_im/user-rpc:__IMAGE_TAG_REQUIRED__
-          imagePullPolicy: IfNotPresent
-          args: ["-f", "/config/user-rpc.yaml"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          args: ["-f", "/config/identity-rpc.yaml"]
           envFrom:
             - configMapRef:
                 name: agents-im-config
@@ -623,7 +60,7 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: auth-rpc
+  name: social-rpc
   namespace: agents-im
 spec:
   replicas: 1
@@ -631,74 +68,26 @@ spec:
     type: Recreate
   selector:
     matchLabels:
-      app: auth-rpc
+      app: social-rpc
   template:
     metadata:
       labels:
-        app: auth-rpc
+        app: social-rpc
     spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       containers:
-        - name: auth-rpc
-          image: ghcr.io/wujunhui99/agents_im/auth-rpc:__IMAGE_TAG_REQUIRED__
+        - name: social-rpc
+          image: ghcr.io/wujunhui99/agents_im/social-rpc:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
-          args: ["-f", "/config/auth-rpc.yaml"]
-          env:
-            # Temporary compatibility guard until duplicate auth.proto descriptors are fully regenerated.
-            - name: GOLANG_PROTOBUF_REGISTRATION_CONFLICT
-              value: "warn"
-          envFrom:
-            - configMapRef:
-                name: agents-im-config
-            - secretRef:
-                name: agents-im-secrets
-          volumeMounts:
-            - name: etc-config
-              mountPath: /config
-              readOnly: true
-          ports:
-            - name: grpc
-              containerPort: 9091
-          livenessProbe:
-            tcpSocket:
-              port: grpc
-            initialDelaySeconds: 10
-            periodSeconds: 10
-          readinessProbe:
-            tcpSocket:
-              port: grpc
-            initialDelaySeconds: 5
-            periodSeconds: 10
-      volumes:
-        - name: etc-config
-          configMap:
-            name: agents-im-etc
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: friends-rpc
-  namespace: agents-im
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: friends-rpc
-  template:
-    metadata:
-      labels:
-        app: friends-rpc
-    spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
-      containers:
-        - name: friends-rpc
-          image: ghcr.io/wujunhui99/agents_im/friends-rpc:__IMAGE_TAG_REQUIRED__
-          imagePullPolicy: IfNotPresent
-          args: ["-f", "/config/friends-rpc.yaml"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          args: ["-f", "/config/social-rpc.yaml"]
           envFrom:
             - configMapRef:
                 name: agents-im-config
@@ -711,57 +100,6 @@ spec:
           ports:
             - name: grpc
               containerPort: 9092
-          livenessProbe:
-            tcpSocket:
-              port: grpc
-            initialDelaySeconds: 10
-            periodSeconds: 10
-          readinessProbe:
-            tcpSocket:
-              port: grpc
-            initialDelaySeconds: 5
-            periodSeconds: 10
-      volumes:
-        - name: etc-config
-          configMap:
-            name: agents-im-etc
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: groups-rpc
-  namespace: agents-im
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: groups-rpc
-  template:
-    metadata:
-      labels:
-        app: groups-rpc
-    spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
-      containers:
-        - name: groups-rpc
-          image: ghcr.io/wujunhui99/agents_im/groups-rpc:__IMAGE_TAG_REQUIRED__
-          imagePullPolicy: IfNotPresent
-          args: ["-f", "/config/groups-rpc.yaml"]
-          envFrom:
-            - configMapRef:
-                name: agents-im-config
-            - secretRef:
-                name: agents-im-secrets
-          volumeMounts:
-            - name: etc-config
-              mountPath: /config
-              readOnly: true
-          ports:
-            - name: grpc
-              containerPort: 9103
           livenessProbe:
             tcpSocket:
               port: grpc
@@ -794,13 +132,19 @@ spec:
       labels:
         app: msg-rpc
     spec:
-      # AI 托管（含 PythonExecutor K8S RBAC）已迁出至 agent-rpc（#340）。
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       containers:
         - name: msg-rpc
           image: ghcr.io/wujunhui99/agents_im/msg-rpc:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
           args: ["-f", "/config/msg-rpc.yaml"]
           env:
             # RoutedFlake (msg_id) 机器号。单副本下常量 "0" 即唯一。
@@ -809,6 +153,10 @@ spec:
             #    同毫秒静默撞 ID。见 docs/design-docs/snowflake-id-generation.md。
             - name: AGENTS_IM_SNOWFLAKE_MACHINE_ID
               value: "0"
+            # GOGC=200：用更多堆换更少的 GC CPU（issue #704 perf round2）。
+            # 只加在本容器，避免全局 ConfigMap 影响其它服务；回滚改为 "100"。
+            - name: GOGC
+              value: "200"
           envFrom:
             - configMapRef:
                 name: agents-im-config
@@ -821,110 +169,6 @@ spec:
           ports:
             - name: grpc
               containerPort: 9098
-          livenessProbe:
-            tcpSocket:
-              port: grpc
-            initialDelaySeconds: 10
-            periodSeconds: 10
-          readinessProbe:
-            tcpSocket:
-              port: grpc
-            initialDelaySeconds: 5
-            periodSeconds: 10
-      volumes:
-        - name: etc-config
-          configMap:
-            name: agents-im-etc
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: agent-rpc
-  namespace: agents-im
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: agent-rpc
-  template:
-    metadata:
-      labels:
-        app: agent-rpc
-    spec:
-      # AI 托管运行时（含 PythonExecutor K8S backend）随 agent 域归位迁入（#340）：需 RBAC。
-      serviceAccountName: python-executor-controller
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
-      containers:
-        - name: agent-rpc
-          image: ghcr.io/wujunhui99/agents_im/agent-rpc:__IMAGE_TAG_REQUIRED__
-          imagePullPolicy: IfNotPresent
-          args: ["-f", "/config/agent-rpc.yaml"]
-          envFrom:
-            - configMapRef:
-                name: agents-im-config
-            - secretRef:
-                name: agents-im-secrets
-          volumeMounts:
-            - name: etc-config
-              mountPath: /config
-              readOnly: true
-          ports:
-            - name: grpc
-              containerPort: 9099
-          livenessProbe:
-            tcpSocket:
-              port: grpc
-            initialDelaySeconds: 10
-            periodSeconds: 10
-          readinessProbe:
-            tcpSocket:
-              port: grpc
-            initialDelaySeconds: 5
-            periodSeconds: 10
-      volumes:
-        - name: etc-config
-          configMap:
-            name: agents-im-etc
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: third-rpc
-  namespace: agents-im
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: third-rpc
-  template:
-    metadata:
-      labels:
-        app: third-rpc
-    spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
-      containers:
-        - name: third-rpc
-          image: ghcr.io/wujunhui99/agents_im/third-rpc:__IMAGE_TAG_REQUIRED__
-          imagePullPolicy: IfNotPresent
-          args: ["-f", "/config/third-rpc.yaml"]
-          envFrom:
-            - configMapRef:
-                name: agents-im-config
-            - secretRef:
-                name: agents-im-secrets
-          volumeMounts:
-            - name: etc-config
-              mountPath: /config
-              readOnly: true
-          ports:
-            - name: grpc
-              containerPort: 9095
           livenessProbe:
             tcpSocket:
               port: grpc
@@ -963,6 +207,13 @@ spec:
         - name: socat
           image: alpine/socat:1.8.0.3
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              cpu: 50m
+              memory: 32Mi
           args:
             - tcp-listen:19000,fork,reuseaddr,bind=0.0.0.0
             - tcp-connect:127.0.0.1:9000
@@ -1001,6 +252,13 @@ spec:
         - name: web
           image: ghcr.io/wujunhui99/agents_im/web:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
           ports:
             - name: http
               containerPort: 80
@@ -1020,7 +278,7 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: media-rpc
+  name: admin-rpc
   namespace: agents-im
 spec:
   replicas: 1
@@ -1028,25 +286,89 @@ spec:
     type: Recreate
   selector:
     matchLabels:
-      app: media-rpc
+      app: admin-rpc
   template:
     metadata:
       labels:
-        app: media-rpc
+        app: admin-rpc
     spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       containers:
-        - name: media-rpc
-          image: ghcr.io/wujunhui99/agents_im/media-rpc:__IMAGE_TAG_REQUIRED__
+        - name: admin-rpc
+          image: ghcr.io/wujunhui99/agents_im/admin-rpc:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
-          args: ["-f", "/config/media-rpc.yaml"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          args: ["-f", "/config/admin-rpc.yaml"]
+          envFrom:
+            - configMapRef:
+                name: agents-im-config
+            - secretRef:
+                name: agents-im-secrets
+          volumeMounts:
+            - name: etc-config
+              mountPath: /config
+              readOnly: true
+          ports:
+            - name: grpc
+              containerPort: 9097
+          livenessProbe:
+            tcpSocket:
+              port: grpc
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:
+            tcpSocket:
+              port: grpc
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      volumes:
+        - name: etc-config
+          configMap:
+            name: agents-im-etc
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: resource-rpc
+  namespace: agents-im
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: resource-rpc
+  template:
+    metadata:
+      labels:
+        app: resource-rpc
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      containers:
+        - name: resource-rpc
+          image: ghcr.io/wujunhui99/agents_im/resource-rpc:__IMAGE_TAG_REQUIRED__
+          imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          args: ["-f", "/config/resource-rpc.yaml"]
           env:
-            # RoutedFlake (media_id) 机器号。单副本下常量 "0" 即唯一;media 与
-            # msg 是独立 ID 空间,两者都给 "0" 互不碰撞。
+            # RoutedFlake (media_id) 机器号。单副本下常量 "0" 即唯一；media 与 msg 是
+            # 独立 ID 空间，两者都给 "0" 互不碰撞。
             # ⚠️ 扩副本(replicas≥2)前必须改为 StatefulSet + 注入 POD_NAME 让
-            #    ResolveMachineID 按 pod ordinal 发号,并删掉本常量,否则多副本
-            #    同毫秒静默撞 ID。见 docs/design-docs/snowflake-id-generation.md。
+            #    ResolveMachineID 按 pod ordinal 发号，否则多副本同毫秒会静默撞 ID。
             - name: AGENTS_IM_SNOWFLAKE_MACHINE_ID
               value: "0"
           envFrom:
@@ -1079,31 +401,176 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: media-api
+  name: api-gateway
   namespace: agents-im
 spec:
+  # 无状态 REST BFF：不持有连接/会话状态，可提高副本数。单节点 + hostNetwork
+  # 时 8080 每节点只能起一个；多副本需多节点或关闭 hostNetwork。
   replicas: 1
   strategy:
     type: Recreate
   selector:
     matchLabels:
-      app: media-api
+      app: api-gateway
   template:
     metadata:
       labels:
-        app: media-api
-      annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/path: "/metrics"
-        prometheus.io/port: "8089"
+        app: api-gateway
     spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       containers:
-        - name: media-api
-          image: ghcr.io/wujunhui99/agents_im/media-api:__IMAGE_TAG_REQUIRED__
+        - name: api-gateway
+          image: ghcr.io/wujunhui99/agents_im/api-gateway:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
-          args: ["-f", "/config/media-api.yaml"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          # 路由表独立挂载在 /config/routes.yaml（ConfigMap agents-im-routes），
+          # 其余配置在 /config/etc/ 下；改路由表即可热加载，无需重建镜像。
+          args: ["-f", "/config/etc/api-gateway.yaml"]
+          env:
+            # GOGC=200：用更多堆换更少的 GC CPU（issue #704 perf round2）。
+            - name: GOGC
+              value: "200"
+          envFrom:
+            - configMapRef:
+                name: agents-im-config
+            - secretRef:
+                name: agents-im-secrets
+          volumeMounts:
+            - name: etc-config
+              mountPath: /config/etc
+              readOnly: true
+            - name: routes-config
+              mountPath: /config
+              readOnly: true
+          ports:
+            - name: http
+              containerPort: 8080
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      volumes:
+        - name: etc-config
+          configMap:
+            name: agents-im-etc
+        - name: routes-config
+          configMap:
+            name: agents-im-routes
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: msg-gateway
+  namespace: agents-im
+spec:
+  # 有状态：进程内 WS 连接注册表，单实例。扩副本需要跨实例连接路由。
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: msg-gateway
+  template:
+    metadata:
+      labels:
+        app: msg-gateway
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      containers:
+        - name: msg-gateway
+          image: ghcr.io/wujunhui99/agents_im/msg-gateway:__IMAGE_TAG_REQUIRED__
+          imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          args: ["-f", "/config/etc/msg-gateway.yaml"]
+          env:
+            # GOGC=200：用更多堆换更少的 GC CPU（issue #704 perf round2）。
+            - name: GOGC
+              value: "200"
+          envFrom:
+            - configMapRef:
+                name: agents-im-config
+            - secretRef:
+                name: agents-im-secrets
+          volumeMounts:
+            - name: etc-config
+              mountPath: /config/etc
+              readOnly: true
+          ports:
+            - name: http
+              containerPort: 8084
+            - name: grpc
+              containerPort: 9101
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      volumes:
+        - name: etc-config
+          configMap:
+            name: agents-im-etc
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oauth
+  namespace: agents-im
+spec:
+  # 无状态 HTTP 服务；单实例即可（OAuth token 表在 PG）。
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: oauth
+  template:
+    metadata:
+      labels:
+        app: oauth
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      containers:
+        - name: oauth
+          image: ghcr.io/wujunhui99/agents_im/oauth:__IMAGE_TAG_REQUIRED__
+          imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          args: ["-f", "/config/oauth.yaml"]
           envFrom:
             - configMapRef:
                 name: agents-im-config
@@ -1136,27 +603,35 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: admin-rpc
+  name: mcp-gateway
   namespace: agents-im
 spec:
+  # 无状态 MCP 2026-07-28；限流桶与 MCP 本身都在进程内，单副本。
   replicas: 1
   strategy:
     type: Recreate
   selector:
     matchLabels:
-      app: admin-rpc
+      app: mcp-gateway
   template:
     metadata:
       labels:
-        app: admin-rpc
+        app: mcp-gateway
     spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       containers:
-        - name: admin-rpc
-          image: ghcr.io/wujunhui99/agents_im/admin-rpc:__IMAGE_TAG_REQUIRED__
+        - name: mcp-gateway
+          image: ghcr.io/wujunhui99/agents_im/mcp-gateway:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
-          args: ["-f", "/config/admin-rpc.yaml"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 48Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          args: ["-f", "/config/mcp-gateway.yaml"]
           envFrom:
             - configMapRef:
                 name: agents-im-config
@@ -1167,16 +642,18 @@ spec:
               mountPath: /config
               readOnly: true
           ports:
-            - name: grpc
-              containerPort: 9097
+            - name: http
+              containerPort: 8090
           livenessProbe:
-            tcpSocket:
-              port: grpc
+            httpGet:
+              path: /healthz
+              port: http
             initialDelaySeconds: 10
             periodSeconds: 10
           readinessProbe:
-            tcpSocket:
-              port: grpc
+            httpGet:
+              path: /readyz
+              port: http
             initialDelaySeconds: 5
             periodSeconds: 10
       volumes:

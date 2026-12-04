@@ -8,6 +8,10 @@ import (
 
 var ErrObjectNotFound = errors.New("object storage: object not found")
 
+// ErrChecksumUnavailable 表示后端对象不携带 server-side sha256，且该 store 无法回读
+// 对象内容（例如 memory store）来重算。
+var ErrChecksumUnavailable = errors.New("object storage: sha256 checksum unavailable")
+
 type ObjectInfo struct {
 	ObjectKey    string
 	ETag         string
@@ -34,6 +38,10 @@ type ObjectStore interface {
 	// StatObject HEADs the object and includes the server-side SHA-256 checksum in
 	// ObjectInfo.ChecksumSHA256 when present.
 	StatObject(ctx context.Context, objectKey string) (ObjectInfo, error)
+	// HashObjectSHA256 streams the object and returns its lowercase hex SHA-256.
+	// Used as a fallback when the backend does not return a server-side checksum
+	// (e.g. Tencent COS's S3-compatible layer ignores x-amz-checksum-sha256 on HEAD).
+	HashObjectSHA256(ctx context.Context, objectKey string) (string, error)
 	// CopyObject performs a server-side copy (no external traffic) from srcKey to
 	// dstKey; used to rename tmp/{upload_id}/{sha256} → agents_im/{sha256}.
 	CopyObject(ctx context.Context, srcKey, dstKey string) error

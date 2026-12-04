@@ -1,19 +1,61 @@
 Name: msg-rpc
 ListenOn: 0.0.0.0:9098
 
+# go-zero 默认给每条 SQL 打 info 日志（Postgres store 的 slow/log 钩子），2 核机器上
+# 写路径每条消息 6~8 条 SQL 的日志开销不可忽略。msg-rpc 只保留 error 级，
+# 不全局改其它服务（issue #704 P0-1）。
+Log:
+  Level: error
+
 DataSource: ${DATABASE_URL}
 
 # MediaRPC：SendMessage 写路径图片/文件附件校验经属主 media-rpc（#533，脱 internal/mediavalidate）。
-MediaRPC:
+ResourceRPC:
   Endpoints:
-    - media-rpc:9096
+    - resource-rpc:9096
   Timeout: 5000
 
 # GroupsRPC：群成员鉴权经属主 groups-rpc ListMembers（#617，脱 internal GroupsLogic；单向叶子，不成环）。
 GroupsRPC:
   Endpoints:
-    - groups-rpc:9103
+    - social-rpc:9092
   Timeout: 5000
+
+# FriendsRPC：单聊发送前好友校验经属主 friends-rpc GetFriendship（issue #704 P0-3）。
+# friends.v1 与 groups.v1 同属 social-rpc（同端口），这里显式写出来便于独立调参/迁移。
+FriendsRPC:
+  Endpoints:
+    - social-rpc:9092
+  Timeout: 5000
+
+# CacheRedis：群成员集合缓存 + 单聊好友关系缓存共用一条连接。未配置/连不上时缓存
+# 自动禁用并 fail-open 回源 RPC（绝不因为缓存故障拒绝消息）。
+# 键名刻意不用 `Redis`：zrpc.RpcServerConf 里 go-zero 自带同名缓存配置，会因缺 Host
+# 校验失败（identity-rpc 用 SessionRedis 同理）。
+CacheRedis:
+  Addr: ${REDIS_ADDR}
+  Password: ${REDIS_PASSWORD}
+  DB: ${REDIS_DB}
+
+# 群成员集合缓存（issue #704 P0-2）：一次 SendMessage 一条 GET 取代一次 ListMembers。
+# TTL 即成员变更的最终一致窗口（有效值收敛到 30–60s）；Disabled 是回滚开关。
+GroupMemberCache:
+  TTLSeconds: 45
+  Disabled: false
+  # 进程内 L1（issue #704 L1）：热群直接命中本进程 LRU，不再每条消息一次 Redis GET。
+  # 1s 是本地失效窗口（无跨副本 Pub/Sub），Redis 的 45s 语义不变；0 = 关闭 L1（回滚）。
+  LocalTTLMillis: 1000
+  # L1 最大条目数；0 用默认 10000。容量满按 LRU 淘汰。
+  LocalCapacity: 10000
+
+# 单聊好友关系缓存（issue #704 P0-3）：加好友后最迟 60s 才能发单聊（TTL 兜底）。
+RelationCache:
+  TTLSeconds: 60
+  Disabled: false
+  # 进程内 L1：只缓存"是好友"（非好友不写 L1，避免加好友后被本地负缓存多挡 1s）。
+  # 1s 本地窗口 + Redis 60s；0 = 关闭 L1（回滚）。
+  LocalTTLMillis: 1000
+  LocalCapacity: 10000
 
 # go-zero 自带 tracing：endpoint 由 OTLP collector 注入（空则关闭）。
 Telemetry:
@@ -22,11 +64,67 @@ Telemetry:
   Sampler: 1.0
   Batcher: otlpgrpc
 
-# AI 托管（运行时 + 开关 CRUD）已整体迁出至属主 agent-rpc（#340）：msg-rpc 不再持
-# UserRPC/DeepSeek/LLMObservability/PythonExecutor。
+# 消息写链路直连 PostgreSQL/Redis；Kafka/MQ 已整体移除。
+# 下行推送：msg-gateway 的 HEADLESS Service。A 记录列出每个 msg-gateway pod IP，
+# 客户端对每个 IP 建一条 gRPC 长连并广播 BatchPushEvents（k8s 原生发现，无 etcd）。
+Gateway:
+  Target: msg-gateway-headless.agents-im.svc.cluster.local:9101
+  RefreshSeconds: 30
+  DialTimeoutSeconds: 5
+  PushTimeoutSeconds: 5
 
-# Kafka 是唯一写链路（03 §9 B3b：旧 PG 同步写已退役，缺 brokers 启动失败）：SendMessage 只 publish msg.toTransfer.v1，
-# ACK seq=0 占位。回滚：给 deployment 加 MSG_DIRECT_KAFKA=false（env 优先，秒级）。
-Kafka:
-  Enabled: true
-  Brokers: redpanda.agents-im.svc.cluster.local:9092
+# Pipeline 两条 lane（issue #704 P1）：
+#   delivery  — 下行推送，可丢（客户端 pull 补齐），4096/8；
+#   state     — 可见态/已读态/会话末条消息，不可丢，独立容量 + 按会话批量提交。
+Pipeline:
+  Buffer: 4096
+  Workers: 8
+  StateBuffer: 8192
+  StateWorkers: 4
+  StateBatchSize: 32
+  StateEnqueueTimeoutMs: 2000
+
+# 可选的 Redis-Stream 异步写链路（issue #704，默认关闭）。
+# Mode: ""                 = 现有同步写路径（校验 → 事务落库 → ACK 带真实 seq），行为不变。
+# Mode: "redis-stream"     = 校验/准入 → XADD 到 16 个分片 stream → 立即 ACK
+#                            {server_msg_id, client_msg_id, send_time, seq: 0}；
+#                            进程内 consumer（每分片 1 个）批量落库后再走 state/delivery lane。
+# env MESSAGES_ASYNC_WRITE 覆盖 Mode；回滚只需清空该 env / Mode（已 ACK 未落库的消息
+# 由 consumer 在回滚前 drain 完，或留在 stream 里等下次开启时消费）。
+# 语义与风险见 docs/qa/msg-write-optimization.md §27。
+AsyncWrite:
+  Mode: ""
+  StreamShards: 16
+  BatchSize: 512
+  MaxLen: 100000
+  Group: msg-persist
+  # 消费者崩溃后，PEL 中消息的空闲阈值（ms）到了才由 XAUTOCLAIM 接管重投。
+  ClaimMinIdleMillis: 30000
+  # producer 侧重试去重映射 TTL（秒）；真正的去重由数据库幂等键兜底。
+  DedupeTTLSeconds: 86400
+  ReadBlockMillis: 1000
+  RetryAttempts: 3
+  RetryBackoffMillis: 50
+  DrainTimeoutMillis: 20000
+
+# 写关键路径的同会话组提交（issue #704 P1 批量 seq 区间 + 多行 insert）。
+# 一组并发发送共用一次 `update ... max_seq + N returning max_seq` + 一条多行 insert。
+# 单条消息走零等待快路径；WindowMillis 只用于「已经至少有 2 条排队」时继续聚拢
+# （perf round2 从 1ms 调到 3ms，换更大的批、更少的 PG 事务）。
+# 回滚：MaxBatch: 1（逐条）+ WindowMillis: -1（不等窗口），或用 env
+# MESSAGES_WRITE_BATCH_MAX / MESSAGES_WRITE_BATCH_WINDOW_MS 覆盖。
+WriteBatch:
+  WindowMillis: 3
+  MaxBatch: 32
+  TxTimeoutMillis: 5000
+  Attempts: 3
+  # Postgres seq 号段预分配（issue #704，默认 0=关闭，行为与逐批分配完全一致）。
+  # >0 时每个会话一次领 SegmentSize 个 seq 放在进程内，后续批次从号段切分，
+  # 「每批一次 update ... max_seq + N」降到「每号段一次」；必须 ≥ MaxBatch，建议 100。
+  # 号段只推进 conversation_threads.reserved_seq（已预留上界）；max_seq 仍由每批在
+  # 同一事务内推进到本批最大已写 seq，所以 unreadCount / maxSeq / 末条 / markRead
+  # 上界都不受预留影响。崩溃/重启只会浪费未用完的号段，seq 流出现空洞（reserved_seq
+  # 有空洞、max_seq 连续）；客户端按 seq 拉取、不假设连续即可。
+  # 前提：数据库已应用 db/migrations/029_conversation_threads_reserved_seq.sql。
+  # 回滚：SegmentSize: 0（或 env MESSAGES_WRITE_BATCH_SEGMENT_SIZE=0）。
+  SegmentSize: 0

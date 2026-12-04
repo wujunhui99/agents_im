@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -51,9 +52,20 @@ type (
 		Transact(ctx context.Context, fn func(ctx context.Context, session sqlx.Session) error) error
 
 		// UpsertVisible 为可见成员建/补 user_conversation_states 行（首建写 visible_start_seq）。
+		// Deprecated: 写路径改用 InsertStates + AdvanceReadSeq（首建 + 发送者推进）。
 		UpsertVisible(ctx context.Context, userIDs []string, conversationID string, visibleStartSeq int64) error
 		// UpsertSenderRead 把发送者的已读 seq 推进到刚写入的 seq（首建 visible_start=0）。
+		// Deprecated: 写路径改用 InsertStates + AdvanceReadSeq（首建 + 发送者推进）。
 		UpsertSenderRead(ctx context.Context, senderID, conversationID string, seq int64) error
+		// InsertStates 用一条多行 INSERT ... ON CONFLICT DO NOTHING 为一批
+		// (account_id, conversation_id) 建首批状态行（issue #704 P1 lazy-state）。
+		// 已存在的行保持原样：不写新版本、不产生新 WAL。rows 必须按
+		// (account_id, conversation_id) 去重。
+		InsertStates(ctx context.Context, rows []StateInsert) error
+		// AdvanceReadSeq 把发送者的已读水位推进到 max(last_read_seq, seq)。
+		// 只更新已存在的行（发送者行由 InsertStates 同事务保证存在）；greatest
+		// 使重复/乱序调用天然幂等，不会回退。
+		AdvanceReadSeq(ctx context.Context, userID, conversationID string, seq int64) error
 		// RepairDirect 为单聊补建当前用户的可见状态行（visible_start 归零修复）。
 		RepairDirect(ctx context.Context, userID, conversationID string) error
 		// RepairAllDirect 为当前用户所有单聊会话补建可见状态行。
@@ -68,6 +80,23 @@ type (
 		UserScopedBounds(ctx context.Context, userID, conversationID string) (ReadStateBounds, error)
 		// QuerySeqState 返回单个会话的 seq 同步视图（join threads + states + last message）。
 		QuerySeqState(ctx context.Context, userID, conversationID string) (ConversationSeqState, error)
+	}
+
+	// StateInsert 是待首建的一条用户会话状态行（issue #704 P1 lazy-state）。
+	//
+	// 写路径只为「本批第一次出现」的 (account_id, conversation_id) 建行：
+	//
+	//   - last_read_seq 恒为 0（发送者的已读推进由 AdvanceReadSeq 单独完成）；
+	//   - visible_start_seq 取该用户在本批首次出现事件之前的最大 seq（群聊
+	//     seq-1、单聊 0），也就是「该用户从哪条开始可见」：新成员不计入历史
+	//     未读，但本批消息仍在可见边界之内。
+	//
+	// 已存在的行不会因为后续消息再被写一次（ON CONFLICT DO NOTHING），这是消除
+	// 「每条消息 N 行状态更新」写放大的关键。
+	StateInsert struct {
+		UserID          string
+		ConversationID  string
+		VisibleStartSeq int64
 	}
 
 	// ReadStateBounds 聚合一次读取里需要的 seq 边界。
@@ -122,6 +151,78 @@ set last_read_seq = greatest(user_conversation_states.last_read_seq, excluded.la
 	return err
 }
 
+// insertStatesPrefix / insertStatesSuffix bracket the generated multi-row VALUES
+// list. The statement never updates an existing row: a recipient's state row is
+// written once (first message) and then left alone, which is what removes the
+// per-message N-row write amplification.
+const (
+	insertStatesPrefix = `insert into user_conversation_states (account_id, conversation_id, last_read_seq, visible_start_seq) values `
+	insertStatesSuffix = ` on conflict (account_id, conversation_id) do nothing`
+)
+
+// stateInsertChunkRows caps how many rows go into one INSERT statement. Every row
+// carries 3 bind parameters, so 5000 rows = 15000 parameters, comfortably below
+// Postgres' 65535 parameter limit even for batches that contain a very large
+// group. A batch larger than this is split into several statements inside the
+// same transaction (still O(rows/5000) round trips instead of O(rows)).
+const stateInsertChunkRows = 5000
+
+// buildInsertStatesQuery generates `($1,$2,0,$3), ($4,$5,0,$6), ...` for rowCount
+// rows. Only the row count is interpolated, never caller data.
+func buildInsertStatesQuery(rowCount int) string {
+	var b strings.Builder
+	b.Grow(len(insertStatesPrefix) + len(insertStatesSuffix) + rowCount*18)
+	b.WriteString(insertStatesPrefix)
+	for i := 0; i < rowCount; i++ {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		fmt.Fprintf(&b, "($%d, $%d, 0, $%d)", i*3+1, i*3+2, i*3+3)
+	}
+	b.WriteString(insertStatesSuffix)
+	return b.String()
+}
+
+// advanceReadSeqQuery advances a sender's read pointer. greatest(...) makes the
+// write monotonic, so replaying an old batch can never rewind it. Only an
+// existing row is updated; the sender's row was created by InsertStates in the
+// same transaction.
+const advanceReadSeqQuery = `
+update user_conversation_states
+set last_read_seq = greatest(last_read_seq, $3),
+    updated_at = now()
+where account_id = $1 and conversation_id = $2
+`
+
+// InsertStates writes the batch's first-insert state rows. Rows are chunked to
+// stay under the bind-parameter limit; every statement is ON CONFLICT DO NOTHING,
+// so an existing row costs no row version and no WAL.
+func (m *customUserConversationStatesModel) InsertStates(ctx context.Context, rows []StateInsert) error {
+	for start := 0; start < len(rows); start += stateInsertChunkRows {
+		end := start + stateInsertChunkRows
+		if end > len(rows) {
+			end = len(rows)
+		}
+		chunk := rows[start:end]
+		args := make([]any, 0, len(chunk)*3)
+		for _, row := range chunk {
+			args = append(args, row.UserID, row.ConversationID, row.VisibleStartSeq)
+		}
+		if _, err := m.conn.ExecCtx(ctx, buildInsertStatesQuery(len(chunk)), args...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// AdvanceReadSeq advances one sender's read pointer. updated_at is bumped so the
+// sender's own conversation-list recency still reflects their sends; recipients'
+// updated_at is intentionally not rewritten anymore.
+func (m *customUserConversationStatesModel) AdvanceReadSeq(ctx context.Context, userID, conversationID string, seq int64) error {
+	_, err := m.conn.ExecCtx(ctx, advanceReadSeqQuery, userID, conversationID, seq)
+	return err
+}
+
 func (m *customUserConversationStatesModel) RepairDirect(ctx context.Context, userID, conversationID string) error {
 	_, err := m.conn.ExecCtx(ctx, `
 insert into user_conversation_states (account_id, conversation_id, last_read_seq, visible_start_seq)
@@ -162,10 +263,11 @@ where user_conversation_states.visible_start_seq <> 0
 func (m *customUserConversationStatesModel) ListConversationIDs(ctx context.Context, userID string) ([]string, error) {
 	var ids []string
 	if err := m.conn.QueryRowsCtx(ctx, &ids, `
-select conversation_id
-from user_conversation_states
-where account_id = $1
-order by updated_at desc, conversation_id asc
+select s.conversation_id
+from user_conversation_states s
+join conversation_threads t on t.conversation_id = s.conversation_id
+where s.account_id = $1
+order by coalesce(t.last_message_at, t.updated_at) desc, s.conversation_id asc
 `, userID); err != nil {
 		return nil, err
 	}

@@ -1,8 +1,11 @@
+import { emailHandle } from '../utils/profileDisplay';
+
 export const AUTH_STORAGE_KEY = 'agents_im.auth.v1';
 
 export type AuthUser = {
   userId: string;
-  identifier: string;
+  // 旧缓存 session 可能没有 email（#704 前）；/me 刷新后补全。
+  email?: string;
   displayName: string;
   name?: string;
   gender?: string;
@@ -27,18 +30,22 @@ export function readStoredSession(storage: Storage = localStorage): AuthSession 
 
   try {
     const parsed = JSON.parse(raw) as Partial<AuthSession>;
-    if (!parsed.token || !parsed.user?.userId || !parsed.user.identifier) {
+    if (!parsed.token || !parsed.user?.userId) {
       storage.removeItem(AUTH_STORAGE_KEY);
       return null;
     }
+    // 兼容 #704 之前缓存的 session：没有 email 时保留登录态，等 /me 刷新补全。
+    // 旧 identifier 只作为展示兜底，不再当作身份/登录凭据。
+    const legacyIdentifier = (parsed.user as { identifier?: string }).identifier;
+    const email = parsed.user.email ?? '';
 
     return {
       token: parsed.token,
       expiresAt: parsed.expiresAt,
       user: {
         userId: parsed.user.userId,
-        identifier: parsed.user.identifier,
-        displayName: parsed.user.displayName || parsed.user.identifier,
+        email,
+        displayName: parsed.user.displayName || emailHandle(email) || legacyIdentifier || '',
         name: parsed.user.name,
         gender: parsed.user.gender,
         birth_date: parsed.user.birth_date,

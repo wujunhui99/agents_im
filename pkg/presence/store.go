@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/redis/go-redis/v9"
+
 	"github.com/wujunhui99/agents_im/pkg/config"
 )
 
@@ -45,6 +47,21 @@ func NewStore(presenceConfig config.PresenceConfig, redisConfig config.RedisConf
 			DB:        redisConfig.DB,
 			KeyPrefix: presenceConfig.KeyPrefix,
 		})
+	default:
+		return NewMemoryStore(), nil
+	}
+}
+
+// NewStoreWithClient builds a presence store reusing an existing Redis client.
+// The merged gateway runs one Redis client shared by the jti session store and
+// presence; the memory driver ignores client.
+func NewStoreWithClient(presenceConfig config.PresenceConfig, client *redis.Client) (PresenceStore, error) {
+	switch config.ResolvePresenceDriver(presenceConfig.Driver) {
+	case config.PresenceDriverRedis:
+		if client == nil {
+			return nil, errors.New("presence redis client is required")
+		}
+		return NewRedisStoreWithClient(client, presenceConfig.KeyPrefix), nil
 	default:
 		return NewMemoryStore(), nil
 	}

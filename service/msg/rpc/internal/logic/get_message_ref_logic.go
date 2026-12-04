@@ -11,7 +11,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/model"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/svc"
-	"github.com/wujunhui99/agents_im/service/msg/rpc/msg"
+	"github.com/wujunhui99/agents_im_protocol/msg/v1"
 
 	"github.com/zeromicro/go-zero/core/logx"
 )
@@ -30,9 +30,17 @@ func NewGetMessageRefLogic(ctx context.Context, svcCtx *svc.ServiceContext) *Get
 // 引用的 media_id（content ->> 'mediaId'）。media 编排 GetDownloadURL 用它做链路校验
 // （入参 media 必须等于 msg 真正引用的 media）+ 私聊好友 / 群成员判定。
 func (l *GetMessageRefLogic) GetMessageRef(in *msg.GetMessageRefRequest) (*msg.GetMessageRefResponse, error) {
-	messageID, err := strconv.ParseInt(strings.TrimSpace(in.GetServerMsgId()), 10, 64)
+	messageIDText, err := resolveMessageRef(l.ctx, l.svcCtx, in.GetServerMsgId())
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	messageID, err := strconv.ParseInt(strings.TrimSpace(messageIDText), 10, 64)
 	if err != nil || messageID <= 0 {
 		return nil, rpcerror.ToStatus(apperror.InvalidArgument("server_msg_id must be a positive integer"))
+	}
+	requesterAccountID, err := resolveAccountRef(l.ctx, l.svcCtx, in.GetRequesterAccountId(), "requester_account_id")
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
 	}
 
 	m, err := l.svcCtx.Messages.FindOne(l.ctx, messageID)
@@ -46,15 +54,53 @@ func (l *GetMessageRefLogic) GetMessageRef(in *msg.GetMessageRefRequest) (*msg.G
 	chatType := model.ConversationTypeString(m.ConversationType)
 	resp := &msg.GetMessageRefResponse{
 		ChatType: chatType,
-		MediaId:  mediaIDFromContent(m.Content),
+		MediaId:  l.publicMediaRef(mediaIDFromContent(m.Content)),
 	}
 	switch m.ConversationType {
 	case model.ConversationTypeGroup:
-		resp.GroupId = m.GroupId
+		resp.GroupId = l.publicGroupRef(m.GroupId)
 	case model.ConversationTypeSingle:
-		resp.PeerAccountId = singleChatPeer(m, strings.TrimSpace(in.GetRequesterAccountId()))
+		resp.PeerAccountId = l.publicAccountRef(singleChatPeer(m, requesterAccountID))
 	}
 	return resp, nil
+}
+
+// publicAccountRef maps an internal account id to its public id; unknown or
+// legacy rows fall back to the internal id (the old query path).
+func (l *GetMessageRefLogic) publicAccountRef(internal string) string {
+	internal = strings.TrimSpace(internal)
+	if internal == "" || l.svcCtx.Directory == nil {
+		return internal
+	}
+	resolved, err := l.svcCtx.Directory.Account(l.ctx, internal)
+	if err != nil || resolved.Public == "" {
+		return internal
+	}
+	return resolved.Public
+}
+
+func (l *GetMessageRefLogic) publicGroupRef(internal string) string {
+	internal = strings.TrimSpace(internal)
+	if internal == "" || l.svcCtx.Directory == nil {
+		return internal
+	}
+	resolved, err := l.svcCtx.Directory.Group(l.ctx, internal)
+	if err != nil || resolved.Public == "" {
+		return internal
+	}
+	return resolved.Public
+}
+
+func (l *GetMessageRefLogic) publicMediaRef(internal string) string {
+	internal = strings.TrimSpace(internal)
+	if internal == "" || l.svcCtx.Directory == nil {
+		return internal
+	}
+	resolved, err := l.svcCtx.Directory.Media(l.ctx, internal)
+	if err != nil || resolved.Public == "" {
+		return internal
+	}
+	return resolved.Public
 }
 
 // singleChatPeer 求私聊对端：peer = sender/receiver 中非 requester 的一方。requester 为空或非参与方时

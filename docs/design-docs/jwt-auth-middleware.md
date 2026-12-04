@@ -8,7 +8,8 @@ auth service 负责账号密码注册和登录，并为客户端后续请求签�
 
 ## 目标
 
-- auth 注册和登录签发 JWT compact serialization，使用 HS256，payload 至少包含 `user_id`、`identifier`、`iat`、`exp`。
+- auth 注册和登录签发 JWT compact serialization，使用 HS256，payload 至少包含 `user_id`、`email`、`iat`、`exp`（旧 token 的 `identifier` claim 仍可解析但不参与鉴权）。
+- issue #704 起：`sub` 保持内部 account_id（活跃会话 jti / conversation / seq 语义不变），新增 `uid = hum_...` 对外 public_id；`pkg/ctxuser.PublicUserID` 优先读 `uid`，旧 token 无 `uid` 时回退 `sub`。详见 [public-id.md](./public-id.md)。
 - 受保护 HTTP route 使用 go-zero `.api` 的 `jwt: Auth` 声明和 `rest.WithJwt` route option。
 - 业务 logic adapter 通过统一 helper 从 request context 获取 `user_id`。
 - 缺少 Bearer token、token 格式错误、签名错误或过期时返回 HTTP 401。
@@ -44,7 +45,7 @@ Public endpoints:
 - `POST /auth/validate`
 - `POST /users`
 - `GET /users/exists`
-- `GET /users/:identifier`
+- `GET /users/:email`
 - `GET /healthz`
 
 Protected endpoints:

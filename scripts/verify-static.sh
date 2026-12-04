@@ -6,6 +6,7 @@
 #   scripts/verify/verify-security-static.sh    secrets / key material / auth-leak
 #   scripts/verify/verify-layout.sh             target-layout / no top-level god-packages
 #   scripts/verify/verify-gozero-boundaries.sh  go-zero layering boundaries
+#   scripts/verify/verify-ddd-boundaries.sh    DDD layering boundaries (messages)
 #   scripts/verify/verify-contract-markers.sh   API/proto/schema/code contract surface
 #   scripts/verify/verify-deploy-static.sh      deploy / CI / middleware / k8s config
 #   scripts/verify/verify-frontend-static.sh    web/ frontend gates (NOT run here;
@@ -25,28 +26,29 @@ required_files=(
   #   - verify-deploy-static / migration-immutability / content greps below
   # So we keep ONLY: codegen sources (*.proto, *.api) and runtime configs (etc/*.yaml).
   # Adding a new service? Add its proto/api/etc entries here.
-  "service/media/api/media.api"
-  "service/user/api/user.api"
-  "service/auth/api/auth.api"
-  "service/friends/api/friends.api"
-  "service/groups/api/groups.api"
-  "service/agent/api/agent.api"
-  "service/msg/api/msg.api"
-  "service/user/rpc/user.proto"
-  "service/auth/rpc/auth.proto"
-  "service/friends/rpc/friends.proto"
-  "service/groups/rpc/groups.proto"
-  "service/msg/rpc/msg.proto"
-  "service/third/rpc/mail.proto"
-  "service/msggateway/gateway.proto"
-  "etc/msggateway.yaml"
+  "service/api-gateway/api/media.api"
+  "service/api-gateway/api/user.api"
+  "service/api-gateway/api/auth.api"
+  "service/api-gateway/api/friends.api"
+  "service/api-gateway/api/groups.api"
+  "service/api-gateway/api/organizations.api"
+  "service/api-gateway/api/msg.api"
+  "etc/api-gateway.yaml"
+  "etc/msg-gateway.yaml"
   "etc/msgtransfer.yaml"
   "etc/push.yaml"
   "etc/msg-rpc.yaml"
-  "etc/third-rpc.yaml"
+  "service/resource/rpc/etc/resource-rpc.yaml"
   ".drone.yml"
 )
 require_files "${required_files[@]}"
+
+# Contracts live in a dedicated repo (contract-first). The module requirement is
+# the runtime-critical bit: if it is dropped, every generated client breaks.
+if ! rg -q '^\s*github\.com/wujunhui99/agents_im_protocol v' go.mod; then
+  echo "go.mod must require github.com/wujunhui99/agents_im_protocol" >&2
+  exit 1
+fi
 
 syntax_check \
   scripts/migrate-postgres.sh \
@@ -62,6 +64,7 @@ syntax_check \
   scripts/verify/verify-security-static.sh \
   scripts/verify/verify-layout.sh \
   scripts/verify/verify-gozero-boundaries.sh \
+  scripts/verify/verify-ddd-boundaries.sh \
   scripts/verify/verify-contract-markers.sh \
   scripts/verify/verify-deploy-static.sh \
   scripts/verify/verify-frontend-static.sh
@@ -69,6 +72,7 @@ syntax_check \
 bash "${SCRIPT_DIR}/verify/verify-security-static.sh"
 bash "${SCRIPT_DIR}/verify/verify-layout.sh"
 bash "${SCRIPT_DIR}/verify/verify-gozero-boundaries.sh"
+bash "${SCRIPT_DIR}/verify/verify-ddd-boundaries.sh"
 bash "${SCRIPT_DIR}/verify/verify-contract-markers.sh"
 bash "${SCRIPT_DIR}/verify/verify-deploy-static.sh"
 # verify-frontend-static.sh deliberately runs in the frontend-verification CI

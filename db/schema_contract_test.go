@@ -91,3 +91,317 @@ func addsIdentity(migration, table, column string) bool {
 	pattern := regexp.MustCompile(`(?is)alter\s+table\s+if\s+exists\s+` + regexp.QuoteMeta(table) + `\s+alter\s+column\s+` + regexp.QuoteMeta(column) + `\s+add\s+generated\s+by\s+default\s+as\s+identity\b`)
 	return pattern.MatchString(migration)
 }
+
+// 029 把 seq 的「预留水位」拆到独立列：add column 必须带 if not exists + 常量默认
+// （PG 在线、幂等），回填必须带 reserved_seq < max_seq 条件（存量行抬到 max_seq，
+// 重跑不重写）。
+func TestReservedSeqMigrationAddsColumnAndBackfillsIdempotently(t *testing.T) {
+	migration := readMigration(t, "029_conversation_threads_reserved_seq.sql")
+
+	addColumn := regexp.MustCompile(`(?is)alter\s+table\s+conversation_threads\s+add\s+column\s+if\s+not\s+exists\s+reserved_seq\s+bigint\s+not\s+null\s+default\s+0`)
+	if !addColumn.MatchString(migration) {
+		t.Fatal("migration 029 must add conversation_threads.reserved_seq bigint not null default 0 idempotently")
+	}
+
+	backfill := regexp.MustCompile(`(?is)update\s+conversation_threads\s+set\s+reserved_seq\s*=\s*greatest\s*\(\s*reserved_seq\s*,\s*max_seq\s*\)\s+where\s+reserved_seq\s*<\s*max_seq`)
+	if !backfill.MatchString(migration) {
+		t.Fatal("migration 029 must backfill reserved_seq = greatest(reserved_seq, max_seq) only where reserved_seq < max_seq")
+	}
+}
+
+// 031 是对外 public_id 层的地基：每张对外实体表都必须有 public_id 列、可重跑
+// 的 NULL 回填、唯一索引和非空收紧，且前缀与 pkg/publicid 注册表一致。
+func TestPublicIDMigrationAddsColumnsBackfillsAndIndexes(t *testing.T) {
+	migration := readMigration(t, "031_public_ids.sql")
+
+	tables := []struct {
+		table  string
+		prefix string
+	}{
+		{"accounts", "hum"},
+		{"groups", "grp"},
+		{"messages", "msg"},
+		{"media_objects", "med"},
+	}
+	for _, tc := range tables {
+		addColumn := regexp.MustCompile(`(?is)alter\s+table\s+` + regexp.QuoteMeta(tc.table) + `\s+add\s+column\s+if\s+not\s+exists\s+public_id\s+varchar\(32\)`)
+		if !addColumn.MatchString(migration) {
+			t.Fatalf("migration 031 must add %s.public_id (nullable, if not exists)", tc.table)
+		}
+		backfill := regexp.MustCompile(`(?is)update\s+` + regexp.QuoteMeta(tc.table) + `\s+set\s+public_id\s*=\s*agents_im_public_id\('` + tc.prefix + `'\)\s+where\s+public_id\s+is\s+null`)
+		if !backfill.MatchString(migration) {
+			t.Fatalf("migration 031 must backfill %s.public_id only where NULL", tc.table)
+		}
+		uniqueIdx := regexp.MustCompile(`(?is)create\s+unique\s+index\s+if\s+not\s+exists\s+` + regexp.QuoteMeta(tc.table) + `_public_id_uidx`)
+		if !uniqueIdx.MatchString(migration) {
+			t.Fatalf("migration 031 must create a unique index on %s.public_id", tc.table)
+		}
+		defaultFn := regexp.MustCompile(`(?is)alter\s+table\s+` + regexp.QuoteMeta(tc.table) + `\s+alter\s+column\s+public_id\s+set\s+default\s+agents_im_public_id\('` + tc.prefix + `'\)`)
+		if !defaultFn.MatchString(migration) {
+			t.Fatalf("migration 031 must default %s.public_id to agents_im_public_id(%s)", tc.table, tc.prefix)
+		}
+		setNotNull := regexp.MustCompile(`(?is)alter\s+table\s+` + regexp.QuoteMeta(tc.table) + `\s+alter\s+column\s+public_id\s+set\s+not\s+null`)
+		if !setNotNull.MatchString(migration) {
+			t.Fatalf("migration 031 must tighten %s.public_id to NOT NULL", tc.table)
+		}
+	}
+
+	for _, fragment := range []string{
+		"create or replace function agents_im_base62_uuid",
+		"create or replace function agents_im_public_id",
+		"gen_random_uuid()",
+		"'0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'",
+		"repeat('0', 22)",
+		"lpad(encoded, 22, '0')",
+	} {
+		if !strings.Contains(migration, fragment) {
+			t.Fatalf("migration 031 is missing %q", fragment)
+		}
+	}
+}
+
+// 迁移必须保留可回滚的旧路径：它只新增列/索引/函数，不删除、不改写任何旧主键，
+// 也不碰 conversation_id 的 group:/single: 形状（Phase 2 才换 conv_）。
+func TestPublicIDMigrationDoesNotRewriteLegacyKeys(t *testing.T) {
+	migration := readMigration(t, "031_public_ids.sql")
+	// Ignore the rollback recipe in the header comments; only executable SQL
+	// must be additive.
+	var executable []string
+	for _, line := range strings.Split(migration, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "--") {
+			continue
+		}
+		executable = append(executable, line)
+	}
+	sql := strings.ToLower(strings.Join(executable, "\n"))
+	for _, forbidden := range []string{
+		"drop table",
+		"drop column",
+		"truncate",
+		"delete from",
+		"conversation_id =",
+		"alter table messages alter column message_id",
+		"alter table media_objects alter column media_id",
+	} {
+		if strings.Contains(sql, forbidden) {
+			t.Fatalf("migration 031 must not contain %q (migration must be additive/rollback-safe)", forbidden)
+		}
+	}
+}
+
+// 032 把邮箱唯一性从全局改成 human/agent 分类内唯一，并新增 Agent 资料/凭证表。
+// 迁移不得改写存量 account_type（0/1/2/3 语义保持不变）。
+func TestAgentIdentityMigrationKeepsAccountTypeAndAddsPerKindEmail(t *testing.T) {
+	migration := readMigration(t, "032_agent_identity.sql")
+	lower := strings.ToLower(migration)
+
+	for _, fragment := range []string{
+		"drop index if exists accounts_email_normalized_uniq",
+		"create unique index if not exists accounts_account_type_email_uniq",
+		"case when account_type = 2 then 'agent' else 'human' end",
+		"where email_normalized <> ''",
+		"create table if not exists agent_profiles",
+		"create table if not exists agent_credentials",
+		"secret_hash",
+		"revoked_at",
+	} {
+		if !strings.Contains(lower, strings.ToLower(fragment)) {
+			t.Fatalf("migration 032 is missing %q", fragment)
+		}
+	}
+
+	// 只允许新增/删除索引与表，禁止改写存量账号类型/邮箱。
+	for _, forbidden := range []string{
+		"update accounts set account_type",
+		"update accounts\nset account_type",
+		"alter table accounts alter column account_type",
+	} {
+		if strings.Contains(lower, forbidden) {
+			t.Fatalf("migration 032 must not rewrite existing account_type (%q)", forbidden)
+		}
+	}
+
+	// 回滚说明必须给出恢复全局唯一索引的路径。
+	for _, fragment := range []string{
+		"回滚",
+		"drop table if exists agent_credentials",
+		"drop table if exists agent_profiles",
+		"create unique index if not exists accounts_email_normalized_uniq",
+	} {
+		if !strings.Contains(migration, fragment) {
+			t.Fatalf("migration 032 rollback note is missing %q", fragment)
+		}
+	}
+}
+
+// 034 建 OAuth 2.1 AS 与 MCP 审计表。MCP 2026-07-28 是无状态传输，迁移里不得
+// 出现 mcp_sessions；token/code 只存 hash；索引覆盖 token hash、client 与 Agent 账号。
+func TestMCPOAuthMigrationIsStatelessAndHashesTokens(t *testing.T) {
+	migration := readMigration(t, "034_mcp_oauth.sql")
+	lower := strings.ToLower(migration)
+
+	for _, fragment := range []string{
+		"create table if not exists oauth_clients",
+		"create table if not exists oauth_authorization_codes",
+		"create table if not exists oauth_tokens",
+		"create table if not exists oauth_consents",
+		"create table if not exists mcp_tool_calls",
+		"code_hash text primary key",
+		"token_hash text primary key",
+		"revoked_at",
+		"replaced_by_hash",
+		"code_challenge_method text not null default 's256'",
+		"on conflict (client_id) do nothing",
+		"create index if not exists oauth_tokens_client_idx",
+		"create index if not exists oauth_tokens_account_idx",
+		"create index if not exists mcp_tool_calls_account_tool_idx",
+	} {
+		if !strings.Contains(lower, strings.ToLower(fragment)) {
+			t.Fatalf("migration 034 is missing %q", fragment)
+		}
+	}
+
+	// 无状态 MCP：不得建 session 表，也不得存 token/code/secret 明文。
+	for _, forbidden := range []string{
+		"create table if not exists mcp_sessions",
+		"references mcp_sessions",
+		"access_token text",
+		"refresh_token text",
+		"\n  code text",
+		"client_secret text",
+	} {
+		if strings.Contains(lower, forbidden) {
+			t.Fatalf("migration 034 must not contain %q", forbidden)
+		}
+	}
+
+	if !strings.Contains(migration, "回滚") {
+		t.Fatal("migration 034 is missing a rollback note")
+	}
+}
+
+// 033 是组织域的地基：organizations 主表（org_ 公共 id、默认 200 上限）、
+// organization_members 多对多成员关系（角色/状态 + 唯一成员键），以及
+// groups.org_id（null = 个人/独立群）。测试钉住迁移形状，防止静默改模型。
+func TestOrganizationMigrationAddsOrganizationTablesAndGroupOwnership(t *testing.T) {
+	migration := readMigration(t, "033_organizations.sql")
+
+	for _, fragment := range []string{
+		"create table if not exists organizations",
+		"org_id bigint primary key",
+		"public_id varchar(32) not null default agents_im_public_id('org')",
+		"max_members integer not null default 200",
+		"invite_code varchar(32) not null",
+		"created_by text not null references accounts(account_id)",
+		"organizations_max_members_positive",
+		"organizations_status_valid",
+		"create unique index if not exists organizations_public_id_uidx",
+		"create unique index if not exists organizations_invite_code_uidx",
+		"create table if not exists organization_members",
+		"primary key (org_id, account_id)",
+		"references organizations(org_id) on delete cascade",
+		"references accounts(account_id) on delete cascade",
+		"organization_members_role_valid",
+		"organization_members_status_valid",
+		"create index if not exists organization_members_account_status_idx\n  on organization_members (account_id, status, org_id)",
+		"alter table groups add column if not exists org_id bigint",
+		"groups_org_id_fkey",
+		"foreign key (org_id) references organizations(org_id) on delete set null",
+		"create index if not exists groups_org_id_idx\n  on groups (org_id)\n  where org_id is not null",
+	} {
+		if !strings.Contains(migration, fragment) {
+			t.Fatalf("migration 033 is missing %q", fragment)
+		}
+	}
+
+}
+
+// 035 让 oauth_clients 同时容纳 DCR（RFC 7591）与 CIMD 客户端：client_id 不再
+// 外键到 agent_credentials，account_id 可空，新增 DCR 元数据列，auth method 允许
+// none，并用 source 区分 agent / dcr / cimd。测试钉住迁移形状，防止把 DCR 支持改回
+// 「必须是 Agent」。
+func TestOAuthDynamicClientsMigrationSupportsDCRAndCIMD(t *testing.T) {
+	migration := readMigration(t, "035_oauth_dynamic_clients.sql")
+	lower := strings.ToLower(migration)
+
+	for _, fragment := range []string{
+		"alter table if exists oauth_clients\n  drop constraint if exists oauth_clients_client_id_fkey",
+		"alter column account_id drop not null",
+		"add column if not exists client_secret_hash text",
+		"add column if not exists client_uri text",
+		"add column if not exists logo_uri text",
+		"add column if not exists software_id text",
+		"add column if not exists registration_access_token_hash text",
+		"add column if not exists source text not null default 'agent'",
+		"update oauth_clients\nset source = 'agent'",
+		"token_endpoint_auth_method in ('client_secret_basic', 'client_secret_post', 'none')",
+		"check (source in ('agent', 'dcr', 'cimd'))",
+		"create index if not exists oauth_clients_source_idx",
+	} {
+		if !strings.Contains(lower, strings.ToLower(fragment)) {
+			t.Fatalf("migration 035 is missing %q", fragment)
+		}
+	}
+
+	// 迁移只扩展，不销毁存量 Agent client 数据；secret 只允许哈希列。
+	for _, forbidden := range []string{
+		"drop table",
+		"truncate",
+		"drop column if exists account_id",
+		"client_secret text",
+	} {
+		if strings.Contains(lower, forbidden) {
+			t.Fatalf("migration 035 must not contain %q", forbidden)
+		}
+	}
+	if !strings.Contains(migration, "回滚") {
+		t.Fatal("migration 035 is missing a rollback note")
+	}
+}
+
+// 036 建 account_identities：人类账号的外部 OIDC 身份绑定。
+// 钉住 provider/subject 唯一、account+provider 唯一、provider+email 查询索引，
+// 以及只读快照列（email/email_verified/picture）；Agent 不参与 Google 登录。
+func TestAccountIdentitiesMigrationAddsOIDCLinkage(t *testing.T) {
+	migration := readMigration(t, "036_account_identities.sql")
+	lower := strings.ToLower(migration)
+
+	for _, fragment := range []string{
+		"create table if not exists account_identities",
+		"provider text not null",
+		"subject text not null",
+		"account_id text not null references accounts(account_id) on delete cascade",
+		"email text not null default ''",
+		"email_verified boolean not null default false",
+		"picture text not null default ''",
+		"created_at timestamptz not null default now()",
+		"last_login_at timestamptz",
+		"primary key (provider, subject)",
+		"create unique index if not exists account_identities_account_provider_uidx",
+		"on account_identities (account_id, provider)",
+		"create index if not exists account_identities_provider_email_idx",
+		"on account_identities (provider, email)",
+	} {
+		if !strings.Contains(lower, strings.ToLower(fragment)) {
+			t.Fatalf("migration 036 is missing %q", fragment)
+		}
+	}
+
+	// 身份绑定表不承载密码/token 明文；只允许 email_verified 这一布尔快照。
+	for _, forbidden := range []string{
+		"password",
+		"secret",
+		"access_token",
+		"refresh_token",
+		"id_token",
+	} {
+		if strings.Contains(lower, forbidden) {
+			t.Fatalf("migration 036 must not contain %q", forbidden)
+		}
+	}
+
+	if !strings.Contains(migration, "回滚") {
+		t.Fatal("migration 036 is missing a rollback note")
+
+	}
+}

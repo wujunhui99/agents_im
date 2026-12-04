@@ -9,7 +9,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/logic"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/svc"
-	"github.com/wujunhui99/agents_im/service/msg/rpc/msg"
+	"github.com/wujunhui99/agents_im_protocol/msg/v1"
 )
 
 type MsgServer struct {
@@ -99,11 +99,6 @@ func (s *MsgServer) GetServerTime(ctx context.Context, in *msg.GetServerTimeRequ
 func (s *MsgServer) AdminGetConversationMessages(ctx context.Context, in *msg.AdminGetConversationMessagesRequest) (*msg.AdminGetConversationMessagesResponse, error) {
 	l := logic.NewAdminGetConversationMessagesLogic(ctx, s.svcCtx)
 	return l.AdminGetConversationMessages(in)
-}
-
-func (s *MsgServer) AdminReplayAgentMessage(ctx context.Context, in *msg.AdminReplayAgentMessageRequest) (*msg.AdminReplayAgentMessageResponse, error) {
-	l := logic.NewAdminReplayAgentMessageLogic(ctx, s.svcCtx)
-	return l.AdminReplayAgentMessage(in)
 }
 
 func (s *MsgServer) AdminGetMessageStats(ctx context.Context, in *msg.AdminGetMessageStatsRequest) (*msg.AdminGetMessageStatsResponse, error) {

@@ -1,0 +1,269 @@
+syntax = "v1"
+
+info (
+	title:   "Admin API"
+	desc:    "Admin console BFF HTTP API（纯 BFF，所有 DB 访问经 admin-rpc）"
+	author:  "Claude"
+	version: "v0.1.0"
+)
+
+// ---- 请求 ----
+type AdminDashboardReq {
+	Limit int64 `form:"limit,optional"`
+}
+
+type AdminConversationMessagesReq {
+	ConversationID string `path:"conversation_id"`
+	FromSeq        int64  `form:"fromSeq,optional"`
+	ToSeq          int64  `form:"toSeq,optional"`
+	Limit          int64  `form:"limit,optional"`
+	Order          string `form:"order,optional"`
+}
+
+type AdminUserSearchReq {
+	Query string `form:"query,optional"`
+	Limit int64  `form:"limit,optional"`
+}
+
+type AdminUserReq {
+	AccountID string `path:"account_id"`
+}
+
+type AdminTestAccountCreateReq {
+	// Email 是测试账号的唯一标识；为空时由 DisplayName 生成 "<name>@test.local"。
+	Email       string `json:"email,optional"`
+	DisplayName string `json:"displayName,optional"`
+	// Password 缺省时由 BFF 自动生成，并在响应中一次性返回。
+	Password string `json:"password,optional"`
+}
+
+type AdminFeedbackListReq {
+	Status string `form:"status,optional"`
+	Limit  int64  `form:"limit,optional"`
+	Offset int64  `form:"offset,optional"`
+}
+
+type AdminFeedbackReq {
+	FeedbackID string `path:"feedback_id"`
+}
+
+type AdminFeedbackUpdateReq {
+	FeedbackID string `path:"feedback_id"`
+	Status     string `json:"status"`
+	AdminNote  string `json:"adminNote,optional"`
+}
+
+// ---- 实体 ----
+type AdminDashboardTotals {
+	Users         int64 `json:"users"`
+	Conversations int64 `json:"conversations"`
+	Messages      int64 `json:"messages"`
+}
+
+type AdminMessage {
+	ServerMsgID           string `json:"serverMsgId"`
+	ClientMsgID           string `json:"clientMsgId"`
+	ConversationID        string `json:"conversationId"`
+	Seq                   int64  `json:"seq"`
+	SenderID              string `json:"senderId"`
+	ReceiverID            string `json:"receiverId,omitempty"`
+	GroupID               string `json:"groupId,omitempty"`
+	ChatType              string `json:"chatType"`
+	ContentType           string `json:"contentType"`
+	Content               string `json:"content"`
+	MessageOrigin         string `json:"messageOrigin"`
+	AgentAccountID        string `json:"agentAccountId,omitempty"`
+	TriggerServerMsgID    string `json:"triggerServerMsgId,omitempty"`
+	AgentRunID            string `json:"agentRunId,omitempty"`
+	AllowRecursiveTrigger bool   `json:"allowRecursiveTrigger,omitempty"`
+	SendTime              int64  `json:"sendTime"`
+	CreatedAt             int64  `json:"createdAt"`
+}
+
+type AdminConversation {
+	ConversationID string        `json:"conversationId"`
+	MaxSeq         int64         `json:"maxSeq"`
+	HasReadSeq     int64         `json:"hasReadSeq,omitempty"`
+	UnreadCount    int64         `json:"unreadCount,omitempty"`
+	MaxSeqTime     int64         `json:"maxSeqTime,omitempty"`
+	LastMessage    *AdminMessage `json:"lastMessage,omitempty"`
+}
+
+type AdminUser {
+	UserID        string `json:"userId"`
+	AccountID     string `json:"accountId,omitempty"`
+	Email         string `json:"email"`
+	DisplayName   string `json:"displayName"`
+	Name          string `json:"name"`
+	Gender        string `json:"gender"`
+	BirthDate     string `json:"birthDate"`
+	Region        string `json:"region"`
+	AccountType   string `json:"accountType"`
+	AvatarMediaID string `json:"avatarMediaId,omitempty"`
+	AvatarURL     string `json:"avatarUrl,omitempty"`
+	CreatedAt     string `json:"createdAt"`
+	UpdatedAt     string `json:"updatedAt"`
+}
+
+type AdminFriend {
+	UserID    string     `json:"userId"`
+	FriendID  string     `json:"friendId"`
+	Status    string     `json:"status"`
+	IsFriend  bool       `json:"isFriend"`
+	Friend    *AdminUser `json:"friend,omitempty"`
+	CreatedAt string     `json:"createdAt"`
+	UpdatedAt string     `json:"updatedAt"`
+}
+
+type AdminFeedback {
+	FeedbackID string                 `json:"feedbackId"`
+	UserID     string                 `json:"userId"`
+	Category   string                 `json:"category"`
+	Status     string                 `json:"status"`
+	Title      string                 `json:"title"`
+	Content    string                 `json:"content"`
+	Contact    string                 `json:"contact,omitempty"`
+	PageURL    string                 `json:"pageUrl,omitempty"`
+	UserAgent  string                 `json:"userAgent,omitempty"`
+	ClientMeta map[string]interface{} `json:"clientMeta,omitempty"`
+	AdminNote  string                 `json:"adminNote,omitempty"`
+	CreatedAt  string                 `json:"createdAt"`
+	UpdatedAt  string                 `json:"updatedAt"`
+}
+
+// ---- data + 响应包封 ----
+type AdminDashboardData {
+	Totals              AdminDashboardTotals `json:"totals"`
+	RecentConversations []AdminConversation  `json:"recentConversations"`
+}
+
+type AdminConversationMessagesData {
+	ConversationID string         `json:"conversationId"`
+	Messages       []AdminMessage `json:"messages"`
+	IsEnd          bool           `json:"isEnd"`
+	NextSeq        int64          `json:"nextSeq"`
+}
+
+type AdminUserSearchData {
+	Users []AdminUser `json:"users"`
+}
+
+type AdminUserDetailData {
+	User AdminUser `json:"user"`
+}
+
+type AdminTestAccountData {
+	User AdminUser `json:"user"`
+	// Password 是生效的登录密码，仅本次响应返回（不落库明文，请妥善保存）。
+	Password string `json:"password"`
+	// AlreadyExisted=true 表示 email 已是 test 账户，本次操作为重置其密码。
+	AlreadyExisted bool `json:"alreadyExisted"`
+}
+
+type AdminUserFriendsData {
+	Friends []AdminFriend `json:"friends"`
+}
+
+type AdminUserConversationsData {
+	Conversations []AdminConversation `json:"conversations"`
+}
+
+type AdminFeedbackListData {
+	Items []AdminFeedback `json:"items"`
+}
+
+type AdminFeedbackDetailData {
+	Feedback AdminFeedback `json:"feedback"`
+}
+
+type AdminDashboardResp {
+	Code    string             `json:"code"`
+	Message string             `json:"message"`
+	Data    AdminDashboardData `json:"data"`
+}
+
+type AdminConversationMessagesResp {
+	Code    string                        `json:"code"`
+	Message string                        `json:"message"`
+	Data    AdminConversationMessagesData `json:"data"`
+}
+
+type AdminUserSearchResp {
+	Code    string              `json:"code"`
+	Message string              `json:"message"`
+	Data    AdminUserSearchData `json:"data"`
+}
+
+type AdminUserDetailResp {
+	Code    string              `json:"code"`
+	Message string              `json:"message"`
+	Data    AdminUserDetailData `json:"data"`
+}
+
+type AdminTestAccountCreateResp {
+	Code    string               `json:"code"`
+	Message string               `json:"message"`
+	Data    AdminTestAccountData `json:"data"`
+}
+
+type AdminUserFriendsResp {
+	Code    string               `json:"code"`
+	Message string               `json:"message"`
+	Data    AdminUserFriendsData `json:"data"`
+}
+
+type AdminUserConversationsResp {
+	Code    string                     `json:"code"`
+	Message string                     `json:"message"`
+	Data    AdminUserConversationsData `json:"data"`
+}
+
+type AdminFeedbackListResp {
+	Code    string                `json:"code"`
+	Message string                `json:"message"`
+	Data    AdminFeedbackListData `json:"data"`
+}
+
+type AdminFeedbackDetailResp {
+	Code    string                  `json:"code"`
+	Message string                  `json:"message"`
+	Data    AdminFeedbackDetailData `json:"data"`
+}
+
+@server (
+	jwt:        Auth
+	middleware: DeviceAuth
+	group:      admin
+)
+service admin-api {
+	@handler dashboard
+	get /admin/dashboard (AdminDashboardReq) returns (AdminDashboardResp)
+
+	@handler getConversationMessages
+	get /admin/conversations/:conversation_id/messages (AdminConversationMessagesReq) returns (AdminConversationMessagesResp)
+
+	@handler searchUsers
+	get /admin/users (AdminUserSearchReq) returns (AdminUserSearchResp)
+
+	@handler getUser
+	get /admin/users/:account_id (AdminUserReq) returns (AdminUserDetailResp)
+
+	@handler getUserFriends
+	get /admin/users/:account_id/friends (AdminUserReq) returns (AdminUserFriendsResp)
+
+	@handler createTestAccount
+	post /admin/test-accounts (AdminTestAccountCreateReq) returns (AdminTestAccountCreateResp)
+
+	@handler getUserConversations
+	get /admin/users/:account_id/conversations (AdminUserReq) returns (AdminUserConversationsResp)
+
+	@handler listFeedback
+	get /api/admin/feedback (AdminFeedbackListReq) returns (AdminFeedbackListResp)
+
+	@handler getFeedback
+	get /api/admin/feedback/:feedback_id (AdminFeedbackReq) returns (AdminFeedbackDetailResp)
+
+	@handler updateFeedback
+	patch /api/admin/feedback/:feedback_id (AdminFeedbackUpdateReq) returns (AdminFeedbackDetailResp)
+}
+

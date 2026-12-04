@@ -1,5 +1,8 @@
 # LLM Observability for AI Hosting
 
+> 生产现状（2026-11，4GB 单机 k3s）：LLM 观测关闭（`LLM_OBSERVABILITY_ENABLED=false`，
+> backend `noop`），Langfuse 已从 `deploy/k8s/kustomization.yaml` 移除。本文保留为设计参考。
+
 Status: Accepted / Issues #74 and #142 implementation boundary
 
 ## Background

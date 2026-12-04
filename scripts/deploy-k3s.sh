@@ -23,14 +23,24 @@ source "$(dirname "${BASH_SOURCE[0]}")/services.sh"
 WEB_DEPLOYMENT="$(services_web_name)"
 mapfile -t IMAGE_DEPLOYMENTS < <(services_backend_names; printf '%s\n' "${WEB_DEPLOYMENT}")
 mapfile -t RESTARTABLE_DEPLOYMENTS < <(printf '%s\n' "${IMAGE_DEPLOYMENTS[@]}"; services_infra_names)
+# Infra services that are DaemonSets (not Deployments). Restart/status them by kind;
+# alloy runs on every node and is updated by the rendered observability manifest.
+INFRA_DAEMONSETS=(alloy)
+workload_kind() {
+  if array_contains "$1" "${INFRA_DAEMONSETS[@]}"; then
+    printf 'daemonset'
+  else
+    printf 'deployment'
+  fi
+}
 
-# Recreate rollouts must respect startup dependencies. user-rpc performs a
+# Recreate rollouts must respect startup dependencies. identity-rpc performs a
 # startup backfill through agent-rpc, while APIs/workers depend on RPCs. Keep
-# independent provider RPCs parallel, then user-rpc, then all remaining apps.
+# independent provider RPCs parallel, then identity-rpc, then all remaining apps.
 ROLLOUT_PROVIDER_WAVE=(
-  auth-rpc friends-rpc groups-rpc msg-rpc agent-rpc third-rpc media-rpc admin-rpc
+  social-rpc msg-rpc resource-rpc admin-rpc
 )
-ROLLOUT_ACCOUNT_WAVE=(user-rpc)
+ROLLOUT_ACCOUNT_WAVE=(identity-rpc)
 
 require() {
   if ! command -v "$1" >/dev/null 2>&1; then
@@ -261,12 +271,12 @@ run_rollout_wave() {
     for service in "${batch[@]}"; do
       if array_contains "${service}" "${restart_services_ref[@]}" && \
         ! array_contains "${service}" "${selected_images_ref[@]}"; then
-        ${KUBECTL} -n "${NAMESPACE}" rollout restart "deployment/${service}"
+        ${KUBECTL} -n "${NAMESPACE}" rollout restart "$(workload_kind "${service}")/${service}"
       fi
     done
 
     for service in "${batch[@]}"; do
-      ${KUBECTL} -n "${NAMESPACE}" rollout status "deployment/${service}" --timeout=180s &
+      ${KUBECTL} -n "${NAMESPACE}" rollout status "$(workload_kind "${service}")/${service}" --timeout=180s &
       rollout_pids+=("$!")
     done
     local rollout_failed=0
@@ -395,6 +405,12 @@ cleanup_obsolete_resources() {
   # kubectl apply does not prune resources that were removed from manifests.
   # Keep explicit tombstones here for renamed/retired public entrypoints.
   ${KUBECTL} -n "${NAMESPACE}" delete ingress agents-im-prometheus --ignore-not-found=true
+  # gateway split (#704): the single consolidated edge is replaced by
+  # api-gateway + msg-gateway. Delete the old Deployment/Services first: they
+  # use hostNetwork and hold 8080/8084/9101 on the node, so the new pods cannot
+  # bind until the old edge is gone.
+  ${KUBECTL} -n "${NAMESPACE}" delete deployment gateway --ignore-not-found=true
+  ${KUBECTL} -n "${NAMESPACE}" delete service gateway gateway-headless --ignore-not-found=true
 }
 
 apply_manifests() {

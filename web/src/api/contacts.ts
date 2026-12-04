@@ -11,10 +11,8 @@ export type Friendship = {
   friend?: Partial<UserProfile>;
   friend_profile?: Partial<UserProfile>;
   profile?: Partial<UserProfile>;
-  identifier?: string;
   display_name?: string;
   name?: string;
-  friend_identifier?: string;
   friend_display_name?: string;
   friend_name?: string;
 };

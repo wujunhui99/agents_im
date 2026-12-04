@@ -6,11 +6,11 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
-	"github.com/wujunhui99/agents_im/service/admin/rpc/admin"
 	"github.com/wujunhui99/agents_im/service/admin/rpc/internal/svc"
-	friendspb "github.com/wujunhui99/agents_im/service/friends/rpc/friends"
-	msgpb "github.com/wujunhui99/agents_im/service/msg/rpc/msg"
-	userpb "github.com/wujunhui99/agents_im/service/user/rpc/user"
+	"github.com/wujunhui99/agents_im_protocol/admin/v1"
+	friendspb "github.com/wujunhui99/agents_im_protocol/friends/v1"
+	msgpb "github.com/wujunhui99/agents_im_protocol/msg/v1"
+	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"
 
 	"github.com/zeromicro/go-zero/core/logx"
 )
@@ -105,12 +105,14 @@ func (l *GetUserFriendsLogic) GetUserFriends(in *admin.UserFriendsRequest) (*adm
 	out := make([]*admin.AdminFriend, 0, len(friendships))
 	for _, friendship := range friendships {
 		view := &admin.AdminFriend{
-			UserId:    friendship.GetUserId(),
-			FriendId:  friendship.GetFriendId(),
-			Status:    friendship.GetStatus(),
-			IsFriend:  friendship.GetIsFriend(),
-			CreatedAt: friendship.GetCreatedAt(),
-			UpdatedAt: friendship.GetUpdatedAt(),
+			UserId:         publicOrInternal(friendship.GetPublicUserId(), friendship.GetUserId()),
+			PublicUserId:   publicOrInternal(friendship.GetPublicUserId(), friendship.GetUserId()),
+			FriendId:       publicOrInternal(friendship.GetPublicFriendId(), friendship.GetFriendId()),
+			PublicFriendId: publicOrInternal(friendship.GetPublicFriendId(), friendship.GetFriendId()),
+			Status:         friendship.GetStatus(),
+			IsFriend:       friendship.GetIsFriend(),
+			CreatedAt:      friendship.GetCreatedAt(),
+			UpdatedAt:      friendship.GetUpdatedAt(),
 		}
 		friend, err := l.svcCtx.UserRPC.GetUserByID(l.ctx, &userpb.GetUserByIDRequest{UserId: friendship.GetFriendId()})
 		if err != nil {

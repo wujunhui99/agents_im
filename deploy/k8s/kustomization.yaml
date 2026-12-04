@@ -2,41 +2,40 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - namespace.yaml
-  - python-executor-rbac.yaml
   - configmap.yaml
-  - tempo.yaml
-  - otel-collector.yaml
-  - langfuse.yaml
-  - prometheus-grafana.yaml
-  - loki.yaml
+  # 精简中间件（单实例）：PostgreSQL + Redis。Kafka/Redpanda、RustFS、replica 已移除。
+  - middleware/postgres.yaml
+  - middleware/redis.yaml
+  # 日志 only：loki + alloy（7 天保留）。metrics/tracing/LLM 观测与 Grafana 已移除。
+  - observability-logs.yaml
   - services.yaml
   - deployments.yaml
+  # Phase 1 Rust WebSocket fanout prototype (ports 8085/9102). Not behind Traefik.
+  - wsfanout.yaml
   - ingress.yaml
+  - ingress-agtim.yaml
+  - ingress-agtim-admin.yaml
+  - ingress-mcp-agtim.yaml
   - cert-manager-issuers.yaml
 configMapGenerator:
   - name: agents-im-etc
     namespace: agents-im
     files:
-      - etc/user-api.yaml
-      - etc/auth-api.yaml
-      - etc/friends-api.yaml
-      - etc/msg-api.yaml
-      - etc/msggateway.yaml
-      - etc/groups-api.yaml
-      - etc/admin-api.yaml
-      - etc/agent-api.yaml
-      - etc/msgtransfer.yaml
-      - etc/push.yaml
-      - etc/user-rpc.yaml
-      - etc/auth-rpc.yaml
-      - etc/friends-rpc.yaml
-      - etc/groups-rpc.yaml
+      - etc/identity-rpc.yaml
+      - etc/social-rpc.yaml
+      - etc/api-gateway.yaml
+      - etc/msg-gateway.yaml
       - etc/msg-rpc.yaml
-      - etc/agent-rpc.yaml
-      - etc/third-rpc.yaml
-      - etc/media-rpc.yaml
-      - etc/media-api.yaml
+      - etc/mcp-gateway.yaml
+      - etc/oauth.yaml
+      - etc/resource-rpc.yaml
       - etc/admin-rpc.yaml
+  # api-gateway HTTP 路由表：单独一个 ConfigMap，挂载为 /config/routes.yaml，
+  # api-gateway 进程热加载；改路由不需要重新构建镜像。msg-gateway 不读 routes。
+  - name: agents-im-routes
+    namespace: agents-im
+    files:
+      - routes.yaml
 generatorOptions:
   disableNameSuffixHash: true
 patches:

@@ -1,0 +1,32 @@
+Name: identity-rpc
+ListenOn: 0.0.0.0:9090
+
+# identity 域：user.v1.User + auth.v1.Auth 两个 gRPC service 同进程。
+DataSource: ${DATABASE_URL}
+
+TokenAuth:
+  AccessSecret: ${JWT_ACCESS_SECRET}
+  AccessExpire: 86400
+
+# 头像 media 校验经属主 resource-rpc。
+ResourceRPC:
+  Endpoints:
+    - resource-rpc:9096
+  Timeout: 5000
+
+# auth 读取用户资料走 user.v1.User；同进程回环调用。
+UserRPC:
+  Endpoints:
+    - 127.0.0.1:9090
+  Timeout: 5000
+
+SessionRedis:
+  Addr: ${REDIS_ADDR}
+  Password: ${REDIS_PASSWORD}
+  DB: ${REDIS_DB}
+
+Telemetry:
+  Name: identity-rpc
+  Endpoint: ${AGENTS_IM_OTLP_ENDPOINT}
+  Sampler: 1.0
+  Batcher: otlpgrpc

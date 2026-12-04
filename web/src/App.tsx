@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Compass, Contact, MessageCircle, ShieldCheck, UserRound } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Building2, Compass, Contact, MessageCircle, ShieldCheck, UserRound } from 'lucide-react';
 import { AuthProvider, authErrorMessage, useAuth } from './auth/AuthContext';
+import { navigateBackAfterLogin } from './auth/returnTo';
 import type { AuthUser } from './auth/session';
 import { createAdminApi } from './api/admin';
 import { createApiClient } from './api/client';
@@ -9,27 +10,34 @@ import { createFeedbackApi, type SubmitFeedbackRequest } from './api/feedback';
 import { createGroupsApi, type Group, type GroupsApi } from './api/groups';
 import { createMediaApi, type MediaApi } from './api/media';
 import { createMessageApi, type MessageApi } from './api/messages';
+import { createOrganizationsApi } from './api/organizations';
 import { createUserApi, type UserApi, type UserProfile, type UserProfilePatch } from './api/user';
 import type { WebSocketFactory } from './api/websocketClient';
 import ContactsPage from './components/ContactsPage';
 import { Avatar } from './components/ui/Avatar';
 import { Button } from './components/ui/Button';
 import { TabBar, type TabDefinition } from './components/ui/TabBar';
-import { TextField } from './components/ui/TextField';
 import { TopBar } from './components/ui/TopBar';
+import { TextField } from './components/ui/TextField';
 import { MessagesPage } from './features/messages/MessagesPage';
+import { OAuthButton } from './components/OAuthButtons';
 import { DiscoverPage } from './pages/DiscoverPage';
 import { AdminConsole } from './pages/AdminConsole';
+import { AgentAuthPage } from './pages/AgentAuthPage';
 import { FeedbackPage } from './pages/FeedbackPage';
+import { GoogleCompletePage } from './pages/GoogleCompletePage';
 import { MePage } from './pages/MePage';
+import { OrganizationsPage, type OrganizationContext } from './pages/OrganizationsPage';
 import { uploadAvatarForProfile } from './utils/avatarUpload';
+import { emailHandle } from './utils/profileDisplay';
 
-type TabKey = 'messages' | 'contacts' | 'discover' | 'me';
+type TabKey = 'messages' | 'contacts' | 'organizations' | 'discover' | 'me';
 type AppRoute = 'main' | 'feedback';
 
 const tabs: TabDefinition<TabKey>[] = [
   { key: 'messages', label: '消息', icon: MessageCircle },
   { key: 'contacts', label: '联系人', icon: Contact },
+  { key: 'organizations', label: '组织', icon: Building2 },
   { key: 'discover', label: '发现', icon: Compass },
   { key: 'me', label: '我的', icon: UserRound },
 ];
@@ -67,7 +75,18 @@ function AuthGate(props: AppProps) {
     if (!session || session.user.accountType !== 'admin') {
       return <AuthPage prompt={session ? '请使用管理员账号登录管理后台' : authPrompt} adminMode />;
     }
-    return <AdminConsole adminApi={adminApi} mediaApi={adminMediaApi} />;
+    return <AdminConsole adminApi={adminApi} mediaApi={adminMediaApi} adminEmail={session.user.email} />;
+  }
+
+  if (isAgentRoute()) {
+    if (session) {
+      return <AuthenticatedApp {...props} authUser={session.user} />;
+    }
+    return <AgentAuthPage />;
+  }
+
+  if (isGoogleCompleteRoute()) {
+    return <GoogleCompletePage />;
   }
 
   if (!session) {
@@ -86,10 +105,10 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   const [mountedTabs, setMountedTabs] = useState<Set<TabKey>>(() => new Set(['messages']));
   const [appRoute, setAppRoute] = useState<AppRoute>(() => appRouteFromLocation());
   const [currentUser, setCurrentUser] = useState<UserProfile>(() => initialUser ?? userProfileFromAuth(authUser));
-  const [startChatSignal, setStartChatSignal] = useState(0);
+  const [startChatSignal] = useState(0);
   const [pendingChatProfile, setPendingChatProfile] = useState<UserProfile | null>(null);
   const [pendingGroup, setPendingGroup] = useState<Group | null>(null);
-  const activeLabel = useMemo(() => tabs.find((tab) => tab.key === activeTab)?.label ?? '消息', [activeTab]);
+  const [organizationContext, setOrganizationContext] = useState<OrganizationContext | null>(() => readOrganizationContext());
   const { handleAuthFailure, session, logout, updateSessionUser } = useAuth();
   const effectiveUserApi = useMemo(
     () =>
@@ -115,6 +134,7 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   const mediaApi = useMemo(() => createMediaApi(authedApiClient), [authedApiClient]);
   const contactsApi = useMemo(() => createContactsApi(authedApiClient), [authedApiClient]);
   const groupsApi = useMemo(() => createGroupsApi(authedApiClient), [authedApiClient]);
+  const organizationsApi = useMemo(() => createOrganizationsApi(authedApiClient), [authedApiClient]);
   const adminApi = useMemo(() => createAdminApi(authedApiClient), [authedApiClient]);
   const activeWebSocketToken = webSocketToken ?? session?.token;
   const handleWebSocketAuthFailure = useCallback(() => {
@@ -151,6 +171,17 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
     setPendingChatProfile({ ...profile });
     switchTab('messages');
   }
+
+  const selectOrganization = useCallback((next: OrganizationContext | null) => {
+    setOrganizationContext(next);
+    persistOrganizationContext(next);
+  }, []);
+
+  const handleLogout = useCallback(() => {
+    // 组织上下文是本地查询范围，不写 JWT；退出登录时清掉，避免下一个账号继承。
+    selectOrganization(null);
+    logout();
+  }, [logout, selectOrganization]);
 
   function openGroupFromContact(group: Group) {
     setPendingGroup({ ...group });
@@ -204,7 +235,7 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   }
 
   if (isAdminRoute()) {
-    return <AdminConsole adminApi={adminApi} />;
+    return <AdminConsole adminApi={adminApi} adminEmail={session?.user.email} />;
   }
 
   if (appRoute === 'feedback') {
@@ -226,11 +257,6 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   return (
     <main className="app-shell" aria-label="Agents IM Material 3-inspired 微信式主框架">
       <section className="phone-frame">
-        <TopBar
-          title={activeLabel}
-          onAdd={activeTab === 'messages' ? () => setStartChatSignal((current) => current + 1) : undefined}
-        />
-
         <section className="content-area">
           {tabs.map((tab) => {
             const isActive = tab.key === activeTab;
@@ -253,7 +279,7 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
                   tab.key,
                   currentUser,
                   updateProfile,
-                  logout,
+                  handleLogout,
                   effectiveUserApi,
                   contactsApi,
                   groupsApi,
@@ -272,6 +298,9 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
                   clearPendingGroup,
                   openChatFromContact,
                   openGroupFromContact,
+                  organizationsApi,
+                  organizationContext,
+                  selectOrganization,
                 )}
               </section>
             );
@@ -282,6 +311,14 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
       </section>
     </main>
   );
+}
+
+function isAgentRoute() {
+  return window.location.pathname === '/agent' || window.location.pathname.startsWith('/agent/');
+}
+
+function isGoogleCompleteRoute() {
+  return window.location.pathname === '/auth/google/complete';
 }
 
 function isAdminRoute() {
@@ -295,9 +332,7 @@ function appRouteFromLocation(): AppRoute {
 
 function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMode?: boolean }) {
   const { login, register, requestRegistrationEmailCode } = useAuth();
-  const loginUserApi = useMemo(() => createUserApi(createApiClient()), []);
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [identifier, setIdentifier] = useState('');
   const [email, setEmail] = useState('');
   const [emailVerificationCode, setEmailVerificationCode] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -305,15 +340,9 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
   const [error, setError] = useState('');
   const [emailCodeFeedback, setEmailCodeFeedback] = useState<{ kind: 'error' | 'success'; message: string } | null>(null);
   const [sendingEmailCode, setSendingEmailCode] = useState(false);
-  const [identifierCheckFeedback, setIdentifierCheckFeedback] = useState<{
-    kind: 'error' | 'hint';
-    message: string;
-  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const identifierCheckRequest = useRef(0);
   const isRegister = !adminMode && mode === 'register';
   const canSubmitRegister =
-    identifier.trim() !== '' &&
     email.trim() !== '' &&
     emailVerificationCode.trim() !== '' &&
     displayName.trim() !== '' &&
@@ -325,7 +354,11 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
     setError('');
 
     if (isRegister && !canSubmitRegister) {
-      setError('请填写账号、邮箱、验证码、昵称和密码');
+      setError('请填写邮箱、验证码、昵称和密码');
+      return;
+    }
+    if (!email.trim()) {
+      setError('请输入邮箱');
       return;
     }
 
@@ -334,7 +367,6 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
     try {
       if (isRegister) {
         await register({
-          identifier: identifier.trim(),
           email: email.trim(),
           emailVerificationCode: emailVerificationCode.trim(),
           displayName: displayName.trim(),
@@ -342,9 +374,15 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
         });
       } else {
         await login({
-          identifier: identifier.trim(),
+          email: email.trim(),
           password,
         });
+        // A login started from /oauth/authorize returns to the consent page.
+        // return_to is validated against the current origin and the fixed
+        // /oauth/authorize path, so this cannot become an open redirect.
+        if (navigateBackAfterLogin()) {
+          return;
+        }
       }
     } catch (caughtError) {
       setError(authErrorMessage(caughtError));
@@ -354,44 +392,10 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
   }
 
   function switchMode(nextMode: 'login' | 'register') {
-    identifierCheckRequest.current += 1;
     setMode(nextMode);
     setError('');
-    setIdentifierCheckFeedback(null);
     setEmailCodeFeedback(null);
     setSendingEmailCode(false);
-  }
-
-  function handleIdentifierChange(event: ChangeEvent<HTMLInputElement>) {
-    identifierCheckRequest.current += 1;
-    setIdentifier(event.target.value);
-    setIdentifierCheckFeedback(null);
-  }
-
-  async function checkLoginIdentifierExists() {
-    if (isRegister) {
-      return;
-    }
-    const query = identifier.trim();
-    identifierCheckRequest.current += 1;
-    const requestID = identifierCheckRequest.current;
-    setIdentifierCheckFeedback(null);
-    if (!query) {
-      return;
-    }
-
-    try {
-      const result = await loginUserApi.identifierExists(query);
-      if (identifierCheckRequest.current !== requestID) {
-        return;
-      }
-      setIdentifierCheckFeedback(result.exists ? null : { kind: 'error', message: '账号不存在，请检查后再输入密码' });
-    } catch {
-      if (identifierCheckRequest.current !== requestID) {
-        return;
-      }
-      setIdentifierCheckFeedback({ kind: 'hint', message: '暂时无法确认账号是否存在，可继续输入密码登录' });
-    }
   }
 
   function handleEmailChange(event: ChangeEvent<HTMLInputElement>) {
@@ -480,15 +484,18 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
             </>
           ) : null}
 
-          <TextField
-            id="auth-identifier"
-            label="账号"
-            value={identifier}
-            onChange={handleIdentifierChange}
-            autoComplete="username"
-            required
-            fieldClassName="auth-field"
-          />
+          {!isRegister ? (
+            <TextField
+              id="auth-email"
+              label="邮箱"
+              value={email}
+              onChange={handleEmailChange}
+              type="email"
+              autoComplete="email"
+              required
+              fieldClassName="auth-field"
+            />
+          ) : null}
 
           {isRegister ? (
             <TextField
@@ -507,21 +514,11 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
             label="密码"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
-            onFocus={checkLoginIdentifierExists}
             type="password"
             autoComplete={isRegister ? 'new-password' : 'current-password'}
             required
             fieldClassName="auth-field"
           />
-
-          {!isRegister && identifierCheckFeedback ? (
-            <p
-              className={identifierCheckFeedback.kind === 'error' ? 'auth-error' : 'auth-hint'}
-              role={identifierCheckFeedback.kind === 'error' ? 'alert' : 'status'}
-            >
-              {identifierCheckFeedback.message}
-            </p>
-          ) : null}
 
           {prompt ? (
             <p className="auth-error" role="alert">
@@ -539,6 +536,16 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
             {submitting ? '请稍候' : isRegister ? '注册并登录' : '登录'}
           </Button>
         </form>
+
+        {!adminMode ? (
+          <div className="auth-oauth">
+            <span className="auth-oauth-divider">或</span>
+            <OAuthButton href="/auth/google/start" label="使用 Google 登录" provider="google" />
+            {import.meta.env.VITE_GITHUB_LOGIN_ENABLED === 'true' ? (
+              <OAuthButton href="/auth/github/start" label="使用 GitHub 登录" provider="github" />
+            ) : null}
+          </div>
+        ) : null}
 
         {!adminMode ? (
           <div className="auth-switch">
@@ -581,6 +588,9 @@ function renderPage(
   onPendingGroupConsumed: () => void,
   onOpenChatFromContact: (profile: UserProfile) => void,
   onOpenGroupFromContact: (group: Group) => void,
+  organizationsApi: ReturnType<typeof createOrganizationsApi>,
+  organizationContext: OrganizationContext | null,
+  onSelectOrganization: (context: OrganizationContext | null) => void,
 ) {
   if (tab === 'messages') {
     return (
@@ -610,8 +620,20 @@ function renderPage(
         userApi={userApi}
         contactsApi={contactsApi}
         groupsApi={groupsApi}
+        orgId={organizationContext?.id}
+        orgName={organizationContext?.name}
         onStartChat={onOpenChatFromContact}
         onOpenGroup={onOpenGroupFromContact}
+      />
+    );
+  }
+
+  if (tab === 'organizations') {
+    return (
+      <OrganizationsPage
+        api={organizationsApi}
+        context={organizationContext}
+        onSelectOrganization={onSelectOrganization}
       />
     );
   }
@@ -635,10 +657,38 @@ function renderPage(
   );
 }
 
+function readOrganizationContext(): OrganizationContext | null {
+  try {
+    const raw = window.localStorage.getItem('agents-im.org-context');
+    if (!raw) {
+      return null;
+    }
+    const parsed = JSON.parse(raw) as Partial<OrganizationContext>;
+    if (typeof parsed.id === 'string' && parsed.id.trim() && typeof parsed.name === 'string') {
+      return { id: parsed.id, name: parsed.name };
+    }
+  } catch {
+    // ignore malformed persisted context
+  }
+  return null;
+}
+
+function persistOrganizationContext(context: OrganizationContext | null) {
+  try {
+    if (context) {
+      window.localStorage.setItem('agents-im.org-context', JSON.stringify(context));
+    } else {
+      window.localStorage.removeItem('agents-im.org-context');
+    }
+  } catch {
+    // localStorage may be unavailable; the in-memory context still works.
+  }
+}
+
 function userProfileFromAuth(user: AuthUser): UserProfile {
   return {
     user_id: user.userId,
-    identifier: user.identifier,
+    email: user.email,
     display_name: user.displayName,
     name: user.name ?? user.displayName,
     gender: user.gender ?? '',
@@ -653,8 +703,8 @@ function userProfileFromAuth(user: AuthUser): UserProfile {
 function authUserFromProfile(profile: UserProfile): AuthUser {
   return {
     userId: profile.user_id,
-    identifier: profile.identifier,
-    displayName: profile.display_name || profile.name || profile.identifier,
+    email: profile.email,
+    displayName: profile.display_name || profile.name || emailHandle(profile.email),
     name: profile.name,
     gender: profile.gender,
     birth_date: profile.birth_date,

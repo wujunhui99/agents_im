@@ -21,13 +21,29 @@ export function normalizeMessageContent(contentType: ServerMessage['contentType'
   return content;
 }
 
+// 只把 >0 的有限数字当权威 seq：异步写（issue #704）的发送 ACK
+// 可能给 0 或缺失 seq，那只是"服务端已受理"，真实 seq 之后由 WS 推送/pull 回填。
+export function usableMessageSeq(seq: number | undefined): number | undefined {
+  return typeof seq === 'number' && Number.isFinite(seq) && seq > 0 ? seq : undefined;
+}
+
+/**
+ * 服务端消息 → 本地消息。推送/拉取/ACK 共用：
+ * - `id` 优先 serverMsgId，其次 clientMsgId（异步 ACK 可能暂时没有 serverMsgId），
+ *   保证占位、ACK、推送能在同一条本地消息上收敛（去重靠 messageIdentityKeys）；
+ * - `seq` 只在 >0 时保留，`0`/缺失一律归一成 undefined，避免被当成权威序号参与
+ *   已读比较、排序水位或 maxSeq 推进。
+ */
 export function serverMessageToChatMessage(message: ServerMessage, currentUserId: string): ChatMessage {
+  const serverMsgId = message.serverMsgId?.trim() || undefined;
+  const clientMsgId = message.clientMsgId?.trim() || undefined;
+  const seq = usableMessageSeq(message.seq);
   return {
-    id: message.serverMsgId,
+    id: serverMsgId ?? clientMsgId ?? `${message.conversationId}:${message.sendTime}`,
     conversationId: message.conversationId,
-    clientMsgId: message.clientMsgId,
-    serverMsgId: message.serverMsgId,
-    seq: message.seq,
+    clientMsgId,
+    serverMsgId,
+    seq,
     senderId: message.senderId,
     receiverId: message.receiverId,
     groupId: message.groupId,
@@ -39,6 +55,8 @@ export function serverMessageToChatMessage(message: ServerMessage, currentUserId
     triggerServerMsgId: message.triggerServerMsgId,
     agentRunId: message.agentRunId,
     allowRecursiveTrigger: message.allowRecursiveTrigger,
+    mediaUrl: message.mediaUrl,
+    mediaUrlExpiresAt: message.mediaUrlExpiresAt,
     sendTime: message.sendTime,
     createdAt: message.createdAt,
     direction: message.senderId === currentUserId ? 'outgoing' : 'incoming',

@@ -76,3 +76,121 @@
 .auth-switch .md-button-text {
   color: var(--md-sys-color-primary);
 }
+
+.agent-credential {
+  margin-top: var(--md-space-4);
+  padding: var(--md-space-4);
+  border-radius: 16px;
+  background: var(--md-sys-color-surface);
+  box-shadow: var(--md-elevation-level1);
+}
+
+.agent-credential-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 var(--md-space-2);
+  color: var(--md-sys-color-primary);
+  font-weight: 700;
+}
+
+.agent-credential dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 12px;
+  margin: 0;
+}
+
+.agent-credential dt {
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.agent-credential dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.agent-credential-secret {
+  color: var(--md-sys-color-error);
+}
+
+.auth-oauth {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: var(--md-space-4);
+}
+
+.auth-oauth-divider {
+  display: flex;
+  align-items: center;
+  gap: var(--md-space-2);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-body-small);
+}
+
+.auth-oauth-divider::before,
+.auth-oauth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--md-sys-color-outline-variant);
+}
+
+.auth-oauth-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid #dadce0;
+  border-radius: 8px;
+  background: #fff;
+  color: #1f1f1f;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1;
+  text-decoration: none;
+  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.auth-oauth-button:hover {
+  background: #f8f9fa;
+  border-color: #c6cbd1;
+  box-shadow: 0 1px 2px rgba(60, 64, 67, 0.18);
+}
+
+.auth-oauth-button:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+
+.auth-oauth-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.auth-oauth-github {
+  background: #24292f;
+  border-color: #24292f;
+  color: #fff;
+}
+
+.auth-oauth-github:hover {
+  background: #32383f;
+  border-color: #32383f;
+}
+
+.auth-oauth-github .auth-oauth-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.auth-complete {
+  display: flex;
+  flex-direction: column;
+  gap: var(--md-space-3);
+}

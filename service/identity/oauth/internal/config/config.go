@@ -1,0 +1,179 @@
+// Package config holds the OAuth 2.1 authorization server configuration.
+package config
+
+import (
+	"errors"
+	"net/url"
+	"strconv"
+	"strings"
+
+	appconfig "github.com/wujunhui99/agents_im/pkg/config"
+	"github.com/wujunhui99/agents_im/pkg/observability"
+	"github.com/zeromicro/go-zero/zrpc"
+)
+
+// DefaultGoogleRedirectURL is the browser callback registered in Google Console.
+const DefaultGoogleRedirectURL = "https://agtim.xyz/auth/google/callback"
+
+// Config is the YAML config of the oauth service (service/identity/oauth).
+type Config struct {
+	Name string
+	Host string `json:",default=0.0.0.0"`
+	Port int    `json:",default=8089"`
+
+	// DataSource is the identity database ($DATABASE_URL).
+	DataSource string
+
+	// IssuerURL is the authorization server identifier (RFC 8414 `issuer`).
+	IssuerURL string
+	// ResourceURL is the MCP gateway audience (RFC 9728 `resource`).
+	ResourceURL string
+	// WebBaseURL is the human-facing web origin that serves /login. When
+	// /oauth/authorize has no valid human session cookie it redirects to
+	// <WebBaseURL>/login?return_to=<authorize URL>. It must share the web
+	// origin with the api-gateway /auth routes so the host-only session cookie
+	// is sent back to /oauth/authorize.
+	WebBaseURL string
+
+	// AllTokenTTL values are seconds.
+	AccessTokenTTL  int64 `json:",default=3600"`
+	RefreshTokenTTL int64 `json:",default=2592000"`
+	AuthCodeTTL     int64 `json:",default=300"`
+
+	// TokenAuth carries the shared HS256 JWT secret used by login tokens and
+	// OAuth access tokens. AccessExpire is the human login-token TTL.
+	TokenAuth appconfig.JWTAuthConfig
+
+	// SessionRedis stores active login sessions (jti). Google login issues a
+	// normal human JWT, so the gateway/msg-gateway session check must see it.
+	SessionRedis appconfig.RedisConfig `json:",optional"`
+
+	// UserRPC is the identity-rpc user.v1.User client used to find/create human
+	// accounts and load their profile for the login response. Only required when
+	// Google login is configured.
+	UserRPC zrpc.RpcClientConf `json:",optional"`
+
+	// Google enables human "Continue with Google". When ClientID/ClientSecret
+	// are empty the /auth/google/* endpoints answer 503 and password login is
+	// unaffected.
+	Google GoogleOIDCConfig `json:",optional"`
+
+	Log     LogConfig                   `json:",optional"`
+	Tracing observability.TracingConfig `json:",optional"`
+}
+
+// GoogleOIDCConfig is the Google OIDC relying-party configuration.
+type GoogleOIDCConfig struct {
+	ClientID     string `json:",optional"`
+	ClientSecret string `json:",optional"`
+	// RedirectURL must exactly match an Authorized redirect URI in Google
+	// Console (https://agtim.xyz/auth/google/callback by default).
+	RedirectURL string `json:",optional"`
+	// Issuer is the OIDC discovery base; testing points this at httptest.
+	Issuer string `json:",optional"`
+	// CompleteURL is the SPA page the callback redirects to. Empty derives
+	// <redirect-origin>/auth/google/complete.
+	CompleteURL string `json:",optional"`
+}
+
+// Enabled reports whether Google login has the minimum credentials.
+func (g GoogleOIDCConfig) Enabled() bool {
+	return strings.TrimSpace(g.ClientID) != "" && strings.TrimSpace(g.ClientSecret) != ""
+}
+
+// LogConfig keeps the go-zero logger quiet by default (one line per error).
+type LogConfig struct {
+	Level string `json:",default=error"`
+}
+
+// Normalize fills defaults and trims trailing slashes so the metadata document
+// and the issued tokens agree on the issuer/resource values.
+func (c Config) Normalize() Config {
+	if strings.TrimSpace(c.Host) == "" {
+		c.Host = "0.0.0.0"
+	}
+	if c.Port <= 0 {
+		c.Port = 8089
+	}
+	if strings.TrimSpace(c.Name) == "" {
+		c.Name = "oauth"
+	}
+	c.IssuerURL = strings.TrimRight(strings.TrimSpace(c.IssuerURL), "/")
+	c.ResourceURL = strings.TrimRight(strings.TrimSpace(c.ResourceURL), "/")
+	if strings.TrimSpace(c.WebBaseURL) == "" {
+		c.WebBaseURL = "https://agtim.xyz"
+	}
+	c.WebBaseURL = strings.TrimRight(strings.TrimSpace(c.WebBaseURL), "/")
+	if c.AccessTokenTTL <= 0 {
+		c.AccessTokenTTL = 3600
+	}
+	if c.RefreshTokenTTL <= 0 {
+		c.RefreshTokenTTL = 2592000
+	}
+	if c.AuthCodeTTL <= 0 {
+		c.AuthCodeTTL = 300
+	}
+	c.Google = c.Google.normalize()
+	return c
+}
+
+func (g GoogleOIDCConfig) normalize() GoogleOIDCConfig {
+	g.ClientID = strings.TrimSpace(g.ClientID)
+	g.ClientSecret = strings.TrimSpace(g.ClientSecret)
+	g.RedirectURL = strings.TrimSpace(g.RedirectURL)
+	if g.RedirectURL == "" {
+		g.RedirectURL = DefaultGoogleRedirectURL
+	}
+	g.Issuer = strings.TrimRight(strings.TrimSpace(g.Issuer), "/")
+	if g.Issuer == "" {
+		g.Issuer = "https://accounts.google.com"
+	}
+	g.CompleteURL = strings.TrimSpace(g.CompleteURL)
+	if g.CompleteURL == "" {
+		if parsed, err := url.Parse(g.RedirectURL); err == nil && parsed.Scheme != "" && parsed.Host != "" {
+			g.CompleteURL = parsed.Scheme + "://" + parsed.Host + "/auth/google/complete"
+		}
+	}
+	return g
+}
+
+// Validate rejects configurations the authorization server cannot serve safely.
+func (c Config) Validate() error {
+	if strings.TrimSpace(c.DataSource) == "" {
+		return errors.New("oauth: DataSource (DATABASE_URL) is required")
+	}
+	if strings.TrimSpace(c.IssuerURL) == "" {
+		return errors.New("oauth: IssuerURL is required")
+	}
+	if strings.TrimSpace(c.ResourceURL) == "" {
+		return errors.New("oauth: ResourceURL is required")
+	}
+	if strings.TrimSpace(c.TokenAuth.AccessSecret) == "" {
+		return errors.New("oauth: TokenAuth.AccessSecret is required")
+	}
+	if c.Google.Enabled() {
+		if strings.TrimSpace(c.Google.RedirectURL) == "" {
+			return errors.New("oauth: Google.RedirectURL is required when Google login is enabled")
+		}
+		complete, err := url.Parse(c.Google.CompleteURL)
+		if err != nil || !complete.IsAbs() {
+			return errors.New("oauth: Google.CompleteURL must be an absolute URL")
+		}
+		if !hasRPCClientConfig(c.UserRPC) {
+			return errors.New("oauth: UserRPC is required when Google login is enabled")
+		}
+		if strings.TrimSpace(c.SessionRedis.Addr) == "" {
+			return errors.New("oauth: SessionRedis.Addr is required when Google login is enabled")
+		}
+	}
+	return nil
+}
+
+// Addr is the listen address.
+func (c Config) Addr() string {
+	return c.Host + ":" + strconv.Itoa(c.Port)
+}
+
+func hasRPCClientConfig(conf zrpc.RpcClientConf) bool {
+	return conf.Target != "" || len(conf.Endpoints) > 0 || (len(conf.Etcd.Hosts) > 0 && conf.Etcd.Key != "")
+}

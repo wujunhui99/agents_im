@@ -7,9 +7,9 @@ package server
 import (
 	"context"
 
-	"github.com/wujunhui99/agents_im/service/admin/rpc/admin"
 	"github.com/wujunhui99/agents_im/service/admin/rpc/internal/logic"
 	"github.com/wujunhui99/agents_im/service/admin/rpc/internal/svc"
+	"github.com/wujunhui99/agents_im_protocol/admin/v1"
 )
 
 type AdminServer struct {
@@ -53,16 +53,6 @@ func (s *AdminServer) GetUserConversations(ctx context.Context, in *admin.UserCo
 	return l.GetUserConversations(in)
 }
 
-func (s *AdminServer) ListLLMTraces(ctx context.Context, in *admin.LLMTraceListRequest) (*admin.LLMTraceListResponse, error) {
-	l := logic.NewListLLMTracesLogic(ctx, s.svcCtx)
-	return l.ListLLMTraces(in)
-}
-
-func (s *AdminServer) GetLLMTraceDetail(ctx context.Context, in *admin.LLMTraceDetailRequest) (*admin.LLMTraceDetailResponse, error) {
-	l := logic.NewGetLLMTraceDetailLogic(ctx, s.svcCtx)
-	return l.GetLLMTraceDetail(in)
-}
-
 func (s *AdminServer) ListFeedback(ctx context.Context, in *admin.FeedbackListRequest) (*admin.FeedbackListResponse, error) {
 	l := logic.NewListFeedbackLogic(ctx, s.svcCtx)
 	return l.ListFeedback(in)
@@ -81,19 +71,4 @@ func (s *AdminServer) UpdateFeedback(ctx context.Context, in *admin.FeedbackUpda
 func (s *AdminServer) CreateFeedback(ctx context.Context, in *admin.FeedbackCreateRequest) (*admin.FeedbackCreateResponse, error) {
 	l := logic.NewCreateFeedbackLogic(ctx, s.svcCtx)
 	return l.CreateFeedback(in)
-}
-
-func (s *AdminServer) ListTaskReports(ctx context.Context, in *admin.TaskReportListRequest) (*admin.TaskReportListResponse, error) {
-	l := logic.NewListTaskReportsLogic(ctx, s.svcCtx)
-	return l.ListTaskReports(in)
-}
-
-func (s *AdminServer) UpsertTaskReport(ctx context.Context, in *admin.TaskReportUpsertRequest) (*admin.TaskReportDetailResponse, error) {
-	l := logic.NewUpsertTaskReportLogic(ctx, s.svcCtx)
-	return l.UpsertTaskReport(in)
-}
-
-func (s *AdminServer) ReplayAgentMessage(ctx context.Context, in *admin.ReplayAgentMessageRequest) (*admin.ReplayAgentMessageResponse, error) {
-	l := logic.NewReplayAgentMessageLogic(ctx, s.svcCtx)
-	return l.ReplayAgentMessage(in)
 }

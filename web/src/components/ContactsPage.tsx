@@ -11,12 +11,12 @@ import { Button } from './ui/Button';
 import { Card } from './ui/Card';
 import { ListItem } from './ui/ListItem';
 import { TextField } from './ui/TextField';
-import { accountTypeLabel, avatarText, firstNonEmpty, profileDisplayName, profileIdentifier } from '../utils/profileDisplay';
+import { accountTypeLabel, avatarText, firstNonEmpty, profileDisplayName, profileHandle } from '../utils/profileDisplay';
 
 type Friend = {
   userId: string;
   name: string;
-  identifier?: string;
+  handle?: string;
   initial: string;
   avatar: string;
   avatarUrl?: string;
@@ -37,6 +37,9 @@ type ContactsPageProps = {
   userApi?: UserApi;
   contactsApi?: ContactsApi;
   groupsApi?: GroupsApi;
+  /** 当前组织上下文：只过滤群聊列表，不改变身份；空 = 个人模式。 */
+  orgId?: string;
+  orgName?: string;
   onStartChat?: (profile: UserProfile) => void;
   onOpenGroup?: (group: Group) => void;
 };
@@ -53,12 +56,14 @@ type AddFriendResult = {
   created: boolean;
 };
 
-type IdentifierSearchState = 'idle' | 'pending' | 'accepted';
+type SearchState = 'idle' | 'pending' | 'accepted';
 
 function ContactsPage({
   userApi = createUserApi(),
   contactsApi = createContactsApi(),
   groupsApi: groupsApiProp,
+  orgId,
+  orgName,
   onStartChat,
   onOpenGroup,
 }: ContactsPageProps) {
@@ -129,7 +134,7 @@ function ContactsPage({
   async function loadGroups(options?: { cancelled?: () => boolean }) {
     setGroupStatus('正在加载群聊');
     try {
-      const response = await groupsApi.listGroups();
+      const response = await groupsApi.listGroups(orgId);
       if (options?.cancelled?.()) {
         return;
       }
@@ -143,6 +148,14 @@ function ContactsPage({
     }
   }
 
+  useEffect(() => {
+    if (!showGroups) {
+      return;
+    }
+    void loadGroups();
+    // loadGroups reads orgId; reload the scoped list when the organization changes.
+  }, [orgId, showGroups]);
+
   async function refreshFriends() {
     await Promise.all([loadFriends(), loadFriendRequests()]);
   }
@@ -151,11 +164,11 @@ function ContactsPage({
     const result = await contactsApi.addFriend(profile.user_id);
     if (isAcceptedFriendship(result.friendship)) {
       setFriends((current) => upsertFriend(current, userProfileToFriend(profile)));
-      setFriendStatus(`已添加好友：${profile.identifier}`);
+      setFriendStatus(`已添加好友：${profileDisplayName(profile)}`);
     } else {
       setOutgoingRequests((current) => upsertFriendship(current, result.friendship));
-      setRequestStatus(`已发送好友申请：${profile.identifier}`);
-      setFriendStatus(`已发送好友申请：${profile.identifier}`);
+      setRequestStatus(`已发送好友申请：${profileDisplayName(profile)}`);
+      setFriendStatus(`已发送好友申请：${profileDisplayName(profile)}`);
     }
     return result;
   }
@@ -208,7 +221,7 @@ function ContactsPage({
       onStartChat(profile);
       setFriendStatus(`已打开 ${profileDisplayName(profile)} 的聊天`);
     } catch (error) {
-      setFriendStatus(error instanceof Error ? error.message : `打开 ${friend.identifier ?? friend.name} 的聊天失败`);
+      setFriendStatus(error instanceof Error ? error.message : `打开 ${friend.name} 的聊天失败`);
     } finally {
       setOpeningFriendId(null);
     }
@@ -272,12 +285,19 @@ function ContactsPage({
 
   return (
     <div className="page-stack contacts-page">
-      <IdentifierSearch userApi={userApi} onAddFriend={addFriend} />
+      <EmailSearch userApi={userApi} onAddFriend={addFriend} />
       <section className="list-card" aria-label="联系人快捷入口">
         {contactEntries.map((entry) => (
           <ContactEntryButton key={entry.id} entry={entry} onClick={entry.id === 'groups' ? toggleGroupPanel : undefined} />
         ))}
       </section>
+      {showGroups ? (
+        <p className="org-context-banner" role="status">
+          {orgId
+            ? `组织模式：${orgName || orgId}（仅显示该组织的群聊；在「组织」页可切回个人模式）`
+            : '个人模式：显示全部个人/独立群聊'}
+        </p>
+      ) : null}
       {showGroups ? (
         <GroupChatPanel
           friends={friends}
@@ -319,36 +339,36 @@ function ContactsPage({
   );
 }
 
-function IdentifierSearch({ userApi, onAddFriend }: { userApi: UserApi; onAddFriend: (profile: UserProfile) => Promise<AddFriendResult> }) {
-  const [identifier, setIdentifier] = useState('');
+function EmailSearch({ userApi, onAddFriend }: { userApi: UserApi; onAddFriend: (profile: UserProfile) => Promise<AddFriendResult> }) {
+  const [query, setQuery] = useState('');
   const [result, setResult] = useState<UserProfile | null>(null);
-  const [status, setStatus] = useState('按账号搜索用户');
+  const [status, setStatus] = useState('按邮箱搜索用户');
   const [submitting, setSubmitting] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [requestStates, setRequestStates] = useState<Map<string, IdentifierSearchState>>(() => new Map());
+  const [requestStates, setRequestStates] = useState<Map<string, SearchState>>(() => new Map());
   const requestState = result ? requestStates.get(result.user_id) ?? 'idle' : 'idle';
   const addButtonLabel = requestState === 'accepted' ? '已添加' : requestState === 'pending' ? '等待对方确认' : adding ? '添加中' : '添加好友';
-  const addButtonAriaLabel = requestState === 'accepted' ? '已添加' : requestState === 'pending' ? '等待对方确认' : `添加好友 ${result?.identifier ?? ''}`;
+  const addButtonAriaLabel = requestState === 'accepted' ? '已添加' : requestState === 'pending' ? '等待对方确认' : `添加好友 ${result ? profileHandle(result) : ''}`;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const query = identifier.trim();
+    const trimmed = query.trim();
 
-    if (!query) {
+    if (!trimmed) {
       setResult(null);
-      setStatus('请输入账号');
+      setStatus('请输入邮箱');
       return;
     }
 
     setSubmitting(true);
     setStatus('正在搜索用户');
     try {
-      const profile = await userApi.getPublicProfileByIdentifier(query);
+      const profile = await userApi.getPublicProfileByEmail(trimmed);
       setResult(profile);
       setStatus(`找到 ${profileDisplayName(profile)}`);
     } catch (error) {
       setResult(null);
-      setStatus(error instanceof Error ? error.message : `未找到 ${query}`);
+      setStatus(error instanceof Error ? error.message : `未找到 ${trimmed}`);
     } finally {
       setSubmitting(false);
     }
@@ -363,9 +383,9 @@ function IdentifierSearch({ userApi, onAddFriend }: { userApi: UserApi; onAddFri
     setStatus('正在添加好友');
     try {
       const addResult = await onAddFriend(result);
-      const nextState: IdentifierSearchState = isAcceptedFriendship(addResult.friendship) ? 'accepted' : 'pending';
+      const nextState: SearchState = isAcceptedFriendship(addResult.friendship) ? 'accepted' : 'pending';
       setRequestStates((current) => new Map(current).set(result.user_id, nextState));
-      setStatus(nextState === 'accepted' ? `已添加好友：${result.identifier}` : '已发送好友申请，等待对方确认');
+      setStatus(nextState === 'accepted' ? `已添加好友：${profileDisplayName(result)}` : '已发送好友申请，等待对方确认');
     } catch (error) {
       setStatus(error instanceof Error ? error.message : '添加好友失败');
     } finally {
@@ -374,14 +394,14 @@ function IdentifierSearch({ userApi, onAddFriend }: { userApi: UserApi; onAddFri
   }
 
   return (
-    <section className="identifier-search-card" aria-label="账号搜索">
+    <section className="identifier-search-card" aria-label="邮箱搜索">
       <form className="identifier-search-form" onSubmit={handleSubmit}>
         <TextField
-          label="按账号搜索用户"
+          label="按邮箱搜索用户"
           hideLabel
-          placeholder="输入唯一账号"
-          value={identifier}
-          onChange={(event) => setIdentifier(event.target.value)}
+          placeholder="输入邮箱"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
           leadingIcon={<Search size={17} />}
           fieldClassName="search-box identifier-field"
         />
@@ -405,7 +425,7 @@ function IdentifierSearch({ userApi, onAddFriend }: { userApi: UserApi; onAddFri
             />
           }
           headline={profileDisplayName(result)}
-          supportingText={<ProfileSupportingLines identifier={profileIdentifier(result)} accountType={result.account_type} />}
+          supportingText={<ProfileSupportingLines handle={profileHandle(result)} accountType={result.account_type} />}
           trailing={
             <Button
               className="text-command"
@@ -467,7 +487,7 @@ const GroupMemberRow = memo(function GroupMemberRow({
         onChange={() => onToggle(friend.userId)}
       />
       <span>选择 {friend.name}</span>
-      {friend.identifier ? <small>{friend.identifier}</small> : null}
+      {friend.handle ? <small>{friend.handle}</small> : null}
     </label>
   );
 });
@@ -632,14 +652,14 @@ function FriendRequestRow({
         />
       }
       headline={name}
-      supportingText={<ProfileSupportingLines identifier={profileIdentifier(profile)} accountType={profile.account_type} helper={helper} />}
+      supportingText={<ProfileSupportingLines handle={profileHandle(profile)} accountType={profile.account_type} helper={helper} />}
       trailing={
         direction === 'incoming' ? (
           <span className="request-actions">
-            <Button className="text-command" variant="tonal" size="small" aria-label={`同意 ${profileIdentifier(profile)}`} disabled={busy} onClick={onAccept}>
+            <Button className="text-command" variant="tonal" size="small" aria-label={`同意 ${profileDisplayName(profile)}`} disabled={busy} onClick={onAccept}>
               同意
             </Button>
-            <Button className="text-command" variant="tonal" size="small" aria-label={`拒绝 ${profileIdentifier(profile)}`} disabled={busy} onClick={onReject}>
+            <Button className="text-command" variant="tonal" size="small" aria-label={`拒绝 ${profileDisplayName(profile)}`} disabled={busy} onClick={onReject}>
               拒绝
             </Button>
           </span>
@@ -676,7 +696,7 @@ function FriendDirectory({
           <Card className="list-card">
             {groupedFriends.map((friend) => {
               const isOpening = openingFriendId === friend.userId;
-              const chatLabel = friend.identifier ?? friend.name;
+              const chatLabel = friend.name;
               return (
                 <ListItem
                   className="friend-row"
@@ -686,7 +706,7 @@ function FriendDirectory({
                   ariaDisabled={isOpening}
                   leading={<Avatar label={friend.avatar} color="blue" src={friend.avatarUrl} alt={`${friend.name} 头像`} />}
                   headline={friend.name}
-                  supportingText={<ProfileSupportingLines identifier={friend.identifier} accountType={friend.accountType} />}
+                  supportingText={<ProfileSupportingLines handle={friend.handle} accountType={friend.accountType} />}
                   trailing={isOpening ? <span className="row-badge">打开中</span> : <ChevronRight size={18} />}
                 />
               );
@@ -718,7 +738,7 @@ function userProfileToFriend(profile: UserProfile): Friend {
   return {
     userId: profile.user_id,
     name,
-    identifier: profileIdentifier(profile),
+    handle: profileHandle(profile),
     initial: avatarText(name).slice(0, 1),
     avatar: avatarText(name),
     avatarUrl: profile.avatar_url,
@@ -734,7 +754,6 @@ function friendshipToFriend(friendship: Friendship): Friend {
 function friendToUserProfile(friend: Friend): UserProfile {
   return {
     user_id: friend.userId,
-    identifier: friend.identifier ?? '',
     display_name: friend.name,
     name: friend.name,
     gender: '',
@@ -748,7 +767,6 @@ function friendToUserProfile(friend: Friend): UserProfile {
 export function friendshipToUserProfile(friendship: Friendship): UserProfile {
   const profile = friendship.friend ?? friendship.friend_profile ?? friendship.profile ?? {};
   const userId = profile.user_id || friendship.friend_id;
-  const identifier = firstNonEmpty(profile.identifier, friendship.friend_identifier, friendship.identifier) ?? '';
   const displayName =
     firstNonEmpty(
       profile.display_name,
@@ -757,12 +775,11 @@ export function friendshipToUserProfile(friendship: Friendship): UserProfile {
       friendship.friend_name,
       friendship.display_name,
       friendship.name,
-      identifier,
     ) ?? '未知联系人';
 
   return {
     user_id: userId,
-    identifier,
+    email: profile.email,
     display_name: displayName,
     name: profile.name || displayName,
     gender: profile.gender ?? '',
@@ -813,17 +830,17 @@ function groupCreateErrorMessage(error: unknown) {
 }
 
 function ProfileSupportingLines({
-  identifier,
+  handle,
   accountType,
   helper,
 }: {
-  identifier?: string;
+  handle?: string;
   accountType?: UserProfile['account_type'];
   helper?: string;
 }) {
   return (
     <span className="friend-supporting-lines">
-      <span>{identifier ?? '资料未同步'}</span>
+      <span>{handle || '资料未同步'}</span>
       <span>{accountTypeLabel(accountType)}</span>
       {helper ? <span>{helper}</span> : null}
     </span>

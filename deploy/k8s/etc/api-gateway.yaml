@@ -1,0 +1,104 @@
+Name: api-gateway
+Host: 0.0.0.0
+Port: 8080
+
+# HTTP 路由表：ConfigMap agents-im-routes 挂载在 /config，改表即热加载。
+RoutesFile: /config/routes.yaml
+
+# JWT + Redis 会话存储（jti）。msg-gateway 用同一份 Auth/Redis 语义。
+Auth:
+  AccessSecret: ${JWT_ACCESS_SECRET}
+  AccessExpire: 86400
+Redis:
+  Addr: ${REDIS_ADDR}
+  Password: ${REDIS_PASSWORD}
+  DB: ${REDIS_DB}
+
+# jti 正向缓存（进程内 LRU）。TTLMillis=0 关闭（回滚开关）。
+SessionCache:
+  TTLMillis: 2000
+  MaxEntries: 20000
+
+User:
+  UserRPC:
+    Endpoints:
+      - identity-rpc:9090
+    Timeout: 5000
+
+AuthAPI:
+  AuthRPC:
+    Endpoints:
+      - identity-rpc:9090
+    Timeout: 5000
+
+Friends:
+  FriendsRPC:
+    Target: dns:///social-rpc:9092
+    Timeout: 5000
+  UserRPC:
+    Endpoints:
+      - identity-rpc:9090
+    Timeout: 5000
+
+Groups:
+  GroupsRPC:
+    Target: dns:///social-rpc:9092
+    Timeout: 5000
+  UserRPC:
+    Endpoints:
+      - identity-rpc:9090
+    Timeout: 5000
+
+Organizations:
+  OrganizationsRPC:
+    Target: dns:///social-rpc:9092
+    Timeout: 5000
+  UserRPC:
+    Endpoints:
+      - identity-rpc:9090
+    Timeout: 5000
+
+Msg:
+  MsgRPC:
+    Target: dns:///msg-rpc:9098
+    Timeout: 5000
+  AdminRPC:
+    Target: dns:///admin-rpc:9097
+    Timeout: 5000
+
+Admin:
+  AdminRPC:
+    Target: dns:///admin-rpc:9097
+    Timeout: 5000
+  UserRPC:
+    Endpoints:
+      - identity-rpc:9090
+    Timeout: 5000
+  AuthRPC:
+    Endpoints:
+      - identity-rpc:9090
+    Timeout: 5000
+
+Media:
+  ResourceRPC:
+    Endpoints:
+      - resource-rpc:9096
+    Timeout: 5000
+  MsgRPC:
+    Endpoints:
+      - msg-rpc:9098
+    Timeout: 5000
+  FriendsRPC:
+    Endpoints:
+      - social-rpc:9092
+    Timeout: 5000
+  GroupsRPC:
+    Endpoints:
+      - social-rpc:9092
+    Timeout: 5000
+
+Telemetry:
+  Name: api-gateway
+  Endpoint: ${AGENTS_IM_OTLP_ENDPOINT}
+  Sampler: 1.0
+  Batcher: otlpgrpc

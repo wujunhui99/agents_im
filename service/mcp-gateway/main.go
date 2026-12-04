@@ -1,0 +1,161 @@
+// mcp-gateway 是无状态 MCP 2026-07-28 入口（issue #704 P1，端口 8090）。
+//
+// 设计要点：
+//   - 官方 go-sdk StreamableHTTPOptions{Stateless: true}：不建 session 表，不实现
+//     initialize 握手，server/discover 由 SDK 提供；旧协议版本被 SDK 拒绝。
+//   - OAuth 2.1 access token（HS256，与 identity OAuth server 共用 secret）走
+//     Bearer 校验 + aud/typ/scope 校验；oauth_tokens 行用于即时撤销。
+//   - 每个 tools/call 逐 tool scope、per (agent, tool) token bucket 限流，并写
+//     mcp_tool_calls 审计（只存参数摘要）。
+//   - 业务能力复用现有 msg-rpc / social-rpc / identity-rpc，不新增通信通道。
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/zeromicro/go-zero/core/conf"
+	"github.com/zeromicro/go-zero/zrpc"
+
+	"github.com/wujunhui99/agents_im/pkg/auth/token"
+	"github.com/wujunhui99/agents_im/pkg/health"
+	"github.com/wujunhui99/agents_im/pkg/observability"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
+	"github.com/wujunhui99/agents_im/service/mcp-gateway/internal/auth"
+	"github.com/wujunhui99/agents_im/service/mcp-gateway/internal/backend"
+	"github.com/wujunhui99/agents_im/service/mcp-gateway/internal/config"
+	"github.com/wujunhui99/agents_im/service/mcp-gateway/internal/gateway"
+	"github.com/wujunhui99/agents_im/service/mcp-gateway/internal/store"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
+	"github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
+	"github.com/wujunhui99/agents_im/service/social/rpc/groupsclient"
+)
+
+func main() {
+	configFile := flag.String("f", "etc/mcp-gateway.yaml", "the config file")
+	flag.Parse()
+	run(*configFile)
+}
+
+func run(configFile string) {
+	observability.InstallRedactingLogger()
+	observability.StartPProfFromEnv("PPROF_ADDR")
+
+	var c config.Config
+	conf.MustLoad(configFile, &c, conf.UseEnv())
+	c = c.Normalize()
+	if err := c.Validate(); err != nil {
+		log.Fatalf("mcp-gateway config: %v", err)
+	}
+
+	shutdownTracing, err := observability.InitServiceTracing(context.Background(), c.Tracing, c.Name)
+	if err != nil {
+		log.Fatalf("init tracing: %v", err)
+	}
+	defer func() {
+		if err := observability.ShutdownTracing(shutdownTracing); err != nil {
+			log.Printf("shutdown tracing: %v", err)
+		}
+	}()
+
+	st, err := store.NewPostgres(c.DataSource)
+	if err != nil {
+		log.Fatalf("open mcp-gateway store: %v", err)
+	}
+	defer func() {
+		if err := st.Close(); err != nil {
+			log.Printf("close mcp-gateway store: %v", err)
+		}
+	}()
+
+	msgConn, err := zrpc.NewClient(c.MsgRPC)
+	if err != nil {
+		log.Fatalf("build msg rpc client: %v", err)
+	}
+	socialConn, err := zrpc.NewClient(c.SocialRPC)
+	if err != nil {
+		log.Fatalf("build social rpc client: %v", err)
+	}
+	identityConn, err := zrpc.NewClient(c.IdentityRPC)
+	if err != nil {
+		log.Fatalf("build identity rpc client: %v", err)
+	}
+	rpcBackend := backend.NewRPCBackend(
+		msgclient.NewMsg(msgConn),
+		groupsclient.NewGroups(socialConn),
+		friendsclient.NewFriends(socialConn),
+		userclient.NewUser(identityConn),
+	)
+
+	tokens := token.NewHMACTokenManager(c.TokenAuth.AccessSecret, time.Hour)
+	validator := auth.New(
+		tokens,
+		c.PublicURL,
+		c.IssuerURL,
+		c.PublicURL+"/.well-known/oauth-protected-resource",
+		st,
+	)
+	srv := gateway.New(gateway.Options{
+		Config:    c,
+		Backend:   rpcBackend,
+		Audit:     st,
+		Validator: validator,
+		Logger:    log.Default(),
+	})
+
+	mux := srv.Handler()
+	mux.HandleFunc("GET /healthz", health.LivenessHandler(c.Name))
+	mux.HandleFunc("GET /readyz", health.ReadinessHandler(c.Name, func(r *http.Request) []health.Check {
+		err := st.Ping(r.Context())
+		return []health.Check{
+			health.ComponentCheck("postgres", err == nil, errorMessage(err)),
+			health.ComponentCheck("message_backend", rpcBackend != nil, "configured"),
+		}
+	}))
+	mux.HandleFunc("GET /metrics", observability.MetricsHandler())
+
+	httpServer := &http.Server{
+		Addr:              c.Addr(),
+		Handler:           observability.TraceMiddleware(mux),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		log.Printf("%s listening on %s (resource=%s issuer=%s)", c.Name, httpServer.Addr, c.PublicURL, c.IssuerURL)
+		errCh <- httpServer.ListenAndServe()
+	}()
+
+	signalCh := make(chan os.Signal, 1)
+	signal.Notify(signalCh, syscall.SIGINT, syscall.SIGTERM)
+	select {
+	case sig := <-signalCh:
+		log.Printf("received %s, shutting down", sig)
+	case err := <-errCh:
+		if err != nil && err != http.ErrServerClosed {
+			log.Fatalf("%s HTTP server failed: %v", c.Name, err)
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := httpServer.Shutdown(ctx); err != nil {
+		log.Printf("shutdown %s: %v", c.Name, err)
+	}
+}
+
+func errorMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+	return fmt.Sprintf("ping failed: %v", err)
+}

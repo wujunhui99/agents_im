@@ -85,50 +85,62 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: user-rpc
+  name: identity-rpc
   namespace: agents-im
 spec:
   template:
     spec:
       containers:
-        - image: ghcr.io/wujunhui99/agents_im/user-rpc:__IMAGE_TAG_REQUIRED__
-          name: user-rpc
+        - image: ghcr.io/wujunhui99/agents_im/identity-rpc:__IMAGE_TAG_REQUIRED__
+          name: identity-rpc
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: msg-api
+  name: api-gateway
   namespace: agents-im
 spec:
   template:
     spec:
       containers:
-        - image: ghcr.io/wujunhui99/agents_im/msg-api:__IMAGE_TAG_REQUIRED__
-          name: msg-api
+        - image: ghcr.io/wujunhui99/agents_im/api-gateway:__IMAGE_TAG_REQUIRED__
+          name: api-gateway
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: media-rpc
+  name: msg-gateway
   namespace: agents-im
 spec:
   template:
     spec:
       containers:
-        - image: ghcr.io/wujunhui99/agents_im/media-rpc:__IMAGE_TAG_REQUIRED__
-          name: media-rpc
+        - image: ghcr.io/wujunhui99/agents_im/msg-gateway:__IMAGE_TAG_REQUIRED__
+          name: msg-gateway
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: groups-rpc
+  name: resource-rpc
   namespace: agents-im
 spec:
   template:
     spec:
       containers:
-        - image: ghcr.io/wujunhui99/agents_im/groups-rpc:__IMAGE_TAG_REQUIRED__
-          name: groups-rpc
+        - image: ghcr.io/wujunhui99/agents_im/resource-rpc:__IMAGE_TAG_REQUIRED__
+          name: resource-rpc
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: social-rpc
+  namespace: agents-im
+spec:
+  template:
+    spec:
+      containers:
+        - image: ghcr.io/wujunhui99/agents_im/social-rpc:__IMAGE_TAG_REQUIRED__
+          name: social-rpc
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -181,22 +193,11 @@ chmod +x "${FAKE_KUBECTL}"
 DETECT_OUTPUT="$(python3 "${ROOT_DIR}/scripts/detect-deploy-changes.py" \
   --event-name push \
   --ref refs/heads/main \
-  deploy/k8s/prometheus-grafana.yaml)"
+  deploy/k8s/observability-logs.yaml)"
 if ! grep -Fq "config_only=true" <<<"${DETECT_OUTPUT}" || \
-  ! grep -Fq "rollout_services='prometheus grafana'" <<<"${DETECT_OUTPUT}" || \
-  ! grep -Fq "restart_services='prometheus grafana'" <<<"${DETECT_OUTPUT}"; then
-  echo "expected prometheus-grafana manifest change to restart prometheus and grafana" >&2
-  printf '%s\n' "${DETECT_OUTPUT}" >&2
-  exit 1
-fi
-
-DETECT_OUTPUT="$(python3 "${ROOT_DIR}/scripts/detect-deploy-changes.py" \
-  --event-name push \
-  --ref refs/heads/main \
-  deploy/k8s/tempo.yaml)"
-if ! grep -Fq "rollout_services='grafana tempo'" <<<"${DETECT_OUTPUT}" || \
-  ! grep -Fq "restart_services='grafana tempo'" <<<"${DETECT_OUTPUT}"; then
-  echo "expected tempo manifest change to restart tempo and grafana" >&2
+  ! grep -Fq "rollout_services='loki alloy'" <<<"${DETECT_OUTPUT}" || \
+  ! grep -Fq "restart_services='loki alloy'" <<<"${DETECT_OUTPUT}"; then
+  echo "expected logs-only observability manifest change to restart loki and alloy" >&2
   printf '%s\n' "${DETECT_OUTPUT}" >&2
   exit 1
 fi
@@ -205,35 +206,25 @@ fi
 DETECT_OUTPUT="$(python3 "${ROOT_DIR}/scripts/detect-deploy-changes.py" \
   --event-name push \
   --ref refs/heads/main \
-  service/msg/api/internal/logic/msg/send_message_logic.go \
+  service/api-gateway/internal/http/msg/logic/msg/send_message_logic.go \
   web/src/api/feedback.ts)"
-if ! grep -Fq "backend_services='[\"msg-api\"]'" <<<"${DETECT_OUTPUT}" || \
-  grep -Fq 'msggateway' <<<"${DETECT_OUTPUT}" || \
-  grep -Fq 'user-rpc' <<<"${DETECT_OUTPUT}" || \
-  ! grep -Fq "image_services_space='msg-api web'" <<<"${DETECT_OUTPUT}"; then
+if ! grep -Fq "backend_services='[\"api-gateway\"]'" <<<"${DETECT_OUTPUT}" || \
+  grep -Fq 'msg-gateway' <<<"${DETECT_OUTPUT}" || \
+  grep -Fq 'msg-rpc' <<<"${DETECT_OUTPUT}" || \
+  grep -Fq 'identity-rpc' <<<"${DETECT_OUTPUT}" || \
+  ! grep -Fq "image_services_space='api-gateway web'" <<<"${DETECT_OUTPUT}"; then
   echo "expected API route/web changes to rebuild API backends plus web, not every backend/RPC/worker" >&2
   printf '%s\n' "${DETECT_OUTPUT}" >&2
   exit 1
 fi
 
-DETECT_OUTPUT="$(python3 "${ROOT_DIR}/scripts/detect-deploy-changes.py" \
-  --event-name push \
-  --ref refs/heads/main \
-  service/agent/rpc/internal/aihosting/service_context.go)"
-if ! grep -Fq "backend_services='[\"agent-rpc\"]'" <<<"${DETECT_OUTPUT}" || \
-  grep -Fq 'user-api' <<<"${DETECT_OUTPUT}" || \
-  ! grep -Fq "migration_required=false" <<<"${DETECT_OUTPUT}"; then
-  echo "expected AI hosting runtime changes to rebuild agent-rpc only without migrations" >&2
-  printf '%s\n' "${DETECT_OUTPUT}" >&2
-  exit 1
-fi
 
 DETECT_OUTPUT="$(python3 "${ROOT_DIR}/scripts/detect-deploy-changes.py" \
   --event-name push \
   --ref refs/heads/main \
   db/migrations/202605260001_example.sql)"
 if ! grep -Fq "migration_required=true" <<<"${DETECT_OUTPUT}" || \
-  ! grep -Fq "backend_services='[\"user-api\",\"auth-api\",\"friends-api\",\"msg-api\",\"msggateway\",\"groups-api\",\"agent-api\",\"admin-api\",\"msgtransfer\",\"push\",\"user-rpc\",\"auth-rpc\",\"friends-rpc\",\"groups-rpc\",\"msg-rpc\",\"agent-rpc\",\"third-rpc\",\"media-api\",\"media-rpc\",\"admin-rpc\"]'" <<<"${DETECT_OUTPUT}"; then
+  ! grep -Fq "backend_services='[\"api-gateway\",\"msg-gateway\",\"mcp-gateway\",\"resource-rpc\",\"identity-rpc\",\"oauth\",\"social-rpc\",\"msg-rpc\",\"admin-rpc\"]'" <<<"${DETECT_OUTPUT}"; then
   echo "expected executable migration changes to require migrations and rebuild all backends" >&2
   printf '%s\n' "${DETECT_OUTPUT}" >&2
   exit 1
@@ -287,7 +278,7 @@ if ! grep -Fq "image: ghcr.io/wujunhui99/agents_im/web:new-web-sha" "${CALL_LOG}
   exit 1
 fi
 
-if grep -Fq "  name: user-rpc" "${CALL_LOG}"; then
+if grep -Fq "  name: identity-rpc" "${CALL_LOG}"; then
   echo "expected web-only deploy not to re-apply non-selected application Deployments" >&2
   cat "${CALL_LOG}" >&2
   exit 1
@@ -317,8 +308,8 @@ if grep -Fq "set image deployment/" "${CALL_LOG}"; then
   exit 1
 fi
 
-if grep -Fq "rollout status deployment/user-rpc --timeout=180s" "${CALL_LOG}"; then
-  echo "web-only deploy must not wait on non-selected user-rpc rollout" >&2
+if grep -Fq "rollout status deployment/identity-rpc --timeout=180s" "${CALL_LOG}"; then
+  echo "web-only deploy must not wait on non-selected identity-rpc rollout" >&2
   cat "${CALL_LOG}" >&2
   exit 1
 fi
@@ -330,8 +321,8 @@ NAMESPACE=agents-im \
 KUBECTL="${FAKE_KUBECTL}" \
 SKIP_MIGRATIONS=true \
 SKIP_SET_IMAGE=true \
-ROLLOUT_SERVICES=groups-rpc \
-RESTART_SERVICES=groups-rpc \
+ROLLOUT_SERVICES=social-rpc \
+RESTART_SERVICES=social-rpc \
 "${ROOT_DIR}/scripts/deploy-k3s.sh" >/tmp/deploy-k3s-test-config-only.out
 
 # Config-only deploy checks must run before the next scenario resets CALL_LOG.
@@ -347,68 +338,68 @@ if ! grep -Fq "delete ingress agents-im-prometheus --ignore-not-found=true" "${C
   exit 1
 fi
 
-if grep -Fq "set image deployment/user-rpc" "${CALL_LOG}"; then
-  echo "config-only deploy must not touch non-selected user-rpc image" >&2
+if grep -Fq "set image deployment/identity-rpc" "${CALL_LOG}"; then
+  echo "config-only deploy must not touch non-selected identity-rpc image" >&2
   cat "${CALL_LOG}" >&2
   exit 1
 fi
 
-if ! grep -Fq "rollout restart deployment/groups-rpc" "${CALL_LOG}"; then
-  echo "expected config-only deploy to restart the selected groups-rpc deployment" >&2
+if ! grep -Fq "rollout restart deployment/social-rpc" "${CALL_LOG}"; then
+  echo "expected config-only deploy to restart the selected social-rpc deployment" >&2
   cat "${CALL_LOG}" >&2
   exit 1
 fi
 
-if ! grep -Fq "rollout status deployment/groups-rpc --timeout=180s" "${CALL_LOG}"; then
-  echo "expected config-only deploy to wait for the selected groups-rpc rollout" >&2
+if ! grep -Fq "rollout status deployment/social-rpc --timeout=180s" "${CALL_LOG}"; then
+  echo "expected config-only deploy to wait for the selected social-rpc rollout" >&2
   cat "${CALL_LOG}" >&2
   exit 1
 fi
 
-if grep -Fq "get pods -l app=groups-rpc -o json" "${CALL_LOG}"; then
+if grep -Fq "get pods -l app=social-rpc -o json" "${CALL_LOG}"; then
   echo "config-only deploy must not verify image tag for restart-only services" >&2
   cat "${CALL_LOG}" >&2
   exit 1
 fi
 
-if grep -Fq "rollout status deployment/user-rpc --timeout=180s" "${CALL_LOG}"; then
-  echo "config-only deploy must not wait for non-selected user-rpc rollout" >&2
+if grep -Fq "rollout status deployment/identity-rpc --timeout=180s" "${CALL_LOG}"; then
+  echo "config-only deploy must not wait for non-selected identity-rpc rollout" >&2
   cat "${CALL_LOG}" >&2
   exit 1
 fi
 
-if grep -Fq "user-rpc=new-web-sha" "${CALL_LOG}"; then
-  echo "config-only deploy must not set user-rpc to the new release tag" >&2
+if grep -Fq "identity-rpc=new-web-sha" "${CALL_LOG}"; then
+  echo "config-only deploy must not set identity-rpc to the new release tag" >&2
   cat "${CALL_LOG}" >&2
   exit 1
 fi
 
-# Config-only deploys must be able to restart observability deployments that do
-# not use application images. Grafana datasource ConfigMap changes depend on this
-# restart so newly provisioned datasources such as Tempo are loaded.
+# Config-only deploys must be able to restart observability workloads that do
+# not use application images. Alloy is a DaemonSet, so restart/status must use
+# the daemonset kind; Loki stays a Deployment.
 : >"${CALL_LOG}"
 FAKE_KUBECTL_LOG="${CALL_LOG}" \
 NAMESPACE=agents-im \
 KUBECTL="${FAKE_KUBECTL}" \
 SKIP_MIGRATIONS=true \
 SKIP_SET_IMAGE=true \
-ROLLOUT_SERVICES=grafana \
-RESTART_SERVICES=grafana \
-"${ROOT_DIR}/scripts/deploy-k3s.sh" >/tmp/deploy-k3s-test-grafana-restart.out
+ROLLOUT_SERVICES=alloy \
+RESTART_SERVICES=alloy \
+"${ROOT_DIR}/scripts/deploy-k3s.sh" >/tmp/deploy-k3s-test-alloy-restart.out
 
-if ! grep -Fq "rollout restart deployment/grafana" "${CALL_LOG}"; then
-  echo "expected config-only deploy to restart grafana" >&2
+if ! grep -Fq "rollout restart daemonset/alloy" "${CALL_LOG}"; then
+  echo "expected config-only deploy to restart the alloy daemonset" >&2
   cat "${CALL_LOG}" >&2
   exit 1
 fi
 
-if ! grep -Fq "rollout status deployment/grafana --timeout=180s" "${CALL_LOG}"; then
-  echo "expected config-only deploy to wait for grafana rollout" >&2
+if ! grep -Fq "rollout status daemonset/alloy --timeout=180s" "${CALL_LOG}"; then
+  echo "expected config-only deploy to wait for alloy daemonset rollout" >&2
   cat "${CALL_LOG}" >&2
   exit 1
 fi
 
-if grep -Fq "grafana=ghcr.io/wujunhui99/agents_im/grafana" "${CALL_LOG}"; then
+if grep -Fq "alloy=ghcr.io/wujunhui99/agents_im/alloy" "${CALL_LOG}"; then
   echo "observability deploys must not receive application image overrides" >&2
   cat "${CALL_LOG}" >&2
   exit 1
@@ -425,8 +416,8 @@ KUBECTL="${FAKE_KUBECTL}" \
 DATABASE_URL=postgres://override-dsn \
 IMAGE_REGISTRY=ghcr.io/wujunhui99/agents_im \
 IMAGE_TAG=new-message-sha \
-IMAGE_SERVICES=msg-api \
-ROLLOUT_SERVICES=msg-api \
+IMAGE_SERVICES=api-gateway \
+ROLLOUT_SERVICES=api-gateway \
 "${ROOT_DIR}/scripts/deploy-k3s.sh" >/tmp/deploy-k3s-test-explicit-dsn.out
 
 if grep -Fq "jsonpath={.data.DATABASE_URL}" "${CALL_LOG}"; then
@@ -435,8 +426,8 @@ if grep -Fq "jsonpath={.data.DATABASE_URL}" "${CALL_LOG}"; then
   exit 1
 fi
 
-if ! grep -Fq "image: ghcr.io/wujunhui99/agents_im/msg-api:new-message-sha" "${CALL_LOG}"; then
-  echo "expected msg-api image to use its service-specific immutable release tag" >&2
+if ! grep -Fq "image: ghcr.io/wujunhui99/agents_im/api-gateway:new-message-sha" "${CALL_LOG}"; then
+  echo "expected api-gateway image to use its service-specific immutable release tag" >&2
   cat "${CALL_LOG}" >&2
   exit 1
 fi
@@ -447,20 +438,20 @@ if grep -Fq "set image deployment/" "${CALL_LOG}"; then
   exit 1
 fi
 
-if ! grep -Fq "get pods -l app=msg-api -o json" "${CALL_LOG}"; then
-  echo "expected msg-api deploy to verify running pod image" >&2
+if ! grep -Fq "get pods -l app=api-gateway -o json" "${CALL_LOG}"; then
+  echo "expected api-gateway deploy to verify running pod image" >&2
   cat "${CALL_LOG}" >&2
   exit 1
 fi
 
-if grep -Fq "user-rpc=new-message-sha" "${CALL_LOG}"; then
-  echo "explicit DATABASE_URL deploy must not set user-rpc to the new release tag" >&2
+if grep -Fq "identity-rpc=new-message-sha" "${CALL_LOG}"; then
+  echo "explicit DATABASE_URL deploy must not set identity-rpc to the new release tag" >&2
   cat "${CALL_LOG}" >&2
   exit 1
 fi
 
 # Application Recreate rollouts must run in dependency waves: provider RPCs,
-# then user-rpc, then API/worker services. Each wave is rendered independently
+# then identity-rpc, then API/worker services. Each wave is rendered independently
 # so the full manifest apply cannot start every application at once.
 : >"${CALL_LOG}"
 FAKE_KUBECTL_LOG="${CALL_LOG}" \
@@ -469,13 +460,13 @@ KUBECTL="${FAKE_KUBECTL}" \
 SKIP_MIGRATIONS=true \
 IMAGE_REGISTRY=ghcr.io/wujunhui99/agents_im \
 IMAGE_TAG=wave-sha \
-IMAGE_SERVICES="media-rpc user-rpc msg-api" \
-ROLLOUT_SERVICES="media-rpc user-rpc msg-api" \
+IMAGE_SERVICES="resource-rpc identity-rpc msg-gateway" \
+ROLLOUT_SERVICES="resource-rpc identity-rpc msg-gateway" \
 "${ROOT_DIR}/scripts/deploy-k3s.sh" >/tmp/deploy-k3s-test-waves.out
 
-provider_line="$(grep -nF "rollout status deployment/media-rpc --timeout=180s" "${CALL_LOG}" | cut -d: -f1)"
-account_line="$(grep -nF "rollout status deployment/user-rpc --timeout=180s" "${CALL_LOG}" | cut -d: -f1)"
-application_line="$(grep -nF "rollout status deployment/msg-api --timeout=180s" "${CALL_LOG}" | cut -d: -f1)"
+provider_line="$(grep -nF "rollout status deployment/resource-rpc --timeout=180s" "${CALL_LOG}" | cut -d: -f1)"
+account_line="$(grep -nF "rollout status deployment/identity-rpc --timeout=180s" "${CALL_LOG}" | cut -d: -f1)"
+application_line="$(grep -nF "rollout status deployment/msg-gateway --timeout=180s" "${CALL_LOG}" | cut -d: -f1)"
 if [[ -z "${provider_line}" || -z "${account_line}" || -z "${application_line}" ]] || \
   ! ((provider_line < account_line && account_line < application_line)); then
   echo "expected provider, account, and application rollout waves in dependency order" >&2
@@ -483,7 +474,7 @@ if [[ -z "${provider_line}" || -z "${account_line}" || -z "${application_line}" 
   exit 1
 fi
 
-for service in media-rpc user-rpc msg-api; do
+for service in resource-rpc identity-rpc msg-gateway; do
   if ! grep -Fq "image: ghcr.io/wujunhui99/agents_im/${service}:wave-sha" "${CALL_LOG}"; then
     echo "expected ${service} wave to apply its service-specific image" >&2
     cat "${CALL_LOG}" >&2
@@ -548,8 +539,8 @@ if FAKE_KUBECTL_LOG="${CALL_LOG}" \
   KUBECTL="${FAKE_KUBECTL}" \
   SKIP_MIGRATIONS=true \
   SKIP_SET_IMAGE=true \
-  ROLLOUT_SERVICES=groups-rpc \
-  RESTART_SERVICES=groups-rpc \
+  ROLLOUT_SERVICES=social-rpc \
+  RESTART_SERVICES=social-rpc \
   "${ROOT_DIR}/scripts/deploy-k3s.sh" >/tmp/deploy-k3s-test-placeholder-guard.out 2>/tmp/deploy-k3s-test-placeholder-guard.err; then
   echo "expected deploy with an unrendered placeholder to fail" >&2
   cat "${CALL_LOG}" >&2

@@ -1,0 +1,46 @@
+Name: oauth
+Host: 0.0.0.0
+Port: 8089
+
+DataSource: ${DATABASE_URL}
+
+# RFC 8414 issuer / RFC 9728 resource. 生产值见 deploy/k8s/etc/oauth.yaml。
+IssuerURL: http://127.0.0.1:8089
+ResourceURL: http://127.0.0.1:8090
+# 人类登录页所在 origin（本地 Vite）。/oauth/authorize 无 Cookie 时跳到这里。
+WebBaseURL: http://127.0.0.1:5173
+
+AccessTokenTTL: 3600
+RefreshTokenTTL: 2592000
+AuthCodeTTL: 300
+
+# 与 api-gateway / identity-rpc 共用同一份 HS256 secret；MCP gateway 用它验签。
+# AccessExpire 是人类登录 JWT（含 Google 登录）的有效期。
+TokenAuth:
+  AccessSecret: dev-jwt-secret-change-me
+  AccessExpire: 86400
+
+# Google 登录的账号查询/创建与资料读取经 identity-rpc 的 user.v1.User。
+UserRPC:
+  Endpoints:
+    - 127.0.0.1:9090
+  Timeout: 5000
+
+# 人类登录会话（jti）与一次性 state/login code 的 Redis。
+SessionRedis:
+  Addr: localhost:6379
+  Password: ""
+  DB: 0
+
+# Google OIDC：ClientID/ClientSecret 为空时 /auth/google/* 返回 503，
+# 不影响密码登录。本地联调时 export 这两个 env 并配置 Google Console 的
+# Authorized redirect URI（默认 http://127.0.0.1:8089/auth/google/callback）。
+Google:
+  ClientID: ${GOOGLE_CLIENT_ID}
+  ClientSecret: ${GOOGLE_CLIENT_SECRET}
+  RedirectURL: ${GOOGLE_REDIRECT_URL}
+  Issuer: https://accounts.google.com
+  CompleteURL: ${GOOGLE_COMPLETE_URL}
+
+Log:
+  Level: error

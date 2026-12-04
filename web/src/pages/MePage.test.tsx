@@ -6,7 +6,7 @@ import { MePage } from './MePage';
 
 const profile: UserProfile = {
   user_id: '1001',
-  identifier: 'alice_001',
+  email: 'alice@example.test',
   display_name: 'Alice Chen',
   name: 'Alice Chen',
   gender: 'female',
@@ -25,8 +25,7 @@ describe('MePage', () => {
     expect(screen.queryByRole('region', { name: '个人资料详情' })).not.toBeInTheDocument();
     expect(screen.queryByText('user_id')).not.toBeInTheDocument();
     expect(screen.queryByText('1001')).not.toBeInTheDocument();
-    expect(screen.getByText('账号：alice_001')).toBeInTheDocument();
-    expect(screen.getByText('账号类型：用户')).toBeInTheDocument();
+    expect(screen.getByText('邮箱：alice@example.test')).toBeInTheDocument();
     expect(screen.getByText('地区：Shanghai')).toBeInTheDocument();
   });
 

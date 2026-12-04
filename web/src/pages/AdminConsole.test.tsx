@@ -5,48 +5,34 @@ import { AdminConsole } from './AdminConsole';
 import type { AdminApi, AdminConversationMessagesResponse, AdminDashboard, AdminUserSearchResponse } from '../api/admin';
 import type { MediaApi } from '../api/media';
 
+const ALICE_PUBLIC_ID = 'hum_AAAAAAAAAAAAAAAAAAAAAA';
+const BOB_PUBLIC_ID = 'hum_BBBBBBBBBBBBBBBBBBBBBB';
+const ALICE_CONVERSATION_ID = `single:${ALICE_PUBLIC_ID}:${BOB_PUBLIC_ID}`;
+const GROUP_CONVERSATION_ID = 'group:grp_CCCCCCCCCCCCCCCCCCCCCC';
+
 const dashboard: AdminDashboard = {
   totals: {
     users: 3,
     conversations: 2,
     messages: 4,
-    aiRuns: 1,
-    failedAiRuns: 1,
   },
-  recentTraces: [
-    {
-      traceId: 'trace_admin_1',
-      runId: 'run_admin_1',
-      traceUrl: 'https://grafana.agenticim.xyz/explore?left=tempo-trace-4bf92f3577b34da6a3ce929d0e0e4736',
-      status: 'failed',
-      conversationId: 'single:1001:2002',
-      agentId: 'agent_1',
-      model: 'deepseek-chat',
-      provider: 'deepseek',
-      promptHash: 'prompt-hash-1',
-      startedAt: '2026-05-18T08:00:00Z',
-      createdAt: '2026-05-18T08:00:00Z',
-    },
-  ],
   recentConversations: [
     {
-      conversationId: 'single:1001:2002',
+      conversationId: ALICE_CONVERSATION_ID,
       maxSeq: 2,
       unreadCount: 0,
       maxSeqTime: 1777464010000,
       lastMessage: {
-        serverMsgId: 'msg_2',
+        serverMsgId: 'msg_AAAAAAAAAAAAAAAAAAAAAA',
         clientMsgId: 'client_2',
-        conversationId: 'single:1001:2002',
+        conversationId: ALICE_CONVERSATION_ID,
         seq: 2,
-        senderId: '2002',
-        receiverId: '1001',
+        senderId: BOB_PUBLIC_ID,
+        receiverId: ALICE_PUBLIC_ID,
         chatType: 'single',
         contentType: 'text',
         content: 'AI response for inspector',
         messageOrigin: 'ai',
-        agentRunId: 'run_admin_1',
-        triggerServerMsgId: 'msg_1',
         sendTime: 1777464010000,
         createdAt: 1777464010000,
       },
@@ -55,16 +41,16 @@ const dashboard: AdminDashboard = {
 };
 
 const conversationMessages: AdminConversationMessagesResponse = {
-  conversationId: 'single:1001:2002',
+  conversationId: GROUP_CONVERSATION_ID,
   messages: [
     {
-      serverMsgId: 'msg_1',
+      serverMsgId: 'msg_AAAAAAAAAAAAAAAAAAAAAA',
       clientMsgId: 'client_1',
-      conversationId: 'single:1001:2002',
+      conversationId: GROUP_CONVERSATION_ID,
       seq: 1,
-      senderId: '1001',
-      receiverId: '2002',
-      chatType: 'single',
+      senderId: ALICE_PUBLIC_ID,
+      groupId: 'grp_CCCCCCCCCCCCCCCCCCCCCC',
+      chatType: 'group',
       contentType: 'text',
       content: 'hello from admin inspector',
       messageOrigin: 'human',
@@ -72,18 +58,16 @@ const conversationMessages: AdminConversationMessagesResponse = {
       createdAt: 1777464000000,
     },
     {
-      serverMsgId: 'msg_2',
+      serverMsgId: 'msg_BBBBBBBBBBBBBBBBBBBBBB',
       clientMsgId: 'client_2',
-      conversationId: 'single:1001:2002',
+      conversationId: GROUP_CONVERSATION_ID,
       seq: 2,
-      senderId: '2002',
-      receiverId: '1001',
-      chatType: 'single',
+      senderId: BOB_PUBLIC_ID,
+      groupId: 'grp_CCCCCCCCCCCCCCCCCCCCCC',
+      chatType: 'group',
       contentType: 'text',
       content: 'AI response for inspector',
       messageOrigin: 'ai',
-      agentRunId: 'run_admin_1',
-      triggerServerMsgId: 'msg_1',
       sendTime: 1777464010000,
       createdAt: 1777464010000,
     },
@@ -95,8 +79,8 @@ const conversationMessages: AdminConversationMessagesResponse = {
 const userSearch: AdminUserSearchResponse = {
   users: [
     {
-      userId: '1001',
-      identifier: 'alice_001',
+      userId: ALICE_PUBLIC_ID,
+      email: 'alice@test.local',
       displayName: 'Alice',
       name: 'Alice',
       gender: 'female',
@@ -112,14 +96,14 @@ const userSearch: AdminUserSearchResponse = {
 const bobSearch: AdminUserSearchResponse = {
   users: [
     {
-      userId: '2002',
-      identifier: 'bob_002',
+      userId: BOB_PUBLIC_ID,
+      email: 'bob@test.local',
       displayName: 'Bob',
       name: 'Bob Zhang',
       gender: '',
       birthDate: '',
       region: 'Hangzhou',
-      accountType: 'agent',
+      accountType: 'user',
       createdAt: '2026-05-02T00:00:00Z',
       updatedAt: '2026-05-03T00:00:00Z',
     },
@@ -141,19 +125,12 @@ function createMediaApi(): MediaApi {
 function createAdminApi(overrides?: Partial<AdminApi>): AdminApi {
   return {
     getDashboard: vi.fn(async () => dashboard),
-    listLLMTraces: vi.fn(async () => ({ traces: dashboard.recentTraces })),
-    getLLMTraceDetail: vi.fn(async () => ({
-      trace: dashboard.recentTraces[0],
-      toolCalls: [],
-      fileReads: [],
-      pythonExecs: [],
-    })),
     getConversationMessages: vi.fn(async () => conversationMessages),
     searchUsers: vi.fn(async () => userSearch),
     createTestAccount: vi.fn(async () => ({
       user: {
-        userId: '3003',
-        identifier: 'test_user1',
+        userId: 'hum_DDDDDDDDDDDDDDDDDDDDDD',
+        email: 'test_user1@test.local',
         displayName: '测试账户',
         name: '测试账户',
         gender: '',
@@ -170,15 +147,15 @@ function createAdminApi(overrides?: Partial<AdminApi>): AdminApi {
     getUserFriends: vi.fn(async () => ({
       friends: [
         {
-          userId: '1001',
-          friendId: '2002',
+          userId: ALICE_PUBLIC_ID,
+          friendId: BOB_PUBLIC_ID,
           status: 'accepted',
           isFriend: true,
           createdAt: '2026-05-01T00:00:00Z',
           updatedAt: '2026-05-01T00:00:00Z',
           friend: {
-            userId: '2002',
-            identifier: 'bob_002',
+            userId: BOB_PUBLIC_ID,
+            email: 'bob@test.local',
             displayName: 'Bob',
             name: 'Bob',
             gender: '',
@@ -192,7 +169,7 @@ function createAdminApi(overrides?: Partial<AdminApi>): AdminApi {
     getUserConversations: vi.fn(async () => ({
       conversations: [
         {
-          conversationId: 'single:1001:2002',
+          conversationId: ALICE_CONVERSATION_ID,
           maxSeq: 2,
           unreadCount: 0,
           maxSeqTime: 1777464000000,
@@ -203,7 +180,7 @@ function createAdminApi(overrides?: Partial<AdminApi>): AdminApi {
       items: [
         {
           feedbackId: 'fb_1',
-          userId: '1001',
+          userId: ALICE_PUBLIC_ID,
           category: 'bug',
           status: 'new',
           title: '消息发送失败',
@@ -217,7 +194,7 @@ function createAdminApi(overrides?: Partial<AdminApi>): AdminApi {
     getFeedback: vi.fn(async () => ({
       feedback: {
         feedbackId: 'fb_1',
-        userId: '1001',
+        userId: ALICE_PUBLIC_ID,
         category: 'bug',
         status: 'new',
         title: '消息发送失败',
@@ -237,7 +214,7 @@ function createAdminApi(overrides?: Partial<AdminApi>): AdminApi {
     updateFeedback: vi.fn(async () => ({
       feedback: {
         feedbackId: 'fb_1',
-        userId: '1001',
+        userId: ALICE_PUBLIC_ID,
         category: 'bug',
         status: 'triaged',
         title: '消息发送失败',
@@ -247,82 +224,51 @@ function createAdminApi(overrides?: Partial<AdminApi>): AdminApi {
         updatedAt: '2026-05-25T01:05:00Z',
       },
     })),
-    listTaskReports: vi.fn(async () => ({
-      items: [
-        {
-          taskId: 'codex-236-feedback-ui',
-          agent: 'codex',
-          codexSessionId: 'sess_feedback_236',
-          issueNumber: 236,
-          issueUrl: 'https://github.com/wujunhui99/agents_im/issues/236',
-          repo: 'wujunhui99/agents_im',
-          branch: 'fix/hermes/issue-236-feedback-ui',
-          commit: 'b29906ad9ff4',
-          outcome: 'success',
-          durationSeconds: 3720,
-          tokensUsed: 42000,
-          prUrl: 'https://github.com/wujunhui99/agents_im/pull/237',
-          evidence: ['npm run frontend:build'],
-          blockers: ['attribution cleanup'],
-          majorTimeSinks: [],
-          wouldMorePermissionHelp: 'no',
-          candidatePermissions: [],
-          permissionReason: '',
-          pitfallsOrLessons: ['report must be visible in management'],
-          recordedAt: '2026-05-26T00:00:00Z',
-        },
-      ],
-    })),
     ...overrides,
   };
 }
 
 describe('AdminConsole', () => {
-  it('renders dashboard overview cards, trace table, and navigation', async () => {
-    render(<AdminConsole adminApi={createAdminApi()} />);
+  it('renders the aligned navigation and dashboard without agent-era entries', async () => {
+    render(<AdminConsole adminApi={createAdminApi()} adminEmail="admin@test.local" />);
 
     expect(screen.getByText('Loading admin dashboard')).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'AgenticIM Management' })).toBeInTheDocument();
+    expect(screen.getByText('admin@test.local')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Dashboard' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'LLM Traces' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Conversation' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Users' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Feedback' })).toBeInTheDocument();
-    expect(screen.getByText('Users')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Task Reports' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Observability' })).not.toBeInTheDocument();
+    expect(screen.queryByText('LLM Traces')).not.toBeInTheDocument();
+    expect(screen.queryByText('Failed AI runs')).not.toBeInTheDocument();
+    expect(screen.getByText('Total users')).toBeInTheDocument();
     expect(screen.getByText('3')).toBeInTheDocument();
-    expect(screen.getByText('Failed AI runs')).toBeInTheDocument();
-    expect(screen.getByText('trace_admin_1')).toBeInTheDocument();
+    expect(await screen.findByRole('table', { name: 'Recent conversations' })).toBeInTheDocument();
+    expect(screen.getByText(ALICE_CONVERSATION_ID)).toBeInTheDocument();
   });
 
-  it('shows Tempo span graph link on LLM trace detail when provided', async () => {
-    const user = userEvent.setup();
-    render(<AdminConsole adminApi={createAdminApi()} />);
-
-    await user.click(await screen.findByRole('button', { name: 'LLM Traces' }));
-    await user.click(await screen.findByRole('button', { name: /trace_admin_1/ }));
-
-    const link = await screen.findByRole('link', { name: 'Open in Tempo' });
-    expect(link).toHaveAttribute('href', 'https://grafana.agenticim.xyz/explore?left=tempo-trace-4bf92f3577b34da6a3ce929d0e0e4736');
-  });
-
-  it('loads messages after entering a conversation id', async () => {
+  it('loads messages after entering a public conversation id and shows msg_ server ids', async () => {
     const user = userEvent.setup();
     const adminApi = createAdminApi();
 
     render(<AdminConsole adminApi={adminApi} />);
 
     await user.click(await screen.findByRole('button', { name: 'Conversation' }));
-    await user.type(screen.getByLabelText('Conversation ID'), 'single:1001:2002');
+    await user.type(screen.getByLabelText('Conversation ID'), GROUP_CONVERSATION_ID);
     await user.click(screen.getByRole('button', { name: 'Load conversation' }));
 
     const messages = await screen.findByLabelText('Conversation messages');
     expect(within(messages).getByText('hello from admin inspector')).toBeInTheDocument();
     expect(within(messages).getByText('AI response for inspector')).toBeInTheDocument();
     expect(within(messages).getByText('seq 2')).toBeInTheDocument();
-    expect(adminApi.getConversationMessages).toHaveBeenCalledWith('single:1001:2002');
+    expect(within(messages).getByText('msg_BBBBBBBBBBBBBBBBBBBBBB')).toBeInTheDocument();
+    expect(within(messages).getByText(/from hum_BBBBBBBBBBBBBBBBBBBBBB/)).toBeInTheDocument();
+    expect(adminApi.getConversationMessages).toHaveBeenCalledWith(GROUP_CONVERSATION_ID);
   });
 
-  it('renders a default conversation list and opens a listed conversation', async () => {
+  it('renders the recent conversation list with public single:hum_ ids', async () => {
     const user = userEvent.setup();
     const adminApi = createAdminApi();
 
@@ -331,20 +277,19 @@ describe('AdminConsole', () => {
     await user.click(await screen.findByRole('button', { name: 'Conversation' }));
 
     const browseList = await screen.findByRole('table', { name: 'Conversation browse list' });
-    expect(within(browseList).getByText('single:1001:2002')).toBeInTheDocument();
+    expect(within(browseList).getByText(ALICE_CONVERSATION_ID)).toBeInTheDocument();
     expect(within(browseList).getByText('max seq 2')).toBeInTheDocument();
     expect(within(browseList).getByText('AI response for inspector')).toBeInTheDocument();
     expect(within(browseList).getByText(/2026/)).toBeInTheDocument();
 
-    await user.click(within(browseList).getByRole('button', { name: 'Open conversation single:1001:2002' }));
+    await user.click(within(browseList).getByRole('button', { name: `Open conversation ${ALICE_CONVERSATION_ID}` }));
 
     const messages = await screen.findByLabelText('Conversation messages');
     expect(within(messages).getByText('hello from admin inspector')).toBeInTheDocument();
-    expect(within(messages).getByText('AI response for inspector')).toBeInTheDocument();
-    expect(adminApi.getConversationMessages).toHaveBeenCalledWith('single:1001:2002');
+    expect(adminApi.getConversationMessages).toHaveBeenCalledWith(ALICE_CONVERSATION_ID);
   });
 
-  it('renders a default user list and opens the existing user drill-down', async () => {
+  it('shows public user ids in search results and the drill-down', async () => {
     const user = userEvent.setup();
     const adminApi = createAdminApi();
 
@@ -355,24 +300,26 @@ describe('AdminConsole', () => {
     await waitFor(() => expect(adminApi.searchUsers).toHaveBeenCalledWith(''));
     const browseList = await screen.findByRole('table', { name: 'User browse results' });
     expect(within(browseList).getByText('Alice')).toBeInTheDocument();
-    expect(within(browseList).getByText('alice_001')).toBeInTheDocument();
-    expect(within(browseList).getByText('user')).toBeInTheDocument();
-    expect(within(browseList).getByText('Shanghai')).toBeInTheDocument();
-    expect(within(browseList).getByText(/2026-05-01/)).toBeInTheDocument();
+    expect(within(browseList).getByText('alice@test.local')).toBeInTheDocument();
+    expect(within(browseList).getByText(ALICE_PUBLIC_ID)).toBeInTheDocument();
 
-    await user.click(within(browseList).getByRole('button', { name: 'Open alice_001' }));
+    await user.click(within(browseList).getByRole('button', { name: 'Open alice@test.local' }));
 
     expect(await screen.findByRole('heading', { name: 'Alice' })).toBeInTheDocument();
-    expect(screen.getByText('bob_002')).toBeInTheDocument();
-    expect(adminApi.getUserDetail).toHaveBeenCalledWith('1001');
-    expect(adminApi.getUserFriends).toHaveBeenCalledWith('1001');
-    expect(adminApi.getUserConversations).toHaveBeenCalledWith('1001');
+    expect(screen.getByRole('region', { name: 'User detail' })).toHaveTextContent(ALICE_PUBLIC_ID);
+    expect(screen.getByRole('table', { name: 'Accepted friends' })).toHaveTextContent(BOB_PUBLIC_ID);
+    expect(screen.getByRole('region', { name: 'User conversations' })).toHaveTextContent(ALICE_CONVERSATION_ID);
+    expect(adminApi.getUserDetail).toHaveBeenCalledWith(ALICE_PUBLIC_ID);
+    expect(adminApi.getUserFriends).toHaveBeenCalledWith(ALICE_PUBLIC_ID);
+    expect(adminApi.getUserConversations).toHaveBeenCalledWith(ALICE_PUBLIC_ID);
   });
 
-  it('keeps user search working and restores the default list for an empty query', async () => {
+  it('searches users by email and by hum_ public id', async () => {
     const user = userEvent.setup();
     const adminApi = createAdminApi({
-      searchUsers: vi.fn(async (query) => (query.trim() === 'bob' ? bobSearch : userSearch)),
+      searchUsers: vi.fn(async (query) =>
+        query.includes('bob') || query.includes('hum_B') ? bobSearch : userSearch,
+      ),
     });
 
     render(<AdminConsole adminApi={adminApi} />);
@@ -380,40 +327,37 @@ describe('AdminConsole', () => {
     await user.click(await screen.findByRole('button', { name: 'Users' }));
     await waitFor(() => expect(adminApi.searchUsers).toHaveBeenCalledWith(''));
 
-    await user.type(screen.getByLabelText('User query'), 'bob');
+    await user.type(screen.getByLabelText('Email or user ID'), 'alice@test.local');
     await user.click(screen.getByRole('button', { name: 'Search users' }));
+    await waitFor(() => expect(adminApi.searchUsers).toHaveBeenLastCalledWith('alice@test.local'));
+
+    await user.clear(screen.getByLabelText('Email or user ID'));
+    await user.type(screen.getByLabelText('Email or user ID'), BOB_PUBLIC_ID);
+    await user.click(screen.getByRole('button', { name: 'Search users' }));
+    await waitFor(() => expect(adminApi.searchUsers).toHaveBeenLastCalledWith(BOB_PUBLIC_ID));
+
     const searchList = await screen.findByRole('table', { name: 'User browse results' });
     expect(within(searchList).getByText('Bob')).toBeInTheDocument();
-    expect(within(searchList).getByText('bob_002')).toBeInTheDocument();
-
-    await user.clear(screen.getByLabelText('User query'));
-    await user.click(screen.getByRole('button', { name: 'Search users' }));
-
-    expect(await screen.findByText('Alice')).toBeInTheDocument();
-    expect(screen.getByText('alice_001')).toBeInTheDocument();
-    await waitFor(() => expect(adminApi.searchUsers).toHaveBeenLastCalledWith(''));
+    expect(within(searchList).getByText(BOB_PUBLIC_ID)).toBeInTheDocument();
   });
 
-  it('searches a user, shows friends and conversations, and opens a clicked conversation', async () => {
+  it('creates a test account by email and shows the one-time password', async () => {
     const user = userEvent.setup();
     const adminApi = createAdminApi();
-
     render(<AdminConsole adminApi={adminApi} />);
 
     await user.click(await screen.findByRole('button', { name: 'Users' }));
-    await user.type(screen.getByLabelText('User query'), 'alice');
-    await user.click(screen.getByRole('button', { name: 'Search users' }));
-    await user.click(await screen.findByRole('button', { name: 'Open alice_001' }));
+    await user.type(screen.getByLabelText('Email or name'), 'Test_User1');
+    await user.click(screen.getByRole('button', { name: 'Create test account' }));
 
-    expect(await screen.findByText('Alice')).toBeInTheDocument();
-    expect(screen.getByText('bob_002')).toBeInTheDocument();
-    const conversationsRegion = screen.getByRole('region', { name: 'User conversations' });
-    await user.click(within(conversationsRegion).getByRole('button', { name: 'Open single:1001:2002' }));
-
-    expect(await screen.findByRole('heading', { name: 'Conversation Inspector' })).toBeInTheDocument();
-    await waitFor(() => expect(adminApi.getConversationMessages).toHaveBeenCalledWith('single:1001:2002'));
-    const messages = await screen.findByLabelText('Conversation messages');
-    expect(within(messages).getByText('AI response for inspector')).toBeInTheDocument();
+    expect(await screen.findByText('GeneratedPw99')).toBeInTheDocument();
+    expect(screen.getByText('hum_DDDDDDDDDDDDDDDDDDDDDD')).toBeInTheDocument();
+    expect(adminApi.createTestAccount).toHaveBeenCalledWith({
+      email: 'test_user1@test.local',
+      displayName: undefined,
+      password: undefined,
+    });
+    expect(adminApi.searchUsers).toHaveBeenCalled();
   });
 
   it('lists feedback attachments and allows admin status updates', async () => {
@@ -429,6 +373,7 @@ describe('AdminConsole', () => {
     expect(within(feedbackTable).getByText('消息发送失败')).toBeInTheDocument();
     expect(within(feedbackTable).getByText('bug')).toBeInTheDocument();
     expect(within(feedbackTable).getByText('New')).toBeInTheDocument();
+    expect(within(feedbackTable).getByText(ALICE_PUBLIC_ID)).toBeInTheDocument();
 
     await user.click(within(feedbackTable).getByRole('button', { name: 'Open feedback fb_1' }));
     expect(await screen.findByRole('heading', { name: '消息发送失败' })).toBeInTheDocument();
@@ -476,23 +421,14 @@ describe('AdminConsole', () => {
     window.history.pushState({}, '', '/');
   });
 
-  it('creates a test account from the users view and shows the one-time password', async () => {
-    const user = userEvent.setup();
-    const adminApi = createAdminApi();
-    render(<AdminConsole adminApi={adminApi} />);
+  it('falls back to the dashboard for removed legacy admin routes', async () => {
+    window.history.pushState({}, '', '/admin/task-reports');
+    render(<AdminConsole adminApi={createAdminApi()} />);
 
-    await user.click(await screen.findByRole('button', { name: 'Users' }));
-    await user.type(screen.getByLabelText('Identifier'), 'test_user1');
-    await user.click(screen.getByRole('button', { name: 'Create test account' }));
-
-    expect(await screen.findByText('GeneratedPw99')).toBeInTheDocument();
-    expect(adminApi.createTestAccount).toHaveBeenCalledWith({
-      identifier: 'test_user1',
-      displayName: undefined,
-      password: undefined,
-    });
-    // 创建成功后刷新用户列表
-    expect(adminApi.searchUsers).toHaveBeenCalled();
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Task Reports' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Task Reports' })).not.toBeInTheDocument();
+    window.history.pushState({}, '', '/');
   });
 
   it('does not render user mutation or impersonated send controls', async () => {
@@ -505,10 +441,12 @@ describe('AdminConsole', () => {
     expect(screen.queryByLabelText(/message composer/i)).not.toBeInTheDocument();
   });
 
-  it('shows empty and error states', async () => {
+  it('shows empty and error states with the API error message', async () => {
     const user = userEvent.setup();
     const adminApi = createAdminApi({
-      searchUsers: vi.fn(async () => ({ users: [] })),
+      searchUsers: vi.fn(async () => {
+        throw new Error('search backend unavailable');
+      }),
       getConversationMessages: vi.fn(async () => {
         throw new Error('conversation not found');
       }),
@@ -517,42 +455,25 @@ describe('AdminConsole', () => {
     render(<AdminConsole adminApi={adminApi} />);
 
     await user.click(await screen.findByRole('button', { name: 'Users' }));
-    await user.type(screen.getByLabelText('User query'), 'missing');
+    await user.type(screen.getByLabelText('Email or user ID'), 'missing');
     await user.click(screen.getByRole('button', { name: 'Search users' }));
-    expect(await screen.findByText('No users found')).toBeInTheDocument();
+    expect(await screen.findByText('Could not search users: search backend unavailable')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Conversation' }));
     await user.type(screen.getByLabelText('Conversation ID'), 'missing-conversation');
     await user.click(screen.getByRole('button', { name: 'Load conversation' }));
-    expect(await screen.findByText('Could not load conversation')).toBeInTheDocument();
+    expect(await screen.findByText('Could not load conversation: conversation not found')).toBeInTheDocument();
   });
 
-  it('renders task reports in management task view and reloads by outcome filter', async () => {
-    const user = userEvent.setup();
-    const adminApi = createAdminApi();
-    render(<AdminConsole adminApi={adminApi} />);
-
-    await user.click(await screen.findByRole('button', { name: 'Task Reports' }));
-
-    expect(await screen.findByRole('heading', { name: 'Task Reports' })).toBeInTheDocument();
-    expect(screen.getByText('codex-236-feedback-ui')).toBeInTheDocument();
-    expect(screen.getByText('Blockers: attribution cleanup')).toBeInTheDocument();
-    expect(screen.getByText('Evidence: npm run frontend:build')).toBeInTheDocument();
-
-    await user.selectOptions(screen.getByLabelText('Outcome'), 'success');
-    await user.click(screen.getByRole('button', { name: 'Apply' }));
-
-    await waitFor(() => expect(adminApi.listTaskReports).toHaveBeenLastCalledWith({ outcome: 'success', limit: 100 }));
-  });
-
-  it('opens task reports directly for the /admin/task-reports SPA route', async () => {
-    window.history.pushState({}, '', '/admin/task-reports');
-    const adminApi = createAdminApi();
+  it('shows the dashboard API error instead of a blank page', async () => {
+    const adminApi = createAdminApi({
+      getDashboard: vi.fn(async () => {
+        throw new Error('gateway returned 502');
+      }),
+    });
 
     render(<AdminConsole adminApi={adminApi} />);
 
-    expect(await screen.findByRole('heading', { name: 'Task Reports' })).toBeInTheDocument();
-    await waitFor(() => expect(adminApi.listTaskReports).toHaveBeenCalledWith({ outcome: undefined, limit: 100 }));
-    window.history.pushState({}, '', '/');
+    expect(await screen.findByText('Could not load admin dashboard: gateway returned 502')).toBeInTheDocument();
   });
 });

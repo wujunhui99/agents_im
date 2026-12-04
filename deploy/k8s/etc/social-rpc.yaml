@@ -1,0 +1,19 @@
+Name: social-rpc
+ListenOn: 0.0.0.0:9092
+
+# social 域：friends.v1.Friends + groups.v1.Groups + org.v1.Organizations
+# 三个 gRPC service 同进程。
+# 数据层走 goctl model（Postgres-only）。
+DataSource: ${DATABASE_URL}
+
+# go-zero 自带 tracing：endpoint 由 ConfigMap 注入的 AGENTS_IM_OTLP_ENDPOINT 提供（空则关闭）。
+Telemetry:
+  Name: social-rpc
+  Endpoint: ${AGENTS_IM_OTLP_ENDPOINT}
+  Sampler: 1.0
+  Batcher: otlpgrpc
+
+# 组织（issue #704）：默认成员上限 200，绝对硬顶 1000（含 owner）。
+Organization:
+  DefaultMaxMembers: 200
+  MaxMembersHardCap: 1000

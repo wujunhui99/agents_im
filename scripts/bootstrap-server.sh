@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 新服务器引导（2026-06 重装版）：中间件跑 k8s（deploy/k8s/middleware），Drone CI 跑 k3s
-# （deploy/k8s/drone），不再使用 docker compose 中间件。
+# 新服务器引导（2026-11 精简版）：中间件只跑集群内 PostgreSQL + Redis + Loki + Alloy，
+# Drone CI 跑 k3s（deploy/k8s/drone），不再使用 docker compose 中间件。
 #
 # 前置（脚本会检查）：
 #   - k3s 已装（kubectl 可用，KUBECONFIG=/etc/rancher/k3s/k3s.yaml）
@@ -12,6 +12,8 @@
 #       GHCR_USERNAME / GHCR_TOKEN（read:packages + write:packages）
 #       TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID
 #       DEEPSEEK_API_KEY
+#       OBJECT_STORAGE_ACCESS_KEY_ID / OBJECT_STORAGE_SECRET_ACCESS_KEY（腾讯云 COS 最小权限 AK/SK）
+#       OBJECT_STORAGE_BUCKET / OBJECT_STORAGE_REGION（可选，默认 ap-guangzhou 与占位 bucket）
 #       TAVILY_API_KEY（可选，web.search 联网搜索工具；缺失则该工具 fail-closed 不可用）
 #       TENCENT_SES_SECRET_ID / TENCENT_SES_SECRET_KEY / TENCENT_SES_REGION /
 #         TENCENT_SES_FROM_EMAIL / TENCENT_SES_DEFAULT_TEMPLATE_ID
@@ -19,6 +21,11 @@
 #
 # 应用部署不在本脚本内：bootstrap 完成后由 Drone deploy-main（merge 到 main）部署，
 # 或手工 `IMAGE_TAG=<sha> SKIP_MIGRATIONS=true ./scripts/deploy-k3s.sh`。
+#
+# 中间件形态：单实例 PostgreSQL + Redis（deploy/k8s/middleware/*）与日志栈
+# Loki + Alloy（deploy/k8s/observability-logs.yaml）。没有 Kafka/Redpanda、RustFS、
+# Grafana、Prometheus/OTel/Tempo/Langfuse；对象存储使用外部 COS（S3 兼容）。
+# 变量清单见 deploy/k8s/external-middleware.md。
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-/opt/agents-im}"
@@ -27,6 +34,10 @@ CREDS_FILE="${APP_DIR}/creds.env"
 NAMESPACE="${NAMESPACE:-agents-im}"
 CERT_MANAGER_VERSION="${CERT_MANAGER_VERSION:-v1.18.2}"
 export KUBECONFIG="${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"
+
+bool_true() {
+  [[ "$1" == "true" || "$1" == "1" || "$1" == "yes" ]]
+}
 
 require() {
   command -v "$1" >/dev/null 2>&1 || { echo "required command not found: $1" >&2; exit 1; }
@@ -51,16 +62,7 @@ POSTGRES_USER=agents_im
 POSTGRES_DB=agents_im
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 REDIS_PASSWORD=$(openssl rand -hex 24)
-OSS_ROOT_USER=agents_im
-OSS_ROOT_PASSWORD=$(openssl rand -hex 24)
 JWT_ACCESS_SECRET=$(openssl rand -hex 32)
-LANGFUSE_NEXTAUTH_SECRET=$(openssl rand -base64 32 | tr -d '\n')
-LANGFUSE_SALT=$(openssl rand -hex 32)
-LANGFUSE_ENCRYPTION_KEY=$(openssl rand -hex 32)
-OBSERVABILITY_BASIC_AUTH_USER=admin
-OBSERVABILITY_BASIC_AUTH_PASSWORD=$(openssl rand -base64 18 | tr -d '\n')
-GRAFANA_ADMIN_USER=admin
-GRAFANA_ADMIN_PASSWORD=$(openssl rand -base64 18 | tr -d '\n')
 DRONE_RPC_SECRET=$(openssl rand -hex 16)
 DRONE_ADMIN_TOKEN=$(openssl rand -hex 16)
 ENV
@@ -74,9 +76,9 @@ source "${ENV_FILE}"
 source "${CREDS_FILE}"
 set +a
 
+# in-cluster 单实例 PostgreSQL：库名/用户/口令与 deploy/k8s/middleware/postgres.yaml 一致。
 PG_HOST=postgres.${NAMESPACE}.svc.cluster.local
 DATABASE_URL="postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${PG_HOST}:5432/${POSTGRES_DB}?sslmode=disable"
-LANGFUSE_DATABASE_URL="postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${PG_HOST}:5432/langfuse?sslmode=disable"
 
 # ---------- 2. namespace + cert-manager ----------
 kubectl apply -f deploy/k8s/namespace.yaml
@@ -89,7 +91,7 @@ kubectl apply -f deploy/k8s/cert-manager-issuers.yaml
 # ---------- 3. 应用 secrets ----------
 kubectl -n "${NAMESPACE}" create secret generic agents-im-secrets \
   --from-literal=JWT_ACCESS_SECRET="${JWT_ACCESS_SECRET}" \
-  --from-literal=ADMIN_BOOTSTRAP_IDENTIFIER="${ADMIN_BOOTSTRAP_IDENTIFIER:-admin}" \
+  --from-literal=ADMIN_BOOTSTRAP_EMAIL="${ADMIN_BOOTSTRAP_EMAIL:-admin@test.local}" \
   --from-literal=ADMIN_BOOTSTRAP_PASSWORD="${ADMIN_BOOTSTRAP_PASSWORD}" \
   --from-literal=ADMIN_BOOTSTRAP_DISPLAY_NAME="${ADMIN_BOOTSTRAP_DISPLAY_NAME:-管理后台管理员}" \
   --from-literal=DATABASE_URL="${DATABASE_URL}" \
@@ -97,37 +99,22 @@ kubectl -n "${NAMESPACE}" create secret generic agents-im-secrets \
   --from-literal=POSTGRES_PASSWORD="${POSTGRES_PASSWORD}" \
   --from-literal=POSTGRES_DB="${POSTGRES_DB}" \
   --from-literal=REDIS_PASSWORD="${REDIS_PASSWORD}" \
-  --from-literal=OBJECT_STORAGE_DRIVER="rustfs" \
-  --from-literal=OBJECT_STORAGE_ENDPOINT="oss.${NAMESPACE}.svc.cluster.local:9000" \
-  --from-literal=OBJECT_STORAGE_EXTERNAL_ENDPOINT="${OBJECT_STORAGE_EXTERNAL_ENDPOINT:-agenticim.xyz}" \
-  --from-literal=OBJECT_STORAGE_BUCKET="agents-im-media" \
-  --from-literal=OBJECT_STORAGE_REGION="us-east-1" \
-  --from-literal=OBJECT_STORAGE_USE_SSL="false" \
-  --from-literal=OBJECT_STORAGE_EXTERNAL_USE_SSL="true" \
-  --from-literal=OBJECT_STORAGE_ACCESS_KEY_ID="${OSS_ROOT_USER}" \
-  --from-literal=OBJECT_STORAGE_SECRET_ACCESS_KEY="${OSS_ROOT_PASSWORD}" \
+  --from-literal=OBJECT_STORAGE_DRIVER="${OBJECT_STORAGE_DRIVER:-s3}" \
+  --from-literal=OBJECT_STORAGE_ENDPOINT="${OBJECT_STORAGE_ENDPOINT:-cos.ap-guangzhou.myqcloud.com}" \
+  --from-literal=OBJECT_STORAGE_EXTERNAL_ENDPOINT="${OBJECT_STORAGE_EXTERNAL_ENDPOINT:-cos.ap-guangzhou.myqcloud.com}" \
+  --from-literal=OBJECT_STORAGE_BUCKET="${OBJECT_STORAGE_BUCKET:-agents-im-media-CHANGE_ME_APPID}" \
+  --from-literal=OBJECT_STORAGE_REGION="${OBJECT_STORAGE_REGION:-ap-guangzhou}" \
+  --from-literal=OBJECT_STORAGE_USE_SSL="${OBJECT_STORAGE_USE_SSL:-true}" \
+  --from-literal=OBJECT_STORAGE_EXTERNAL_USE_SSL="${OBJECT_STORAGE_EXTERNAL_USE_SSL:-true}" \
+  --from-literal=OBJECT_STORAGE_ACCESS_KEY_ID="${OBJECT_STORAGE_ACCESS_KEY_ID:?set COS SecretId in creds.env}" \
+  --from-literal=OBJECT_STORAGE_SECRET_ACCESS_KEY="${OBJECT_STORAGE_SECRET_ACCESS_KEY:?set COS SecretKey in creds.env}" \
   --from-literal=DEEPSEEK_API_KEY="${DEEPSEEK_API_KEY:?missing in creds.env}" \
   --from-literal=TAVILY_API_KEY="${TAVILY_API_KEY:-}" \
-  --from-literal=LANGFUSE_PUBLIC_KEY="${LANGFUSE_PUBLIC_KEY:-}" \
-  --from-literal=LANGFUSE_SECRET_KEY="${LANGFUSE_SECRET_KEY:-}" \
-  --from-literal=LANGFUSE_DATABASE_URL="${LANGFUSE_DATABASE_URL}" \
-  --from-literal=NEXTAUTH_SECRET="${LANGFUSE_NEXTAUTH_SECRET}" \
-  --from-literal=SALT="${LANGFUSE_SALT}" \
-  --from-literal=ENCRYPTION_KEY="${LANGFUSE_ENCRYPTION_KEY}" \
   --from-literal=TENCENT_SES_SECRET_ID="${TENCENT_SES_SECRET_ID:?missing in creds.env}" \
   --from-literal=TENCENT_SES_SECRET_KEY="${TENCENT_SES_SECRET_KEY:?missing in creds.env}" \
   --from-literal=TENCENT_SES_REGION="${TENCENT_SES_REGION:-ap-hongkong}" \
   --from-literal=TENCENT_SES_FROM_EMAIL="${TENCENT_SES_FROM_EMAIL:?missing in creds.env}" \
   --from-literal=TENCENT_SES_DEFAULT_TEMPLATE_ID="${TENCENT_SES_DEFAULT_TEMPLATE_ID:?missing in creds.env}" \
-  --dry-run=client -o yaml | kubectl apply -f -
-
-kubectl -n "${NAMESPACE}" create secret generic observability-basic-auth \
-  --from-literal=users="${OBSERVABILITY_BASIC_AUTH_USER}:$(openssl passwd -apr1 "${OBSERVABILITY_BASIC_AUTH_PASSWORD}")" \
-  --dry-run=client -o yaml | kubectl apply -f -
-
-kubectl -n "${NAMESPACE}" create secret generic grafana-admin \
-  --from-literal=admin-user="${GRAFANA_ADMIN_USER}" \
-  --from-literal=admin-password="${GRAFANA_ADMIN_PASSWORD}" \
   --dry-run=client -o yaml | kubectl apply -f -
 
 kubectl -n "${NAMESPACE}" create secret docker-registry ghcr-pull-secret \
@@ -136,25 +123,18 @@ kubectl -n "${NAMESPACE}" create secret docker-registry ghcr-pull-secret \
   --docker-password="${GHCR_TOKEN:?missing in creds.env}" \
   --dry-run=client -o yaml | kubectl apply -f -
 
-# ---------- 4. 中间件（k8s StatefulSet）----------
+# ---------- 4. 精简中间件（in-cluster 单实例）：PostgreSQL + Redis ----------
 kubectl apply -f deploy/k8s/middleware/postgres.yaml
 kubectl apply -f deploy/k8s/middleware/redis.yaml
-kubectl apply -f deploy/k8s/middleware/rustfs.yaml
-kubectl apply -f deploy/k8s/middleware/redpanda.yaml
 kubectl -n "${NAMESPACE}" rollout status statefulset/postgres --timeout=300s
 kubectl -n "${NAMESPACE}" rollout status statefulset/redis --timeout=300s
-kubectl -n "${NAMESPACE}" rollout status statefulset/rustfs --timeout=300s
-kubectl -n "${NAMESPACE}" rollout status statefulset/redpanda --timeout=300s
 
-# ---------- 5. langfuse 库 + media bucket ----------
-kubectl -n "${NAMESPACE}" exec statefulset/postgres -- \
-  sh -c "psql -U ${POSTGRES_USER} -d ${POSTGRES_DB} -tc \"SELECT 1 FROM pg_database WHERE datname='langfuse'\" | grep -q 1 || createdb -U ${POSTGRES_USER} langfuse"
-# RustFS 镜像不含 mc，用一次性 minio/mc Pod（凭据走 secret）对 oss Service 建 bucket。
-kubectl -n "${NAMESPACE}" run oss-mkbucket --rm --attach --restart=Never \
-  --image=minio/mc:latest \
-  --overrides='{"spec":{"containers":[{"name":"mc","image":"minio/mc:latest","envFrom":[{"secretRef":{"name":"agents-im-secrets"}}],"command":["sh","-c","mc alias set oss http://oss:9000 \"$OBJECT_STORAGE_ACCESS_KEY_ID\" \"$OBJECT_STORAGE_SECRET_ACCESS_KEY\" && mc mb --ignore-existing oss/agents-im-media"]}]}}'
+# ---------- 5. 日志栈：Loki（7 天保留）+ Alloy（DaemonSet）----------
+kubectl apply -f deploy/k8s/observability-logs.yaml
+kubectl -n "${NAMESPACE}" rollout status deployment/loki --timeout=300s
+kubectl -n "${NAMESPACE}" rollout status daemonset/alloy --timeout=300s
 
-# ---------- 6. 数据库迁移（经 ClusterIP，宿主 psql 或 docker）----------
+# ---------- 6. 数据库迁移（集群内 ClusterIP；psql 缺失时用一次性 postgres 容器）----------
 PG_IP="$(kubectl -n "${NAMESPACE}" get svc postgres -o jsonpath='{.spec.clusterIP}')"
 MIGRATION_URL="postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${PG_IP}:5432/${POSTGRES_DB}?sslmode=disable"
 if command -v psql >/dev/null 2>&1; then

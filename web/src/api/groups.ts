@@ -22,7 +22,6 @@ export type GroupMember = {
   state: string;
   joined_at: string;
   left_at: string;
-  identifier?: string;
   display_name?: string;
   name?: string;
   avatar_media_id?: string;
@@ -34,6 +33,8 @@ export type CreateGroupRequest = {
   name: string;
   description?: string;
   member_user_ids?: string[];
+  /** 可选：非空时创建组织群（要求创建者是该组织成员）。 */
+  org_id?: string;
 };
 
 export type UpdateGroupRequest = {
@@ -57,7 +58,7 @@ export type ListGroupsData = {
 };
 
 export type GroupsApi = {
-  listGroups: () => Promise<ListGroupsData>;
+  listGroups: (orgId?: string) => Promise<ListGroupsData>;
   getGroup: (groupId: string) => Promise<Group>;
   createGroup: (request: CreateGroupRequest) => Promise<Group>;
   updateGroup: (groupId: string, request: UpdateGroupRequest) => Promise<Group>;
@@ -69,8 +70,13 @@ export type GroupsApi = {
 
 export function createGroupsApi(api: ApiClient = createApiClient()): GroupsApi {
   return {
-    listGroups() {
-      return api.get<ListGroupsData>('/groups');
+    listGroups(orgId?: string) {
+      // 当前组织上下文只影响查询范围：query 参数 + X-Org-ID header 双写，
+      // 服务端不把它写进 JWT，也不改变身份。
+      const trimmed = orgId?.trim();
+      return api.get<ListGroupsData>(`/groups${trimmed ? `?org_id=${encodeURIComponent(trimmed)}` : ''}`, {
+        headers: trimmed ? { 'X-Org-ID': trimmed } : undefined,
+      });
     },
     getGroup(groupId: string) {
       return api.get<Group>(`/groups/${encodeURIComponent(groupId)}`);

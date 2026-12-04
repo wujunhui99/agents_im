@@ -2,7 +2,7 @@ import { createApiClient, type ApiClient } from './client';
 
 export type UserProfile = {
   user_id: string;
-  identifier: string;
+  email?: string;
   display_name: string;
   name?: string;
   gender: string;
@@ -18,17 +18,17 @@ export type UserProfile = {
 
 export type UserProfilePatch = Partial<Pick<UserProfile, 'display_name' | 'name' | 'gender' | 'birth_date' | 'region'>>;
 
-export type IdentifierExistsResponse = {
+export type EmailExistsResponse = {
   exists: boolean;
-  identifier: string;
+  email: string;
 };
 
 export type UserApi = {
   getCurrentUser: () => Promise<UserProfile>;
   patchCurrentUser: (patch: UserProfilePatch) => Promise<UserProfile>;
   patchCurrentUserAvatar: (mediaId: string) => Promise<UserProfile>;
-  identifierExists: (identifier: string) => Promise<IdentifierExistsResponse>;
-  getPublicProfileByIdentifier: (identifier: string) => Promise<UserProfile>;
+  emailExists: (email: string) => Promise<EmailExistsResponse>;
+  getPublicProfileByEmail: (email: string) => Promise<UserProfile>;
 };
 
 const mutableProfileKeys = ['display_name', 'name', 'gender', 'birth_date', 'region'] as const;
@@ -56,12 +56,12 @@ export function createUserApi(api: ApiClient = createApiClient()): UserApi {
     patchCurrentUserAvatar(mediaId) {
       return api.patch<UserProfile>('/me/avatar', { mediaId });
     },
-    identifierExists(identifier) {
-      const params = new URLSearchParams({ identifier });
-      return api.get<IdentifierExistsResponse>(`/users/exists?${params.toString()}`, { auth: false });
+    emailExists(email) {
+      const params = new URLSearchParams({ email });
+      return api.get<EmailExistsResponse>(`/users/exists?${params.toString()}`, { auth: false });
     },
-    getPublicProfileByIdentifier(identifier) {
-      return api.get<UserProfile>(`/users/${encodeURIComponent(identifier)}`, { auth: false });
+    getPublicProfileByEmail(email) {
+      return api.get<UserProfile>(`/users/${encodeURIComponent(email)}`, { auth: false });
     },
   };
 }

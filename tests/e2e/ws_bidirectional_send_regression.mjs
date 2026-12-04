@@ -386,7 +386,7 @@ async function launchBrowser(playwright, config) {
 
 async function registerAccount(config, observations, role) {
   const suffix = `${base36Now()}${shortId(5)}`.toLowerCase();
-  const identifier = `qabd_${role.toLowerCase()}_${suffix}`.slice(0, 32);
+  const email = `qabd_${role.toLowerCase()}_${suffix}@e2e.test`;
   const displayName = `QA BD ${role} ${suffix}`;
   const password = `QaBd-${suffix}-${crypto.randomBytes(8).toString('hex')}`;
   addSecret(password);
@@ -396,7 +396,7 @@ async function registerAccount(config, observations, role) {
     method: 'POST',
     path: '/auth/register',
     body: {
-      identifier,
+      email,
       password,
       display_name: displayName,
     },
@@ -404,14 +404,14 @@ async function registerAccount(config, observations, role) {
   });
 
   const data = response.data;
-  if (!data?.user_id || !data?.identifier || !data?.token) {
+  if (!data?.user_id || !data?.email || !data?.token) {
     throw new HarnessError(`register account ${role} returned an invalid auth payload`);
   }
   addSecret(data.token);
   return {
     role,
     userId: String(data.user_id),
-    identifier: String(data.identifier),
+    email: String(data.email),
     displayName,
     token: String(data.token),
     expiresAt: data.expires_at ? String(data.expires_at) : undefined,
@@ -504,8 +504,8 @@ async function installBrowserSession(context, account) {
     expiresAt: account.expiresAt,
     user: {
       userId: account.userId,
-      identifier: account.identifier,
-      displayName: account.displayName || account.identifier,
+      email: account.email,
+      displayName: account.displayName || account.email,
     },
   };
 
@@ -1057,7 +1057,7 @@ function publicAccount(account) {
   return {
     role: account.role,
     userId: account.userId,
-    identifier: account.identifier,
+    email: account.email,
     displayName: account.displayName,
   };
 }
@@ -1147,7 +1147,7 @@ function accountLine(account) {
   if (!account) {
     return '(not reached)';
   }
-  return `${account.identifier} userId=${account.userId}`;
+  return `${account.email} userId=${account.userId}`;
 }
 
 function formatList(values) {

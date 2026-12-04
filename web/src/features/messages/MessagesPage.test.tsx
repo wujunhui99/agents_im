@@ -11,19 +11,20 @@ import type {
   GetMediaDownloadURLOptions,
   MediaApi,
 } from '../../api/media';
-import type { AIHostingState, MessageApi, SendMessageRequest, SendMessageResponse, ServerMessage } from '../../api/messages';
+import type { MessageApi, SendMessageRequest, SendMessageResponse, ServerMessage } from '../../api/messages';
 import type { WebSocketFactory, WebSocketLike } from '../../api/websocketClient';
 import type { UserApi, UserProfile, UserProfilePatch } from '../../api/user';
 
 const conversationId = 'single:1001:2002';
 const currentUserId = '1001';
 const peerUserId = '2002';
-const groupId = 'grp_team';
+// A realistic external public id: the client must pass it through unchanged.
+const groupId = 'grp_0123456789ABCDEFGHIJK';
 const groupConversationId = `group:${groupId}`;
 
 const bobProfile: UserProfile = {
   user_id: peerUserId,
-  identifier: 'bob_002',
+  email: 'bob@example.test',
   display_name: 'Bob Lin',
   name: 'Bob Lin',
   gender: '',
@@ -36,9 +37,10 @@ const bobProfile: UserProfile = {
 
 function serverMessage(overrides: Partial<ServerMessage> & Pick<ServerMessage, 'seq' | 'content'>): ServerMessage {
   const { seq, content, ...rest } = overrides;
+  const sequence = seq ?? 0;
   return {
-    serverMsgId: `srv_${seq}`,
-    clientMsgId: `client_${seq}`,
+    serverMsgId: `srv_${sequence}`,
+    clientMsgId: `client_${sequence}`,
     conversationId,
     seq,
     senderId: peerUserId,
@@ -47,8 +49,8 @@ function serverMessage(overrides: Partial<ServerMessage> & Pick<ServerMessage, '
     chatType: 'single',
     contentType: 'text',
     content,
-    sendTime: 1777464000000 + seq * 1000,
-    createdAt: 1777464000000 + seq * 1000,
+    sendTime: 1777464000000 + sequence * 1000,
+    createdAt: 1777464000000 + sequence * 1000,
     ...rest,
   };
 }
@@ -97,26 +99,6 @@ function createMessageApi(
     })),
     pullMessages: vi.fn(async (nextConversationId) => ({ conversationId: nextConversationId, messages })),
     markRead: vi.fn(async (nextConversationId, request) => ({ conversationId: nextConversationId, hasReadSeq: request.hasReadSeq })),
-    getAIHosting: vi.fn(async (nextConversationId) => ({
-      conversationId: nextConversationId,
-      chatType: 'single' as const,
-      enabled: false,
-      available: true,
-      peerEnabled: false,
-      unavailableReason: '',
-      maxRecentMessages: 30,
-      summaryEnabled: false,
-    })),
-    updateAIHosting: vi.fn(async (nextConversationId, request) => ({
-      conversationId: nextConversationId,
-      chatType: 'single' as const,
-      enabled: request.enabled,
-      available: true,
-      peerEnabled: false,
-      unavailableReason: '',
-      maxRecentMessages: 30,
-      summaryEnabled: false,
-    })),
   };
 }
 
@@ -125,8 +107,8 @@ function createUserApi(profile: UserProfile = bobProfile): UserApi {
     getCurrentUser: vi.fn(async () => profile),
     patchCurrentUser: vi.fn(async (patch: UserProfilePatch) => ({ ...profile, ...patch })),
     patchCurrentUserAvatar: vi.fn(async () => profile),
-    identifierExists: vi.fn(async (identifier) => ({ identifier, exists: true })),
-    getPublicProfileByIdentifier: vi.fn(async () => profile),
+    emailExists: vi.fn(async (email) => ({ email, exists: true })),
+    getPublicProfileByEmail: vi.fn(async () => profile),
   };
 }
 
@@ -161,7 +143,6 @@ function createGroupsApi(overrides?: Partial<GroupsApi>): GroupsApi {
       role: 'owner',
       display_name: 'Alice Chen',
       name: 'Alice Chen',
-      identifier: 'alice_001',
       avatar_media_id: '',
       state: 'active',
       joined_at: '2026-05-05T12:00:00Z',
@@ -173,7 +154,6 @@ function createGroupsApi(overrides?: Partial<GroupsApi>): GroupsApi {
       role: 'member',
       display_name: 'Bob Lin',
       name: 'Bob Lin',
-      identifier: 'bob_002',
       avatar_media_id: bobProfile.avatar_media_id,
       avatar_url: bobProfile.avatar_url,
       avatar_url_expires_at: bobProfile.avatar_url_expires_at,
@@ -281,12 +261,15 @@ function sizedFile(name: string, type: string, sizeBytes: number) {
 class FakeWebSocket implements WebSocketLike {
   readyState = 0;
   onopen: ((event: Event) => void) | null = null;
-  onmessage: ((event: MessageEvent<string>) => void) | null = null;
+  onmessage: ((event: MessageEvent<string | ArrayBuffer>) => void) | null = null;
   onerror: ((event: Event) => void) | null = null;
   onclose: ((event: CloseEvent) => void) | null = null;
   sent: string[] = [];
 
-  send(data: string) {
+  send(data: string | ArrayBuffer) {
+    if (typeof data !== 'string') {
+      throw new Error('JSON test socket received a binary frame');
+    }
     this.sent.push(data);
   }
 
@@ -373,105 +356,6 @@ afterEach(() => {
 });
 
 describe('MessagesPage real API mode', () => {
-  it('loads persisted AI hosting state and updates the direct chat toggle', async () => {
-    const user = userEvent.setup();
-    const aiState: AIHostingState = {
-      conversationId,
-      chatType: 'single',
-      enabled: true,
-      available: true,
-      peerEnabled: false,
-      unavailableReason: '',
-      maxRecentMessages: 30,
-      summaryEnabled: false,
-    };
-    const messageApi = createMessageApi([serverMessage({ seq: 1, content: '开启过托管的会话' })]);
-    messageApi.getAIHosting = vi.fn(async () => aiState);
-    messageApi.updateAIHosting = vi.fn(async (_nextConversationId, request) => ({ ...aiState, enabled: request.enabled }));
-
-    render(<MessagesPage currentUserId={currentUserId} messageApi={messageApi} contactsApi={createContactsApiWithAcceptedPeerAvatar()} />);
-
-    await user.click(await screen.findByRole('button', { name: /Bob Lin/ }));
-    const hostingSwitch = await screen.findByRole('switch', { name: 'AI 托管' });
-    expect(hostingSwitch).toBeChecked();
-    expect(messageApi.getAIHosting).toHaveBeenCalledWith(conversationId);
-
-    await user.click(hostingSwitch);
-    await waitFor(() => expect(messageApi.updateAIHosting).toHaveBeenCalledWith(conversationId, { enabled: false }));
-    expect(hostingSwitch).not.toBeChecked();
-  });
-
-  it('shows a Chinese peer-hosted reason and disables the AI hosting toggle', async () => {
-    const aiState: AIHostingState = {
-      conversationId,
-      chatType: 'single',
-      enabled: false,
-      available: false,
-      peerEnabled: true,
-      unavailableReason: '对方已开启 AI 托管，本会话暂时只能由一方开启',
-      maxRecentMessages: 30,
-      summaryEnabled: false,
-    };
-    const messageApi = createMessageApi([serverMessage({ seq: 1, content: '对方托管中' })]);
-    messageApi.getAIHosting = vi.fn(async () => aiState);
-    messageApi.updateAIHosting = vi.fn();
-
-    render(
-      <MessagesPage currentUserId={currentUserId} messageApi={messageApi} contactsApi={createContactsApiWithAcceptedPeerAvatar()} />,
-    );
-
-    await userEvent.click(await screen.findByRole('button', { name: /Bob Lin/ }));
-    const hostingSwitch = await screen.findByRole('switch', { name: 'AI 托管' });
-    expect(hostingSwitch).toBeDisabled();
-    expect(hostingSwitch).not.toBeChecked();
-    expect(screen.getByText('对方已开启 AI 托管，本会话暂时只能由一方开启')).toBeInTheDocument();
-  });
-
-  it('surfaces AI hosting load errors with retry and hides the control for groups', async () => {
-    const user = userEvent.setup();
-    const messageApi = createMessageApi([serverMessage({ seq: 1, content: '托管状态加载失败' })]);
-    messageApi.getAIHosting = vi.fn().mockRejectedValueOnce(new Error('AI 托管状态加载失败')).mockResolvedValueOnce({
-      conversationId,
-      chatType: 'single',
-      enabled: false,
-      available: true,
-      peerEnabled: false,
-      unavailableReason: '',
-      maxRecentMessages: 30,
-      summaryEnabled: false,
-    } satisfies AIHostingState);
-    messageApi.updateAIHosting = vi.fn();
-
-    const { unmount } = render(
-      <MessagesPage currentUserId={currentUserId} messageApi={messageApi} contactsApi={createContactsApiWithAcceptedPeerAvatar()} />,
-    );
-
-    await user.click(await screen.findByRole('button', { name: /Bob Lin/ }));
-    expect(await screen.findByText('AI 托管状态加载失败')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '重试 AI 托管状态' }));
-    await waitFor(() => expect(messageApi.getAIHosting).toHaveBeenCalledTimes(2));
-    expect(await screen.findByRole('switch', { name: 'AI 托管' })).toBeEnabled();
-    unmount();
-
-    const groupMessage = groupServerMessage({ seq: 1, content: '群聊不显示托管' });
-    vi.mocked(messageApi.getConversationSeqs).mockResolvedValueOnce({
-      states: [
-        {
-          conversationId: groupConversationId,
-          maxSeq: 1,
-          hasReadSeq: 0,
-          unreadCount: 1,
-          maxSeqTime: groupMessage.sendTime,
-          lastMessage: groupMessage,
-        },
-      ],
-    });
-    vi.mocked(messageApi.pullMessages).mockResolvedValueOnce({ conversationId: groupConversationId, messages: [groupMessage] });
-    render(<MessagesPage currentUserId={currentUserId} messageApi={messageApi} groupsApi={createGroupsApi()} />);
-    await user.click(await screen.findByRole('button', { name: /项目群/ }));
-    expect(screen.queryByRole('switch', { name: 'AI 托管' })).not.toBeInTheDocument();
-  });
-
   it('keeps the chat header and composer outside the scrollable message history region', async () => {
     const manyMessages = Array.from({ length: 80 }, (_, index) =>
       serverMessage({ seq: index + 1, content: `历史消息 ${index + 1}` }),
@@ -669,7 +553,6 @@ describe('MessagesPage real API mode', () => {
       role: 'owner',
       display_name: 'Alice Chen',
       name: 'Alice Chen',
-      identifier: 'alice_001',
       avatar_media_id: '',
       state: 'active',
       joined_at: '',
@@ -681,7 +564,6 @@ describe('MessagesPage real API mode', () => {
       role: 'member',
       display_name: 'Bob Lin',
       name: 'Bob Lin',
-      identifier: 'bob_002',
       avatar_media_id: '',
       state: 'active',
       joined_at: '',
@@ -768,8 +650,7 @@ describe('MessagesPage real API mode', () => {
             role: 'member',
             display_name: 'Alice Chen',
             name: 'Alice Chen',
-            identifier: 'alice_001',
-            avatar_media_id: '',
+                  avatar_media_id: '',
             state: 'active',
             joined_at: '',
             left_at: '',
@@ -818,7 +699,6 @@ describe('MessagesPage real API mode', () => {
             role: 'owner',
             display_name: 'Owner Wang',
             name: 'Owner Wang',
-            identifier: 'owner_999',
             avatar_media_id: '',
             state: 'active',
             joined_at: '',
@@ -830,8 +710,7 @@ describe('MessagesPage real API mode', () => {
             role: 'admin',
             display_name: 'Alice Admin',
             name: 'Alice Admin',
-            identifier: 'alice_001',
-            avatar_media_id: '',
+                  avatar_media_id: '',
             state: 'active',
             joined_at: '',
             left_at: '',
@@ -842,8 +721,7 @@ describe('MessagesPage real API mode', () => {
             role: 'member',
             display_name: 'Bob Lin',
             name: 'Bob Lin',
-            identifier: 'bob_002',
-            avatar_media_id: '',
+                  avatar_media_id: '',
             state: 'active',
             joined_at: '',
             left_at: '',
@@ -890,8 +768,7 @@ describe('MessagesPage real API mode', () => {
             role: 'owner',
             display_name: 'Alice Chen',
             name: 'Alice Chen',
-            identifier: 'alice_001',
-            avatar_media_id: '',
+                  avatar_media_id: '',
             state: 'active',
             joined_at: '',
             left_at: '',
@@ -945,8 +822,7 @@ describe('MessagesPage real API mode', () => {
             user_id: currentUserId,
             display_name: 'Alice Chen',
             name: 'Alice Chen',
-            identifier: 'alice_001',
-            avatar_media_id: '',
+                  avatar_media_id: '',
             state: 'active',
             joined_at: '',
             left_at: '',
@@ -956,7 +832,6 @@ describe('MessagesPage real API mode', () => {
             user_id: '3003',
             display_name: 'Carol Wu',
             name: 'Carol Wu',
-            identifier: 'carol_003',
             avatar_media_id: '',
             state: 'active',
             joined_at: '',
@@ -1160,12 +1035,12 @@ describe('MessagesPage real API mode', () => {
     render(<MessagesPage currentUserId={currentUserId} messageApi={messageApi} userApi={createUserApi()} />);
 
     await user.click(await screen.findByRole('button', { name: '发起聊天' }));
-    await user.type(screen.getByLabelText('按账号搜索聊天对象'), 'bob_002');
+    await user.type(screen.getByLabelText('按邮箱搜索聊天对象'), 'bob@example.test');
     await user.click(screen.getByRole('button', { name: '搜索聊天对象' }));
 
     const startChatRegion = screen.getByRole('region', { name: '发起聊天' });
     expect(await within(startChatRegion).findByText('Bob Lin')).toBeInTheDocument();
-    expect(within(startChatRegion).getByText('bob_002')).toBeInTheDocument();
+    expect(within(startChatRegion).getByText('bob')).toBeInTheDocument();
     expect(within(startChatRegion).queryByText(peerUserId)).not.toBeInTheDocument();
   });
 
@@ -1454,9 +1329,13 @@ describe('MessagesPage real API mode', () => {
     const sentRequest = sendMessage.mock.calls[0][0] as SendMessageRequest;
     const log = screen.getByRole('log', { name: '聊天消息' });
     const outgoingMessage = within(log).getByRole('article', { name: '我发送的消息：kafka 占位消息' });
-    expect(within(outgoingMessage).getByLabelText('发送成功').textContent).toBe('✔');
+    // seq=0 ACK 只代表服务端已受理：占位是 accepted（单勾"已发送"），
+    // 不能显示成"发送成功"，也不能当成已读/权威 seq。
+    expect(within(outgoingMessage).getByLabelText('已发送').textContent).toBe('✔');
+    expect(within(outgoingMessage).queryByLabelText('发送成功')).not.toBeInTheDocument();
+    expectTextOrder(log, ['真实后端会话消息', 'kafka 占位消息']);
 
-    // 自己的 push 回填 seq（同 clientMsgId）→ 仍只有一条气泡。
+    // 自己的 push 回填 seq（同 clientMsgId）→ 状态 sent、按 seq 排序、仍只有一条气泡。
     act(() => {
       sockets[0].receive(
         messageReceivedEvent({
@@ -1477,7 +1356,76 @@ describe('MessagesPage real API mode', () => {
         name: '我发送的消息：kafka 占位消息',
       });
       expect(bubbles).toHaveLength(1);
+      expect(within(bubbles[0]).getByLabelText('发送成功').textContent).toBe('✔');
+      expect(within(bubbles[0]).queryByLabelText('已发送')).not.toBeInTheDocument();
     });
+    expectTextOrder(screen.getByRole('log', { name: '聊天消息' }), ['真实后端会话消息', 'kafka 占位消息']);
+  });
+
+  it('keeps the pushed seq when the async ACK arrives after the own echo', async () => {
+    const user = userEvent.setup();
+    const sendDeferred = deferred<SendMessageResponse>();
+    const sendMessage = vi.fn((request: SendMessageRequest) => {
+      void request;
+      return sendDeferred.promise;
+    });
+    const messageApi = createMessageApi([serverMessage({ seq: 1, content: 'seq one' })], sendMessage);
+    const { sockets, factory } = createFakeWebSocketFactory();
+
+    render(
+      <MessagesPage
+        currentUserId={currentUserId}
+        messageApi={messageApi}
+        webSocketFactory={factory}
+        webSocketUrl="ws://127.0.0.1/ws"
+        webSocketToken="test-token"
+      />,
+    );
+
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    act(() => sockets[0].open());
+    await user.click(await screen.findByRole('button', { name: /未知联系人/ }));
+    await user.type(screen.getByRole('textbox', { name: '输入消息' }), 'push before ack');
+    await user.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+
+    const sentRequest = sendMessage.mock.calls[0][0] as SendMessageRequest;
+    act(() => {
+      sockets[0].receive(
+        messageReceivedEvent({
+          serverMsgId: 'srv_push_first',
+          clientMsgId: sentRequest.clientMsgId,
+          seq: 2,
+          senderId: currentUserId,
+          receiverId: peerUserId,
+          content: 'push before ack',
+        }),
+      );
+    });
+    await waitFor(() => expect(screen.getByLabelText('发送成功')).toHaveTextContent('✔'));
+
+    // 迟到的 seq=0 ACK 不能把已回填的 seq 覆盖掉或把状态降级。
+    sendDeferred.resolve({
+      deduplicated: false,
+      message: serverMessage({
+        serverMsgId: 'srv_push_first',
+        clientMsgId: sentRequest.clientMsgId,
+        seq: 0,
+        senderId: currentUserId,
+        receiverId: peerUserId,
+        content: 'push before ack',
+        sendTime: 1777464300000,
+        createdAt: 1777464300000,
+      }),
+    });
+
+    await waitFor(() => {
+      const log = screen.getByRole('log', { name: '聊天消息' });
+      const bubbles = within(log).getAllByRole('article', { name: '我发送的消息：push before ack' });
+      expect(bubbles).toHaveLength(1);
+      expect(within(bubbles[0]).getByLabelText('发送成功').textContent).toBe('✔');
+    });
+    expectTextOrder(screen.getByRole('log', { name: '聊天消息' }), ['seq one', 'push before ack']);
   });
 
   it('blocks oversized images locally before upload or send', async () => {
@@ -2077,10 +2025,10 @@ describe('MessagesPage real API mode', () => {
     await user.click(screen.getByRole('button', { name: '发起聊天' }));
 
     expect(screen.getByRole('region', { name: '发起聊天' })).toBeInTheDocument();
-    expect(screen.getByLabelText('按账号搜索聊天对象')).toBeInTheDocument();
+    expect(screen.getByLabelText('按邮箱搜索聊天对象')).toBeInTheDocument();
   });
 
-  it('starts a single chat by identifier, keeps the friendly title, and sends the first message through the real adapter', async () => {
+  it('starts a single chat by email, keeps the friendly title, and sends the first message through the real adapter', async () => {
     const user = userEvent.setup();
     const messageApi = createMessageApi([]);
     const userApi = createUserApi();
@@ -2089,7 +2037,7 @@ describe('MessagesPage real API mode', () => {
       <MessagesPage currentUserId={currentUserId} messageApi={messageApi} userApi={userApi} startChatSignal={1} />,
     );
 
-    await user.type(await screen.findByLabelText('按账号搜索聊天对象'), 'bob_002');
+    await user.type(await screen.findByLabelText('按邮箱搜索聊天对象'), 'bob@example.test');
     await user.click(screen.getByRole('button', { name: '搜索聊天对象' }));
 
     expect(await screen.findByText('Bob Lin')).toBeInTheDocument();
@@ -2114,7 +2062,7 @@ describe('MessagesPage real API mode', () => {
     expect(screen.getByRole('heading', { name: 'Bob Lin' })).toBeInTheDocument();
   });
 
-  it('uses the identifier as the friendly conversation title when display name is unavailable', async () => {
+  it('uses the email handle as the friendly conversation title when display name is unavailable', async () => {
     const user = userEvent.setup();
     const messageApi = createMessageApi([]);
     const userApi = createUserApi({ ...bobProfile, display_name: '', name: '' });
@@ -2122,11 +2070,11 @@ describe('MessagesPage real API mode', () => {
     render(<MessagesPage currentUserId={currentUserId} messageApi={messageApi} userApi={userApi} />);
 
     await user.click(await screen.findByRole('button', { name: '发起聊天' }));
-    await user.type(screen.getByLabelText('按账号搜索聊天对象'), 'bob_002');
+    await user.type(screen.getByLabelText('按邮箱搜索聊天对象'), 'bob@example.test');
     await user.click(screen.getByRole('button', { name: '搜索聊天对象' }));
-    await user.click(await screen.findByRole('button', { name: '发起聊天 bob_002' }));
+    await user.click(await screen.findByRole('button', { name: '发起聊天 bob' }));
 
-    expect(screen.getByRole('heading', { name: 'bob_002' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'bob' })).toBeInTheDocument();
   });
 
   it('renders shuffled server messages by authoritative seq instead of arrival or send time', async () => {

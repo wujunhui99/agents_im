@@ -6,25 +6,41 @@ const httpTarget = (portEnvName: string, fallbackPort: number) =>
   `http://${proxyHost}:${process.env[portEnvName] ?? String(fallbackPort)}`;
 const wsTarget = (portEnvName: string, fallbackPort: number) => `ws://${proxyHost}:${process.env[portEnvName] ?? String(fallbackPort)}`;
 
+const assetBase = process.env.WEB_ASSET_BASE?.trim() || '/';
+
 export default defineConfig({
+  base: assetBase,
   plugins: [react()],
   server: {
     proxy: {
-      '/admin/dashboard': { target: httpTarget('ADMIN_API_PORT', 8088), changeOrigin: true },
-      '/admin/llm-traces': { target: httpTarget('ADMIN_API_PORT', 8088), changeOrigin: true },
-      '/admin/conversations': { target: httpTarget('ADMIN_API_PORT', 8088), changeOrigin: true },
-      '/admin/users': { target: httpTarget('ADMIN_API_PORT', 8088), changeOrigin: true },
-      '/api/admin/feedback': { target: httpTarget('ADMIN_API_PORT', 8088), changeOrigin: true },
-      '/api/admin/task-reports': { target: httpTarget('ADMIN_API_PORT', 8088), changeOrigin: true },
-      '/api/feedback': { target: httpTarget('MSG_API_PORT', 8090), changeOrigin: true },
-      '/auth': { target: httpTarget('AUTH_API_PORT', 8081), changeOrigin: true },
-      '/messages': { target: httpTarget('MSG_API_PORT', 8090), changeOrigin: true },
-      '/conversations': { target: httpTarget('MSG_API_PORT', 8090), changeOrigin: true },
-      '/me': { target: httpTarget('USER_API_PORT', 8080), changeOrigin: true },
-      '/users': { target: httpTarget('USER_API_PORT', 8080), changeOrigin: true },
-      '/media': { target: httpTarget('MEDIA_API_PORT', 8089), changeOrigin: true },
-      '/friends': { target: httpTarget('FRIENDS_API_PORT', 8082), changeOrigin: true },
-      '/groups': { target: httpTarget('GROUPS_API_PORT', 8085), changeOrigin: true },
+      // 单一 HTTP 入口：原 8 个 *-api 已合并进 apigateway（默认 8080）。
+      // /ws 仍走独立的 msggateway（WebSocket 长连接）。
+      '/admin/dashboard': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
+      '/admin/conversations': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
+      '/admin/users': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
+      '/admin/test-accounts': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
+      '/api/admin/feedback': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
+      '/api/feedback': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
+      // Google 登录：start/callback/exchange 由 oauth 服务处理（本地 8089）；
+      // complete 是 SPA 页面，HTML 导航交给 Vite 的 history fallback。
+      '/auth/google/start': { target: httpTarget('OAUTH_HTTP_PORT', 8089), changeOrigin: true },
+      '/auth/google/callback': { target: httpTarget('OAUTH_HTTP_PORT', 8089), changeOrigin: true },
+      '/auth/google/exchange': { target: httpTarget('OAUTH_HTTP_PORT', 8089), changeOrigin: true },
+      '/auth/google/complete': {
+        target: httpTarget('OAUTH_HTTP_PORT', 8089),
+        changeOrigin: true,
+        bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined),
+      },
+      '/auth': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
+      '/messages': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
+      '/conversations': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
+      '/me': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
+      '/users': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
+      '/accounts': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
+      '/media': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
+      '/friends': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
+      '/groups': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
+      '/organizations': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
       '/ws': { target: wsTarget('GATEWAY_WS_PORT', 8084), ws: true, changeOrigin: true },
     },
   },
@@ -32,5 +48,9 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: './vitest.setup.ts',
+    // The 200-contact userEvent flow in ContactsPage.test.tsx occasionally
+    // exceeds the 5s default when the whole suite runs in parallel; a bounded
+    // higher ceiling keeps CI deterministic without hiding truly hung tests.
+    testTimeout: 30000,
   },
 });

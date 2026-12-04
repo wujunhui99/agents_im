@@ -25,14 +25,32 @@
 
 .admin-sidebar h1,
 .admin-page-header h2,
-.admin-detail-panel h3,
-.admin-grid-two h3 {
+.admin-detail-panel h3 {
   margin: 0;
   letter-spacing: 0;
 }
 
 .admin-sidebar h1 {
   font-size: 1.35rem;
+}
+
+.admin-account {
+  margin: 6px 0 0;
+  color: #52606d;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.admin-message-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.admin-message-meta code {
+  color: #0f6b45;
+  font-size: 0.78rem;
 }
 
 .admin-nav {
@@ -90,8 +108,7 @@
 }
 
 .admin-stat-card,
-.admin-detail-panel,
-.admin-observability-card {
+.admin-detail-panel {
   background: #ffffff;
   border: 1px solid #d9dee7;
   border-radius: 8px;
@@ -118,15 +135,13 @@
   font-size: 1.8rem;
 }
 
-.admin-grid-two {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 16px;
-}
-
-.admin-grid-two > section {
+.admin-dashboard-recent {
   display: grid;
   gap: 10px;
+}
+
+.admin-dashboard-recent h3 {
+  margin: 0;
 }
 
 .admin-table {
@@ -181,7 +196,7 @@
 }
 
 .admin-row-user {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr) minmax(90px, 0.4fr) minmax(0, 0.8fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(80px, 0.4fr) minmax(0, 0.8fr) minmax(0, 1fr);
 }
 
 .admin-inline-form {
@@ -276,39 +291,6 @@
 .admin-page-copy {
   margin-top: 6px;
   color: #52606d;
-}
-
-.admin-observability-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(260px, 1fr));
-  gap: 14px;
-}
-
-.admin-observability-card {
-  padding: 16px;
-  display: grid;
-  gap: 12px;
-  align-content: start;
-}
-
-.admin-observability-card svg {
-  color: #0f6b45;
-}
-
-.admin-observability-card h3 {
-  margin: 0;
-}
-
-.admin-observability-card p {
-  margin: 6px 0 0;
-  color: #52606d;
-}
-
-.admin-observability-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
 }
 
 .admin-status,
@@ -576,9 +558,7 @@
     padding: 18px;
   }
 
-  .admin-stat-grid,
-  .admin-grid-two,
-  .admin-observability-grid {
+  .admin-stat-grid {
     grid-template-columns: 1fr;
   }
 

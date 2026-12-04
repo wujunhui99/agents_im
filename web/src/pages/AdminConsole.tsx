@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Activity, Bot, CheckSquare, Database, Filter, Inbox, LineChart, MessageSquareText, RefreshCw, Search, Users } from 'lucide-react';
+import { Database, Filter, Inbox, MessageSquareText, RefreshCw, Search, Users } from 'lucide-react';
 import {
   createAdminApi,
   type AdminApi,
@@ -7,8 +7,6 @@ import {
   type AdminConversationMessagesResponse,
   type AdminDashboard,
   type AdminFeedback,
-  type AdminLLMTrace,
-  type AdminTaskReport,
   type AdminTestAccountCreateResponse,
   type AdminUser,
   type AdminUserConversationsResponse,
@@ -21,7 +19,7 @@ import {
   type MediaApi,
 } from '../api/media';
 
-type AdminView = 'dashboard' | 'traces' | 'conversation' | 'users' | 'feedback' | 'taskReports' | 'observability';
+type AdminView = 'dashboard' | 'conversation' | 'users' | 'feedback';
 
 type FeedbackAttachment = {
   mediaId: string;
@@ -33,29 +31,26 @@ type FeedbackAttachment = {
 type AdminConsoleProps = {
   adminApi?: AdminApi;
   mediaApi?: MediaApi;
+  /** 已登录管理员邮箱；仅用于侧栏账号展示。 */
+  adminEmail?: string;
 };
 
 const navItems: Array<{ key: AdminView; label: string }> = [
   { key: 'dashboard', label: 'Dashboard' },
-  { key: 'traces', label: 'LLM Traces' },
   { key: 'conversation', label: 'Conversation' },
   { key: 'users', label: 'Users' },
   { key: 'feedback', label: 'Feedback' },
-  { key: 'taskReports', label: 'Task Reports' },
-  { key: 'observability', label: 'Observability' },
 ];
 
-export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
+const CONVERSATION_ID_PLACEHOLDER = 'group:grp_... 或 single:hum_...:hum_...';
+
+export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsoleProps) {
   const api = useMemo(() => adminApi ?? createAdminApi(), [adminApi]);
   const media = useMemo(() => mediaApi ?? createMediaApi(), [mediaApi]);
   const [activeView, setActiveView] = useState<AdminView>(() => initialAdminViewFromPath());
   const [dashboard, setDashboard] = useState<AdminDashboard | null>(null);
   const [dashboardLoading, setDashboardLoading] = useState(true);
   const [dashboardError, setDashboardError] = useState('');
-  const [traceList, setTraceList] = useState<AdminLLMTrace[]>([]);
-  const [traceLoading, setTraceLoading] = useState(false);
-  const [traceError, setTraceError] = useState('');
-  const [selectedTrace, setSelectedTrace] = useState<AdminLLMTrace | null>(null);
   const [conversationID, setConversationID] = useState('');
   const [conversation, setConversation] = useState<AdminConversationMessagesResponse | null>(null);
   const [conversationLoading, setConversationLoading] = useState(false);
@@ -67,7 +62,7 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
   const [userConversations, setUserConversations] = useState<AdminUserConversationsResponse | null>(null);
   const [userLoading, setUserLoading] = useState(false);
   const [userError, setUserError] = useState('');
-  const [testAccountIdentifier, setTestAccountIdentifier] = useState('');
+  const [testAccountInput, setTestAccountInput] = useState('');
   const [testAccountDisplayName, setTestAccountDisplayName] = useState('');
   const [testAccountPassword, setTestAccountPassword] = useState('');
   const [testAccountResult, setTestAccountResult] = useState<AdminTestAccountCreateResponse | null>(null);
@@ -78,14 +73,12 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
   const [selectedFeedback, setSelectedFeedback] = useState<AdminFeedback | null>(null);
   const [feedbackLoading, setFeedbackLoading] = useState(false);
   const [feedbackError, setFeedbackError] = useState('');
+  const [feedbackNotice, setFeedbackNotice] = useState('');
   const [feedbackAdminNote, setFeedbackAdminNote] = useState('');
   const [feedbackUpdateStatus, setFeedbackUpdateStatus] = useState('');
   const [feedbackAttachmentURLs, setFeedbackAttachmentURLs] = useState<Record<string, string>>({});
   const [feedbackAttachmentError, setFeedbackAttachmentError] = useState('');
-  const [taskReports, setTaskReports] = useState<AdminTaskReport[]>([]);
-  const [taskReportOutcomeFilter, setTaskReportOutcomeFilter] = useState('');
-  const [taskReportsLoading, setTaskReportsLoading] = useState(false);
-  const [taskReportsError, setTaskReportsError] = useState('');
+  const [feedbackLoaded, setFeedbackLoaded] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -108,9 +101,9 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
           setFeedbackAttachmentURLs(Object.fromEntries(entries));
         }
       })
-      .catch(() => {
+      .catch((error) => {
         if (active) {
-          setFeedbackAttachmentError('Could not load feedback images');
+          setFeedbackAttachmentError(errorMessage(error, 'Could not load feedback images'));
         }
       });
     return () => {
@@ -130,9 +123,9 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
         }
         setDashboard(data);
       })
-      .catch(() => {
+      .catch((error) => {
         if (active) {
-          setDashboardError('Could not load admin dashboard');
+          setDashboardError(errorMessage(error, 'Could not load admin dashboard'));
         }
       })
       .finally(() => {
@@ -147,35 +140,10 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
 
   useEffect(() => {
     if (activeView === 'feedback') {
-      void loadFeedback(feedbackStatusFilter);
+      void loadFeedback('new');
     }
-    if (activeView === 'taskReports') {
-      void loadTaskReports(taskReportOutcomeFilter);
-    }
+    // 只在首屏按 URL 直达时触发；后续切 tab 由 switchView 懒加载。
   }, []);
-
-  async function loadTraces() {
-    setTraceLoading(true);
-    setTraceError('');
-    try {
-      const data = await api.listLLMTraces();
-      setTraceList(data.traces);
-    } catch {
-      setTraceError('Could not load LLM traces');
-    } finally {
-      setTraceLoading(false);
-    }
-  }
-
-  async function openTrace(trace: AdminLLMTrace) {
-    setTraceError('');
-    try {
-      const detail = await api.getLLMTraceDetail(trace.traceId);
-      setSelectedTrace(detail.trace);
-    } catch {
-      setTraceError('Could not load trace detail');
-    }
-  }
 
   async function loadConversation(nextConversationID = conversationID) {
     const trimmed = nextConversationID.trim();
@@ -191,8 +159,8 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
     try {
       const data = await api.getConversationMessages(trimmed);
       setConversation(data);
-    } catch {
-      setConversationError('Could not load conversation');
+    } catch (error) {
+      setConversationError(errorMessage(error, 'Could not load conversation'));
     } finally {
       setConversationLoading(false);
     }
@@ -212,8 +180,9 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
     try {
       const data = await api.searchUsers(query.trim());
       setUserResults(data);
-    } catch {
-      setUserError('Could not search users');
+    } catch (error) {
+      setUserResults(null);
+      setUserError(errorMessage(error, 'Could not search users'));
     } finally {
       setUserLoading(false);
     }
@@ -222,7 +191,9 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
   async function openUser(user: AdminUser) {
     setUserLoading(true);
     setUserError('');
-    setUserResults({ users: [] });
+    setUserDetail(null);
+    setUserFriends(null);
+    setUserConversations(null);
     try {
       const [detail, friends, conversations] = await Promise.all([
         api.getUserDetail(user.userId),
@@ -232,8 +203,8 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
       setUserDetail(detail);
       setUserFriends(friends);
       setUserConversations(conversations);
-    } catch {
-      setUserError('Could not load user detail');
+    } catch (error) {
+      setUserError(errorMessage(error, 'Could not load user detail'));
     } finally {
       setUserLoading(false);
     }
@@ -241,9 +212,9 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
 
   async function createTestAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const identifier = testAccountIdentifier.trim();
-    if (!identifier) {
-      setTestAccountError('Identifier is required');
+    const email = normalizeTestAccountEmail(testAccountInput);
+    if (!email) {
+      setTestAccountError('Email or name is required');
       return;
     }
     setTestAccountLoading(true);
@@ -251,17 +222,17 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
     setTestAccountResult(null);
     try {
       const data = await api.createTestAccount({
-        identifier,
+        email,
         displayName: testAccountDisplayName.trim() || undefined,
         password: testAccountPassword || undefined,
       });
       setTestAccountResult(data);
-      setTestAccountIdentifier('');
+      setTestAccountInput('');
       setTestAccountDisplayName('');
       setTestAccountPassword('');
       await loadUsers(userQuery);
-    } catch {
-      setTestAccountError('Could not create test account');
+    } catch (error) {
+      setTestAccountError(errorMessage(error, 'Could not create test account'));
     } finally {
       setTestAccountLoading(false);
     }
@@ -270,11 +241,14 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
   async function loadFeedback(status = feedbackStatusFilter) {
     setFeedbackLoading(true);
     setFeedbackError('');
+    setFeedbackNotice('');
     try {
       const data = await api.listFeedback({ status });
       setFeedbackList(data.items);
-    } catch {
-      setFeedbackError('Could not load feedback');
+      setFeedbackLoaded(true);
+    } catch (error) {
+      setFeedbackList([]);
+      setFeedbackError(errorMessage(error, 'Could not load feedback'));
     } finally {
       setFeedbackLoading(false);
     }
@@ -283,13 +257,14 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
   async function openFeedback(item: AdminFeedback) {
     setFeedbackLoading(true);
     setFeedbackError('');
+    setFeedbackNotice('');
     try {
       const data = await api.getFeedback(item.feedbackId);
       setSelectedFeedback(data.feedback);
       setFeedbackUpdateStatus(data.feedback.status);
       setFeedbackAdminNote(data.feedback.adminNote ?? '');
-    } catch {
-      setFeedbackError('Could not load feedback detail');
+    } catch (error) {
+      setFeedbackError(errorMessage(error, 'Could not load feedback detail'));
     } finally {
       setFeedbackLoading(false);
     }
@@ -302,6 +277,7 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
     }
     setFeedbackLoading(true);
     setFeedbackError('');
+    setFeedbackNotice('');
     try {
       const data = await api.updateFeedback(selectedFeedback.feedbackId, {
         status: feedbackUpdateStatus,
@@ -311,40 +287,21 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
       setFeedbackUpdateStatus(data.feedback.status);
       setFeedbackAdminNote(data.feedback.adminNote ?? '');
       setFeedbackList((items) => items.map((item) => (item.feedbackId === data.feedback.feedbackId ? data.feedback : item)));
-      setFeedbackError('反馈已更新');
-    } catch {
-      setFeedbackError('Could not update feedback');
+      setFeedbackNotice('反馈已更新');
+    } catch (error) {
+      setFeedbackError(errorMessage(error, 'Could not update feedback'));
     } finally {
       setFeedbackLoading(false);
     }
   }
 
-  async function loadTaskReports(outcome = taskReportOutcomeFilter) {
-    setTaskReportsLoading(true);
-    setTaskReportsError('');
-    try {
-      const data = await api.listTaskReports({ outcome: outcome || undefined, limit: 100 });
-      setTaskReports(data.items);
-    } catch {
-      setTaskReportsError('Could not load task reports');
-    } finally {
-      setTaskReportsLoading(false);
-    }
-  }
-
   function switchView(view: AdminView) {
     setActiveView(view);
-    if (view === 'traces' && traceList.length === 0 && !traceLoading) {
-      void loadTraces();
-    }
     if (view === 'users' && userResults === null && !userLoading) {
       void loadUsers('');
     }
-    if (view === 'feedback' && feedbackList.length === 0 && !feedbackLoading) {
-      void loadFeedback('new');
-    }
-    if (view === 'taskReports' && taskReports.length === 0 && !taskReportsLoading) {
-      void loadTaskReports('');
+    if (view === 'feedback' && !feedbackLoaded && !feedbackLoading) {
+      void loadFeedback(feedbackStatusFilter);
     }
   }
 
@@ -354,6 +311,7 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
         <div>
           <p className="admin-kicker">Management System</p>
           <h1>AgenticIM Management</h1>
+          {adminEmail ? <p className="admin-account">{adminEmail}</p> : null}
         </div>
         <nav className="admin-nav">
           {navItems.map((item) => (
@@ -371,15 +329,6 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
 
       <section className="admin-main">
         {activeView === 'dashboard' && renderDashboard(dashboard, dashboardLoading, dashboardError, loadConversation)}
-        {activeView === 'traces' &&
-          renderTraces({
-            traces: traceList,
-            loading: traceLoading,
-            error: traceError,
-            selectedTrace,
-            onOpenTrace: openTrace,
-            onOpenConversation: loadConversation,
-          })}
         {activeView === 'conversation' &&
           renderConversation({
             conversationID,
@@ -409,8 +358,8 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
             onSearch: searchUsers,
             onOpenUser: openUser,
             onOpenConversation: loadConversation,
-            testAccountIdentifier,
-            setTestAccountIdentifier,
+            testAccountInput,
+            setTestAccountInput,
             testAccountDisplayName,
             setTestAccountDisplayName,
             testAccountPassword,
@@ -425,6 +374,7 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
             statusFilter: feedbackStatusFilter,
             setStatusFilter: setFeedbackStatusFilter,
             items: feedbackList,
+            loaded: feedbackLoaded,
             selectedFeedback,
             updateStatus: feedbackUpdateStatus,
             setUpdateStatus: setFeedbackUpdateStatus,
@@ -432,40 +382,39 @@ export function AdminConsole({ adminApi, mediaApi }: AdminConsoleProps) {
             setAdminNote: setFeedbackAdminNote,
             loading: feedbackLoading,
             error: feedbackError,
+            notice: feedbackNotice,
             attachmentURLs: feedbackAttachmentURLs,
             attachmentError: feedbackAttachmentError,
             onReload: loadFeedback,
             onOpen: openFeedback,
             onSave: saveFeedback,
           })}
-        {activeView === 'taskReports' &&
-          renderTaskReports({
-            items: taskReports,
-            outcomeFilter: taskReportOutcomeFilter,
-            setOutcomeFilter: setTaskReportOutcomeFilter,
-            loading: taskReportsLoading,
-            error: taskReportsError,
-            onReload: loadTaskReports,
-          })}
-        {activeView === 'observability' && renderObservability()}
       </section>
     </main>
   );
 }
 
-
 function initialAdminViewFromPath(): AdminView {
   const { pathname } = window.location;
-  if (pathname === '/observability' || pathname.startsWith('/observability/')) {
-    return 'observability';
-  }
   if (pathname === '/admin/feedback' || pathname.startsWith('/admin/feedback/')) {
     return 'feedback';
   }
-  if (pathname === '/admin/task-reports' || pathname.startsWith('/admin/task-reports/')) {
-    return 'taskReports';
-  }
   return 'dashboard';
+}
+
+// errorMessage 把后端的 {code,message} 错误带进管理台，避免只显示笼统的失败文案。
+function errorMessage(error: unknown, fallback: string) {
+  const message = error instanceof Error ? error.message.trim() : '';
+  return message ? `${fallback}: ${message}` : fallback;
+}
+
+// normalizeTestAccountEmail 与 BFF 保持一致：裸名称补 <name>@test.local。
+function normalizeTestAccountEmail(raw: string) {
+  const value = raw.trim().toLowerCase();
+  if (!value) {
+    return '';
+  }
+  return value.includes('@') ? value : `${value}@test.local`;
 }
 
 function TableHeader({ labels, className = '' }: { labels: string[]; className?: string }) {
@@ -476,69 +425,6 @@ function TableHeader({ labels, className = '' }: { labels: string[]; className?:
           {label}
         </span>
       ))}
-    </div>
-  );
-}
-
-const observabilityLinks = [
-  {
-    path: '/observability/logs',
-    title: 'Logs / Loki',
-    description: 'Jump to Loki logs through Grafana Explore. Loki stays internal-only without a public domain.',
-    href: '/observability/logs',
-    cta: 'Open Logs',
-  },
-  {
-    path: '/observability/traces',
-    title: 'Traces / Tempo',
-    description: 'Jump to Tempo traces through Grafana Explore. Tempo stays internal-only without a public domain.',
-    href: '/observability/traces',
-    cta: 'Open Traces',
-  },
-  {
-    path: '/observability/metrics',
-    title: 'Metrics / Prometheus',
-    description: 'Open the protected Prometheus UI through the Management System path; no separate Prometheus domain is exposed.',
-    href: '/observability/metrics',
-    cta: 'Open Metrics',
-  },
-  {
-    path: '/observability/llm',
-    title: 'LLM Observability / Langfuse',
-    description: 'Jump to the independent Langfuse domain for LLM generations, tool calls, and agent run analysis.',
-    href: '/observability/llm',
-    cta: 'Open Langfuse',
-  },
-];
-
-function renderObservability() {
-  return (
-    <div className="admin-page">
-      <header className="admin-page-header">
-        <div>
-          <h2>Observability</h2>
-          <p className="admin-page-copy">Loki, Tempo, Prometheus, Grafana, and Langfuse learning shortcuts.</p>
-        </div>
-      </header>
-      <section className="admin-observability-grid" aria-label="Observability shortcuts">
-        {observabilityLinks.map((link) => (
-          <article className="admin-observability-card" key={link.path}>
-            <LineChart aria-hidden="true" size={20} />
-            <div>
-              <h3>{link.title}</h3>
-              <p>{link.description}</p>
-            </div>
-            <div className="admin-observability-actions">
-              <a className="admin-secondary-button" href={link.href} target="_blank" rel="noreferrer">
-                {link.cta}
-              </a>
-              <a className="admin-link" href={link.path}>
-                {link.path}
-              </a>
-            </div>
-          </article>
-        ))}
-      </section>
     </div>
   );
 }
@@ -563,8 +449,6 @@ function renderDashboard(
     { label: 'Total users', value: dashboard.totals.users, icon: Users },
     { label: 'Conversations', value: dashboard.totals.conversations, icon: MessageSquareText },
     { label: 'Messages', value: dashboard.totals.messages, icon: Database },
-    { label: 'AI runs', value: dashboard.totals.aiRuns, icon: Bot },
-    { label: 'Failed AI runs', value: dashboard.totals.failedAiRuns, icon: Activity },
   ];
 
   return (
@@ -584,101 +468,27 @@ function renderDashboard(
           );
         })}
       </section>
-      <section className="admin-grid-two">
-        <section>
-          <h3>Recent traces</h3>
-          {dashboard.recentTraces.length === 0 ? (
-            <p className="admin-empty">No traces found</p>
-          ) : (
-            <div className="admin-table" role="table" aria-label="Recent traces">
-              <TableHeader labels={['Trace ID', 'Status', 'Conversation']} />
-              {dashboard.recentTraces.map((trace) => (
-                <button type="button" className="admin-row" key={trace.traceId} onClick={() => trace.conversationId && onOpenConversation(trace.conversationId)}>
-                  <span>{trace.traceId}</span>
-                  <span>{trace.status}</span>
-                  <span>{trace.conversationId || 'No conversation'}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </section>
-        <section>
-          <h3>Recent conversations</h3>
-          {dashboard.recentConversations.length === 0 ? (
-            <p className="admin-empty">No active conversations</p>
-          ) : (
-            <div className="admin-table" role="table" aria-label="Recent conversations">
-              <TableHeader labels={['Conversation ID', 'Max seq']} />
-              {dashboard.recentConversations.map((conversation) => (
-                <button
-                  type="button"
-                  className="admin-row"
-                  key={conversation.conversationId}
-                  onClick={() => onOpenConversation(conversation.conversationId)}
-                >
-                  <span>{conversation.conversationId}</span>
-                  <span>max seq {conversation.maxSeq}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </section>
+      <section className="admin-dashboard-recent">
+        <h3>Recent conversations</h3>
+        {dashboard.recentConversations.length === 0 ? (
+          <p className="admin-empty">No active conversations</p>
+        ) : (
+          <div className="admin-table" role="table" aria-label="Recent conversations">
+            <TableHeader labels={['Conversation ID', 'Max seq']} />
+            {dashboard.recentConversations.map((conversation) => (
+              <button
+                type="button"
+                className="admin-row"
+                key={conversation.conversationId}
+                onClick={() => onOpenConversation(conversation.conversationId)}
+              >
+                <span>{conversation.conversationId}</span>
+                <span>max seq {conversation.maxSeq}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </section>
-    </div>
-  );
-}
-
-function renderTraces({
-  traces,
-  loading,
-  error,
-  selectedTrace,
-  onOpenTrace,
-  onOpenConversation,
-}: {
-  traces: AdminLLMTrace[];
-  loading: boolean;
-  error: string;
-  selectedTrace: AdminLLMTrace | null;
-  onOpenTrace: (trace: AdminLLMTrace) => void;
-  onOpenConversation: (conversationID: string) => void;
-}) {
-  return (
-    <div className="admin-page">
-      <header className="admin-page-header">
-        <h2>LLM Traces</h2>
-      </header>
-      {loading && <p className="admin-status">Loading LLM traces</p>}
-      {error && <p className="admin-error">{error}</p>}
-      {!loading && traces.length === 0 && <p className="admin-empty">No traces found</p>}
-      <div className="admin-table" role="table" aria-label="LLM trace list">
-        <TableHeader labels={['Trace ID', 'Status', 'Model / Provider', 'Conversation']} />
-        {traces.map((trace) => (
-          <button type="button" className="admin-row" key={trace.traceId} onClick={() => onOpenTrace(trace)}>
-            <span>{trace.traceId}</span>
-            <span>{trace.status}</span>
-            <span>{trace.model || trace.provider || 'model unknown'}</span>
-            <span>{trace.conversationId || 'No conversation'}</span>
-          </button>
-        ))}
-      </div>
-      {selectedTrace && (
-        <section className="admin-detail-panel">
-          <h3>{selectedTrace.traceId}</h3>
-          <p>{selectedTrace.runId}</p>
-          <p>{selectedTrace.errorMessage || selectedTrace.status}</p>
-          {selectedTrace.traceUrl && (
-            <a className="admin-secondary-button" href={selectedTrace.traceUrl} target="_blank" rel="noreferrer">
-              Open in Tempo
-            </a>
-          )}
-          {selectedTrace.conversationId && (
-            <button type="button" className="admin-secondary-button" onClick={() => onOpenConversation(selectedTrace.conversationId!)}>
-              Open conversation
-            </button>
-          )}
-        </section>
-      )}
     </div>
   );
 }
@@ -709,12 +519,21 @@ function renderConversation({
   return (
     <div className="admin-page">
       <header className="admin-page-header">
-        <h2>Conversation Inspector</h2>
+        <div>
+          <h2>Conversation Inspector</h2>
+          <p className="admin-page-copy">
+            会话 id 使用 <code>group:grp_...</code> / <code>single:hum_...:hum_...</code>；旧内部 id 仍可入站（后端兼容）。
+          </p>
+        </div>
       </header>
       <form className="admin-inline-form" onSubmit={onSubmit}>
         <label>
           <span>Conversation ID</span>
-          <input value={conversationID} onChange={(event) => setConversationID(event.target.value)} />
+          <input
+            value={conversationID}
+            onChange={(event) => setConversationID(event.target.value)}
+            placeholder={CONVERSATION_ID_PLACEHOLDER}
+          />
         </label>
         <button type="submit" className="admin-primary-button">
           <Search aria-hidden="true" size={16} />
@@ -726,7 +545,7 @@ function renderConversation({
       <section className="admin-detail-panel">
         <h3>Recent conversations</h3>
         {listLoading && <p className="admin-status">Loading conversation list</p>}
-        {listError && <p className="admin-error">Could not load conversation list</p>}
+        {listError && <p className="admin-error">{listError}</p>}
         {!listLoading && !listError && conversations.length === 0 && (
           <p className="admin-empty">No active conversations</p>
         )}
@@ -750,21 +569,35 @@ function renderConversation({
           </div>
         )}
       </section>
-      {conversation && conversation.messages.length === 0 && <p className="admin-empty">No messages found</p>}
-      {conversation && conversation.messages.length > 0 && (
-        <div className="admin-message-list" aria-label="Conversation messages">
-          {conversation.messages.map((message) => (
-            <article className="admin-message-row" key={message.serverMsgId}>
-              <div>
-                <strong>seq {message.seq}</strong>
-                <span>{message.messageOrigin}</span>
-                {message.agentRunId && <span>{message.agentRunId}</span>}
-              </div>
-              <p>{message.content}</p>
-              <small>{message.senderId}</small>
-            </article>
-          ))}
-        </div>
+      {conversation && (
+        <section className="admin-detail-panel" aria-label="Loaded conversation">
+          <h3>{conversation.conversationId}</h3>
+          {conversation.messages.length === 0 ? (
+            <p className="admin-empty">No messages found</p>
+          ) : (
+            <div className="admin-message-list" aria-label="Conversation messages">
+              {conversation.messages.map((message) => (
+                <article className="admin-message-row" key={message.serverMsgId}>
+                  <div className="admin-message-meta">
+                    <strong>seq {message.seq}</strong>
+                    <span>{message.messageOrigin}</span>
+                    <code>{message.serverMsgId}</code>
+                  </div>
+                  <p>{message.content}</p>
+                  <small>
+                    from {message.senderId}
+                    {message.receiverId ? ` to ${message.receiverId}` : ''}
+                    {message.groupId ? ` in ${message.groupId}` : ''}
+                  </small>
+                  <small>{formatAdminTimestamp(message.createdAt || message.sendTime)}</small>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+      {!conversation && !loading && !error && (
+        <p className="admin-empty">Enter a conversation id or pick one from the list above.</p>
       )}
     </div>
   );
@@ -782,8 +615,8 @@ function renderUsers({
   onSearch,
   onOpenUser,
   onOpenConversation,
-  testAccountIdentifier,
-  setTestAccountIdentifier,
+  testAccountInput,
+  setTestAccountInput,
   testAccountDisplayName,
   setTestAccountDisplayName,
   testAccountPassword,
@@ -804,8 +637,8 @@ function renderUsers({
   onSearch: (event: FormEvent<HTMLFormElement>) => void;
   onOpenUser: (user: AdminUser) => void;
   onOpenConversation: (conversationID: string) => void;
-  testAccountIdentifier: string;
-  setTestAccountIdentifier: (value: string) => void;
+  testAccountInput: string;
+  setTestAccountInput: (value: string) => void;
   testAccountDisplayName: string;
   setTestAccountDisplayName: (value: string) => void;
   testAccountPassword: string;
@@ -818,12 +651,19 @@ function renderUsers({
   return (
     <div className="admin-page">
       <header className="admin-page-header">
-        <h2>User Inspector</h2>
+        <div>
+          <h2>User Inspector</h2>
+          <p className="admin-page-copy">按 email 或 public user id（hum_...）查询；展示的 user id 一律是 public id。</p>
+        </div>
       </header>
       <form className="admin-inline-form" onSubmit={onSearch}>
         <label>
-          <span>User query</span>
-          <input value={userQuery} onChange={(event) => setUserQuery(event.target.value)} />
+          <span>Email or user ID</span>
+          <input
+            value={userQuery}
+            onChange={(event) => setUserQuery(event.target.value)}
+            placeholder="alice@test.local 或 hum_..."
+          />
         </label>
         <button type="submit" className="admin-primary-button">
           <Search aria-hidden="true" size={16} />
@@ -833,14 +673,14 @@ function renderUsers({
       <section className="admin-detail-panel" role="region" aria-label="Create test account">
         <h3>Create test account</h3>
         <p className="admin-hint">
-          测试账户不绑定邮箱，identifier+密码直接登录；同名重复创建会重置该测试账户的密码。
+          按 email 创建测试账户：可填完整邮箱，或只填名称（服务端补成 &lt;name&gt;@test.local）。同邮箱重复创建会重置该测试账户的密码。
         </p>
         <form className="admin-inline-form" onSubmit={onCreateTestAccount}>
           <label>
-            <span>Identifier</span>
+            <span>Email or name</span>
             <input
-              value={testAccountIdentifier}
-              onChange={(event) => setTestAccountIdentifier(event.target.value)}
+              value={testAccountInput}
+              onChange={(event) => setTestAccountInput(event.target.value)}
               placeholder="test_user1"
             />
           </label>
@@ -867,8 +707,10 @@ function renderUsers({
         {testAccountError && <p className="admin-error">{testAccountError}</p>}
         {testAccountResult && (
           <dl className="admin-definition-grid" aria-label="Test account credentials">
-            <dt>Identifier</dt>
-            <dd>{testAccountResult.user.identifier}</dd>
+            <dt>Email</dt>
+            <dd>{testAccountResult.user.email}</dd>
+            <dt>User ID</dt>
+            <dd><code>{testAccountResult.user.userId}</code></dd>
             <dt>Password</dt>
             <dd>
               <code>{testAccountResult.password}</code>（仅本次显示，请立即保存）
@@ -880,20 +722,26 @@ function renderUsers({
       </section>
       {loading && <p className="admin-status">Loading user data</p>}
       {error && <p className="admin-error">{error}</p>}
-      {userResults && userResults.users.length === 0 && !userDetail && <p className="admin-empty">No users found</p>}
+      {!loading && !error && userResults && userResults.users.length === 0 && !userDetail && (
+        <p className="admin-empty">No users found</p>
+      )}
       {userResults && userResults.users.length > 0 && (
         <div className="admin-table" role="table" aria-label="User browse results">
-          <TableHeader className="admin-row-user" labels={['Display name', 'Identifier', 'Type', 'Profile', 'Created / Updated']} />
+          <TableHeader
+            className="admin-row-user"
+            labels={['Display name', 'Email', 'User ID', 'Type', 'Profile', 'Created / Updated']}
+          />
           {userResults.users.map((user) => (
             <button
               type="button"
               className="admin-row admin-row-user"
               key={user.userId}
               onClick={() => onOpenUser(user)}
-              aria-label={`Open ${user.identifier}`}
+              aria-label={`Open ${user.email}`}
             >
               <span>{displayUserName(user)}</span>
-              <span>{user.identifier}</span>
+              <span>{user.email}</span>
+              <span><code>{user.userId}</code></span>
               <span>{user.accountType}</span>
               <span>{user.region || user.gender || 'No profile metadata'}</span>
               <span>{user.createdAt || user.updatedAt || 'No timestamp'}</span>
@@ -902,11 +750,13 @@ function renderUsers({
         </div>
       )}
       {userDetail && (
-        <section className="admin-detail-panel">
-          <h3>{userDetail.user.displayName || userDetail.user.identifier}</h3>
+        <section className="admin-detail-panel" aria-label="User detail">
+          <h3>{userDetail.user.displayName || userDetail.user.email}</h3>
           <dl className="admin-definition-grid">
-            <dt>Identifier</dt>
-            <dd>{userDetail.user.identifier}</dd>
+            <dt>Email</dt>
+            <dd>{userDetail.user.email}</dd>
+            <dt>User ID</dt>
+            <dd><code>{userDetail.user.userId}</code></dd>
             <dt>Type</dt>
             <dd>{userDetail.user.accountType}</dd>
             <dt>Region</dt>
@@ -915,18 +765,19 @@ function renderUsers({
         </section>
       )}
       {userFriends && (
-        <section className="admin-detail-panel">
+        <section className="admin-detail-panel" aria-label="Accepted friends">
           <h3>Friends</h3>
           {userFriends.friends.length === 0 ? (
             <p className="admin-empty">No accepted friends</p>
           ) : (
             <div className="admin-table" role="table" aria-label="Accepted friends">
-              <TableHeader labels={['Friend', 'Status']} />
+              <TableHeader labels={['Friend', 'User ID', 'Status']} />
               {userFriends.friends.map((friend) => (
-              <div className="admin-row-static" key={friend.friendId}>
-                <span>{friend.friend?.identifier || friend.friendId}</span>
-                <span>{friend.status}</span>
-              </div>
+                <div className="admin-row-static" key={friend.friendId}>
+                  <span>{friend.friend?.email || friend.friendId}</span>
+                  <span><code>{friend.friendId}</code></span>
+                  <span>{friend.status}</span>
+                </div>
               ))}
             </div>
           )}
@@ -941,16 +792,16 @@ function renderUsers({
             <div className="admin-table" role="table" aria-label="User conversation list">
               <TableHeader labels={['Conversation ID', 'Max seq']} />
               {userConversations.conversations.map((conversation) => (
-              <button
-                type="button"
-                className="admin-row"
-                key={conversation.conversationId}
-                onClick={() => onOpenConversation(conversation.conversationId)}
-                aria-label={`Open ${conversation.conversationId}`}
-              >
-                <span>{conversation.conversationId}</span>
-                <span>max seq {conversation.maxSeq}</span>
-              </button>
+                <button
+                  type="button"
+                  className="admin-row"
+                  key={conversation.conversationId}
+                  onClick={() => onOpenConversation(conversation.conversationId)}
+                  aria-label={`Open ${conversation.conversationId}`}
+                >
+                  <span>{conversation.conversationId}</span>
+                  <span>max seq {conversation.maxSeq}</span>
+                </button>
               ))}
             </div>
           )}
@@ -960,104 +811,11 @@ function renderUsers({
   );
 }
 
-function formatTaskReportDuration(seconds?: number) {
-  if (!seconds) return 'n/a';
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  const remainingSeconds = seconds % 60;
-  if (minutes < 60) return remainingSeconds ? `${minutes}m ${remainingSeconds}s` : `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  const remainingMinutes = minutes % 60;
-  return remainingMinutes ? `${hours}h ${remainingMinutes}m` : `${hours}h`;
-}
-
-function renderTaskReports({
-  items,
-  outcomeFilter,
-  setOutcomeFilter,
-  loading,
-  error,
-  onReload,
-}: {
-  items: AdminTaskReport[];
-  outcomeFilter: string;
-  setOutcomeFilter: (value: string) => void;
-  loading: boolean;
-  error: string;
-  onReload: (outcome?: string) => void;
-}) {
-  return (
-    <div className="admin-page">
-      <header className="admin-page-header">
-        <div>
-          <h2>Task Reports</h2>
-          <p className="admin-page-copy">Hermes/Codex task reports published by hermes-task-report.py for task management.</p>
-        </div>
-        <button type="button" className="admin-secondary-button" onClick={() => onReload(outcomeFilter)} disabled={loading}>
-          <RefreshCw aria-hidden="true" size={16} />
-          Refresh reports
-        </button>
-      </header>
-      <form
-        className="admin-filter-bar"
-        onSubmit={(event) => {
-          event.preventDefault();
-          onReload(outcomeFilter);
-        }}
-      >
-        <label>
-          Outcome
-          <select value={outcomeFilter} onChange={(event) => setOutcomeFilter(event.target.value)}>
-            <option value="">All</option>
-            <option value="success">success</option>
-            <option value="failed">failed</option>
-            <option value="blocked">blocked</option>
-          </select>
-        </label>
-        <button type="submit" className="admin-primary-button" disabled={loading}>
-          <CheckSquare aria-hidden="true" size={16} />
-          Apply
-        </button>
-      </form>
-      {loading && <p className="admin-status">Loading task reports</p>}
-      {error && <p className="admin-error">{error}</p>}
-      {!loading && items.length === 0 && <p className="admin-empty">No task reports yet</p>}
-      {items.length > 0 && (
-        <div className="admin-table admin-task-report-table" role="table" aria-label="Task report list">
-          <TableHeader labels={['Task', 'Outcome', 'Issue / PR', 'Duration', 'Blockers / evidence']} />
-          {items.map((report) => (
-            <article className="admin-row admin-task-report-row" role="row" key={report.taskId}>
-              <span>
-                <strong>{report.taskId}</strong>
-                <small>{report.agent}{report.codexSessionId ? ` · ${report.codexSessionId}` : ''}</small>
-                <small>{report.branch || report.commit || report.repo}</small>
-              </span>
-              <span>{report.outcome}</span>
-              <span>
-                {report.issueUrl ? <a href={report.issueUrl} target="_blank" rel="noreferrer">Issue {report.issueNumber || ''}</a> : 'No issue'}
-                {report.prUrl && <a href={report.prUrl} target="_blank" rel="noreferrer">PR</a>}
-              </span>
-              <span>
-                {formatTaskReportDuration(report.durationSeconds)}
-                {report.tokensUsed ? <small>{report.tokensUsed} tokens</small> : null}
-              </span>
-              <span>
-                {report.blockers.length > 0 ? <small>Blockers: {report.blockers.join('; ')}</small> : <small>No blockers</small>}
-                {report.evidence.length > 0 ? <small>Evidence: {report.evidence.join('; ')}</small> : null}
-                {report.wouldMorePermissionHelp ? <small>Permission help: {report.wouldMorePermissionHelp}</small> : null}
-              </span>
-            </article>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function renderFeedback({
   statusFilter,
   setStatusFilter,
   items,
+  loaded,
   selectedFeedback,
   updateStatus,
   setUpdateStatus,
@@ -1065,6 +823,7 @@ function renderFeedback({
   setAdminNote,
   loading,
   error,
+  notice,
   attachmentURLs,
   attachmentError,
   onReload,
@@ -1074,6 +833,7 @@ function renderFeedback({
   statusFilter: string;
   setStatusFilter: (value: string) => void;
   items: AdminFeedback[];
+  loaded: boolean;
   selectedFeedback: AdminFeedback | null;
   updateStatus: string;
   setUpdateStatus: (value: string) => void;
@@ -1081,6 +841,7 @@ function renderFeedback({
   setAdminNote: (value: string) => void;
   loading: boolean;
   error: string;
+  notice: string;
   attachmentURLs: Record<string, string>;
   attachmentError: string;
   onReload: (status: string) => void;
@@ -1121,9 +882,9 @@ function renderFeedback({
         </button>
       </form>
       {loading && <p className="admin-status">Loading feedback</p>}
-      {error === '反馈已更新' ? <p className="admin-status" role="status">{error}</p> : null}
-      {error && error !== '反馈已更新' ? <p className="admin-error">{error}</p> : null}
-      {items.length === 0 && !loading && !error ? (
+      {notice ? <p className="admin-status" role="status">{notice}</p> : null}
+      {error ? <p className="admin-error">{error}</p> : null}
+      {!loading && !error && loaded && items.length === 0 ? (
         <section className="admin-empty admin-feedback-empty" aria-label="Empty feedback state">
           <Inbox aria-hidden="true" size={24} />
           <div>
@@ -1146,7 +907,7 @@ function renderFeedback({
               <span>{item.title}</span>
               <span>{item.category}</span>
               <span className={`admin-status-pill admin-status-${item.status}`}>{statusLabel(item.status)}</span>
-              <span>{item.userId}</span>
+              <span><code>{item.userId}</code></span>
               <span>{item.createdAt}</span>
             </button>
           ))}
@@ -1163,7 +924,7 @@ function renderFeedback({
             <dt>Category</dt>
             <dd>{selectedFeedback.category}</dd>
             <dt>User</dt>
-            <dd>{selectedFeedback.userId}</dd>
+            <dd><code>{selectedFeedback.userId}</code></dd>
             <dt>Created</dt>
             <dd>{selectedFeedback.createdAt}</dd>
             {selectedFeedback.contact ? (
@@ -1278,7 +1039,7 @@ function statusLabel(status: string) {
 }
 
 function displayUserName(user: AdminUser) {
-  return user.displayName || user.name || user.identifier;
+  return user.displayName || user.name || user.email;
 }
 
 function conversationSummary(conversation: AdminConversation) {

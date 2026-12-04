@@ -5,15 +5,23 @@ metadata:
   namespace: agents-im
 data:
   AGENTS_IM_ENV: "production"
+  # 精简中间件全部在集群内（4GB 单机 k3s）：PostgreSQL + Redis + Loki + Alloy。
+  # DATABASE_URL 含密码，因此放在 agents-im-secrets（configmap 重复定义会被 secretRef 覆盖），
+  # 值固定为 postgres://agents_im:<password>@postgres.agents-im.svc.cluster.local:5432/agents_im?sslmode=disable
+  # 库名/用户与 deploy/k8s/middleware/postgres.yaml 读取的 secret keys 对齐。
   REDIS_ADDR: "redis.agents-im.svc.cluster.local:6379"
   REDIS_DB: "0"
-  AGENTS_IM_TRACING_ENABLED: "true"
-  AGENTS_IM_OTLP_ENDPOINT: "otel-collector.agents-im.svc.cluster.local:4317"
+  # 对象存储走腾讯云 COS（S3 兼容）；endpoint/bucket/AK 等敏感值在 agents-im-secrets。
+  # COS 需要 virtual-hosted-style bucket 寻址。
+  OBJECT_STORAGE_BUCKET_LOOKUP: "virtual"
+  # 可观测性只保留日志（Loki + Alloy，7 天保留）；tracing/metrics/LLM 观测关闭。
+  AGENTS_IM_TRACING_ENABLED: "false"
+  AGENTS_IM_OTLP_ENDPOINT: ""
   AGENTS_IM_OTLP_PROTOCOL: "grpc"
   AGENTS_IM_TRACING_SAMPLER_RATIO: "1.0"
-  AGENTS_IM_TRACE_UI_BASE_URL: "https://grafana.agenticim.xyz"
+  # Grafana 已移除（无日志 UI）；该变量仅为 tracing 关闭状态下的历史兼容，不会生成 trace 链接。
   # Per-environment exact browser origins. Gray/staging overlays should set their own comma-separated origins.
-  GATEWAY_WS_ALLOWED_ORIGINS: "https://agenticim.xyz"
+  GATEWAY_WS_ALLOWED_ORIGINS: "https://agenticim.xyz,https://agtim.xyz"
   # Browser-native WebSocket uses /ws?token=[REDACTED] on the configured production origin.
   GATEWAY_WS_ALLOW_QUERY_TOKEN: "true"
   GATEWAY_WS_PING_INTERVAL_SECONDS: "30"
@@ -28,14 +36,16 @@ data:
   LLM_OBSERVABILITY_BACKEND: "noop"
   LLM_OBSERVABILITY_CAPTURE_OUTPUT: "false"
   LLM_OBSERVABILITY_MAX_OUTPUT_BYTES: "2048"
-  LANGFUSE_HOST: "https://langfuse.agenticim.xyz"
-  PYTHON_EXECUTOR_BACKEND: "k8s"
+  # Python 代码执行工具关闭（pkg/pythonexec 只剩 disabled/k8s 两种后端）。
+  # 不再配置 PYTHON_EXECUTOR_K8S_*：sandbox 镜像/RBAC 均不随本清单部署。
+  PYTHON_EXECUTOR_BACKEND: "disabled"
   PYTHON_EXECUTOR_DEFAULT_TIMEOUT_SECONDS: "10"
   PYTHON_EXECUTOR_MAX_TIMEOUT_SECONDS: "30"
   PYTHON_EXECUTOR_DEFAULT_MEMORY_MIB: "256"
   PYTHON_EXECUTOR_MAX_MEMORY_MIB: "256"
   PYTHON_EXECUTOR_MAX_OUTPUT_BYTES: "65536"
-  PYTHON_EXECUTOR_K8S_NAMESPACE: "agent-python-sandbox"
-  PYTHON_EXECUTOR_K8S_IMAGE: "ghcr.io/wujunhui99/agents_im/python-sandbox:20260520100437-a8f2509b061c"
-  PYTHON_EXECUTOR_K8S_SERVICE_ACCOUNT_NAME: "python-executor-controller"
-  PYTHON_EXECUTOR_K8S_RUNTIME_CLASS_NAME: ""
+  # Google 人类登录（issue #704）：Client ID 与回调地址是公开配置；client secret
+  # 在 agents-im-secrets。两项都空时 oauth 的 /auth/google/* 返回 503。
+  GOOGLE_CLIENT_ID: "771247481758-l3p445ff8pb0o9vmqn9ngpbra3vth4tu.apps.googleusercontent.com"
+  GOOGLE_REDIRECT_URL: "https://agtim.xyz/auth/google/callback"
+  GOOGLE_COMPLETE_URL: "https://agtim.xyz/auth/google/complete"

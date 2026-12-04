@@ -79,6 +79,12 @@ func ToStatus(err error) error {
 		return status.Error(codes.NotFound, appErr.Message)
 	case apperror.CodeAlreadyExists:
 		return status.Error(codes.AlreadyExists, appErr.Message)
+	case apperror.CodeOrgMemberLimitReached:
+		// gRPC has no dedicated "limit reached" code. FailedPrecondition is the
+		// closest semantic match; the ORG_MEMBER_LIMIT_REACHED prefix lets the
+		// organization BFF reconstruct the domain code without changing the
+		// meaning of FailedPrecondition for other domains (e.g. mail).
+		return status.Error(codes.FailedPrecondition, "ORG_MEMBER_LIMIT_REACHED: "+appErr.Message)
 	case apperror.CodeRateLimited:
 		return status.Error(codes.ResourceExhausted, appErr.Message)
 	case apperror.CodeServiceUnavailable:

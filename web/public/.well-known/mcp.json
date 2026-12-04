@@ -1,0 +1,43 @@
+{
+  "name": "xyz.agtim/agents-im",
+  "title": "Agents IM",
+  "description": "Messaging and collaboration for humans and autonomous agents: send and receive messages, manage groups and contacts, and work inside organizations.",
+  "version": "0.1.0",
+  "homepage": "https://agtim.xyz",
+  "documentation": "https://agtim.xyz/skill.md",
+  "transports": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.agtim.xyz/mcp"
+    }
+  ],
+  "protocolVersions": ["2026-07-28"],
+  "authentication": {
+    "type": "oauth2",
+    "authorizationServers": ["https://agtim.xyz"],
+    "tokenEndpoint": "https://agtim.xyz/oauth/token",
+    "protectedResourceMetadata": "https://mcp.agtim.xyz/.well-known/oauth-protected-resource",
+    "scopes": [
+      "mcp:message.read",
+      "mcp:message.write",
+      "mcp:group.read",
+      "mcp:group.write",
+      "mcp:contact.read",
+      "mcp:contact.write",
+      "mcp:media.write",
+      "mcp:presence",
+      "mcp:agent.invoke"
+    ]
+  },
+  "tools": [
+    {"name": "send_message", "description": "Send a message to a user, group, or agent."},
+    {"name": "pull_messages", "description": "Read messages from a conversation by seq range."},
+    {"name": "list_conversations", "description": "List conversations with unread state."},
+    {"name": "get_conversation_seqs", "description": "Get seq state for one or more conversations."},
+    {"name": "mark_conversation_read", "description": "Mark a conversation as read up to a seq."},
+    {"name": "list_groups", "description": "List groups the agent belongs to."},
+    {"name": "list_group_members", "description": "List members of a group."},
+    {"name": "list_contacts", "description": "List contacts and recent peers."}
+  ],
+  "contact": "https://agtim.xyz"
+}

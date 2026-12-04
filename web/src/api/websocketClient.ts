@@ -1,14 +1,37 @@
+import {
+  WS_BINARY_SUBPROTOCOL,
+  decodeServerFrame,
+  encodeClientFrame,
+  type DecodedServerItem,
+  type WebSocketAck,
+  type WebSocketCommandEnvelope,
+  type WebSocketProtocolError,
+  type WebSocketServerEvent,
+} from './wsProtocol';
+
+export type {
+  WebSocketAck,
+  WebSocketAckStatus,
+  WebSocketCommandEnvelope,
+  WebSocketProtocolError,
+  WebSocketServerEvent,
+} from './wsProtocol';
+
 export type WebSocketLike = {
   readyState: number;
+  /** Negotiated subprotocol; browsers fill it in once the handshake completes. */
+  protocol?: string;
+  /** Set to "arraybuffer" so binary frames arrive as ArrayBuffer. */
+  binaryType?: string;
   onopen: ((event: Event) => void) | null;
-  onmessage: ((event: MessageEvent<string>) => void) | null;
+  onmessage: ((event: MessageEvent<string | ArrayBuffer>) => void) | null;
   onerror: ((event: Event) => void) | null;
   onclose: ((event: CloseEvent) => void) | null;
-  send(data: string): void;
+  send(data: string | ArrayBuffer): void;
   close(code?: number, reason?: string): void;
 };
 
-export type WebSocketFactory = (url: string) => WebSocketLike;
+export type WebSocketFactory = (url: string, protocols?: string[]) => WebSocketLike;
 
 export type WebSocketCommandName =
   | 'send_message'
@@ -18,29 +41,6 @@ export type WebSocketCommandName =
   | 'heartbeat'
   | (string & {});
 
-export type WebSocketCommandEnvelope<Payload extends object = Record<string, unknown>> = {
-  requestId: string;
-  command: WebSocketCommandName;
-  payload: Payload;
-};
-
-export type WebSocketAckStatus = 'ok' | 'error';
-
-export type WebSocketAck = {
-  requestId: string;
-  type: string;
-  status: WebSocketAckStatus;
-  data?: unknown;
-  error?: {
-    code: string;
-    message: string;
-  };
-};
-
-export type WebSocketServerEvent = {
-  type: string;
-  data?: unknown;
-};
 
 export type WebSocketAuthFailure =
   | {
@@ -71,6 +71,13 @@ export type MessageWebSocketClientOptions = {
   heartbeatIntervalMs?: number;
   heartbeatAckTimeoutMs?: number;
   reconnect?: boolean;
+  /**
+   * Offer the protobuf subprotocol (default true). Set false, or ship
+   * VITE_WS_BINARY=false, to roll a client back to the legacy JSON frames.
+   * The effective encoding is the one the server selected, so an old gateway
+   * that ignores the subprotocol still gets JSON commands.
+   */
+  binary?: boolean;
   reconnectDelayMs?: number;
   maxReconnectDelayMs?: number;
   requestIdFactory?: () => string;
@@ -82,6 +89,8 @@ export type MessageWebSocketClientOptions = {
   onAuthFailure?: (failure: WebSocketAuthFailure) => void;
   onHeartbeatTimeout?: (requestId: string) => void;
   onMalformedMessage?: (data: string) => void;
+  /** Protocol-level binary error event (bad frame, unset command, ...). */
+  onProtocolError?: (error: WebSocketProtocolError) => void;
   onReconnecting?: (attemptNumber: number, delayMs: number) => void;
 };
 
@@ -95,6 +104,8 @@ export class MessageWebSocketClient {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectDelay = 0;
   private reconnectAttempt = 0;
+  /** Flipped on open once the server confirms the binary subprotocol. */
+  private useBinary = false;
 
   constructor(private readonly options: MessageWebSocketClientOptions) {
     this.reconnectDelay = options.reconnectDelayMs ?? 1000;
@@ -105,8 +116,13 @@ export class MessageWebSocketClient {
       return;
     }
 
-    const socket = this.getFactory()(this.buildUrl());
+    const protocols = this.options.binary === false ? undefined : [WS_BINARY_SUBPROTOCOL];
+    const socket = protocols ? this.getFactory()(this.buildUrl(), protocols) : this.getFactory()(this.buildUrl());
+    socket.binaryType = 'arraybuffer';
     socket.onopen = (event) => {
+      // The negotiated protocol is final only after the handshake. An old
+      // gateway simply ignores the offer (protocol ""), keeping JSON frames.
+      this.useBinary = this.options.binary !== false && socket.protocol === WS_BINARY_SUBPROTOCOL;
       this.reconnectDelay = this.options.reconnectDelayMs ?? 1000;
       this.reconnectAttempt = 0;
       this.startHeartbeat();
@@ -139,7 +155,7 @@ export class MessageWebSocketClient {
       throw new Error('WebSocket is not connected');
     }
 
-    this.socket.send(JSON.stringify(envelope));
+    this.sendEnvelope(envelope);
   }
 
   close(code?: number, reason?: string) {
@@ -195,7 +211,19 @@ export class MessageWebSocketClient {
     return url.toString();
   }
 
-  private handleMessage(data: string) {
+  private handleMessage(data: string | ArrayBuffer) {
+    if (typeof data === 'string') {
+      this.handleTextMessage(data);
+      return;
+    }
+    if (data instanceof ArrayBuffer) {
+      this.handleBinaryMessage(data);
+      return;
+    }
+    this.options.onMalformedMessage?.(String(data));
+  }
+
+  private handleTextMessage(data: string) {
     const parsed = parseJsonObject(data);
     if (!parsed) {
       this.options.onMalformedMessage?.(data);
@@ -203,34 +231,89 @@ export class MessageWebSocketClient {
     }
 
     if (isAckEnvelope(parsed)) {
-      const ack = normalizeAck(parsed);
-      this.handleAck(ack);
-      if (isAuthFailureAck(ack)) {
-        this.closed = true;
-        this.clearReconnectTimer();
-        this.options.onAuthFailure?.({
-          source: 'ack',
-          code: ack.error?.code ?? '',
-          message: ack.error?.message ?? '',
-        });
-      }
-      this.options.onAck?.(ack);
+      this.dispatchAck(normalizeAck(parsed));
       return;
     }
 
     if (typeof parsed.type === 'string') {
-      const event = {
+      this.dispatchServerEvent({
         type: parsed.type,
         data: parsed.data,
-      };
-      if (isAuthFailureServerEvent(event)) {
-        this.closed = true;
-        this.clearReconnectTimer();
-        this.options.onAuthFailure?.({ source: 'event', type: event.type, data: event.data });
-        return;
-      }
-      this.options.onEvent?.(event);
+      });
     }
+  }
+
+  /**
+   * One binary ServerFrame may carry several events: the gateway coalesces a
+   * 10–20ms flush window into repeated ServerEvent entries. Items are dispatched
+   * in wire order, so the client observes the same message order as JSON frames.
+   */
+  private handleBinaryMessage(data: ArrayBuffer) {
+    let items: DecodedServerItem[];
+    try {
+      items = decodeServerFrame(data);
+    } catch (error) {
+      this.options.onMalformedMessage?.(error instanceof Error ? error.message : 'invalid binary websocket frame');
+      return;
+    }
+
+    for (const item of items) {
+      if (item.kind === 'ack') {
+        this.dispatchAck(item.ack);
+        continue;
+      }
+      if (item.kind === 'event') {
+        this.dispatchServerEvent(item.event);
+        continue;
+      }
+      this.dispatchProtocolError(item.error);
+    }
+  }
+
+  private dispatchAck(ack: WebSocketAck) {
+    this.handleAck(ack);
+    if (isAuthFailureAck(ack)) {
+      this.closed = true;
+      this.clearReconnectTimer();
+      this.options.onAuthFailure?.({
+        source: 'ack',
+        code: ack.error?.code ?? '',
+        message: ack.error?.message ?? '',
+      });
+    }
+    this.options.onAck?.(ack);
+  }
+
+  private dispatchServerEvent(event: WebSocketServerEvent) {
+    if (isAuthFailureServerEvent(event)) {
+      this.closed = true;
+      this.clearReconnectTimer();
+      this.options.onAuthFailure?.({ source: 'event', type: event.type, data: event.data });
+      return;
+    }
+    this.options.onEvent?.(event);
+  }
+
+  private dispatchProtocolError(error: WebSocketProtocolError) {
+    const text = `${error.code} ${error.message}`;
+    if (isAuthFailureText(text)) {
+      this.closed = true;
+      this.clearReconnectTimer();
+      this.options.onAuthFailure?.({ source: 'event', type: 'protocol_error', data: error });
+      return;
+    }
+    this.options.onProtocolError?.(error);
+  }
+
+  private sendEnvelope<Payload extends object>(envelope: WebSocketCommandEnvelope<Payload>) {
+    if (!this.socket || this.socket.readyState !== 1) {
+      throw new Error('WebSocket is not connected');
+    }
+    if (this.useBinary) {
+      this.socket.send(encodeClientFrame(envelope));
+      return;
+    }
+    this.socket.send(JSON.stringify(envelope));
   }
 
   private startHeartbeat() {
@@ -262,13 +345,11 @@ export class MessageWebSocketClient {
 
     const requestId = this.nextHeartbeatRequestId();
     this.pendingHeartbeatRequestId = requestId;
-    this.socket.send(
-      JSON.stringify({
-        requestId,
-        command: 'heartbeat',
-        payload: {},
-      }),
-    );
+    this.sendEnvelope({
+      requestId,
+      command: 'heartbeat',
+      payload: {},
+    });
     this.heartbeatAckTimer = setTimeout(() => {
       if (this.pendingHeartbeatRequestId === requestId) {
         this.handleHeartbeatTimeout(requestId);

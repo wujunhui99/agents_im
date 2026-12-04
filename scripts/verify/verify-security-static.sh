@@ -25,11 +25,11 @@ fi
 # Production Go code must not directly execute shell/python commands.
 forbid_match "production Go code must not directly execute shell or python commands" \
   -n '"os/exec"|exec\.Command|CommandContext\(|"(/bin/bash|/bin/sh|bash|sh|python|python3)"' \
-  service/msggateway service/msgtransfer service/push --glob '*.go' --glob '!*_test.go'
+  service/api-gateway service/msg-gateway pkg/gateway --glob '*.go' --glob '!*_test.go'
 
 # Header-based current-user auth is forbidden; tests must use Bearer JWT or an explicit reject helper.
 forbid_match "production API/code still contains header-based current user auth" \
-  -n "X-User-Id|CurrentUserID|currentUserID" service/msggateway service/msgtransfer service/msg service/agent
+  -n "X-User-Id|CurrentUserID|currentUserID" service/api-gateway service/msg-gateway pkg/gateway service/msg
 
 legacy_x_user_id_sets="$(rg -n 'Header\.Set\("X-User-Id"' tests || true)"
 if [[ -n "$legacy_x_user_id_sets" ]]; then
@@ -42,22 +42,26 @@ if [[ -n "$legacy_x_user_id_sets" ]]; then
 fi
 
 # Observability helpers must not log/inspect secrets, auth headers, bodies, or query strings.
+# redact_log.go is the one deliberate place that names credential keys: it masks
+# them before any writer sees the line, so it is excluded from this scan.
 forbid_match "observability helpers must not log or inspect secrets, auth headers, bodies, or query strings" \
-  -n "RequestURI|RawQuery|DumpRequest|Authorization|password|token" pkg/observability
+  -n "RequestURI|RawQuery|DumpRequest|Authorization|password|token" pkg/observability \
+  --glob '!redact_log.go' --glob '!redact_log_test.go' 
 
 # Forbidden auth-secret fields must not leak into service / data-layer / message-contract source.
 # 顶层 internal/{servicecontext,repository} 已随 #618 退役；共享鉴权运行时在 pkg/authruntime，
 # 数据层在各 service/<domain>/rpc/internal/model（goctl）。
 forbid_match "forbidden auth secret field found in service source" \
   -n "password|password_hash|verification_code|oauth_token|credential" \
-  service/user/api/user.api service/user/rpc/user.proto service/user/api/user.go \
-  service/user/rpc pkg/authruntime
+  service/api-gateway/api/user.api \
+  service/api-gateway/main.go service/msg-gateway/main.go \
+  service/identity/rpc/internal/user service/identity/rpc/userclient
 
 forbid_match "forbidden auth secret field found in data-layer source" \
   -n "password|password_hash|verification_code|oauth_token|credential" \
-  service/user/rpc/internal/model service/msg/rpc/internal/model
+  service/identity/rpc/internal/user/model service/msg/rpc/internal/model
 
 forbid_match "forbidden auth secret field found in message contract source" \
   -n "password|password_hash|verification_code|oauth_token|credential" \
-  service/msg/api/msg.api service/msg/rpc/msg.proto \
+  service/api-gateway/api/msg.api \
   service/msg/rpc/internal/model/messages_model.go

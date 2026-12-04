@@ -30,9 +30,8 @@ import (
 //
 // Hard rule (D16 解析纪律): facet bits may ONLY be read through AccountFacet /
 // IsAgent / IsAgentAccountID in this package — no scattered bit
-// arithmetic in services. Only positions that genuinely need it (msgtransfer
-// toPush filtering, agent-rpc trigger final judgment, admin/debug tooling) may
-// branch on it.
+// arithmetic in services. Only positions that genuinely need it (delivery
+// fanout filtering, trigger final judgment, admin/debug tooling) may branch on it.
 const (
 	// accountEpochMs is 2026-01-01T00:00:00Z, shared with snowflake.go.
 	accountEpochMs = int64(1767225600000)
@@ -89,7 +88,7 @@ func IsAgent(id int64) bool {
 // IsAgentAccountID reports whether the decimal-string account id carries the
 // agent facet. Non-numeric / non-positive ids return false (treated as
 // non-agent, the pre-D16 behavior). This is the string-transport entrypoint
-// used by msgtransfer toPush filtering and agent trigger judgment.
+// used by delivery fan-out filtering.
 func IsAgentAccountID(id string) bool {
 	parsed, err := strconv.ParseInt(strings.TrimSpace(id), 10, 64)
 	if err != nil || parsed <= 0 {

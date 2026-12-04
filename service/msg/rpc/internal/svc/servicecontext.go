@@ -6,15 +6,32 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
+	"github.com/redis/go-redis/v9"
 	appconfig "github.com/wujunhui99/agents_im/pkg/config"
+	"github.com/wujunhui99/agents_im/pkg/gateway/gatewayclient"
 	"github.com/wujunhui99/agents_im/pkg/idgen"
-	"github.com/wujunhui99/agents_im/pkg/messaging"
-	"github.com/wujunhui99/agents_im/service/groups/rpc/groupsclient"
-	"github.com/wujunhui99/agents_im/service/media/rpc/mediaclient"
+	"github.com/wujunhui99/agents_im/pkg/observability"
+	"github.com/wujunhui99/agents_im/pkg/publicid/pg"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/asyncwrite"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/config"
+	domainerrors "github.com/wujunhui99/agents_im/service/msg/rpc/internal/domain/errors"
+	domainmodel "github.com/wujunhui99/agents_im/service/msg/rpc/internal/domain/model"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/friendsrpc"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/groupsrpc"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/membercache"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/model"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/pipeline"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/publicmap"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/rediscache"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/relationcache"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/stateapply"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/writebatch"
+	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
+	"github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
+	"github.com/wujunhui99/agents_im/service/social/rpc/groupsclient"
 	"github.com/zeromicro/go-zero/core/stores/postgres"
 	"github.com/zeromicro/go-zero/zrpc"
 )
@@ -31,11 +48,22 @@ const (
 
 // MsgHintForChatType 返回 message_id 中段最高位的路由 hint：单聊=1，群聊=0（EPIC #527 §0，
 // 供 media 等下游无需查库即可判出单/群）。
-func MsgHintForChatType(chatType string) int64 {
+func MsgHintForChatType(chatType string) int {
 	if chatType == model.ChatTypeSingle {
 		return msgHintSingle
 	}
 	return msgHintGroup
+}
+
+// PublicIDDirectory is the msg-rpc view of the shared public-id read model: it
+// resolves foreign refs (account/group/message) and batch-maps internal ids to
+// public ids. An interface keeps hand-built test contexts free of a real DB.
+type PublicIDDirectory interface {
+	publicmap.Directory
+	Account(ctx context.Context, ref string) (publicidpg.Resolved, error)
+	Group(ctx context.Context, ref string) (publicidpg.Resolved, error)
+	Message(ctx context.Context, ref string) (publicidpg.Resolved, error)
+	Media(ctx context.Context, ref string) (publicidpg.Resolved, error)
 }
 
 type ServiceContext struct {
@@ -49,27 +77,61 @@ type ServiceContext struct {
 	// MsgIDGen 发 message_id 雪花 bigint（EPIC #527 §0：HintBits=1 区分单/群，含机器位防同毫秒碰撞）。
 	MsgIDGen *idgen.RoutedFlake
 
-	// 跨域鉴权：群成员解析经属主 groups-rpc（#617）、附件校验经属主 media-rpc（#533）。
-	// 均为单向叶子调用（msg-rpc → groups/media-rpc），不成环。
-	Groups groupsrpc.GroupMemberLister
-	Media  MessageMediaValidator
+	// 跨域鉴权：群成员解析经属主 groups-rpc（#617）、单聊好友校验经属主 friends-rpc
+	//（#704 P0-3）、附件校验经属主 media-rpc（#533）。均为单向叶子调用
+	// （msg-rpc → social/resource-rpc），不成环。
+	Groups  groupsrpc.GroupMemberLister
+	Friends friendsrpc.FriendshipChecker
+	Media   MessageMediaValidator
+	// MediaURLs 批量签发消息附件 presigned URL（读路径，短 TTL；失败时消息不带 URL，
+	// 客户端回退到单条下载端点）。
+	MediaURLs MediaURLSigner
 
-	// Kafka 写路径（03 §9 B2/B3b）：SendMessage 只 publish msg.toTransfer.v1。
-	// B3b 起旧 PG 同步写路径已退役，Kafka 是唯一写链路（缺配置启动失败）。
-	// AI 托管已整体迁出至属主 agent-rpc（#340，D15 step ④）：msg-rpc 不再跑 agent
-	// runtime、不消费 agent.trigger.v1、不持 AI 托管开关——AI 消息经 agent-rpc 的
-	// imadapter 以普通 SendMessage gRPC 写回，走与人类消息完全相同的本写路径。
-	KafkaBrokers []string
-	Producer     EventPublisher
+	// Gateway 是下行推送 gRPC 客户端（headless 全实例广播）；Pipeline 是同步持久化
+	// 之后的进程内异步投递队列（target-architecture-v2 §5）。
+	Gateway  *gatewayclient.Client
+	Pipeline *pipeline.Pipeline
+
+	// StateApplier 是两阶段写的异步状态落库实现（issue #704 P1）。它是 Pipeline 的
+	// state lane 后端，同时在 state lane 排不进时被 logic 同步调用（fail-safe）。
+	StateApplier *stateapply.Applier
+
+	// WriteBatcher 是写关键路径的同会话组提交实现（issue #704 P1 剩余项）：
+	// 一批并发发送共用一次 seq 区间分配 + 一条多行 insert。
+	WriteBatcher *writebatch.Batcher
+
+	// 进程内共享的 Redis 连接（群成员 / 单聊关系缓存）。未配置时为 nil，缓存禁用。
+	RedisClient *redis.Client
+
+	// AsyncWrite（issue #704，MESSAGES_ASYNC_WRITE=redis-stream）：
+	// AsyncProducer 是 SendMessage 的 seq-less 生产端（nil = 同步路径）；
+	// AsyncConsumer 是每分片一个 goroutine 的落库/推送消费者。
+	AsyncProducer *asyncwrite.Producer
+	AsyncConsumer *asyncwrite.Consumer
+
+	// PublicIDs 是 issue #704 的过渡读模型：把消息里的跨域内部 id（sender/
+	// receiver/group/trigger）映射成对外 public_id。所有服务共用一个 Postgres，
+	// 这里只读 accounts/groups/messages 的 public_id 列，不写、不成环。
+	Directory PublicIDDirectory
+	PublicMap *publicmap.Enricher
+
+	// app 是懒组装的 application 层（composition root，见 App）。
+	appMu sync.Mutex
+	app   *Application
 }
 
 func NewServiceContext(c config.Config) *ServiceContext {
 	conn := postgres.New(c.DataSource)
+	directory := publicidpg.New(conn)
 
 	msgIDGen, err := newMsgIDGenerator(c.Snowflake)
 	if err != nil {
 		log.Fatalf("build message id generator: %v", err)
 	}
+
+	// 异步写开关（issue #704）：默认关闭。开关解析放在最前面，配置写错立即失败，
+	// 不会在连完 gateway / DB 之后才发现。
+	asyncConfig, asyncEnabled := resolveAsyncWriteConfig(c.AsyncWrite)
 
 	// 群成员鉴权经属主 groups-rpc ListMembers（#617，脱 internal GroupsLogic 直读 groups 表；
 	// 单向叶子调用，不成环）。
@@ -82,34 +144,482 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	}
 	groupsClient := groupsrpc.NewClient(groupsclient.NewGroups(groupsRPCClient))
 
-	// 图片/文件附件校验经属主 media-rpc（#533，脱 internal/mediavalidate 直读 media_objects）。
-	if !hasRPCClientConfig(c.MediaRPC) {
-		log.Fatalf("msg-rpc requires media rpc client config (MediaRPC)")
+	// friends.v1 由 social-rpc 同进程提供（与 groups.v1 同端口）；未单独配置时复用
+	// GroupsRPC 的连接参数，避免多一份端点漂移（issue #704 P0-3）。
+	friendsRPCConf := c.FriendsRPC
+	if !hasRPCClientConfig(friendsRPCConf) {
+		friendsRPCConf = c.GroupsRPC
 	}
-	mediaRPCClient, err := zrpc.NewClient(c.MediaRPC)
+	if !hasRPCClientConfig(friendsRPCConf) {
+		log.Fatalf("msg-rpc requires friends rpc client config (FriendsRPC or GroupsRPC)")
+	}
+	friendsRPCClient, err := zrpc.NewClient(friendsRPCConf)
+	if err != nil {
+		log.Fatalf("build friends rpc client: %v", err)
+	}
+	friendsClient := friendsrpc.NewClient(friendsclient.NewFriends(friendsRPCClient))
+
+	// 图片/文件附件校验经属主 media-rpc（#533，脱 internal/mediavalidate 直读 media_objects）。
+	if !hasRPCClientConfig(c.ResourceRPC) {
+		log.Fatalf("msg-rpc requires media rpc client config (ResourceRPC)")
+	}
+	mediaRPCClient, err := zrpc.NewClient(c.ResourceRPC)
 	if err != nil {
 		log.Fatalf("build media rpc client: %v", err)
 	}
-	mediaValidator := newMediaRPCMessageValidator(mediaclient.NewMedia(mediaRPCClient))
+	mediaClient := mediaclient.NewMedia(mediaRPCClient)
+	mediaValidator := newResourceRPCMessageValidator(mediaClient)
 
-	kafkaBrokers := resolveKafkaBrokers(c)
-	producer, err := messaging.NewKafkaProducer(kafkaBrokers)
+	// 下行投递：gateway 客户端（BatchPushEvents 批量全实例广播）。缺 target 启动失败（失败优先），
+	// 不再回退到任何 Kafka/离线链路。
+	gatewayTarget := resolveGatewayTarget(c.Gateway)
+	if gatewayTarget == "" {
+		log.Fatalf("msg-rpc requires gateway push target (Gateway.Target or MESSAGES_GATEWAY_TARGET)")
+	}
+	gateway, err := gatewayclient.New(gatewayclient.Config{
+		Target:      gatewayTarget,
+		Refresh:     secondsOrZero(c.Gateway.RefreshSeconds),
+		DialTimeout: secondsOrZero(c.Gateway.DialTimeoutSeconds),
+		PushTimeout: secondsOrZero(c.Gateway.PushTimeoutSeconds),
+	})
 	if err != nil {
-		log.Fatalf("build kafka producer: %v", err)
+		log.Fatalf("build gateway push client: %v", err)
+	}
+	// msg-gateway-headless 在 msg-gateway 滚动期间可能暂时没有就绪端点（headless DNS
+	// 返回 NXDOMAIN），这里重试等待而不是直接退出，避免 msg-rpc 跟着 crashloop。
+	var startErr error
+	for attempt := 1; attempt <= 30; attempt++ {
+		if startErr = gateway.Start(context.Background()); startErr == nil {
+			break
+		}
+		log.Printf("gateway push client not ready (attempt %d/30): %v", attempt, startErr)
+		time.Sleep(2 * time.Second)
+	}
+	if startErr != nil {
+		log.Fatalf("start gateway push client: %v", startErr)
+	}
+
+	messagesModel := model.NewMessagesModel(conn)
+	threadsModel := model.NewConversationThreadsModel(conn)
+	statesModel := model.NewUserConversationStatesModel(conn)
+	stateApplier := stateapply.New(messagesModel, threadsModel, statesModel)
+
+	// 写关键路径：同会话组提交（批量 seq 区间 + 多行 insert，issue #704 P1）。
+	writeBatcher, err := writebatch.New(messagesModel, threadsModel, resolveWriteBatchConfig(c.WriteBatch))
+	if err != nil {
+		log.Fatalf("build message write batcher: %v", err)
+	}
+
+	var pusher pipeline.Pusher = gatewayPusher{client: gateway}
+	if shadowTarget := strings.TrimSpace(c.ShadowTarget); shadowTarget != "" {
+		shadow, err := gatewayclient.New(gatewayclient.Config{
+			Target:      shadowTarget,
+			Refresh:     secondsOrZero(c.Gateway.RefreshSeconds),
+			DialTimeout: secondsOrZero(c.Gateway.DialTimeoutSeconds),
+			PushTimeout: secondsOrZero(c.Gateway.PushTimeoutSeconds),
+		})
+		if err != nil {
+			log.Fatalf("build shadow push client: %v", err)
+		}
+		if err := shadow.Start(context.Background()); err != nil {
+			log.Fatalf("start shadow push client: %v", err)
+		}
+		pusher = shadowPusher{primary: pusher, shadow: gatewayPusher{client: shadow}}
+		log.Printf("shadow push enabled -> %s", shadowTarget)
+	}
+	pipe, err := pipeline.New(resolvePipelineConfig(c.Pipeline), pusher, stateApplier)
+	if err != nil {
+		log.Fatalf("build messages pipeline: %v", err)
+	}
+	pipe.Start()
+
+	// Redis 缓存（群成员集合 / 单聊好友关系）：连不上或未配置时缓存自动禁用并
+	// fail-open 回源 RPC，绝不让缓存故障拒绝消息（issue #704 P0-2 / P0-3）。
+	// 前置的进程内 L1（默认 1s / 10000 条）让热群、热好友对不再每条消息一次 Redis GET；
+	// LocalTTLMillis=0 时 L1 关闭，退回纯 Redis 行为（回滚开关）。
+	redisClient := newCacheRedisClient(c.CacheRedis)
+	groupCache := membercache.New(redisStoreOrNil(redisClient), c.GroupMemberCache.KeyPrefix,
+		cacheTTL(c.GroupMemberCache.TTLSeconds, membercache.DefaultTTL),
+		membercache.WithLocalCache(localCacheTTL(c.GroupMemberCache.LocalTTLMillis), c.GroupMemberCache.LocalCapacity))
+	relationCache := relationcache.New(redisStoreOrNil(redisClient), c.RelationCache.KeyPrefix,
+		cacheTTL(c.RelationCache.TTLSeconds, relationcache.DefaultTTL),
+		relationcache.WithLocalCache(localCacheTTL(c.RelationCache.LocalTTLMillis), c.RelationCache.LocalCapacity))
+
+	groupLister := groupsrpc.GroupMemberLister(groupsClient)
+	if !c.GroupMemberCache.Disabled && groupCache.Enabled() {
+		groupLister = groupsrpc.NewCachedMemberLister(groupLister, groupCache)
+	}
+	friendshipChecker := friendsrpc.FriendshipChecker(friendsClient)
+	if !c.RelationCache.Disabled && relationCache.Enabled() {
+		friendshipChecker = friendsrpc.NewCachedChecker(friendshipChecker, relationCache)
 	}
 
 	svcCtx := &ServiceContext{
 		Config:       c,
-		Messages:     model.NewMessagesModel(conn),
+		Messages:     messagesModel,
 		MsgIDGen:     msgIDGen,
-		Threads:      model.NewConversationThreadsModel(conn),
-		States:       model.NewUserConversationStatesModel(conn),
-		Groups:       groupsClient,
+		Threads:      threadsModel,
+		States:       statesModel,
+		Groups:       groupLister,
+		Friends:      friendshipChecker,
 		Media:        mediaValidator,
-		KafkaBrokers: kafkaBrokers,
-		Producer:     producer,
+		MediaURLs:    newMediaURLSigner(mediaClient),
+		Gateway:      gateway,
+		Pipeline:     pipe,
+		StateApplier: stateApplier,
+		WriteBatcher: writeBatcher,
+		RedisClient:  redisClient,
+		Directory:    directory,
+		PublicMap:    publicmap.New(directory),
+	}
+
+	// 异步写链路：producer 把 SendMessage 变成 XADD + 立即 ACK；consumer 每分片一个
+	// goroutine，复用 App().SendMessage.PersistBatch 落库并走现有 state/delivery lane。
+	// Redis 是该模式的硬依赖：缺配置或 group 建不出来都启动失败（失败优先）。
+	if asyncEnabled {
+		if redisClient == nil {
+			log.Fatalf("MESSAGES_ASYNC_WRITE=redis-stream requires CacheRedis/REDIS_ADDR")
+		}
+		producer, err := asyncwrite.NewProducer(redisClient, asyncConfig)
+		if err != nil {
+			log.Fatalf("build async write producer: %v", err)
+		}
+		svcCtx.AsyncProducer = producer
+
+		consumer, err := asyncwrite.NewConsumer(redisClient, asyncConfig, asyncPersister{service: svcCtx})
+		if err != nil {
+			log.Fatalf("build async write consumer: %v", err)
+		}
+		if err := consumer.Start(context.Background()); err != nil {
+			log.Fatalf("start async write consumer: %v", err)
+		}
+		svcCtx.AsyncConsumer = consumer
+		log.Printf("messages write path: async (redis-stream, shards=%d batch=%d max_len=%d group=%q consumer=%q)",
+			producer.Config().Shards, producer.Config().BatchSize, producer.Config().MaxLen,
+			producer.Config().Group, producer.Config().ConsumerName)
 	}
 	return svcCtx
+}
+
+// asyncPersister adapts the application command to asyncwrite.Persister: the
+// consumer's conversation group becomes one PersistBatch call, so persistence,
+// state projection and delivery are the same code as the synchronous path.
+type asyncPersister struct {
+	service *ServiceContext
+}
+
+func (p asyncPersister) PersistBatch(ctx context.Context, messages []*domainmodel.Message) (asyncwrite.PersistResult, error) {
+	app := p.service.App()
+	if app == nil || app.SendMessage == nil {
+		return asyncwrite.PersistResult{}, domainerrors.Internal("messages application is not configured")
+	}
+	results, err := app.SendMessage.PersistBatch(ctx, messages)
+	if err != nil {
+		return asyncwrite.PersistResult{}, err
+	}
+	var out asyncwrite.PersistResult
+	for _, result := range results {
+		if result.Deduplicated {
+			out.Deduplicated++
+		} else {
+			out.Persisted++
+		}
+	}
+	return out, nil
+}
+
+// resolveAsyncWriteConfig reads the async write mode (env overrides yaml) and
+// maps the yaml knobs onto asyncwrite.Config. It returns enabled=false for the
+// default (empty) mode without validating the rest of the block, so an unused
+// AsyncWrite section can never change behaviour.
+func resolveAsyncWriteConfig(cfg config.AsyncWriteConfig) (asyncwrite.Config, bool) {
+	rawMode := strings.TrimSpace(os.Getenv("MESSAGES_ASYNC_WRITE"))
+	if rawMode == "" {
+		rawMode = strings.TrimSpace(cfg.Mode)
+	}
+	mode, err := asyncwrite.ParseMode(rawMode)
+	if err != nil {
+		log.Fatalf("messages async write: %v", err)
+	}
+	if !asyncwrite.Enabled(mode) {
+		return asyncwrite.Config{}, false
+	}
+	out := asyncwrite.Config{
+		Shards:       cfg.StreamShards,
+		BatchSize:    cfg.BatchSize,
+		MaxLen:       cfg.MaxLen,
+		Group:        strings.TrimSpace(cfg.Group),
+		ConsumerName: resolveAsyncConsumerName(),
+	}
+	if cfg.ClaimMinIdleMillis > 0 {
+		out.ClaimMinIdle = time.Duration(cfg.ClaimMinIdleMillis) * time.Millisecond
+	}
+	if cfg.DedupeTTLSeconds > 0 {
+		out.DedupeTTL = time.Duration(cfg.DedupeTTLSeconds) * time.Second
+	}
+	if cfg.ReadBlockMillis > 0 {
+		out.ReadBlock = time.Duration(cfg.ReadBlockMillis) * time.Millisecond
+	}
+	if cfg.RetryAttempts > 0 {
+		out.RetryAttempts = cfg.RetryAttempts
+	}
+	if cfg.RetryBackoffMillis > 0 {
+		out.RetryBackoff = time.Duration(cfg.RetryBackoffMillis) * time.Millisecond
+	}
+	if cfg.DrainTimeoutMillis > 0 {
+		out.DrainTimeout = time.Duration(cfg.DrainTimeoutMillis) * time.Millisecond
+	}
+	return out, true
+}
+
+// resolveAsyncConsumerName returns a stable per-process consumer identity: the
+// pod name when injected, the hostname otherwise. Restarting a process reuses
+// the name, which lets it reclaim its predecessor's PEL entries deterministically.
+func resolveAsyncConsumerName() string {
+	for _, key := range []string{"POD_NAME", "HOSTNAME"} {
+		if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+			return value
+		}
+	}
+	return "msg-rpc"
+}
+
+// Close drains the in-process delivery pipeline (bounded by its drain timeout) and
+// then closes gateway connections. Call after the gRPC server stopped accepting
+// requests so already-persisted messages still get their best-effort push.
+func (c *ServiceContext) Close() {
+	if c == nil {
+		return
+	}
+	// Stop the persist consumers first: their in-flight groups must finish writing
+	// and enqueue state/delivery into the pipeline BEFORE the pipeline drains.
+	if c.AsyncConsumer != nil {
+		if err := c.AsyncConsumer.Close(); err != nil {
+			log.Printf("msg-rpc: async write consumer shutdown: %v", err)
+		}
+	}
+	if c.Pipeline != nil {
+		if err := c.Pipeline.Shutdown(); err != nil {
+			log.Printf("msg-rpc: messages pipeline shutdown: %v", err)
+		}
+	}
+	if c.Gateway != nil {
+		if err := c.Gateway.Close(); err != nil {
+			log.Printf("msg-rpc: close gateway push client: %v", err)
+		}
+	}
+	if c.RedisClient != nil {
+		if err := c.RedisClient.Close(); err != nil {
+			log.Printf("msg-rpc: close redis client: %v", err)
+		}
+	}
+}
+
+// newCacheRedisClient builds the process-wide Redis client used by the best-effort
+// caches. It returns nil when Redis is not configured (缓存禁用) and never dials at
+// startup: an unreachable Redis surfaces as a per-request miss, not a boot failure.
+func newCacheRedisClient(cfg appconfig.RedisConfig) *redis.Client {
+	addr := firstNonEmpty(strings.TrimSpace(os.ExpandEnv(cfg.Addr)), strings.TrimSpace(os.Getenv("REDIS_ADDR")), strings.TrimSpace(os.Getenv("AGENTS_IM_REDIS_ADDR")))
+	if addr == "" {
+		return nil
+	}
+	return redis.NewClient(&redis.Options{
+		Addr:     addr,
+		Password: cfg.Password,
+		DB:       cfg.DB,
+		// 异步写的 16 个分片消费者会长期占用连接（XREADGROUP BLOCK），
+		// 默认池大小是 10×GOMAXPROCS；容器 CPU limit 下 GOMAXPROCS=1 时池只有 10，
+		// producer 的 EVAL 会因拿不到连接而超时。显式放大连接池。
+		PoolSize:     128,
+		MinIdleConns: 16,
+	})
+}
+
+// redisStoreOrNil adapts a possibly-nil client: the cache constructors treat a nil
+// store as "disabled" so call sites stay nil-safe.
+func redisStoreOrNil(client *redis.Client) rediscache.Store {
+	store := rediscache.NewRedisStore(client)
+	if store == nil {
+		return nil
+	}
+	return store
+}
+
+// cacheTTL converts a configured second count into a duration, 0 meaning "use the
+// cache's default" (the cache clamps the result).
+func cacheTTL(seconds int, fallback time.Duration) time.Duration {
+	if seconds <= 0 {
+		return fallback
+	}
+	return time.Duration(seconds) * time.Second
+}
+
+// localCacheTTL converts the L1 TTL knob (milliseconds) into a duration. <=0 means
+// L1 is off — that is the documented rollback switch, so no default is applied
+// here; the deployed yaml ships 1000ms explicitly.
+func localCacheTTL(millis int) time.Duration {
+	if millis <= 0 {
+		return 0
+	}
+	return time.Duration(millis) * time.Millisecond
+}
+
+// shadowPusher mirrors every batch to a second fanout endpoint (Phase C A/B).
+// The primary result is returned untouched; the shadow call is fire-and-forget
+// so a slow or broken shadow can never add latency or fail a send.
+type shadowPusher struct {
+	primary pipeline.Pusher
+	shadow  pipeline.Pusher
+}
+
+func (p shadowPusher) PushBatch(ctx context.Context, events []pipeline.Event) error {
+	err := p.primary.PushBatch(ctx, events)
+	if p.shadow != nil && len(events) > 0 {
+		cp := append([]pipeline.Event(nil), events...)
+		go func() {
+			sctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			if serr := p.shadow.PushBatch(sctx, cp); serr != nil {
+				observability.RecordShadowPush("error")
+			} else {
+				observability.RecordShadowPush("ok")
+			}
+		}()
+	}
+	return err
+}
+
+// gatewayPusher adapts gatewayclient.Client to pipeline.Pusher: one pipeline
+// batch becomes ONE BatchPushEvents RPC per gateway instance (issue #704 P1).
+type gatewayPusher struct {
+	client *gatewayclient.Client
+}
+
+func (p gatewayPusher) PushBatch(ctx context.Context, events []pipeline.Event) error {
+	if len(events) == 0 {
+		return nil
+	}
+	requests := make([]gatewayclient.Request, len(events))
+	for i, event := range events {
+		requests[i] = gatewayclient.Request{
+			ConversationID: event.ConversationID,
+			RecipientIDs:   event.RecipientIDs,
+			EventJSON:      event.Payload,
+			EventType:      event.EventType,
+			TraceID:        event.TraceID,
+		}
+	}
+	_, err := p.client.BroadcastBatch(ctx, requests)
+	return err
+}
+
+// resolveGatewayTarget 读取 gateway 下行推送目标：yaml 优先，env MESSAGES_GATEWAY_TARGET 兜底。
+// 两者都空时返回空串，由调用方 fail-loud（禁止静默默认值）。
+func resolveGatewayTarget(cfg config.GatewayConfig) string {
+	return firstNonEmpty(strings.TrimSpace(os.ExpandEnv(cfg.Target)), strings.TrimSpace(os.Getenv("MESSAGES_GATEWAY_TARGET")))
+}
+
+// resolvePipelineConfig 解析进程内管道参数，env MESSAGES_PIPELINE_BUFFER /
+// MESSAGES_PIPELINE_WORKERS 覆盖 yaml（target-architecture-v2 §8）；非法值启动失败。
+func resolvePipelineConfig(cfg config.PipelineConfig) pipeline.Config {
+	out := pipeline.Config{
+		Buffer:  cfg.Buffer,
+		Workers: cfg.Workers,
+	}
+	if value := strings.TrimSpace(os.Getenv("MESSAGES_PIPELINE_BUFFER")); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil || parsed <= 0 {
+			log.Fatalf("invalid MESSAGES_PIPELINE_BUFFER %q: must be a positive integer", value)
+		}
+		out.Buffer = parsed
+	}
+	if value := strings.TrimSpace(os.Getenv("MESSAGES_PIPELINE_WORKERS")); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil || parsed <= 0 {
+			log.Fatalf("invalid MESSAGES_PIPELINE_WORKERS %q: must be a positive integer", value)
+		}
+		out.Workers = parsed
+	}
+	if cfg.EnqueueTimeoutMillis > 0 {
+		out.EnqueueTimeout = time.Duration(cfg.EnqueueTimeoutMillis) * time.Millisecond
+	}
+	if cfg.DrainTimeoutMillis > 0 {
+		out.DrainTimeout = time.Duration(cfg.DrainTimeoutMillis) * time.Millisecond
+	}
+	return out
+}
+
+// resolveWriteBatchConfig 解析同会话组提交参数；env 覆盖 yaml（非法值启动失败）。
+// 回滚开关：MESSAGES_WRITE_BATCH_MAX=1（逐条）与 MESSAGES_WRITE_BATCH_WINDOW_MS=-1
+// （不等窗口）可以分开使用，两者都只影响批量，不改变 SQL 语义。
+// 号段开关：MESSAGES_WRITE_BATCH_SEGMENT_SIZE（0=关闭，默认；>0 必须 ≥ MaxBatch）。
+func resolveWriteBatchConfig(cfg config.WriteBatchConfig) writebatch.Config {
+	out := writebatch.Config{
+		MaxBatch:    cfg.MaxBatch,
+		Attempts:    cfg.Attempts,
+		SegmentSize: cfg.SegmentSize,
+	}
+	if cfg.WindowMillis != 0 {
+		out.Window = time.Duration(cfg.WindowMillis) * time.Millisecond
+	}
+	if cfg.TxTimeoutMillis > 0 {
+		out.TxTimeout = time.Duration(cfg.TxTimeoutMillis) * time.Millisecond
+	}
+
+	if value := strings.TrimSpace(os.Getenv("MESSAGES_WRITE_BATCH_WINDOW_MS")); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil {
+			log.Fatalf("invalid MESSAGES_WRITE_BATCH_WINDOW_MS %q: must be an integer (negative disables waiting)", value)
+		}
+		out.Window = time.Duration(parsed) * time.Millisecond
+	}
+	if value := strings.TrimSpace(os.Getenv("MESSAGES_WRITE_BATCH_MAX")); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil || parsed <= 0 {
+			log.Fatalf("invalid MESSAGES_WRITE_BATCH_MAX %q: must be a positive integer", value)
+		}
+		out.MaxBatch = parsed
+	}
+	if value := strings.TrimSpace(os.Getenv("MESSAGES_WRITE_BATCH_TX_TIMEOUT_MS")); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil || parsed <= 0 {
+			log.Fatalf("invalid MESSAGES_WRITE_BATCH_TX_TIMEOUT_MS %q: must be a positive integer", value)
+		}
+		out.TxTimeout = time.Duration(parsed) * time.Millisecond
+	}
+	if value := strings.TrimSpace(os.Getenv("MESSAGES_WRITE_BATCH_ATTEMPTS")); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil || parsed <= 0 {
+			log.Fatalf("invalid MESSAGES_WRITE_BATCH_ATTEMPTS %q: must be a positive integer", value)
+		}
+		out.Attempts = parsed
+	}
+	if value := strings.TrimSpace(os.Getenv("MESSAGES_WRITE_BATCH_SEGMENT_SIZE")); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil || parsed < 0 {
+			log.Fatalf("invalid MESSAGES_WRITE_BATCH_SEGMENT_SIZE %q: must be a non-negative integer (0 disables seq segments)", value)
+		}
+		out.SegmentSize = parsed
+	}
+	// 校验必须在所有 env 覆盖之后：MaxBatch 可能来自 yaml、env 或包默认值。
+	if out.SegmentSize < 0 {
+		log.Fatalf("invalid WriteBatch.SegmentSize %d: must be 0 (disabled) or a positive integer", out.SegmentSize)
+	}
+	maxBatch := out.MaxBatch
+	if maxBatch <= 0 {
+		maxBatch = writebatch.DefaultMaxBatch
+	}
+	if out.SegmentSize > 0 && out.SegmentSize < maxBatch {
+		log.Fatalf("invalid WriteBatch.SegmentSize %d (MESSAGES_WRITE_BATCH_SEGMENT_SIZE): must be 0 (disabled) or >= MaxBatch %d", out.SegmentSize, maxBatch)
+	}
+	return out
+}
+
+func secondsOrZero(seconds int) time.Duration {
+	if seconds <= 0 {
+		return 0
+	}
+	return time.Duration(seconds) * time.Second
 }
 
 // newMsgIDGenerator 构造 message_id 的 RoutedFlake（HintBits=1，单/群区分位）。机器号优先用
@@ -131,25 +641,6 @@ func newMsgIDGenerator(cfg config.SnowflakeConfig) (*idgen.RoutedFlake, error) {
 	})
 }
 
-// resolveKafkaBrokers 解析 Kafka brokers。B3b 起 Kafka 是唯一写链路：
-// 旧 MSG_DIRECT_KAFKA 回滚开关随 PG 同步写路径一并退役，显式关闭=启动失败（失败优先）。
-func resolveKafkaBrokers(c config.Config) []string {
-	if value := strings.TrimSpace(os.Getenv("MSG_DIRECT_KAFKA")); value != "" {
-		parsed, err := strconv.ParseBool(value)
-		if err != nil {
-			log.Fatalf("invalid MSG_DIRECT_KAFKA value %q: %v", value, err)
-		}
-		if !parsed {
-			log.Fatalf("MSG_DIRECT_KAFKA=false is no longer supported: non-Kafka write path retired (03 §9 B3b)")
-		}
-	}
-	brokers := appconfig.KafkaBrokerList(firstNonEmpty(strings.TrimSpace(os.ExpandEnv(c.Kafka.Brokers)), os.Getenv("KAFKA_BROKERS")))
-	if len(brokers) == 0 {
-		log.Fatalf("kafka brokers are required: non-Kafka write path retired (03 §9 B3b)")
-	}
-	return brokers
-}
-
 func firstNonEmpty(values ...string) string {
 	for _, value := range values {
 		if value != "" {
@@ -162,10 +653,4 @@ func firstNonEmpty(values ...string) string {
 // hasRPCClientConfig 判断 zrpc 客户端是否已配置(target / endpoints / etcd 任一)。
 func hasRPCClientConfig(conf zrpc.RpcClientConf) bool {
 	return conf.Target != "" || len(conf.Endpoints) > 0 || (len(conf.Etcd.Hosts) > 0 && conf.Etcd.Key != "")
-}
-
-// EventPublisher 是 SendMessage Kafka 写路径需要的最小 producer 面
-// （生产实现 messaging.KafkaProducer；测试注入 fake）。
-type EventPublisher interface {
-	PublishEvent(ctx context.Context, topic string, event messaging.MessageEvent) error
 }

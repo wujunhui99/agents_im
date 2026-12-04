@@ -3,7 +3,7 @@ import { Button } from './Button';
 import { TopAppBar } from './TopAppBar';
 
 type TopBarProps = {
-  title: string;
+  title?: string;
   onAdd?: () => void;
   onBack?: () => void;
 };

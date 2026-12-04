@@ -7,6 +7,12 @@ import App from './App';
 import type { UserProfile, UserProfilePatch } from './api/user';
 import type { WebSocketFactory, WebSocketLike } from './api/websocketClient';
 import { AUTH_STORAGE_KEY, type AuthSession } from './auth/session';
+import { navigateBackAfterLogin } from './auth/returnTo';
+
+vi.mock('./auth/returnTo', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./auth/returnTo')>();
+  return { ...actual, navigateBackAfterLogin: vi.fn() };
+});
 
 function resolveImports(css: string, baseDir: string): string {
   return css.replace(/@import\s+"([^"]+)";/g, (_match, path) => {
@@ -23,7 +29,7 @@ const stylesCss = resolveImports(readFileSync('src/styles.css', 'utf8'), 'src');
 
 const initialProfile: UserProfile = {
   user_id: '1001',
-  identifier: 'alice_001',
+  email: 'alice@example.test',
   display_name: 'Alice',
   name: 'Alice',
   gender: 'female',
@@ -47,7 +53,7 @@ function storeSession(overrides?: Partial<AuthSession>) {
     token: 'test-token',
     user: {
       userId: '1001',
-      identifier: 'alice_001',
+      email: 'alice@example.test',
       displayName: 'Alice Chen',
       gender: 'female',
       birth_date: '1996-05-02',
@@ -75,12 +81,15 @@ function pendingResponse() {
 class FakeWebSocket implements WebSocketLike {
   readyState = 1;
   onopen: ((event: Event) => void) | null = null;
-  onmessage: ((event: MessageEvent<string>) => void) | null = null;
+  onmessage: ((event: MessageEvent<string | ArrayBuffer>) => void) | null = null;
   onerror: ((event: Event) => void) | null = null;
   onclose: ((event: CloseEvent) => void) | null = null;
   sent: string[] = [];
 
-  send(data: string) {
+  send(data: string | ArrayBuffer) {
+    if (typeof data !== 'string') {
+      throw new Error('JSON test socket received a binary frame');
+    }
     this.sent.push(data);
   }
 
@@ -159,6 +168,7 @@ describe('Auth flow', () => {
   beforeEach(() => {
     localStorage.clear();
     fetchMock.mockReset();
+    vi.mocked(navigateBackAfterLogin).mockReset();
     vi.stubGlobal('fetch', fetchMock);
   });
 
@@ -172,51 +182,46 @@ describe('Auth flow', () => {
   it('shows a WeChat-style login page before authentication and saves the login token', async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValue(emptySeqsResponse());
-    fetchMock
-      .mockResolvedValueOnce(jsonResponse({ code: 'OK', message: 'ok', data: { exists: true, identifier: 'alice_001' } }))
-      .mockResolvedValueOnce(
-        jsonResponse({
-          code: 'OK',
-          message: 'ok',
-          data: {
-            user_id: '1001',
-            identifier: 'alice_001',
-            display_name: 'Alice Chen',
-            avatar_media_id: 'med_avatar_1',
-            avatar_url: '/media/avatars/med_avatar_1',
-            token: 'login-token',
-            expires_at: '2026-04-30T12:00:00Z',
-          },
-        }),
-      );
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        code: 'OK',
+        message: 'ok',
+        data: {
+          user_id: '1001',
+          email: 'alice@example.test',
+          display_name: 'Alice Chen',
+          avatar_media_id: 'med_avatar_1',
+          avatar_url: '/media/avatars/med_avatar_1',
+          token: 'login-token',
+          expires_at: '2026-04-30T12:00:00Z',
+        },
+      }),
+    );
 
     render(<App />);
 
     expect(screen.getByRole('heading', { name: '登录 Agents IM' })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /消息/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '使用 Google 登录' })).toHaveAttribute('href', '/auth/google/start');
 
-    await user.type(screen.getByLabelText('账号'), 'alice_001');
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.test');
     await user.type(screen.getByLabelText('密码'), 'test-password');
     await user.click(screen.getByRole('button', { name: '登录' }));
 
-    expect(await screen.findByRole('heading', { name: '消息' })).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/users/exists?identifier=alice_001',
-      expect.objectContaining({
-        method: 'GET',
-      }),
-    );
+    expect(await screen.findByRole('tabpanel', { name: '消息' })).toBeInTheDocument();
+    // 登录前不再探测账号是否存在：避免向客户端泄露“邮箱已注册”。
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/users/exists'), expect.anything());
     expect(fetchMock).toHaveBeenCalledWith(
       '/auth/login',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ identifier: 'alice_001', password: 'test-password' }),
+        body: JSON.stringify({ email: 'alice@example.test', password: 'test-password' }),
       }),
     );
     expect(JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) ?? '{}')).toMatchObject({
       token: 'login-token',
       user: {
-        identifier: 'alice_001',
+        email: 'alice@example.test',
         displayName: 'Alice Chen',
         avatarMediaId: 'med_avatar_1',
         avatarUrl: '/media/avatars/med_avatar_1',
@@ -227,85 +232,67 @@ describe('Auth flow', () => {
     expect(await screen.findByRole('img', { name: 'Alice Chen 头像' })).toHaveAttribute('src', '/media/avatars/med_avatar_1');
   });
 
-  it('checks whether the login identifier exists when the password field receives focus', async () => {
+  it('returns to the OAuth authorize page after a login started by /oauth/authorize', async () => {
     const user = userEvent.setup();
-    setTestLocation('https://agenticim.xyz/');
-    fetchMock.mockResolvedValueOnce(jsonResponse({ code: 'OK', message: 'ok', data: { exists: false, identifier: 'missing_001' } }));
+    setTestLocation(
+      'https://agenticim.xyz/login?return_to=%2Foauth%2Fauthorize%3Fclient_id%3Dmcp_1%26state%3Ds1',
+    );
+    vi.mocked(navigateBackAfterLogin).mockReturnValue('/oauth/authorize?client_id=mcp_1&state=s1');
+    fetchMock.mockResolvedValue(emptySeqsResponse());
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        code: 'OK',
+        message: 'ok',
+        data: {
+          user_id: '1001',
+          email: 'alice@example.test',
+          display_name: 'Alice Chen',
+          token: 'login-token',
+          expires_at: '2026-04-30T12:00:00Z',
+        },
+      }),
+    );
 
     render(<App />);
 
-    expect(screen.getByRole('heading', { name: '登录 Agents IM' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'AgenticIM Management' })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.test');
+    await user.type(screen.getByLabelText('密码'), 'test-password');
+    await user.click(screen.getByRole('button', { name: '登录' }));
 
-    await user.type(screen.getByLabelText('账号'), 'missing_001');
-    await user.click(screen.getByLabelText('密码'));
-
-    expect(await screen.findByText('账号不存在，请检查后再输入密码')).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/users/exists?identifier=missing_001',
-      expect.objectContaining({
-        method: 'GET',
-      }),
-    );
-    expect(fetchMock).not.toHaveBeenCalledWith('/auth/login', expect.anything());
+    await waitFor(() => expect(navigateBackAfterLogin).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) ?? '{}')).toMatchObject({
+      token: 'login-token',
+    });
   });
 
-  it('keeps login available when the identifier exists check receives non-JSON HTML', async () => {
+  it('shows a uniform login error without probing whether the email exists', async () => {
     const user = userEvent.setup();
+    setTestLocation('https://agenticim.xyz/');
     fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const path = fetchPath(input);
       const method = fetchMethod(init);
-      if (path === '/users/exists?identifier=test' && method === 'GET') {
-        return Promise.resolve(
-          new Response('<!doctype html><html><body>SPA shell</body></html>', {
-            status: 200,
-            headers: { 'Content-Type': 'text/html' },
-          }),
-        );
-      }
       if (path === '/auth/login' && method === 'POST') {
         return Promise.resolve(
-          jsonResponse({
-            code: 'OK',
-            message: 'ok',
-            data: {
-              user_id: '1001',
-              identifier: 'test',
-              display_name: 'Test User',
-              token: 'login-token',
-              expires_at: '2026-04-30T12:00:00Z',
-            },
-          }),
+          new Response(
+            JSON.stringify({ code: 'UNAUTHENTICATED', message: 'invalid email or password', data: null }),
+            { status: 401, headers: { 'Content-Type': 'application/json' } },
+          ),
         );
-      }
-      if (path === '/conversations/seqs?conversationIds=' && method === 'GET') {
-        return Promise.resolve(emptySeqsResponse());
       }
       return Promise.reject(new Error(`Unhandled fetch: ${path}`));
     });
 
     render(<App />);
 
-    await user.type(screen.getByLabelText('账号'), 'test');
-    await user.click(screen.getByLabelText('密码'));
+    expect(screen.getByRole('heading', { name: '登录 Agents IM' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'AgenticIM Management' })).not.toBeInTheDocument();
 
-    expect(await screen.findByText('暂时无法确认账号是否存在，可继续输入密码登录')).toBeInTheDocument();
-    expect(screen.queryByText('Response is not a valid JSON envelope')).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText('邮箱'), 'missing@example.test');
+    await user.type(screen.getByLabelText('密码'), 'wrong-password');
+    await user.click(screen.getByRole('button', { name: '登录' }));
 
-    const loginButton = screen.getByRole('button', { name: '登录' });
-    expect(loginButton).toBeEnabled();
-
-    await user.type(screen.getByLabelText('密码'), 'test-password');
-    await user.click(loginButton);
-
-    expect(await screen.findByRole('heading', { name: '消息' })).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/auth/login',
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({ identifier: 'test', password: 'test-password' }),
-      }),
-    );
+    expect(await screen.findByText('invalid email or password')).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/users/exists'), expect.anything());
   });
 
   it('registers a new account and enters the four-tab shell', async () => {
@@ -329,7 +316,7 @@ describe('Auth flow', () => {
             message: 'ok',
             data: {
               user_id: '2002',
-              identifier: 'new_user',
+              email: 'new_user@example.com',
               token: 'register-token',
               expires_at: '2026-04-30T12:00:00Z',
             },
@@ -350,7 +337,6 @@ describe('Auth flow', () => {
     expect(screen.getByLabelText('验证码')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '发送验证码' })).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText('账号'), 'new_user');
     await user.type(screen.getByLabelText('邮箱'), 'new_user@example.com');
     await user.type(screen.getByLabelText('昵称'), 'New User');
     await user.type(screen.getByLabelText('密码'), 'test-password');
@@ -359,7 +345,7 @@ describe('Auth flow', () => {
     await user.type(screen.getByLabelText('验证码'), '123456');
     await user.click(screen.getByRole('button', { name: '注册并登录' }));
 
-    expect(await screen.findByRole('heading', { name: '消息' })).toBeInTheDocument();
+    expect(await screen.findByRole('tabpanel', { name: '消息' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /我的/i })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
       '/auth/register/email-code',
@@ -373,7 +359,6 @@ describe('Auth flow', () => {
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify({
-          identifier: 'new_user',
           email: 'new_user@example.com',
           email_verification_code: '123456',
           password: 'test-password',
@@ -383,7 +368,7 @@ describe('Auth flow', () => {
     );
     expect(JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) ?? '{}')).toMatchObject({
       token: 'register-token',
-      user: { identifier: 'new_user', displayName: 'New User' },
+      user: { email: 'new_user@example.com', displayName: 'New User' },
     });
   });
 
@@ -392,7 +377,7 @@ describe('Auth flow', () => {
     storeSession({
       user: {
         userId: '9001',
-        identifier: 'admin_001',
+        email: 'admin@example.test',
         displayName: 'Admin',
         accountType: 'admin',
       },
@@ -406,10 +391,7 @@ describe('Auth flow', () => {
             users: 1,
             conversations: 0,
             messages: 0,
-            aiRuns: 0,
-            failedAiRuns: 0,
           },
-          recentTraces: [],
           recentConversations: [],
         },
       }),
@@ -455,7 +437,7 @@ describe('Auth flow', () => {
     storeSession({
       user: {
         userId: '9001',
-        identifier: 'admin_001',
+        email: 'admin@example.test',
         displayName: 'Admin',
         accountType: 'admin',
       },
@@ -472,10 +454,7 @@ describe('Auth flow', () => {
                 users: 1,
                 conversations: 0,
                 messages: 0,
-                aiRuns: 0,
-                failedAiRuns: 0,
               },
-              recentTraces: [],
               recentConversations: [],
             },
           }),
@@ -500,90 +479,13 @@ describe('Auth flow', () => {
     );
   });
 
-  it('shows observability shortcuts under the management system route', async () => {
-    setTestLocation('https://ms.agenticim.xyz/observability/logs');
-    storeSession({
-      user: {
-        userId: '9001',
-        identifier: 'admin_001',
-        displayName: 'Admin',
-        accountType: 'admin',
-      },
-    });
-    fetchMock.mockResolvedValue(
-      jsonResponse({
-        code: 'OK',
-        message: 'ok',
-        data: {
-          totals: {
-            users: 1,
-            conversations: 0,
-            messages: 0,
-            aiRuns: 0,
-            failedAiRuns: 0,
-          },
-          recentTraces: [],
-          recentConversations: [],
-        },
-      }),
-    );
-
-    render(<App />);
-
-    expect(await screen.findByRole('heading', { name: 'AgenticIM Management' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Observability' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open Logs' })).toHaveAttribute('href', '/observability/logs');
-    expect(screen.getByRole('link', { name: 'Open Traces' })).toHaveAttribute('href', '/observability/traces');
-    expect(screen.getByRole('link', { name: 'Open Metrics' })).toHaveAttribute('href', '/observability/metrics');
-    expect(screen.getByRole('link', { name: 'Open Langfuse' })).toHaveAttribute('href', '/observability/llm');
-    expect(screen.queryByRole('link', { name: 'Open Prometheus UI' })).not.toBeInTheDocument();
-  });
-
-  it.each([
-    ['https://ms.agenticim.xyz/observability/traces', 'Open Traces', '/observability/traces'],
-    ['https://ms.agenticim.xyz/observability/metrics', 'Open Metrics', '/observability/metrics'],
-    ['https://ms.agenticim.xyz/observability/llm', 'Open Langfuse', '/observability/llm'],
-  ])('keeps %s inside the management observability view before ingress redirect', async (url, linkName, href) => {
-    setTestLocation(url);
-    storeSession({
-      user: {
-        userId: '9001',
-        identifier: 'admin_001',
-        displayName: 'Admin',
-        accountType: 'admin',
-      },
-    });
-    fetchMock.mockResolvedValue(
-      jsonResponse({
-        code: 'OK',
-        message: 'ok',
-        data: {
-          totals: {
-            users: 1,
-            conversations: 0,
-            messages: 0,
-            aiRuns: 0,
-            failedAiRuns: 0,
-          },
-          recentTraces: [],
-          recentConversations: [],
-        },
-      }),
-    );
-
-    render(<App />);
-
-    expect(await screen.findByRole('heading', { name: 'Observability' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: linkName })).toHaveAttribute('href', href);
-  });
-
   it('labels management system user result columns with headers', async () => {
     const user = userEvent.setup();
     setTestLocation('https://ms.agenticim.xyz/');
     storeSession({
       user: {
         userId: '9001',
-        identifier: 'admin_001',
+        email: 'admin@example.test',
         displayName: 'Admin',
         accountType: 'admin',
       },
@@ -600,10 +502,7 @@ describe('Auth flow', () => {
                 users: 1,
                 conversations: 0,
                 messages: 0,
-                aiRuns: 0,
-                failedAiRuns: 0,
               },
-              recentTraces: [],
               recentConversations: [],
             },
           }),
@@ -618,7 +517,7 @@ describe('Auth flow', () => {
               users: [
                 {
                   userId: '1001',
-                  identifier: 'alice_001',
+                  email: 'alice@example.test',
                   displayName: 'Alice',
                   name: 'Alice',
                   gender: 'female',
@@ -641,7 +540,7 @@ describe('Auth flow', () => {
     await user.click(screen.getByRole('button', { name: 'Users' }));
 
     expect(await screen.findByRole('columnheader', { name: 'Display name' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Identifier' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Email' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Type' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Profile' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Created / Updated' })).toBeInTheDocument();
@@ -654,7 +553,7 @@ describe('Auth flow', () => {
 
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: '消息' })).toBeInTheDocument();
+    expect(await screen.findByRole('tabpanel', { name: '消息' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /消息/i })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'AgenticIM Management' })).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith('/conversations/seqs?conversationIds=', expect.anything());
@@ -670,7 +569,6 @@ describe('Auth flow', () => {
 
     expect(submitButton).toBeDisabled();
 
-    await user.type(screen.getByLabelText('账号'), 'new_user');
     await user.type(screen.getByLabelText('昵称'), 'New User');
     await user.type(screen.getByLabelText('密码'), 'test-password');
 
@@ -767,7 +665,6 @@ describe('Auth flow', () => {
 
     await user.clear(screen.getByLabelText('邮箱'));
     await user.type(screen.getByLabelText('邮箱'), 'new_user@example.com');
-    await user.type(screen.getByLabelText('账号'), 'new_user');
     await user.type(screen.getByLabelText('昵称'), 'New User');
     await user.type(screen.getByLabelText('密码'), 'test-password');
     await user.type(screen.getByLabelText('验证码'), '999999');
@@ -875,20 +772,20 @@ describe('WeChat-inspired app shell', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    expect(screen.getByRole('heading', { name: '消息' })).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: '消息' })).toBeInTheDocument();
     expect(screen.getByText('暂无会话')).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: /联系人/i }));
-    expect(screen.getByRole('heading', { name: '联系人' })).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: '联系人' })).toBeInTheDocument();
     expect(screen.getByText('新的朋友')).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: /发现/i }));
-    expect(screen.getByRole('heading', { name: '发现' })).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: '发现' })).toBeInTheDocument();
     expect(screen.getByText('朋友圈')).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: /我的/i }));
-    expect(screen.getByRole('heading', { name: '我的' })).toBeInTheDocument();
-    expect(screen.getAllByText(/alice_001/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('tabpanel', { name: '我的' })).toBeInTheDocument();
+    expect(screen.getAllByText(/alice@example.test/).length).toBeGreaterThan(0);
   });
 
   it('hides inactive kept-alive tab panels so previous page content cannot remain visible', async () => {
@@ -901,10 +798,10 @@ describe('WeChat-inspired app shell', () => {
     render(<App />);
 
     await user.click(screen.getByRole('tab', { name: /联系人/i }));
-    expect(screen.getByRole('heading', { name: '联系人' })).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: '联系人' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: /我的/i }));
-    expect(screen.getByRole('heading', { name: '我的' })).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: '我的' })).toBeInTheDocument();
 
     const messagesPanel = getTabPanel('消息');
     const contactsPanel = getTabPanel('联系人');
@@ -916,7 +813,7 @@ describe('WeChat-inspired app shell', () => {
     expect(mePanel).not.toHaveAttribute('aria-hidden');
     expect(mePanel).not.toHaveAttribute('inert');
     expect(getComputedStyle(mePanel).visibility).toBe('visible');
-    expect(within(mePanel).getAllByText(/alice_001/).length).toBeGreaterThan(0);
+    expect(within(mePanel).getAllByText(/alice@example.test/).length).toBeGreaterThan(0);
 
     for (const panel of inactivePanels) {
       expect(panel).toHaveAttribute('data-active', 'false');
@@ -957,7 +854,7 @@ describe('WeChat-inspired app shell', () => {
                     is_friend: true,
                     friend: {
                       user_id: '2002',
-                      identifier: 'bob_002',
+                      email: 'bob@example.test',
                       display_name: 'Bob Lin',
                       name: 'Bob Lin',
                       gender: '',
@@ -989,7 +886,7 @@ describe('WeChat-inspired app shell', () => {
                     is_friend: false,
                     profile: {
                       user_id: '2003',
-                      identifier: 'carol_003',
+                      email: 'carol@example.test',
                       display_name: 'Carol Wu',
                       name: 'Carol Wu',
                       gender: '',
@@ -1014,16 +911,16 @@ describe('WeChat-inspired app shell', () => {
 
     await user.click(screen.getByRole('tab', { name: /联系人/i }));
     const friendsRegion = screen.getByRole('region', { name: '好友列表' });
-    expect(await within(friendsRegion).findByRole('button', { name: '和 bob_002 聊天' })).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: '同意 carol_003' })).toBeInTheDocument();
-    await user.type(screen.getByLabelText('按账号搜索用户'), 'cached-search');
+    expect(await within(friendsRegion).findByRole('button', { name: '和 Bob Lin 聊天' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '同意 Carol Wu' })).toBeInTheDocument();
+    await user.type(screen.getByLabelText('按邮箱搜索用户'), 'cached@example.test');
 
     await user.click(screen.getByRole('tab', { name: /发现/i }));
     await user.click(screen.getByRole('tab', { name: /联系人/i }));
 
-    expect(within(screen.getByRole('region', { name: '好友列表' })).getByRole('button', { name: '和 bob_002 聊天' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '同意 carol_003' })).toBeInTheDocument();
-    expect(screen.getByLabelText('按账号搜索用户')).toHaveValue('cached-search');
+    expect(within(screen.getByRole('region', { name: '好友列表' })).getByRole('button', { name: '和 Bob Lin 聊天' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '同意 Carol Wu' })).toBeInTheDocument();
+    expect(screen.getByLabelText('按邮箱搜索用户')).toHaveValue('cached@example.test');
     expect(countFetchCalls(fetchMock, '/friends')).toBe(1);
     expect(countFetchCalls(fetchMock, '/friends/requests')).toBe(1);
   });
@@ -1111,7 +1008,7 @@ describe('WeChat-inspired app shell', () => {
                   is_friend: true,
                   friend: {
                     user_id: '2002',
-                    identifier: 'bob_002',
+                    email: 'bob@example.test',
                     display_name: 'Bob Lin',
                     name: 'Bob Lin',
                   },
@@ -1138,17 +1035,6 @@ describe('WeChat-inspired app shell', () => {
     expect(countFetchCalls(fetchMock, '/conversations/seqs?conversationIds=')).toBe(1);
   });
 
-  it('wires the message top-bar add button to the start-chat panel', async () => {
-    const user = userEvent.setup();
-    render(<App />);
-
-    expect(await screen.findByText('暂无会话')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '新增' }));
-
-    expect(screen.getByRole('region', { name: '发起聊天' })).toBeInTheDocument();
-    expect(screen.getByLabelText('按账号搜索聊天对象')).toBeInTheDocument();
-  });
-
   it('shows MVP placeholder entrances on the discover page without real scan behavior', async () => {
     const user = userEvent.setup();
     render(<App />);
@@ -1171,8 +1057,8 @@ describe('WeChat-inspired app shell', () => {
     }));
     const userApi = {
       getCurrentUser: vi.fn(async () => initialProfile),
-      identifierExists: vi.fn(async () => ({ identifier: initialProfile.identifier, exists: true })),
-      getPublicProfileByIdentifier: vi.fn(async () => initialProfile),
+      emailExists: vi.fn(async (email: string) => ({ email, exists: true })),
+      getPublicProfileByEmail: vi.fn(async () => initialProfile),
       patchCurrentUser,
       patchCurrentUserAvatar: vi.fn(async () => initialProfile),
     };
@@ -1183,8 +1069,7 @@ describe('WeChat-inspired app shell', () => {
 
     expect(screen.queryByText('user_id')).not.toBeInTheDocument();
     expect(screen.queryByText('1001')).not.toBeInTheDocument();
-    expect(screen.getByText('账号：alice_001')).toBeInTheDocument();
-    expect(screen.getByText('账号类型：用户')).toBeInTheDocument();
+    expect(screen.getByText('邮箱：alice@example.test')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: '个人资料详情' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '编辑个人资料' }));
@@ -1218,8 +1103,8 @@ describe('WeChat-inspired app shell', () => {
     const patchCurrentUserAvatar = vi.fn(async () => uploadedProfile);
     const userApi = {
       getCurrentUser: vi.fn(async () => uploadedProfile),
-      identifierExists: vi.fn(async () => ({ identifier: uploadedProfile.identifier, exists: true })),
-      getPublicProfileByIdentifier: vi.fn(async () => uploadedProfile),
+      emailExists: vi.fn(async (email: string) => ({ email, exists: true })),
+      getPublicProfileByEmail: vi.fn(async () => uploadedProfile),
       patchCurrentUser: vi.fn(async () => uploadedProfile),
       patchCurrentUserAvatar,
     };
@@ -1287,7 +1172,7 @@ describe('WeChat-inspired app shell', () => {
     expect(await screen.findByRole('img', { name: 'Alice Chen 头像' })).toHaveAttribute('src', '/media/avatars/med_avatar_2');
   });
 
-  it('searches users by unique identifier and sends add-friend through real APIs', async () => {
+  it('searches users by email and sends add-friend through real APIs', async () => {
     const user = userEvent.setup();
     fetchMock.mockReset();
     fetchMock
@@ -1306,7 +1191,7 @@ describe('WeChat-inspired app shell', () => {
           message: 'ok',
           data: {
             user_id: '2002',
-            identifier: 'bob_002',
+            email: 'bob@example.test',
             display_name: 'Bob Lin',
             name: 'Bob Lin',
             gender: '',
@@ -1345,7 +1230,7 @@ describe('WeChat-inspired app shell', () => {
                 is_friend: true,
                 friend: {
                   user_id: '2002',
-                  identifier: 'bob_002',
+                  email: 'bob@example.test',
                   display_name: 'Bob',
                   name: 'Bob',
                   gender: '',
@@ -1363,18 +1248,18 @@ describe('WeChat-inspired app shell', () => {
     render(<App />);
 
     await user.click(screen.getByRole('tab', { name: /联系人/i }));
-    await user.type(screen.getByLabelText('按账号搜索用户'), 'bob_002');
+    await user.type(screen.getByLabelText('按邮箱搜索用户'), 'bob@example.test');
     await user.click(screen.getByRole('button', { name: '搜索用户' }));
 
-    const searchRegion = screen.getByRole('region', { name: '账号搜索' });
+    const searchRegion = screen.getByRole('region', { name: '邮箱搜索' });
     await waitFor(() => expect(screen.getAllByRole('status').map((node) => node.textContent).join(' ')).toContain('找到 Bob Lin'));
-    expect(within(searchRegion).getByText('bob_002')).toBeInTheDocument();
+    expect(within(searchRegion).getByText('bob')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: '添加好友 bob_002' }));
+    await user.click(screen.getByRole('button', { name: '添加好友 bob' }));
 
-    await waitFor(() => expect(screen.getAllByRole('status').map((node) => node.textContent).join(' ')).toContain('已添加好友：bob_002'));
+    await waitFor(() => expect(screen.getAllByRole('status').map((node) => node.textContent).join(' ')).toContain('已添加好友：Bob Lin'));
     expect(screen.getByRole('button', { name: '已添加' })).toBeDisabled();
-    expect(fetchMock).toHaveBeenCalledWith('/users/bob_002', expect.objectContaining({ method: 'GET' }));
+    expect(fetchMock).toHaveBeenCalledWith('/users/bob%40example.test', expect.objectContaining({ method: 'GET' }));
     expect(fetchMock).toHaveBeenCalledWith(
       '/friends',
       expect.objectContaining({
@@ -1442,7 +1327,7 @@ describe('WeChat-inspired app shell', () => {
                 is_friend: true,
                 friend: {
                   user_id: '2002',
-                  identifier: 'bob_002',
+                  email: 'bob@example.test',
                   display_name: 'Bob Lin',
                   name: 'Bob Lin',
                   gender: 'male',
@@ -1478,7 +1363,7 @@ describe('WeChat-inspired app shell', () => {
           message: 'ok',
           data: {
             user_id: '2002',
-            identifier: 'bob_002',
+            email: 'bob@example.test',
             display_name: 'Bob Lin',
             name: 'Bob Lin',
             gender: 'male',
@@ -1508,11 +1393,11 @@ describe('WeChat-inspired app shell', () => {
     render(<App />);
 
     await user.click(screen.getByRole('tab', { name: /联系人/i }));
-    await user.type(screen.getByLabelText('按账号搜索用户'), 'bob_002');
+    await user.type(screen.getByLabelText('按邮箱搜索用户'), 'bob@example.test');
     await user.click(screen.getByRole('button', { name: '搜索用户' }));
     await screen.findByText('Bob Lin');
 
-    await user.click(screen.getByRole('button', { name: '添加好友 bob_002' }));
+    await user.click(screen.getByRole('button', { name: '添加好友 bob' }));
 
     await waitFor(() => expect(screen.getAllByRole('status').map((node) => node.textContent).join(' ')).toContain('已发送好友申请'));
     expect(screen.getByRole('button', { name: '等待对方确认' })).toBeDisabled();
@@ -1525,8 +1410,7 @@ describe('WeChat-inspired app shell', () => {
 
     await user.click(screen.getByRole('tab', { name: /我的/i }));
 
-    expect(screen.getByText('账号：alice_001')).toBeInTheDocument();
-    expect(screen.getByText('账号类型：用户')).toBeInTheDocument();
+    expect(screen.getByText('邮箱：alice@example.test')).toBeInTheDocument();
     expect(screen.getByText('地区：Shanghai')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: '个人资料详情' })).not.toBeInTheDocument();
     expect(screen.queryByText('identifier')).not.toBeInTheDocument();
@@ -1545,7 +1429,7 @@ describe('WeChat-inspired app shell', () => {
     render(<App initialUser={initialProfile} />);
 
     await user.click(screen.getByRole('tab', { name: /我的/i }));
-    expect(screen.getByRole('heading', { name: '我的' })).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: '我的' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: '意见反馈表单' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '反馈' }));
@@ -1560,7 +1444,7 @@ describe('WeChat-inspired app shell', () => {
     });
 
     await waitFor(() => expect(window.location.pathname).toBe('/'));
-    expect(await screen.findByRole('heading', { name: '我的' })).toBeInTheDocument();
+    expect(await screen.findByRole('tabpanel', { name: '我的' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /我的/i })).toBeInTheDocument();
   });
 
@@ -1670,7 +1554,7 @@ describe('WeChat-inspired app shell', () => {
                 is_friend: true,
                 friend: {
                   user_id: '2002',
-                  identifier: 'bob_002',
+                  email: 'bob@example.test',
                   display_name: 'Bob',
                   name: 'Bob',
                   gender: '',
@@ -1698,7 +1582,7 @@ describe('WeChat-inspired app shell', () => {
                 is_friend: true,
                 friend: {
                   user_id: '2002',
-                  identifier: 'bob_002',
+                  email: 'bob@example.test',
                   display_name: 'Bob',
                   name: 'Bob',
                   gender: '',
@@ -1720,14 +1604,14 @@ describe('WeChat-inspired app shell', () => {
 
     await user.click(screen.getByRole('tab', { name: /联系人/i }));
 
-    expect(await screen.findByRole('button', { name: '和 bob_002 聊天' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '和 Bob 聊天' })).toBeInTheDocument();
     expect(screen.queryByText('2002')).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith('/friends', expect.objectContaining({ method: 'GET' }));
 
     await user.click(screen.getByRole('tab', { name: /发现/i }));
     await user.click(screen.getByRole('tab', { name: /联系人/i }));
 
-    await user.click(screen.getByRole('button', { name: '和 bob_002 聊天' }));
+    await user.click(screen.getByRole('button', { name: '和 Bob 聊天' }));
 
     expect(await screen.findByRole('heading', { name: 'Bob', level: 2 })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: '输入消息' })).toBeInTheDocument();
@@ -1814,7 +1698,7 @@ describe('WeChat-inspired app shell', () => {
                 is_friend: true,
                 friend: {
                   user_id: '2002',
-                  identifier: 'bob_002',
+                  email: 'bob@example.test',
                   display_name: 'Bob',
                   name: 'Bob',
                   gender: '',
@@ -1901,7 +1785,7 @@ describe('WeChat-inspired app shell', () => {
     render(<App />);
 
     await user.click(screen.getByRole('tab', { name: /联系人/i }));
-    await user.click(await screen.findByRole('button', { name: '和 bob_002 聊天' }));
+    await user.click(await screen.findByRole('button', { name: '和 Bob 聊天' }));
 
     expect(await screen.findByRole('heading', { name: 'Bob', level: 2 })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: '输入消息' })).toBeInTheDocument();
@@ -1985,7 +1869,7 @@ describe('WeChat-inspired app shell', () => {
                   state: 'active',
                   joined_at: '2026-05-05T12:00:00Z',
                   left_at: '',
-                  identifier: 'alice_001',
+                  email: 'alice@example.test',
                   display_name: 'Alice Chen',
                   name: 'Alice Chen',
                 },
@@ -2224,21 +2108,6 @@ describe('WeChat-inspired app shell', () => {
           data: {
             conversationId: 'single:1001:2002',
             hasReadSeq: 1,
-          },
-        }),
-      )
-      .mockResolvedValueOnce(
-        jsonResponse({
-          code: 'OK',
-          message: 'ok',
-          data: {
-            conversationId: 'single:1001:2002',
-            chatType: 'single',
-            enabled: false,
-            available: true,
-            peerEnabled: false,
-            maxRecentMessages: 30,
-            summaryEnabled: false,
           },
         }),
       )

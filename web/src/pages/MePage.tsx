@@ -7,7 +7,7 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { ListCard } from '../components/ui/ListCard';
 import { TextField } from '../components/ui/TextField';
-import { accountTypeLabel, avatarText, firstNonEmpty, profileDisplayName } from '../utils/profileDisplay';
+import { avatarText, firstNonEmpty, profileDisplayName } from '../utils/profileDisplay';
 
 type ProfileDraft = {
   display_name: string;
@@ -116,8 +116,7 @@ export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdat
         </div>
         <div className="profile-main">
           <strong>{profileDisplayName(visibleProfile)}</strong>
-          <p>账号：{visibleProfile.identifier}</p>
-          <p>账号类型：{accountTypeLabel(visibleProfile.account_type)}</p>
+          <p>邮箱：{visibleProfile.email ?? '未绑定'}</p>
           <p>地区：{visibleProfile.region}</p>
           {avatarStatus ? (
             <p className="profile-avatar-status" role="status">
@@ -200,5 +199,5 @@ function createDraft(profile: UserProfile): ProfileDraft {
 }
 
 function profileInitial(profile: UserProfile) {
-  return avatarText(firstNonEmpty(profile.display_name, profile.name, profile.identifier) ?? '');
+  return avatarText(firstNonEmpty(profile.display_name, profile.name) ?? '');
 }

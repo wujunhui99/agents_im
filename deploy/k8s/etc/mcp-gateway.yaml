@@ -1,0 +1,37 @@
+Name: mcp-gateway
+Host: 0.0.0.0
+Port: 8090
+
+# MCP 资源 origin：RFC 9728 `resource` 与 access token 的 aud。
+PublicURL: https://mcp.agtim.xyz
+# 授权服务器：access token 的 iss，与 deploy/k8s/etc/oauth.yaml 的 IssuerURL 一致。
+IssuerURL: https://agtim.xyz
+
+# 只用于 tools/call 审计（mcp_tool_calls）与 access token 撤销查询（oauth_tokens）。
+DataSource: ${DATABASE_URL}
+
+TokenAuth:
+  AccessSecret: ${JWT_ACCESS_SECRET}
+  AccessExpire: 3600
+
+MsgRPC:
+  Target: dns:///msg-rpc:9098
+  Timeout: 5000
+
+# social-rpc 同时承载 friends.v1 与 groups.v1。
+SocialRPC:
+  Target: dns:///social-rpc:9092
+  Timeout: 5000
+
+IdentityRPC:
+  Endpoints:
+    - identity-rpc:9090
+  Timeout: 5000
+
+RateLimit:
+  RPS: 5
+  Burst: 10
+  MaxBuckets: 10000
+
+Log:
+  Level: error

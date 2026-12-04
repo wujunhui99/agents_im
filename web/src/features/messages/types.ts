@@ -1,4 +1,4 @@
-import type { AIHostingState, MessageApi } from '../../api/messages';
+import type { MessageApi } from '../../api/messages';
 import type { ContactsApi, Friendship } from '../../api/contacts';
 import type { Group, GroupsApi } from '../../api/groups';
 import type { MediaApi } from '../../api/media';
@@ -38,13 +38,6 @@ export type MentionTarget = {
   displayName: string;
 };
 
-export type AIHostingPanelState = {
-  state?: AIHostingState;
-  loading: boolean;
-  updating: boolean;
-  error: string;
-};
-
 export type ImageDimensions = {
   width: number;
   height: number;
@@ -75,8 +68,9 @@ export const allowedImageMimeTypes = new Set(['image/jpeg', 'image/png', 'image/
 
 export const statusLabels: Record<Exclude<MessageStatus, 'sent'>, string> = {
   sending: '发送中',
+  accepted: '已发送',
   failed: '发送失败',
 };
 
 // Re-export API types used across sub-modules
-export type { AIHostingState, Friendship, Group, UserProfile };
+export type { Friendship, Group, UserProfile };

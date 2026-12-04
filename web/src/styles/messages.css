@@ -154,6 +154,11 @@
   color: var(--md-sys-color-error);
 }
 
+/* 异步写：服务端已受理但 seq 未回填（accepted），比"发送成功"更淡。 */
+.message-status-accepted {
+  color: rgba(65, 73, 68, 0.5);
+}
+
 .message-attachment {
   display: inline-flex;
   align-items: center;

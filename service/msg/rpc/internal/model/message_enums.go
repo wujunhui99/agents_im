@@ -1,10 +1,13 @@
 package model
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 )
@@ -137,6 +140,21 @@ const (
 	pgUniqueViolationCode = "23505"
 	pgCheckViolationCode  = "23514"
 )
+
+// IsPostgresUniqueViolation reports a Postgres 23505. On the write path this is
+// the (sender_account_id, client_msg_id) unique index: a concurrent duplicate
+// send, which SendMessage resolves by re-reading the winner and comparing hashes.
+func IsPostgresUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolationCode
+}
+
+// IsPostgresCheckViolation reports a Postgres 23514 (table CHECK constraint),
+// surfaced to the caller as INVALID_ARGUMENT.
+func IsPostgresCheckViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == pgCheckViolationCode
+}
 
 // SingleConversationID / GroupConversationID 复刻 internal/repository 的会话 id 约定。
 func SingleConversationID(userA, userB string) string {

@@ -46,6 +46,10 @@ func (s *MemoryStore) StatObject(_ context.Context, objectKey string) (ObjectInf
 	return info, nil
 }
 
+func (s *MemoryStore) HashObjectSHA256(context.Context, string) (string, error) {
+	return "", ErrChecksumUnavailable
+}
+
 func (s *MemoryStore) CopyObject(_ context.Context, srcKey, dstKey string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

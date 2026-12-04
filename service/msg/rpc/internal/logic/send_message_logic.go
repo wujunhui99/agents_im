@@ -5,11 +5,12 @@ import (
 	"strings"
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
-	"github.com/wujunhui99/agents_im/pkg/rpcerror"
+	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/application/command"
+	domainmodel "github.com/wujunhui99/agents_im/service/msg/rpc/internal/domain/model"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/groupsrpc"
-	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/model"
+	grpcapi "github.com/wujunhui99/agents_im/service/msg/rpc/internal/interfaces/grpc"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/svc"
-	"github.com/wujunhui99/agents_im/service/msg/rpc/msg"
+	"github.com/wujunhui99/agents_im_protocol/msg/v1"
 
 	"github.com/zeromicro/go-zero/core/logx"
 )
@@ -28,23 +29,60 @@ func NewSendMessageLogic(ctx context.Context, svcCtx *svc.ServiceContext) *SendM
 	}
 }
 
-// SendMessage 唯一写原语 = publish Kafka（03 §9 B2/B3b）：旧「PG 事务内分配 seq +
-// 写消息/会话/已读/outbox」同步路径已退役——seq 分配与落库归 msgtransfer，
-// dedup 收敛在 msgtransfer，AI 触发经 agent.trigger.v1 回流。
+// SendMessage 是 proto → application 命令的薄适配器。
+//
+// 写路径的两阶段语义（issue #704 P1）保持不变，只是责任分层了：
+//   - 本层：proto 值规范化、单聊好友 / 群成员 / 附件归属的跨上下文预检
+//     （ACL 预检仍走已有的 fail-open 缓存客户端）；
+//   - application/command：准入背压、雪花 id、幂等持久化、派生状态投影、下行推送；
+//   - infrastructure：batcher / pipeline / stateapply 适配器。
+//
+// 默认（同步）路径的关键路径只做两件事：会话行锁内分配 seq、写 messages；提交后
+// ACK 带真实 seq，派生状态与下行投递交给管道异步执行。打开
+// MESSAGES_ASYNC_WRITE=redis-stream 后，application 层改为 XADD 后立即返回
+// seq=0 的 ACK（server_msg_id 由 producer 生成），落库/推送由 stream consumer
+// 完成；本适配层不感知模式，proto 契约不变。
+
 func (l *SendMessageLogic) SendMessage(in *msg.SendMessageRequest) (*msg.SendMessageResponse, error) {
-	ns, err := l.normalize(in)
+	normalized, err := l.normalize(in)
 	if err != nil {
-		return nil, rpcerror.ToStatus(err)
+		return nil, grpcapi.MapError(err)
 	}
-	if l.svcCtx.Producer == nil {
-		// 启动期 svc.NewServiceContext 已 Fatalf 兜底；这里防手工构造的 svcCtx 误用。
-		return nil, rpcerror.ToStatus(apperror.Internal("kafka producer is not configured"))
+	result, err := l.svcCtx.App().SendMessage.Handle(l.ctx, command.SendMessage{
+		SenderID:              normalized.SenderID,
+		ReceiverID:            normalized.ReceiverID,
+		GroupID:               normalized.GroupID,
+		ChatType:              normalized.ChatType,
+		ClientMsgID:           normalized.ClientMsgID,
+		ContentType:           normalized.ContentType,
+		Content:               normalized.Content,
+		MessageOrigin:         normalized.MessageOrigin,
+		AgentAccountID:        normalized.AgentAccountID,
+		TriggerServerMsgID:    normalized.TriggerServerMsgID,
+		AgentRunID:            normalized.AgentRunID,
+		AllowRecursiveTrigger: normalized.AllowRecursiveTrigger,
+		ParticipantUserIDs:    normalized.ParticipantUserIDs,
+	})
+	if err != nil {
+		return nil, grpcapi.MapError(err)
 	}
-	return l.sendDirectKafka(ns, messagePayloadHash(ns))
+	if l.svcCtx.PublicMap != nil && result.Message != nil {
+		// afterCommit already enriched it for delivery; repeat here so the ACK is
+		// correct even when no delivery publisher is wired (tests/preview).
+		l.svcCtx.PublicMap.Enrich(l.ctx, result.Message)
+	}
+	return &msg.SendMessageResponse{
+		Message:      domainMessageToPB(result.Message),
+		Deduplicated: result.Deduplicated,
+	}, nil
 }
 
 func (l *SendMessageLogic) normalize(in *msg.SendMessageRequest) (normalizedSend, error) {
-	senderID, err := normalizeMessageConversationComponentID(in.GetSenderId(), "sender_id")
+	senderRef, err := normalizeMessageConversationComponentID(in.GetSenderId(), "sender_id")
+	if err != nil {
+		return normalizedSend{}, err
+	}
+	senderID, err := resolveAccountRef(l.ctx, l.svcCtx, senderRef, "sender_id")
 	if err != nil {
 		return normalizedSend{}, err
 	}
@@ -65,13 +103,31 @@ func (l *SendMessageLogic) normalize(in *msg.SendMessageRequest) (normalizedSend
 		ContentType: contentType,
 		Content:     content,
 	}
-	if err := applyMessageOriginMetadata(&ns, in.GetMessageOrigin(), in.GetAgentAccountId(), in.GetTriggerServerMsgId(), in.GetAgentRunId(), in.GetAllowRecursiveTrigger()); err != nil {
+	agentAccountID := strings.TrimSpace(in.GetAgentAccountId())
+	if agentAccountID != "" {
+		agentAccountID, err = resolveAccountRef(l.ctx, l.svcCtx, agentAccountID, "agent_account_id")
+		if err != nil {
+			return normalizedSend{}, err
+		}
+	}
+	triggerServerMsgID := strings.TrimSpace(in.GetTriggerServerMsgId())
+	if triggerServerMsgID != "" {
+		triggerServerMsgID, err = resolveMessageRef(l.ctx, l.svcCtx, triggerServerMsgID)
+		if err != nil {
+			return normalizedSend{}, err
+		}
+	}
+	if err := applyMessageOriginMetadata(&ns, in.GetMessageOrigin(), agentAccountID, triggerServerMsgID, in.GetAgentRunId(), in.GetAllowRecursiveTrigger()); err != nil {
 		return normalizedSend{}, err
 	}
 
 	switch chatType {
-	case model.ChatTypeSingle:
-		receiverID, err := normalizeMessageConversationComponentID(in.GetReceiverId(), "receiver_id")
+	case string(domainmodel.ChatTypeSingle):
+		receiverRef, err := normalizeMessageConversationComponentID(in.GetReceiverId(), "receiver_id")
+		if err != nil {
+			return normalizedSend{}, err
+		}
+		receiverID, err := resolveAccountRef(l.ctx, l.svcCtx, receiverRef, "receiver_id")
 		if err != nil {
 			return normalizedSend{}, err
 		}
@@ -81,11 +137,24 @@ func (l *SendMessageLogic) normalize(in *msg.SendMessageRequest) (normalizedSend
 		if strings.TrimSpace(in.GetGroupId()) != "" {
 			return normalizedSend{}, apperror.InvalidArgument("group_id must be empty for single chat")
 		}
+		// 单聊必须先确认好友关系（issue #704 P0-3）：校验发生在持久化之前，
+		// 因此非好友请求不会写库，也不会消耗 seq。
+		if err := l.requireFriendship(senderID, receiverID); err != nil {
+			return normalizedSend{}, err
+		}
 		ns.ReceiverID = receiverID
 		ns.ParticipantUserIDs = []string{senderID, receiverID}
-		ns.ConversationID = model.SingleConversationID(senderID, receiverID)
-	case model.ChatTypeGroup:
-		groupID, err := normalizeMessageConversationComponentID(in.GetGroupId(), "group_id")
+		conversationID, err := domainmodel.NewSingleConversationID(senderID, receiverID)
+		if err != nil {
+			return normalizedSend{}, err
+		}
+		ns.ConversationID = conversationID.String()
+	case string(domainmodel.ChatTypeGroup):
+		groupRef, err := normalizeMessageConversationComponentID(in.GetGroupId(), "group_id")
+		if err != nil {
+			return normalizedSend{}, err
+		}
+		groupID, err := resolveGroupRef(l.ctx, l.svcCtx, groupRef, "group_id")
 		if err != nil {
 			return normalizedSend{}, err
 		}
@@ -98,7 +167,11 @@ func (l *SendMessageLogic) normalize(in *msg.SendMessageRequest) (normalizedSend
 		}
 		ns.GroupID = groupID
 		ns.ParticipantUserIDs = participants
-		ns.ConversationID = model.GroupConversationID(groupID)
+		conversationID, err := domainmodel.NewGroupConversationID(groupID)
+		if err != nil {
+			return normalizedSend{}, err
+		}
+		ns.ConversationID = conversationID.String()
 	default:
 		return normalizedSend{}, apperror.InvalidArgument("chat_type must be single or group")
 	}
@@ -107,6 +180,27 @@ func (l *SendMessageLogic) normalize(in *msg.SendMessageRequest) (normalizedSend
 		return normalizedSend{}, err
 	}
 	return ns, nil
+}
+
+// requireFriendship 校验单聊双方是好友（属主 friends-rpc GetFriendship，经
+// relationcache 缓存；缓存不可用时 fail-open 回源 RPC）。
+//
+// 黑名单不在本轮范围：friends.v1 没有 blocklist 契约，需要先扩契约。
+func (l *SendMessageLogic) requireFriendship(senderID, receiverID string) error {
+	if l.svcCtx.Config.AllowNonFriendSingleChat {
+		return nil
+	}
+	if l.svcCtx.Friends == nil {
+		return apperror.Internal("friendship validator is not configured")
+	}
+	friends, err := l.svcCtx.Friends.AreFriends(l.ctx, senderID, receiverID)
+	if err != nil {
+		return err
+	}
+	if !friends {
+		return apperror.Forbidden("single chat requires friendship")
+	}
+	return nil
 }
 
 // resolveGroupParticipants 解析群成员并校验发送者在群内（经 groups-rpc ListMembers，#617）。

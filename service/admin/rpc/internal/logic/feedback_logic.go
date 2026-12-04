@@ -7,9 +7,9 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/model"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
-	"github.com/wujunhui99/agents_im/service/admin/rpc/admin"
 	"github.com/wujunhui99/agents_im/service/admin/rpc/internal/feedbackstore"
 	"github.com/wujunhui99/agents_im/service/admin/rpc/internal/svc"
+	"github.com/wujunhui99/agents_im_protocol/admin/v1"
 
 	"github.com/zeromicro/go-zero/core/logx"
 )
@@ -54,6 +54,7 @@ func (l *ListFeedbackLogic) ListFeedback(in *admin.FeedbackListRequest) (*admin.
 		if err != nil {
 			return nil, rpcerror.ToStatus(err)
 		}
+		pb.UserId = publicAccountRef(l.ctx, l.svcCtx, pb.GetUserId())
 		out = append(out, pb)
 	}
 	return &admin.FeedbackListResponse{Items: out}, nil
@@ -87,6 +88,7 @@ func (l *GetFeedbackLogic) GetFeedback(in *admin.FeedbackDetailRequest) (*admin.
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
+	pb.UserId = publicAccountRef(l.ctx, l.svcCtx, pb.GetUserId())
 	return &admin.FeedbackDetailResponse{Feedback: pb}, nil
 }
 
@@ -126,6 +128,7 @@ func (l *UpdateFeedbackLogic) UpdateFeedback(in *admin.FeedbackUpdateRequest) (*
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
+	pb.UserId = publicAccountRef(l.ctx, l.svcCtx, pb.GetUserId())
 	return &admin.FeedbackUpdateResponse{Feedback: pb}, nil
 }
 

@@ -8,7 +8,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/model"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/svc"
-	"github.com/wujunhui99/agents_im/service/msg/rpc/msg"
+	"github.com/wujunhui99/agents_im_protocol/msg/v1"
 
 	"github.com/zeromicro/go-zero/core/logx"
 )
@@ -34,6 +34,7 @@ func (l *AdminListRecentConversationsLogic) AdminListRecentConversations(in *msg
 		return nil, rpcerror.ToStatus(err)
 	}
 
+	lastMessages := make([]*msg.Message, 0, len(rows))
 	out := make([]*msg.ConversationSeqState, 0, len(rows))
 	for _, row := range rows {
 		state := model.ConversationSeqState{
@@ -50,7 +51,17 @@ func (l *AdminListRecentConversationsLogic) AdminListRecentConversations(in *msg
 				state.MaxSeqTime = model.MessageSendTime(lastMessage)
 			}
 		}
-		out = append(out, seqStateToPB(state))
+		converted := seqStateToPB(state)
+		if l.svcCtx.PublicMap != nil {
+			converted.ConversationId = l.svcCtx.PublicMap.PublicConversationID(l.ctx, converted.GetConversationId())
+		}
+		if converted.GetLastMessage() != nil {
+			lastMessages = append(lastMessages, converted.GetLastMessage())
+		}
+		out = append(out, converted)
+	}
+	if err := enrichPBPublicIDs(l.ctx, l.svcCtx, lastMessages...); err != nil {
+		return nil, rpcerror.ToStatus(err)
 	}
 	return &msg.AdminListRecentConversationsResponse{States: out}, nil
 }

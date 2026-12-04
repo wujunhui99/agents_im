@@ -11,14 +11,13 @@ const (
 	AccountTypeUser  AccountType = "user"
 	AccountTypeAgent AccountType = "agent"
 	AccountTypeAdmin AccountType = "admin"
-	// AccountTypeTest 是管理后台创建的测试账户：不绑定邮箱，identifier+密码登录，
+	// AccountTypeTest 是管理后台创建的测试账户：用合成邮箱 <name>@test.local 登录，
 	// 其余行为与 user 一致（含默认助手开通）。
 	AccountTypeTest AccountType = "test"
 )
 
 type Account struct {
 	AccountID       string
-	Identifier      string
 	Email           string
 	EmailVerifiedAt time.Time
 	AccountType     AccountType
@@ -50,7 +49,6 @@ func (p Profile) Clone() Profile {
 type User struct {
 	AccountID       string
 	UserID          string
-	Identifier      string
 	Email           string
 	EmailVerifiedAt time.Time
 	DisplayName     string
@@ -106,7 +104,6 @@ func NewAccountProfile(account Account, profile Profile) User {
 	user := User{
 		AccountID:        account.AccountID,
 		UserID:           account.AccountID,
-		Identifier:       account.Identifier,
 		Email:            account.Email,
 		EmailVerifiedAt:  account.EmailVerifiedAt,
 		DisplayName:      profile.DisplayName,
@@ -132,7 +129,6 @@ func (u User) ToAccount() Account {
 	u.normalizeAliases()
 	return Account{
 		AccountID:       u.AccountID,
-		Identifier:      u.Identifier,
 		Email:           u.Email,
 		EmailVerifiedAt: u.EmailVerifiedAt,
 		AccountType:     u.AccountType,

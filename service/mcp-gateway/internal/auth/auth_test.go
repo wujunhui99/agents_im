@@ -1,0 +1,188 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/wujunhui99/agents_im/pkg/auth/token"
+)
+
+type revocationFake struct {
+	active bool
+	err    error
+	calls  int
+}
+
+func (r *revocationFake) IsAccessTokenActive(context.Context, string) (bool, error) {
+	r.calls++
+	return r.active, r.err
+}
+
+func newValidator(revocation RevocationChecker) (*Validator, *token.HMACTokenManager) {
+	tokens := token.NewHMACTokenManager("test-secret", time.Hour)
+	return New(tokens, "https://mcp.example", "https://issuer.example", "https://mcp.example/.well-known/oauth-protected-resource", revocation), tokens
+}
+
+func agentToken(t *testing.T, tokens *token.HMACTokenManager, scopes string) string {
+	t.Helper()
+	raw, _, err := tokens.IssueOAuthAccessToken(token.OAuthAccessTokenParams{
+		Subject:  "agt_AAAAAAAAAAAAAAAAAAAAAA",
+		ClientID: "agt_AAAAAAAAAAAAAAAAAAAAAA",
+		Audience: "https://mcp.example",
+		Issuer:   "https://issuer.example",
+		Scope:    scopes,
+		TTL:      time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("issue token: %v", err)
+	}
+	return raw
+}
+
+func requestWithToken(raw string) *http.Request {
+	req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+	if raw != "" {
+		req.Header.Set("Authorization", "Bearer "+raw)
+	}
+	return req
+}
+
+func TestAuthenticateAcceptsAgentToken(t *testing.T) {
+	validator, tokens := newValidator(&revocationFake{active: true})
+	session, err := validator.Authenticate(requestWithToken(agentToken(t, tokens, "mcp:message.read")))
+	if err != nil {
+		t.Fatalf("authenticate: %v", err)
+	}
+	if session.AgentID != "agt_AAAAAAAAAAAAAAAAAAAAAA" || session.ClientID != session.AgentID {
+		t.Fatalf("session = %+v", session)
+	}
+	if !session.HasScope("mcp:message.read") || session.HasScope("mcp:message.write") {
+		t.Fatalf("session scope = %q", session.Scope)
+	}
+}
+
+func TestAuthenticateKeepsActClaimAsAuditOnly(t *testing.T) {
+	validator, tokens := newValidator(nil)
+	raw, _, err := tokens.IssueOAuthAccessToken(token.OAuthAccessTokenParams{
+		Subject:    "agt_AAAAAAAAAAAAAAAAAAAAAA",
+		ClientID:   "agt_AAAAAAAAAAAAAAAAAAAAAA",
+		Audience:   "https://mcp.example",
+		Issuer:     "https://issuer.example",
+		Scope:      "mcp:message.read",
+		ActSubject: "hum_BBBBBBBBBBBBBBBBBBBBBB",
+		TTL:        time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("issue token: %v", err)
+	}
+	session, err := validator.Authenticate(requestWithToken(raw))
+	if err != nil {
+		t.Fatalf("authenticate: %v", err)
+	}
+	if session.AgentID != "agt_AAAAAAAAAAAAAAAAAAAAAA" || session.ActAccountID != "hum_BBBBBBBBBBBBBBBBBBBBBB" {
+		t.Fatalf("session = %+v", session)
+	}
+	if !session.HasScope("mcp:message.read") || session.HasScope("mcp:message.write") {
+		t.Fatalf("act must not change permissions: %+v", session)
+	}
+}
+
+func TestAuthenticateRejectsMissingHumanAndNumericTokens(t *testing.T) {
+	validator, tokens := newValidator(nil)
+	if _, err := validator.Authenticate(requestWithToken("")); err == nil {
+		t.Fatal("missing token must fail")
+	}
+
+	human, _, err := tokens.IssueForAccount("1001", "hum_BBBBBBBBBBBBBBBBBBBBBB", "h@example.test", "human", "web", "")
+	if err != nil {
+		t.Fatalf("issue human token: %v", err)
+	}
+	if _, err := validator.Authenticate(requestWithToken(human)); err == nil {
+		t.Fatal("human token must be rejected")
+	}
+
+	legacy, _, err := tokens.Issue("1001", "a@example.test", "web", "")
+	if err != nil {
+		t.Fatalf("issue legacy token: %v", err)
+	}
+	if _, err := validator.Authenticate(requestWithToken(legacy)); err == nil {
+		t.Fatal("non-public subject must be rejected")
+	}
+}
+
+func TestAuthenticateRejectsWrongAudienceAndIssuer(t *testing.T) {
+	validator, tokens := newValidator(nil)
+	wrongAudience, _, _ := tokens.IssueOAuthAccessToken(token.OAuthAccessTokenParams{
+		Subject: "agt_AAAAAAAAAAAAAAAAAAAAAA", ClientID: "agt_AAAAAAAAAAAAAAAAAAAAAA",
+		Audience: "https://other.example", Issuer: "https://issuer.example",
+		Scope: "mcp:message.read", TTL: time.Hour,
+	})
+	if _, err := validator.Authenticate(requestWithToken(wrongAudience)); err == nil {
+		t.Fatal("wrong audience must be rejected")
+	}
+
+	wrongIssuer, _, _ := tokens.IssueOAuthAccessToken(token.OAuthAccessTokenParams{
+		Subject: "agt_AAAAAAAAAAAAAAAAAAAAAA", ClientID: "agt_AAAAAAAAAAAAAAAAAAAAAA",
+		Audience: "https://mcp.example", Issuer: "https://evil.example",
+		Scope: "mcp:message.read", TTL: time.Hour,
+	})
+	if _, err := validator.Authenticate(requestWithToken(wrongIssuer)); err == nil {
+		t.Fatal("wrong issuer must be rejected")
+	}
+}
+
+func TestAuthenticateRejectsEmptyScope(t *testing.T) {
+	validator, tokens := newValidator(nil)
+	if _, err := validator.Authenticate(requestWithToken(agentToken(t, tokens, ""))); err == nil {
+		t.Fatal("token without scope must be rejected")
+	}
+}
+
+func TestRevocationIsFailClosed(t *testing.T) {
+	revocation := &revocationFake{active: false}
+	validator, tokens := newValidator(revocation)
+	if _, err := validator.Authenticate(requestWithToken(agentToken(t, tokens, "mcp:message.read"))); err == nil {
+		t.Fatal("revoked token must be rejected")
+	}
+	if revocation.calls != 1 {
+		t.Fatalf("revocation checks = %d", revocation.calls)
+	}
+
+	unavailable := &revocationFake{err: errors.New("db down")}
+	validator, tokens = newValidator(unavailable)
+	if _, err := validator.Authenticate(requestWithToken(agentToken(t, tokens, "mcp:message.read"))); err == nil {
+		t.Fatal("revocation lookup failure must fail closed")
+	}
+}
+
+func TestMiddlewareWrites401WithResourceMetadata(t *testing.T) {
+	validator, _ := newValidator(nil)
+	handler := validator.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("handler must not run for an unauthenticated request")
+	}))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, requestWithToken(""))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if !strings.Contains(rec.Header().Get("WWW-Authenticate"), "resource_metadata=") {
+		t.Fatalf("WWW-Authenticate = %q", rec.Header().Get("WWW-Authenticate"))
+	}
+}
+
+func TestSessionContextRoundTrip(t *testing.T) {
+	session := Session{AgentID: "agt_x", ClientID: "agt_x", Scope: "mcp:message.read"}
+	ctx := WithSession(context.Background(), session)
+	got, ok := SessionFrom(ctx)
+	if !ok || got.AgentID != session.AgentID {
+		t.Fatalf("SessionFrom = %+v ok=%v", got, ok)
+	}
+	if _, ok := SessionFrom(context.Background()); ok {
+		t.Fatal("empty context must not report a session")
+	}
+}

@@ -2,7 +2,6 @@ package logic
 
 import (
 	"context"
-	"reflect"
 	"testing"
 
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/model"
@@ -37,24 +36,6 @@ func TestNormalizeMessageContentAtRejectsBad(t *testing.T) {
 				t.Fatalf("expected rejection for %s content %q", name, content)
 			}
 		})
-	}
-}
-
-func TestExtractAtUserIDsDedupAndTrim(t *testing.T) {
-	content := `{"text":"@a @b @a","atUserList":[" user_1 ","user_2","user_1",""]}`
-	got := extractAtUserIDs("at", content)
-	want := []string{"user_1", "user_2"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("extractAtUserIDs = %v, want %v", got, want)
-	}
-}
-
-func TestExtractAtUserIDsNonAtIsNil(t *testing.T) {
-	if got := extractAtUserIDs("text", "hello"); got != nil {
-		t.Fatalf("extractAtUserIDs for text = %v, want nil", got)
-	}
-	if got := extractAtUserIDs("at", `{"text":"hi"}`); got != nil {
-		t.Fatalf("extractAtUserIDs for invalid at (no list) = %v, want nil", got)
 	}
 }
 

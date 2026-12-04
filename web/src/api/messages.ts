@@ -5,7 +5,13 @@ export type ServerMessage = {
   serverMsgId: string;
   clientMsgId: string;
   conversationId: string;
-  seq: number;
+  /**
+   * 权威会话序号。同步写模式下 ACK/pull/push 都带真实 seq（>0）；异步写模式
+   * （issue #704）下发送 ACK 可能是 `0` 或直接缺失，真实 seq 之后由 WS
+   * `message_received` 推送（发送者也会收到自己的消息）或 pull 回填。
+   * `0`/缺失都不代表权威 seq，不能用于已读比较或排序水位。
+   */
+  seq?: number;
   senderId: string;
   receiverId?: string;
   groupId?: string;
@@ -17,6 +23,8 @@ export type ServerMessage = {
   triggerServerMsgId?: string;
   agentRunId?: string;
   allowRecursiveTrigger?: boolean;
+  mediaUrl?: string;
+  mediaUrlExpiresAt?: number;
   sendTime: number;
   createdAt: number;
 };
@@ -80,28 +88,11 @@ export type MarkReadResponse = {
   hasReadSeq?: number;
 };
 
-export type AIHostingState = {
-  conversationId: string;
-  chatType: ChatType;
-  enabled: boolean;
-  available: boolean;
-  peerEnabled: boolean;
-  unavailableReason?: string;
-  maxRecentMessages: number;
-  summaryEnabled: boolean;
-};
-
-export type UpdateAIHostingRequest = {
-  enabled: boolean;
-};
-
 export type MessageApi = {
   sendMessage: (request: SendMessageRequest) => Promise<SendMessageResponse>;
   getConversationSeqs: (conversationIds: string[]) => Promise<ConversationSeqsResponse>;
   pullMessages: (conversationId: string, request: PullMessagesRequest) => Promise<PullMessagesResponse>;
   markRead: (conversationId: string, request: MarkReadRequest) => Promise<MarkReadResponse>;
-  getAIHosting: (conversationId: string) => Promise<AIHostingState>;
-  updateAIHosting: (conversationId: string, request: UpdateAIHostingRequest) => Promise<AIHostingState>;
 };
 
 export function createMessageApi(api: ApiClient = createApiClient()): MessageApi {
@@ -127,12 +118,6 @@ export function createMessageApi(api: ApiClient = createApiClient()): MessageApi
     markRead(conversationId, request) {
       return api.post<MarkReadResponse>(`/conversations/${encodeURIComponent(conversationId)}/read`, request);
     },
-    getAIHosting(conversationId) {
-      return api.get<AIHostingState>(`/conversations/${encodeURIComponent(conversationId)}/ai-hosting`);
-    },
-    updateAIHosting(conversationId, request) {
-      return api.put<AIHostingState>(`/conversations/${encodeURIComponent(conversationId)}/ai-hosting`, request);
-    },
   };
 }
 
@@ -152,12 +137,4 @@ export function pullMessages(conversationId: string, request: PullMessagesReques
 
 export function markRead(conversationId: string, request: MarkReadRequest) {
   return defaultMessageApi.markRead(conversationId, request);
-}
-
-export function getAIHosting(conversationId: string) {
-  return defaultMessageApi.getAIHosting(conversationId);
-}
-
-export function updateAIHosting(conversationId: string, request: UpdateAIHostingRequest) {
-  return defaultMessageApi.updateAIHosting(conversationId, request);
 }

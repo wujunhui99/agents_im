@@ -1,0 +1,254 @@
+syntax = "v1"
+
+info (
+	title:   "Auth API"
+	desc:    "Authentication service HTTP API"
+	author:  "Codex"
+	version: "v0.1.0"
+)
+
+type AuthData {
+	UserID string `json:"user_id"`
+	// Deprecated: identifier 已废弃，值恒等于 email；新客户端只用 email。
+	// 保留一个发布周期，方便未升级客户端过渡。
+	Identifier    string `json:"identifier,optional"`
+	Email         string `json:"email,optional"`
+	DisplayName   string `json:"display_name,optional"`
+	Name          string `json:"name,optional"`
+	Gender        string `json:"gender,optional"`
+	BirthDate     string `json:"birth_date,optional"`
+	Region        string `json:"region,optional"`
+	AccountType   string `json:"account_type,optional"`
+	AvatarMediaID string `json:"avatar_media_id,optional"`
+	AvatarURL     string `json:"avatar_url,optional"`
+	Token         string `json:"token"`
+	ExpiresAt     string `json:"expires_at"`
+}
+
+type RegisterReq {
+	// Deprecated: 传了会被拒绝（400）；email 是唯一账号标识。
+	Identifier            string `json:"identifier,optional"`
+	Email                 string `json:"email,optional"`
+	EmailVerificationCode string `json:"email_verification_code"`
+	Password              string `json:"password"`
+	DisplayName           string `json:"display_name,optional"`
+	Name                  string `json:"name,optional"`
+	Gender                string `json:"gender,optional"`
+	BirthDate             string `json:"birth_date,optional"`
+	Region                string `json:"region,optional"`
+	Device                string `json:"device,optional"`
+}
+
+type LoginReq {
+	// Deprecated: 传了会被拒绝（400）；登录只接受 email。
+	Identifier string `json:"identifier,optional"`
+	Email      string `json:"email,optional"`
+	Password   string `json:"password"`
+	Device     string `json:"device,optional"`
+}
+
+type RegistrationEmailCodeReq {
+	Email string `json:"email"`
+}
+
+type RegistrationEmailCodeData {
+	Email         string `json:"email"`
+	ExpireMinutes int    `json:"expire_minutes"`
+}
+
+type ValidateTokenReq {
+	Token string `json:"token"`
+}
+
+type ValidateTokenData {
+	Valid  bool   `json:"valid"`
+	UserID string `json:"user_id"`
+	// Deprecated: 不再赋值；新客户端应通过 /me 取资料。
+	Identifier string `json:"identifier,optional"`
+	ExpiresAt  string `json:"expires_at"`
+}
+
+type AuthResp {
+	Code    string   `json:"code"`
+	Message string   `json:"message"`
+	Data    AuthData `json:"data"`
+}
+
+type RegistrationEmailCodeResp {
+	Code    string                    `json:"code"`
+	Message string                    `json:"message"`
+	Data    RegistrationEmailCodeData `json:"data"`
+}
+
+type ValidateTokenResp {
+	Code    string            `json:"code"`
+	Message string            `json:"message"`
+	Data    ValidateTokenData `json:"data"`
+}
+
+type AgentRegisterReq {
+	Email        string   `json:"email"`
+	Password     string   `json:"password"`
+	DisplayName  string   `json:"display_name,optional"`
+	Name         string   `json:"name,optional"`
+	Description  string   `json:"description,optional"`
+	Capabilities []string `json:"capabilities,optional"`
+	Model        string   `json:"model,optional"`
+	Scopes       []string `json:"scopes,optional"`
+	Device       string   `json:"device,optional"`
+}
+
+type AgentRegisterData {
+	UserID        string `json:"user_id"`
+	Email         string `json:"email"`
+	DisplayName   string `json:"display_name,optional"`
+	AccountType   string `json:"account_type"`
+	ClientID      string `json:"client_id"`
+	ClientSecret  string `json:"client_secret"`
+	Scopes        string `json:"scopes"`
+	EmailVerified bool   `json:"email_verified"`
+	ExpireMinutes int    `json:"expire_minutes"`
+}
+
+type AgentRegisterResp {
+	Code    string            `json:"code"`
+	Message string            `json:"message"`
+	Data    AgentRegisterData `json:"data"`
+}
+
+type AgentVerifyEmailReq {
+	Email string `json:"email"`
+	Code  string `json:"code"`
+}
+
+type AgentVerifyEmailData {
+	UserID        string `json:"user_id"`
+	Email         string `json:"email"`
+	EmailVerified bool   `json:"email_verified"`
+}
+
+type AgentVerifyEmailResp {
+	Code    string               `json:"code"`
+	Message string               `json:"message"`
+	Data    AgentVerifyEmailData `json:"data"`
+}
+
+type AgentResendVerificationReq {
+	Email string `json:"email"`
+}
+
+type AgentResendVerificationData {
+	Email         string `json:"email"`
+	ExpireMinutes int    `json:"expire_minutes"`
+}
+
+type AgentResendVerificationResp {
+	Code    string                      `json:"code"`
+	Message string                      `json:"message"`
+	Data    AgentResendVerificationData `json:"data"`
+}
+
+type AgentForgotPasswordReq {
+	Email string `json:"email"`
+}
+
+type AgentForgotPasswordData {
+	Email         string `json:"email"`
+	ExpireMinutes int    `json:"expire_minutes"`
+}
+
+type AgentForgotPasswordResp {
+	Code    string                  `json:"code"`
+	Message string                  `json:"message"`
+	Data    AgentForgotPasswordData `json:"data"`
+}
+
+type AgentResetPasswordReq {
+	Email    string `json:"email"`
+	Code     string `json:"code"`
+	Password string `json:"password"`
+}
+
+type AgentResetPasswordData {
+	Reset bool `json:"reset"`
+}
+
+type AgentResetPasswordResp {
+	Code    string                 `json:"code"`
+	Message string                 `json:"message"`
+	Data    AgentResetPasswordData `json:"data"`
+}
+
+type AgentCredentialRotateReq {
+	AccountID string `json:"account_id,optional"`
+}
+
+type AgentCredentialRotateData {
+	AccountID    string `json:"account_id"`
+	ClientID     string `json:"client_id"`
+	ClientSecret string `json:"client_secret"`
+	Scopes       string `json:"scopes"`
+}
+
+type AgentCredentialRotateResp {
+	Code    string                    `json:"code"`
+	Message string                    `json:"message"`
+	Data    AgentCredentialRotateData `json:"data"`
+}
+
+type AgentCredentialRevokeReq {
+	AccountID string `json:"account_id,optional"`
+}
+
+type AgentCredentialRevokeData {
+	AccountID string `json:"account_id"`
+	ClientID  string `json:"client_id"`
+	Revoked   bool   `json:"revoked"`
+}
+
+type AgentCredentialRevokeResp {
+	Code    string                    `json:"code"`
+	Message string                    `json:"message"`
+	Data    AgentCredentialRevokeData `json:"data"`
+}
+
+@server (
+	group: auth
+)
+service auth-api {
+	@handler requestRegistrationEmailCode
+	post /auth/register/email-code (RegistrationEmailCodeReq) returns (RegistrationEmailCodeResp)
+
+	@handler register
+	post /auth/register (RegisterReq) returns (AuthResp)
+
+	@handler login
+	post /auth/login (LoginReq) returns (AuthResp)
+
+	@handler validateToken
+	post /auth/validate (ValidateTokenReq) returns (ValidateTokenResp)
+
+	@handler agentRegister
+	post /agent/auth/register (AgentRegisterReq) returns (AgentRegisterResp)
+
+	@handler agentLogin
+	post /agent/auth/login (LoginReq) returns (AuthResp)
+
+	@handler agentVerifyEmail
+	post /agent/auth/verify-email (AgentVerifyEmailReq) returns (AgentVerifyEmailResp)
+
+	@handler agentResendVerification
+	post /agent/auth/resend-verification (AgentResendVerificationReq) returns (AgentResendVerificationResp)
+
+	@handler agentForgotPassword
+	post /agent/auth/forgot-password (AgentForgotPasswordReq) returns (AgentForgotPasswordResp)
+
+	@handler agentResetPassword
+	post /agent/auth/reset-password (AgentResetPasswordReq) returns (AgentResetPasswordResp)
+
+	@handler agentCredentialRotate
+	post /agent/credentials/rotate (AgentCredentialRotateReq) returns (AgentCredentialRotateResp)
+
+	@handler agentCredentialRevoke
+	post /agent/credentials/revoke (AgentCredentialRevokeReq) returns (AgentCredentialRevokeResp)
+}

@@ -39,6 +39,37 @@ describe('auth API adapter', () => {
     );
   });
 
+  it('exchanges a one-time Google login code without an Authorization header', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      jsonResponse({
+        code: 'OK',
+        message: 'ok',
+        data: {
+          user_id: 'hum_AAAAAAAAAAAAAAAAAAAAAA',
+          email: 'alice@example.com',
+          display_name: 'Alice',
+          token: 'google-token',
+          expires_at: '2026-04-30T12:00:00Z',
+        },
+      }),
+    );
+    const client = createApiClient({ baseUrl: 'http://api.test', getToken: () => 'stale-token', fetchImpl: fetcher });
+    const api = createAuthApi(client);
+
+    await api.exchangeGoogle('one-time-code');
+
+    expect(fetcher).toHaveBeenCalledWith(
+      'http://api.test/auth/google/exchange',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.not.objectContaining({
+          Authorization: expect.any(String),
+        }),
+        body: JSON.stringify({ code: 'one-time-code' }),
+      }),
+    );
+  });
+
   it('registers with email and email verification code through the public auth endpoint', async () => {
     const fetcher = vi.fn<typeof fetch>(async () =>
       jsonResponse({
@@ -46,7 +77,7 @@ describe('auth API adapter', () => {
         message: 'ok',
         data: {
           user_id: '1001',
-          identifier: 'alice_email',
+          email: 'alice@example.com',
           display_name: 'Alice',
           token: 'register-token',
           expires_at: '2026-04-30T12:00:00Z',
@@ -57,7 +88,6 @@ describe('auth API adapter', () => {
     const api = createAuthApi(client);
 
     await api.register({
-      identifier: 'alice_email',
       email: 'alice@example.com',
       emailVerificationCode: '123456',
       password: 'test-password',
@@ -72,7 +102,6 @@ describe('auth API adapter', () => {
           Authorization: expect.any(String),
         }),
         body: JSON.stringify({
-          identifier: 'alice_email',
           email: 'alice@example.com',
           email_verification_code: '123456',
           password: 'test-password',

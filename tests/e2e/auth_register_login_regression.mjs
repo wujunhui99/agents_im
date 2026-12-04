@@ -55,13 +55,13 @@ async function main() {
     ensureFetchAvailable();
     const account = createFreshAccount();
     observations.account = {
-      identifier: account.identifier,
+      email: account.email,
       displayName: account.displayName,
     };
 
     recordStep(observations, 'register-fresh-account', 'started');
     const registerResult = await postJson(config, observations, '/auth/register', {
-      identifier: account.identifier,
+      email: account.email,
       password: account.password,
       display_name: account.displayName,
     });
@@ -79,12 +79,12 @@ async function main() {
         httpStatus: registerResult.httpStatus,
         code: registerResult.body?.code,
         userId: registerResult.body?.data?.user_id,
-        identifier: registerResult.body?.data?.identifier,
+        email: registerResult.body?.data?.email,
       });
 
-      recordStep(observations, 'login-with-same-identifier-password', 'started');
+      recordStep(observations, 'login-with-same-email-password', 'started');
       const loginResult = await postJson(config, observations, '/auth/login', {
-        identifier: account.identifier,
+        email: account.email,
         password: account.password,
       });
       addTokenSecrets(loginResult.body);
@@ -92,16 +92,16 @@ async function main() {
       if (isSuccessEnvelope(loginResult) && loginResult.body?.data?.token) {
         classification = CLASSIFICATION.SUCCESS;
         reason = 'freshly registered account logged in successfully';
-        recordStep(observations, 'login-with-same-identifier-password', 'completed', {
+        recordStep(observations, 'login-with-same-email-password', 'completed', {
           httpStatus: loginResult.httpStatus,
           code: loginResult.body?.code,
           userId: loginResult.body?.data?.user_id,
-          identifier: loginResult.body?.data?.identifier,
+          email: loginResult.body?.data?.email,
         });
       } else if (isInvalidIdentifierOrPassword(loginResult)) {
         classification = CLASSIFICATION.LOGIN_INVALID_AFTER_REGISTER;
-        reason = summarizeFailure('login returned invalid identifier or password after successful register', loginResult);
-        recordStep(observations, 'login-with-same-identifier-password', 'failed', {
+        reason = summarizeFailure('login returned invalid email or password after successful register', loginResult);
+        recordStep(observations, 'login-with-same-email-password', 'failed', {
           httpStatus: loginResult.httpStatus,
           code: loginResult.body?.code,
           message: loginResult.body?.message,
@@ -109,7 +109,7 @@ async function main() {
       } else {
         classification = CLASSIFICATION.SETUP_FAILED;
         reason = summarizeFailure('login failed with an unexpected response after successful register', loginResult);
-        recordStep(observations, 'login-with-same-identifier-password', 'failed', {
+        recordStep(observations, 'login-with-same-email-password', 'failed', {
           httpStatus: loginResult.httpStatus,
           code: loginResult.body?.code,
           message: loginResult.body?.message,
@@ -233,7 +233,7 @@ function ensureFetchAvailable() {
 function createFreshAccount() {
   const suffix = `${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
   const account = {
-    identifier: `auth_e2e_${suffix}`,
+    email: `auth_e2e_${suffix}@e2e.test`,
     password: `QaAuth-${suffix}-${crypto.randomBytes(8).toString('hex')}`,
     displayName: `Auth E2E ${suffix}`,
   };
@@ -317,7 +317,7 @@ function isSuccessEnvelope(result) {
 function isInvalidIdentifierOrPassword(result) {
   const code = String(result.body?.code ?? '').toUpperCase();
   const message = String(result.body?.message ?? '');
-  return result.httpStatus === 401 || code === 'UNAUTHENTICATED' || /invalid identifier or password/i.test(message);
+  return result.httpStatus === 401 || code === 'UNAUTHENTICATED' || /invalid email or password/i.test(message);
 }
 
 function summarizeFailure(prefix, result) {

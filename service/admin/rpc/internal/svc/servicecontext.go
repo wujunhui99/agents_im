@@ -3,51 +3,48 @@ package svc
 import (
 	"log"
 
+	"github.com/wujunhui99/agents_im/pkg/publicid/pg"
 	"github.com/wujunhui99/agents_im/service/admin/rpc/internal/config"
 	"github.com/wujunhui99/agents_im/service/admin/rpc/internal/feedbackstore"
-	"github.com/wujunhui99/agents_im/service/admin/rpc/internal/model"
-	"github.com/wujunhui99/agents_im/service/agent/rpc/agentclient"
-	"github.com/wujunhui99/agents_im/service/friends/rpc/friendsclient"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
-	"github.com/wujunhui99/agents_im/service/user/rpc/userclient"
+	"github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
 	"github.com/zeromicro/go-zero/core/stores/postgres"
 	"github.com/zeromicro/go-zero/zrpc"
 )
 
 // ServiceContext 持有 admin-rpc 的依赖。
 //
-// admin-rpc 是 admin 域的只读聚合器，本身只碰两张自有表，其余跨域事实全部经属主 rpc（#618 起
-// 已彻底脱顶层 internal/repository + MessageCreatedHook）：
-//   - TaskReportModel 是 admin 独占表 task_reports 的 goctl 自有数据层；Feedback 是 admin
-//     自有数据层（feedbackstore goctl model 背靠 feedback 表，#678）。
-//   - UserRPC 跨域账号只读直调属主 user-rpc（gate #550）；AgentRPC agent 审计只读经属主
-//     agent-rpc gRPC（#616）。
-//   - MsgRPC 会话消息只读 + AI 重放经属主 msg-rpc gRPC（#618，取代 AdminMessageRepository
-//     直读与休眠的 MessageCreatedHook；重放由 msg-rpc 侧重发 agent.trigger.v1）。
+// admin-rpc 是 admin 域的只读聚合器：feedback 是唯一自有表，其余跨域事实全部经属主 rpc
+// （#618 起已彻底脱顶层 internal/repository + MessageCreatedHook）：
+//   - Feedback 是 admin 自有数据层（feedbackstore goctl model 背靠 feedback 表，#678）；
+//     task_reports 随 agent 时代功能下线（issue #704），代码路径已删除。
+//   - UserRPC 跨域账号只读直调属主 user-rpc（gate #550）。
+//   - MsgRPC 会话消息只读经属主 msg-rpc gRPC（#618，取代 AdminMessageRepository 直读）。
 //   - FriendsRPC 好友关系只读经属主 friends-rpc gRPC（#618，取代 FriendshipRepository）。
 type ServiceContext struct {
 	Config config.Config
 
-	TaskReportModel model.TaskReportsModel
-
 	UserRPC    userclient.User
-	AgentRPC   agentclient.Agent
 	MsgRPC     msgclient.Msg
 	FriendsRPC friendsclient.Friends
 	Feedback   feedbackstore.Store
+
+	// Directory 是 issue #704 的过渡读模型：把跨域内部 id 映射成对外 public_id
+	//（feedback.user_id、admin 聚合里的账号引用）。只读、同库、不成环。
+	Directory *publicidpg.Directory
 }
 
 func NewServiceContext(c config.Config) *ServiceContext {
 	conn := postgres.New(c.DataSource)
 
 	return &ServiceContext{
-		Config:          c,
-		TaskReportModel: model.NewTaskReportsModel(conn),
-		UserRPC:         userclient.NewUser(mustRPCClient(c.UserRPC, "UserRPC")),
-		AgentRPC:        agentclient.NewAgent(mustRPCClient(c.AgentRPC, "AgentRPC")),
-		MsgRPC:          msgclient.NewMsg(mustRPCClient(c.MsgRPC, "MsgRPC")),
-		FriendsRPC:      friendsclient.NewFriends(mustRPCClient(c.FriendsRPC, "FriendsRPC")),
-		Feedback:        feedbackstore.NewModelStore(c.DataSource),
+		Config:     c,
+		Directory:  publicidpg.New(conn),
+		UserRPC:    userclient.NewUser(mustRPCClient(c.UserRPC, "UserRPC")),
+		MsgRPC:     msgclient.NewMsg(mustRPCClient(c.MsgRPC, "MsgRPC")),
+		FriendsRPC: friendsclient.NewFriends(mustRPCClient(c.FriendsRPC, "FriendsRPC")),
+		Feedback:   feedbackstore.NewModelStore(c.DataSource),
 	}
 }
 

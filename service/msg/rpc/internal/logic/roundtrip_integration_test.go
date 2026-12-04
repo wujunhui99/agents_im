@@ -11,17 +11,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wujunhui99/agents_im/pkg/publicid"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/logic"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/model"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/svc"
-	"github.com/wujunhui99/agents_im/service/msg/rpc/msg"
+	"github.com/wujunhui99/agents_im_protocol/msg/v1"
 	"github.com/zeromicro/go-zero/core/stores/postgres"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-// 读路径 roundtrip：写路径已 Kafka 化（03 §9 B2/B3b，落库归 msgtransfer，
-// 链路覆盖见 service/msgtransfer/internal/chain 集成测试），这里按 msgtransfer
-// persist 的落库形状直接用 goctl model 播种，再验证拉历史 → seq 状态 → 已读。
+// 读路径 roundtrip：写路径已改为同步持久化 + 进程内投递（target-architecture-v2
+// §5）；写路径的 seq/幂等/背压由 send_message_logic_test.go 覆盖，这里按同一事务
+// 形状直接用 goctl model 播种，再验证拉历史 → seq 状态 → 已读。
 func TestSingleTextReadPathRoundtrip(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
@@ -45,23 +46,21 @@ func TestSingleTextReadPathRoundtrip(t *testing.T) {
 	convID := model.SingleConversationID(sender, receiver)
 	// message_id 自 #531 起为雪花 bigint；这里用 uniq(纳秒) 作合法 bigint，wire 仍十进制串。
 	serverMsgIDInt := uniq
-	serverMsgID := strconv.FormatInt(serverMsgIDInt, 10)
 
-	// 播种一条 seq=1 的单聊消息（事务形状对齐 msgtransfer persist consumer）。
+	// 播种一条 seq=1 的单聊消息（事务形状对齐 SendMessage 的同步写事务）。
 	err := svcCtx.Messages.Transact(ctx, func(ctx context.Context, session sqlx.Session) error {
 		msgs := svcCtx.Messages.WithSession(session)
 		threads := svcCtx.Threads.WithSession(session)
 		states := svcCtx.States.WithSession(session)
 
-		maxSeq, err := threads.UpsertAndLock(ctx, convID, model.UpsertConversationParams{
+		nextSeq, err := threads.AllocateSeqRange(ctx, convID, model.UpsertConversationParams{
 			ChatType:    model.ChatTypeSingle,
 			SingleUserA: sender,
 			SingleUserB: receiver,
-		})
+		}, 1)
 		if err != nil {
 			return err
 		}
-		nextSeq := maxSeq + 1
 		sendTime := time.Now().UTC()
 		contentJSON, err := model.EncodeMessageContent("text", "hello msg-rpc read path")
 		if err != nil {
@@ -104,8 +103,23 @@ func TestSingleTextReadPathRoundtrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PullMessages: %v", err)
 	}
-	if len(pull.Messages) != 1 || pull.Messages[0].ServerMsgId != serverMsgID || pull.Messages[0].Seq != 1 {
-		t.Fatalf("expected 1 pulled message %s seq=1, got %+v", serverMsgID, pull.Messages)
+	if len(pull.Messages) != 1 || pull.Messages[0].Seq != 1 {
+		t.Fatalf("expected 1 pulled message seq=1, got %+v", pull.Messages)
+	}
+	// The API field is the external msg_... id; the internal snowflake id must not
+	// be rendered, and the public field must agree with it.
+	if !publicid.IsPublicID(pull.Messages[0].ServerMsgId) {
+		t.Fatalf("pulled server_msg_id = %q, want a msg_ public id", pull.Messages[0].ServerMsgId)
+	}
+	if pull.Messages[0].PublicServerMsgId != pull.Messages[0].ServerMsgId {
+		t.Fatalf("public_server_msg_id = %q, server_msg_id = %q", pull.Messages[0].PublicServerMsgId, pull.Messages[0].ServerMsgId)
+	}
+	var persistedPublicID string
+	if err := conn.QueryRowCtx(ctx, &persistedPublicID, `select public_id from messages where message_id = $1`, serverMsgIDInt); err != nil {
+		t.Fatalf("read persisted public_id: %v", err)
+	}
+	if persistedPublicID != pull.Messages[0].ServerMsgId {
+		t.Fatalf("persisted public_id = %q, pulled = %q", persistedPublicID, pull.Messages[0].ServerMsgId)
 	}
 
 	// 2) 接收方 seq 状态：max=1、未读=1

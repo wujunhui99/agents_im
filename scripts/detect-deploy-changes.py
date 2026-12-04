@@ -28,11 +28,8 @@ ALL_IMAGE_SERVICES = [*BACKEND_SERVICES, _WEB_SERVICE]
 CONFIG_ROLLOUT_SERVICES = [*ALL_IMAGE_SERVICES, *_INFRA_SERVICES]
 
 OBSERVABILITY_MANIFEST_ROLLOUTS = {
-    "deploy/k8s/prometheus-grafana.yaml": ["prometheus", "grafana"],
-    "deploy/k8s/loki.yaml": ["loki"],
-    "deploy/k8s/tempo.yaml": ["tempo", "grafana"],
-    "deploy/k8s/otel-collector.yaml": ["otel-collector"],
-    "deploy/k8s/langfuse.yaml": ["langfuse"],
+    # Logs-only stack (4GB k3s): metrics/tracing/LLM observability are retired.
+    "deploy/k8s/observability-logs.yaml": ["loki", "alloy"],
 }
 
 # k8s resources that take effect immediately on kubectl apply — no pod restart needed.
@@ -43,7 +40,6 @@ K8S_APPLY_ONLY_MANIFESTS = {
     "deploy/k8s/namespace.yaml",
     "deploy/k8s/ingress.yaml",
     "deploy/k8s/services.yaml",
-    "deploy/k8s/python-executor-rbac.yaml",
     "deploy/k8s/cert-manager-issuers.yaml",
 }
 
@@ -53,7 +49,6 @@ API_SERVICES = {
     "friends": "friends-api",
     "groups": "groups-api",
     "msg": "msg-api",
-    "agent": "agent-api",
     "admin": "admin-api",
     "media": "media-api",
 }
@@ -67,11 +62,11 @@ PROTO_DOMAINS = {
     "mail": "mailpb",
 }
 
-# Non-go-zero services whose main lives directly under service/<name>/ (cmd/ removed).
+# Edge services whose main lives directly under service/<name>/ (no domain/kind
+# split): the REST BFF and the stateful WebSocket gateway are separate binaries.
 FLAT_SERVICE_DIRS = {
-    "service/msggateway/": "msggateway",
-    "service/msgtransfer/": "msgtransfer",
-    "service/push/": "push",
+    "service/api-gateway/": "api-gateway",
+    "service/msg-gateway/": "msg-gateway",
 }
 
 # message-api 已退役（#463）：REST 入口归 service/msg/api。AI 托管运行时 + 开关 CRUD
@@ -248,7 +243,7 @@ def classify_path(path: str, selection: DeploySelection) -> None:
     if path == "deploy/README.md":
         # Deployment runbook changes should exercise the config-only deploy path
         # so CI/CD maintenance can validate Drone deploy credentials and rollout.
-        selection.add_rollout("groups-rpc")
+        selection.add_rollout("social-rpc")
         return
 
     if is_doc_only(path):
@@ -272,7 +267,7 @@ def classify_path(path: str, selection: DeploySelection) -> None:
         # without rebuilding every service image on each deploy-script fix.
         # services.json/services.sh are the deploy-time service registry read by
         # deploy-k3s.sh, so they take the same config-only path.
-        selection.add_rollout("groups-rpc")
+        selection.add_rollout("social-rpc")
         return
 
     if path in {
@@ -315,7 +310,7 @@ def classify_path(path: str, selection: DeploySelection) -> None:
         elif path in K8S_APPLY_ONLY_MANIFESTS:
             # Routing/RBAC/ingress resources take effect on apply — use canary rollout
             # so the deploy step runs without restarting infra middleware.
-            selection.add_rollout("groups-rpc", restart=False)
+            selection.add_rollout("social-rpc", restart=False)
         else:
             selection.add_all_rollouts()
         return

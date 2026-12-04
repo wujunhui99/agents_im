@@ -12,6 +12,7 @@
 - [account-service-terminology.md](./account-service-terminology.md)：Account Service 术语与 V0 compatibility、account_type
 - [user-auth-friends-groups-boundaries.md](./user-auth-friends-groups-boundaries.md)：Account/Auth/Friends/Groups 微服务边界
 - [rest-service-context-boundaries.md](./rest-service-context-boundaries.md)：REST/Gateway focused ServiceContext 边界（**Superseded/历史存档**：顶层 `internal/` 已于 #618 完全退役）
+- [ddd-context-map.md](./ddd-context-map.md)：限界上下文地图、messages 四层样板、依赖规则、Phase 1–4 计划、跨上下文事件与 ACL 约定
 - [jwt-auth-middleware.md](./jwt-auth-middleware.md)：统一 JWT 鉴权中间件与 context user 规则
 - [user-service-go-zero.md](./user-service-go-zero.md)：Account Service go-zero 实现设计
 - [message-chain-contract.md](./message-chain-contract.md)：消息链路接口契约与 OpenIM 借鉴设计
@@ -24,10 +25,16 @@
 - [gateway-message-contract.md](./gateway-message-contract.md)：Gateway WebSocket command 到 Message Service RPC 的第一阶段映射契约
 - [redis-presence.md](./redis-presence.md)：Redis 在线状态与 Gateway 连接元数据契约
 - [websocket-gateway.md](./websocket-gateway.md)：WebSocket Gateway 第一阶段真实入口、JWT handshake、connection manager 和 command router
+- [adapter-layer-framework-research.md](./adapter-layer-framework-research.md)：适配器层框架选型调研（go-zero / gin / echo / chi / fiber / goframe / kratos / net-http+grpc-go）与分阶段迁移路径（截至 2026-11-30）
+- [clink-user-id-research.md](./clink-user-id-research.md)：clink 用户/客户 ID、wallet 关系、email 唯一性与对外 ID 格式调研（issue #704，2026-12-02）
+- [public-id.md](./public-id.md)：双层 ID — 内部雪花主键 + 对外 `<prefix>_<22 base62>`（hum_/grp_/msg_/med_，Phase 2 conv_/agt_/bot_）、迁移/兼容/回滚（issue #704）
+- [oauth-dcr-cimd.md](./oauth-dcr-cimd.md)：OAuth 动态客户端注册（RFC 7591）与 Client ID Metadata Document（CIMD）、SSRF/redirect 校验、缓存、Codex 接入与迁移 035（issue #704）
 - [websocket-production-runbook.md](./websocket-production-runbook.md)：生产 WebSocket、message-transfer fanout 与 k8s/Ingress/ConfigMap 排查坑位手册
 - [websocket-reconnect-sync.md](./websocket-reconnect-sync.md)：WebSocket 重连、缺失消息同步、稳定 ACK error envelope 和重复拉取契约
 - [message-transfer-worker.md](./message-transfer-worker.md)：Message Transfer worker 第一阶段事件消费、投递调度和重试契约
 - [gateway-push-delivery.md](./gateway-push-delivery.md)：Gateway push delivery 第一阶段 dispatcher、server push envelope 和 in-memory fanout
+- [gateway-split.md](./gateway-split.md)：把合并版 `service/gateway` 拆成无状态 `api-gateway`（REST BFF）与有状态 `msg-gateway`（WS + push gRPC）的边界、端口、配置、迁移与回滚（#704）
+- [admin-alignment.md](./admin-alignment.md)：admin console 对齐 email-only 身份与 public id（hum_/grp_/msg_）、下线 Task Reports/Observability、保留功能清单/API 变更/数据来源（issue #704）
 - [transfer-gateway-dispatcher.md](./transfer-gateway-dispatcher.md)：Transfer worker 到 Gateway delivery dispatcher 的本进程适配器契约
 - [message-delivery-reliability.md](./message-delivery-reliability.md)：MVP 投递尝试模型、状态流转和重试/失败记录规则
 - [gateway-presence-routing.md](./gateway-presence-routing.md)：Gateway 连接生命周期接入 PresenceStore，并为未来跨实例投递提供路由 metadata
@@ -44,8 +51,12 @@
 - [agent-conversation-hosting.md](./agent-conversation-hosting.md)：Agent 会话托管、message_origin、AI 写回 Message Service 和防循环幂等设计
 - [ai-reply-v1.md](./ai-reply-v1.md)：会话级 AI 回复 V1：默认关闭、手动 suggest-only 草稿、bounded context 与 summary 预留
 - [email-verification-mail-service.md](./email-verification-mail-service.md)：注册邮箱验证码发信方案调研、DNS/SMTP 部署清单与 Auth 侧验证码约束
+- [drop-identifier.md](./drop-identifier.md)：去掉 identifier、email 成为唯一登录/唯一账号标识的影响分析、迁移、契约与回滚
+- [google-login.md](./google-login.md)：人类账号 Google OIDC 登录（Authorization Code + PKCE）、按 email 合并/建号、Agent 隔离、state/nonce/email_verified 安全约束与回滚（issue #704）
 
 - [backend-mvp-contract.md](./backend-mvp-contract.md)：前端开工前后端 MVP 接口契约、WebSocket 命令和投递语义
+- [rust-ws-fanout.md](./rust-ws-fanout.md)：Rust WebSocket fanout Phase 1 原型（ws.v1 二进制、gateway.v1 推送、10ms 合并、jti 鉴权、与 Go gateway 的边界及 Phase 2 方案）
+
 ## 状态说明
 
 - Draft：草案，尚未实现或未评审

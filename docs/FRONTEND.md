@@ -16,8 +16,8 @@
 
 前端第一阶段参考微信主框架，完成四个一级页面：
 
-1. **消息**：会话列表、未读数、最近消息预览；登录和恢复会话后默认通过 `GET /conversations/seqs`、`GET /conversations/:conversation_id/messages` 拉真实后端消息，不依赖先发送新消息，并通过 `POST /messages` 发送。无会话时支持通过 identifier 搜索用户并发起单聊。
-2. **联系人**：新的朋友、群聊、标签、公众号入口；进入联系人页后自动调用 `GET /friends` 拉真实好友列表，`刷新好友` 仅作为失败后的手动重试；支持 identifier 搜索用户、添加好友动作，均走真实 `user/friends` REST adapter。群聊入口调用 `GET /groups` 列出本人 active 群聊，并可从已接受好友中选择成员调用 `POST /groups` 创建群聊。`标签 / 公众号` 入口在第一阶段明确标记为 `暂未开放`。
+1. **消息**：会话列表、未读数、最近消息预览；登录和恢复会话后默认通过 `GET /conversations/seqs`、`GET /conversations/:conversation_id/messages` 拉真实后端消息，不依赖先发送新消息，并通过 `POST /messages` 发送。无会话时支持通过 email 搜索用户并发起单聊。
+2. **联系人**：新的朋友、群聊、标签、公众号入口；进入联系人页后自动调用 `GET /friends` 拉真实好友列表，`刷新好友` 仅作为失败后的手动重试；支持 email 搜索用户、添加好友动作，均走真实 `user/friends` REST adapter。群聊入口调用 `GET /groups` 列出本人 active 群聊，并可从已接受好友中选择成员调用 `POST /groups` 创建群聊。`标签 / 公众号` 入口在第一阶段明确标记为 `暂未开放`。
 3. **发现**：朋友圈、扫一扫、小程序等发现入口为明确的 `MVP 占位`；不会伪造真实扫码/内容生态能力。
 4. **我的**：个人资料卡、用户详情、服务、收藏、设置入口；支持编辑 `display_name`、`gender`、`birth_date`、`region` 等可变资料字段，并支持退出登录。朋友圈入口只保留在 `发现` 页。
 
@@ -38,10 +38,10 @@
 
 - `web/src/features/messages/MessagesPage.tsx` 默认是真实 API 页面；不再支持 `mode="mock"` 或本地 mock ACK。
 - 会话种子来自后端 `getConversationSeqs` 返回的 `states/conversations/seqs`；如果没有会话，页面显示“暂无会话”和“发起聊天”动作，不自动插入假会话。
-- “发起聊天”使用 `UserApi.getPublicProfileByIdentifier -> GET /users/:identifier` 搜索真实公开资料。选择搜索结果后只创建本地 `draft-single:{user_id}` 空会话，直到用户发送第一条消息才调用 `messageApi.sendMessage -> POST /messages` 并用服务端返回的 `conversationId` 替换本地 draft id。
+- “发起聊天”使用 `UserApi.getPublicProfileByEmail -> GET /users/:email` 搜索真实公开资料。选择搜索结果后只创建本地 `draft-single:{user_id}` 空会话，直到用户发送第一条消息才调用 `messageApi.sendMessage -> POST /messages` 并用服务端返回的 `conversationId` 替换本地 draft id。
 - 发送消息先追加本地 `sending` UI 状态，但最终状态必须来自 `messageApi.sendMessage -> POST /messages` 的真实返回；失败会显示错误，不静默兜底为成功。
-- 从发起聊天搜索结果创建的会话标题优先使用 `display_name / name / identifier`，并显示 profile 的 `account_type` 标签。从消息 API 直接加载的历史会话目前只包含内部 account id；前端不会伪造 `/users/id/{user_id}`，因此在后端提供按 user_id 查询公开资料的前端契约前，历史会话标题显示为 `未知联系人`，不能显示内部 ID。
-- 群聊会话使用 `GET /groups/:group_id` 和 `GET /groups/:group_id/members` 水合群名称和成员显示名；非本人群消息展示成员 `display_name / name / identifier`，没有可读资料时显示 `群成员`，不展示内部 account id。
+- 从发起聊天搜索结果创建的会话标题优先使用 `display_name / name / email 本地部分`，并显示 profile 的 `account_type` 标签。从消息 API 直接加载的历史会话目前只包含内部 account id；前端不会伪造 `/users/id/{user_id}`，因此在后端提供按 user_id 查询公开资料的前端契约前，历史会话标题显示为 `未知联系人`，不能显示内部 ID。
+- 群聊会话使用 `GET /groups/:group_id` 和 `GET /groups/:group_id/members` 水合群名称和成员显示名；非本人群消息展示成员 `display_name / name`，没有可读资料时显示 `群成员`，不展示内部 account id。
 - 聊天窗口展示已确认消息时按服务端 `conversationId + seq` 排序，不按 `sendTime`、fetch 数组顺序或 WebSocket 到达顺序排序；重复消息按 `serverMsgId` / `clientMsgId` 去重。
 - 本地 optimistic 消息在服务端确认后必须用相同 `clientMsgId` 替换为 canonical server message，并保留 `serverMsgId`、`seq` 等服务端字段；没有 `seq` 的本地 pending 消息排在已确认消息之后。
 - 打开有未读的会话并展示到带 `seq` 的消息后，前端调用 `messageApi.markRead -> POST /conversations/:conversation_id/read` 推进 `hasReadSeq`，成功后立即清除已读范围内的本地未读标记；失败必须显示错误状态，不伪造成功。
@@ -74,7 +74,7 @@ web/
       AuthContext.tsx    # 轻量认证状态和登录/注册/退出动作
       session.ts         # localStorage session 工具
     components/
-      ContactsPage.tsx   # 联系人、identifier 搜索和加好友真实 API UI
+      ContactsPage.tsx   # 联系人、email 搜索和加好友真实 API UI
       ui/                # Material 3-inspired Button、Card、TextField、TopAppBar、NavigationBar、ListItem、Avatar、Badge、MessageBubble 等共享 UI
     features/
       messages/          # 消息页和聊天窗口真实 API UI
@@ -95,7 +95,7 @@ web/
 - 后端响应必须使用统一 envelope：`{ "code": "OK", "message": "ok", "data": {} }`。`code !== "OK"` 或 HTTP 非 2xx 时抛出 typed `ApiError`。
 - 受保护接口由 client 注入 `Authorization: Bearer *** token。
 - MVP 认证状态使用 React Context 和 localStorage。保存内容限于 access token 与当前用户展示信息；遇到损坏 session 会清理并回到登录页。
-- 未登录时显示登录/注册页；注册页要求填写邮箱、发送验证码、填写验证码后再提交 `/auth/register`。登录或注册成功后进入 `消息 / 联系人 / 发现 / 我的` 四 Tab。`我的` 页展示当前用户昵称、identifier、账号类型和地区，不展示内部 user/account ID，并提供退出登录。
+- 未登录时显示登录/注册页；注册页要求填写邮箱、发送验证码、填写验证码后再提交 `/auth/register`。登录或注册成功后进入 `消息 / 联系人 / 发现 / 我的` 四 Tab。`我的` 页展示当前用户昵称、email、账号类型和地区，不展示内部 user/account ID，并提供退出登录。
 
 ## 本地命令
 
@@ -123,22 +123,22 @@ make status
 - 视觉上采用 Material 3-inspired surface 层级、tonal container、state feedback、elevation 和圆角节奏，同时保留微信式四 Tab 信息架构。
 - 列表、卡片、按钮、输入框、导航、消息气泡等基础 UI 必须优先复用 `web/src/components/ui/` 的轻量组件和 `web/src/styles/tokens.css` tokens。
 - 联系人页入口固定为：`新的朋友 / 群聊 / 标签 / 公众号`。
-- 好友列表在联系人页挂载时自动来自 `GET /friends`；identifier 搜索来自 `GET /users/:identifier`；加好友来自 `POST /friends`。
+- 好友列表在联系人页挂载时自动来自 `GET /friends`；email 搜索来自 `GET /users/:email`；加好友来自 `POST /friends`。
 - 不在前端生产代码中写入 mock 用户、mock 会话、真实 token、密码或后端 secret。
-- 前端用户资料更新必须走 `web/src/api/user.ts`，只向 `PATCH /me` 发送可变字段，不发送 `user_id` 或 `identifier`。
+- 前端用户资料更新必须走 `web/src/api/user.ts`，只向 `PATCH /me` 发送可变字段，不发送 `user_id` 或 `email`。
 - 默认禁止新增 `@material/web`、`@mui/*` 等重依赖；如未来必须引入，需要先在执行计划和本文档中记录原因、替代方案与验证结果。
 
 ## Management System 约定
 
 - `ms.agenticim.xyz` 是 **AgenticIM Management** 入口，不再使用 `Admin Console` 作为面向用户的主品牌。
-- Loki、Tempo 不新增独立公网域名；MS 提供实际路由跳转入口：
-  - `/observability/logs` -> 302 到 Grafana Explore / Loki datasource（使用 `schemaVersion=1&panes=...` 明确 `uid=loki`，不要用旧 `left={datasource:...}`）
-  - `/observability/traces` -> 302 到 Grafana Explore / Tempo datasource（使用 `schemaVersion=1&panes=...` 明确 `uid=tempo` + `queryType=traceql`，避免 Grafana fallback 到上次/默认 Loki）
-  - `/observability/metrics` -> 直接承接受保护的 Prometheus UI，不再暴露 `prometheus.agenticim.xyz`
-  - `/observability/llm` -> 302 到 `langfuse.agenticim.xyz`
-- `langfuse.agenticim.xyz` 保留独立域名，MS 只提供跳转入口。
+- MS 只保留当前有数据源的功能：`Dashboard / Conversation / Users / Feedback`。
+  Observability 跳转（Grafana/Loki/Tempo/Prometheus/Langfuse）已随
+  `deploy/k8s/observability-logs.yaml` 的 Loki-only 收缩删除，不要重新加入死链接；
+  详见 `docs/design-docs/admin-alignment.md`。
+- 身份展示使用 email（管理员 `admin@test.local`）与 public id（`hum_`/`grp_`/`msg_`/`med_`）；
+  用户搜索支持 email 与 `hum_...`，会话 id 使用 `group:grp_...` / `single:hum_...:hum_...`。
 - Management System 的数据列表必须有表头或字段 label，不能只展示一组无字段名的值。
-- Management System 的 SPA 页面路由可以使用 `/admin/*`；新增/易冲突的数据接口应使用明确 JSON API 前缀，当前反馈管理数据使用 `/api/admin/feedback`，任务报告使用 `/api/admin/task-reports`，避免 `/admin/*` 页面路由被误当成 API。
+- Management System 的 SPA 页面路由可以使用 `/admin/*`；新增/易冲突的数据接口应使用明确 JSON API 前缀，当前反馈管理数据使用 `/api/admin/feedback`，避免 `/admin/*` 页面路由被误当成 API。`/admin/conversations` 是 API 前缀，不是 SPA 页面。
 
 ## REST Adapter 约定
 
@@ -146,5 +146,5 @@ make status
 - `web/src/api/groups.ts`：`listGroups` -> `GET /groups`，`getGroup` -> `GET /groups/:group_id`，`createGroup` -> `POST /groups`（支持 `member_user_ids`），`joinGroup` -> `POST /groups/:group_id/members`，`leaveGroup` -> `DELETE /groups/:group_id/members/me`，`listMembers` -> `GET /groups/:group_id/members`。
 - `web/src/api/messages.ts`：`sendMessage` -> `POST /messages`，`pullMessages` -> `GET /conversations/:conversation_id/messages`，`getConversationSeqs` -> `GET /conversations/seqs`，`markRead` -> `POST /conversations/:conversation_id/read`，`getAIHosting` -> `GET /conversations/:conversation_id/ai-hosting`，`updateAIHosting` -> `PUT /conversations/:conversation_id/ai-hosting`。
 - `web/src/api/feedback.ts`：用户反馈提交使用 `POST /api/feedback`，不要提交到 `/feedback`，因为 `/feedback` 是 SPA 页面路由。
-- `web/src/api/admin.ts`：反馈管理使用 `GET /api/admin/feedback`、`GET /api/admin/feedback/:feedback_id`、`PATCH /api/admin/feedback/:feedback_id`，任务报告使用 `GET /api/admin/task-reports`；不要用 `/admin/feedback` 或 `/admin/task-reports` 作为 JSON fetch 目标。
+- `web/src/api/admin.ts`：dashboard 使用 `GET /admin/dashboard`，会话使用 `GET /admin/conversations/:conversation_id/messages`，用户/好友/测试账号使用 `/admin/users*` 与 `POST /admin/test-accounts`；反馈管理使用 `GET/PATCH /api/admin/feedback`。不要用 `/admin/feedback` 作为 JSON fetch 目标（它是 SPA 页面路由）。
 - Adapter 接受可注入 `fetcher` 和 bearer token；示例 token 只能使用 `***` 或测试 fixture 值。

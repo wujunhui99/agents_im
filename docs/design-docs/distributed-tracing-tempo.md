@@ -1,5 +1,9 @@
 # Distributed Tracing with OpenTelemetry and Grafana Tempo
 
+> 生产现状（2026-11，4GB 单机 k3s）：tracing 已关闭，`AGENTS_IM_TRACING_ENABLED=false`、
+> `AGENTS_IM_OTLP_ENDPOINT` 为空；Tempo / OTel Collector 已从 `deploy/k8s/kustomization.yaml`
+> 移除。本文保留为设计参考，重新启用需要恢复采集组件与配置。
+
 OpenTelemetry trace IDs are the canonical trace IDs for backend requests. Operators can take `X-Trace-Id` from an HTTP response, WebSocket ACK, structured log line, or Admin Console LLM trace row and search the matching trace in Grafana's Tempo datasource.
 
 This is separate from `/admin/llm-traces`. The admin endpoint remains the AI audit detail view for Agent runs, tool calls, file reads, and Python executions. Tempo/Grafana shows the distributed span graph across HTTP, WebSocket, RPC, message persistence, outbox transfer, gateway delivery, and Agent runtime boundaries.

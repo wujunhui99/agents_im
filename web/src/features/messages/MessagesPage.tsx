@@ -8,7 +8,7 @@ import { createUserApi } from '../../api/user';
 import { createMessageWebSocketClient } from '../../api/websocketClient';
 import { uploadFileToMedia } from '../../utils/mediaTransfer';
 import { UNKNOWN_CONTACT_LABEL } from '../../utils/profileDisplay';
-import type { AIHostingPanelState, AttachmentKind, MentionTarget, MessagesPageProps } from './types';
+import type { AttachmentKind, MentionTarget, MessagesPageProps } from './types';
 import { FALLBACK_CONTENT_TYPE, FILE_MAX_BYTES, IMAGE_MAX_BYTES } from './types';
 import { buildAtMessageContent } from './utils/atMessage';
 import { ChatWindow } from './components/ChatWindow';
@@ -28,7 +28,6 @@ import {
 import {
   canUseNativeWebSocket,
   conversationHasInFlightSend,
-  conversationSupportsAIHosting,
   conversationStateToView,
   draftPeerId,
   groupToConversation,
@@ -76,11 +75,9 @@ export function MessagesPage({
   const [showStartChat, setShowStartChat] = useState(false);
   const [uploadingConversationId, setUploadingConversationId] = useState<string | null>(null);
   const [groupManagementConversationId, setGroupManagementConversationId] = useState<string | null>(null);
-  const [aiHostingByConversation, setAIHostingByConversation] = useState<Record<string, AIHostingPanelState>>({});
   const readSyncsInFlight = useRef<Set<string>>(new Set());
 
   const selectedConversation = items.find((c) => c.id === selectedConversationId) ?? null;
-  const selectedAIHosting = selectedConversation ? aiHostingByConversation[selectedConversation.id] : undefined;
   const selectedConversationSending =
     Boolean(selectedConversation && uploadingConversationId === selectedConversation.id) ||
     Boolean(selectedConversation && conversationHasInFlightSend(selectedConversation));
@@ -135,6 +132,9 @@ export function MessagesPage({
       url: webSocketUrl,
       token: webSocketToken,
       webSocketFactory,
+      // 二进制协议默认开启；VITE_WS_BINARY=false 可在不回滚服务端的情况下
+      // 让本客户端退回 JSON 文本帧（服务端仍兼容）。
+      binary: import.meta.env.VITE_WS_BINARY !== 'false',
       reconnect: true,
       onAuthFailure,
       onEvent: (event) => {
@@ -201,88 +201,6 @@ export function MessagesPage({
       .catch((error) => { setStatus(error instanceof Error ? error.message : '标记已读失败'); })
       .finally(() => { readSyncsInFlight.current.delete(syncKey); });
   }, [messageApi, selectedConversation]);
-
-  // ── AI hosting state ────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!selectedConversation || !conversationSupportsAIHosting(selectedConversation)) return;
-    let cancelled = false;
-    const id = selectedConversation.id;
-    setAIHostingByConversation((cur) => ({
-      ...cur,
-      [id]: { ...(cur[id] ?? { updating: false }), loading: true, error: '' },
-    }));
-    void messageApi
-      .getAIHosting(id)
-      .then((state) => {
-        if (!cancelled) {
-          setAIHostingByConversation((cur) => ({ ...cur, [id]: { state, loading: false, updating: false, error: '' } }));
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setAIHostingByConversation((cur) => ({
-            ...cur,
-            [id]: {
-              ...(cur[id] ?? { updating: false }),
-              loading: false,
-              error: error instanceof Error ? error.message : 'AI 托管状态加载失败',
-            },
-          }));
-        }
-      });
-    return () => { cancelled = true; };
-  }, [messageApi, selectedConversation?.chatType, selectedConversation?.id]);
-
-  const retryAIHosting = useCallback(
-    (id: string) => {
-      setAIHostingByConversation((cur) => ({
-        ...cur,
-        [id]: { ...(cur[id] ?? { updating: false }), loading: true, error: '' },
-      }));
-      void messageApi
-        .getAIHosting(id)
-        .then((state) => {
-          setAIHostingByConversation((cur) => ({ ...cur, [id]: { state, loading: false, updating: false, error: '' } }));
-        })
-        .catch((error) => {
-          setAIHostingByConversation((cur) => ({
-            ...cur,
-            [id]: {
-              ...(cur[id] ?? { updating: false }),
-              loading: false,
-              error: error instanceof Error ? error.message : 'AI 托管状态加载失败',
-            },
-          }));
-        });
-    },
-    [messageApi],
-  );
-
-  const toggleAIHosting = useCallback(
-    (id: string, enabled: boolean) => {
-      setAIHostingByConversation((cur) => ({
-        ...cur,
-        [id]: { ...(cur[id] ?? { loading: false, error: '' }), updating: true, error: '' },
-      }));
-      void messageApi
-        .updateAIHosting(id, { enabled })
-        .then((state) => {
-          setAIHostingByConversation((cur) => ({ ...cur, [id]: { state, loading: false, updating: false, error: '' } }));
-          setStatus(enabled ? 'AI 托管已开启' : 'AI 托管已关闭');
-        })
-        .catch((error) => {
-          setAIHostingByConversation((cur) => ({
-            ...cur,
-            [id]: {
-              ...(cur[id] ?? { loading: false }),
-              updating: false,
-              error: error instanceof Error ? error.message : 'AI 托管更新失败',
-            },
-          }));
-        });
-    },
-    [messageApi],
-  );
 
   // ── Event handlers ──────────────────────────────────────────────────────
   function handleStartChat(profile: Parameters<typeof userProfileToDraftConversation>[0]) {
@@ -424,9 +342,6 @@ export function MessagesPage({
         onStatus={setStatus}
         status={status}
         sending={selectedConversationSending}
-        aiHosting={selectedAIHosting}
-        onToggleAIHosting={(enabled) => toggleAIHosting(selectedConversation.id, enabled)}
-        onRetryAIHosting={() => retryAIHosting(selectedConversation.id)}
         currentUserId={currentUserId}
       />
     );

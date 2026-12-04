@@ -179,7 +179,9 @@
 
 .md-navigation-bar {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  /* Column count follows the tab list (个人/组织/消息等增删 tab 不再溢出）。 */
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   align-items: center;
   padding: 6px 8px 8px;
   border-top: 1px solid rgba(113, 122, 117, 0.18);

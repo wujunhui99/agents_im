@@ -4,7 +4,7 @@ import { createUserApi, type UserProfile } from './user';
 
 const profile: UserProfile = {
   user_id: '1001',
-  identifier: 'alice_001',
+  email: 'alice@example.com',
   display_name: 'Alice Chen',
   name: 'Alice Chen',
   gender: 'female',
@@ -15,7 +15,7 @@ const profile: UserProfile = {
 };
 
 describe('user API adapter', () => {
-  it('patches only mutable profile fields and never sends user_id or identifier', async () => {
+  it('patches only mutable profile fields and never sends user_id or email', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => {
       return new Response(JSON.stringify({ code: 'OK', message: 'ok', data: profile }), {
         status: 200,
@@ -27,7 +27,7 @@ describe('user API adapter', () => {
 
     await api.patchCurrentUser({
       user_id: '9999',
-      identifier: 'changed_identifier',
+      email: 'changed@example.com',
       display_name: 'Alice Chen',
       region: 'Hangzhou',
     } as never);
