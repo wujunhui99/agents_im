@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -68,7 +69,15 @@ func (s *Server) Handler(metrics http.HandlerFunc) *http.ServeMux {
 
 // handleAuthorizationServerMetadata serves RFC 8414 metadata.
 func (s *Server) handleAuthorizationServerMetadata(w http.ResponseWriter, _ *http.Request) {
-	writeOAuthJSON(w, http.StatusOK, authorizationServerMetadata(s.cfg))
+	metadata := authorizationServerMetadata(s.cfg)
+	// CIMD support is implemented but advertised only when explicitly enabled:
+	// fetching client metadata documents from some origins (e.g. chatgpt.com)
+	// is unreachable from mainland egress, and advertising it makes clients
+	// prefer CIMD over DCR and fail before registration.
+	if !strings.EqualFold(strings.TrimSpace(os.Getenv("OAUTH_CIMD_ENABLED")), "true") {
+		delete(metadata, "client_id_metadata_document_supported")
+	}
+	writeOAuthJSON(w, http.StatusOK, metadata)
 }
 
 // handleProtectedResourceMetadata serves RFC 9728 metadata. The MCP gateway

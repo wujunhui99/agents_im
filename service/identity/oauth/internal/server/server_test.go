@@ -703,6 +703,7 @@ func TestExpiredCodeAndRefreshTokenAreRejected(t *testing.T) {
 }
 
 func TestWellKnownMetadata(t *testing.T) {
+	t.Setenv("OAUTH_CIMD_ENABLED", "true")
 	env := newTestEnv(t)
 	mux := env.server.Handler(nil)
 
