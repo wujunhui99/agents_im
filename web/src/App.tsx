@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Building2, Compass, Contact, MessageCircle, ShieldCheck, UserRound } from 'lucide-react';
 import { AuthProvider, KICKED_SESSION_MESSAGE, useAuth } from './auth/AuthContext';
 import { navigateBackAfterLogin } from './auth/returnTo';
@@ -13,7 +13,7 @@ import { createMessageApi, type MessageApi } from './api/messages';
 import { createOrganizationsApi } from './api/organizations';
 import { createUserApi, type UserApi, type UserProfile, type UserProfilePatch } from './api/user';
 import type { WebSocketFactory } from './api/websocketClient';
-import ContactsPage from './components/ContactsPage';
+import ContactsPage, { friendshipToUserProfile, isAcceptedFriendship } from './components/ContactsPage';
 import { Avatar } from './components/ui/Avatar';
 import { Button } from './components/ui/Button';
 import { TabBar, type TabDefinition } from './components/ui/TabBar';
@@ -32,6 +32,14 @@ import { OrganizationsPage, type OrganizationContext } from './pages/Organizatio
 import { useI18n, type TFunction } from './i18n';
 import { uploadAvatarForProfile } from './utils/avatarUpload';
 import { emailHandle } from './utils/profileDisplay';
+import {
+  buildSendMessageRequest,
+  contactMatchesQuery,
+  installWebMcp,
+  type WebMcpAppState,
+  type WebMcpContact,
+  type WebMcpTab,
+} from './webmcp';
 
 type TabKey = 'messages' | 'contacts' | 'organizations' | 'discover' | 'me';
 type AppRoute = 'main' | 'feedback';
@@ -119,6 +127,21 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   const [pendingChatProfile, setPendingChatProfile] = useState<UserProfile | null>(null);
   const [pendingGroup, setPendingGroup] = useState<Group | null>(null);
   const [organizationContext, setOrganizationContext] = useState<OrganizationContext | null>(() => readOrganizationContext());
+  const [pendingConversationId, setPendingConversationId] = useState<string | null>(null);
+  // Latest state for WebMCP tools. Tools read this ref instead of closing over
+  // React state, so navigating never re-registers tools or loses the binding.
+  const webMcpStateRef = useRef<WebMcpAppState>({
+    tab: 'messages',
+    user_id: currentUser.user_id,
+    conversation_id: null,
+  });
+  webMcpStateRef.current = {
+    tab: activeTab,
+    user_id: currentUser.user_id,
+    // Conversation state is owned by MessagesPage; preserve the last report so
+    // a parent render never rolls an immediate tool update back to null.
+    conversation_id: webMcpStateRef.current.conversation_id,
+  };
   const { handleAuthFailure, session, logout, updateSessionUser } = useAuth();
   const effectiveUserApi = useMemo(
     () =>
@@ -150,6 +173,91 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   const handleWebSocketAuthFailure = useCallback(() => {
     handleAuthFailure({ token: activeWebSocketToken ?? null });
   }, [activeWebSocketToken, handleAuthFailure]);
+
+  const switchTab = useCallback((nextTab: TabKey) => {
+    setActiveTab(nextTab);
+    setMountedTabs((current) => {
+      if (current.has(nextTab)) {
+        return current;
+      }
+      return new Set(current).add(nextTab);
+    });
+  }, []);
+
+  const handleConversationChange = useCallback((conversationId: string | null) => {
+    webMcpStateRef.current = { ...webMcpStateRef.current, conversation_id: conversationId };
+  }, []);
+
+  const clearPendingConversation = useCallback(() => {
+    setPendingConversationId(null);
+  }, []);
+
+  // WebMCP 只在显式开关（env / ?webmcp=test / localStorage）命中时注册；
+  // 生产构建默认 no-op。context 全部通过参数注入，本模块不持有全局状态。
+  useEffect(() => {
+    // Admin console has an elevated session and exposes no WebMCP tools; do not
+    // register the end-user tools there even if a test switch is present.
+    if (isAdminRoute()) {
+      return undefined;
+    }
+    const installation = installWebMcp({
+      context: {
+        getState: () => ({
+          tab: webMcpStateRef.current.tab,
+          user_id: webMcpStateRef.current.user_id,
+          conversation_id: webMcpStateRef.current.conversation_id,
+        }),
+        switchTab: (tab: WebMcpTab) => {
+          webMcpStateRef.current = { ...webMcpStateRef.current, tab };
+          switchTab(tab);
+        },
+        openConversation: (conversationId: string) => {
+          webMcpStateRef.current = { ...webMcpStateRef.current, conversation_id: conversationId };
+          setPendingConversationId(conversationId);
+          switchTab('messages');
+        },
+        sendMessage: async ({ conversationId, content }) => {
+          const response = await messageApi.sendMessage(
+            buildSendMessageRequest({
+              conversationId,
+              currentUserId: webMcpStateRef.current.user_id,
+              content,
+            }),
+          );
+          return {
+            conversation_id: response.message.conversationId,
+            message_id: response.message.serverMsgId,
+            seq: typeof response.message.seq === 'number' ? response.message.seq : null,
+            deduplicated: response.deduplicated,
+          };
+        },
+        searchContacts: async (query: string) => {
+          const response = await contactsApi.listFriends();
+          const matches: WebMcpContact[] = [];
+          for (const friendship of response.friends) {
+            if (!isAcceptedFriendship(friendship)) {
+              continue;
+            }
+            const profile = friendshipToUserProfile(friendship);
+            if (!contactMatchesQuery(profile, query)) {
+              continue;
+            }
+            matches.push({
+              user_id: profile.user_id,
+              display_name: profile.display_name || profile.name || profile.user_id,
+              ...(profile.email ? { email: profile.email } : {}),
+              ...(profile.account_type ? { account_type: profile.account_type } : {}),
+            });
+            if (matches.length >= 20) {
+              break;
+            }
+          }
+          return matches;
+        },
+      },
+    });
+    return () => installation.dispose();
+  }, [contactsApi, messageApi, switchTab]);
 
   useEffect(() => {
     function handlePopState() {
@@ -215,16 +323,6 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
       }
       window.setTimeout(() => setPendingGroup(null), 0);
       return current;
-    });
-  }
-
-  function switchTab(nextTab: TabKey) {
-    setActiveTab(nextTab);
-    setMountedTabs((current) => {
-      if (current.has(nextTab)) {
-        return current;
-      }
-      return new Set(current).add(nextTab);
     });
   }
 
@@ -312,6 +410,9 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
                   organizationsApi,
                   organizationContext,
                   selectOrganization,
+                  pendingConversationId,
+                  clearPendingConversation,
+                  handleConversationChange,
                 )}
               </section>
             );
@@ -606,6 +707,9 @@ function renderPage(
   organizationsApi: ReturnType<typeof createOrganizationsApi>,
   organizationContext: OrganizationContext | null,
   onSelectOrganization: (context: OrganizationContext | null) => void,
+  pendingConversationId: string | null,
+  onPendingConversationConsumed: () => void,
+  onConversationChange: (conversationId: string | null) => void,
 ) {
   if (tab === 'messages') {
     return (
@@ -625,6 +729,9 @@ function renderPage(
         pendingGroup={pendingGroup}
         onPendingChatConsumed={onPendingChatConsumed}
         onPendingGroupConsumed={onPendingGroupConsumed}
+        pendingConversationId={pendingConversationId}
+        onPendingConversationConsumed={onPendingConversationConsumed}
+        onConversationChange={onConversationChange}
       />
     );
   }
