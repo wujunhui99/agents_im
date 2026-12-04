@@ -1,6 +1,8 @@
 package admin
 
 import (
+	"strings"
+
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/types"
 	adminpb "github.com/wujunhui99/agents_im_protocol/admin/v1"
@@ -161,39 +163,11 @@ func adminFeedback(item *adminpb.AdminFeedback) types.AdminFeedback {
 	}
 }
 
-func adminTaskReports(items []*adminpb.AdminTaskReport) []types.AdminTaskReport {
-	out := make([]types.AdminTaskReport, 0, len(items))
-	for _, item := range items {
-		out = append(out, adminTaskReport(item))
+// publicOrInternal prefers the external public id and falls back to the legacy
+// internal id for rows that predate migration 031 (issue #704).
+func publicOrInternal(public, internal string) string {
+	if value := strings.TrimSpace(public); value != "" {
+		return value
 	}
-	return out
-}
-
-func adminTaskReport(report *adminpb.AdminTaskReport) types.AdminTaskReport {
-	return types.AdminTaskReport{
-		TaskID:                  report.GetTaskId(),
-		Agent:                   report.GetAgent(),
-		CodexSessionID:          report.GetCodexSessionId(),
-		IssueNumber:             report.GetIssueNumber(),
-		IssueURL:                report.GetIssueUrl(),
-		Repo:                    report.GetRepo(),
-		Branch:                  report.GetBranch(),
-		Worktree:                report.GetWorktree(),
-		Commit:                  report.GetCommit(),
-		Outcome:                 report.GetOutcome(),
-		StartedAt:               report.GetStartedAt(),
-		EndedAt:                 report.GetEndedAt(),
-		DurationSeconds:         report.GetDurationSeconds(),
-		TokensUsed:              report.GetTokensUsed(),
-		PRURL:                   report.GetPrUrl(),
-		Evidence:                report.GetEvidence(),
-		Blockers:                report.GetBlockers(),
-		MajorTimeSinks:          report.GetMajorTimeSinks(),
-		WouldMorePermissionHelp: report.GetWouldMorePermissionHelp(),
-		CandidatePermissions:    report.GetCandidatePermissions(),
-		PermissionReason:        report.GetPermissionReason(),
-		PitfallsOrLessons:       report.GetPitfallsOrLessons(),
-		Notes:                   report.GetNotes(),
-		RecordedAt:              report.GetRecordedAt(),
-	}
+	return strings.TrimSpace(internal)
 }

@@ -72,13 +72,3 @@ func (s *AdminServer) CreateFeedback(ctx context.Context, in *admin.FeedbackCrea
 	l := logic.NewCreateFeedbackLogic(ctx, s.svcCtx)
 	return l.CreateFeedback(in)
 }
-
-func (s *AdminServer) ListTaskReports(ctx context.Context, in *admin.TaskReportListRequest) (*admin.TaskReportListResponse, error) {
-	l := logic.NewListTaskReportsLogic(ctx, s.svcCtx)
-	return l.ListTaskReports(in)
-}
-
-func (s *AdminServer) UpsertTaskReport(ctx context.Context, in *admin.TaskReportUpsertRequest) (*admin.TaskReportDetailResponse, error) {
-	l := logic.NewUpsertTaskReportLogic(ctx, s.svcCtx)
-	return l.UpsertTaskReport(in)
-}

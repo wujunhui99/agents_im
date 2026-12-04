@@ -128,6 +128,7 @@ func (l *UpdateFeedbackLogic) UpdateFeedback(in *admin.FeedbackUpdateRequest) (*
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
+	pb.UserId = publicAccountRef(l.ctx, l.svcCtx, pb.GetUserId())
 	return &admin.FeedbackUpdateResponse{Feedback: pb}, nil
 }
 

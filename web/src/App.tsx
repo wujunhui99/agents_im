@@ -68,7 +68,7 @@ function AuthGate(props: AppProps) {
     if (!session || session.user.accountType !== 'admin') {
       return <AuthPage prompt={session ? '请使用管理员账号登录管理后台' : authPrompt} adminMode />;
     }
-    return <AdminConsole adminApi={adminApi} mediaApi={adminMediaApi} />;
+    return <AdminConsole adminApi={adminApi} mediaApi={adminMediaApi} adminEmail={session.user.email} />;
   }
 
   if (!session) {
@@ -205,7 +205,7 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   }
 
   if (isAdminRoute()) {
-    return <AdminConsole adminApi={adminApi} />;
+    return <AdminConsole adminApi={adminApi} adminEmail={session?.user.email} />;
   }
 
   if (appRoute === 'feedback') {

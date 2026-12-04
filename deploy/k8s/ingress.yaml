@@ -101,6 +101,13 @@ spec:
                 name: api-gateway
                 port:
                   number: 8080
+          - path: /admin/conversations
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  number: 8080
           - path: /admin/users
             pathType: Prefix
             backend:
@@ -116,13 +123,6 @@ spec:
                 port:
                   number: 8080
           - path: /api/admin/feedback
-            pathType: Prefix
-            backend:
-              service:
-                name: api-gateway
-                port:
-                  number: 8080
-          - path: /api/admin/task-reports
             pathType: Prefix
             backend:
               service:
@@ -196,6 +196,13 @@ spec:
                 name: api-gateway
                 port:
                   number: 8080
+          - path: /admin/conversations
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  number: 8080
           - path: /admin/users
             pathType: Prefix
             backend:
@@ -211,13 +218,6 @@ spec:
                 port:
                   number: 8080
           - path: /api/admin/feedback
-            pathType: Prefix
-            backend:
-              service:
-                name: api-gateway
-                port:
-                  number: 8080
-          - path: /api/admin/task-reports
             pathType: Prefix
             backend:
               service:

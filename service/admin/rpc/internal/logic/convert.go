@@ -1,8 +1,6 @@
 package logic
 
 import (
-	"database/sql"
-	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -10,7 +8,6 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/model"
-	dbmodel "github.com/wujunhui99/agents_im/service/admin/rpc/internal/model"
 	"github.com/wujunhui99/agents_im_protocol/admin/v1"
 	msgpb "github.com/wujunhui99/agents_im_protocol/msg/v1"
 	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"
@@ -136,120 +133,6 @@ func adminFeedbackPB(feedback model.Feedback) (*admin.AdminFeedback, error) {
 	}, nil
 }
 
-// ---- task_reports：goctl 行 ↔ pb（JSONB ↔ []string、Null* ↔ 标量、时间 ↔ RFC3339Nano） ----
-
-func adminTaskReportPB(row *dbmodel.TaskReports) (*admin.AdminTaskReport, error) {
-	if row == nil {
-		return &admin.AdminTaskReport{}, nil
-	}
-	report := &admin.AdminTaskReport{
-		TaskId:                  row.TaskId,
-		Agent:                   row.Agent,
-		CodexSessionId:          row.CodexSessionId,
-		IssueNumber:             row.IssueNumber.Int64,
-		IssueUrl:                row.IssueUrl,
-		Repo:                    row.Repo,
-		Branch:                  row.Branch,
-		Worktree:                row.Worktree,
-		Commit:                  row.CommitSha,
-		Outcome:                 row.Outcome,
-		StartedAt:               formatAdminNullTime(row.StartedAt),
-		EndedAt:                 formatAdminNullTime(row.EndedAt),
-		DurationSeconds:         row.DurationSeconds.Int64,
-		TokensUsed:              row.TokensUsed.Int64,
-		PrUrl:                   row.PrUrl,
-		WouldMorePermissionHelp: row.WouldMorePermissionHelp,
-		PermissionReason:        row.PermissionReason,
-		Notes:                   row.Notes,
-		RecordedAt:              formatAdminTime(row.RecordedAt),
-	}
-	var err error
-	if report.Evidence, err = decodeStringSlice(row.Evidence); err != nil {
-		return nil, err
-	}
-	if report.Blockers, err = decodeStringSlice(row.Blockers); err != nil {
-		return nil, err
-	}
-	if report.MajorTimeSinks, err = decodeStringSlice(row.MajorTimeSinks); err != nil {
-		return nil, err
-	}
-	if report.CandidatePermissions, err = decodeStringSlice(row.CandidatePermissions); err != nil {
-		return nil, err
-	}
-	if report.PitfallsOrLessons, err = decodeStringSlice(row.PitfallsOrLessons); err != nil {
-		return nil, err
-	}
-	return report, nil
-}
-
-func taskReportRowFromPB(report *admin.AdminTaskReport, now time.Time) (*dbmodel.TaskReports, error) {
-	if report == nil {
-		return nil, apperror.InvalidArgument("task report is required")
-	}
-	evidence, err := encodeStringSlice(report.GetEvidence())
-	if err != nil {
-		return nil, err
-	}
-	blockers, err := encodeStringSlice(report.GetBlockers())
-	if err != nil {
-		return nil, err
-	}
-	timeSinks, err := encodeStringSlice(report.GetMajorTimeSinks())
-	if err != nil {
-		return nil, err
-	}
-	candidatePermissions, err := encodeStringSlice(report.GetCandidatePermissions())
-	if err != nil {
-		return nil, err
-	}
-	lessons, err := encodeStringSlice(report.GetPitfallsOrLessons())
-	if err != nil {
-		return nil, err
-	}
-	startedAt, err := parseAdminNullTime(report.GetStartedAt())
-	if err != nil {
-		return nil, err
-	}
-	endedAt, err := parseAdminNullTime(report.GetEndedAt())
-	if err != nil {
-		return nil, err
-	}
-	recordedAt := now.UTC()
-	if trimmed := strings.TrimSpace(report.GetRecordedAt()); trimmed != "" {
-		parsed, perr := time.Parse(time.RFC3339Nano, trimmed)
-		if perr != nil {
-			return nil, apperror.InvalidArgument("recorded_at must be RFC3339")
-		}
-		recordedAt = parsed.UTC()
-	}
-	return &dbmodel.TaskReports{
-		TaskId:                  strings.TrimSpace(report.GetTaskId()),
-		Agent:                   strings.TrimSpace(report.GetAgent()),
-		CodexSessionId:          strings.TrimSpace(report.GetCodexSessionId()),
-		IssueNumber:             nullInt64(report.GetIssueNumber()),
-		IssueUrl:                strings.TrimSpace(report.GetIssueUrl()),
-		Repo:                    strings.TrimSpace(report.GetRepo()),
-		Branch:                  strings.TrimSpace(report.GetBranch()),
-		Worktree:                strings.TrimSpace(report.GetWorktree()),
-		CommitSha:               strings.TrimSpace(report.GetCommit()),
-		Outcome:                 strings.TrimSpace(report.GetOutcome()),
-		StartedAt:               startedAt,
-		EndedAt:                 endedAt,
-		DurationSeconds:         nullInt64(report.GetDurationSeconds()),
-		TokensUsed:              nullInt64(report.GetTokensUsed()),
-		PrUrl:                   strings.TrimSpace(report.GetPrUrl()),
-		Evidence:                evidence,
-		Blockers:                blockers,
-		MajorTimeSinks:          timeSinks,
-		WouldMorePermissionHelp: strings.TrimSpace(report.GetWouldMorePermissionHelp()),
-		CandidatePermissions:    candidatePermissions,
-		PermissionReason:        strings.TrimSpace(report.GetPermissionReason()),
-		PitfallsOrLessons:       lessons,
-		Notes:                   strings.TrimSpace(report.GetNotes()),
-		RecordedAt:              recordedAt,
-	}, nil
-}
-
 // ---- 校验与小工具 ----
 
 func validateRequiredAdminID(value, field string, maxLen int) (string, error) {
@@ -290,52 +173,6 @@ func formatAdminTimeMillis(ms int64) string {
 		return ""
 	}
 	return time.UnixMilli(ms).UTC().Format(time.RFC3339Nano)
-}
-
-func formatAdminNullTime(value sql.NullTime) string {
-	if !value.Valid {
-		return ""
-	}
-	return formatAdminTime(value.Time)
-}
-
-func parseAdminNullTime(value string) (sql.NullTime, error) {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return sql.NullTime{}, nil
-	}
-	parsed, err := time.Parse(time.RFC3339Nano, value)
-	if err != nil {
-		return sql.NullTime{}, apperror.InvalidArgument("timestamp must be RFC3339")
-	}
-	return sql.NullTime{Time: parsed.UTC(), Valid: true}, nil
-}
-
-func nullInt64(value int64) sql.NullInt64 {
-	return sql.NullInt64{Int64: value, Valid: value != 0}
-}
-
-func decodeStringSlice(raw string) ([]string, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return []string{}, nil
-	}
-	out := []string{}
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return nil, apperror.Internal("decode task report list: " + err.Error())
-	}
-	return out, nil
-}
-
-func encodeStringSlice(values []string) (string, error) {
-	if values == nil {
-		values = []string{}
-	}
-	raw, err := json.Marshal(values)
-	if err != nil {
-		return "", apperror.Internal("encode task report list: " + err.Error())
-	}
-	return string(raw), nil
 }
 
 // redactedValue is the placeholder substituted for detected secrets.

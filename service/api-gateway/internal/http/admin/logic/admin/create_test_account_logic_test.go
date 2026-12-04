@@ -101,11 +101,13 @@ func (f *fakeAuthRPC) ParseToken(context.Context, *authpb.ValidateTokenRequest, 
 
 func testUserEntity() *userpb.UserEntity {
 	return &userpb.UserEntity{
-		UserId:      "acct-9",
-		Email:       "tester@test.local",
-		DisplayName: "测试账户",
-		Name:        "测试账户",
-		AccountType: "test",
+		UserId:              "acct-9",
+		PublicUserId:        "hum_AAAAAAAAAAAAAAAAAAAAAA",
+		Email:               "tester@test.local",
+		DisplayName:         "测试账户",
+		Name:                "测试账户",
+		AccountType:         "test",
+		PublicAvatarMediaId: "med_BBBBBBBBBBBBBBBBBBBBBB",
 	}
 }
 
@@ -129,8 +131,15 @@ func TestCreateTestAccountGeneratesPasswordAndOrchestratesRPCs(t *testing.T) {
 	if authRPC.ensureReq.GetPassword() != resp.Data.Password {
 		t.Fatal("auth-rpc should receive the same password returned to the operator")
 	}
+	// 内部 id 只用于 auth-rpc 的凭据写入；对外响应必须是 public id。
 	if authRPC.ensureReq.GetUserId() != "acct-9" {
 		t.Fatalf("auth-rpc user_id = %q, want acct-9", authRPC.ensureReq.GetUserId())
+	}
+	if resp.Data.User.UserID != "hum_AAAAAAAAAAAAAAAAAAAAAA" || resp.Data.User.AccountID != "hum_AAAAAAAAAAAAAAAAAAAAAA" {
+		t.Fatalf("response user id = %q, want public id", resp.Data.User.UserID)
+	}
+	if resp.Data.User.AvatarMediaID != "med_BBBBBBBBBBBBBBBBBBBBBB" {
+		t.Fatalf("response avatar media id = %q, want public media id", resp.Data.User.AvatarMediaID)
 	}
 	if resp.Data.User.AccountType != "test" {
 		t.Fatalf("account_type = %q, want test", resp.Data.User.AccountType)
@@ -176,15 +185,15 @@ func TestCreateTestAccountPropagatesRPCErrors(t *testing.T) {
 	}
 }
 
-func TestCreateTestAccountMapsLegacyIdentifierToSyntheticEmail(t *testing.T) {
+func TestCreateTestAccountNormalizesBareNameToTestEmail(t *testing.T) {
 	userRPC := &fakeUserRPC{createResp: &userpb.CreateTestAccountResponse{User: testUserEntity()}}
 	logic := NewCreateTestAccountLogic(context.Background(), &svc.ServiceContext{UserRPC: userRPC, AuthRPC: &fakeAuthRPC{}})
 
-	if _, err := logic.CreateTestAccount(&types.AdminTestAccountCreateReq{Identifier: "smokeb3a1"}); err != nil {
+	if _, err := logic.CreateTestAccount(&types.AdminTestAccountCreateReq{Email: "SmokeB3A1"}); err != nil {
 		t.Fatalf("CreateTestAccount: %v", err)
 	}
 	if got := userRPC.createReq.GetEmail(); got != "smokeb3a1@test.local" {
-		t.Fatalf("legacy identifier mapped to %q, want smokeb3a1@test.local", got)
+		t.Fatalf("bare name mapped to %q, want smokeb3a1@test.local", got)
 	}
 }
 

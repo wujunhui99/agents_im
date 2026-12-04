@@ -6,9 +6,9 @@ import (
 
 type Config struct {
 	zrpc.RpcServerConf
-	// admin-rpc 是 admin 域唯一碰 DB 的服务：task_reports 走 goctl model
-	// （service/admin/rpc/internal/model）、feedback 走 admin goctl model（#678）；
-	// 其余跨域只读全部经属主 rpc（user/msg/friends），已脱顶层 internal/repository（#618）。
+	// admin-rpc 是 admin 域唯一碰 DB 的服务：feedback 是唯一自有表（admin goctl
+	// model，#678）；其余跨域只读全部经属主 rpc（user/msg/friends），已脱顶层
+	// internal/repository（#618）。agent 时代的 task_reports 已随功能下线删除。
 	DataSource string `json:",optional"`
 	// tracing 用 go-zero 自带 Telemetry（ServiceConf 内，由 yaml 配置），不再用 pkg/observability。
 

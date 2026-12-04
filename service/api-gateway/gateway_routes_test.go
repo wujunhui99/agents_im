@@ -143,8 +143,6 @@ var expectedEndpoints = []string{
 	"GET /api/admin/feedback",
 	"GET /api/admin/feedback/:feedback_id",
 	"PATCH /api/admin/feedback/:feedback_id",
-	"GET /api/admin/task-reports",
-	"POST /api/admin/task-reports",
 }
 
 func TestDefaultRouteTableCoversEveryExistingEndpoint(t *testing.T) {

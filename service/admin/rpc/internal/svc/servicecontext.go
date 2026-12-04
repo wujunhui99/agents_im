@@ -6,7 +6,6 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/publicid/pg"
 	"github.com/wujunhui99/agents_im/service/admin/rpc/internal/config"
 	"github.com/wujunhui99/agents_im/service/admin/rpc/internal/feedbackstore"
-	"github.com/wujunhui99/agents_im/service/admin/rpc/internal/model"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
 	"github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
@@ -16,17 +15,15 @@ import (
 
 // ServiceContext 持有 admin-rpc 的依赖。
 //
-// admin-rpc 是 admin 域的只读聚合器，本身只碰两张自有表，其余跨域事实全部经属主 rpc（#618 起
-// 已彻底脱顶层 internal/repository + MessageCreatedHook）：
-//   - TaskReportModel 是 admin 独占表 task_reports 的 goctl 自有数据层；Feedback 是 admin
-//     自有数据层（feedbackstore goctl model 背靠 feedback 表，#678）。
+// admin-rpc 是 admin 域的只读聚合器：feedback 是唯一自有表，其余跨域事实全部经属主 rpc
+// （#618 起已彻底脱顶层 internal/repository + MessageCreatedHook）：
+//   - Feedback 是 admin 自有数据层（feedbackstore goctl model 背靠 feedback 表，#678）；
+//     task_reports 随 agent 时代功能下线（issue #704），代码路径已删除。
 //   - UserRPC 跨域账号只读直调属主 user-rpc（gate #550）。
 //   - MsgRPC 会话消息只读经属主 msg-rpc gRPC（#618，取代 AdminMessageRepository 直读）。
 //   - FriendsRPC 好友关系只读经属主 friends-rpc gRPC（#618，取代 FriendshipRepository）。
 type ServiceContext struct {
 	Config config.Config
-
-	TaskReportModel model.TaskReportsModel
 
 	UserRPC    userclient.User
 	MsgRPC     msgclient.Msg
@@ -42,13 +39,12 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	conn := postgres.New(c.DataSource)
 
 	return &ServiceContext{
-		Config:          c,
-		Directory:       publicidpg.New(conn),
-		TaskReportModel: model.NewTaskReportsModel(conn),
-		UserRPC:         userclient.NewUser(mustRPCClient(c.UserRPC, "UserRPC")),
-		MsgRPC:          msgclient.NewMsg(mustRPCClient(c.MsgRPC, "MsgRPC")),
-		FriendsRPC:      friendsclient.NewFriends(mustRPCClient(c.FriendsRPC, "FriendsRPC")),
-		Feedback:        feedbackstore.NewModelStore(c.DataSource),
+		Config:     c,
+		Directory:  publicidpg.New(conn),
+		UserRPC:    userclient.NewUser(mustRPCClient(c.UserRPC, "UserRPC")),
+		MsgRPC:     msgclient.NewMsg(mustRPCClient(c.MsgRPC, "MsgRPC")),
+		FriendsRPC: friendsclient.NewFriends(mustRPCClient(c.FriendsRPC, "FriendsRPC")),
+		Feedback:   feedbackstore.NewModelStore(c.DataSource),
 	}
 }
 

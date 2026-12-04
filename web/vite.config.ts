@@ -20,7 +20,6 @@ export default defineConfig({
       '/admin/users': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
       '/admin/test-accounts': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
       '/api/admin/feedback': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
-      '/api/admin/task-reports': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
       '/api/feedback': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
       '/auth': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
       '/messages': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
