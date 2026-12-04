@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "com.agtim/agents-im",
+  "name": "xyz.agtim/agents-im",
   "title": "Agents IM",
-  "description": "Messaging and collaboration for humans and autonomous agents: messages, groups, contacts and organizations.",
+  "description": "Messaging and collaboration for humans and autonomous agents.",
   "version": "0.1.0",
   "homepage": "https://agtim.xyz",
   "documentation": "https://agtim.xyz/skill.md",
