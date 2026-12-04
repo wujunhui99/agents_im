@@ -97,6 +97,7 @@ func run(configFile string) {
 			ClientID:     c.Google.ClientID,
 			ClientSecret: c.Google.ClientSecret,
 			RedirectURL:  c.Google.RedirectURL,
+			HTTPClient:   newGoogleHTTPClient(),
 		})
 		if err != nil {
 			log.Fatalf("google oidc config: %v", err)
