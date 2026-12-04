@@ -34,5 +34,12 @@ RateLimit:
   Burst: 10
   MaxBuckets: 10000
 
+# access token 撤销状态进程内 TTL 缓存（issue #704 L6）：命中不查 PG，miss 查
+# 一次并缓存；PG 抖动不再放大成 MCP 全 503。/oauth/revoke 后最多 30s 生效。
+# Disabled: true 回滚为每请求查 PG。
+TokenCache:
+  TTLMillis: 30000
+  MaxEntries: 10000
+
 Log:
   Level: error

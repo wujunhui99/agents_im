@@ -17,6 +17,10 @@ type Check struct {
 	Name    string `json:"name"`
 	Status  string `json:"status"`
 	Message string `json:"message,omitempty"`
+	// Optional marks a dependency whose failure is reported but does not make
+	// the service not-ready. Omitted (false) means required, which is the
+	// historical behaviour of every existing check.
+	Optional bool `json:"optional,omitempty"`
 }
 
 type Report struct {
@@ -44,7 +48,9 @@ func Readiness(service string, now time.Time, checks []Check) Report {
 		}
 		if check.Status != StatusReady {
 			check.Status = StatusNotReady
-			status = StatusNotReady
+			if !check.Optional {
+				status = StatusNotReady
+			}
 		}
 		normalized = append(normalized, check)
 	}
@@ -67,6 +73,15 @@ func ComponentCheck(name string, ready bool, message string) Check {
 		Status:  status,
 		Message: strings.TrimSpace(message),
 	}
+}
+
+// OptionalComponentCheck is ComponentCheck for a non-critical dependency: an
+// unavailable optional dependency is reported as not_ready but the overall
+// /readyz report still says ready.
+func OptionalComponentCheck(name string, ready bool, message string) Check {
+	check := ComponentCheck(name, ready, message)
+	check.Optional = true
+	return check
 }
 
 func LivenessHandler(service string) http.HandlerFunc {

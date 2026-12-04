@@ -18,6 +18,13 @@ SessionCache:
   TTLMillis: 2000
   MaxEntries: 20000
 
+# /readyz 真实依赖探测（issue #704 L6）：每个不同 RPC 目标一次 TCP dial
+# （400ms 超时）+ Redis PING。列在 OptionalDependencies 的依赖失败只报告
+# optional 检查，不让整体 503。
+Readiness:
+  TimeoutMillis: 400
+  OptionalDependencies: []
+
 User:
   UserRPC:
     Endpoints:

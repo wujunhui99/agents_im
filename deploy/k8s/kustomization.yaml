@@ -10,6 +10,8 @@ resources:
   - observability-logs.yaml
   - services.yaml
   - rbac.yaml
+  # /metrics 只允许集群内监控抓取（纵深防御，见文件头 hostNetwork 说明）。
+  - networkpolicy-metrics.yaml
   - deployments.yaml
   # Phase 1 Rust WebSocket fanout prototype (ports 8085/9102). Not behind Traefik.
   - wsfanout.yaml

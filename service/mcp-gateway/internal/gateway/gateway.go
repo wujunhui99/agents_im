@@ -3,6 +3,7 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -37,6 +38,11 @@ type Server struct {
 	auth    *auth.Validator
 	logger  *log.Logger
 
+	// toolSpecs is the (read-only after startup) registry used by the HTTP
+	// guard to resolve the required scope of a tools/call before the SDK parses
+	// it. Tool registration fills it in New.
+	toolSpecs map[string]toolSpec
+
 	mcpServer *mcp.Server
 }
 
@@ -67,12 +73,13 @@ func New(opts Options) *Server {
 		limiter = ratelimit.New(cfg.RateLimit.RPS, cfg.RateLimit.Burst, cfg.RateLimit.MaxBuckets)
 	}
 	s := &Server{
-		cfg:     cfg,
-		backend: opts.Backend,
-		audit:   opts.Audit,
-		limiter: limiter,
-		auth:    opts.Validator,
-		logger:  logger,
+		cfg:       cfg,
+		backend:   opts.Backend,
+		audit:     opts.Audit,
+		limiter:   limiter,
+		auth:      opts.Validator,
+		logger:    logger,
+		toolSpecs: make(map[string]toolSpec),
 	}
 	s.mcpServer = mcp.NewServer(
 		&mcp.Implementation{Name: "agents-im-mcp-gateway", Version: "1.0.0"},
@@ -111,9 +118,11 @@ func (s *Server) Handler() *http.ServeMux {
 			Logger:              slog.New(slog.NewTextHandler(logWriter{s.logger}, &slog.HandlerOptions{Level: slog.LevelWarn})),
 		},
 	)
-	// The auth middleware runs before the SDK handler, so unauthenticated
-	// clients never reach server/discover or any tool.
-	mux.Handle("POST /mcp", s.withAuth(streamable))
+	// The auth middleware runs first, so unauthenticated clients never reach
+	// server/discover or any tool. The guard then resolves tools/call's scope
+	// and rate limit at the HTTP layer, which is what lets denials carry real
+	// 403/429 status codes instead of a 200-wrapped tool error.
+	mux.Handle("POST /mcp", s.withAuth(s.guardToolCall(streamable)))
 	mux.HandleFunc("GET /.well-known/oauth-protected-resource", s.handleProtectedResourceMetadata)
 	return mux
 }
@@ -160,6 +169,7 @@ type toolSpec struct {
 // raw JSON-Schema validator text. The audit row is written for every outcome:
 // ok, error, denied and rate_limited.
 func addTool[In, Out any](s *Server, spec toolSpec, handler func(context.Context, In, auth.Session) (Out, error)) {
+	s.toolSpecs[spec.Name] = spec
 	destructive := false
 	openWorld := false
 	tool := &mcp.Tool{
@@ -196,12 +206,16 @@ func addTool[In, Out any](s *Server, spec toolSpec, handler func(context.Context
 			s.recordToolCall(ctx, spec, session, in, status, errorCode, time.Since(started))
 		}()
 
-		if !session.HasScope(spec.Scope) {
+		guarded := guardStateFrom(ctx)
+		if !guarded.ScopeChecked && !session.HasScope(spec.Scope) {
 			status = store.StatusDenied
 			errorCode = "insufficient_scope"
-			return toolErrorResult(ctx, apperror.Forbidden("token does not grant "+spec.Scope)), nil
+			return insufficientScopeResult(ctx, spec.Scope), nil
 		}
-		if !s.limiter.Allow(session.AgentID, spec.Name) {
+		// The HTTP guard already consumed a rate-limit token for a single
+		// tools/call; only transports it could not pre-parse (e.g. a batch) fall
+		// through to the in-handler bucket.
+		if !guarded.RateChecked && !s.limiter.Allow(session.AgentID, spec.Name) {
 			status = store.StatusRateLimited
 			errorCode = "rate_limited"
 			return toolErrorResult(ctx, apperror.RateLimited("too many calls for this tool; retry later")), nil
@@ -271,6 +285,27 @@ func toolErrorResult(ctx context.Context, err error) *mcp.CallToolResult {
 	}
 }
 
+// insufficientScopeResult is the in-handler fallback for a missing scope. The
+// normal single tools/call path is rejected by the HTTP guard with 403; this
+// keeps a structured, non-401 error for transports the guard cannot pre-parse.
+func insufficientScopeResult(ctx context.Context, scopeValue string) *mcp.CallToolResult {
+	message := "token does not grant " + scopeValue
+	structured, err := json.Marshal(map[string]any{"error": map[string]any{
+		"code":    "insufficient_scope",
+		"message": message,
+		"scope":   scopeValue,
+	}})
+	if err != nil {
+		structured = []byte(`{"error":{"code":"insufficient_scope"}}`)
+	}
+	return &mcp.CallToolResult{
+		Content:           []mcp.Content{&mcp.TextContent{Text: "insufficient_scope: " + message}},
+		StructuredContent: json.RawMessage(structured),
+		IsError:           true,
+		Meta:              mcp.Meta{"trace_id": responseTraceID(ctx)},
+	}
+}
+
 // recordToolCall writes the audit row. A failed insert is logged and dropped:
 // the message path must not fail because the audit table is unavailable.
 func (s *Server) recordToolCall(ctx context.Context, spec toolSpec, session auth.Session, args any, status, errorCode string, duration time.Duration) {
@@ -293,6 +328,16 @@ func (s *Server) recordToolCall(ctx context.Context, spec toolSpec, session auth
 	if err := s.audit.RecordToolCall(auditCtx, record); err != nil {
 		s.logger.Printf("mcp-gateway: audit tools/call %s for %s: %v", spec.Name, session.AgentID, err)
 	}
+}
+
+// digestRawArgs hashes the raw JSON arguments (guard path, before the typed
+// unmarshal) with the same rule as digestArgs: never store message bodies.
+func digestRawArgs(raw json.RawMessage) string {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
 }
 
 // digestArgs stores only a SHA-256 of the arguments; message bodies never land in

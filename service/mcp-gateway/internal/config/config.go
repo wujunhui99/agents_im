@@ -36,6 +36,11 @@ type Config struct {
 
 	RateLimit RateLimitConfig `json:",optional"`
 
+	// TokenCache is the process-local TTL cache in front of the oauth_tokens
+	// revocation lookup (issue #704 L6). It absorbs PostgreSQL jitter on the
+	// MCP hot path; /oauth/revoke takes effect within TTLMillis.
+	TokenCache TokenCacheConfig `json:",optional"`
+
 	Log     LogConfig                   `json:",optional"`
 	Tracing observability.TracingConfig `json:",optional"`
 }
@@ -48,6 +53,18 @@ type RateLimitConfig struct {
 	// MaxBuckets bounds the in-process bucket map. When exceeded the gateway
 	// drops the oldest half instead of growing without bound.
 	MaxBuckets int `json:",default=10000"`
+}
+
+// TokenCacheConfig bounds the in-process access-token revocation cache.
+type TokenCacheConfig struct {
+	// Disabled turns the cache off: every request checks PostgreSQL again (the
+	// pre-L6 behaviour, also the rollback switch).
+	Disabled bool `json:",optional"`
+	// TTLMillis is how long a token's revocation state may be reused before the
+	// next PostgreSQL lookup. Defaults to 30s.
+	TTLMillis int `json:",default=30000"`
+	// MaxEntries caps the cache; the least recently used entry is evicted.
+	MaxEntries int `json:",default=10000"`
 }
 
 // LogConfig keeps the go-zero logger quiet by default.
@@ -76,6 +93,12 @@ func (c Config) Normalize() Config {
 	}
 	if c.RateLimit.MaxBuckets <= 0 {
 		c.RateLimit.MaxBuckets = 10000
+	}
+	if c.TokenCache.TTLMillis <= 0 {
+		c.TokenCache.TTLMillis = 30000
+	}
+	if c.TokenCache.MaxEntries <= 0 {
+		c.TokenCache.MaxEntries = 10000
 	}
 	return c
 }

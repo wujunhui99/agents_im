@@ -422,11 +422,22 @@ Access token 复用 `pkg/auth/token` 的 HS256 基础设施（与人类/Agent �
 - **无 session 表**、不实现 initialize 会话状态；每个 POST 自包含。
 - Bearer 校验（`service/mcp-gateway/internal/auth`）：验签 + exp + `typ=agent` +
   `sub` 是 agt_ + `client_id` 非空 + `aud` 匹配 + `iss` 匹配 + 至少一个已知 scope；
-  另外查 `oauth_tokens` 的 access 行（未撤销、未过期），让 `/oauth/revoke` 立即生效。
-  失败返回 401 + `WWW-Authenticate: Bearer resource_metadata="..."`。
-- 逐 tool scope；鉴权/scope 失败在进入 SDK tool handler 之前或 handler 内拒绝。
+  另外查 `oauth_tokens` 的 access 行（未撤销、未过期）。L6 起该查询前面有
+  30s TTL 进程内缓存（`TokenCache`，LRU 上限 10000），`/oauth/revoke` 在**最多
+  30s** 内生效；`Disabled: true` 可回滚为每请求查 PG。
+- 无 token / 伪造 / 过期 / 撤销 → 401 `invalid_token` +
+  `WWW-Authenticate: Bearer resource_metadata="..."`。
+- 逐 tool scope（L6）：token 有效但缺 scope → HTTP **403** +
+  `WWW-Authenticate: Bearer error="insufficient_scope", scope="..."`，JSON-RPC
+  error `data.code=insufficient_scope`；不再伪装成 401。工具级兜底路径同样返回
+  结构化 `insufficient_scope`。
 - 限流：进程内 per (agent, tool) token bucket（`golang.org/x/time/rate`），
-  默认 5 rps / burst 10；桶数量上限 10000，超限淘汰最旧一半。
+  默认 5 rps / burst 10；桶数量上限 10000，超限淘汰最旧一半。L6 起超限返回
+  HTTP **429** + `Retry-After`（秒），JSON-RPC error 保留 `RATE_LIMITED` 与
+  `retry_after`，审计仍写 `rate_limited`。
+- `/metrics`（L6）：公网 ingress 不再路由（mcp 入口只暴露 `/mcp` 与
+  `/.well-known/oauth-protected-resource`）；进程内
+  `PrivateMetricsHandler` 对带转发头或非集群来源的请求返回 404。
 - 审计：每次 `tools/call` 写 `mcp_tool_calls`（ok/error/denied/rate_limited），
   只存参数 sha256 摘要，不存消息正文；审计写失败只记日志，不影响消息发送。
 
@@ -516,13 +527,18 @@ Access token 复用 `pkg/auth/token` 的 HS256 基础设施（与人类/Agent �
 
 | host | path | backend |
 |---|---|---|
-| `mcp.agtim.xyz` | `/`（Prefix） | `mcp-gateway:8090` |
+| `mcp.agtim.xyz` | `/mcp`（Prefix） | `mcp-gateway:8090` |
 | `agtim.xyz` | `/.well-known/oauth-authorization-server` | `oauth:8089` |
 | `agtim.xyz` | `/oauth`（Prefix） | `oauth:8089` |
 
 `mcp.agtim.xyz/.well-known/oauth-protected-resource` 由 mcp-gateway 自己提供；
 `agtim.xyz` 的同名路径由 oauth 服务提供（同一份 JSON）。生产 TLS/证书沿用
 `agtim-xyz-tls`，`mcp.agtim.xyz` 需要新增证书条目。
+
+L6 起 mcp ingress 不再用 `/` catch-all（否则 `/metrics` 公网可读），只保留
+`/mcp` 与 `/.well-known/oauth-protected-resource`：`/healthz`、`/readyz`、
+`/metrics` 仅集群内可达。详见
+[platform-hardening-l6.md](./platform-hardening-l6.md)。
 
 ### 12.8 测试
 
@@ -557,8 +573,9 @@ Access token 复用 `pkg/auth/token` 的 HS256 基础设施（与人类/Agent �
 
 - **单副本限流**：mcp-gateway 扩到 2 副本时限流变成「每副本 5 rps」；要真正全局
   限流需把 bucket 移到 Redis（或 ingress 层）。
-- **撤销检查每请求一次 PG 查询**：`oauth_tokens` 有 PK 索引，成本可控；PG 不可用时
-  网关 fail-closed（503），会把 MCP 一起打挂——这是有意的安全取舍。
+- **撤销检查有 30s 本地缓存**：命中不查 PG，miss 才查 `oauth_tokens`（PK 索引）；
+  PG 不可用时仍 fail-closed（503），但正常抖动不会放大成每个请求都打 PG。
+  代价是 `/oauth/revoke` 最多 30s 才在本网关生效（`TokenCache.TTLMillis`）。
 - **`authorize` 登录暴力破解**：P1 只有最简登录页，没有失败计数/验证码，建议 ingress
   层对 `/oauth/authorize` 加限流。
 - **联系人展示名依赖 identity-rpc**：`list_contacts` 多一次 `GetUsersByIDs`；identity-rpc

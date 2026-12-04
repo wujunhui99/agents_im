@@ -43,6 +43,7 @@ import (
 	msgsvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/svc"
 	organizationssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/organizations/svc"
 	usersvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/user/svc"
+	"github.com/wujunhui99/agents_im/service/api-gateway/internal/ready"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/routes"
 )
 
@@ -120,16 +121,22 @@ func run(configFile string) {
 		log.Fatalf("build media api context: %v", err)
 	}
 
+	// Real dependency readiness (issue #704 L6): one TCP dial per distinct
+	// downstream RPC address plus a Redis PING for the jti session store. The
+	// BFF does not own PostgreSQL, so PG is not probed here.
+	readiness := ready.NewFromConfig(c, func(ctx context.Context) error {
+		return redisClient.Ping(ctx).Err()
+	})
+
 	// Probes stay code-registered by name but are routed through the table, so
 	// the ConfigMap decides they are served; health endpoints never require auth.
+	// /healthz stays process-only; /metrics is served only to in-cluster scrapers.
 	probes := map[string]http.HandlerFunc{
 		"healthz": healthHandler(c.Name),
-		"readyz": health.ReadinessHandler(c.Name, func(*http.Request) []health.Check {
-			return []health.Check{
-				health.ComponentCheck("http_domains", true, "wired"),
-			}
+		"readyz": health.ReadinessHandler(c.Name, func(r *http.Request) []health.Check {
+			return readiness.Checks(r.Context())
 		}),
-		"metrics": observability.MetricsHandler(),
+		"metrics": observability.PrivateMetricsHandler(),
 	}
 	contexts := httpDomainContexts{
 		User:          userCtx,
