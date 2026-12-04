@@ -45,10 +45,6 @@ func newGitHubHTTPClient() *http.Client {
 	proxy := strings.TrimSpace(os.Getenv("GITHUB_FETCH_PROXY"))
 	secret := strings.TrimSpace(os.Getenv("GITHUB_FETCH_SECRET"))
 	if proxy == "" {
-		proxy = strings.TrimSpace(os.Getenv("GOOGLE_FETCH_PROXY"))
-		secret = strings.TrimSpace(os.Getenv("GOOGLE_FETCH_SECRET"))
-	}
-	if proxy == "" {
 		proxy = strings.TrimSpace(os.Getenv("CIMD_FETCH_PROXY"))
 		secret = strings.TrimSpace(os.Getenv("CIMD_FETCH_SECRET"))
 	}
