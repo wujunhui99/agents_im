@@ -266,7 +266,7 @@ export function OrganizationsPage({ api = createOrganizationsApi(), context, onS
   const canManage = selected?.current_user_role === 'owner' || selected?.current_user_role === 'admin';
 
   return (
-    <section className="organizations-page" aria-label="组织">
+    <section className="page-stack organizations-page" aria-label="组织">
       <Card variant="filled" className="org-context-card" ariaLabel="当前工作空间">
         <div className="org-context-row">
           <div>
