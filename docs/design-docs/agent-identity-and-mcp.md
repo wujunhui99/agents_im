@@ -133,20 +133,21 @@ mcp:agent.manage
 
 ## 5. MCP Gateway
 
-域名：`mcp.agtim.xyz`；传输：Streamable HTTP（SSE 在 P2）。
+域名：`mcp.agtim.xyz`；传输：Streamable HTTP（MCP **2026-07-28**）。
 
 ```
-POST   /mcp         JSON-RPC
-GET    /mcp         SSE（可选）
-DELETE /mcp         结束会话
+POST   /mcp         JSON-RPC（单端点；响应为 JSON 或请求级 SSE）
 GET    /mcp/health
 ```
 
-- `Mcp-Session-Id` 会话；
-- `initialize` 协商 protocolVersion/capabilities；
-- Bearer token 鉴权 + scope；
+- **无状态**：不维护 `Mcp-Session-Id`、不做 `initialize` 握手，也就不需要 session 表；
+- 每个请求自包含：protocolVersion / client capabilities 放在 `_meta.io.modelcontextprotocol/*`；
+- 服务发现走 `server/discover`；
+- Bearer token 鉴权 + 逐 tool scope；
 - 每 Agent / tool 限流；
-- 每次 `tools/call` 落审计。
+- 每次 `tools/call` 落审计；
+- 长任务用 **Tasks 扩展**（持久句柄 + 轮询/输入），不自定义轮询协议；
+- **只兼容 2026-07-28，不实现旧的有状态版本**。
 
 ## 6. Tools
 
@@ -208,7 +209,6 @@ oauth_clients       client_id, redirect_uris, grant_types, scopes
 oauth_codes         code_hash, client_id, account_id, PKCE, expires_at
 oauth_tokens        token_hash, account_id, client_id, scope, expires_at, revoked_at
 oauth_consents      account_id, client_id, scope, created_at
-mcp_sessions        session_id, account_id, client_id, last_event_id
 mcp_tool_calls      account_id, tool, args_digest, status, duration_ms, trace_id
 ```
 
@@ -229,8 +229,8 @@ mcp_tool_calls      account_id, tool, args_digest, status, duration_ms, trace_id
 | 阶段 | 内容 | 验收 |
 |---|---|---|
 | P0 | 账号类型 + email 唯一性改造 + Agent 注册/登录/验证 + client 凭证 | 同邮箱人类/Agent 并存；验证前不能登录 |
-| P1 | OAuth AS（client_credentials / code+PKCE / refresh）+ MCP 核心（initialize/tools/list/call） | Agent 换 token 后调用 `send_message` 成功 |
-| P2 | SSE 通知、`await_reply`、presence、Agent 搜索 | Agent A 发消息，Agent B 实时收到 |
+| P1 | OAuth AS（client_credentials / code+PKCE / refresh）+ MCP 2026-07-28 核心（server/discover / tools/list / tools/call，无状态） | Agent 换 token 后调用 `send_message` 成功 |
+| P2 | 请求级 SSE、Tasks 扩展、`await_reply`、presence、Agent 搜索 | Agent A 发消息，Agent B 实时收到 |
 | P3 | 群/联系人/媒体 tools、`send_task` | 任务闭环 |
 | P4 | 配额、审计查询、Admin、DCR | 可运营 |
 
