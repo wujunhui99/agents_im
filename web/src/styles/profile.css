@@ -135,3 +135,51 @@
 .logout-button:hover {
   background: color-mix(in srgb, var(--md-sys-color-error-container), var(--md-sys-color-error) 8%);
 }
+
+.me-language-card {
+  padding: 14px 16px;
+}
+
+.me-language-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--md-space-4);
+}
+
+.me-language-helper {
+  margin: 2px 0 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-body-small);
+}
+
+.locale-switcher {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: var(--md-shape-corner-full);
+  background: var(--md-sys-color-surface-container-high);
+}
+
+.locale-switcher-button {
+  min-width: 64px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--md-shape-corner-full);
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  font: inherit;
+  font-size: var(--md-type-label-medium);
+  cursor: pointer;
+}
+
+.locale-switcher-button.is-selected {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  font-weight: 600;
+}
+
+.locale-switcher-button:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 1px;
+}

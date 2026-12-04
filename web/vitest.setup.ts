@@ -19,3 +19,9 @@ if (typeof localStorage === 'undefined' || typeof localStorage.clear !== 'functi
     },
   });
 }
+
+// jsdom 默认 navigator.language 是 en-US；项目的现有测试全部以中文文案为
+// 断言基准，且产品默认语言是 zh-CN。这里固定语言协商的输入，语言切换/持久化
+// 的测试再显式调用 setLocale() 覆盖。
+Object.defineProperty(window.navigator, 'language', { value: 'zh-CN', configurable: true });
+Object.defineProperty(window.navigator, 'languages', { value: ['zh-CN'], configurable: true });

@@ -6,6 +6,7 @@ import { createMediaApi } from '../../api/media';
 import { createMessageApi } from '../../api/messages';
 import { createUserApi } from '../../api/user';
 import { createMessageWebSocketClient } from '../../api/websocketClient';
+import { useI18n } from '../../i18n';
 import { uploadFileToMedia } from '../../utils/mediaTransfer';
 import { UNKNOWN_CONTACT_LABEL } from '../../utils/profileDisplay';
 import type { AttachmentKind, MentionTarget, MessagesPageProps } from './types';
@@ -63,6 +64,7 @@ export function MessagesPage({
   onPendingChatConsumed,
   onPendingGroupConsumed,
 }: MessagesPageProps) {
+  const { t, translateError } = useI18n();
   const messageApi = useMemo(() => messageApiProp ?? createMessageApi(), [messageApiProp]);
   const mediaApi = useMemo(() => mediaApiProp ?? createMediaApi(), [mediaApiProp]);
   const contactsApi = useMemo(() => contactsApiProp ?? createContactsApi(), [contactsApiProp]);
@@ -70,12 +72,13 @@ export function MessagesPage({
   const userApi = useMemo(() => userApiProp ?? createUserApi(), [userApiProp]);
 
   const [items, setItems] = useState<ReturnType<typeof mergeLoadedConversations>>([]);
-  const [status, setStatus] = useState('正在加载会话');
+  const [status, setStatus] = useState(() => t('messages.status.loading'));
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
   const [showStartChat, setShowStartChat] = useState(false);
   const [uploadingConversationId, setUploadingConversationId] = useState<string | null>(null);
   const [groupManagementConversationId, setGroupManagementConversationId] = useState<string | null>(null);
   const readSyncsInFlight = useRef<Set<string>>(new Set());
+  const reconnectingRef = useRef(false);
 
   const selectedConversation = items.find((c) => c.id === selectedConversationId) ?? null;
   const selectedConversationSending =
@@ -86,7 +89,7 @@ export function MessagesPage({
   useEffect(() => {
     let cancelled = false;
     async function run() {
-      setStatus('正在加载会话');
+      setStatus(t('messages.status.loading'));
       try {
         const response = await messageApi.getConversationSeqs([]);
         const states = response.states ?? response.conversations ?? response.seqs ?? [];
@@ -101,7 +104,7 @@ export function MessagesPage({
 
         if (!cancelled) {
           setItems((current) => mergeLoadedConversations(current, previews));
-          setStatus(previews.length > 0 ? `已加载 ${previews.length} 个会话，正在同步消息` : '暂无会话');
+          setStatus(previews.length > 0 ? t('messages.status.loadedSyncing', { count: previews.length }) : t('messages.status.empty'));
         }
 
         void friendProfilesPromise.then((friendProfiles) => {
@@ -113,10 +116,10 @@ export function MessagesPage({
         const [conversations, friendProfiles] = await Promise.all([conversationsPromise, friendProfilesPromise]);
         if (!cancelled) {
           setItems((current) => mergeLoadedConversations(current, hydrateConversationTitles(conversations, friendProfiles)));
-          setStatus(conversations.length > 0 ? `已加载 ${conversations.length} 个会话` : '暂无会话');
+          setStatus(conversations.length > 0 ? t('messages.status.loaded', { count: conversations.length }) : t('messages.status.empty'));
         }
       } catch (error) {
-        if (!cancelled) setStatus(error instanceof Error ? error.message : '加载会话失败');
+        if (!cancelled) setStatus(translateError(error, 'messages.status.loadFailed'));
       }
     }
     void run();
@@ -141,18 +144,21 @@ export function MessagesPage({
         const message = webSocketEventToServerMessage(event);
         if (!message || !conversationBelongsToCurrentUser(message, currentUserId)) return;
         setItems((current) => upsertLiveServerMessage(current, serverMessageToChatMessage(message, currentUserId)));
-        setStatus('收到新消息');
+        setStatus(t('messages.status.newMessage'));
       },
       onClose: () => {
-        setStatus((current) => (current === '收到新消息' ? current : 'WebSocket 已断开，正在重连'));
+        setStatus((current) => (current === t('messages.status.newMessage') ? current : t('messages.status.wsClosed')));
       },
       onReconnecting: (_attempt, delayMs) => {
-        setStatus(`正在重连 (${Math.round(delayMs / 1000)}s 后)`);
+        reconnectingRef.current = true;
+        setStatus(t('messages.status.reconnecting', { seconds: Math.round(delayMs / 1000) }));
       },
       onOpen: () => {
-        setStatus((current) =>
-          current.startsWith('正在重连') || current === 'WebSocket 已断开，正在重连' ? '已重连' : current,
-        );
+        if (!reconnectingRef.current) {
+          return;
+        }
+        reconnectingRef.current = false;
+        setStatus(t('messages.status.reconnected'));
       },
     });
     client.connect();
@@ -198,7 +204,7 @@ export function MessagesPage({
         const confirmedReadSeq = response.hasReadSeq ?? visibleMaxSeq;
         setItems((current) => markConversationRead(current, selectedConversation.id, confirmedReadSeq));
       })
-      .catch((error) => { setStatus(error instanceof Error ? error.message : '标记已读失败'); })
+      .catch((error) => { setStatus(translateError(error, 'messages.status.readFailed')); })
       .finally(() => { readSyncsInFlight.current.delete(syncKey); });
   }, [messageApi, selectedConversation]);
 
@@ -209,7 +215,7 @@ export function MessagesPage({
     setItems((current) => upsertStartedConversation(current, existing?.id, draft));
     setSelectedConversationId(existing?.id ?? draft.id);
     setShowStartChat(false);
-    setStatus(`已打开 ${draft.title} 的聊天`);
+    setStatus(t('messages.status.openedChat', { name: draft.title }));
   }
 
   async function handleOpenGroup(group: Group) {
@@ -217,19 +223,19 @@ export function MessagesPage({
     setItems((current) => upsertStartedConversation(current, undefined, draft));
     setSelectedConversationId(draft.id);
     setShowStartChat(false);
-    setStatus(`已打开 ${group.name} 的聊天`);
+    setStatus(t('messages.status.openedGroupChat', { name: group.name }));
     try {
       const result = await groupsApi.listMembers(group.group_id);
       const displayNames = groupMemberDisplayNameMap(result.members ?? []);
       setItems((current) => hydrateGroupConversationMembers(current, group, displayNames));
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : '加载群成员失败');
+      setStatus(translateError(error, 'messages.status.loadMembersFailed'));
     }
   }
 
   function handleSend(content: string, mentions: MentionTarget[] = []) {
     if (!selectedConversation) return;
-    if (conversationHasInFlightSend(selectedConversation)) { setStatus('上一条消息发送中'); return; }
+    if (conversationHasInFlightSend(selectedConversation)) { setStatus(t('messages.status.sendingPrevious')); return; }
     // 群聊里选了 @ 成员 → 发 `at` 消息（content 为 {text, atUserList, ...} JSON），否则纯文本。
     const messageInput =
       selectedConversation.chatType === 'group' && mentions.length > 0
@@ -256,16 +262,16 @@ export function MessagesPage({
   async function handleSendAttachment(file: File, kind: AttachmentKind) {
     if (!selectedConversation) return;
     if (conversationHasInFlightSend(selectedConversation) || uploadingConversationId === selectedConversation.id) {
-      setStatus('上一条消息发送中');
+      setStatus(t('messages.status.sendingPrevious'));
       return;
     }
     if (kind === 'image' && !isAllowedMessageImageType(file.type)) {
-      setStatus('请选择 JPG、PNG、WebP 或 GIF 图片');
+      setStatus(t('messages.status.imageType'));
       return;
     }
     const limit = kind === 'image' ? IMAGE_MAX_BYTES : FILE_MAX_BYTES;
     if (file.size > limit) {
-      setStatus(kind === 'image' ? '图片不能超过 15 MiB' : '文件不能超过 20 MiB');
+      setStatus(kind === 'image' ? t('messages.status.imageTooLarge') : t('messages.status.fileTooLarge'));
       return;
     }
 
@@ -275,7 +281,7 @@ export function MessagesPage({
     let pendingMessage: ReturnType<typeof createPendingMessage> | null = null;
 
     setUploadingConversationId(conversationAtStart.id);
-    setStatus(kind === 'image' ? '正在上传图片' : '正在上传文件');
+    setStatus(kind === 'image' ? t('messages.status.uploadingImage') : t('messages.status.uploadingFile'));
 
     try {
       const dimensions = kind === 'image' ? await readImageDimensions(file) : undefined;
@@ -299,9 +305,9 @@ export function MessagesPage({
       const sent = await sendMessageWithApi(messageApi, nextPending);
       setItems((current) => confirmSentMessage(current, conversationAtStart.id, nextPending.id, sent));
       setSelectedConversationId(sent.conversationId);
-      setStatus(kind === 'image' ? '图片已发送' : '文件已发送');
+      setStatus(kind === 'image' ? t('messages.status.imageSent') : t('messages.status.fileSent'));
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : '发送附件失败');
+      setStatus(translateError(error, 'messages.status.attachmentFailed'));
       if (pendingMessage) {
         const failed = pendingMessage;
         setItems((current) => updateMessage(current, conversationAtStart.id, failed.id, { ...failed, status: 'failed' }));
