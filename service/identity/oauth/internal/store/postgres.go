@@ -499,6 +499,20 @@ values ($1, $2, $3, nullif($4, ''), $5, $6, $7, $8)`,
 }
 
 // FindIdentity returns the binding for (provider, subject).
+// SetAvatarURLIfEmpty fills profiles.avatar_url only when no avatar is set.
+func (p *Postgres) SetAvatarURLIfEmpty(ctx context.Context, accountID, avatarURL string) error {
+	if strings.TrimSpace(avatarURL) == "" {
+		return nil
+	}
+	_, err := p.db.ExecContext(ctx, `
+update profiles
+set avatar_url = $2, updated_at = now()
+where account_id = $1
+  and coalesce(avatar_url, '') = ''
+  and avatar_media_id is null`, accountID, avatarURL)
+	return err
+}
+
 func (p *Postgres) FindIdentity(ctx context.Context, provider, subject string) (*Identity, error) {
 	var (
 		identity    Identity

@@ -194,6 +194,10 @@ type Store interface {
 	// (account kind, email_normalized) wins, the winner is re-read).
 	EnsureAgentAndSaveGrant(ctx context.Context, human Account, provision AgentProvision, code AuthorizationCode, consent Consent) (*Account, error)
 
+	// SetAvatarURLIfEmpty stores an external avatar URL only when the human has
+	// no avatar yet (no uploaded media and no URL). It never overwrites a
+	// user-chosen avatar.
+	SetAvatarURLIfEmpty(ctx context.Context, accountID, avatarURL string) error
 	// FindIdentity looks up a bound OIDC identity by (provider, subject).
 	FindIdentity(ctx context.Context, provider, subject string) (*Identity, error)
 	// BindIdentity inserts a new binding; ErrConflict means the subject or the

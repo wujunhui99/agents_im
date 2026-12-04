@@ -378,6 +378,9 @@ func TestGoogleNewEmailCreatesVerifiedHumanAndIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FindIdentity: %v", err)
 	}
+	if got := env.store.avatars[identity.AccountID]; got != env.fake.Claims.Picture {
+		t.Fatalf("first-login avatar = %q, want google picture %q", got, env.fake.Claims.Picture)
+	}
 	if identity.AccountID == "" || !identity.EmailVerified || identity.Picture != env.fake.Claims.Picture {
 		t.Fatalf("identity = %+v", identity)
 	}

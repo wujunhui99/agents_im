@@ -233,6 +233,17 @@ func (s *Server) handleGoogleExchange(w http.ResponseWriter, r *http.Request) {
 	response.WriteOK(w, json.RawMessage(payload))
 }
 
+// maybeSetGoogleAvatar uses the Google profile picture as the human avatar on
+// first login, without overwriting an avatar the user already chose.
+func (s *Server) maybeSetGoogleAvatar(ctx context.Context, accountID, picture string) {
+	if strings.TrimSpace(picture) == "" || accountID == "" {
+		return
+	}
+	if err := s.store.SetAvatarURLIfEmpty(ctx, accountID, picture); err != nil {
+		s.logger.Printf("google oauth: set avatar for %s: %v", accountID, err)
+	}
+}
+
 // resolveGoogleAccount applies the account-linking rules in order:
 //  1. known (google, sub) -> log into that account;
 //  2. same human email -> link (auto-verify if the local email was unverified);
@@ -250,6 +261,7 @@ func (s *Server) resolveGoogleAccount(ctx context.Context, claims *google.Claims
 		if err := s.store.TouchIdentity(ctx, googleProvider, claims.Subject, claims.Email, true, claims.Picture, s.now().UTC()); err != nil {
 			return "", err
 		}
+		s.maybeSetGoogleAvatar(ctx, user.GetUserId(), claims.Picture)
 		return user.GetUserId(), nil
 	}
 	if !errors.Is(err, store.ErrNotFound) {
@@ -273,6 +285,7 @@ func (s *Server) resolveGoogleAccount(ctx context.Context, claims *google.Claims
 		if err := s.bindGoogleIdentity(ctx, user.GetUserId(), claims); err != nil {
 			return "", err
 		}
+		s.maybeSetGoogleAvatar(ctx, user.GetUserId(), claims.Picture)
 		return user.GetUserId(), nil
 	}
 	if status.Code(err) != codes.NotFound {
@@ -301,12 +314,14 @@ func (s *Server) resolveGoogleAccount(ctx context.Context, claims *google.Claims
 		if err := s.bindGoogleIdentity(ctx, raced.GetUser().GetUserId(), claims); err != nil {
 			return "", err
 		}
+		s.maybeSetGoogleAvatar(ctx, raced.GetUser().GetUserId(), claims.Picture)
 		return raced.GetUser().GetUserId(), nil
 	}
 	user := created.GetUser()
 	if err := s.bindGoogleIdentity(ctx, user.GetUserId(), claims); err != nil {
 		return "", err
 	}
+	s.maybeSetGoogleAvatar(ctx, user.GetUserId(), claims.Picture)
 	s.logger.Printf("google oauth: created human account %s from google email %s", user.GetUserId(), claims.Email)
 	return user.GetUserId(), nil
 }

@@ -37,6 +37,7 @@ type fakeStore struct {
 	tokens      map[string]*store.Token
 	consents    map[string]store.Consent
 	identities  map[string]*store.Identity
+	avatars     map[string]string
 }
 
 func newFakeStore() *fakeStore {
@@ -48,6 +49,7 @@ func newFakeStore() *fakeStore {
 		tokens:      map[string]*store.Token{},
 		consents:    map[string]store.Consent{},
 		identities:  map[string]*store.Identity{},
+		avatars:     map[string]string{},
 	}
 }
 
@@ -167,6 +169,15 @@ func (f *fakeStore) EnsureAgentAndSaveGrant(_ context.Context, human store.Accou
 	consent.ActAccountID = human.AccountID
 	f.consents[consent.AccountID+"|"+consent.ClientID] = consent
 	return &copied, nil
+}
+
+func (f *fakeStore) SetAvatarURLIfEmpty(_ context.Context, accountID, avatarURL string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.avatars[accountID] == "" {
+		f.avatars[accountID] = avatarURL
+	}
+	return nil
 }
 
 func (f *fakeStore) FindIdentity(_ context.Context, provider, subject string) (*store.Identity, error) {
