@@ -59,7 +59,14 @@ spec:
             name: api-gateway
             port:
               number: 8080
-      - path: /agent
+      - path: /agent/auth
+        pathType: Prefix
+        backend:
+          service:
+            name: api-gateway
+            port:
+              number: 8080
+      - path: /agent/credentials
         pathType: Prefix
         backend:
           service:
@@ -181,7 +188,14 @@ spec:
             name: api-gateway
             port:
               number: 8080
-      - path: /agent
+      - path: /agent/auth
+        pathType: Prefix
+        backend:
+          service:
+            name: api-gateway
+            port:
+              number: 8080
+      - path: /agent/credentials
         pathType: Prefix
         backend:
           service:
@@ -295,7 +309,14 @@ spec:
             name: web
             port:
               number: 80
-      - path: /agent
+      - path: /agent/auth
+        pathType: Prefix
+        backend:
+          service:
+            name: api-gateway
+            port:
+              number: 8080
+      - path: /agent/credentials
         pathType: Prefix
         backend:
           service:
