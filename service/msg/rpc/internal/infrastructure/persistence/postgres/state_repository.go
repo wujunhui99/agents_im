@@ -95,6 +95,29 @@ func (r *stateRepository) QueryState(ctx context.Context, userID string, convers
 	return conversationStateFromRow(state)
 }
 
+func (r *stateRepository) QueryStates(ctx context.Context, userID string, conversationIDs []domainmodel.ConversationID) ([]domainmodel.ConversationState, error) {
+	if r.states == nil {
+		return nil, domainerrors.Internal("message state repository is not configured")
+	}
+	raw := make([]string, 0, len(conversationIDs))
+	for _, conversationID := range conversationIDs {
+		raw = append(raw, conversationID.String())
+	}
+	rows, err := r.states.QuerySeqStates(ctx, userID, raw)
+	if err != nil {
+		return nil, errormap.FromStorageError(err)
+	}
+	states := make([]domainmodel.ConversationState, 0, len(rows))
+	for _, row := range rows {
+		state, err := conversationStateFromRow(row)
+		if err != nil {
+			return nil, err
+		}
+		states = append(states, state)
+	}
+	return states, nil
+}
+
 func (r *stateRepository) Bounds(ctx context.Context, userID string, conversationID domainmodel.ConversationID) (domainmodel.VisibleBounds, error) {
 	if r.states == nil {
 		return domainmodel.VisibleBounds{}, domainerrors.Internal("message state repository is not configured")

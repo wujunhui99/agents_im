@@ -171,16 +171,6 @@ func orderedSingleUsers(userA, userB string) (string, string) {
 	return userB, userA
 }
 
-func unreadCountFromVisibleStart(maxSeq, hasReadSeq, visibleStartSeq int64) int64 {
-	if hasReadSeq < visibleStartSeq {
-		hasReadSeq = visibleStartSeq
-	}
-	if maxSeq <= hasReadSeq {
-		return 0
-	}
-	return maxSeq - hasReadSeq
-}
-
 // VisibleUserIDs 计算会话可见成员集合（去重排序，含发送者/单聊接收者）。
 func VisibleUserIDs(senderID, receiverID, chatType string, participants []string) []string {
 	seen := make(map[string]struct{})

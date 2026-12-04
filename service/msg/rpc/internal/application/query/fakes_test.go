@@ -58,6 +58,8 @@ type fakeStates struct {
 	states      map[string]domainmodel.ConversationState
 	bounds      map[string]domainmodel.VisibleBounds
 	repairCalls int
+	queryCalls  int
+	batchCalls  int
 	queryErr    error
 }
 
@@ -81,6 +83,7 @@ func (f *fakeStates) AdvanceLastReadSeq(context.Context, string, domainmodel.Con
 }
 
 func (f *fakeStates) QueryState(_ context.Context, _ string, conversationID domainmodel.ConversationID) (domainmodel.ConversationState, error) {
+	f.queryCalls++
 	if f.queryErr != nil {
 		return domainmodel.ConversationState{}, f.queryErr
 	}
@@ -89,6 +92,20 @@ func (f *fakeStates) QueryState(_ context.Context, _ string, conversationID doma
 		return domainmodel.ConversationState{}, domainerrors.ErrNotFound
 	}
 	return state, nil
+}
+
+func (f *fakeStates) QueryStates(_ context.Context, _ string, conversationIDs []domainmodel.ConversationID) ([]domainmodel.ConversationState, error) {
+	f.batchCalls++
+	if f.queryErr != nil {
+		return nil, f.queryErr
+	}
+	states := make([]domainmodel.ConversationState, 0, len(conversationIDs))
+	for _, conversationID := range conversationIDs {
+		if state, ok := f.states[conversationID.String()]; ok {
+			states = append(states, state)
+		}
+	}
+	return states, nil
 }
 
 func (f *fakeStates) Bounds(_ context.Context, _ string, conversationID domainmodel.ConversationID) (domainmodel.VisibleBounds, error) {

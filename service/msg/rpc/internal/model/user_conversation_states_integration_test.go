@@ -6,7 +6,9 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/zeromicro/go-zero/core/stores/postgres"
 )
@@ -154,5 +156,176 @@ create table if not exists user_conversation_states (
 	}
 	if bulkCount != len(bulk) {
 		t.Fatalf("bulk rows = %d, want %d", bulkCount, len(bulk))
+	}
+}
+
+// TestQuerySeqStateCountsPeerMessagesOnly pins issue #704 N1 against a real
+// database: unread_count counts messages above the read watermark, inside the
+// visibility window, and authored by someone other than the viewer. The batch
+// query must agree with the single-conversation query for every conversation.
+func TestQuerySeqStateCountsPeerMessagesOnly(t *testing.T) {
+	dsn := integrationDSN()
+	if dsn == "" {
+		t.Skip("DATABASE_URL or AGENTS_IM_POSTGRES_DSN is required for model integration tests")
+	}
+	ctx := context.Background()
+	conn := postgres.New(dsn)
+	states := NewUserConversationStatesModel(conn)
+
+	uniq := time.Now().UnixNano()
+	owner := fmt.Sprintf("unread-a-%d", uniq)
+	peer := fmt.Sprintf("unread-b-%d", uniq)
+	peer2 := fmt.Sprintf("unread-c-%d", uniq)
+	first := SingleConversationID(owner, peer)
+	second := SingleConversationID(owner, peer2)
+
+	cleanup := func() {
+		for _, conversationID := range []string{first, second} {
+			_, _ = conn.ExecCtx(context.Background(), `delete from messages where conversation_id = $1`, conversationID)
+			_, _ = conn.ExecCtx(context.Background(), `delete from user_conversation_states where conversation_id = $1`, conversationID)
+			_, _ = conn.ExecCtx(context.Background(), `delete from conversation_threads where conversation_id = $1`, conversationID)
+		}
+	}
+	cleanup()
+	t.Cleanup(cleanup)
+
+	createThread := func(conversationID, userA, userB string) {
+		t.Helper()
+		if _, err := conn.ExecCtx(ctx, `
+insert into conversation_threads (conversation_id, conversation_type, single_account_a, single_account_b)
+values ($1, 1, $2, $3)
+`, conversationID, userA, userB); err != nil {
+			t.Fatalf("create thread %s: %v", conversationID, err)
+		}
+	}
+	setState := func(userID, conversationID string, lastRead, visibleStart int64) {
+		t.Helper()
+		if _, err := conn.ExecCtx(ctx, `
+insert into user_conversation_states (account_id, conversation_id, last_read_seq, visible_start_seq)
+values ($1, $2, $3, $4)
+on conflict (account_id, conversation_id) do update
+set last_read_seq = excluded.last_read_seq,
+    visible_start_seq = excluded.visible_start_seq
+`, userID, conversationID, lastRead, visibleStart); err != nil {
+			t.Fatalf("set state %s/%s: %v", userID, conversationID, err)
+		}
+	}
+	insertMessage := func(id, seq int64, sender, conversationID, receiver string) {
+		t.Helper()
+		if _, err := conn.ExecCtx(ctx, `
+insert into messages (message_id, client_msg_id, sender_account_id, conversation_id, seq,
+  conversation_type, receiver_account_id, content_type, content, payload_hash, client_send_time)
+values ($1, $2, $3, $4, $5, 1, $6, 1, '{"text":"n1"}'::jsonb, $7, now())
+`, id, fmt.Sprintf("unread-cmid-%d-%d", uniq, seq), sender, conversationID, seq, receiver, fmt.Sprintf("unread-hash-%d-%d", uniq, seq)); err != nil {
+			t.Fatalf("insert message seq %d: %v", seq, err)
+		}
+	}
+	setMaxSeq := func(conversationID string, maxSeq, lastMessageID int64) {
+		t.Helper()
+		if _, err := conn.ExecCtx(ctx, `
+update conversation_threads
+set max_seq = $2,
+    last_message_id = $3,
+    last_message_at = now()
+where conversation_id = $1
+`, conversationID, maxSeq, strconv.FormatInt(lastMessageID, 10)); err != nil {
+			t.Fatalf("set max seq %s: %v", conversationID, err)
+		}
+	}
+	query := func(userID, conversationID string) ConversationSeqState {
+		t.Helper()
+		state, err := states.QuerySeqState(ctx, userID, conversationID)
+		if err != nil {
+			t.Fatalf("QuerySeqState(%s,%s): %v", userID, conversationID, err)
+		}
+		return state
+	}
+
+	createThread(first, owner, peer)
+	createThread(second, owner, peer2)
+	setState(owner, first, 0, 0)
+	setState(peer, first, 0, 0)
+	setState(owner, second, 0, 0)
+
+	// No messages yet: unread is zero and max/has_read are preserved.
+	if got := query(owner, first); got.UnreadCount != 0 || got.MaxSeq != 0 || got.HasReadSeq != 0 {
+		t.Fatalf("empty conversation = %+v, want max=0 read=0 unread=0", got)
+	}
+
+	// The owner's own message must not count as the owner's unread.
+	msg1 := uniq
+	insertMessage(msg1, 1, owner, first, peer)
+	setMaxSeq(first, 1, msg1)
+	if got := query(owner, first); got.UnreadCount != 0 {
+		t.Fatalf("owner unread after own send = %d, want 0", got.UnreadCount)
+	}
+	if got := query(peer, first); got.UnreadCount != 1 {
+		t.Fatalf("peer unread after owner send = %d, want 1", got.UnreadCount)
+	}
+
+	// A peer message increments the owner's unread by exactly one.
+	msg2 := uniq + 1
+	insertMessage(msg2, 2, peer, first, owner)
+	setMaxSeq(first, 2, msg2)
+	if got := query(owner, first); got.UnreadCount != 1 || got.MaxSeq != 2 {
+		t.Fatalf("owner after peer send = %+v, want max=2 unread=1", got)
+	}
+	if got := query(peer, first); got.UnreadCount != 1 {
+		t.Fatalf("peer unread after owner+own send = %d, want 1 (owner msg)", got.UnreadCount)
+	}
+
+	// mark_read to the current max zeroes the peer-only unread.
+	if err := states.AdvanceLastReadSeq(ctx, owner, first, 2); err != nil {
+		t.Fatalf("AdvanceLastReadSeq: %v", err)
+	}
+	if got := query(owner, first); got.UnreadCount != 0 || got.HasReadSeq != 2 {
+		t.Fatalf("owner after mark read = %+v, want read=2 unread=0", got)
+	}
+
+	// visible_start_seq excludes older peer messages: seq 1/2 are below the
+	// boundary, so only the new peer seq 3 counts.
+	msg3 := uniq + 2
+	insertMessage(msg3, 3, peer, first, owner)
+	setMaxSeq(first, 3, msg3)
+	if _, err := conn.ExecCtx(ctx, `
+update user_conversation_states
+set last_read_seq = 0, visible_start_seq = 3
+where account_id = $1 and conversation_id = $2
+`, owner, first); err != nil {
+		t.Fatalf("reset owner visibility: %v", err)
+	}
+	if got := query(owner, first); got.UnreadCount != 1 {
+		t.Fatalf("owner unread with visible_start=3 = %d, want 1", got.UnreadCount)
+	}
+
+	// A second conversation gives the batch query more than one group (and a
+	// peer-only message) to compare against the single-conversation reads.
+	msg4 := uniq + 3
+	insertMessage(msg4, 1, peer2, second, owner)
+	setMaxSeq(second, 1, msg4)
+	if got := query(owner, second); got.UnreadCount != 1 {
+		t.Fatalf("owner unread in second conversation = %d, want 1", got.UnreadCount)
+	}
+
+	batch, err := states.QuerySeqStates(ctx, owner, []string{first, second})
+	if err != nil {
+		t.Fatalf("QuerySeqStates: %v", err)
+	}
+	if len(batch) != 2 {
+		t.Fatalf("batch rows = %d, want 2", len(batch))
+	}
+	byID := make(map[string]ConversationSeqState, len(batch))
+	for _, state := range batch {
+		byID[state.ConversationID] = state
+	}
+	for _, conversationID := range []string{first, second} {
+		single := query(owner, conversationID)
+		batched, ok := byID[conversationID]
+		if !ok {
+			t.Fatalf("batch missing %s", conversationID)
+		}
+		if batched.MaxSeq != single.MaxSeq || batched.HasReadSeq != single.HasReadSeq || batched.UnreadCount != single.UnreadCount {
+			t.Fatalf("batch/single mismatch for %s: batch=%+v single=%+v", conversationID, batched, single)
+		}
 	}
 }

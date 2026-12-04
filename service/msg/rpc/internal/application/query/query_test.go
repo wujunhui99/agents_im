@@ -134,3 +134,38 @@ func TestConversationSeqsFiltersUnreadableConversations(t *testing.T) {
 		t.Fatalf("explicit denied id err = %v, want forbidden", err)
 	}
 }
+
+// TestConversationSeqsLoadsStatesInOneBatch proves the reconnect-sync path does
+// one grouped state query for a multi-conversation request instead of a
+// QueryState call per conversation (N+1).
+func TestConversationSeqsLoadsStatesInOneBatch(t *testing.T) {
+	firstID := mustConversationID(t)
+	secondID, err := domainmodel.ParseConversationID("group:grp_2")
+	if err != nil {
+		t.Fatalf("ParseConversationID: %v", err)
+	}
+	states := &fakeStates{
+		states: map[string]domainmodel.ConversationState{
+			firstID.String():  {ConversationID: firstID, MaxSeq: 3, HasReadSeq: 1, UnreadCount: 2},
+			secondID.String(): {ConversationID: secondID, MaxSeq: 7, HasReadSeq: 4, UnreadCount: 3},
+		},
+	}
+	handler := query.NewConversationSeqsHandler(query.ConversationSeqsDeps{States: states, Access: &fakeAccess{}})
+
+	result, err := handler.Handle(context.Background(), query.ConversationSeqsQuery{
+		UserID:          "usr_alice",
+		ConversationIDs: []string{secondID.String(), firstID.String()},
+	})
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+	if states.batchCalls != 1 || states.queryCalls != 0 {
+		t.Fatalf("state reads = batch:%d single:%d, want batch:1 single:0", states.batchCalls, states.queryCalls)
+	}
+	if len(result.States) != 2 || result.States[0].ConversationID != secondID || result.States[1].ConversationID != firstID {
+		t.Fatalf("states = %+v, want the requested order", result.States)
+	}
+	if result.States[0].UnreadCount != 3 || result.States[1].UnreadCount != 2 {
+		t.Fatalf("unread counts = %d/%d, want 3/2", result.States[0].UnreadCount, result.States[1].UnreadCount)
+	}
+}

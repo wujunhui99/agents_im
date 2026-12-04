@@ -80,6 +80,10 @@ type StateRepository interface {
 	AdvanceLastReadSeq(ctx context.Context, userID string, conversationID model.ConversationID, seq model.Seq) error
 	// QueryState returns the user-scoped seq view of one conversation.
 	QueryState(ctx context.Context, userID string, conversationID model.ConversationID) (model.ConversationState, error)
+	// QueryStates returns the user-scoped seq view of many conversations in one
+	// storage round trip (no per-conversation query). Missing conversations are
+	// absent from the result instead of failing the whole batch.
+	QueryStates(ctx context.Context, userID string, conversationIDs []model.ConversationID) ([]model.ConversationState, error)
 	// Bounds returns the user-scoped seq window of one conversation.
 	Bounds(ctx context.Context, userID string, conversationID model.ConversationID) (model.VisibleBounds, error)
 }

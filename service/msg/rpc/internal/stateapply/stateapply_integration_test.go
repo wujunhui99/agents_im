@@ -91,9 +91,9 @@ func TestApplyBatchLazyStatePostgres(t *testing.T) {
 
 	// ---- second send: no recipient row may be written ----
 	seedThread(t, conn, conv, model.ChatTypeGroup, 2)
-	insBefore, updBefore := stateTableCounts(t, conn)
+	rowsBefore := stateRowCount(t, conn, conv)
 	apply(t, applier, event(conv, 2, "usr_a", "usr_a", "usr_b", "usr_c"))
-	insAfter, updAfter := stateTableCounts(t, conn)
+	rowsAfter := stateRowCount(t, conn, conv)
 
 	assertStateRow(t, conn, conv, "usr_a", 0, 0)
 	assertStateRow(t, conn, conv, "usr_b", 0, 0)
@@ -108,11 +108,8 @@ func TestApplyBatchLazyStatePostgres(t *testing.T) {
 	if got := auditUsers(t, conn, conv); len(got) != 0 {
 		t.Fatalf("second send updated rows for %v, want none", got)
 	}
-	if insAfter-insBefore != 0 {
-		t.Fatalf("second send inserted %d state rows, want 0", insAfter-insBefore)
-	}
-	if updAfter-updBefore != 0 {
-		t.Fatalf("second send updated %d state rows, want 0 (no read advance)", updAfter-updBefore)
+	if rowsAfter-rowsBefore != 0 {
+		t.Fatalf("second send inserted %d state rows, want 0", rowsAfter-rowsBefore)
 	}
 
 	// ---- a member added later starts at visible_start, not at seq 0 ----
@@ -126,11 +123,11 @@ func TestApplyBatchLazyStatePostgres(t *testing.T) {
 
 	// Replaying the same event is idempotent: no new tuple, no new row.
 	usrDXmin := xminOf(t, conn, conv, "usr_d")
-	insBefore, _ = stateTableCounts(t, conn)
+	rowsBefore = stateRowCount(t, conn, conv)
 	apply(t, applier, event(conv, 3, "usr_a", "usr_a", "usr_b", "usr_c", "usr_d"))
-	insAfter, _ = stateTableCounts(t, conn)
-	if insAfter-insBefore != 0 {
-		t.Fatalf("replay inserted %d state rows, want 0", insAfter-insBefore)
+	rowsAfter = stateRowCount(t, conn, conv)
+	if rowsAfter-rowsBefore != 0 {
+		t.Fatalf("replay inserted %d state rows, want 0", rowsAfter-rowsBefore)
 	}
 	if got := xminOf(t, conn, conv, "usr_d"); got != usrDXmin {
 		t.Fatalf("replay rewrote the new member's row: xmin %q -> %q", usrDXmin, got)
@@ -159,18 +156,18 @@ func TestApplyBatchLazyStatePostgres(t *testing.T) {
 
 	// ---- one batch of several events writes each user once ----
 	seedThread(t, conn, batchConv, model.ChatTypeGroup, 3)
-	insBefore, updBefore = stateTableCounts(t, conn)
+	rowsBefore = stateRowCount(t, conn, batchConv)
 	applyBatch(t, applier, []pipeline.StateEvent{
 		event(batchConv, 1, "usr_a", "usr_a", "usr_b", "usr_c"),
 		event(batchConv, 2, "usr_a", "usr_a", "usr_b", "usr_c"),
 		event(batchConv, 3, "usr_a", "usr_a", "usr_b", "usr_c"),
 	})
-	insAfter, updAfter = stateTableCounts(t, conn)
-	if insAfter-insBefore != 3 {
-		t.Fatalf("batch inserted %d state rows, want 3 (one per user, not per event)", insAfter-insBefore)
+	rowsAfter = stateRowCount(t, conn, batchConv)
+	if rowsAfter-rowsBefore != 3 {
+		t.Fatalf("batch inserted %d state rows, want 3 (one per user, not per event)", rowsAfter-rowsBefore)
 	}
-	if updAfter-updBefore != 0 {
-		t.Fatalf("batch updated %d state rows, want 0 (no read advance)", updAfter-updBefore)
+	if got := auditUsers(t, conn, batchConv); len(got) != 0 {
+		t.Fatalf("batch updated rows for %v, want none (no read advance)", got)
 	}
 	assertStateRow(t, conn, batchConv, "usr_a", 0, 0)
 	assertStateRow(t, conn, batchConv, "usr_b", 0, 0)
@@ -352,20 +349,17 @@ order by min(id)
 	return users
 }
 
-// stateTableCounts reads the cumulative insert/update tuple counters. The caller
-// compares deltas around one ApplyBatch call.
-func stateTableCounts(t *testing.T, conn sqlx.SqlConn) (inserts, updates int64) {
+// stateRowCount counts this conversation's state rows. It is scoped to the
+// conversation instead of reading table-wide pg_stat counters: integration
+// packages run in parallel against one database, so a global tuple delta would
+// also count rows written by other tests and made replay assertions flaky.
+func stateRowCount(t *testing.T, conn sqlx.SqlConn, conversationID string) int64 {
 	t.Helper()
-	_, _ = conn.ExecCtx(context.Background(), `select pg_stat_force_next_flush()`)
-	var row struct {
-		Inserts int64 `db:"n_tup_ins"`
-		Updates int64 `db:"n_tup_upd"`
+	var count int64
+	if err := conn.QueryRowCtx(context.Background(), &count, `
+select count(*) from user_conversation_states where conversation_id = $1
+`, conversationID); err != nil {
+		t.Fatalf("count state rows for %s: %v", conversationID, err)
 	}
-	if err := conn.QueryRowCtx(context.Background(), &row, `
-select coalesce(n_tup_ins, 0) as n_tup_ins, coalesce(n_tup_upd, 0) as n_tup_upd
-from pg_stat_user_tables where schemaname = 'public' and relname = 'user_conversation_states'
-`); err != nil {
-		t.Fatalf("pg_stat_user_tables: %v", err)
-	}
-	return row.Inserts, row.Updates
+	return count
 }

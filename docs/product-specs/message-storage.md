@@ -88,7 +88,7 @@ For each visible conversation, clients can query:
 
 - `max_seq`: latest stored message seq;
 - `has_read_seq`: latest seq the user has read;
-- `unread_count`: derived as `max(0, max_seq - has_read_seq)`;
+- `unread_count`: derived by counting peer-authored messages with `seq > has_read_seq` and `seq >= visible_start_seq`; a user's own sends never count;
 - `last_message`: latest message summary when available.
 
 If a user has not read a visible conversation, `has_read_seq` behaves as `0`.

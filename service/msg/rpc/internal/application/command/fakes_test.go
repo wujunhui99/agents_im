@@ -151,6 +151,17 @@ func (f *fakeStates) QueryState(context.Context, string, domainmodel.Conversatio
 	return f.state, nil
 }
 
+func (f *fakeStates) QueryStates(_ context.Context, _ string, conversationIDs []domainmodel.ConversationID) ([]domainmodel.ConversationState, error) {
+	if f.queryErr != nil {
+		return nil, f.queryErr
+	}
+	states := make([]domainmodel.ConversationState, 0, len(conversationIDs))
+	for range conversationIDs {
+		states = append(states, f.state)
+	}
+	return states, nil
+}
+
 func (f *fakeStates) Bounds(context.Context, string, domainmodel.ConversationID) (domainmodel.VisibleBounds, error) {
 	return domainmodel.VisibleBounds{MaxSeq: f.progress.MaxSeq, VisibleStartSeq: f.progress.VisibleStartSeq}, nil
 }

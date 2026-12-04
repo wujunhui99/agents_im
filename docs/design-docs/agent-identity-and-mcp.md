@@ -452,8 +452,15 @@ Access token 复用 `pkg/auth/token` 的 HS256 基础设施（与人类/Agent �
 - 消息 `message_origin=ai`、`agent_account_id=sender`（与 Agent 运行时一致）。
 - `send_message` 不推进发送者的 `has_read_seq`（issue #704 MCP e2e B1）：
   未读只能由 `mark_conversation_read` 推进，否则会把对端已发但尚未读的消息静默清掉。
-  响应 `pending=true` 表示 `seq=0` 的异步写占位，真实 seq 由 `pull_messages` /
-  `get_conversation_seqs` 读取；幂等重试返回首次 ACK 的原始快照（包括 `send_time`）。
+  响应 `pending=true` 只表示**新建**消息的 `seq=0` 异步写占位，真实 seq 由
+  `pull_messages` / `get_conversation_seqs` 读取；幂等重试返回首次 ACK 的原始快照
+  （包括 `send_time`）。幂等命中（`deduplicated=true`）永远 `pending=false`：消息已经
+  存在，不再是一次新的排队写；若快照里还没有真实 seq（异步路径），ACK 保留 `seq=0`
+  并由客户端用 `pull_messages` / `get_conversation_seqs` 取回——`deduplicated=true`
+  优先于 `pending`（N2）。
+- `get_conversation_seqs` 是 Web `GET /conversations/seqs` 的 MCP 等价能力；该 REST
+  端点只接受 Web session token，MCP access token 会被拒绝（`401 token session is
+  not active`），Agent 必须调用 MCP tool 而不是该 REST 端点。
 - tool 定义显式声明 JSON Schema（`required`、enum、`minimum/maximum/default`）、
   MCP annotations（`readOnlyHint`/`idempotentHint`/`destructiveHint:false`）和
   `_meta["agents_im/scope"]`；`tools/list`、`server/discover` 可缓存 300s。
