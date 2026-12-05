@@ -37,8 +37,8 @@ GatewayWS:
   AllowQueryToken: true
   PingIntervalSeconds: 30
   HeartbeatTimeoutSeconds: 75
-  CommandRateLimitPerSecond: 20
-  CommandRateLimitBurst: 40
+  CommandRateLimitPerSecond: 100
+  CommandRateLimitBurst: 200
 
 Telemetry:
   Name: msg-gateway
