@@ -87,7 +87,7 @@ Pipeline:
   Workers: 8
   StateBuffer: 8192
   StateWorkers: 4
-  StateBatchSize: 32
+  StateBatchSize: 64
   StateEnqueueTimeoutMs: 2000
 
 # 可选的 Redis-Stream 异步写链路（issue #704，默认关闭）。

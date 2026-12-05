@@ -60,8 +60,13 @@ const (
 	// batches per transaction, not more concurrent commits on a 2 vCPU box.
 	DefaultStateWorkers = 4
 	// DefaultStateBatchSize is the maximum number of deferred-state events folded
-	// into one transaction by a state worker.
-	DefaultStateBatchSize = 32
+	// into one transaction by a state worker. Raised 32 -> 64 (issue #704
+	// state-fanout): after the per-conversation UPDATE fold a batch costs one
+	// commit + one state INSERT chunk + C UPDATEs, so doubling the batch halves
+	// the commit count for the same write volume. It is a config knob
+	// (Pipeline.StateBatchSize / MESSAGES_PIPELINE_STATE_BATCH_SIZE), not a
+	// constant callers depend on.
+	DefaultStateBatchSize = 64
 	// DefaultStateEnqueueTimeout bounds how long the write path waits for a free
 	// state slot before falling back to applying the rows synchronously.
 	DefaultStateEnqueueTimeout = 2 * time.Second
@@ -368,8 +373,10 @@ func (p *Pipeline) EnqueueState(ctx context.Context, event StateEvent) error {
 	defer timer.Stop()
 	select {
 	case p.stateAdmission <- event:
+		observability.SetStatePipelineDepth(len(p.stateAdmission))
 		return nil
 	case <-timer.C:
+		observability.SetStatePipelineDepth(len(p.stateAdmission))
 		return ErrStateEnqueueTimeout
 	}
 }
@@ -430,8 +437,11 @@ func (p *Pipeline) dispatchDelivery() {
 func (p *Pipeline) dispatchState() {
 	defer p.workers.Done()
 	for event := range p.stateAdmission {
+		observability.SetStatePipelineDepth(len(p.stateAdmission))
 		p.stateShards[shardIndex(event.ConversationID, len(p.stateShards))] <- event
 	}
+	// Drain finished: publish zero instead of leaving the last sampled depth.
+	observability.SetStatePipelineDepth(0)
 	for _, shard := range p.stateShards {
 		close(shard)
 	}

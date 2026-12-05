@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMetricsHandlerExposesPrometheusText(t *testing.T) {
@@ -31,6 +32,10 @@ func TestMetricsHandlerExposesPrometheusText(t *testing.T) {
 	RecordSeqAllocatorError()
 	RecordSeqAllocatorFallback()
 	RecordSeqAllocatorWastedSeqs(7)
+	SetStatePipelineDepth(12)
+	ObserveStateBatch(32, 200, 1)
+	ObserveStateApplyDuration(12*time.Millisecond, "applied")
+	ObserveFanoutRecipients(200)
 
 	rec := httptest.NewRecorder()
 	MetricsHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
@@ -67,6 +72,23 @@ func TestMetricsHandlerExposesPrometheusText(t *testing.T) {
 		"agents_im_seq_allocator_errors_total 1",
 		"# TYPE agents_im_seq_allocator_wasted_seqs_total counter",
 		"agents_im_seq_allocator_wasted_seqs_total 7",
+		"# TYPE agents_im_messages_state_depth gauge",
+		"agents_im_messages_state_depth 12",
+		"# TYPE agents_im_messages_state_batch_events histogram",
+		"agents_im_messages_state_batch_events_count 1",
+		"agents_im_messages_state_batch_events_sum 32",
+		"# TYPE agents_im_messages_state_batch_rows histogram",
+		"agents_im_messages_state_batch_rows_count 1",
+		"agents_im_messages_state_batch_rows_sum 200",
+		"# TYPE agents_im_messages_state_update_conversations histogram",
+		"agents_im_messages_state_update_conversations_count 1",
+		"agents_im_messages_state_update_conversations_sum 1",
+		"# TYPE agents_im_messages_fanout_recipients histogram",
+		"agents_im_messages_fanout_recipients_count 1",
+		"agents_im_messages_fanout_recipients_sum 200",
+		"# TYPE agents_im_messages_state_apply_duration_seconds histogram",
+		`agents_im_messages_state_apply_duration_seconds_count{result="applied"} 1`,
+		`agents_im_messages_state_apply_duration_seconds_sum{result="applied"} 0.012`,
 	} {
 		if !strings.Contains(body, expected) {
 			t.Fatalf("metrics output missing %q:\n%s", expected, body)

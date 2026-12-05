@@ -2,11 +2,15 @@ package stateapply
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/wujunhui99/agents_im/pkg/observability"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/model"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/internal/pipeline"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -31,6 +35,11 @@ type fakeState struct {
 	insertedRows  int
 	updatedRows   int
 	updatesByUser map[string]int
+	// threadCalls counts conversation_threads UPDATE statements; threadSeqs
+	// records the seq each one carried, so a test can prove that a batch folds
+	// to one UPDATE per conversation (issue #704 state-fanout).
+	threadCalls int
+	threadSeqs  map[string][]int64
 }
 
 func newFakeState() *fakeState {
@@ -40,6 +49,7 @@ func newFakeState() *fakeState {
 		lastID:        map[string]string{},
 		maxSeq:        map[string]int64{},
 		updatesByUser: map[string]int{},
+		threadSeqs:    map[string][]int64{},
 	}
 }
 
@@ -69,6 +79,8 @@ func (t fakeThreads) WithSession(sqlx.Session) model.ConversationThreadsModel { 
 func (t fakeThreads) UpdateAfterMessage(_ context.Context, conversationID, serverMsgID string, seq int64, _ time.Time) error {
 	t.state.mu.Lock()
 	defer t.state.mu.Unlock()
+	t.state.threadCalls++
+	t.state.threadSeqs[conversationID] = append(t.state.threadSeqs[conversationID], seq)
 	if t.state.maxSeq[conversationID] != seq {
 		return nil
 	}
@@ -567,6 +579,169 @@ func TestSendDoesNotClearPeerUnread(t *testing.T) {
 	}
 }
 
+// TestBatchFoldsThreadUpdateToOnePerConversation is the issue #704
+// state-fanout regression: 32 events of ONE conversation used to run 32 guarded
+// UPDATEs on conversation_threads; the batch now runs exactly one, carrying the
+// greatest seq (and its server_msg_id / send_time).
+func TestBatchFoldsThreadUpdateToOnePerConversation(t *testing.T) {
+	applier, state := newApplier()
+	const conversationID = "group:grp_1"
+	const total = 32
+	seedMaxSeq(state, conversationID, total)
+
+	batch := make([]pipeline.StateEvent, 0, total)
+	for seq := int64(1); seq <= total; seq++ {
+		batch = append(batch, groupEvent(conversationID, seq, "usr_a", "usr_b", "usr_c"))
+	}
+	if err := applier.ApplyBatch(context.Background(), batch); err != nil {
+		t.Fatalf("ApplyBatch: %v", err)
+	}
+
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.threadCalls != 1 {
+		t.Fatalf("conversation_threads UPDATEs = %d, want 1 for a %d-event single-conversation batch", state.threadCalls, total)
+	}
+	if got := state.threadSeqs[conversationID]; len(got) != 1 || got[0] != total {
+		t.Fatalf("UPDATE seqs = %v, want [%d] (the greatest seq)", got, total)
+	}
+	if got := state.lastID[conversationID]; got != strconv.FormatInt(7000+total, 10) {
+		t.Fatalf("last_message_id = %q, want the greatest seq's message", got)
+	}
+}
+
+// TestBatchFoldsThreadUpdatePerConversation covers a batch that spans several
+// conversations: one UPDATE each, never one per event.
+func TestBatchFoldsThreadUpdatePerConversation(t *testing.T) {
+	applier, state := newApplier()
+	conversations := []string{"group:grp_1", "group:grp_2", "group:grp_3"}
+	const eventsPerConversation = 5
+	for _, conversationID := range conversations {
+		seedMaxSeq(state, conversationID, eventsPerConversation)
+	}
+
+	batch := make([]pipeline.StateEvent, 0, len(conversations)*eventsPerConversation)
+	for seq := int64(1); seq <= eventsPerConversation; seq++ {
+		for _, conversationID := range conversations {
+			batch = append(batch, groupEvent(conversationID, seq, "usr_a", "usr_b"))
+		}
+	}
+	if err := applier.ApplyBatch(context.Background(), batch); err != nil {
+		t.Fatalf("ApplyBatch: %v", err)
+	}
+
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.threadCalls != len(conversations) {
+		t.Fatalf("conversation_threads UPDATEs = %d, want %d (one per conversation, not per event)",
+			state.threadCalls, len(conversations))
+	}
+	for _, conversationID := range conversations {
+		if got := state.threadSeqs[conversationID]; len(got) != 1 || got[0] != eventsPerConversation {
+			t.Fatalf("%s UPDATE seqs = %v, want [%d]", conversationID, got, eventsPerConversation)
+		}
+		if got := state.lastID[conversationID]; got != strconv.FormatInt(7000+eventsPerConversation, 10) {
+			t.Fatalf("%s last_message_id = %q, want its greatest seq's message", conversationID, got)
+		}
+	}
+}
+
+// TestBatchThreadUpdateUsesGreatestSeqNotSliceOrder pins that the fold picks the
+// greatest seq even when the events arrive in another order (retry/replay or an
+// out-of-order batch) and keeps the existing max_seq guard.
+func TestBatchThreadUpdateUsesGreatestSeqNotSliceOrder(t *testing.T) {
+	applier, state := newApplier()
+	const conversationID = "group:grp_1"
+	seedMaxSeq(state, conversationID, 7)
+
+	if err := applier.ApplyBatch(context.Background(), []pipeline.StateEvent{
+		groupEvent(conversationID, 7, "usr_a", "usr_b"),
+		groupEvent(conversationID, 3, "usr_a", "usr_b"),
+		groupEvent(conversationID, 5, "usr_a", "usr_b"),
+	}); err != nil {
+		t.Fatalf("ApplyBatch: %v", err)
+	}
+
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.threadCalls != 1 {
+		t.Fatalf("conversation_threads UPDATEs = %d, want 1", state.threadCalls)
+	}
+	if got := state.threadSeqs[conversationID]; len(got) != 1 || got[0] != 7 {
+		t.Fatalf("UPDATE seqs = %v, want [7]", got)
+	}
+	if got := state.lastID[conversationID]; got != strconv.FormatInt(7007, 10) {
+		t.Fatalf("last_message_id = %q, want the seq-7 message", got)
+	}
+}
+
+// TestBatchThreadUpdateIsIdempotentOnReplay: replaying the same batch must issue
+// one UPDATE per conversation per attempt and must not change the result or move
+// the preview back.
+func TestBatchThreadUpdateIsIdempotentOnReplay(t *testing.T) {
+	applier, state := newApplier()
+	const conversationID = "group:grp_1"
+	const total = 32
+	seedMaxSeq(state, conversationID, total)
+
+	batch := make([]pipeline.StateEvent, 0, total)
+	for seq := int64(1); seq <= total; seq++ {
+		batch = append(batch, groupEvent(conversationID, seq, "usr_a", "usr_b"))
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := applier.ApplyBatch(context.Background(), batch); err != nil {
+			t.Fatalf("ApplyBatch #%d: %v", attempt, err)
+		}
+	}
+
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.threadCalls != 2 {
+		t.Fatalf("conversation_threads UPDATEs = %d, want 2 (one per applied batch)", state.threadCalls)
+	}
+	if got := state.threadSeqs[conversationID]; len(got) != 2 || got[0] != total || got[1] != total {
+		t.Fatalf("UPDATE seqs = %v, want [%d %d]", got, total, total)
+	}
+	if got := state.lastID[conversationID]; got != strconv.FormatInt(7000+total, 10) {
+		t.Fatalf("last_message_id after replay = %q, want the greatest seq's message", got)
+	}
+}
+
+// TestGroupFanout200RecipientsWritesOneInsert pins the 200-member group shape:
+// one state INSERT call carrying 200 deduped rows and one conversation UPDATE,
+// regardless of how many events the batch contains.
+func TestGroupFanout200RecipientsWritesOneInsert(t *testing.T) {
+	applier, state := newApplier()
+	const conversationID = "group:grp_200"
+	const recipients = 200
+	seedMaxSeq(state, conversationID, 1)
+
+	users := make([]string, 0, recipients)
+	for i := 0; i < recipients; i++ {
+		users = append(users, "usr_"+strconv.Itoa(i))
+	}
+	if err := applier.ApplyBatch(context.Background(), []pipeline.StateEvent{
+		groupEvent(conversationID, 1, users...),
+	}); err != nil {
+		t.Fatalf("ApplyBatch: %v", err)
+	}
+
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.stateCalls != 1 {
+		t.Fatalf("InsertStates calls = %d, want 1", state.stateCalls)
+	}
+	if state.stateRows != recipients {
+		t.Fatalf("state INSERT rows = %d, want %d", state.stateRows, recipients)
+	}
+	if state.insertedRows != recipients {
+		t.Fatalf("inserted rows = %d, want %d", state.insertedRows, recipients)
+	}
+	if state.threadCalls != 1 {
+		t.Fatalf("conversation_threads UPDATEs = %d, want 1", state.threadCalls)
+	}
+}
+
 func TestApplyBatchEmptyIsNoop(t *testing.T) {
 	applier, state := newApplier()
 	if err := applier.ApplyBatch(context.Background(), nil); err != nil {
@@ -576,5 +751,65 @@ func TestApplyBatchEmptyIsNoop(t *testing.T) {
 	defer state.mu.Unlock()
 	if state.txns != 0 {
 		t.Fatalf("empty batch opened %d transactions, want 0", state.txns)
+	}
+}
+
+// metricValue scrapes /metrics and returns one unlabeled sample. The new state
+// lane histograms are unlabeled so their _count/_sum series are unambiguous.
+func metricValue(t *testing.T, name string) float64 {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	observability.MetricsHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	for _, line := range strings.Split(rec.Body.String(), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 || fields[0] != name {
+			continue
+		}
+		value, err := strconv.ParseFloat(fields[1], 64)
+		if err != nil {
+			t.Fatalf("metric %s has value %q: %v", name, fields[1], err)
+		}
+		return value
+	}
+	t.Fatalf("metric %s not found in /metrics output", name)
+	return 0
+}
+
+// TestApplyBatchRecordsStateMetrics proves ApplyBatch publishes the fanout shape:
+// events, deduped rows, per-conversation UPDATE count and recipient histogram
+// all move for a 200-recipient batch.
+func TestApplyBatchRecordsStateMetrics(t *testing.T) {
+	beforeRows := metricValue(t, "agents_im_messages_state_batch_rows_count")
+	beforeUpdates := metricValue(t, "agents_im_messages_state_update_conversations_count")
+	beforeRecipients := metricValue(t, "agents_im_messages_fanout_recipients_count")
+
+	applier, state := newApplier()
+	const conversationID = "group:grp_metrics"
+	const recipients = 200
+	seedMaxSeq(state, conversationID, 1)
+	users := make([]string, 0, recipients)
+	for i := 0; i < recipients; i++ {
+		users = append(users, "usr_m_"+strconv.Itoa(i))
+	}
+	if err := applier.ApplyBatch(context.Background(), []pipeline.StateEvent{
+		groupEvent(conversationID, 1, users...),
+	}); err != nil {
+		t.Fatalf("ApplyBatch: %v", err)
+	}
+
+	if got := metricValue(t, "agents_im_messages_state_batch_rows_count") - beforeRows; got != 1 {
+		t.Fatalf("state_batch_rows observations delta = %v, want 1", got)
+	}
+	if got := metricValue(t, "agents_im_messages_state_batch_rows_sum"); got < recipients {
+		t.Fatalf("state_batch_rows_sum = %v, want at least %d", got, recipients)
+	}
+	if got := metricValue(t, "agents_im_messages_state_update_conversations_count") - beforeUpdates; got != 1 {
+		t.Fatalf("state_update_conversations observations delta = %v, want 1", got)
+	}
+	if got := metricValue(t, "agents_im_messages_fanout_recipients_count") - beforeRecipients; got != 1 {
+		t.Fatalf("fanout_recipients observations delta = %v, want 1", got)
+	}
+	if got := metricValue(t, "agents_im_messages_state_batch_events_sum"); got < 1 {
+		t.Fatalf("state_batch_events_sum = %v, want at least 1", got)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -30,6 +31,16 @@ const (
 	MetricGroupMemberCache = "agents_im_group_member_cache_total"
 	// 两阶段写的异步状态落库（可见态/已读态/会话末条消息）结果。
 	MetricMessageStateApply = "agents_im_messages_state_apply_total"
+	// 状态 lane 的队列深度 + 每次 ApplyBatch 的规模/耗时/结果（issue #704
+	// state-fanout）。rows 是去重后的 user_conversation_states 行数，
+	// update_conversations 是合并后 conversation_threads UPDATE 的条数（每会话 1 条），
+	// fanout_recipients 是每条消息的 VisibleUserIDs 数。
+	MetricStateDepth               = "agents_im_messages_state_depth"
+	MetricStateBatchEvents         = "agents_im_messages_state_batch_events"
+	MetricStateBatchRows           = "agents_im_messages_state_batch_rows"
+	MetricStateApplyDuration       = "agents_im_messages_state_apply_duration_seconds"
+	MetricFanoutRecipients         = "agents_im_messages_fanout_recipients"
+	MetricStateUpdateConversations = "agents_im_messages_state_update_conversations"
 	// 单聊好友关系缓存（msg-rpc SendMessage）：hit/miss/error。
 	MetricRelationCache = "agents_im_relation_cache_total"
 	// msg-rpc 群成员 / 单聊关系的进程内 L1 缓存：kind=group|relation，result=hit|miss。
@@ -180,6 +191,41 @@ var (
 		Help: "Async message state applications by result (applied/inline/retried/failed).",
 	}, []string{"result"})
 
+	stateDepth = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: MetricStateDepth,
+		Help: "Current number of deferred state events waiting in the messages state lane admission queue.",
+	})
+
+	stateBatchEvents = prometheus.NewHistogram(prometheus.HistogramOpts{
+		Name:    MetricStateBatchEvents,
+		Help:    "Deferred state events carried by one ApplyBatch transaction.",
+		Buckets: []float64{1, 2, 4, 8, 16, 32, 64, 128},
+	})
+
+	stateBatchRows = prometheus.NewHistogram(prometheus.HistogramOpts{
+		Name:    MetricStateBatchRows,
+		Help:    "Distinct user_conversation_states rows one ApplyBatch writes (after per-user dedupe).",
+		Buckets: []float64{1, 8, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536},
+	})
+
+	stateApplyDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    MetricStateApplyDuration,
+		Help:    "Wall-clock duration of one ApplyBatch attempt, by result (applied/failed).",
+		Buckets: []float64{0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5},
+	}, []string{"result"})
+
+	fanoutRecipients = prometheus.NewHistogram(prometheus.HistogramOpts{
+		Name:    MetricFanoutRecipients,
+		Help:    "VisibleUserIDs carried by one fanout message (recipient count of the state write).",
+		Buckets: []float64{1, 2, 4, 8, 16, 32, 64, 128, 200, 256, 512, 1024},
+	})
+
+	stateUpdateConversations = prometheus.NewHistogram(prometheus.HistogramOpts{
+		Name:    MetricStateUpdateConversations,
+		Help:    "conversation_threads UPDATE statements issued by one ApplyBatch (one per distinct conversation).",
+		Buckets: []float64{1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024},
+	})
+
 	relationCache = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: MetricRelationCache,
 		Help: "Single-chat friendship cache lookups by result (hit/miss/error).",
@@ -316,6 +362,12 @@ func init() {
 		messageDelivery,
 		groupMemberCache,
 		messageStateApply,
+		stateDepth,
+		stateBatchEvents,
+		stateBatchRows,
+		stateApplyDuration,
+		fanoutRecipients,
+		stateUpdateConversations,
 		relationCache,
 		localCache,
 		gatewaySessionCache,
@@ -440,6 +492,46 @@ func SetPublicMapCacheSize(kind string, size int) {
 // deferred state rows by result (applied / retried / failed / inline).
 func RecordMessageStateApply(result string) {
 	messageStateApply.WithLabelValues(labelValue(result)).Inc()
+}
+
+// SetStatePipelineDepth publishes the current deferred-state admission queue
+// length (issue #704 state-fanout).
+func SetStatePipelineDepth(depth int) {
+	if depth < 0 {
+		depth = 0
+	}
+	stateDepth.Set(float64(depth))
+}
+
+// ObserveStateBatch records one ApplyBatch attempt: how many state events it
+// carried, how many distinct state rows survived the per-user dedupe, and how
+// many conversation_threads UPDATEs the per-conversation fold produced.
+func ObserveStateBatch(events, rows, conversations int) {
+	if events > 0 {
+		stateBatchEvents.Observe(float64(events))
+	}
+	if rows > 0 {
+		stateBatchRows.Observe(float64(rows))
+	}
+	if conversations > 0 {
+		stateUpdateConversations.Observe(float64(conversations))
+	}
+}
+
+// ObserveStateApplyDuration records the wall-clock cost of one ApplyBatch
+// attempt. result is applied or failed.
+func ObserveStateApplyDuration(duration time.Duration, result string) {
+	stateApplyDuration.WithLabelValues(labelValue(result)).Observe(duration.Seconds())
+}
+
+// ObserveFanoutRecipients records the recipient count of one fanout message
+// (len(VisibleUserIDs)), which is also the number of state rows a first send has
+// to create.
+func ObserveFanoutRecipients(count int) {
+	if count <= 0 {
+		return
+	}
+	fanoutRecipients.Observe(float64(count))
 }
 
 // RecordMessageDelivery counts one pipeline delivery attempt by result

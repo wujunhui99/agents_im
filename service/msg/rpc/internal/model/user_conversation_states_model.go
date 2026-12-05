@@ -207,16 +207,30 @@ set last_read_seq = greatest(last_read_seq, $3),
 where account_id = $1 and conversation_id = $2
 `
 
-// InsertStates writes the batch's first-insert state rows. Rows are chunked to
-// stay under the bind-parameter limit; every statement is ON CONFLICT DO NOTHING,
-// so an existing row costs no row version and no WAL.
-func (m *customUserConversationStatesModel) InsertStates(ctx context.Context, rows []StateInsert) error {
+// stateInsertChunks splits rows into the statements InsertStates sends. Every
+// statement stays at or below stateInsertChunkRows (and therefore the bind
+// parameter cap); a batch of 200 rows is one chunk, a batch of 12000 rows is
+// 5000 + 5000 + 2000 inside the SAME transaction.
+func stateInsertChunks(rows []StateInsert) [][]StateInsert {
+	if len(rows) == 0 {
+		return nil
+	}
+	chunks := make([][]StateInsert, 0, (len(rows)+stateInsertChunkRows-1)/stateInsertChunkRows)
 	for start := 0; start < len(rows); start += stateInsertChunkRows {
 		end := start + stateInsertChunkRows
 		if end > len(rows) {
 			end = len(rows)
 		}
-		chunk := rows[start:end]
+		chunks = append(chunks, rows[start:end])
+	}
+	return chunks
+}
+
+// InsertStates writes the batch's first-insert state rows. Rows are chunked to
+// stay under the bind-parameter limit; every statement is ON CONFLICT DO NOTHING,
+// so an existing row costs no row version and no WAL.
+func (m *customUserConversationStatesModel) InsertStates(ctx context.Context, rows []StateInsert) error {
+	for _, chunk := range stateInsertChunks(rows) {
 		args := make([]any, 0, len(chunk)*3)
 		for _, row := range chunk {
 			args = append(args, row.UserID, row.ConversationID, row.VisibleStartSeq)

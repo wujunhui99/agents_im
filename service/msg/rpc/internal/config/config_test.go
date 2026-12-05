@@ -67,8 +67,8 @@ func TestDeployMsgRPCConfigBinds(t *testing.T) {
 	if c.FriendsRPC.Target == "" && len(c.FriendsRPC.Endpoints) == 0 {
 		t.Fatal("FriendsRPC is unset in the deploy yaml (single-chat friendship check would fail at boot)")
 	}
-	if c.Pipeline.StateBuffer != 8192 || c.Pipeline.StateWorkers != 4 || c.Pipeline.StateBatchSize != 32 {
-		t.Fatalf("pipeline state lane = %+v, want 8192/4/32", c.Pipeline)
+	if c.Pipeline.StateBuffer != 8192 || c.Pipeline.StateWorkers != 4 || c.Pipeline.StateBatchSize != 64 {
+		t.Fatalf("pipeline state lane = %+v, want 8192/4/64", c.Pipeline)
 	}
 	if c.Pipeline.Buffer != 4096 || c.Pipeline.Workers != 8 {
 		t.Fatalf("pipeline delivery lane = %+v, want 4096/8", c.Pipeline)

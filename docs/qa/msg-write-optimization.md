@@ -197,7 +197,8 @@ curl -s https://agenticim.xyz/friends/<USER_B> -H "Authorization: Bearer $TOKEN_
 3. 本轮 P0（日志、缓存、好友校验）+ 两阶段写已经把关键路径压到 2 条 SQL，
    继续批量化的收益需要实测数据支撑（先看本轮 P50/P95 再决定）。
 
-异步侧的批量（state lane 单事务 32 条）已经落地，这是「批量提交」在本轮的安全形态。
+异步侧的批量（state lane 单事务，默认 32 → 64 条；UPDATE 按会话合并见
+[`msg-state-fanout.md`](./msg-state-fanout.md)）已经落地，这是「批量提交」在本轮的安全形态。
 
 ---
 
