@@ -76,7 +76,10 @@ Pipeline:
   Workers: 8
   StateBuffer: 8192
   StateWorkers: 4
-  StateBatchSize: 32
+  # 每个 state worker 一次事务折叠的最大事件数（默认 64，issue #704 state-fanout
+  # 从 32 提高以减半提交次数）。可用 env 覆盖：
+  # MESSAGES_PIPELINE_STATE_{BUFFER,WORKERS,BATCH_SIZE,ENQUEUE_TIMEOUT_MS}
+  StateBatchSize: 64
   StateEnqueueTimeoutMs: 2000
 
 # 可选的 Redis-Stream 异步写链路（issue #704，默认关闭）。

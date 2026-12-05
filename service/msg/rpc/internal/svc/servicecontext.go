@@ -660,24 +660,27 @@ func resolveGatewayTarget(cfg config.GatewayConfig) string {
 
 // resolvePipelineConfig 解析进程内管道参数，env MESSAGES_PIPELINE_BUFFER /
 // MESSAGES_PIPELINE_WORKERS 覆盖 yaml（target-architecture-v2 §8）；非法值启动失败。
+//
+// state lane（issue #704 state-fanout）的容量/worker/批大小此前只存在于 yaml，
+// 没有接入 pipeline.Config，等于始终跑包内默认值。这里一并接入，并支持
+// MESSAGES_PIPELINE_STATE_{BUFFER,WORKERS,BATCH_SIZE,ENQUEUE_TIMEOUT_MS} 覆盖，
+// 让「把 batch 调到 64/128」成为部署配置而不是改代码。
 func resolvePipelineConfig(cfg config.PipelineConfig) pipeline.Config {
 	out := pipeline.Config{
-		Buffer:  cfg.Buffer,
-		Workers: cfg.Workers,
+		Buffer:         cfg.Buffer,
+		Workers:        cfg.Workers,
+		StateBuffer:    cfg.StateBuffer,
+		StateWorkers:   cfg.StateWorkers,
+		StateBatchSize: cfg.StateBatchSize,
 	}
-	if value := strings.TrimSpace(os.Getenv("MESSAGES_PIPELINE_BUFFER")); value != "" {
-		parsed, err := strconv.Atoi(value)
-		if err != nil || parsed <= 0 {
-			log.Fatalf("invalid MESSAGES_PIPELINE_BUFFER %q: must be a positive integer", value)
-		}
-		out.Buffer = parsed
-	}
-	if value := strings.TrimSpace(os.Getenv("MESSAGES_PIPELINE_WORKERS")); value != "" {
-		parsed, err := strconv.Atoi(value)
-		if err != nil || parsed <= 0 {
-			log.Fatalf("invalid MESSAGES_PIPELINE_WORKERS %q: must be a positive integer", value)
-		}
-		out.Workers = parsed
+	out.Buffer = positiveIntEnv("MESSAGES_PIPELINE_BUFFER", out.Buffer)
+	out.Workers = positiveIntEnv("MESSAGES_PIPELINE_WORKERS", out.Workers)
+	out.StateBuffer = positiveIntEnv("MESSAGES_PIPELINE_STATE_BUFFER", out.StateBuffer)
+	out.StateWorkers = positiveIntEnv("MESSAGES_PIPELINE_STATE_WORKERS", out.StateWorkers)
+	out.StateBatchSize = positiveIntEnv("MESSAGES_PIPELINE_STATE_BATCH_SIZE", out.StateBatchSize)
+	stateEnqueueTimeoutMs := positiveIntEnv("MESSAGES_PIPELINE_STATE_ENQUEUE_TIMEOUT_MS", cfg.StateEnqueueTimeoutMs)
+	if stateEnqueueTimeoutMs > 0 {
+		out.StateEnqueueTimeout = time.Duration(stateEnqueueTimeoutMs) * time.Millisecond
 	}
 	if cfg.EnqueueTimeoutMillis > 0 {
 		out.EnqueueTimeout = time.Duration(cfg.EnqueueTimeoutMillis) * time.Millisecond
@@ -686,6 +689,21 @@ func resolvePipelineConfig(cfg config.PipelineConfig) pipeline.Config {
 		out.DrainTimeout = time.Duration(cfg.DrainTimeoutMillis) * time.Millisecond
 	}
 	return out
+}
+
+// positiveIntEnv returns the positive integer in name when set, and current
+// otherwise. An invalid or non-positive value aborts startup (configuration
+// errors must be loud, not silently fall back to a default).
+func positiveIntEnv(name string, current int) int {
+	value := strings.TrimSpace(os.Getenv(name))
+	if value == "" {
+		return current
+	}
+	parsed, err := strconv.Atoi(value)
+	if err != nil || parsed <= 0 {
+		log.Fatalf("invalid %s %q: must be a positive integer", name, value)
+	}
+	return parsed
 }
 
 // resolveWriteBatchConfig 解析同会话组提交参数；env 覆盖 yaml（非法值启动失败）。

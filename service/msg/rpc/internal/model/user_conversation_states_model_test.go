@@ -52,3 +52,40 @@ func TestAdvanceReadSeqQuery(t *testing.T) {
 		}
 	}
 }
+
+// TestStateInsertChunks pins the row cap of one INSERT statement: a batch at or
+// below stateInsertChunkRows is one statement, a larger batch is split into
+// bounded chunks inside the same transaction (never one statement over the
+// bind-parameter limit, never one statement per row).
+func TestStateInsertChunks(t *testing.T) {
+	cases := []struct {
+		rows      int
+		wantSizes []int
+	}{
+		{rows: 0, wantSizes: nil},
+		{rows: 1, wantSizes: []int{1}},
+		{rows: stateInsertChunkRows, wantSizes: []int{stateInsertChunkRows}},
+		{rows: stateInsertChunkRows + 1, wantSizes: []int{stateInsertChunkRows, 1}},
+		{rows: stateInsertChunkRows*2 + 2000, wantSizes: []int{stateInsertChunkRows, stateInsertChunkRows, 2000}},
+	}
+	for _, tc := range cases {
+		rows := make([]StateInsert, tc.rows)
+		chunks := stateInsertChunks(rows)
+		if len(chunks) != len(tc.wantSizes) {
+			t.Fatalf("%d rows split into %d statements, want %d", tc.rows, len(chunks), len(tc.wantSizes))
+		}
+		total := 0
+		for i, chunk := range chunks {
+			if len(chunk) != tc.wantSizes[i] {
+				t.Fatalf("%d rows: chunk %d has %d rows, want %d", tc.rows, i, len(chunk), tc.wantSizes[i])
+			}
+			if len(chunk) > stateInsertChunkRows {
+				t.Fatalf("%d rows: chunk %d has %d rows, over the %d cap", tc.rows, i, len(chunk), stateInsertChunkRows)
+			}
+			total += len(chunk)
+		}
+		if total != tc.rows {
+			t.Fatalf("%d rows: chunks carry %d rows", tc.rows, total)
+		}
+	}
+}

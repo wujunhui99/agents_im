@@ -148,8 +148,10 @@ type PipelineConfig struct {
 	// 两阶段写的异步状态队列（visible/read/thread 更新）。独立于投递队列：
 	// 投递可丢（客户端 pull 补齐），状态行不能丢，所以它有独立容量、独立 worker
 	// 与更长的 enqueue 等待；真排不进时由 logic 同步兜底执行（fail-safe）。
-	StateBuffer           int `json:",optional"`
-	StateWorkers          int `json:",optional"`
+	StateBuffer  int `json:",optional"`
+	StateWorkers int `json:",optional"`
+	// StateBatchSize 是每个 state worker 一次事务折叠的最大事件数。默认 64
+	// （issue #704 state-fanout 从 32 提高）；env MESSAGES_PIPELINE_STATE_BATCH_SIZE。
 	StateBatchSize        int `json:",optional"`
 	StateEnqueueTimeoutMs int `json:",optional"`
 }
