@@ -440,6 +440,13 @@ spec:
             # GOGC=200：用更多堆换更少的 GC CPU（issue #704 perf round2）。
             - name: GOGC
               value: "200"
+            # WS per-connection command bucket (issue #704 WS load):
+            # 20/s was the old default; 100/s with burst 200 allows a single
+            # client to saturate its own send path while still bounding abuse.
+            - name: GATEWAY_WS_COMMAND_RATE_LIMIT_PER_SECOND
+              value: "100"
+            - name: GATEWAY_WS_COMMAND_RATE_LIMIT_BURST
+              value: "200"
           envFrom:
             - configMapRef:
                 name: agents-im-config
