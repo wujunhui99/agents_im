@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { CreditCard } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { CreditCard, LoaderCircle } from 'lucide-react';
 import type { UserProfile } from '../api/user';
 import { createCreditCheckout } from '../api/payments';
 import { fetchFeatureFlags } from '../api/features';
@@ -16,6 +16,7 @@ export function CreditTopUpCard({ profile }: CreditTopUpCardProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [enabled, setEnabled] = useState<boolean | null>(null);
+  const checkoutPromise = useRef<Promise<Awaited<ReturnType<typeof createCreditCheckout>>> | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -25,6 +26,28 @@ export function CreditTopUpCard({ profile }: CreditTopUpCardProps) {
     return () => { cancelled = true; };
   }, []);
 
+  function prepareCheckout() {
+    if (!checkoutPromise.current) {
+      checkoutPromise.current = createCreditCheckout({
+        buyer_identity: profile.user_id,
+        buyer_email: profile.email,
+        credit_amount: '10',
+        environment: window.location.hostname === 'uat.agtim.xyz' ? 'uat' : 'prod',
+      }).catch((error) => {
+        checkoutPromise.current = null;
+        throw error;
+      });
+    }
+    return checkoutPromise.current;
+  }
+
+  useEffect(() => {
+    if (!enabled) return;
+    // Warm the Waffo checkout session while the user is looking at the card.
+    // The click then only has to navigate, instead of waiting for a remote API.
+    void prepareCheckout().catch(() => {});
+  }, [enabled, profile.user_id, profile.email]);
+
   if (!enabled) return null;
 
   async function handleTopUp() {
@@ -32,12 +55,7 @@ export function CreditTopUpCard({ profile }: CreditTopUpCardProps) {
     setBusy(true);
     setError('');
     try {
-      const result = await createCreditCheckout({
-        buyer_identity: profile.user_id,
-        buyer_email: profile.email,
-        credit_amount: '10',
-        environment: window.location.hostname === 'uat.agtim.xyz' ? 'uat' : 'prod',
-      });
+      const result = await prepareCheckout();
       window.location.href = result.checkout_url;
     } catch {
       setError(t('me.credit.error'));
@@ -65,9 +83,10 @@ export function CreditTopUpCard({ profile }: CreditTopUpCardProps) {
           className="me-credit-action"
           onClick={handleTopUp}
           disabled={busy}
+          aria-busy={busy}
           aria-label={t('me.credit.aria')}
         >
-          <CreditCard size={16} aria-hidden />
+          {busy ? <LoaderCircle className="me-credit-spinner" size={16} aria-hidden /> : <CreditCard size={16} aria-hidden />}
           <span>{busy ? t('me.credit.opening') : t('me.credit.action')}</span>
         </Button>
       </div>
