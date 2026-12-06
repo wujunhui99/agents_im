@@ -5,14 +5,19 @@ import type { CreditAccount, CreditApi } from '../api/credit';
 import type { UserProfile } from '../api/user';
 import { I18nProvider } from '../i18n';
 import { MePage } from '../pages/MePage';
+import { writeBalanceSnapshot } from '../features/credit/creditSnapshot';
 import { CreditTopUpCard } from './CreditTopUpCard';
 
 const mocks = vi.hoisted(() => ({
   fetchFeatureFlags: vi.fn(),
+  readCachedFeatureFlags: vi.fn(),
+  cacheFeatureFlags: vi.fn(),
 }));
 
 vi.mock('../api/features', () => ({
   fetchFeatureFlags: mocks.fetchFeatureFlags,
+  readCachedFeatureFlags: mocks.readCachedFeatureFlags,
+  cacheFeatureFlags: mocks.cacheFeatureFlags,
 }));
 
 const profile: UserProfile = {
@@ -52,6 +57,7 @@ function createCreditApi(): CreditApi {
 function renderCard(props: {
   onOpenLedger?: () => void;
   onTopUp?: () => void;
+  onPrefetch?: () => void;
   topUpBusy?: boolean;
   topUpError?: string;
 } = {}) {
@@ -65,11 +71,15 @@ function renderCard(props: {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   mocks.fetchFeatureFlags.mockReset().mockResolvedValue({ payments_enabled: true });
+  mocks.readCachedFeatureFlags.mockReset().mockReturnValue(null);
+  mocks.cacheFeatureFlags.mockReset();
 });
 
 afterEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
 });
 
 describe('CreditTopUpCard', () => {
@@ -156,5 +166,57 @@ describe('CreditTopUpCard', () => {
 
     await user.click(within(card).getByRole('button', { name: '查看 Credit 明细' }));
     expect(onOpenCredit).toHaveBeenCalledTimes(1);
+  });
+
+  it('requests the balance in parallel with /features instead of waiting for the flag', async () => {
+    let resolveFlags: ((flags: { payments_enabled: boolean }) => void) | undefined;
+    mocks.fetchFeatureFlags.mockReturnValue(
+      new Promise((resolve) => {
+        resolveFlags = resolve;
+      }),
+    );
+    const { api } = renderCard();
+
+    await waitFor(() => expect(api.getBalance).toHaveBeenCalledTimes(1));
+    // The card itself still waits for the flag, but the balance request no
+    // longer sits behind it.
+    expect(screen.queryByText('Credit')).not.toBeInTheDocument();
+
+    resolveFlags?.({ payments_enabled: true });
+    expect(await screen.findByText('20.00 USD')).toBeInTheDocument();
+  });
+
+  it('paints a cached balance on the first frame and still revalidates', async () => {
+    mocks.readCachedFeatureFlags.mockReturnValue({ payments_enabled: true });
+    writeBalanceSnapshot(profile.user_id, account);
+    const { api } = renderCard();
+
+    expect(screen.getByText('20.00 USD')).toBeInTheDocument();
+    await waitFor(() => expect(api.getBalance).toHaveBeenCalledTimes(1));
+  });
+
+  it('keeps the cached balance when the refresh fails', async () => {
+    mocks.readCachedFeatureFlags.mockReturnValue({ payments_enabled: true });
+    writeBalanceSnapshot(profile.user_id, account);
+    const api = createCreditApi();
+    vi.mocked(api.getBalance).mockRejectedValue(new Error('offline'));
+    render(
+      <I18nProvider initialLocale="zh-CN" storage={null}>
+        <CreditTopUpCard profile={profile} creditApi={api} onTopUp={vi.fn()} />
+      </I18nProvider>,
+    );
+
+    await waitFor(() => expect(api.getBalance).toHaveBeenCalledTimes(1));
+    expect(screen.getByText('20.00 USD')).toBeInTheDocument();
+    expect(screen.queryByText('余额加载失败')).not.toBeInTheDocument();
+  });
+
+  it('prefetches the ledger on hover or focus', async () => {
+    const user = userEvent.setup();
+    const onPrefetch = vi.fn();
+    renderCard({ onPrefetch });
+
+    await user.hover(await screen.findByRole('button', { name: '查看 Credit 明细' }));
+    expect(onPrefetch).toHaveBeenCalled();
   });
 });

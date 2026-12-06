@@ -52,7 +52,8 @@ service/credit/
 - **HTTP**：go-zero `rest.Server`，端口 8092，hostNetwork（与现有服务一致）。
 - **存储**：与其它服务同一个 PostgreSQL；表在独立 schema `credit`，应用全部用
   `credit.*` 全限定名，不依赖 `search_path`。
-- **中间件**：只依赖 PostgreSQL。没有 Redis、Kafka、定时任务、outbox。
+- **中间件**：只依赖 PostgreSQL。没有 Redis、Kafka、定时任务、outbox。读路径有一个
+  进程内、TTL 2 秒的余额快照缓存（见 §3.5），它不是独立中间件，也不做跨实例共享。
 - **金额**：所有 API 入参/出参都是 decimal 字符串；服务内校验后交给 PostgreSQL
   `numeric(20,4)` 运算，Go 代码不做 float 运算。
 
@@ -167,7 +168,8 @@ service/credit/
   `next_expiry_at = (select min(expires_at) from credit_grant where account_id=... and status='active' and grant_kind='expiring')`；
 - 回收（revoke）可能把最早 grant 变成 `revoked`，因此 revoke 后也重算一次。
 
-每个读/写入口先锁账户行，读到的 `next_expiry_at` 与 `now()` 比较：
+写入口先锁账户行，读到的 `next_expiry_at` 与 `now()` 比较；读入口先做一次**无锁
+单行 SELECT**（`GET /credit/balance`），只有门闩到期时才升级为锁事务：
 
 ```
 if next_expiry_at is not null and next_expiry_at <= now():
@@ -176,7 +178,10 @@ else:
     直接执行正常逻辑        # 不扫 grant，O(1)
 ```
 
-账户行锁同时承担「同一账户串行化」的职责：并发请求不会同时进入过期分支。
+写路径的账户行锁承担「同一账户串行化」的职责：并发写不会同时进入过期分支。读路径
+不再对账户行加 `FOR UPDATE`：单行 SELECT 本身就是一致的 MVCC 快照，读与读之间不再
+互相阻塞，读也不会挡住写。代价是「与写并发的读」可能看到写提交前的一瞬间余额，
+这与任何 read-committed 读一致；写请求返回后的下一次读一定能看到新值。
 
 ### 3.3 过期事务
 
@@ -194,11 +199,41 @@ else:
 
 ### 3.4 读接口也触发
 
-`GET /credit/balance` 和 `GET /credit/ledger` 都会先懒过期，再返回数据。这是本设计
-的刻意选择：读到的余额必须已经是「扣掉已到期额度」的真实可用余额。
+`GET /credit/balance` 和 `GET /credit/ledger` 读到已到期额度时会先懒过期，再返回
+数据。这是本设计的刻意选择：读到的余额必须已经是「扣掉已到期额度」的真实可用余额。
+
+- `GET /credit/balance`：先读 `credit_account` 单行（无事务、无锁），
+  `next_expiry_at` 到期时才进入锁事务做懒过期；
+- `GET /credit/ledger`：分页查询前需要保证账户与流水一致，仍走锁事务（一次
+  `FOR UPDATE` + 一次索引分页查询，实测 < 1ms）。
 
 permanent grant 永远不会被过期扫描命中；`next_expiry_at = NULL` 表示该账户没有
 任何待过期的 expiring grant（可能仍有 permanent 余额）。
+
+### 3.5 余额快照缓存（读路径）
+
+`GET /credit/balance` 的结果在进程内缓存，键为
+`(owner_type, owner_id, currency)`，用于折叠同一账户的突发读（Me 页 mount、多个
+tab、明细页同时读余额）：
+
+| 项 | 取值 | 说明 |
+| --- | --- | --- |
+| 位置 | 进程内 `map`（`balance_cache.go`） | 不引入 Redis；单行主键读比一次 Redis 网络往返更便宜 |
+| TTL | 2 秒 | 只折叠突发；跨 Pod 的过期窗口上界 |
+| 额外上限 | `next_expiry_at` | 缓存的余额绝不越过懒过期门闩；到期即 miss，走过期事务 |
+| 失效 | 写事务返回后删除 + 全局代数校验 | grant/spend/revoke/force-expire 提交或回滚后都删；读请求在 SELECT 前记录代数，写入缓存前代数变了就放弃，避免「慢读把写前余额又写回缓存」 |
+| 容量 | 4096 条 | 满了先清过期项，再随机淘汰一条；淘汰只造成 miss |
+| 缺失账户 | 缓存 2 秒的零余额 | 第一次 grant 会立即失效；跨 Pod 最多 2 秒 |
+
+跨实例一致性：当前 credit 是 `replicas: 1`（滚动更新时短暂 2 个 Pod）。写请求总是
+经过 credit 进程，因此同进程内的「写后读」是强一致的；另一个 Pod 的缓存最多旧
+2 秒，且受 `next_expiry_at` 约束。若将来多副本常驻且要求跨实例强一致，再引入 Redis
+（键 `credit:balance:{env}:{owner_type}:{owner_id}:{currency}`，TTL ≤ 2s，写后
+`DEL` + pub/sub 失效）；当前不引入，避免为一个主键读增加一条跨网络依赖。
+
+直接改库（手工 SQL、迁移脚本）不会通知进程缓存，最多 2 秒后生效；这是缓存唯一的
+「看不见的写」来源，已在 §13 风险中记录。实测数据与前端首屏方案见
+`docs/design-docs/credit-balance-latency.md`。
 
 ---
 
@@ -624,3 +659,8 @@ kubectl kustomize deploy/k8s >/dev/null
 7. **拆分快照只在余额/对账/首次变更响应中返回**：ledger 没有 permanent/expiring 快照
    列，幂等重放响应会省略这两个字段（`omitempty`），避免展示与历史 total/available
    不一致的拆分。
+8. **余额快照缓存最多旧 2 秒**：跨 Pod、以及绕过 credit 进程直接改库的场景下，
+   `GET /credit/balance` 可能返回最多 2 秒前的余额；同一进程内 grant/spend/revoke/
+   force-expire 提交后会立即失效，支付 webhook 也是经 credit 进程写 grant，所以
+   正常业务链路是写后立即可见。缓存条目还会被 `next_expiry_at` 提前截断，不会
+   返回已过期但未结算的额度。

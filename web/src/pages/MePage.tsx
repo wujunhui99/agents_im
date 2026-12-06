@@ -3,6 +3,7 @@ import { MessageSquareWarning, Settings } from 'lucide-react';
 import type { UserProfile, UserProfilePatch } from '../api/user';
 import { createApiClient } from '../api/client';
 import { createCreditApi, type CreditApi } from '../api/credit';
+import { prefetchCredit } from '../features/credit/creditSnapshot';
 import { readStoredSession } from '../auth/session';
 import { ActionRow } from '../components/ui/ActionRow';
 import { Avatar } from '../components/ui/Avatar';
@@ -222,6 +223,7 @@ export function MePage({
         creditApi={effectiveCreditApi}
         onOpenLedger={onOpenCredit}
         onTopUp={onTopUp}
+        onPrefetch={() => prefetchCredit(profile.user_id, effectiveCreditApi)}
         topUpBusy={topUpBusy}
         topUpError={topUpError}
       />

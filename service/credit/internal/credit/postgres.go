@@ -16,9 +16,12 @@ import (
 
 // PostgresStore is the PostgreSQL implementation of Store. Every balance
 // mutation runs in one transaction that first locks the account row, then
-// lazily expires grants, then applies the requested operation.
+// lazily expires grants, then applies the requested operation. Reads take the
+// lock-free path unless the lazy-expiry gate is due, and the most recent
+// balance is kept in a short-lived process cache (see balance_cache.go).
 type PostgresStore struct {
-	pool *pgxpool.Pool
+	pool    *pgxpool.Pool
+	balance *balanceCache
 }
 
 // NewPostgresStore opens a pool and verifies connectivity.
@@ -39,7 +42,7 @@ func NewPostgresStore(ctx context.Context, dsn string) (*PostgresStore, error) {
 		pool.Close()
 		return nil, fmt.Errorf("credit: ping postgres: %w", err)
 	}
-	return &PostgresStore{pool: pool}, nil
+	return &PostgresStore{pool: pool, balance: newBalanceCache()}, nil
 }
 
 // Close releases the pool.
@@ -133,6 +136,44 @@ for update
 		return accountRow{}, false, false, fmt.Errorf("credit: lock account: %w", err)
 	}
 	return row, true, enough, nil
+}
+
+// readAccount reads one account without opening a transaction and without
+// taking a row lock. The statement sees a single MVCC snapshot, which is all a
+// read needs; the store only upgrades to lockAccount when the expiry gate says
+// a grant may be due, because that path mutates the account.
+func (s *PostgresStore) readAccount(ctx context.Context, ownerType, ownerID, currency string) (accountRow, bool, error) {
+	var row accountRow
+	err := s.pool.QueryRow(ctx, `
+select account_id, owner_type, owner_id, currency,
+       total_amount::text, available_amount::text,
+       permanent_available::text, expiring_available::text,
+       frozen_amount::text, used_amount::text,
+       version, updated_at, next_expiry_at,
+       (next_expiry_at is not null and next_expiry_at <= now()) as expiry_due
+from credit_account
+where owner_type = $1 and owner_id = $2 and currency = $3
+`, ownerType, ownerID, currency).Scan(
+		&row.AccountID, &row.OwnerType, &row.OwnerID, &row.Currency,
+		&row.Total, &row.Available, &row.PermanentAvailable, &row.ExpiringAvailable,
+		&row.Frozen, &row.Used,
+		&row.Version, &row.UpdatedAt, &row.NextExpiryAt, &row.ExpiryDue,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return accountRow{}, false, nil
+	}
+	if err != nil {
+		return accountRow{}, false, fmt.Errorf("credit: read account: %w", err)
+	}
+	return row, true, nil
+}
+
+// invalidateBalance drops the process cache entry for one account. Every
+// balance mutation calls it after the transaction returns (commit or rollback);
+// a rollback invalidates needlessly, which costs one extra database read and is
+// always safe.
+func (s *PostgresStore) invalidateBalance(ownerType, ownerID, currency string) {
+	s.balance.delete(balanceCacheKey(ownerType, ownerID, currency))
 }
 
 // ensureAccount creates the account if needed and returns it locked. The
@@ -362,6 +403,7 @@ func (s *PostgresStore) Grant(ctx context.Context, in GrantInput) (GrantResult, 
 		return GrantResult{}, fmt.Errorf("credit: begin grant: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	defer s.invalidateBalance(in.OwnerType, in.OwnerID, in.Currency)
 
 	account, err := s.ensureAccount(ctx, tx, in.OwnerType, in.OwnerID, in.Currency)
 	if err != nil {
@@ -540,6 +582,7 @@ func (s *PostgresStore) Revoke(ctx context.Context, in RevokeInput) (RevokeResul
 		return RevokeResult{}, fmt.Errorf("credit: begin revoke: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	defer s.invalidateBalance(in.OwnerType, in.OwnerID, in.Currency)
 
 	account, err := s.ensureAccount(ctx, tx, in.OwnerType, in.OwnerID, in.Currency)
 	if err != nil {
@@ -644,6 +687,7 @@ func (s *PostgresStore) Spend(ctx context.Context, in SpendInput) (SpendResult, 
 		return SpendResult{}, fmt.Errorf("credit: begin spend: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	defer s.invalidateBalance(in.OwnerType, in.OwnerID, in.Currency)
 
 	account, err := s.ensureAccount(ctx, tx, in.OwnerType, in.OwnerID, in.Currency)
 	if err != nil {
@@ -921,6 +965,7 @@ func (s *PostgresStore) ForceExpire(ctx context.Context, in ForceExpireInput) (F
 		return ForceExpireResult{}, fmt.Errorf("credit: begin force expire: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	defer s.invalidateBalance(in.OwnerType, in.OwnerID, in.Currency)
 
 	account, found, _, err := s.lockAccount(ctx, tx, in.OwnerType, in.OwnerID, in.Currency, "0.0000")
 	if err != nil {
@@ -1127,34 +1172,74 @@ where a.owner_type = $1 and a.owner_id = $2 and a.currency = $3
 
 // Balance returns the account after lazy expiry. A missing account returns a
 // zero balance without creating a row.
+//
+// The common case is one indexed SELECT with no transaction and no row lock:
+// a single-row read is already a consistent snapshot, and the expiry gate is
+// part of the same row. Only when next_expiry_at is due does the read fall back
+// to the locking expiry transaction. The result is cached for at most two
+// seconds (bounded further by next_expiry_at) so repeated Me/ledger reads do
+// not each hit PostgreSQL.
 func (s *PostgresStore) Balance(ctx context.Context, in BalanceInput) (BalanceResult, error) {
+	cacheKey := balanceCacheKey(in.OwnerType, in.OwnerID, in.Currency)
+	if cached, ok := s.balance.get(cacheKey); ok {
+		return BalanceResult{Account: cached}, nil
+	}
+	generation := s.balance.generationBeforeRead()
+
+	row, found, err := s.readAccount(ctx, in.OwnerType, in.OwnerID, in.Currency)
+	if err != nil {
+		return BalanceResult{}, err
+	}
+	if !found {
+		account := zeroAccount(in.OwnerType, in.OwnerID, in.Currency)
+		s.balance.putIfGeneration(cacheKey, account, generation)
+		return BalanceResult{Account: account}, nil
+	}
+	if !row.ExpiryDue {
+		account := row.account()
+		s.balance.putIfGeneration(cacheKey, account, generation)
+		return BalanceResult{Account: account}, nil
+	}
+
+	account, err := s.balanceAfterLazyExpiry(ctx, in)
+	if err != nil {
+		return BalanceResult{}, err
+	}
+	s.balance.putIfGeneration(cacheKey, account, generation)
+	return BalanceResult{Account: account}, nil
+}
+
+// balanceAfterLazyExpiry is the slow path: a due grant (or a batch of them) has
+// to be expired before the balance can be returned, so the account row is
+// locked and the expiry runs inside the same transaction, exactly as before.
+func (s *PostgresStore) balanceAfterLazyExpiry(ctx context.Context, in BalanceInput) (Account, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return BalanceResult{}, fmt.Errorf("credit: begin balance: %w", err)
+		return Account{}, fmt.Errorf("credit: begin balance: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	account, found, _, err := s.lockAccount(ctx, tx, in.OwnerType, in.OwnerID, in.Currency, "0.0000")
 	if err != nil {
-		return BalanceResult{}, err
+		return Account{}, err
 	}
 	if !found {
 		if err := tx.Commit(ctx); err != nil {
-			return BalanceResult{}, fmt.Errorf("credit: commit missing balance: %w", err)
+			return Account{}, fmt.Errorf("credit: commit missing balance: %w", err)
 		}
-		return BalanceResult{Account: zeroAccount(in.OwnerType, in.OwnerID, in.Currency)}, nil
+		return zeroAccount(in.OwnerType, in.OwnerID, in.Currency), nil
 	}
 	if err := s.maybeLazyExpire(ctx, tx, account); err != nil {
-		return BalanceResult{}, err
+		return Account{}, err
 	}
 	account, _, err = s.refreshAccount(ctx, tx, in.OwnerType, in.OwnerID, in.Currency, "0.0000")
 	if err != nil {
-		return BalanceResult{}, err
+		return Account{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return BalanceResult{}, fmt.Errorf("credit: commit balance: %w", err)
+		return Account{}, fmt.Errorf("credit: commit balance: %w", err)
 	}
-	return BalanceResult{Account: account.account()}, nil
+	return account.account(), nil
 }
 
 // Ledger returns one keyset page after lazy expiry. A missing account returns
@@ -1176,6 +1261,16 @@ func (s *PostgresStore) Ledger(ctx context.Context, in LedgerInput) (LedgerPage,
 		}
 		return LedgerPage{Items: []LedgerEntry{}}, nil
 	}
+	// Reading the ledger can run lazy expiry, which changes the balance this
+	// process may have cached moments ago. The account row was locked before the
+	// expiry, so ExpiryDue is exactly the "did this read mutate the balance"
+	// signal; only then is the cached balance dropped.
+	expiryDue := account.ExpiryDue
+	defer func() {
+		if expiryDue {
+			s.invalidateBalance(in.OwnerType, in.OwnerID, in.Currency)
+		}
+	}()
 	if err := s.maybeLazyExpire(ctx, tx, account); err != nil {
 		return LedgerPage{}, err
 	}

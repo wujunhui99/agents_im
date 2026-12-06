@@ -2,6 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CreditCard, LoaderCircle, Minus, Plus } from 'lucide-react';
 import type { UserProfile } from '../api/user';
 import type { CreditAccount, CreditApi, CreditLedgerEntry } from '../api/credit';
+import {
+  loadCreditBalance,
+  loadCreditLedger,
+  readBalanceSnapshot,
+  readLedgerSnapshot,
+} from '../features/credit/creditSnapshot';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { ListCard } from '../components/ui/ListCard';
@@ -19,11 +25,16 @@ type LoadState = 'loading' | 'ready' | 'error';
 
 export function CreditLedgerPage({ profile, creditApi }: CreditLedgerPageProps) {
   const { formatDate, formatNumber, t, has } = useI18n();
-  const [account, setAccount] = useState<CreditAccount | null>(null);
-  const [balanceState, setBalanceState] = useState<LoadState>('loading');
-  const [items, setItems] = useState<CreditLedgerEntry[]>([]);
-  const [nextCursor, setNextCursor] = useState('');
-  const [listState, setListState] = useState<LoadState>('loading');
+  // The last snapshot paints the card and list immediately; both requests are
+  // then revalidated in parallel. A cold visit paints skeleton rows instead of
+  // a single "loading" line, so the page never looks stuck on a blank screen.
+  const [initialAccount] = useState<CreditAccount | null>(() => readBalanceSnapshot(profile.user_id));
+  const [initialLedger] = useState(() => readLedgerSnapshot(profile.user_id));
+  const [account, setAccount] = useState<CreditAccount | null>(initialAccount);
+  const [balanceState, setBalanceState] = useState<LoadState>(initialAccount ? 'ready' : 'loading');
+  const [items, setItems] = useState<CreditLedgerEntry[]>(initialLedger?.items ?? []);
+  const [nextCursor, setNextCursor] = useState(initialLedger?.nextCursor ?? '');
+  const [listState, setListState] = useState<LoadState>(initialLedger ? 'ready' : 'loading');
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState('');
   // Invalidates in-flight responses after a retry or unmount.
@@ -32,14 +43,13 @@ export function CreditLedgerPage({ profile, creditApi }: CreditLedgerPageProps) 
   const loadInitial = useCallback(async () => {
     const seq = requestSeq.current + 1;
     requestSeq.current = seq;
-    setListState('loading');
-    setBalanceState('loading');
     setMoreError('');
-    setItems([]);
-    setNextCursor('');
+    // Keep showing a snapshot while refreshing; a failed refresh must not wipe
+    // already rendered data.
+    setListState((current) => (current === 'ready' ? 'ready' : 'loading'));
+    setBalanceState((current) => (current === 'ready' ? 'ready' : 'loading'));
 
-    void creditApi
-      .getBalance(profile.user_id)
+    void loadCreditBalance(profile.user_id, creditApi)
       .then((result) => {
         if (requestSeq.current !== seq) {
           return;
@@ -49,12 +59,12 @@ export function CreditLedgerPage({ profile, creditApi }: CreditLedgerPageProps) 
       })
       .catch(() => {
         if (requestSeq.current === seq) {
-          setBalanceState('error');
+          setBalanceState((current) => (current === 'ready' ? 'ready' : 'error'));
         }
       });
 
     try {
-      const page = await creditApi.getLedger(profile.user_id, { limit: LEDGER_PAGE_SIZE });
+      const page = await loadCreditLedger(profile.user_id, creditApi, { limit: LEDGER_PAGE_SIZE });
       if (requestSeq.current !== seq) {
         return;
       }
@@ -63,7 +73,7 @@ export function CreditLedgerPage({ profile, creditApi }: CreditLedgerPageProps) 
       setListState('ready');
     } catch {
       if (requestSeq.current === seq) {
-        setListState('error');
+        setListState((current) => (current === 'ready' ? 'ready' : 'error'));
       }
     }
   }, [creditApi, profile.user_id]);
@@ -158,10 +168,22 @@ export function CreditLedgerPage({ profile, creditApi }: CreditLedgerPageProps) 
         </header>
 
         {listState === 'loading' ? (
-          <ListCard className="credit-ledger-card">
-            <p className="credit-state" role="status">
+          <ListCard className="credit-ledger-card" ariaLabel={t('me.credit.ledgerTitle')}>
+            <span className="sr-only" role="status">
               {t('me.credit.loading')}
-            </p>
+            </span>
+            <ul className="credit-ledger-list" aria-hidden>
+              {[0, 1, 2].map((row) => (
+                <li className="credit-ledger-row credit-ledger-skeleton-row" key={row}>
+                  <span className="credit-ledger-skeleton is-icon" />
+                  <div className="credit-ledger-main">
+                    <span className="credit-ledger-skeleton is-amount" />
+                    <span className="credit-ledger-skeleton is-meta" />
+                  </div>
+                  <span className="credit-ledger-skeleton is-balance" />
+                </li>
+              ))}
+            </ul>
           </ListCard>
         ) : null}
 
