@@ -23,6 +23,7 @@ type Topup = {
   environment: "uat" | "prod";
   status: "pending" | "completed";
   checkoutUrl?: string;
+  expiresAt?: string;
   orderId?: string;
   paymentId?: string;
   createdAt: string;
@@ -76,11 +77,11 @@ app.post("/api/payments/checkout", express.json(), async (req, res) => {
     });
     const topup: Topup = {
       id, buyerIdentity, buyerEmail, creditAmount, environment, status: "pending",
-      checkoutUrl: result.checkoutUrl, createdAt: new Date().toISOString(),
+      checkoutUrl: result.checkoutUrl, expiresAt: result.expiresAt, createdAt: new Date().toISOString(),
     };
     topups.push(topup);
     save(TOPUPS_FILE, topups);
-    res.json({ topup_id: id, checkout_url: result.checkoutUrl });
+    res.json({ topup_id: id, checkout_url: result.checkoutUrl, expires_at: result.expiresAt });
   } catch (error) {
     console.error("checkout failed", error);
     res.status(502).json({ error: "checkout_failed" });

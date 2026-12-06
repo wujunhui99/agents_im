@@ -26,18 +26,24 @@ export function CreditTopUpCard({ profile }: CreditTopUpCardProps) {
     return () => { cancelled = true; };
   }, []);
 
-  function prepareCheckout() {
-    if (!checkoutPromise.current) {
-      checkoutPromise.current = createCreditCheckout({
-        buyer_identity: profile.user_id,
-        buyer_email: profile.email,
-        credit_amount: '10',
-        environment: window.location.hostname === 'uat.agtim.xyz' ? 'uat' : 'prod',
-      }).catch((error) => {
-        checkoutPromise.current = null;
-        throw error;
-      });
+  async function prepareCheckout() {
+    if (checkoutPromise.current) {
+      const cached = await checkoutPromise.current;
+      const expiresAt = cached.expires_at ? Date.parse(cached.expires_at) : Number.NaN;
+      if (!Number.isFinite(expiresAt) || expiresAt > Date.now() + 30_000) {
+        return cached;
+      }
+      checkoutPromise.current = null;
     }
+    checkoutPromise.current = createCreditCheckout({
+      buyer_identity: profile.user_id,
+      buyer_email: profile.email,
+      credit_amount: '10',
+      environment: window.location.hostname === 'uat.agtim.xyz' ? 'uat' : 'prod',
+    }).catch((error) => {
+      checkoutPromise.current = null;
+      throw error;
+    });
     return checkoutPromise.current;
   }
 

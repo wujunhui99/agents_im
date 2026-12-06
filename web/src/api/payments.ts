@@ -8,6 +8,7 @@ export type CreditCheckoutRequest = {
 export type CreditCheckoutResponse = {
   topup_id: string;
   checkout_url: string;
+  expires_at?: string;
 };
 
 const paymentApiBase = (import.meta.env.VITE_PAYMENT_API_URL as string | undefined)?.replace(/\/$/, '') ?? 'http://localhost:8788';
