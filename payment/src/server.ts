@@ -35,10 +35,17 @@ const DATA_DIR = process.env.DATA_DIR || "./data";
 const TOPUPS_FILE = `${DATA_DIR}/topups.json`;
 const EVENTS_FILE = `${DATA_DIR}/events.json`;
 
-function successUrlFor(environment: "uat" | "prod"): string {
-  return environment === "uat"
-    ? process.env.SUCCESS_URL_UAT || "https://uat.agtim.xyz/me/credit"
-    : process.env.SUCCESS_URL_PROD || "https://agtim.xyz/me/credit";
+const SUCCESS_URLS: Record<"uat" | "prod", string> = {
+  uat: process.env.SUCCESS_URL_UAT || "https://uat.agtim.xyz/me/credit",
+  prod: process.env.SUCCESS_URL_PROD || "https://agtim.xyz/me/credit",
+};
+
+/** Origin wins over the request body so a cached old bundle cannot cross the environments. */
+function successUrlFor(req: express.Request, environment: "uat" | "prod"): string {
+  const origin = req.get("origin")?.trim();
+  if (origin === "https://uat.agtim.xyz") return SUCCESS_URLS.uat;
+  if (origin === "https://agtim.xyz") return SUCCESS_URLS.prod;
+  return SUCCESS_URLS[environment];
 }
 
 type Topup = {
@@ -124,7 +131,7 @@ app.post("/api/payments/checkout", express.json(), async (req, res) => {
         environment,
       },
       expiresInSeconds: Number(process.env.CHECKOUT_EXPIRES_SECONDS || 7200),
-      successUrl: successUrlFor(environment),
+      successUrl: successUrlFor(req, environment),
     });
     const topup: Topup = {
       id, kind: "topup", buyerIdentity, buyerEmail, amountUsd, creditAmount: String(points),
@@ -171,7 +178,7 @@ app.post("/api/payments/subscription", express.json(), async (req, res) => {
         environment,
       },
       expiresInSeconds: Number(process.env.CHECKOUT_EXPIRES_SECONDS || 7200),
-      successUrl: successUrlFor(environment),
+      successUrl: successUrlFor(req, environment),
     });
     const topup: Topup = {
       id, kind: "subscription", plan, buyerIdentity, buyerEmail,
