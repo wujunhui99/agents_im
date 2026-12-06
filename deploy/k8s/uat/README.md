@@ -63,3 +63,15 @@ node used: ~2.50GiB -> ~2.57GiB (+~71MiB, page cache included)
 - UAT role has `search_path=uat`, so all unqualified model queries stay in UAT.
 - Hardcoded `"public".` qualifiers were removed in commit `c5647e26`.
 - Credit service is not deployed for UAT yet; its `credit` schema is shared.
+
+## OAuth clients
+
+UAT uses dedicated OAuth clients, not the production ones:
+
+| Provider | Client ID | Redirect URI |
+|---|---|---|
+| Google | `771247481758-72ml23qja3vfh5dm1ukb8hdr905n3gs1.apps.googleusercontent.com` | `https://uat.agtim.xyz/auth/google/callback` |
+| GitHub | `Ov23li2UvacKP2v3OvIi` | `https://uat.agtim.xyz/auth/github/callback` |
+
+Client secrets live only in the server-side secret `agents-im-secrets-uat`
+as `GOOGLE_CLIENT_SECRET` / `GITHUB_CLIENT_SECRET`. Never commit them.
