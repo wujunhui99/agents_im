@@ -193,6 +193,11 @@ spec:
   # Retired: MinIO migrated into k8s; agents-im-minio Service now targets app: minio.
   # Kept at replicas 0 so Drone apply stays idempotent with the migrated state.
   replicas: 0
+  # hostNetwork + a fixed host port: two pods on the single node would collide,
+  # so this stays Recreate even though web (the only non-hostNetwork workload)
+  # rolls. Declared here rather than patched in kustomization.yaml.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: agents-im-minio-proxy
@@ -237,9 +242,26 @@ metadata:
   name: web
   namespace: agents-im
 spec:
+  # The web image is a stateless nginx serving the built SPA: it has no
+  # hostNetwork/host port and no persistent volume, so two pods can coexist and
+  # a rolling update can keep one Ready pod behind Traefik at all times.
+  #
+  # `Recreate` here deleted the only pod before the replacement could pull,
+  # start and pass readiness. Service/web then had zero endpoints and Traefik
+  # answered `no available server` for uat.agtim.xyz and agtim.xyz until the new
+  # pod became Ready. Both hosts share this single Deployment.
+  #
+  # replicas stays 1 (small single node); maxSurge only runs a second pod for
+  # the duration of a rollout.
   replicas: 1
+  # Hold the old pod until the replacement has been Ready for 10s, so a pod that
+  # turns Ready and then immediately fails never becomes the only backend.
+  minReadySeconds: 10
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       app: web
@@ -262,18 +284,28 @@ spec:
           ports:
             - name: http
               containerPort: 80
+          # nginx serves the built SPA immediately, so `/` is the readiness
+          # contract: a 200 proves the image actually contains index.html.
+          # timeoutSeconds is explicit (k8s defaults to 1s) because the 100m CPU
+          # limit can delay a response under load and a 1s timeout would kill a
+          # healthy pod.
           livenessProbe:
             httpGet:
               path: /
               port: http
             initialDelaySeconds: 10
             periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
           readinessProbe:
             httpGet:
               path: /
               port: http
-            initialDelaySeconds: 5
-            periodSeconds: 10
+            initialDelaySeconds: 1
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+            successThreshold: 1
 ---
 apiVersion: apps/v1
 kind: Deployment

@@ -439,7 +439,9 @@ apply_manifests() {
   cleanup_obsolete_resources
   # Shared and infrastructure resources are safe to apply immediately. App
   # Deployments are applied below in dependency waves so their Recreate
-  # strategy cannot trigger a pull storm or startup dependency race.
+  # strategy cannot trigger a pull storm or startup dependency race. web is the
+  # exception (RollingUpdate, maxSurge 1): its wave still applies one extra pod
+  # at most and keeps the old pod serving until the new one is Ready.
   apply_rendered_manifests "${image_overrides}" exclude | ${KUBECTL} apply -f -
 
   if bool_true "${SKIP_SET_IMAGE}"; then

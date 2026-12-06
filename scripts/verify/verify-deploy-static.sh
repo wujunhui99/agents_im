@@ -540,16 +540,30 @@ assert_present "-q" deploy/k8s/kustomization.yaml -- "networkpolicy-metrics.yaml
 assert_present "-qF" deploy/k8s/networkpolicy-metrics.yaml -- \
   "kind: NetworkPolicy" "api-gateway" "mcp-gateway" "monitoring" "middleware" "8080" "8090"
 
-# --- deploy script smoke gates ---
+# --- deploy script smoke gates + web rollout availability gate ---
+# Regression: Deployment/web used `strategy: Recreate` with replicas: 1 while it
+# is the `/` backend of both agtim.xyz and uat.agtim.xyz. Every web rollout
+# deleted the only pod before its replacement was Ready, so Service/web had zero
+# endpoints and Traefik served the plain-text `no available server` page until
+# the new pod passed readiness.
 python3 - <<'PY'
 import json
 import sys
 import yaml
 
+WEB_PROBE_PATH = "/"
+
+
+def fail(message):
+    print(f"deploy/k8s: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
 with open("scripts/services.json", encoding="utf-8") as f:
     registry = json.load(f)
+web_service = registry["web"]
 backend = {item["name"] for item in registry["backend"]}
-apps = backend | {registry["web"]}
+apps = backend | {web_service}
 
 with open("deploy/k8s/deployments.yaml", encoding="utf-8") as f:
     docs = [doc for doc in yaml.safe_load_all(f) if doc]
@@ -563,26 +577,134 @@ deployments = {
 for service in sorted(apps):
     deployment = deployments.get(service)
     if deployment is None:
-        print(f"deploy/k8s/deployments.yaml: missing Deployment/{service}", file=sys.stderr)
-        sys.exit(1)
-    if deployment.get("spec", {}).get("strategy", {}).get("type") != "Recreate":
-        print(f"deploy/k8s/deployments.yaml: Deployment/{service} must use Recreate strategy", file=sys.stderr)
-        sys.exit(1)
+        fail(f"missing Deployment/{service} in deployments.yaml")
+    spec = deployment.get("spec") or {}
+    strategy = spec.get("strategy") or {}
+    if service == web_service:
+        # web is the only non-hostNetwork workload, so two pods can coexist and
+        # a rollout can keep a Ready pod behind Traefik the whole time.
+        if strategy.get("type") != "RollingUpdate":
+            fail(
+                f"Deployment/{service} must use RollingUpdate, got {strategy.get('type')!r}: "
+                "Recreate blanks the shared prod+UAT ingress backend (Traefik `no available server`)"
+            )
+        rolling = strategy.get("rollingUpdate") or {}
+        if rolling.get("maxUnavailable") != 0:
+            fail(
+                f"Deployment/{service} rollingUpdate.maxUnavailable = {rolling.get('maxUnavailable')!r}, "
+                "want 0 so the old pod stays until the new one is Ready"
+            )
+        if rolling.get("maxSurge") != 1:
+            fail(
+                f"Deployment/{service} rollingUpdate.maxSurge = {rolling.get('maxSurge')!r}, "
+                "want 1 so exactly one replacement pod is created"
+            )
+        if spec.get("replicas") != 1:
+            fail(
+                f"Deployment/{service} replicas = {spec.get('replicas')!r}, want 1: "
+                "UAT runs on a small single node and must stay cheap"
+            )
+        if int(spec.get("minReadySeconds") or 0) < 10:
+            fail(
+                f"Deployment/{service} minReadySeconds = {spec.get('minReadySeconds')!r}, want >= 10: "
+                "a pod that turns Ready and immediately fails must not become the only backend"
+            )
+    elif strategy.get("type") != "Recreate":
+        # Every other workload is hostNetwork on a single node: a second pod
+        # would collide on the fixed host port, so the old one must stop first.
+        fail(
+            f"Deployment/{service} must use Recreate strategy, got {strategy.get('type')!r} "
+            "(hostNetwork single-node workloads cannot run two pods on one host port)"
+        )
 
 for service in sorted(backend):
     containers = deployments[service].get("spec", {}).get("template", {}).get("spec", {}).get("containers") or []
     container = next((item for item in containers if item.get("name") == service), None)
     if not container:
-        print(f"deploy/k8s/deployments.yaml: Deployment/{service} missing container {service}", file=sys.stderr)
-        sys.exit(1)
+        fail(f"Deployment/{service} missing container {service}")
     if container.get("command") is not None:
-        print(f"deploy/k8s/deployments.yaml: Deployment/{service} must use the per-service image entrypoint", file=sys.stderr)
-        sys.exit(1)
+        fail(f"Deployment/{service} must use the per-service image entrypoint")
     expected_image = f"ghcr.io/wujunhui99/agents_im/{service}:__IMAGE_TAG_REQUIRED__"
     if container.get("image") != expected_image:
-        print(f"deploy/k8s/deployments.yaml: Deployment/{service} must use {expected_image}", file=sys.stderr)
-        sys.exit(1)
+        fail(f"Deployment/{service} must use {expected_image}")
+
+# Readiness must prove the pod can actually serve the SPA: `/` only returns 200
+# when the image contains index.html, and it is the endpoint Traefik forwards to.
+web_spec = deployments[web_service].get("spec") or {}
+web_containers = (web_spec.get("template") or {}).get("spec", {}).get("containers") or []
+web_container = next((item for item in web_containers if item.get("name") == web_service), None)
+if not web_container:
+    fail(f"Deployment/{web_service} missing container {web_service}")
+for probe_name in ("readinessProbe", "livenessProbe"):
+    probe = web_container.get(probe_name) or {}
+    http_get = probe.get("httpGet") or {}
+    if http_get.get("path") != WEB_PROBE_PATH or http_get.get("port") != "http":
+        fail(
+            f"Deployment/{web_service} {probe_name} must GET {WEB_PROBE_PATH} on port http, "
+            f"got path={http_get.get('path')!r} port={http_get.get('port')!r}"
+        )
+    if int(probe.get("timeoutSeconds") or 1) < 3:
+        fail(
+            f"Deployment/{web_service} {probe_name}.timeoutSeconds must be >= 3: "
+            "the 1s k8s default can kill a healthy nginx that is CPU-throttled at the 100m limit"
+        )
+if int((web_container.get("readinessProbe") or {}).get("periodSeconds") or 10) > 5:
+    fail(
+        f"Deployment/{web_service} readinessProbe.periodSeconds must be <= 5 "
+        "so endpoints recover quickly after a rollout"
+    )
+
+# A blanket Deployment patch that rewrites /spec/strategy is applied at render
+# time and silently overrides whatever the manifest declares. That is how web
+# kept rendering as Recreate even after its manifest looked right. Strategy must
+# live in each manifest, never in a kustomize patch.
+with open("deploy/k8s/kustomization.yaml", encoding="utf-8") as f:
+    kustomization = yaml.safe_load(f) or {}
+
+for entry in kustomization.get("patches") or []:
+    patch_text = entry.get("patch")
+    if not patch_text:
+        continue
+    try:
+        ops = yaml.safe_load(patch_text) or []
+    except yaml.YAMLError as exc:
+        fail(f"kustomization.yaml contains an unparsable patch: {exc}")
+    if not isinstance(ops, list):
+        continue
+    for op in ops:
+        if not isinstance(op, dict):
+            continue
+        path = str(op.get("path") or "")
+        if path == "/spec/strategy" or path.startswith("/spec/strategy/"):
+            fail(
+                "kustomization.yaml must not patch Deployment /spec/strategy "
+                f"({op.get('op')} {path}): it overrides web's RollingUpdate at render time"
+            )
+
+# With the blanket strategy patch gone, every Deployment rendered by kustomize
+# must declare its strategy explicitly: an undeclared one defaults to
+# RollingUpdate and can strand hostNetwork pods on the single node.
+for resource in kustomization.get("resources") or []:
+    if not resource.endswith((".yaml", ".yml")):
+        continue
+    with open(f"deploy/k8s/{resource}", encoding="utf-8") as f:
+        resource_docs = [doc for doc in yaml.safe_load_all(f) if doc]
+    for doc in resource_docs:
+        if doc.get("kind") != "Deployment":
+            continue
+        name = doc.get("metadata", {}).get("name", "<unnamed>")
+        declared = ((doc.get("spec") or {}).get("strategy") or {}).get("type")
+        if declared not in ("Recreate", "RollingUpdate"):
+            fail(
+                f"{resource}: Deployment/{name} must declare spec.strategy.type explicitly "
+                "(kustomization.yaml no longer injects a default strategy)"
+            )
 PY
+
+# Deployment/web readiness depends on `/` serving the SPA entry document. Pin the
+# nginx fallback so a missing/renamed index.html can never pass readiness.
+assert_present "-qF" web/nginx/default.conf -- \
+  'location / {' 'try_files $uri $uri/ /index.html;'
 
 if grep -q 'RESTART_ROLLOUT=' scripts/ci/drone-deploy.sh; then
   echo "drone-deploy.sh must not force RESTART_ROLLOUT for every deploy" >&2
