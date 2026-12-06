@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web-uat
+  namespace: agents-im
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: web-uat
+  template:
+    metadata:
+      labels:
+        app: web-uat
+    spec:
+      containers:
+        - name: web
+          image: ghcr.io/wujunhui99/agents_im/web:loadingfix1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 80
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-uat
+  namespace: agents-im
+spec:
+  type: ClusterIP
+  selector:
+    app: web-uat
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80

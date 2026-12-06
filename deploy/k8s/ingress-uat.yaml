@@ -34,7 +34,7 @@ spec:
         pathType: Prefix
         backend:
           service:
-            name: web
+            name: web-uat
             port:
               number: 80
       - path: /auth/github/start
@@ -62,7 +62,7 @@ spec:
         pathType: Prefix
         backend:
           service:
-            name: web
+            name: web-uat
             port:
               number: 80
       - path: /auth
@@ -104,7 +104,7 @@ spec:
         pathType: Prefix
         backend:
           service:
-            name: web
+            name: web-uat
             port:
               number: 80
       - path: /me
@@ -265,6 +265,6 @@ spec:
         pathType: Prefix
         backend:
           service:
-            name: web
+            name: web-uat
             port:
               number: 80
