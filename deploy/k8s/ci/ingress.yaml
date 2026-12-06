@@ -1,0 +1,31 @@
+# Public entrypoint for Woodpecker: https://ci.agtim.xyz
+#
+# Traffic path:
+#   Cloudflare (TLS termination) -> cloudflared tunnel
+#     -> http://127.0.0.1:80 (Traefik) -> woodpecker-server:8000
+#
+# Traefik handles WebSocket upgrades used by the live log stream; no extra
+# middleware is required. TLS is terminated at the Cloudflare edge, matching
+# the existing uat.agtim.xyz ingress.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: woodpecker
+  namespace: ci
+  labels:
+    app: woodpecker-server
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: ci.agtim.xyz
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: woodpecker-server
+                port:
+                  number: 8000

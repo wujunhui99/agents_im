@@ -1,0 +1,88 @@
+# Manual verification job: proves the same Kaniko image + resource budget used
+# by .woodpecker.yml can build and push to Zot from a Pod in namespace `ci`.
+#
+# It is NOT part of the CI platform. It is a reproducible smoke check used when
+# the Woodpecker UI cannot be logged into yet (e.g. GitHub OAuth not configured).
+#
+#   kubectl -n ci create secret generic zot-docker-config \
+#     --type=kubernetes.io/dockerconfigjson \
+#     --from-file=.dockerconfigjson=/root/ci-secrets/dockerconfig.json
+#   kubectl apply -f deploy/k8s/ci/kaniko-smoke-job.yaml
+#   kubectl -n ci logs job/kaniko-smoke -c kaniko
+kind: Job
+apiVersion: batch/v1
+metadata:
+  name: kaniko-smoke
+  namespace: ci
+  labels:
+    app: kaniko-smoke
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 1800
+  template:
+    metadata:
+      labels:
+        app: kaniko-smoke
+    spec:
+      restartPolicy: Never
+      initContainers:
+        - name: build-context
+          image: docker.m.daocloud.io/library/busybox:stable-musl
+          command:
+            - /bin/sh
+            - -c
+          args:
+            - |
+              set -e
+              echo "kaniko-smoke context init ok"
+              uname -a
+              mkdir -p /workspace
+              cat > /workspace/Dockerfile <<'EOF'
+              FROM docker.m.daocloud.io/library/busybox:stable-musl
+              RUN echo "agents-im kaniko smoke" > /ci-smoke.txt
+              CMD ["cat", "/ci-smoke.txt"]
+              EOF
+              cat /workspace/Dockerfile
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          volumeMounts:
+            - name: workspace
+              mountPath: /workspace
+      containers:
+        - name: kaniko
+          image: gcr.m.daocloud.io/kaniko-project/executor:v1.23.2-debug
+          args:
+            - --context=dir:///workspace
+            - --dockerfile=/workspace/Dockerfile
+            - --destination=zot.ci.svc.cluster.local:5000/agents-im/ci-smoke:kaniko-smoke
+            - --insecure
+            - --skip-tls-verify
+            - --cleanup
+            - --verbosity=info
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+            limits:
+              cpu: 1500m
+              memory: 1536Mi
+          volumeMounts:
+            - name: workspace
+              mountPath: /workspace
+            - name: dockerconfig
+              mountPath: /kaniko/.docker
+              readOnly: true
+      volumes:
+        - name: workspace
+          emptyDir: {}
+        - name: dockerconfig
+          secret:
+            secretName: zot-docker-config
+            items:
+              - key: .dockerconfigjson
+                path: config.json

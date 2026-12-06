@@ -1,0 +1,264 @@
+# Woodpecker CI server + Kubernetes-backend agent for the `ci` namespace.
+#
+# Prerequisites (see README):
+#   kubectl create namespace ci                       # zot.yaml also creates it
+#   kubectl -n ci create secret generic woodpecker-secrets \
+#     --from-literal=agent-secret="$(openssl rand -hex 32)" \
+#     --from-literal=github-client="REPLACE_ME" \
+#     --from-literal=github-secret="REPLACE_ME"
+#   kubectl apply -f deploy/k8s/ci/woodpecker.yaml
+#
+# The agent uses the Kubernetes backend: every pipeline step runs in its own
+# Pod inside namespace `ci`. It needs no Docker socket and no host mounts.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: woodpecker-agent
+  namespace: ci
+  labels:
+    app: woodpecker-agent
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: woodpecker-agent
+  namespace: ci
+rules:
+  # Create/delete step pods, read their status and stream logs.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  # Some steps (service containers) may be attached to.
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["get", "create"]
+  # Temporary per-pipeline workspace volume.
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: woodpecker-agent
+  namespace: ci
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: woodpecker-agent
+subjects:
+  - kind: ServiceAccount
+    name: woodpecker-agent
+    namespace: ci
+---
+# Safety net: every container in `ci` gets a request/limit even when a step
+# forgets to declare resources. Individual steps still set their own values.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: ci-defaults
+  namespace: ci
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        cpu: 100m
+        memory: 128Mi
+      default:
+        cpu: 500m
+        memory: 512Mi
+      max:
+        cpu: "2"
+        memory: 1536Mi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: woodpecker-data
+  namespace: ci
+  labels:
+    app: woodpecker-server
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: woodpecker-server
+  namespace: ci
+  labels:
+    app: woodpecker-server
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: woodpecker-server
+  template:
+    metadata:
+      labels:
+        app: woodpecker-server
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: server
+          image: woodpeckerci/woodpecker-server:v3
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: WOODPECKER_HOST
+              value: https://ci.agtim.xyz
+            - name: WOODPECKER_OPEN
+              value: "true"
+            - name: WOODPECKER_ADMIN
+              value: wujunhui99
+            - name: WOODPECKER_DATABASE_DRIVER
+              value: sqlite3
+            - name: WOODPECKER_DATABASE_DATASOURCE
+              value: /var/lib/woodpecker/woodpecker.sqlite
+            - name: WOODPECKER_SERVER_ADDR
+              value: ":8000"
+            - name: WOODPECKER_GRPC_ADDR
+              value: ":9000"
+            - name: WOODPECKER_GITHUB
+              value: "true"
+            - name: WOODPECKER_LOG_LEVEL
+              value: info
+            - name: WOODPECKER_AGENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: woodpecker-secrets
+                  key: agent-secret
+            - name: WOODPECKER_GITHUB_CLIENT
+              valueFrom:
+                secretKeyRef:
+                  name: woodpecker-secrets
+                  key: github-client
+            - name: WOODPECKER_GITHUB_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: woodpecker-secrets
+                  key: github-secret
+            - name: WOODPECKER_GRPC_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: woodpecker-secrets
+                  key: grpc-secret
+          ports:
+            - name: http
+              containerPort: 8000
+            - name: grpc
+              containerPort: 9000
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/woodpecker
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: woodpecker-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: woodpecker-server
+  namespace: ci
+  labels:
+    app: woodpecker-server
+spec:
+  type: ClusterIP
+  selector:
+    app: woodpecker-server
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+    - name: grpc
+      port: 9000
+      targetPort: 9000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: woodpecker-agent
+  namespace: ci
+  labels:
+    app: woodpecker-agent
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: woodpecker-agent
+  template:
+    metadata:
+      labels:
+        app: woodpecker-agent
+    spec:
+      serviceAccountName: woodpecker-agent
+      containers:
+        - name: agent
+          image: woodpeckerci/woodpecker-agent:v3
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: WOODPECKER_SERVER
+              value: woodpecker-server:9000
+            - name: WOODPECKER_AGENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: woodpecker-secrets
+                  key: agent-secret
+            - name: WOODPECKER_BACKEND
+              value: kubernetes
+            - name: WOODPECKER_MAX_WORKFLOWS
+              value: "1"
+            - name: WOODPECKER_BACKEND_K8S_NAMESPACE
+              value: ci
+            - name: WOODPECKER_BACKEND_K8S_STORAGE_CLASS
+              value: local-path
+            - name: WOODPECKER_BACKEND_K8S_STORAGE_RWX
+              value: "false"
+            - name: WOODPECKER_BACKEND_K8S_VOLUME_SIZE
+              value: 1G
+            # JSON object, not a k=v string.
+            - name: WOODPECKER_BACKEND_K8S_POD_LABELS
+              value: '{"app":"woodpecker-build"}'
+            - name: WOODPECKER_LOG_LEVEL
+              value: info
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi

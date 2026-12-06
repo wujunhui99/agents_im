@@ -1,0 +1,54 @@
+# Woodpecker CI example pipeline for agents-im.
+#
+# What it does
+#   1. echo: proves the Kubernetes backend can schedule a step Pod in `ci`.
+#   2. kaniko-build-push: builds deploy/k8s/ci/smoke.Dockerfile with Kaniko and
+#      pushes it to the in-cluster Zot registry.
+#
+# Registry addressing
+#   Step Pods run in namespace `ci`, so `127.0.0.1:30500` would point at the Pod
+#   itself. In-cluster builds therefore use the Zot Service DNS name. The same
+#   repository is reachable from the host as 127.0.0.1:30500 (NodePort 30500).
+#
+# Credentials
+#   Add two repository secrets in Woodpecker (Settings -> Secrets) or with the
+#   CLI; never hardcode them here:
+#     woodpecker-cli repo secret add wujunhui99/agents_im zot_username
+#     woodpecker-cli repo secret add wujunhui99/agents_im zot_password
+steps:
+  - name: echo
+    image: busybox:stable-musl
+    commands:
+      - echo "Woodpecker Kubernetes backend OK"
+      - uname -a
+      - nproc
+      - head -2 /etc/os-release
+    when:
+      - event: [push, pull_request]
+
+  - name: kaniko-build-push
+    image: gcr.m.daocloud.io/kaniko-project/executor:v1.23.2-debug
+    environment:
+      # In-cluster service (NodePort 30500 is the host-side equivalent).
+      ZOT_REGISTRY: zot.ci.svc.cluster.local:5000
+      ZOT_REPO: agents-im/ci-smoke
+      ZOT_USER:
+        from_secret: zot_username
+      ZOT_PASSWORD:
+        from_secret: zot_password
+    commands:
+      - mkdir -p /kaniko/.docker
+      - AUTH=$(printf '%s:%s' "$ZOT_USER" "$ZOT_PASSWORD" | base64 | tr -d '\n')
+      - printf '{"auths":{"%s":{"auth":"%s"}}}' "$ZOT_REGISTRY" "$AUTH" > /kaniko/.docker/config.json
+      - /kaniko/executor --context="dir://$CI_WORKSPACE" --dockerfile="$CI_WORKSPACE/deploy/k8s/ci/smoke.Dockerfile" --destination="$ZOT_REGISTRY/$ZOT_REPO:$CI_COMMIT_SHA" --build-arg=CI_COMMIT_SHA="$CI_COMMIT_SHA" --insecure --skip-tls-verify --cleanup --verbosity=info
+    backend_options:
+      kubernetes:
+        resources:
+          requests:
+            cpu: 500m
+            memory: 512Mi
+          limits:
+            cpu: 1500m
+            memory: 1536Mi
+    when:
+      - event: [push, pull_request]
