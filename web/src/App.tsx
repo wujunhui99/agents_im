@@ -177,7 +177,12 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   // Payment entry: Pancake hosted checkout in the same tab (existing flow).
   // A future embedded provider (Waffo Pay / Stripe) only needs to replace the
   // controller's launch function; the Credit card itself has no payment logic.
-  const creditTopUp = useCreditTopUp({ profile: currentUser });
+  const creditTopUp = useCreditTopUp({
+    profile: currentUser,
+    // Warm when the Me card becomes visible, not at app start: one session per
+    // visit instead of one unused session per login.
+    prefetchOnMount: false,
+  });
   const adminApi = useMemo(() => createAdminApi(authedApiClient), [authedApiClient]);
   const activeWebSocketToken = webSocketToken ?? session?.token;
   const handleWebSocketAuthFailure = useCallback(() => {
@@ -449,6 +454,7 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
                   openCreditLedgerPage,
                   creditApi,
                   creditTopUp.topUp,
+                  creditTopUp.prefetch,
                   creditTopUp.busy,
                   creditTopUp.error,
                   webSocketUrl,
@@ -770,6 +776,7 @@ function renderPage(
   onOpenCredit: () => void,
   creditApi: ReturnType<typeof createCreditApi>,
   onTopUp: () => void,
+  onPrepareTopUp: () => void,
   topUpBusy: boolean,
   topUpError: string,
   webSocketUrl: string | undefined,
@@ -852,6 +859,7 @@ function renderPage(
       onOpenCredit={onOpenCredit}
       creditApi={creditApi}
       onTopUp={onTopUp}
+      onPrepareTopUp={onPrepareTopUp}
       topUpBusy={topUpBusy}
       topUpError={topUpError}
       onLogout={onLogout}

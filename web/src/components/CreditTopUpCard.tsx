@@ -15,6 +15,8 @@ type CreditTopUpCardProps = {
   onOpenLedger?: () => void;
   /** Payment entry point injected by the app (official Waffo SDK goes here). */
   onTopUp?: () => void;
+  /** Warm a checkout session while the card is visible. */
+  onPrepare?: () => void;
   topUpBusy?: boolean;
   topUpError?: string;
 };
@@ -26,6 +28,7 @@ export function CreditTopUpCard({
   creditApi,
   onOpenLedger,
   onTopUp,
+  onPrepare,
   topUpBusy = false,
   topUpError = '',
 }: CreditTopUpCardProps) {
@@ -51,6 +54,13 @@ export function CreditTopUpCard({
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!enabled || !onPrepare) {
+      return;
+    }
+    onPrepare();
+  }, [enabled, onPrepare]);
 
   useEffect(() => {
     if (!enabled) {

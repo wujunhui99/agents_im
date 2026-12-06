@@ -56,6 +56,7 @@ type MePageProps = {
   creditApi?: CreditApi;
   /** 充值入口：具体支付链路由 App 注入（当前为 Pancake hosted checkout）。 */
   onTopUp?: () => void;
+  onPrepareTopUp?: () => void;
   topUpBusy?: boolean;
   topUpError?: string;
   /** 退出登录按钮随页面一起滚动，避免固定在列表下方遮住「收藏/设置」。 */
@@ -71,6 +72,7 @@ export function MePage({
   onOpenCredit,
   creditApi,
   onTopUp,
+  onPrepareTopUp,
   topUpBusy,
   topUpError,
   onLogout,
@@ -222,6 +224,7 @@ export function MePage({
         creditApi={effectiveCreditApi}
         onOpenLedger={onOpenCredit}
         onTopUp={onTopUp}
+        onPrepare={onPrepareTopUp}
         topUpBusy={topUpBusy}
         topUpError={topUpError}
       />

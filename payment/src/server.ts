@@ -73,6 +73,7 @@ app.post("/api/payments/checkout", express.json(), async (req, res) => {
       buyerIdentity,
       buyerEmail: buyerEmail || undefined,
       metadata: { topup_id: id },
+      expiresInSeconds: Number(process.env.CHECKOUT_EXPIRES_SECONDS || 7200),
       successUrl: process.env.SUCCESS_URL || "http://localhost:8788/payment/success",
     });
     const topup: Topup = {
