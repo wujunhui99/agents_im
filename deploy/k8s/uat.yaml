@@ -1,0 +1,705 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: identity-rpc-uat
+  namespace: agents-im
+  labels:
+    app: identity-rpc-uat
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: identity-rpc-uat
+  template:
+    metadata:
+      labels:
+        app: identity-rpc-uat
+    spec:
+      hostNetwork: false
+      containers:
+      - name: identity-rpc
+        image: ghcr.io/wujunhui99/agents_im/identity-rpc:uat1
+        imagePullPolicy: IfNotPresent
+        resources:
+          requests:
+            cpu: 20m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+        args:
+        - -f
+        - /config/identity-rpc.yaml
+        envFrom:
+        - configMapRef:
+            name: agents-im-config
+        - secretRef:
+            name: agents-im-secrets-uat
+        volumeMounts:
+        - name: etc-config
+          mountPath: /config
+          readOnly: true
+        ports:
+        - name: grpc
+          containerPort: 9090
+        livenessProbe:
+          tcpSocket:
+            port: grpc
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        readinessProbe:
+          tcpSocket:
+            port: grpc
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        env:
+        - name: AGENTS_IM_ENV
+          value: uat
+        - name: REDIS_DB
+          value: '1'
+        - name: GATEWAY_WS_ALLOWED_ORIGINS
+          value: https://uat.agtim.xyz
+        - name: GOOGLE_REDIRECT_URL
+          value: https://uat.agtim.xyz/auth/google/callback
+        - name: GOOGLE_COMPLETE_URL
+          value: https://uat.agtim.xyz/auth/google/complete
+        - name: GITHUB_REDIRECT_URL
+          value: https://uat.agtim.xyz/auth/github/callback
+        - name: GITHUB_COMPLETE_URL
+          value: https://uat.agtim.xyz/auth/github/complete
+      volumes:
+      - name: etc-config
+        configMap:
+          name: agents-im-etc-uat
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: social-rpc-uat
+  namespace: agents-im
+  labels:
+    app: social-rpc-uat
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: social-rpc-uat
+  template:
+    metadata:
+      labels:
+        app: social-rpc-uat
+    spec:
+      hostNetwork: false
+      containers:
+      - name: social-rpc
+        image: ghcr.io/wujunhui99/agents_im/social-rpc:uat1
+        imagePullPolicy: IfNotPresent
+        resources:
+          requests:
+            cpu: 20m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+        args:
+        - -f
+        - /config/social-rpc.yaml
+        envFrom:
+        - configMapRef:
+            name: agents-im-config
+        - secretRef:
+            name: agents-im-secrets-uat
+        volumeMounts:
+        - name: etc-config
+          mountPath: /config
+          readOnly: true
+        ports:
+        - name: grpc
+          containerPort: 9092
+        livenessProbe:
+          tcpSocket:
+            port: grpc
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        readinessProbe:
+          tcpSocket:
+            port: grpc
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        env:
+        - name: AGENTS_IM_ENV
+          value: uat
+        - name: REDIS_DB
+          value: '1'
+        - name: GATEWAY_WS_ALLOWED_ORIGINS
+          value: https://uat.agtim.xyz
+        - name: GOOGLE_REDIRECT_URL
+          value: https://uat.agtim.xyz/auth/google/callback
+        - name: GOOGLE_COMPLETE_URL
+          value: https://uat.agtim.xyz/auth/google/complete
+        - name: GITHUB_REDIRECT_URL
+          value: https://uat.agtim.xyz/auth/github/callback
+        - name: GITHUB_COMPLETE_URL
+          value: https://uat.agtim.xyz/auth/github/complete
+      volumes:
+      - name: etc-config
+        configMap:
+          name: agents-im-etc-uat
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: msg-rpc-uat
+  namespace: agents-im
+  labels:
+    app: msg-rpc-uat
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: msg-rpc-uat
+  template:
+    metadata:
+      labels:
+        app: msg-rpc-uat
+    spec:
+      hostNetwork: false
+      containers:
+      - name: msg-rpc
+        image: ghcr.io/wujunhui99/agents_im/msg-rpc:uat1
+        imagePullPolicy: IfNotPresent
+        resources:
+          requests:
+            cpu: 20m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+        args:
+        - -f
+        - /config/msg-rpc.yaml
+        env:
+        - name: AGENTS_IM_SNOWFLAKE_MACHINE_ID
+          value: '0'
+        - name: GOGC
+          value: '200'
+        - name: AGENTS_IM_ENV
+          value: uat
+        - name: REDIS_DB
+          value: '1'
+        - name: GATEWAY_WS_ALLOWED_ORIGINS
+          value: https://uat.agtim.xyz
+        - name: GOOGLE_REDIRECT_URL
+          value: https://uat.agtim.xyz/auth/google/callback
+        - name: GOOGLE_COMPLETE_URL
+          value: https://uat.agtim.xyz/auth/google/complete
+        - name: GITHUB_REDIRECT_URL
+          value: https://uat.agtim.xyz/auth/github/callback
+        - name: GITHUB_COMPLETE_URL
+          value: https://uat.agtim.xyz/auth/github/complete
+        envFrom:
+        - configMapRef:
+            name: agents-im-config
+        - secretRef:
+            name: agents-im-secrets-uat
+        volumeMounts:
+        - name: etc-config
+          mountPath: /config
+          readOnly: true
+        ports:
+        - name: grpc
+          containerPort: 9098
+        livenessProbe:
+          tcpSocket:
+            port: grpc
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        readinessProbe:
+          tcpSocket:
+            port: grpc
+          initialDelaySeconds: 5
+          periodSeconds: 10
+      volumes:
+      - name: etc-config
+        configMap:
+          name: agents-im-etc-uat
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: resource-rpc-uat
+  namespace: agents-im
+  labels:
+    app: resource-rpc-uat
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: resource-rpc-uat
+  template:
+    metadata:
+      labels:
+        app: resource-rpc-uat
+    spec:
+      hostNetwork: false
+      containers:
+      - name: resource-rpc
+        image: ghcr.io/wujunhui99/agents_im/resource-rpc:uat1
+        imagePullPolicy: IfNotPresent
+        resources:
+          requests:
+            cpu: 20m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+        args:
+        - -f
+        - /config/resource-rpc.yaml
+        env:
+        - name: AGENTS_IM_SNOWFLAKE_MACHINE_ID
+          value: '0'
+        - name: AGENTS_IM_ENV
+          value: uat
+        - name: REDIS_DB
+          value: '1'
+        - name: GATEWAY_WS_ALLOWED_ORIGINS
+          value: https://uat.agtim.xyz
+        - name: GOOGLE_REDIRECT_URL
+          value: https://uat.agtim.xyz/auth/google/callback
+        - name: GOOGLE_COMPLETE_URL
+          value: https://uat.agtim.xyz/auth/google/complete
+        - name: GITHUB_REDIRECT_URL
+          value: https://uat.agtim.xyz/auth/github/callback
+        - name: GITHUB_COMPLETE_URL
+          value: https://uat.agtim.xyz/auth/github/complete
+        envFrom:
+        - configMapRef:
+            name: agents-im-config
+        - secretRef:
+            name: agents-im-secrets-uat
+        volumeMounts:
+        - name: etc-config
+          mountPath: /config
+          readOnly: true
+        ports:
+        - name: grpc
+          containerPort: 9096
+        livenessProbe:
+          tcpSocket:
+            port: grpc
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        readinessProbe:
+          tcpSocket:
+            port: grpc
+          initialDelaySeconds: 5
+          periodSeconds: 10
+      volumes:
+      - name: etc-config
+        configMap:
+          name: agents-im-etc-uat
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway-uat
+  namespace: agents-im
+  labels:
+    app: api-gateway-uat
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: api-gateway-uat
+  template:
+    metadata:
+      labels:
+        app: api-gateway-uat
+    spec:
+      hostNetwork: false
+      serviceAccountName: agents-im-admin
+      containers:
+      - name: api-gateway
+        image: ghcr.io/wujunhui99/agents_im/api-gateway:uat1
+        imagePullPolicy: IfNotPresent
+        resources:
+          requests:
+            cpu: 20m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+        args:
+        - -f
+        - /config/etc/api-gateway.yaml
+        env:
+        - name: GOGC
+          value: '200'
+        - name: GATEWAY_WS_COMMAND_RATE_LIMIT_PER_SECOND
+          value: '100'
+        - name: GATEWAY_WS_COMMAND_RATE_LIMIT_BURST
+          value: '200'
+        - name: AGENTS_IM_ENV
+          value: uat
+        - name: REDIS_DB
+          value: '1'
+        - name: GATEWAY_WS_ALLOWED_ORIGINS
+          value: https://uat.agtim.xyz
+        - name: GOOGLE_REDIRECT_URL
+          value: https://uat.agtim.xyz/auth/google/callback
+        - name: GOOGLE_COMPLETE_URL
+          value: https://uat.agtim.xyz/auth/google/complete
+        - name: GITHUB_REDIRECT_URL
+          value: https://uat.agtim.xyz/auth/github/callback
+        - name: GITHUB_COMPLETE_URL
+          value: https://uat.agtim.xyz/auth/github/complete
+        envFrom:
+        - configMapRef:
+            name: agents-im-config
+        - secretRef:
+            name: agents-im-secrets-uat
+        volumeMounts:
+        - name: etc-config
+          mountPath: /config/etc
+          readOnly: true
+        - name: routes-config
+          mountPath: /config
+          readOnly: true
+        ports:
+        - name: http
+          containerPort: 8080
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: http
+          initialDelaySeconds: 5
+          periodSeconds: 10
+      volumes:
+      - name: etc-config
+        configMap:
+          name: agents-im-etc-uat
+      - name: routes-config
+        configMap:
+          name: agents-im-routes
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: msg-gateway-uat
+  namespace: agents-im
+  labels:
+    app: msg-gateway-uat
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: msg-gateway-uat
+  template:
+    metadata:
+      labels:
+        app: msg-gateway-uat
+    spec:
+      hostNetwork: false
+      containers:
+      - name: msg-gateway
+        image: ghcr.io/wujunhui99/agents_im/msg-gateway:uat1
+        imagePullPolicy: IfNotPresent
+        resources:
+          requests:
+            cpu: 20m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+        args:
+        - -f
+        - /config/etc/msg-gateway.yaml
+        env:
+        - name: GOGC
+          value: '200'
+        - name: AGENTS_IM_ENV
+          value: uat
+        - name: REDIS_DB
+          value: '1'
+        - name: GATEWAY_WS_ALLOWED_ORIGINS
+          value: https://uat.agtim.xyz
+        - name: GOOGLE_REDIRECT_URL
+          value: https://uat.agtim.xyz/auth/google/callback
+        - name: GOOGLE_COMPLETE_URL
+          value: https://uat.agtim.xyz/auth/google/complete
+        - name: GITHUB_REDIRECT_URL
+          value: https://uat.agtim.xyz/auth/github/callback
+        - name: GITHUB_COMPLETE_URL
+          value: https://uat.agtim.xyz/auth/github/complete
+        envFrom:
+        - configMapRef:
+            name: agents-im-config
+        - secretRef:
+            name: agents-im-secrets-uat
+        volumeMounts:
+        - name: etc-config
+          mountPath: /config/etc
+          readOnly: true
+        ports:
+        - name: http
+          containerPort: 8084
+        - name: grpc
+          containerPort: 9101
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: http
+          initialDelaySeconds: 5
+          periodSeconds: 10
+      volumes:
+      - name: etc-config
+        configMap:
+          name: agents-im-etc-uat
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oauth-uat
+  namespace: agents-im
+  labels:
+    app: oauth-uat
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: oauth-uat
+  template:
+    metadata:
+      labels:
+        app: oauth-uat
+    spec:
+      hostNetwork: false
+      containers:
+      - name: oauth
+        image: ghcr.io/wujunhui99/agents_im/oauth:uat1
+        imagePullPolicy: IfNotPresent
+        resources:
+          requests:
+            cpu: 20m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+        args:
+        - -f
+        - /config/oauth.yaml
+        envFrom:
+        - configMapRef:
+            name: agents-im-config
+        - secretRef:
+            name: agents-im-secrets-uat
+        volumeMounts:
+        - name: etc-config
+          mountPath: /config
+          readOnly: true
+        ports:
+        - name: http
+          containerPort: 8089
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: http
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        env:
+        - name: AGENTS_IM_ENV
+          value: uat
+        - name: REDIS_DB
+          value: '1'
+        - name: GATEWAY_WS_ALLOWED_ORIGINS
+          value: https://uat.agtim.xyz
+        - name: GOOGLE_REDIRECT_URL
+          value: https://uat.agtim.xyz/auth/google/callback
+        - name: GOOGLE_COMPLETE_URL
+          value: https://uat.agtim.xyz/auth/google/complete
+        - name: GITHUB_REDIRECT_URL
+          value: https://uat.agtim.xyz/auth/github/callback
+        - name: GITHUB_COMPLETE_URL
+          value: https://uat.agtim.xyz/auth/github/complete
+      volumes:
+      - name: etc-config
+        configMap:
+          name: agents-im-etc-uat
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-gateway-uat
+  namespace: agents-im
+spec:
+  selector:
+    app: api-gateway-uat
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: msg-gateway-uat
+  namespace: agents-im
+spec:
+  selector:
+    app: msg-gateway-uat
+  ports:
+  - name: http
+    port: 8084
+    targetPort: 8084
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: identity-rpc-uat
+  namespace: agents-im
+spec:
+  selector:
+    app: identity-rpc-uat
+  ports:
+  - name: grpc
+    port: 9090
+    targetPort: 9090
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: social-rpc-uat
+  namespace: agents-im
+spec:
+  selector:
+    app: social-rpc-uat
+  ports:
+  - name: grpc
+    port: 9092
+    targetPort: 9092
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: msg-rpc-uat
+  namespace: agents-im
+spec:
+  selector:
+    app: msg-rpc-uat
+  ports:
+  - name: grpc
+    port: 9098
+    targetPort: 9098
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: resource-rpc-uat
+  namespace: agents-im
+spec:
+  selector:
+    app: resource-rpc-uat
+  ports:
+  - name: grpc
+    port: 9096
+    targetPort: 9096
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: oauth-uat
+  namespace: agents-im
+spec:
+  selector:
+    app: oauth-uat
+  ports:
+  - name: http
+    port: 8089
+    targetPort: 8089
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: agents-im-uat
+  namespace: agents-im
+spec:
+  ingressClassName: traefik
+  rules:
+  - host: uat.agtim.xyz
+    http:
+      paths:
+      - path: /ws
+        pathType: Prefix
+        backend:
+          service:
+            name: msg-gateway-uat
+            port:
+              number: 8084
+      - path: /auth/google
+        pathType: Prefix
+        backend:
+          service:
+            name: oauth-uat
+            port:
+              number: 8089
+      - path: /auth/github
+        pathType: Prefix
+        backend:
+          service:
+            name: oauth-uat
+            port:
+              number: 8089
+      - path: /healthz
+        pathType: Prefix
+        backend:
+          service:
+            name: api-gateway-uat
+            port:
+              number: 8080
+      - path: /readyz
+        pathType: Prefix
+        backend:
+          service:
+            name: api-gateway-uat
+            port:
+              number: 8080
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: web
+            port:
+              number: 80
