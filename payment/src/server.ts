@@ -7,6 +7,11 @@ import { client, storeId } from "./client.js";
 
 const PORT = Number(process.env.PORT || 8787);
 const PRODUCT_ID = process.env.WAFFO_PRODUCT_ID || "PROD_25HcDbzbecEpeF9vAC8aaU";
+const SUBSCRIPTION_PRODUCTS: Record<string, { productId: string; credits: number }> = {
+  starter: { productId: process.env.WAFFO_SUBSCRIPTION_STARTER_ID || "PROD_5suiuBQBrDV9c2GV2AkCAs", credits: 4000 },
+  pro: { productId: process.env.WAFFO_SUBSCRIPTION_PRO_ID || "PROD_3LC05KYOjPZfAf52av9Q0a", credits: 12000 },
+};
+const DIRECT_CREDIT_EXPIRES_DAYS = 36 * 30;
 const WEBHOOK_ENV = (process.env.WAFFO_WEBHOOK_ENV || "test") as "test" | "prod";
 const CREDIT_ADMIN_URL = process.env.CREDIT_ADMIN_URL || "http://127.0.0.1:18092";
 const CREDIT_ADMIN_URL_UAT = process.env.CREDIT_ADMIN_URL_UAT || CREDIT_ADMIN_URL;
@@ -17,8 +22,11 @@ const EVENTS_FILE = `${DATA_DIR}/events.json`;
 
 type Topup = {
   id: string;
+  kind: "topup" | "subscription";
+  plan?: string;
   buyerIdentity: string;
   buyerEmail: string;
+  /** Points purchased/granted. Internal credit ledger remains USD: points / 100. */
   creditAmount: string;
   environment: "uat" | "prod";
   status: "pending" | "completed";
@@ -61,23 +69,27 @@ app.post("/api/payments/checkout", express.json(), async (req, res) => {
   try {
     const buyerIdentity = String(req.body?.buyer_identity || "").trim();
     const buyerEmail = String(req.body?.buyer_email || "").trim();
-    const creditAmount = String(req.body?.credit_amount || "10").trim();
+    const creditAmount = String(req.body?.credit_amount || "100").trim();
     const environment = req.body?.environment === "uat" ? "uat" : "prod";
     if (!buyerIdentity) return res.status(400).json({ error: "buyer_identity is required" });
-    if (!/^\d+(\.\d{1,2})?$/.test(creditAmount)) return res.status(400).json({ error: "invalid credit_amount" });
+    if (!/^\d+$/.test(creditAmount)) return res.status(400).json({ error: "invalid credit_amount" });
 
     const id = `topup_${randomUUID().replaceAll("-", "")}`;
-    const result = await client.checkout.authenticated.create({
+    const result = await client.checkout.createSession({
       productId: PRODUCT_ID,
       currency: "USD",
-      buyerIdentity,
       buyerEmail: buyerEmail || undefined,
-      metadata: { topup_id: id },
+      metadata: {
+        topup_id: id,
+        buyer_identity: buyerIdentity,
+        credit_amount: creditAmount,
+        environment,
+      },
       expiresInSeconds: Number(process.env.CHECKOUT_EXPIRES_SECONDS || 7200),
-      successUrl: process.env.SUCCESS_URL || "http://localhost:8788/payment/success",
+      successUrl: process.env.SUCCESS_URL || "https://uat.agtim.xyz/me/credit",
     });
     const topup: Topup = {
-      id, buyerIdentity, buyerEmail, creditAmount, environment, status: "pending",
+      id, kind: "topup", buyerIdentity, buyerEmail, creditAmount, environment, status: "pending",
       checkoutUrl: result.checkoutUrl, expiresAt: result.expiresAt, createdAt: new Date().toISOString(),
     };
     topups.push(topup);
@@ -89,11 +101,91 @@ app.post("/api/payments/checkout", express.json(), async (req, res) => {
   }
 });
 
+app.post("/api/payments/subscription", express.json(), async (req, res) => {
+  try {
+    const buyerIdentity = String(req.body?.buyer_identity || "").trim();
+    const buyerEmail = String(req.body?.buyer_email || "").trim();
+    const plan = String(req.body?.plan || "").trim().toLowerCase();
+    const environment = req.body?.environment === "uat" ? "uat" : "prod";
+    const selected = SUBSCRIPTION_PRODUCTS[plan];
+    if (!buyerIdentity) return res.status(400).json({ error: "buyer_identity is required" });
+    if (!selected) return res.status(400).json({ error: "invalid plan" });
+
+    const id = `sub_${randomUUID().replaceAll("-", "")}`;
+    // A subscription needs Waffo to know the stable buyer; a top-up does not.
+    const result = await client.checkout.authenticated.create({
+      productId: selected.productId,
+      currency: "USD",
+      buyerIdentity,
+      buyerEmail: buyerEmail || undefined,
+      metadata: {
+        subscription_id: id,
+        buyer_identity: buyerIdentity,
+        plan,
+        credits: String(selected.credits),
+        environment,
+      },
+      expiresInSeconds: Number(process.env.CHECKOUT_EXPIRES_SECONDS || 7200),
+      successUrl: process.env.SUCCESS_URL || "https://uat.agtim.xyz/me/credit",
+    });
+    const topup: Topup = {
+      id, kind: "subscription", plan, buyerIdentity, buyerEmail,
+      creditAmount: String(selected.credits), environment, status: "pending",
+      checkoutUrl: result.checkoutUrl, expiresAt: result.expiresAt, createdAt: new Date().toISOString(),
+    };
+    topups.push(topup);
+    save(TOPUPS_FILE, topups);
+    res.json({ topup_id: id, checkout_url: result.checkoutUrl, expires_at: result.expiresAt });
+  } catch (error) {
+    console.error("subscription checkout failed", error);
+    res.status(502).json({ error: "checkout_failed" });
+  }
+});
+
 app.get("/api/payments/topups/:id", (req, res) => {
   const topup = topups.find((t) => t.id === req.params.id);
   if (!topup) return res.status(404).json({ error: "not_found" });
   res.json(topup);
 });
+
+function endOfDateUTC(date: string): string {
+  return new Date(`${date}T23:59:59.999Z`).toISOString();
+}
+
+async function grantCredit(input: {
+  environment: "uat" | "prod";
+  ownerId: string;
+  points: string;
+  reason: string;
+  eventId: string;
+  expiresAt?: string;
+}) {
+  const creditBase = input.environment === "uat" ? CREDIT_ADMIN_URL_UAT : CREDIT_ADMIN_URL;
+  const body: Record<string, unknown> = {
+    owner_type: "user",
+    owner_id: input.ownerId,
+    amount: (Number(input.points) / 100).toFixed(2),
+    grant_kind: "expiring",
+    currency: "USD",
+    reason: input.reason,
+    idempotency_key: `waffo:${input.eventId}`,
+  };
+  if (input.expiresAt) {
+    body.expires_at = input.expiresAt;
+  } else {
+    body.expires_in_days = DIRECT_CREDIT_EXPIRES_DAYS;
+  }
+  const grant = await fetch(`${creditBase}/admin/credit/grant`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Admin-Token": CREDIT_ADMIN_TOKEN },
+    body: JSON.stringify(body),
+  });
+  if (!grant.ok) {
+    console.error("credit grant failed", grant.status, await grant.text());
+    return false;
+  }
+  return true;
+}
 
 app.post("/api/payments/webhook", express.raw({ type: "application/json" }), async (req, res) => {
   const signature = req.get("X-Waffo-Signature");
@@ -118,28 +210,50 @@ app.post("/api/payments/webhook", express.raw({ type: "application/json" }), asy
       const topup = topups.find((t) => t.id === topupId);
       if (!topup) return res.status(404).json({ error: "topup_not_found" });
       if (topup.status !== "completed") {
-        const creditBase = topup.environment === "uat" ? CREDIT_ADMIN_URL_UAT : CREDIT_ADMIN_URL;
-        const grant = await fetch(`${creditBase}/admin/credit/grant`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-Admin-Token": CREDIT_ADMIN_TOKEN },
-          body: JSON.stringify({
-            owner_type: "user",
-            owner_id: topup.buyerIdentity,
-            amount: topup.creditAmount,
-            grant_kind: "expiring",
-            expires_in_days: 28,
-            currency: "USD",
-            reason: `waffo:${event.data.orderId}`,
-            idempotency_key: `waffo:${event.eventId}`,
-          }),
+        const ok = await grantCredit({
+          environment: topup.environment,
+          ownerId: topup.buyerIdentity,
+          points: topup.creditAmount,
+          reason: `waffo:${event.data.orderId}`,
+          eventId: event.eventId,
+          expiresAt: undefined,
         });
-        if (!grant.ok) {
-          console.error("credit grant failed", grant.status, await grant.text());
-          return res.sendStatus(503);
-        }
+        if (!ok) return res.sendStatus(503);
         topup.status = "completed";
         topup.orderId = event.data.orderId;
         topup.paymentId = event.data.paymentId;
+        topup.completedAt = new Date().toISOString();
+        save(TOPUPS_FILE, topups);
+      }
+    } else if (
+      event.eventType === "subscription.activated" ||
+      event.eventType === "subscription.payment_succeeded"
+    ) {
+      const data = event.data || {};
+      const metadata = data.orderMetadata || {};
+      const ownerId = String(
+        data.merchantProvidedBuyerIdentity || metadata.buyer_identity || "",
+      ).trim();
+      const points = String(metadata.credits || data.productMetadata?.credits || "").trim();
+      const periodEnd = String(data.currentPeriodEnd || "").trim();
+      if (!ownerId) return res.status(400).json({ error: "missing_buyer_identity" });
+      if (!/^\d+$/.test(points)) return res.status(400).json({ error: "missing_credits" });
+      if (!periodEnd) return res.status(400).json({ error: "missing_current_period_end" });
+      const ok = await grantCredit({
+        environment: metadata.environment === "uat" ? "uat" : "prod",
+        ownerId,
+        points,
+        reason: `waffo-sub:${data.orderId || event.eventId}`,
+        eventId: event.eventId,
+        expiresAt: endOfDateUTC(periodEnd),
+      });
+      if (!ok) return res.sendStatus(503);
+      const subscriptionId = String(metadata.subscription_id || "");
+      const topup = topups.find((t) => t.id === subscriptionId);
+      if (topup && topup.status !== "completed") {
+        topup.status = "completed";
+        topup.orderId = data.orderId;
+        topup.paymentId = data.paymentId;
         topup.completedAt = new Date().toISOString();
         save(TOPUPS_FILE, topups);
       }

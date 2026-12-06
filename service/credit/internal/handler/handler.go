@@ -61,6 +61,7 @@ type grantRequest struct {
 	Amount         string `json:"amount"`
 	GrantKind      string `json:"grant_kind"`
 	ExpiresInDays  int    `json:"expires_in_days"`
+	ExpiresAt      string `json:"expires_at"`
 	Currency       string `json:"currency"`
 	Reason         string `json:"reason"`
 	IdempotencyKey string `json:"idempotency_key"`
@@ -121,6 +122,15 @@ func (h *Handler) AdminGrant() http.HandlerFunc {
 			writeError(w, r, err)
 			return
 		}
+		var expiresAt *time.Time
+		if strings.TrimSpace(req.ExpiresAt) != "" {
+			parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(req.ExpiresAt))
+			if err != nil {
+				writeError(w, r, apperror.InvalidArgument("expires_at must be RFC3339"))
+				return
+			}
+			expiresAt = &parsed
+		}
 		result, err := h.service.Grant(r.Context(), credit.GrantInput{
 			OwnerType:      req.OwnerType,
 			OwnerID:        req.OwnerID,
@@ -128,6 +138,7 @@ func (h *Handler) AdminGrant() http.HandlerFunc {
 			Amount:         req.Amount,
 			GrantKind:      req.GrantKind,
 			ExpiresInDays:  req.ExpiresInDays,
+			ExpiresAt:      expiresAt,
 			Reason:         req.Reason,
 			IdempotencyKey: req.IdempotencyKey,
 			OperatorID:     OperatorID(r, "admin"),

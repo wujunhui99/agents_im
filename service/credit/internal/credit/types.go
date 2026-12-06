@@ -81,12 +81,15 @@ type Allocation struct {
 
 // GrantInput is the normalized admin grant request.
 type GrantInput struct {
-	OwnerType      string
-	OwnerID        string
-	Currency       string
-	Amount         string
-	GrantKind      string
-	ExpiresInDays  int
+	OwnerType     string
+	OwnerID       string
+	Currency      string
+	Amount        string
+	GrantKind     string
+	ExpiresInDays int
+	// ExpiresAt pins an expiring grant to an absolute instant (subscription
+	// period end). When set it wins over ExpiresInDays.
+	ExpiresAt      *time.Time
 	Reason         string
 	IdempotencyKey string
 	OperatorID     string

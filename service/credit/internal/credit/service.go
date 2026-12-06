@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -171,13 +172,25 @@ func normalizeGrantInput(in GrantInput) (GrantInput, error) {
 		return GrantInput{}, apperror.InvalidArgument("grant_kind must be expiring or permanent")
 	}
 	days := 0
+	var expiresAt *time.Time
 	if GrantKind(grantKind) == GrantKindExpiring {
-		days = in.ExpiresInDays
-		if days == 0 {
-			days = DefaultExpiresInDays
-		}
-		if days < 1 || days > MaxExpiresInDays {
-			return GrantInput{}, apperror.InvalidArgument(fmt.Sprintf("expires_in_days must be between 1 and %d", MaxExpiresInDays))
+		if in.ExpiresAt != nil {
+			t := in.ExpiresAt.UTC()
+			if !t.After(time.Now().Add(time.Minute)) {
+				return GrantInput{}, apperror.InvalidArgument("expires_at must be in the future")
+			}
+			if t.After(time.Now().AddDate(10, 0, 0)) {
+				return GrantInput{}, apperror.InvalidArgument("expires_at must be within 10 years")
+			}
+			expiresAt = &t
+		} else {
+			days = in.ExpiresInDays
+			if days == 0 {
+				days = DefaultExpiresInDays
+			}
+			if days < 1 || days > MaxExpiresInDays {
+				return GrantInput{}, apperror.InvalidArgument(fmt.Sprintf("expires_in_days must be between 1 and %d", MaxExpiresInDays))
+			}
 		}
 	}
 	return GrantInput{
@@ -187,6 +200,7 @@ func normalizeGrantInput(in GrantInput) (GrantInput, error) {
 		Amount:         amount,
 		GrantKind:      grantKind,
 		ExpiresInDays:  days,
+		ExpiresAt:      expiresAt,
 		Reason:         normalizeReason(in.Reason),
 		IdempotencyKey: key,
 		OperatorID:     normalizeOperator(in.OperatorID, "admin"),

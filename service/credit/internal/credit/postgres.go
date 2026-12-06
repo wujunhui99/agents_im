@@ -441,10 +441,12 @@ insert into credit_grant
   (grant_id, account_id, source_type, source_biz_id, grant_kind, initial_amount, available_amount,
    used_amount, expired_amount, frozen_amount, expires_at, status, operator_id, reason)
 values ($1, $2, 'admin_grant', $3, $5, $4::numeric, $4::numeric, 0, 0, 0,
-        case when $5 = 'permanent' then null else now() + make_interval(days => $6) end,
+        case when $5 = 'permanent' then null
+             when $9::timestamptz is not null then $9::timestamptz
+             else now() + make_interval(days => $6) end,
         'active', $7, $8)
 returning expires_at, status
-`, grantID, account.AccountID, in.IdempotencyKey, in.Amount, grantKind, in.ExpiresInDays, in.OperatorID, in.Reason).
+`, grantID, account.AccountID, in.IdempotencyKey, in.Amount, grantKind, in.ExpiresInDays, in.OperatorID, in.Reason, in.ExpiresAt).
 		Scan(&expiresAt, &status); err != nil {
 		return GrantResult{}, fmt.Errorf("credit: insert grant: %w", err)
 	}
