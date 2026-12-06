@@ -1,0 +1,127 @@
+{
+  "desktop": {
+    "viewport": {
+      "width": 1280,
+      "height": 900
+    },
+    "card": {
+      "x": 92,
+      "y": 168,
+      "width": 1096,
+      "height": 243.390625
+    },
+    "panel": {
+      "x": 93,
+      "y": 241,
+      "width": 1094,
+      "height": 169.390625
+    },
+    "options": [
+      {
+        "x": 109,
+        "y": 286,
+        "width": 348.65625,
+        "height": 83
+      },
+      {
+        "x": 465.65625,
+        "y": 286,
+        "width": 348.671875,
+        "height": 83
+      },
+      {
+        "x": 822.328125,
+        "y": 286,
+        "width": 348.65625,
+        "height": 83
+      }
+    ],
+    "overflowX": false
+  },
+  "ledger": {
+    "balanceCard": {
+      "x": 92,
+      "y": 87,
+      "width": 1096,
+      "height": 170.578125
+    },
+    "note": {
+      "x": 98,
+      "y": 290.578125,
+      "width": 1084,
+      "height": 17.390625
+    },
+    "rows": 3,
+    "overflowX": false
+  },
+  "retry": {
+    "attempts": 2,
+    "url": "http://127.0.0.1:4183/mock-checkout?kind=starter",
+    "captured": [
+      {
+        "buyer_identity": "1001",
+        "buyer_email": "alice@example.test",
+        "plan": "starter",
+        "environment": "prod"
+      },
+      {
+        "buyer_identity": "1001",
+        "buyer_email": "alice@example.test",
+        "plan": "starter",
+        "environment": "prod"
+      }
+    ]
+  },
+  "direct": {
+    "url": "http://127.0.0.1:4183/mock-checkout?kind=topup",
+    "requests": [
+      {
+        "url": "http://127.0.0.1:4183/payment-api/api/payments/checkout",
+        "body": "{\"buyer_identity\":\"1001\",\"buyer_email\":\"alice@example.test\",\"credit_amount\":\"100\",\"environment\":\"prod\"}"
+      },
+      {
+        "url": "http://127.0.0.1:4183/payment-api/api/payments/checkout",
+        "body": "{\"buyer_identity\":\"1001\",\"buyer_email\":\"alice@example.test\",\"credit_amount\":\"100\",\"environment\":\"prod\"}"
+      }
+    ]
+  },
+  "mobile": {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "card": {
+      "x": 12,
+      "y": 162,
+      "width": 366,
+      "height": 425.390625
+    },
+    "panel": {
+      "x": 13,
+      "y": 235,
+      "width": 364,
+      "height": 351.390625
+    },
+    "options": [
+      {
+        "x": 29,
+        "y": 280,
+        "width": 332,
+        "height": 83
+      },
+      {
+        "x": 29,
+        "y": 371,
+        "width": 332,
+        "height": 83
+      },
+      {
+        "x": 29,
+        "y": 462,
+        "width": 332,
+        "height": 83
+      }
+    ],
+    "overflowX": false
+  }
+}

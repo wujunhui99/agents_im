@@ -28,6 +28,7 @@ import { AgentAuthPage } from './pages/AgentAuthPage';
 import { FeedbackPage } from './pages/FeedbackPage';
 import { CreditLedgerPage } from './pages/CreditLedgerPage';
 import { useCreditTopUp } from './features/credit/useCreditTopUp';
+import type { CreditPlanId } from './features/credit/creditPlans';
 import { GitHubCompletePage } from './pages/GitHubCompletePage';
 import { GoogleCompletePage } from './pages/GoogleCompletePage';
 import { MePage } from './pages/MePage';
@@ -775,7 +776,7 @@ function renderPage(
   onOpenFeedback: () => void,
   onOpenCredit: () => void,
   creditApi: ReturnType<typeof createCreditApi>,
-  onTopUp: () => void,
+  onTopUp: (plan: CreditPlanId) => void,
   onPrepareTopUp: () => void,
   topUpBusy: boolean,
   topUpError: string,

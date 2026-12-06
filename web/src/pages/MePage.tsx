@@ -4,6 +4,7 @@ import type { UserProfile, UserProfilePatch } from '../api/user';
 import { createApiClient } from '../api/client';
 import { createCreditApi, type CreditApi } from '../api/credit';
 import { prefetchCredit } from '../features/credit/creditSnapshot';
+import type { CreditPlanId } from '../features/credit/creditPlans';
 import { readStoredSession } from '../auth/session';
 import { ActionRow } from '../components/ui/ActionRow';
 import { Avatar } from '../components/ui/Avatar';
@@ -56,7 +57,7 @@ type MePageProps = {
   /** App 注入带 JWT 的 client；独立渲染（测试）时回退到本地 session。 */
   creditApi?: CreditApi;
   /** 充值入口：具体支付链路由 App 注入（当前为 Pancake hosted checkout）。 */
-  onTopUp?: () => void;
+  onTopUp?: (plan: CreditPlanId) => void;
   onPrepareTopUp?: () => void;
   topUpBusy?: boolean;
   topUpError?: string;
