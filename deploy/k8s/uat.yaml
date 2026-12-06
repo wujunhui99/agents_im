@@ -364,6 +364,8 @@ spec:
           value: https://uat.agtim.xyz/auth/github/callback
         - name: GITHUB_COMPLETE_URL
           value: https://uat.agtim.xyz/auth/github/complete
+        - name: FEATURES_PAYMENTS_ENABLED
+          value: 'true'
         envFrom:
         - configMapRef:
             name: agents-im-config
@@ -703,3 +705,85 @@ spec:
             name: web
             port:
               number: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: credit-uat
+  namespace: agents-im
+  labels:
+    app: credit-uat
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: credit-uat
+  template:
+    metadata:
+      labels:
+        app: credit-uat
+    spec:
+      hostNetwork: false
+      containers:
+      - name: credit
+        image: ghcr.io/wujunhui99/agents_im/credit:uat1
+        imagePullPolicy: IfNotPresent
+        resources:
+          requests:
+            cpu: 20m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+        args:
+        - -f
+        - /config/credit.yaml
+        envFrom:
+        - configMapRef:
+            name: agents-im-config
+        - secretRef:
+            name: agents-im-secrets-uat
+        volumeMounts:
+        - name: etc-config
+          mountPath: /config
+          readOnly: true
+        ports:
+        - name: http
+          containerPort: 8092
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        env:
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: agents-im-secrets-uat
+              key: CREDIT_DATABASE_URL
+      volumes:
+      - name: etc-config
+        configMap:
+          name: agents-im-etc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: credit-uat
+  namespace: agents-im
+spec:
+  selector:
+    app: credit-uat
+  ports:
+  - name: http
+    port: 8092
+    targetPort: 8092

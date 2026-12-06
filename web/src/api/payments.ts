@@ -2,6 +2,7 @@ export type CreditCheckoutRequest = {
   buyer_identity: string;
   buyer_email?: string;
   credit_amount: string;
+  environment?: 'uat' | 'prod';
 };
 
 export type CreditCheckoutResponse = {

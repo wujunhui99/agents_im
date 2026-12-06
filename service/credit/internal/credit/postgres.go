@@ -117,7 +117,7 @@ select account_id, owner_type, owner_id, currency,
        version, updated_at, next_expiry_at,
        (available_amount >= $4::numeric) as enough,
        (next_expiry_at is not null and next_expiry_at <= now()) as expiry_due
-from credit.credit_account
+from credit_account
 where owner_type = $1 and owner_id = $2 and currency = $3
 for update
 `, ownerType, ownerID, currency, amount).Scan(
@@ -143,7 +143,7 @@ func (s *PostgresStore) ensureAccount(ctx context.Context, tx pgx.Tx, ownerType,
 		return accountRow{}, fmt.Errorf("credit: mint account id: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
-insert into credit.credit_account (account_id, owner_type, owner_id, currency)
+insert into credit_account (account_id, owner_type, owner_id, currency)
 values ($1, $2, $3, $4)
 on conflict (owner_type, owner_id, currency) do nothing
 `, accountID, ownerType, ownerID, currency); err != nil {
@@ -193,7 +193,7 @@ func (s *PostgresStore) maybeLazyExpire(ctx context.Context, tx pgx.Tx, account 
 func (s *PostgresStore) lazyExpire(ctx context.Context, tx pgx.Tx, accountID string) error {
 	rows, err := tx.Query(ctx, `
 select grant_id, available_amount::text, (available_amount > 0), expires_at
-from credit.credit_grant
+from credit_grant
 where account_id = $1
   and grant_kind = 'expiring'
   and status in ('active', 'exhausted')
@@ -241,7 +241,7 @@ for update
 // the account row lock and have selected the grant FOR UPDATE.
 func (s *PostgresStore) expireGrantNow(ctx context.Context, tx pgx.Tx, accountID, grantID, amount, bizID, operatorID, reason string) (totalAfter, availableAfter string, nextExpiryAt *time.Time, err error) {
 	tag, err := tx.Exec(ctx, `
-update credit.credit_grant
+update credit_grant
 set available_amount = 0,
     expired_amount = expired_amount + $2::numeric,
     status = 'expired'
@@ -257,7 +257,7 @@ where grant_id = $1 and status in ('active', 'exhausted') and available_amount =
 	var version int64
 	var updatedAt time.Time
 	if err := tx.QueryRow(ctx, `
-update credit.credit_account
+update credit_account
 set available_amount = available_amount - $2::numeric,
     expiring_available = expiring_available - $2::numeric,
     total_amount = total_amount - $2::numeric,
@@ -293,7 +293,7 @@ returning total_amount::text, available_amount::text, next_expiry_at, version, u
 
 func (s *PostgresStore) markGrantExpired(ctx context.Context, tx pgx.Tx, grantID string) error {
 	if _, err := tx.Exec(ctx, `
-update credit.credit_grant
+update credit_grant
 set status = 'expired'
 where grant_id = $1 and status in ('active', 'exhausted')
 `, grantID); err != nil {
@@ -308,10 +308,10 @@ where grant_id = $1 and status in ('active', 'exhausted')
 func (s *PostgresStore) recomputeNextExpiry(ctx context.Context, tx pgx.Tx, accountID string) (*time.Time, error) {
 	var next *time.Time
 	if err := tx.QueryRow(ctx, `
-update credit.credit_account a
+update credit_account a
 set next_expiry_at = (
   select min(g.expires_at)
-  from credit.credit_grant g
+  from credit_grant g
   where g.account_id = a.account_id and g.status = 'active' and g.grant_kind = 'expiring'
 )
 where a.account_id = $1
@@ -342,7 +342,7 @@ func insertLedger(ctx context.Context, tx pgx.Tx, row ledgerRow) error {
 		grantID = row.GrantID
 	}
 	if _, err := tx.Exec(ctx, `
-insert into credit.credit_ledger
+insert into credit_ledger
   (tx_id, account_id, grant_id, biz_type, biz_id, direction, amount,
    balance_after, available_after, operator_id, reason)
 values ($1, $2, $3, $4, $5, $6, $7::numeric, $8::numeric, $9::numeric, $10, $11)
@@ -395,7 +395,7 @@ func (s *PostgresStore) Grant(ctx context.Context, in GrantInput) (GrantResult, 
 	var expiresAt *time.Time
 	var status string
 	if err := tx.QueryRow(ctx, `
-insert into credit.credit_grant
+insert into credit_grant
   (grant_id, account_id, source_type, source_biz_id, grant_kind, initial_amount, available_amount,
    used_amount, expired_amount, frozen_amount, expires_at, status, operator_id, reason)
 values ($1, $2, 'admin_grant', $3, $5, $4::numeric, $4::numeric, 0, 0, 0,
@@ -412,7 +412,7 @@ returning expires_at, status
 	var updatedAt time.Time
 	var nextExpiryAt *time.Time
 	if err := tx.QueryRow(ctx, `
-update credit.credit_account
+update credit_account
 set total_amount = total_amount + $2::numeric,
     available_amount = available_amount + $2::numeric,
     expiring_available = expiring_available + case when $3 = 'expiring' then $2::numeric else 0 end,
@@ -489,7 +489,7 @@ func (s *PostgresStore) findGrantReplay(ctx context.Context, tx pgx.Tx, account 
 	var expiresAt *time.Time
 	err := tx.QueryRow(ctx, `
 select grant_id, grant_kind, initial_amount::text, expires_at, status
-from credit.credit_grant
+from credit_grant
 where account_id = $1 and source_type = 'admin_grant' and source_biz_id = $2
 `, account.AccountID, key).Scan(&grantID, &grantKind, &amount, &expiresAt, &status)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -516,7 +516,7 @@ where account_id = $1 and source_type = 'admin_grant' and source_biz_id = $2
 	var balanceAfter, availableAfter string
 	err = tx.QueryRow(ctx, `
 select balance_after::text, available_after::text
-from credit.credit_ledger
+from credit_ledger
 where account_id = $1 and biz_type = 'grant' and biz_id = $2 and grant_id = $3
 order by created_at, tx_id
 limit 1
@@ -761,7 +761,7 @@ with ordered as (
          coalesce(sum(available_amount) over (
            order by expires_at asc nulls last, created_at, grant_id
            rows between unbounded preceding and 1 preceding), 0) as prior
-  from credit.credit_grant
+  from credit_grant
   where account_id = $1 and status = 'active' and available_amount > 0
 ),
 alloc as (
@@ -770,7 +770,7 @@ alloc as (
   from ordered
 ),
 upd as (
-  update credit.credit_grant g
+  update credit_grant g
   set available_amount = g.available_amount - a.deduct,
       used_amount = %s,
       status = case when g.available_amount - a.deduct = 0 then '%s' else g.status end
@@ -826,7 +826,7 @@ func (s *PostgresStore) applyDebit(ctx context.Context, tx pgx.Tx, accountID, am
 		usedExpr = "used_amount + $2::numeric"
 	}
 	query := fmt.Sprintf(`
-update credit.credit_account
+update credit_account
 set available_amount = available_amount - $2::numeric,
     expiring_available = expiring_available - least($2::numeric, expiring_available),
     permanent_available = permanent_available - greatest($2::numeric - expiring_available, 0),
@@ -861,7 +861,7 @@ func (s *PostgresStore) findLedgerReplay(ctx context.Context, tx pgx.Tx, account
 	var amount string
 	if err := tx.QueryRow(ctx, `
 select count(*)::int, coalesce(sum(amount), 0)::numeric(20,4)::text
-from credit.credit_ledger
+from credit_ledger
 where account_id = $1 and biz_type = $2 and biz_id = $3
 `, account.AccountID, bizType, bizID).Scan(&count, &amount); err != nil {
 		return ledgerReplay{}, false, fmt.Errorf("credit: count ledger replay: %w", err)
@@ -876,7 +876,7 @@ where account_id = $1 and biz_type = $2 and biz_id = $3
 	var balanceAfter, availableAfter string
 	if err := tx.QueryRow(ctx, `
 select min(balance_after)::numeric(20,4)::text, min(available_after)::numeric(20,4)::text
-from credit.credit_ledger
+from credit_ledger
 where account_id = $1 and biz_type = $2 and biz_id = $3
 `, account.AccountID, bizType, bizID).Scan(&balanceAfter, &availableAfter); err != nil {
 		return ledgerReplay{}, false, fmt.Errorf("credit: read ledger replay snapshot: %w", err)
@@ -884,8 +884,8 @@ where account_id = $1 and biz_type = $2 and biz_id = $3
 
 	rows, err := tx.Query(ctx, `
 select l.grant_id, g.grant_kind, l.amount::text, g.expires_at
-from credit.credit_ledger l
-join credit.credit_grant g on g.grant_id = l.grant_id
+from credit_ledger l
+join credit_grant g on g.grant_id = l.grant_id
 where l.account_id = $1 and l.biz_type = $2 and l.biz_id = $3
 order by g.expires_at asc nulls last, g.created_at, g.grant_id
 `, account.AccountID, bizType, bizID)
@@ -993,7 +993,7 @@ func (s *PostgresStore) ForceExpire(ctx context.Context, in ForceExpireInput) (F
 	var expired string
 	if err := tx.QueryRow(ctx, `
 select coalesce(sum(amount), 0)::numeric(20,4)::text
-from credit.credit_ledger
+from credit_ledger
 where account_id = $1 and biz_type = 'expire' and biz_id = $2
 `, account.AccountID, bizID).Scan(&expired); err != nil {
 		return ForceExpireResult{}, fmt.Errorf("credit: sum force expire ledger: %w", err)
@@ -1014,7 +1014,7 @@ func (s *PostgresStore) selectForceExpireGrants(ctx context.Context, tx pgx.Tx, 
 	if grantID != "" {
 		var status, kind string
 		err := tx.QueryRow(ctx, `
-select status, grant_kind from credit.credit_grant
+select status, grant_kind from credit_grant
 where account_id = $1 and grant_id = $2
 for update
 `, accountID, grantID).Scan(&status, &kind)
@@ -1036,7 +1036,7 @@ for update
 
 	query := `
 select grant_id, available_amount::text, (available_amount > 0), expires_at
-from credit.credit_grant
+from credit_grant
 where account_id = $1 and grant_kind = 'expiring'
   and status in ('active', 'exhausted') and available_amount > 0`
 	args := []any{accountID}
@@ -1087,7 +1087,7 @@ select a.account_id, a.owner_type, a.owner_id, a.currency,
        (a.available_amount - l.ledger_available)::numeric(20,4)::text,
        (a.used_amount - l.ledger_used)::numeric(20,4)::text,
        (a.frozen_amount)::numeric(20,4)::text
-from credit.credit_account a
+from credit_account a
 cross join lateral (
   select
     coalesce(sum(case when l.biz_type = 'grant' then l.amount
@@ -1097,7 +1097,7 @@ cross join lateral (
     coalesce(sum(case when l.biz_type not in ('grant', 'revoke', 'expire') and l.direction = -1
                       then l.amount else 0 end), 0)::numeric(20,4) as ledger_used,
     count(*)::int as entries
-  from credit.credit_ledger l
+  from credit_ledger l
   where l.account_id = a.account_id
 ) l
 where a.owner_type = $1 and a.owner_id = $2 and a.currency = $3
@@ -1184,7 +1184,7 @@ func (s *PostgresStore) Ledger(ctx context.Context, in LedgerInput) (LedgerPage,
 	query := `
 select tx_id, grant_id, biz_type, biz_id, direction, amount::text,
        balance_after::text, available_after::text, operator_id, reason, created_at
-from credit.credit_ledger
+from credit_ledger
 where account_id = $1`
 	if in.Cursor != nil {
 		query += ` and (created_at, tx_id) < ($2, $3)`

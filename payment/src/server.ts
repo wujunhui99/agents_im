@@ -9,6 +9,7 @@ const PORT = Number(process.env.PORT || 8787);
 const PRODUCT_ID = process.env.WAFFO_PRODUCT_ID || "PROD_25HcDbzbecEpeF9vAC8aaU";
 const WEBHOOK_ENV = (process.env.WAFFO_WEBHOOK_ENV || "test") as "test" | "prod";
 const CREDIT_ADMIN_URL = process.env.CREDIT_ADMIN_URL || "http://127.0.0.1:18092";
+const CREDIT_ADMIN_URL_UAT = process.env.CREDIT_ADMIN_URL_UAT || CREDIT_ADMIN_URL;
 const CREDIT_ADMIN_TOKEN = process.env.CREDIT_ADMIN_TOKEN || "";
 const DATA_DIR = process.env.DATA_DIR || "./data";
 const TOPUPS_FILE = `${DATA_DIR}/topups.json`;
@@ -19,6 +20,7 @@ type Topup = {
   buyerIdentity: string;
   buyerEmail: string;
   creditAmount: string;
+  environment: "uat" | "prod";
   status: "pending" | "completed";
   checkoutUrl?: string;
   orderId?: string;
@@ -59,6 +61,7 @@ app.post("/api/payments/checkout", express.json(), async (req, res) => {
     const buyerIdentity = String(req.body?.buyer_identity || "").trim();
     const buyerEmail = String(req.body?.buyer_email || "").trim();
     const creditAmount = String(req.body?.credit_amount || "10").trim();
+    const environment = req.body?.environment === "uat" ? "uat" : "prod";
     if (!buyerIdentity) return res.status(400).json({ error: "buyer_identity is required" });
     if (!/^\d+(\.\d{1,2})?$/.test(creditAmount)) return res.status(400).json({ error: "invalid credit_amount" });
 
@@ -72,7 +75,7 @@ app.post("/api/payments/checkout", express.json(), async (req, res) => {
       successUrl: process.env.SUCCESS_URL || "http://localhost:8788/payment/success",
     });
     const topup: Topup = {
-      id, buyerIdentity, buyerEmail, creditAmount, status: "pending",
+      id, buyerIdentity, buyerEmail, creditAmount, environment, status: "pending",
       checkoutUrl: result.checkoutUrl, createdAt: new Date().toISOString(),
     };
     topups.push(topup);
@@ -113,7 +116,8 @@ app.post("/api/payments/webhook", express.raw({ type: "application/json" }), asy
       const topup = topups.find((t) => t.id === topupId);
       if (!topup) return res.status(404).json({ error: "topup_not_found" });
       if (topup.status !== "completed") {
-        const grant = await fetch(`${CREDIT_ADMIN_URL}/admin/credit/grant`, {
+        const creditBase = topup.environment === "uat" ? CREDIT_ADMIN_URL_UAT : CREDIT_ADMIN_URL;
+        const grant = await fetch(`${creditBase}/admin/credit/grant`, {
           method: "POST",
           headers: { "Content-Type": "application/json", "X-Admin-Token": CREDIT_ADMIN_TOKEN },
           body: JSON.stringify({

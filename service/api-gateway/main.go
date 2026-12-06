@@ -13,6 +13,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
@@ -137,6 +138,16 @@ func run(configFile string) {
 			return readiness.Checks(r.Context())
 		}),
 		"metrics": observability.PrivateMetricsHandler(),
+		// Runtime feature flags. ConfigMap/env decides what UAT may expose;
+		// production keeps payments off until the release switch is flipped.
+		"features": func(w http.ResponseWriter, _ *http.Request) {
+			enabled := strings.EqualFold(strings.TrimSpace(os.Getenv("FEATURES_PAYMENTS_ENABLED")), "true")
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"payments_enabled": enabled,
+				"environment":      os.Getenv("AGENTS_IM_ENV"),
+			})
+		},
 	}
 	contexts := httpDomainContexts{
 		User:          userCtx,
