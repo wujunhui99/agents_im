@@ -1,3 +1,7 @@
+# 业务 Pod 不再使用 hostNetwork（issue #704），这些 Service 的 ClusterIP DNS
+# 就是服务间与 Ingress 的唯一访问路径；selector/targetPort 必须与 Deployment
+# 的 app label / containerPort 对齐（verify-deploy-static.sh 会校验）。
+#
 # 边缘拆成两个 Service：
 #   api-gateway        — 无状态 REST BFF，8080，给 ingress 的其余路径用；
 #   msg-gateway        — WS/健康面，8084，给 ingress /ws 用；

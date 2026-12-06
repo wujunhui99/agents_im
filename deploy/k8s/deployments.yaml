@@ -1,4 +1,18 @@
 
+# agents-im 业务 Deployments。
+#
+# 零停机姿态（issue #704）：
+#   - 所有业务 Deployment 都是 rollingUpdate(maxUnavailable=0, maxSurge=1,
+#     minReadySeconds>=10) + preStop(sleep 5) + terminationGracePeriodSeconds 30；
+#   - 不使用 hostNetwork：进程只监听 Pod 网络，Service/Ingress 通过 ClusterIP
+#     DNS 访问。新 Pod 可以先启动、Ready 后才被加入 endpoints，旧 Pod 继续服务；
+#   - replicas 保持 1：单节点 2C4G 上滚动期只多一个 Pod；发布脚本
+#     (scripts/deploy-k3s.sh) 默认逐个 Deployment 滚动，不会同时翻倍；
+#   - strategy 必须写在各 Deployment 里，不要在 kustomization.yaml patch
+#     /spec/strategy（会在渲染期覆盖这里的值）。
+# agents-im-minio-proxy 已彻底删除（MinIO 已迁入 k8s，agents-im-minio Service
+# 直接指向 app: minio）。
+
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -6,8 +20,14 @@ metadata:
   namespace: agents-im
 spec:
   replicas: 1
+  # 零停机滚动：新 Pod 先起来并 Ready，再摘掉旧 Pod；单节点同一时刻只多一个 Pod。
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  # Ready 后至少稳定 10s 才算 Available，避免刚 Ready 又崩的 Pod 成为唯一后端。
+  minReadySeconds: 10
   selector:
     matchLabels:
       app: identity-rpc
@@ -16,12 +36,16 @@ spec:
       labels:
         app: identity-rpc
     spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
+      # 给 Service/Ingress 摘除 endpoint 的时间，避免请求打到正在退出的 Pod。
+      terminationGracePeriodSeconds: 30
       containers:
         - name: identity-rpc
           image: ghcr.io/wujunhui99/agents_im/identity-rpc:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           resources:
             requests:
               cpu: 20m
@@ -64,8 +88,14 @@ metadata:
   namespace: agents-im
 spec:
   replicas: 1
+  # 零停机滚动：新 Pod 先起来并 Ready，再摘掉旧 Pod；单节点同一时刻只多一个 Pod。
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  # Ready 后至少稳定 10s 才算 Available，避免刚 Ready 又崩的 Pod 成为唯一后端。
+  minReadySeconds: 10
   selector:
     matchLabels:
       app: social-rpc
@@ -74,12 +104,16 @@ spec:
       labels:
         app: social-rpc
     spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
+      # 给 Service/Ingress 摘除 endpoint 的时间，避免请求打到正在退出的 Pod。
+      terminationGracePeriodSeconds: 30
       containers:
         - name: social-rpc
           image: ghcr.io/wujunhui99/agents_im/social-rpc:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           resources:
             requests:
               cpu: 20m
@@ -122,8 +156,14 @@ metadata:
   namespace: agents-im
 spec:
   replicas: 1
+  # 零停机滚动：新 Pod 先起来并 Ready，再摘掉旧 Pod；单节点同一时刻只多一个 Pod。
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  # Ready 后至少稳定 10s 才算 Available，避免刚 Ready 又崩的 Pod 成为唯一后端。
+  minReadySeconds: 10
   selector:
     matchLabels:
       app: msg-rpc
@@ -132,12 +172,16 @@ spec:
       labels:
         app: msg-rpc
     spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
+      # 给 Service/Ingress 摘除 endpoint 的时间，避免请求打到正在退出的 Pod。
+      terminationGracePeriodSeconds: 30
       containers:
         - name: msg-rpc
           image: ghcr.io/wujunhui99/agents_im/msg-rpc:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           resources:
             requests:
               cpu: 20m
@@ -147,10 +191,14 @@ spec:
               memory: 256Mi
           args: ["-f", "/config/msg-rpc.yaml"]
           env:
-            # RoutedFlake (msg_id) 机器号。单副本下常量 "0" 即唯一。
-            # ⚠️ 扩副本(replicas≥2)前必须改为 StatefulSet + 注入 POD_NAME 让
-            #    ResolveMachineID 按 pod ordinal 发号,并删掉本常量,否则多副本
-            #    同毫秒静默撞 ID。见 docs/design-docs/snowflake-id-generation.md。
+            # RoutedFlake (msg_id) 机器号。稳态 replicas=1，常量 "0" 唯一。
+            # ⚠️ 滚动更新期间 maxSurge=1 会让旧/新两个 Pod 短暂并存，两者都用
+            #    机器号 0：同一毫秒各自从 sequence 0 发号时理论上可能撞 ID。
+            #    messages.message_id 是主键，撞了是一条写入报错（不会静默覆盖），
+            #    但仍是已知残留风险；彻底修法是改 StatefulSet + 注入 POD_NAME
+            #    按 ordinal 发号并删掉本常量。见
+            #    docs/design-docs/snowflake-id-generation.md 与
+            #    docs/deployment-k3s-pitfalls.md「零停机滚动的残留风险」。
             - name: AGENTS_IM_SNOWFLAKE_MACHINE_ID
               value: "0"
             # GOGC=200：用更多堆换更少的 GC CPU（issue #704 perf round2）。
@@ -187,69 +235,17 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: agents-im-minio-proxy
-  namespace: agents-im
-spec:
-  # Retired: MinIO migrated into k8s; agents-im-minio Service now targets app: minio.
-  # Kept at replicas 0 so Drone apply stays idempotent with the migrated state.
-  replicas: 0
-  # hostNetwork + a fixed host port: two pods on the single node would collide,
-  # so this stays Recreate even though web (the only non-hostNetwork workload)
-  # rolls. Declared here rather than patched in kustomization.yaml.
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: agents-im-minio-proxy
-  template:
-    metadata:
-      labels:
-        app: agents-im-minio-proxy
-    spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
-      containers:
-        - name: socat
-          image: alpine/socat:1.8.0.3
-          imagePullPolicy: IfNotPresent
-          resources:
-            requests:
-              cpu: 5m
-              memory: 8Mi
-            limits:
-              cpu: 50m
-              memory: 32Mi
-          args:
-            - tcp-listen:19000,fork,reuseaddr,bind=0.0.0.0
-            - tcp-connect:127.0.0.1:9000
-          ports:
-            - name: http
-              containerPort: 19000
-          livenessProbe:
-            tcpSocket:
-              port: http
-            initialDelaySeconds: 10
-            periodSeconds: 10
-          readinessProbe:
-            tcpSocket:
-              port: http
-            initialDelaySeconds: 5
-            periodSeconds: 10
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
   name: web
   namespace: agents-im
 spec:
-  # The web image is a stateless nginx serving the built SPA: it has no
-  # hostNetwork/host port and no persistent volume, so two pods can coexist and
-  # a rolling update can keep one Ready pod behind Traefik at all times.
+  # The web image is a stateless nginx serving the built SPA: no host port and
+  # no persistent volume, so two pods can coexist and a rolling update can keep
+  # one Ready pod behind Traefik at all times.
   #
-  # `Recreate` here deleted the only pod before the replacement could pull,
-  # start and pass readiness. Service/web then had zero endpoints and Traefik
-  # answered `no available server` for uat.agtim.xyz and agtim.xyz until the new
-  # pod became Ready. Both hosts share this single Deployment.
+  # `Recreate` here used to delete the only pod before the replacement could
+  # pull, start and pass readiness. Service/web then had zero endpoints and
+  # Traefik answered `no available server` for uat.agtim.xyz and agtim.xyz
+  # until the new pod became Ready. Both hosts share this single Deployment.
   #
   # replicas stays 1 (small single node); maxSurge only runs a second pod for
   # the duration of a rollout.
@@ -270,10 +266,16 @@ spec:
       labels:
         app: web
     spec:
+      # 给 Service/Ingress 摘除 endpoint 的时间，避免请求打到正在退出的 Pod。
+      terminationGracePeriodSeconds: 30
       containers:
         - name: web
           image: ghcr.io/wujunhui99/agents_im/web:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           resources:
             requests:
               cpu: 10m
@@ -314,8 +316,14 @@ metadata:
   namespace: agents-im
 spec:
   replicas: 1
+  # 零停机滚动：新 Pod 先起来并 Ready，再摘掉旧 Pod；单节点同一时刻只多一个 Pod。
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  # Ready 后至少稳定 10s 才算 Available，避免刚 Ready 又崩的 Pod 成为唯一后端。
+  minReadySeconds: 10
   selector:
     matchLabels:
       app: admin-rpc
@@ -324,12 +332,16 @@ spec:
       labels:
         app: admin-rpc
     spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
+      # 给 Service/Ingress 摘除 endpoint 的时间，避免请求打到正在退出的 Pod。
+      terminationGracePeriodSeconds: 30
       containers:
         - name: admin-rpc
           image: ghcr.io/wujunhui99/agents_im/admin-rpc:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           resources:
             requests:
               cpu: 20m
@@ -372,8 +384,14 @@ metadata:
   namespace: agents-im
 spec:
   replicas: 1
+  # 零停机滚动：新 Pod 先起来并 Ready，再摘掉旧 Pod；单节点同一时刻只多一个 Pod。
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  # Ready 后至少稳定 10s 才算 Available，避免刚 Ready 又崩的 Pod 成为唯一后端。
+  minReadySeconds: 10
   selector:
     matchLabels:
       app: resource-rpc
@@ -382,12 +400,16 @@ spec:
       labels:
         app: resource-rpc
     spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
+      # 给 Service/Ingress 摘除 endpoint 的时间，避免请求打到正在退出的 Pod。
+      terminationGracePeriodSeconds: 30
       containers:
         - name: resource-rpc
           image: ghcr.io/wujunhui99/agents_im/resource-rpc:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           resources:
             requests:
               cpu: 20m
@@ -397,10 +419,12 @@ spec:
               memory: 256Mi
           args: ["-f", "/config/resource-rpc.yaml"]
           env:
-            # RoutedFlake (media_id) 机器号。单副本下常量 "0" 即唯一；media 与 msg 是
-            # 独立 ID 空间，两者都给 "0" 互不碰撞。
-            # ⚠️ 扩副本(replicas≥2)前必须改为 StatefulSet + 注入 POD_NAME 让
-            #    ResolveMachineID 按 pod ordinal 发号，否则多副本同毫秒会静默撞 ID。
+            # RoutedFlake (media_id) 机器号。稳态 replicas=1，常量 "0" 唯一；
+            # media 与 msg 是独立 ID 空间，两者都给 "0" 互不碰撞。
+            # ⚠️ 滚动更新期间 maxSurge=1 会让旧/新两个 Pod 短暂并存，两者都用
+            #    机器号 0：同一毫秒各自从 sequence 0 发号时理论上可能撞 ID。
+            #    media_id 是主键，撞了是一条写入报错（不会静默覆盖），但仍是已知
+            #    残留风险；彻底修法是改 StatefulSet + 注入 POD_NAME 按 ordinal 发号。
             - name: AGENTS_IM_SNOWFLAKE_MACHINE_ID
               value: "0"
           envFrom:
@@ -436,11 +460,17 @@ metadata:
   name: api-gateway
   namespace: agents-im
 spec:
-  # 无状态 REST BFF：不持有连接/会话状态，可提高副本数。单节点 + hostNetwork
-  # 时 8080 每节点只能起一个；多副本需多节点或关闭 hostNetwork。
+  # 无状态 REST BFF：不持有连接/会话状态。单节点 2C4G 下 replicas 固定 1，
+  # 滚动期 maxSurge=1 只多一个 Pod，不常驻双副本。
   replicas: 1
+  # 零停机滚动：新 Pod 先起来并 Ready，再摘掉旧 Pod；单节点同一时刻只多一个 Pod。
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  # Ready 后至少稳定 10s 才算 Available，避免刚 Ready 又崩的 Pod 成为唯一后端。
+  minReadySeconds: 10
   selector:
     matchLabels:
       app: api-gateway
@@ -449,15 +479,19 @@ spec:
       labels:
         app: api-gateway
     spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
       # Admin HTTP API (including /admin/config/*) runs in this Deployment;
       # the read-only ConfigMap/Secret Role is bound to this ServiceAccount.
       serviceAccountName: agents-im-admin
+      # 给 Service/Ingress 摘除 endpoint 的时间，避免请求打到正在退出的 Pod。
+      terminationGracePeriodSeconds: 30
       containers:
         - name: api-gateway
           image: ghcr.io/wujunhui99/agents_im/api-gateway:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           resources:
             requests:
               cpu: 50m
@@ -520,10 +554,18 @@ metadata:
   name: msg-gateway
   namespace: agents-im
 spec:
-  # 有状态：进程内 WS 连接注册表，单实例。扩副本需要跨实例连接路由。
+  # 有状态：进程内 WS 连接注册表，稳态单实例。滚动期 maxSurge=1 会短暂有两个
+  # Pod：每个 Pod 只投递自己的连接，msg-rpc 经 msg-gateway-headless 向所有 Pod
+  # 广播，因此并存期间不会丢推送；扩到常驻多副本仍需要跨实例连接路由/粘性。
   replicas: 1
+  # 零停机滚动：新 Pod 先起来并 Ready，再摘掉旧 Pod；单节点同一时刻只多一个 Pod。
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  # Ready 后至少稳定 10s 才算 Available，避免刚 Ready 又崩的 Pod 成为唯一后端。
+  minReadySeconds: 10
   selector:
     matchLabels:
       app: msg-gateway
@@ -532,12 +574,16 @@ spec:
       labels:
         app: msg-gateway
     spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
+      # 给 Service/Ingress 摘除 endpoint 的时间，避免请求打到正在退出的 Pod。
+      terminationGracePeriodSeconds: 30
       containers:
         - name: msg-gateway
           image: ghcr.io/wujunhui99/agents_im/msg-gateway:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           resources:
             requests:
               cpu: 50m
@@ -589,8 +635,14 @@ metadata:
 spec:
   # 无状态 HTTP 服务；单实例即可（OAuth token 表在 PG）。
   replicas: 1
+  # 零停机滚动：新 Pod 先起来并 Ready，再摘掉旧 Pod；单节点同一时刻只多一个 Pod。
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  # Ready 后至少稳定 10s 才算 Available，避免刚 Ready 又崩的 Pod 成为唯一后端。
+  minReadySeconds: 10
   selector:
     matchLabels:
       app: oauth
@@ -599,12 +651,16 @@ spec:
       labels:
         app: oauth
     spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
+      # 给 Service/Ingress 摘除 endpoint 的时间，避免请求打到正在退出的 Pod。
+      terminationGracePeriodSeconds: 30
       containers:
         - name: oauth
           image: ghcr.io/wujunhui99/agents_im/oauth:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           resources:
             requests:
               cpu: 20m
@@ -650,8 +706,14 @@ metadata:
 spec:
   # 无状态 MCP 2026-07-28；限流桶与 MCP 本身都在进程内，单副本。
   replicas: 1
+  # 零停机滚动：新 Pod 先起来并 Ready，再摘掉旧 Pod；单节点同一时刻只多一个 Pod。
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  # Ready 后至少稳定 10s 才算 Available，避免刚 Ready 又崩的 Pod 成为唯一后端。
+  minReadySeconds: 10
   selector:
     matchLabels:
       app: mcp-gateway
@@ -660,12 +722,16 @@ spec:
       labels:
         app: mcp-gateway
     spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
+      # 给 Service/Ingress 摘除 endpoint 的时间，避免请求打到正在退出的 Pod。
+      terminationGracePeriodSeconds: 30
       containers:
         - name: mcp-gateway
           image: ghcr.io/wujunhui99/agents_im/mcp-gateway:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           resources:
             requests:
               cpu: 20m
@@ -709,10 +775,17 @@ metadata:
   name: credit
   namespace: agents-im
 spec:
-  # 无状态（状态全在 PostgreSQL）；Recreate 与其它服务保持一致，避免滚动时双写。
+  # 无状态（状态全在 PostgreSQL），可安全滚动：新 Pod Ready 后旧 Pod 才退出；
+  # 短窗口内两个 Pod 可能同时在线，但写路径以 PG 事务/主键为准，无进程内双写状态。
   replicas: 1
+  # 零停机滚动：新 Pod 先起来并 Ready，再摘掉旧 Pod；单节点同一时刻只多一个 Pod。
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  # Ready 后至少稳定 10s 才算 Available，避免刚 Ready 又崩的 Pod 成为唯一后端。
+  minReadySeconds: 10
   selector:
     matchLabels:
       app: credit
@@ -721,12 +794,16 @@ spec:
       labels:
         app: credit
     spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
+      # 给 Service/Ingress 摘除 endpoint 的时间，避免请求打到正在退出的 Pod。
+      terminationGracePeriodSeconds: 30
       containers:
         - name: credit
           image: ghcr.io/wujunhui99/agents_im/credit:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           resources:
             requests:
               cpu: 20m

@@ -43,7 +43,7 @@ EXTERNAL_MIDDLEWARE=1 ADMIN_BOOTSTRAP_PASSWORD='[REDACTED]' ./scripts/bootstrap-
 
 `deploy-main` 使用 `DRONE_DEPLOY_LOCAL=1`：Drone runner 容器通过 host volume 访问 `/opt/agents-im` 和 `/etc/rancher/k3s/k3s.yaml`，把仓库同步到 `/opt/agents-im/repo` 后在 runner host 上调用 `scripts/ci/drone-deploy.sh` 与 `scripts/deploy-k3s.sh`。历史 SSH 同步分支已经退役。
 
-后端构建按 detector 选中的服务发布 `<service>:<sha>`，每个镜像只包含一个 Go binary；4 核 runner 默认最多并行 4 个 build。BuildKit builder/Go cache 在宿主持久化；`main` 热路径不导出 backend `mode=max` registry cache。部署按 provider RPC → `user-rpc` → API/worker 分波次渲染、应用并等待，每批默认最多 4 个（`DEPLOY_ROLLOUT_PARALLELISM`），避免单节点同时拉取全部镜像以及启动依赖竞态。除 `web` 外所有 Deployment 都是 `Recreate`（`hostNetwork` + 单节点固定端口，第二个 Pod 会端口冲突）；`web` 是唯一非 `hostNetwork` 工作负载，使用 `RollingUpdate`（`maxUnavailable: 0`、`maxSurge: 1`、`minReadySeconds: 10`），因为 `web` 同时是生产 `agtim.xyz` 和 UAT `uat.agtim.xyz` 的 `/` 后端，`Recreate` 会让 Traefik 返回 `no available server`。
+后端构建按 detector 选中的服务发布 `<service>:<sha>`，每个镜像只包含一个 Go binary；4 核 runner 默认最多并行 4 个 build。BuildKit builder/Go cache 在宿主持久化；`main` 热路径不导出 backend `mode=max` registry cache。部署按 provider RPC → identity-rpc → API/worker 分波次渲染、应用并等待，**默认每批只滚动 1 个 Deployment**（`DEPLOY_ROLLOUT_PARALLELISM=1`）：所有业务 Deployment 都是 `RollingUpdate`（`maxUnavailable: 0`、`maxSurge: 1`、`minReadySeconds: 10`），并行多批会在 2C4G 单节点上同时多出多个 Pod，可能触发 OOM。`publishNotReadyAddresses` 的 `msg-gateway-headless` 让滚动期两个 msg-gateway Pod 都能收到下行广播。除 `web` 外所有业务 Deployment 也不再使用 `hostNetwork`，Service/Ingress 走 ClusterIP DNS，因此新 Pod 可以先启动并 Ready，再摘掉旧 Pod；`agents-im-minio-proxy` 已随 MinIO 迁入集群而删除。
 
 必须存在的 Drone secret 名称：
 
@@ -124,11 +124,49 @@ postgres ClusterIP + `--network host`），再调用 `deploy-k3s.sh` 且传入 `
 ```bash
 kubectl -n agents-im get deploy,pod,svc,ingress
 kubectl -n agents-im rollout status deploy/web
-kubectl -n agents-im logs deploy/msg-api --tail=100
+kubectl -n agents-im get endpoints web identity-rpc api-gateway msg-gateway
+kubectl -n agents-im logs deploy/msg-rpc --tail=100
 bash scripts/drone-watch.sh
 ```
 
 CI 绿不等于 runtime 绿。影响线上行为的变更合入后，至少核验相关 rollout、日志和一条真实 API/WS smoke 证据。
+
+## Zero-downtime rollout（issue #704）
+
+所有业务 Deployment（`identity-rpc`、`social-rpc`、`msg-rpc`、`api-gateway`、`msg-gateway`、
+`oauth`、`admin-rpc`、`resource-rpc`、`credit`、`mcp-gateway`、`web`）统一使用：
+
+```yaml
+strategy:
+  type: RollingUpdate
+  rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+minReadySeconds: 10
+# pod spec
+terminationGracePeriodSeconds: 30
+# container
+lifecycle: { preStop: { exec: { command: ["sleep", "5"] } } }
+```
+
+发布顺序（`scripts/deploy-k3s.sh` 的波次）：
+
+1. `social-rpc` / `msg-rpc` / `resource-rpc` / `admin-rpc`（互相独立）；
+2. `identity-rpc`（启动 backfill 依赖这些 provider）；
+3. 其余应用（`api-gateway`、`msg-gateway`、`oauth`、`mcp-gateway`、`credit`、`web`）。
+
+每个波次内部默认串行（`DEPLOY_ROLLOUT_PARALLELISM=1`），单节点同一时刻只多 1 个 Pod。
+迁移在 `deploy-k3s.sh` 的 `apply_manifests` 之前完成（Drone 路径先跑迁移再传
+`SKIP_MIGRATIONS=true`），新 Pod 不会对着半迁移的 schema 启动。
+
+滚动窗口验证（不要只看 `kubectl get deploy`）：
+
+```bash
+kubectl -n agents-im get endpoints <service> -w   # 始终至少 1 个 ready address
+kubectl -n agents-im rollout status deploy/<service> --timeout=180s
+kubectl -n agents-im get pods -l app=<service> -w
+```
+
+回滚：`kubectl -n agents-im rollout undo deploy/<service>`（RollingUpdate 下同样零停机）；
+必要时用上一个镜像 tag 重新走一次滚动，不需要改回 `Recreate`。
 
 ## Manual Render
 

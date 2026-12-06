@@ -142,17 +142,13 @@ spec:
         - image: ghcr.io/wujunhui99/agents_im/social-rpc:__IMAGE_TAG_REQUIRED__
           name: social-rpc
 ---
-apiVersion: apps/v1
-kind: Deployment
+apiVersion: v1
+kind: ConfigMap
 metadata:
-  name: agents-im-minio-proxy
+  name: agents-im-config
   namespace: agents-im
-spec:
-  template:
-    spec:
-      containers:
-        - name: socat
-          image: alpine/socat:1.8.0.3
+data:
+  AGENTS_IM_ENV: production
 ---
 apiVersion: v1
 kind: Service
@@ -266,8 +262,20 @@ if ! grep -Fq "delete ingress agents-im-prometheus --ignore-not-found=true" "${C
   exit 1
 fi
 
-if ! grep -Fq "name: agents-im-minio-proxy" "${CALL_LOG}"; then
-  echo "expected non-application Deployment manifests to still be applied" >&2
+if ! grep -Fq "name: agents-im-config" "${CALL_LOG}"; then
+  echo "expected non-application resources to still be applied" >&2
+  cat "${CALL_LOG}" >&2
+  exit 1
+fi
+
+if ! grep -Fq "delete deployment agents-im-minio-proxy --ignore-not-found=true" "${CALL_LOG}"; then
+  echo "deploy must prune the retired minio-proxy Deployment with a tombstone" >&2
+  cat "${CALL_LOG}" >&2
+  exit 1
+fi
+
+if grep -Fq "name: agents-im-minio-proxy" "${CALL_LOG}"; then
+  echo "retired Deployment/agents-im-minio-proxy must not be rendered or applied" >&2
   cat "${CALL_LOG}" >&2
   exit 1
 fi
@@ -450,9 +458,9 @@ if grep -Fq "identity-rpc=new-message-sha" "${CALL_LOG}"; then
   exit 1
 fi
 
-# Application Recreate rollouts must run in dependency waves: provider RPCs,
-# then identity-rpc, then API/worker services. Each wave is rendered independently
-# so the full manifest apply cannot start every application at once.
+# Application rollouts must run in dependency waves: provider RPCs, then
+# identity-rpc, then API/worker services. Each wave is rendered independently and
+# the default parallelism is 1, so a 2C4G node only runs one maxSurge pod at a time.
 : >"${CALL_LOG}"
 FAKE_KUBECTL_LOG="${CALL_LOG}" \
 NAMESPACE=agents-im \

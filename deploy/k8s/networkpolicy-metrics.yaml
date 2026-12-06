@@ -4,9 +4,9 @@
 # PrivateMetricsHandler 也会对非集群来源返回 404。这层 NetworkPolicy 是
 # 纵深防御：把 api-gateway / mcp-gateway 的入站限制在监控、路由和本命名空间。
 #
-# 注意：两个 Deployment 目前是 hostNetwork: true，k3s/kube-router 对
-# hostNetwork Pod 的 NetworkPolicy 执行不完整；该策略在去掉 hostNetwork
-# 后才会完整生效，因此不能把它当作 /metrics 唯一的隔离手段。
+# 两个 Deployment 已不使用 hostNetwork（issue #704 零停机滚动），k3s/kube-router
+# 对 Pod 网络的 NetworkPolicy 完整生效；进程内 PrivateMetricsHandler 仍是第一层，
+# 这层是纵深防御。
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

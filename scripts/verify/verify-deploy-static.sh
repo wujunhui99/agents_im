@@ -540,14 +540,19 @@ assert_present "-q" deploy/k8s/kustomization.yaml -- "networkpolicy-metrics.yaml
 assert_present "-qF" deploy/k8s/networkpolicy-metrics.yaml -- \
   "kind: NetworkPolicy" "api-gateway" "mcp-gateway" "monitoring" "middleware" "8080" "8090"
 
-# --- deploy script smoke gates + web rollout availability gate ---
-# Regression: Deployment/web used `strategy: Recreate` with replicas: 1 while it
-# is the `/` backend of both agtim.xyz and uat.agtim.xyz. Every web rollout
-# deleted the only pod before its replacement was Ready, so Service/web had zero
-# endpoints and Traefik served the plain-text `no available server` page until
-# the new pod passed readiness.
+# --- zero-downtime rollout gates ---
+# Every application Deployment must be able to run a replacement pod next to the
+# old one: no hostNetwork (two pods cannot share a fixed host port on the single
+# node) and RollingUpdate with maxUnavailable: 0 so Service endpoints never reach
+# zero while the new pod pulls, starts and passes readiness.
+#
+# Regression this gate exists for: all non-web Deployments used to be
+# `hostNetwork: true` + `Recreate`. Every release deleted the only pod first, so
+# Traefik answered `no available server` for the public hosts until the new pod
+# became Ready (issue #704).
 python3 - <<'PY'
 import json
+import re
 import sys
 import yaml
 
@@ -559,11 +564,38 @@ def fail(message):
     sys.exit(1)
 
 
+def pod_spec(deployment):
+    return (
+        (deployment.get("spec") or {})
+        .get("template", {})
+        .get("spec", {})
+    )
+
+
+def container_for(deployment, name):
+    containers = pod_spec(deployment).get("containers") or []
+    return next((item for item in containers if item.get("name") == name), None)
+
+
+def port_numbers(container):
+    numbers = {}
+    for port in container.get("ports") or []:
+        numbers[port.get("name") or str(port.get("containerPort"))] = port.get("containerPort")
+    return numbers
+
+
 with open("scripts/services.json", encoding="utf-8") as f:
     registry = json.load(f)
 web_service = registry["web"]
-backend = {item["name"] for item in registry["backend"]}
-apps = backend | {web_service}
+backend = [item["name"] for item in registry["backend"]]
+rollable = backend + [web_service]
+if len(rollable) != len(set(rollable)):
+    fail("scripts/services.json contains duplicate service names")
+if "agents-im-minio-proxy" in (registry.get("infra") or []):
+    fail(
+        "scripts/services.json must not list retired agents-im-minio-proxy "
+        "(MinIO moved in-cluster; agents-im-minio selects app: minio)"
+    )
 
 with open("deploy/k8s/deployments.yaml", encoding="utf-8") as f:
     docs = [doc for doc in yaml.safe_load_all(f) if doc]
@@ -574,59 +606,131 @@ deployments = {
     if doc.get("kind") == "Deployment"
 }
 
-for service in sorted(apps):
+if "agents-im-minio-proxy" in deployments:
+    fail(
+        "Deployment/agents-im-minio-proxy is retired and must be deleted from "
+        "deployments.yaml (the socat proxy is gone; agents-im-minio selects app: minio)"
+    )
+unknown = sorted(set(deployments) - set(rollable))
+if unknown:
+    fail(
+        f"deployments.yaml contains Deployments outside scripts/services.json: {unknown}; "
+        "every workload here must be a registry service so the rollout gates cover it"
+    )
+
+for service in sorted(rollable):
     deployment = deployments.get(service)
     if deployment is None:
         fail(f"missing Deployment/{service} in deployments.yaml")
     spec = deployment.get("spec") or {}
     strategy = spec.get("strategy") or {}
-    if service == web_service:
-        # web is the only non-hostNetwork workload, so two pods can coexist and
-        # a rollout can keep a Ready pod behind Traefik the whole time.
-        if strategy.get("type") != "RollingUpdate":
-            fail(
-                f"Deployment/{service} must use RollingUpdate, got {strategy.get('type')!r}: "
-                "Recreate blanks the shared prod+UAT ingress backend (Traefik `no available server`)"
-            )
-        rolling = strategy.get("rollingUpdate") or {}
-        if rolling.get("maxUnavailable") != 0:
-            fail(
-                f"Deployment/{service} rollingUpdate.maxUnavailable = {rolling.get('maxUnavailable')!r}, "
-                "want 0 so the old pod stays until the new one is Ready"
-            )
-        if rolling.get("maxSurge") != 1:
-            fail(
-                f"Deployment/{service} rollingUpdate.maxSurge = {rolling.get('maxSurge')!r}, "
-                "want 1 so exactly one replacement pod is created"
-            )
-        if spec.get("replicas") != 1:
-            fail(
-                f"Deployment/{service} replicas = {spec.get('replicas')!r}, want 1: "
-                "UAT runs on a small single node and must stay cheap"
-            )
-        if int(spec.get("minReadySeconds") or 0) < 10:
-            fail(
-                f"Deployment/{service} minReadySeconds = {spec.get('minReadySeconds')!r}, want >= 10: "
-                "a pod that turns Ready and immediately fails must not become the only backend"
-            )
-    elif strategy.get("type") != "Recreate":
-        # Every other workload is hostNetwork on a single node: a second pod
-        # would collide on the fixed host port, so the old one must stop first.
+    rolling = strategy.get("rollingUpdate") or {}
+    if strategy.get("type") != "RollingUpdate":
         fail(
-            f"Deployment/{service} must use Recreate strategy, got {strategy.get('type')!r} "
-            "(hostNetwork single-node workloads cannot run two pods on one host port)"
+            f"Deployment/{service} must use RollingUpdate, got {strategy.get('type')!r}: "
+            "Recreate deletes the only pod before the replacement is Ready and blanks the Service"
+        )
+    if rolling.get("maxUnavailable") != 0:
+        fail(
+            f"Deployment/{service} rollingUpdate.maxUnavailable = {rolling.get('maxUnavailable')!r}, "
+            "want 0 so the old pod stays until the new one is Ready"
+        )
+    if rolling.get("maxSurge") != 1:
+        fail(
+            f"Deployment/{service} rollingUpdate.maxSurge = {rolling.get('maxSurge')!r}, "
+            "want 1 so a 2C4G node only ever runs one extra pod"
+        )
+    if spec.get("replicas") != 1:
+        fail(
+            f"Deployment/{service} replicas = {spec.get('replicas')!r}, want 1: "
+            "the single-node budget only covers one steady replica"
+        )
+    if int(spec.get("minReadySeconds") or 0) < 5:
+        fail(
+            f"Deployment/{service} minReadySeconds = {spec.get('minReadySeconds')!r}, want >= 5: "
+            "a pod that turns Ready and immediately fails must not take the only endpoint"
         )
 
-for service in sorted(backend):
-    containers = deployments[service].get("spec", {}).get("template", {}).get("spec", {}).get("containers") or []
-    container = next((item for item in containers if item.get("name") == service), None)
+    pod = pod_spec(deployment)
+    if pod.get("hostNetwork") is True:
+        fail(
+            f"Deployment/{service} must not set hostNetwork: true; two pods cannot "
+            "bind the same host port on the single node, so a rolling update deadlocks"
+        )
+    if pod.get("dnsPolicy") == "ClusterFirstWithHostNet":
+        fail(f"Deployment/{service} must not keep dnsPolicy: ClusterFirstWithHostNet")
+    grace = int(pod.get("terminationGracePeriodSeconds") or 0)
+    if grace < 20:
+        fail(
+            f"Deployment/{service} terminationGracePeriodSeconds = {grace}, want >= 20 "
+            "so in-flight requests can drain after the endpoint is removed"
+        )
+
+    container = container_for(deployment, service)
     if not container:
         fail(f"Deployment/{service} missing container {service}")
     if container.get("command") is not None:
         fail(f"Deployment/{service} must use the per-service image entrypoint")
+    for port in container.get("ports") or []:
+        if "hostPort" in port:
+            fail(
+                f"Deployment/{service} declares hostPort {port.get('hostPort')}; a fixed "
+                "host port prevents two pods from coexisting during a rollout"
+            )
+    pre_stop = ((container.get("lifecycle") or {}).get("preStop") or {})
+    command = ((pre_stop.get("exec") or {}).get("command") or [])
+    if not command or command[0] != "sleep":
+        fail(
+            f"Deployment/{service} needs lifecycle.preStop.exec.command: ['sleep', '5'] "
+            "so kube-proxy/Traefik drop the endpoint before the process exits"
+        )
     expected_image = f"ghcr.io/wujunhui99/agents_im/{service}:__IMAGE_TAG_REQUIRED__"
     if container.get("image") != expected_image:
         fail(f"Deployment/{service} must use {expected_image}")
+
+# Every service must still route to the container ports after hostNetwork is
+# gone: the Service selector and targetPort are the only remaining wiring.
+with open("deploy/k8s/services.yaml", encoding="utf-8") as f:
+    service_docs = [doc for doc in yaml.safe_load_all(f) if doc]
+services = {
+    doc.get("metadata", {}).get("name"): doc
+    for doc in service_docs
+    if doc.get("kind") == "Service"
+}
+for service in sorted(rollable):
+    svc = services.get(service)
+    if svc is None:
+        fail(f"missing Service/{service} in services.yaml")
+    selector = (svc.get("spec") or {}).get("selector") or {}
+    if selector.get("app") != service:
+        fail(f"Service/{service} selector must be app: {service}, got {selector!r}")
+    labels = ((deployments[service].get("spec") or {}).get("template") or {}).get("metadata", {}).get("labels") or {}
+    if labels.get("app") != service:
+        fail(f"Deployment/{service} pod labels must be app: {service}, got {labels!r}")
+    container = container_for(deployments[service], service)
+    numbers = port_numbers(container)
+    for port in (svc.get("spec") or {}).get("ports") or []:
+        target = port.get("targetPort")
+        if isinstance(target, int) and target not in numbers.values():
+            fail(f"Service/{service} targetPort {target} is not a containerPort of Deployment/{service}")
+        if isinstance(target, str) and target not in numbers:
+            fail(f"Service/{service} targetPort {target!r} is not a named containerPort of Deployment/{service}")
+
+# msg-rpc broadcasts downlink pushes through the headless Service, so removing
+# hostNetwork must keep that discovery path (one A record per gateway pod).
+headless = services.get("msg-gateway-headless")
+headless_spec = (headless or {}).get("spec") or {}
+if headless is None or headless_spec.get("clusterIP") != "None":
+    fail("services.yaml must keep the clusterIP: None msg-gateway-headless Service")
+if headless_spec.get("publishNotReadyAddresses") is not True:
+    fail("msg-gateway-headless must publish not-ready addresses for push fanout")
+if (headless_spec.get("selector") or {}).get("app") != "msg-gateway":
+    fail("msg-gateway-headless must select app: msg-gateway")
+if not any(
+    port.get("port") == 9101 and port.get("targetPort") == 9101
+    for port in headless_spec.get("ports") or []
+):
+    fail("msg-gateway-headless must expose 9101 -> 9101")
 
 # Readiness must prove the pod can actually serve the SPA: `/` only returns 200
 # when the image contains index.html, and it is the endpoint Traefik forwards to.
@@ -653,6 +757,11 @@ if int((web_container.get("readinessProbe") or {}).get("periodSeconds") or 10) >
         f"Deployment/{web_service} readinessProbe.periodSeconds must be <= 5 "
         "so endpoints recover quickly after a rollout"
     )
+if int(web_spec.get("minReadySeconds") or 0) < 10:
+    fail(
+        f"Deployment/{web_service} minReadySeconds must stay >= 10: "
+        "it is the shared prod+UAT SPA backend"
+    )
 
 # A blanket Deployment patch that rewrites /spec/strategy is applied at render
 # time and silently overrides whatever the manifest declares. That is how web
@@ -669,6 +778,14 @@ for entry in kustomization.get("patches") or []:
         ops = yaml.safe_load(patch_text) or []
     except yaml.YAMLError as exc:
         fail(f"kustomization.yaml contains an unparsable patch: {exc}")
+    if isinstance(ops, dict):
+        # A strategic-merge patch body can inject fields without any json6902 op.
+        if "strategy" in (ops.get("spec") or {}):
+            fail(
+                "kustomization.yaml must not patch Deployment /spec/strategy "
+                "through a strategic-merge patch: it overrides the manifest at render time"
+            )
+        continue
     if not isinstance(ops, list):
         continue
     for op in ops:
@@ -678,12 +795,18 @@ for entry in kustomization.get("patches") or []:
         if path == "/spec/strategy" or path.startswith("/spec/strategy/"):
             fail(
                 "kustomization.yaml must not patch Deployment /spec/strategy "
-                f"({op.get('op')} {path}): it overrides web's RollingUpdate at render time"
+                f"({op.get('op')} {path}): it overrides the manifest at render time"
             )
 
-# With the blanket strategy patch gone, every Deployment rendered by kustomize
-# must declare its strategy explicitly: an undeclared one defaults to
-# RollingUpdate and can strand hostNetwork pods on the single node.
+# Legacy strategic-merge patch lists must not smuggle a strategy in either.
+for entry in kustomization.get("patchesStrategicMerge") or []:
+    if isinstance(entry, dict) and "strategy" in (entry.get("spec") or {}):
+        fail("kustomization.yaml patchesStrategicMerge must not set Deployment strategy")
+    if isinstance(entry, str) and re.search(r"(?m)^\s*strategy:", entry):
+        fail("kustomization.yaml patchesStrategicMerge must not set Deployment strategy")
+
+# With no blanket strategy patch, every Deployment rendered by kustomize must
+# declare its strategy explicitly instead of relying on the RollingUpdate default.
 for resource in kustomization.get("resources") or []:
     if not resource.endswith((".yaml", ".yml")):
         continue
@@ -697,8 +820,109 @@ for resource in kustomization.get("resources") or []:
         if declared not in ("Recreate", "RollingUpdate"):
             fail(
                 f"{resource}: Deployment/{name} must declare spec.strategy.type explicitly "
-                "(kustomization.yaml no longer injects a default strategy)"
+                "(kustomization.yaml does not inject a default strategy)"
             )
+
+# --- UAT overlay: the same guarantees as production ---
+with open("deploy/k8s/uat.yaml", encoding="utf-8") as f:
+    uat_docs = [doc for doc in yaml.safe_load_all(f) if doc]
+uat_deployments = {
+    doc.get("metadata", {}).get("name"): doc
+    for doc in uat_docs
+    if doc.get("kind") == "Deployment"
+}
+expected_uat = {
+    "identity-rpc-uat",
+    "social-rpc-uat",
+    "msg-rpc-uat",
+    "resource-rpc-uat",
+    "api-gateway-uat",
+    "msg-gateway-uat",
+    "oauth-uat",
+    "credit-uat",
+}
+missing_uat = expected_uat - set(uat_deployments)
+extra_uat = set(uat_deployments) - expected_uat
+if missing_uat or extra_uat:
+    fail(f"uat.yaml Deployments drifted: missing={sorted(missing_uat)} extra={sorted(extra_uat)}")
+
+for name, deployment in sorted(uat_deployments.items()):
+    spec = deployment.get("spec") or {}
+    strategy = spec.get("strategy") or {}
+    rolling = strategy.get("rollingUpdate") or {}
+    if strategy.get("type") != "RollingUpdate":
+        fail(
+            f"Deployment/{name} (UAT) must use RollingUpdate, got {strategy.get('type')!r}: "
+            "the *-uat workloads have no hostNetwork and can keep one pod Ready"
+        )
+    if rolling.get("maxUnavailable") != 0 or rolling.get("maxSurge") != 1:
+        fail(
+            f"Deployment/{name} (UAT) must use maxUnavailable: 0, maxSurge: 1, "
+            f"got {rolling!r}"
+        )
+    if int(spec.get("minReadySeconds") or 0) < 5:
+        fail(f"Deployment/{name} (UAT) minReadySeconds must be >= 5")
+    if spec.get("replicas") != 1:
+        fail(f"Deployment/{name} (UAT) replicas must stay 1 (2C4G single node)")
+    pod = pod_spec(deployment)
+    if pod.get("hostNetwork") is True:
+        fail(f"Deployment/{name} (UAT) must not use hostNetwork: true")
+    if int(pod.get("terminationGracePeriodSeconds") or 0) < 20:
+        fail(f"Deployment/{name} (UAT) terminationGracePeriodSeconds must be >= 20")
+    container = (pod.get("containers") or [{}])[0]
+    pre_stop = ((container.get("lifecycle") or {}).get("preStop") or {})
+    command = ((pre_stop.get("exec") or {}).get("command") or [])
+    if not command or command[0] != "sleep":
+        fail(f"Deployment/{name} (UAT) needs a preStop sleep hook")
+
+uat_services = {
+    doc.get("metadata", {}).get("name"): doc
+    for doc in uat_docs
+    if doc.get("kind") == "Service"
+}
+for name, deployment in sorted(uat_deployments.items()):
+    svc = uat_services.get(name)
+    if svc is None:
+        fail(f"missing Service/{name} in uat.yaml")
+    if ((svc.get("spec") or {}).get("selector") or {}).get("app") != name:
+        fail(f"Service/{name} (UAT) selector must be app: {name}")
+    container = ((pod_spec(deployment).get("containers") or [{}])[0])
+    numbers = port_numbers(container)
+    for port in (svc.get("spec") or {}).get("ports") or []:
+        target = port.get("targetPort")
+        if isinstance(target, int) and target not in numbers.values():
+            fail(f"Service/{name} (UAT) targetPort {target} is not a containerPort")
+        if isinstance(target, str) and target not in numbers:
+            fail(f"Service/{name} (UAT) targetPort {target!r} is not a named containerPort")
+
+# --- release ordering: migrations before rollouts, one Deployment at a time ---
+with open("scripts/deploy-k3s.sh", encoding="utf-8") as f:
+    deploy_script = f.read()
+main_match = re.search(r"(?ms)^main\(\) \{\n(.*?)^\}\n", deploy_script)
+if not main_match:
+    fail("scripts/deploy-k3s.sh: cannot locate main() to assert migration ordering")
+main_body = main_match.group(1)
+if "run_migrations" not in main_body or "apply_manifests" not in main_body:
+    fail("scripts/deploy-k3s.sh: main() must run_migrations then apply_manifests")
+if main_body.index("run_migrations") > main_body.index("apply_manifests"):
+    fail(
+        "scripts/deploy-k3s.sh: migrations must finish before any Deployment is "
+        "applied, otherwise a new pod can start against a half-migrated schema"
+    )
+if 'ROLLOUT_PARALLELISM="${DEPLOY_ROLLOUT_PARALLELISM:-1}"' not in deploy_script:
+    fail(
+        "scripts/deploy-k3s.sh: DEPLOY_ROLLOUT_PARALLELISM must default to 1; "
+        "RollingUpdate(maxSurge=1) across parallel waves can double a 2C4G node"
+    )
+if 'delete deployment agents-im-minio-proxy --ignore-not-found=true' not in deploy_script:
+    fail("scripts/deploy-k3s.sh: missing the retired minio-proxy Deployment tombstone")
+
+with open("scripts/ci/drone-deploy.sh", encoding="utf-8") as f:
+    drone_deploy = f.read()
+if "scripts/migrate-postgres.sh" not in drone_deploy or "./scripts/deploy-k3s.sh" not in drone_deploy:
+    fail("scripts/ci/drone-deploy.sh must run migrations and then deploy-k3s.sh")
+if drone_deploy.index("scripts/migrate-postgres.sh") > drone_deploy.index("./scripts/deploy-k3s.sh"):
+    fail("scripts/ci/drone-deploy.sh must run migrations before deploy-k3s.sh")
 PY
 
 # Deployment/web readiness depends on `/` serving the SPA entry document. Pin the
@@ -717,7 +941,7 @@ fi
 if ! grep -q 'ROLLOUT_PROVIDER_WAVE' scripts/deploy-k3s.sh || \
   ! grep -q 'DEPLOY_ROLLOUT_PARALLELISM' scripts/deploy-k3s.sh || \
   ! grep -q 'run_rollout_wave providers' scripts/deploy-k3s.sh; then
-  echo "deploy-k3s.sh must apply Recreate deployments in dependency waves" >&2
+  echo "deploy-k3s.sh must apply application Deployments in dependency waves" >&2
   exit 1
 fi
 if ! grep -q 'ARG SERVICE' Dockerfile || ! grep -q 'COPY --from=backend-builder /out/service /app/service' Dockerfile; then

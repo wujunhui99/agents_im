@@ -46,6 +46,25 @@ Server-side resources (not stored in git):
 The tunnel rule is in `/etc/cloudflared/config.yml` on the server; `uat.agtim.xyz`
 routes to `http://127.0.0.1:80` (Traefik), while production hosts use HTTPS origin.
 
+## Rollout strategy
+
+Every `*-uat` Deployment is `RollingUpdate` with `maxUnavailable: 0`,
+`maxSurge: 1`, `minReadySeconds: 10`, `terminationGracePeriodSeconds: 30` and a
+`preStop: sleep 5` hook, and none uses `hostNetwork`. A UAT release therefore
+starts the replacement pod, waits for `/readyz` (or the gRPC/TCP readiness
+probe) and only then removes the old pod; Service endpoints never reach zero.
+
+Apply/roll one UAT workload at a time on the 2C4G node (a surge adds one pod):
+
+```bash
+kubectl -n agents-im rollout status deploy/<service>-uat --timeout=180s
+kubectl -n agents-im get endpoints <service>-uat -w
+```
+
+`deploy/k8s/uat.yaml` is applied by hand, not by `scripts/deploy-k3s.sh`, so the
+production release waves do not cover it. Use `kubectl apply` on a single
+changed workload when possible.
+
 ## Shared `web` Deployment
 
 UAT does **not** have its own frontend workload. `uat.agtim.xyz/` (and
@@ -56,11 +75,12 @@ Consequences:
 
 - A `web` release changes the SPA for production and UAT at the same time. There
   is no separate UAT frontend version to roll back to.
-- `Deployment/web` now uses `RollingUpdate` with `maxUnavailable: 0`,
-  `maxSurge: 1` and `minReadySeconds: 10`. A web rollout keeps at least one
-  Ready pod behind Traefik, but the release window still touches both hosts: UAT
-  will briefly run the new bundle before production does, or the other way
-  around, depending on which pod the Service balances to.
+- `Deployment/web` uses `RollingUpdate` with `maxUnavailable: 0`,
+  `maxSurge: 1` and `minReadySeconds: 10` (same as the `*-uat` workloads). A web
+  rollout keeps at least one Ready pod behind Traefik, but the release window
+  still touches both hosts: UAT will briefly run the new bundle before
+  production does, or the other way around, depending on which pod the Service
+  balances to.
 - Before this fix the shared Deployment used `Recreate`, so each web release
   deleted the only pod and both hosts answered Traefik's plain-text
   `no available server` for tens of seconds. See
@@ -81,11 +101,16 @@ Do not scale `web` up permanently for UAT: the 2C4G node is the constraint, and
 Measured idle on the 2C4G node:
 
 ```
-7 UAT pods
-requests: 7 x 20m CPU / 64Mi = 140m CPU / 448Mi
-limits:   7 x 200m CPU / 256Mi = 1.4 CPU / 1.75Gi
+8 UAT pods in deploy/k8s/uat.yaml (identity/social/msg-rpc/resource-rpc,
+api-gateway/msg-gateway/oauth/credit)
+requests: 8 x 20m CPU / 64Mi = 160m CPU / 512Mi
+limits:   8 x 200m CPU / 256Mi = 1.6 CPU / 2Gi
 node used: ~2.50GiB -> ~2.57GiB (+~71MiB, page cache included)
 ```
+
+A rolling update adds one surge pod (20m/64Mi request, 200m/256Mi limit) for the
+duration of that rollout; the deploy script defaults to one Deployment at a time
+so UAT and production surges never stack up.
 
 ## Isolation
 
