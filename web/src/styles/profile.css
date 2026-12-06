@@ -348,3 +348,88 @@
   outline: 2px solid var(--md-sys-color-primary);
   outline-offset: 1px;
 }
+
+.me-credit-card {
+  padding: 14px 16px;
+  border: 1px solid rgba(32, 122, 92, 0.14);
+  background:
+    linear-gradient(135deg, rgba(182, 241, 217, 0.55), rgba(232, 245, 238, 0.72)),
+    var(--md-sys-color-surface);
+}
+
+.me-credit-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.me-credit-icon {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  color: var(--md-sys-color-primary);
+  background: color-mix(in srgb, var(--md-sys-color-primary-container), white 24%);
+}
+
+.me-credit-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.me-credit-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.me-credit-title {
+  color: var(--md-sys-color-on-surface);
+  font-size: 16px;
+  font-weight: 750;
+  line-height: 1.25;
+}
+
+.me-credit-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 0 8px;
+  border-radius: var(--md-shape-corner-full);
+  color: var(--md-sys-color-on-primary-container);
+  background: color-mix(in srgb, var(--md-sys-color-primary-container), white 12%);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.me-credit-helper {
+  margin: 4px 0 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.me-credit-action {
+  flex: 0 0 auto;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: var(--md-shape-corner-full);
+  white-space: nowrap;
+}
+
+@media (max-width: 420px) {
+  .me-credit-main {
+    flex-wrap: wrap;
+  }
+
+  .me-credit-action {
+    width: 100%;
+    justify-content: center;
+    margin-top: 2px;
+  }
+}

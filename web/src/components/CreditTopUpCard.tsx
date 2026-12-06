@@ -47,13 +47,26 @@ export function CreditTopUpCard({ profile }: CreditTopUpCardProps) {
 
   return (
     <Card className="me-credit-card">
-      <div className="me-credit-row">
-        <div>
-          <strong>{t('me.credit.title')}</strong>
-          <p className="me-language-helper">{t('me.credit.helper')}</p>
+      <div className="me-credit-main">
+        <span className="me-credit-icon" aria-hidden>
+          <CreditCard size={22} strokeWidth={2.1} />
+        </span>
+        <div className="me-credit-copy">
+          <div className="me-credit-heading">
+            <strong className="me-credit-title">{t('me.credit.title')}</strong>
+            <span className="me-credit-badge">{t('me.credit.badge')}</span>
+          </div>
+          <p className="me-credit-helper">{t('me.credit.helper')}</p>
           {error ? <p className="form-error" role="alert">{error}</p> : null}
         </div>
-        <Button variant="tonal" size="small" onClick={handleTopUp} disabled={busy} aria-label={t('me.credit.aria')}>
+        <Button
+          variant="tonal"
+          size="small"
+          className="me-credit-action"
+          onClick={handleTopUp}
+          disabled={busy}
+          aria-label={t('me.credit.aria')}
+        >
           <CreditCard size={16} aria-hidden />
           <span>{busy ? t('me.credit.opening') : t('me.credit.action')}</span>
         </Button>
