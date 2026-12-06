@@ -1549,12 +1549,12 @@ describe('WeChat-inspired app shell', () => {
     render(<App initialUser={initialProfile} />);
     await user.click(screen.getByRole('tab', { name: /我的/i }));
 
-    expect(await screen.findByText('20.00 USD')).toBeInTheDocument();
+    expect(await screen.findByText('2000 积分')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '查看 Credit 明细' }));
 
     expect(window.location.pathname).toBe('/me/credit');
     expect(await screen.findByRole('heading', { name: 'Credit' })).toBeInTheDocument();
-    expect(await screen.findByText('+50.00 USD')).toBeInTheDocument();
+    expect(await screen.findByText('+5000 积分')).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /我的/i })).not.toBeInTheDocument();
 
     act(() => {

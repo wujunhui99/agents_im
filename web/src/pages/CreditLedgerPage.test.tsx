@@ -99,9 +99,9 @@ describe('CreditLedgerPage', () => {
     renderPage(createApi([{ items: [grant, spend], next_cursor: '' }]));
 
     const balanceCard = await screen.findByRole('region', { name: '可用余额' });
-    expect(within(balanceCard).getByText('30.00 USD')).toBeInTheDocument();
-    expect(screen.getByText('+50.00 USD')).toBeInTheDocument();
-    expect(screen.getByText('-20.00 USD')).toBeInTheDocument();
+    expect(within(balanceCard).getByText('3000 积分')).toBeInTheDocument();
+    expect(screen.getByText('+5000 积分')).toBeInTheDocument();
+    expect(screen.getByText('-2000 积分')).toBeInTheDocument();
     expect(screen.getByText('收入')).toBeInTheDocument();
     expect(screen.getByText('支出')).toBeInTheDocument();
     expect(screen.getByText('welcome')).toBeInTheDocument();
@@ -113,6 +113,7 @@ describe('CreditLedgerPage', () => {
     expect(screen.getByText('永久')).toBeInTheDocument();
     expect(screen.getByText('即将过期')).toBeInTheDocument();
     expect(screen.getByText('下次过期：2027/01/01')).toBeInTheDocument();
+    expect(screen.getByText('充值积分有效期 36 个月；订阅积分在当前订阅周期结束时过期。')).toBeInTheDocument();
   });
 
   it('loads the next page with the cursor from the first page', async () => {
@@ -125,7 +126,7 @@ describe('CreditLedgerPage', () => {
 
     await user.click(await screen.findByRole('button', { name: '加载更多' }));
 
-    await waitFor(() => expect(screen.getByText('-20.00 USD')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('-2000 积分')).toBeInTheDocument());
     expect(api.getLedger).toHaveBeenLastCalledWith('1001', { limit: 20, cursor: 'cursor_2' });
     expect(screen.queryByRole('button', { name: '加载更多' })).not.toBeInTheDocument();
   });
@@ -149,7 +150,7 @@ describe('CreditLedgerPage', () => {
     expect(alert).toHaveTextContent('无法加载 Credit 明细');
 
     await user.click(screen.getByRole('button', { name: '重试' }));
-    expect(await screen.findByText('+50.00 USD')).toBeInTheDocument();
+    expect(await screen.findByText('+5000 积分')).toBeInTheDocument();
     expect(getLedger).toHaveBeenCalledTimes(2);
   });
 
@@ -161,7 +162,7 @@ describe('CreditLedgerPage', () => {
     );
 
     expect(await screen.findByText('余额加载失败')).toBeInTheDocument();
-    expect(await screen.findByText('+50.00 USD')).toBeInTheDocument();
+    expect(await screen.findByText('+5000 积分')).toBeInTheDocument();
   });
   it('paints the cached page on the first frame and revalidates in the background', async () => {
     writeBalanceSnapshot(profile.user_id, account);
@@ -178,11 +179,11 @@ describe('CreditLedgerPage', () => {
     };
     renderPage(api);
 
-    expect(screen.getByText('30.00 USD')).toBeInTheDocument();
-    expect(screen.getByText('+50.00 USD')).toBeInTheDocument();
+    expect(screen.getByText('3000 积分')).toBeInTheDocument();
+    expect(screen.getByText('+5000 积分')).toBeInTheDocument();
 
     resolveLedger?.({ items: [spend], next_cursor: '' });
-    expect(await screen.findByText('-20.00 USD')).toBeInTheDocument();
+    expect(await screen.findByText('-2000 积分')).toBeInTheDocument();
   });
 
   it('renders skeleton rows instead of a bare loading line on a cold visit', () => {

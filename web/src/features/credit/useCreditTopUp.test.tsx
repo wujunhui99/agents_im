@@ -7,10 +7,12 @@ import { useCreditTopUp } from './useCreditTopUp';
 
 const mocks = vi.hoisted(() => ({
   createCreditCheckout: vi.fn(),
+  createSubscriptionCheckout: vi.fn(),
 }));
 
 vi.mock('../../api/payments', () => ({
   createCreditCheckout: mocks.createCreditCheckout,
+  createSubscriptionCheckout: mocks.createSubscriptionCheckout,
 }));
 
 const profile: UserProfile = {
@@ -38,10 +40,11 @@ function renderTopUp() {
 
 beforeEach(() => {
   mocks.createCreditCheckout.mockReset();
+  mocks.createSubscriptionCheckout.mockReset();
 });
 
 describe('useCreditTopUp', () => {
-  it('creates a checkout and hands the URL to the injected launcher', async () => {
+  it('creates a 100-point direct top-up and hands the URL to the launcher', async () => {
     mocks.createCreditCheckout.mockResolvedValue({
       topup_id: 'topup_1',
       checkout_url: 'https://waffo.test/checkout/1',
@@ -53,28 +56,59 @@ describe('useCreditTopUp', () => {
     });
 
     expect(mocks.createCreditCheckout).toHaveBeenCalledWith(
-      expect.objectContaining({ buyer_identity: '1001', buyer_email: 'alice@example.test', credit_amount: '10' }),
+      expect.objectContaining({
+        buyer_identity: '1001',
+        buyer_email: 'alice@example.test',
+        credit_amount: '100',
+      }),
     );
+    expect(mocks.createSubscriptionCheckout).not.toHaveBeenCalled();
     expect(launchCheckout).toHaveBeenCalledWith('https://waffo.test/checkout/1');
     expect(result.current.busy).toBe(false);
     expect(result.current.error).toBe('');
   });
 
-  it('clears the error and creates a brand-new checkout when retrying after a failure', async () => {
+  it.each([
+    ['starter', 'https://waffo.test/sub/starter'],
+    ['pro', 'https://waffo.test/sub/pro'],
+  ] as const)('creates a %s subscription checkout', async (plan, checkoutUrl) => {
+    mocks.createSubscriptionCheckout.mockResolvedValue({
+      topup_id: `sub_${plan}`,
+      checkout_url: checkoutUrl,
+    });
+    const { result, launchCheckout } = renderTopUp();
+
+    await act(async () => {
+      await result.current.topUp(plan);
+    });
+
+    expect(mocks.createSubscriptionCheckout).toHaveBeenCalledWith(
+      expect.objectContaining({
+        buyer_identity: '1001',
+        buyer_email: 'alice@example.test',
+        plan,
+      }),
+    );
+    expect(mocks.createCreditCheckout).not.toHaveBeenCalled();
+    expect(launchCheckout).toHaveBeenCalledWith(checkoutUrl);
+    expect(result.current.error).toBe('');
+  });
+
+  it('clears the error and creates a brand-new top-up session when retrying after a failure', async () => {
     mocks.createCreditCheckout
       .mockRejectedValueOnce(new Error('checkout failed'))
       .mockResolvedValueOnce({ topup_id: 'topup_2', checkout_url: 'https://waffo.test/checkout/2' });
     const { result, launchCheckout } = renderTopUp();
 
     await act(async () => {
-      await result.current.topUp();
+      await result.current.topUp('topup');
     });
     expect(result.current.error).toBe('无法创建支付，请稍后再试。');
     expect(result.current.busy).toBe(false);
     expect(launchCheckout).not.toHaveBeenCalled();
 
     await act(async () => {
-      await result.current.topUp();
+      await result.current.topUp('topup');
     });
 
     expect(result.current.error).toBe('');
@@ -82,7 +116,28 @@ describe('useCreditTopUp', () => {
     expect(mocks.createCreditCheckout).toHaveBeenCalledTimes(2);
   });
 
-  it('never replays a previous session: every click creates a fresh checkout', async () => {
+  it('creates a fresh subscription session when a subscription attempt fails and is retried', async () => {
+    mocks.createSubscriptionCheckout
+      .mockRejectedValueOnce(new Error('checkout failed'))
+      .mockResolvedValueOnce({ topup_id: 'sub_2', checkout_url: 'https://waffo.test/sub/2' });
+    const { result, launchCheckout } = renderTopUp();
+
+    await act(async () => {
+      await result.current.topUp('starter');
+    });
+    expect(result.current.error).toBe('无法创建支付，请稍后再试。');
+    expect(launchCheckout).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await result.current.topUp('starter');
+    });
+
+    expect(result.current.error).toBe('');
+    expect(mocks.createSubscriptionCheckout).toHaveBeenCalledTimes(2);
+    expect(launchCheckout).toHaveBeenCalledWith('https://waffo.test/sub/2');
+  });
+
+  it('never replays a previous top-up session: every click creates a fresh checkout', async () => {
     mocks.createCreditCheckout
       .mockResolvedValueOnce({ topup_id: 'topup_1', checkout_url: 'https://waffo.test/checkout/1' })
       .mockResolvedValueOnce({ topup_id: 'topup_2', checkout_url: 'https://waffo.test/checkout/2' });

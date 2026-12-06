@@ -12,7 +12,7 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { ListCard } from '../components/ui/ListCard';
 import { useI18n } from '../i18n';
-import { creditAmountWithSign, formatCreditAmount, isCreditIncome } from '../utils/creditFormat';
+import { creditPointsWithSign, formatCreditPointsWithUnit, isCreditIncome } from '../utils/creditFormat';
 
 type CreditLedgerPageProps = {
   profile: UserProfile;
@@ -116,10 +116,10 @@ export function CreditLedgerPage({ profile, creditApi }: CreditLedgerPageProps) 
     }
   }
 
-  const currency = account?.currency || 'USD';
+  const pointsUnit = t('me.credit.pointsUnit');
   const balanceText =
     balanceState === 'ready' && account
-      ? formatCreditAmount(account.available_amount, formatNumber, currency)
+      ? formatCreditPointsWithUnit(account.available_amount, formatNumber, pointsUnit)
       : balanceState === 'error'
         ? '—'
         : t('me.credit.loadingBalance');
@@ -152,11 +152,11 @@ export function CreditLedgerPage({ profile, creditApi }: CreditLedgerPageProps) 
           <div className="credit-balance-split">
             <div>
               <span>{t('me.credit.permanent')}</span>
-              <strong>{formatCreditAmount(account.permanent_available ?? '0', formatNumber, currency)}</strong>
+              <strong>{formatCreditPointsWithUnit(account.permanent_available ?? '0', formatNumber, pointsUnit)}</strong>
             </div>
             <div>
               <span>{t('me.credit.expiring')}</span>
-              <strong>{formatCreditAmount(account.expiring_available ?? '0', formatNumber, currency)}</strong>
+              <strong>{formatCreditPointsWithUnit(account.expiring_available ?? '0', formatNumber, pointsUnit)}</strong>
             </div>
           </div>
         ) : null}
@@ -166,6 +166,7 @@ export function CreditLedgerPage({ profile, creditApi }: CreditLedgerPageProps) 
         <header className="credit-ledger-header">
           <h2 id="credit-ledger-heading">{t('me.credit.ledgerTitle')}</h2>
         </header>
+        <p className="credit-ledger-note">{t('me.credit.ledgerExpiryNote')}</p>
 
         {listState === 'loading' ? (
           <ListCard className="credit-ledger-card" ariaLabel={t('me.credit.ledgerTitle')}>
@@ -227,7 +228,7 @@ export function CreditLedgerPage({ profile, creditApi }: CreditLedgerPageProps) 
                     <div className="credit-ledger-main">
                       <div className="credit-ledger-amount-line">
                         <strong className={`credit-ledger-amount${income ? ' is-income' : ' is-expense'}`}>
-                          {creditAmountWithSign(entry, formatNumber, currency)}
+                          {creditPointsWithSign(entry, formatNumber, pointsUnit)}
                         </strong>
                         <span className="credit-ledger-direction">
                           {income ? t('me.credit.income') : t('me.credit.expense')}
@@ -241,7 +242,7 @@ export function CreditLedgerPage({ profile, creditApi }: CreditLedgerPageProps) 
                     </div>
                     <div className="credit-ledger-balance">
                       <span>{t('me.credit.balanceAfter')}</span>
-                      <strong>{formatCreditAmount(entry.balance_after, formatNumber, currency)}</strong>
+                      <strong>{formatCreditPointsWithUnit(entry.balance_after, formatNumber, pointsUnit)}</strong>
                     </div>
                   </li>
                 );

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createCreditCheckout } from '../../api/payments';
+import { createCreditCheckout, createSubscriptionCheckout } from '../../api/payments';
 import type { UserProfile } from '../../api/user';
 import { useI18n } from '../../i18n';
+import { creditPlanById, type CreditPlanId } from './creditPlans';
 
 export type CreditTopUpController = {
   busy: boolean;
   error: string;
-  topUp: () => Promise<void>;
+  topUp: (plan?: CreditPlanId) => Promise<void>;
   prefetch: () => void;
   reset: () => void;
 };
@@ -24,13 +25,19 @@ type UseCreditTopUpOptions = {
   prefetchOnMount?: boolean;
 };
 
+export function paymentEnvironment(): 'uat' | 'prod' {
+  return window.location.hostname === 'uat.agtim.xyz' ? 'uat' : 'prod';
+}
+
 /**
  * Owns checkout creation and retry state for the Credit card.
  *
- * There is deliberately no cached checkout promise: a Waffo session is
- * single-use, so a failed or cancelled attempt must never be replayed. Every
- * click creates a fresh session, which is what makes "retry after failure" and
- * "return from Waffo and retry" work.
+ * Direct top-ups still reuse a warm checkout session when one is available.
+ * Subscriptions never do: each plan selection is a fresh authenticated Waffo
+ * session, so a failed or cancelled attempt can be retried with a clean one.
+ *
+ * Retry is deliberately a new call, not a replay: a failed selection leaves
+ * the picker open and the next click creates a new session.
  */
 export function useCreditTopUp({ profile, launchCheckout, prefetchOnMount = false }: UseCreditTopUpOptions): CreditTopUpController {
   const { t } = useI18n();
@@ -52,7 +59,8 @@ export function useCreditTopUp({ profile, launchCheckout, prefetchOnMount = fals
     setError('');
   }, []);
 
-  const createCheckout = useCallback(() => {
+  // Direct top-up: 100 points = $1, sent to the top-up endpoint as points.
+  const createTopUpCheckout = useCallback(() => {
     const now = Date.now();
     if (checkoutRef.current && checkoutRef.current.expiresAt > now + 10 * 60_000) {
       return checkoutRef.current.promise;
@@ -61,8 +69,8 @@ export function useCreditTopUp({ profile, launchCheckout, prefetchOnMount = fals
     const promise = createCreditCheckout({
       buyer_identity: profile.user_id,
       buyer_email: profile.email,
-      credit_amount: '10',
-      environment: window.location.hostname === 'uat.agtim.xyz' ? 'uat' : 'prod',
+      credit_amount: '100',
+      environment: paymentEnvironment(),
     }).then((result) => {
       const providerExpiry = result.expires_at ? Date.parse(result.expires_at) : now + 2 * 60 * 60_000;
       // Keep our reusable snapshot below both the provider TTL and our 90m cap.
@@ -85,10 +93,10 @@ export function useCreditTopUp({ profile, launchCheckout, prefetchOnMount = fals
     if (busyRef.current) {
       return;
     }
-    void createCheckout().catch(() => {
+    void createTopUpCheckout().catch(() => {
       // A prefetch is opportunistic; the click path retries with a fresh session.
     });
-  }, [createCheckout]);
+  }, [createTopUpCheckout]);
 
   useEffect(() => {
     if (prefetchOnMount) {
@@ -96,15 +104,23 @@ export function useCreditTopUp({ profile, launchCheckout, prefetchOnMount = fals
     }
   }, [prefetch, prefetchOnMount]);
 
-  const topUp = useCallback(async () => {
+  const topUp = useCallback(async (planId: CreditPlanId = 'topup') => {
     if (busyRef.current) {
       return;
     }
+    const plan = creditPlanById(planId);
     busyRef.current = true;
     setBusy(true);
     setError('');
     try {
-      const result = await createCheckout();
+      const result = plan.kind === 'subscription'
+        ? await createSubscriptionCheckout({
+            buyer_identity: profile.user_id,
+            buyer_email: profile.email,
+            plan: plan.id,
+            environment: paymentEnvironment(),
+          })
+        : await createTopUpCheckout();
       // The session is single-use from here on; never replay this URL.
       checkoutRef.current = null;
       launch(result.checkout_url);
@@ -114,7 +130,7 @@ export function useCreditTopUp({ profile, launchCheckout, prefetchOnMount = fals
       busyRef.current = false;
       setBusy(false);
     }
-  }, [createCheckout, launch, t]);
+  }, [createTopUpCheckout, launch, profile.email, profile.user_id, t]);
 
   // A bfcache restore or a return from the Waffo tab means the previous attempt
   // is over; clear the busy/error state so the button can be used again.

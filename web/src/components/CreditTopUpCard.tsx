@@ -4,18 +4,23 @@ import type { UserProfile } from '../api/user';
 import { cacheFeatureFlags, fetchFeatureFlags, readCachedFeatureFlags } from '../api/features';
 import type { CreditAccount, CreditApi } from '../api/credit';
 import { loadCreditBalance, readBalanceSnapshot } from '../features/credit/creditSnapshot';
+import { CREDIT_PLANS, type CreditPlan, type CreditPlanId } from '../features/credit/creditPlans';
 import { Button } from './ui/Button';
 import { ListCard } from './ui/ListCard';
 import { useI18n } from '../i18n';
-import { formatCreditAmount } from '../utils/creditFormat';
+import {
+  formatCreditPointsWithUnit,
+  formatCreditPrice,
+  formatPointsCount,
+} from '../utils/creditFormat';
 
 type CreditTopUpCardProps = {
   profile: UserProfile;
   creditApi: CreditApi;
   /** Opens the read-only credit ledger route (`/me/credit`). */
   onOpenLedger?: () => void;
-  /** Payment entry point injected by the app (official Waffo SDK goes here). */
-  onTopUp?: () => void;
+  /** Payment entry point injected by the app; receives the selected plan. */
+  onTopUp?: (plan: CreditPlanId) => void;
   /** Warm a checkout session while the card is visible. */
   onPrepare?: () => void;
   /** Warms the ledger page when the row is hovered or focused. */
@@ -25,6 +30,12 @@ type CreditTopUpCardProps = {
 };
 
 type BalanceState = 'idle' | 'loading' | 'ready' | 'error';
+
+const PLAN_NAME_KEYS: Record<CreditPlanId, string> = {
+  topup: 'me.credit.plan.topupName',
+  starter: 'me.credit.plan.starterName',
+  pro: 'me.credit.plan.proName',
+};
 
 export function CreditTopUpCard({
   profile,
@@ -45,6 +56,10 @@ export function CreditTopUpCard({
   const [enabled, setEnabled] = useState<boolean | null>(() => readCachedFeatureFlags()?.payments_enabled ?? null);
   const [balance, setBalance] = useState<CreditAccount | null>(initialAccount);
   const [balanceState, setBalanceState] = useState<BalanceState>(initialAccount ? 'ready' : 'idle');
+  const [panelOpen, setPanelOpen] = useState(false);
+  // Kept so the error state can offer an explicit retry for the plan that
+  // failed; the retry simply selects that plan again with a fresh session.
+  const [lastPlan, setLastPlan] = useState<CreditPlanId | null>(null);
   // Remembers which user the balance was requested for, so the null -> true
   // feature-flag transition does not fire a duplicate balance request.
   const requestedFor = useRef('');
@@ -122,12 +137,34 @@ export function CreditTopUpCard({
     return null;
   }
 
+  const pointsUnit = t('me.credit.pointsUnit');
   const balanceText =
     balanceState === 'error'
       ? t('me.credit.balanceError')
       : balanceState === 'ready' && balance
-        ? formatCreditAmount(balance.available_amount, formatNumber, balance.currency)
+        ? formatCreditPointsWithUnit(balance.available_amount, formatNumber, pointsUnit)
         : t('me.credit.loadingBalance');
+
+  const panelId = 'me-credit-plans';
+  const titleId = 'me-credit-plans-title';
+
+  function planPointsLine(plan: CreditPlan): string {
+    const points = formatPointsCount(plan.points, formatNumber);
+    return plan.kind === 'topup'
+      ? t('me.credit.plan.pointsForPrice', {
+          points,
+          price: formatCreditPrice(plan.priceUsd, formatNumber, plan.priceFractionDigits),
+        })
+      : t('me.credit.plan.pointsPerMonth', { points });
+  }
+
+  function choosePlan(planId: CreditPlanId) {
+    if (!onTopUp || topUpBusy) {
+      return;
+    }
+    setLastPlan(planId);
+    onTopUp(planId);
+  }
 
   return (
     <ListCard className="me-credit-card" ariaLabel={t('me.credit.title')}>
@@ -155,9 +192,11 @@ export function CreditTopUpCard({
             variant="tonal"
             size="small"
             className="me-credit-action"
-            onClick={onTopUp}
+            onClick={() => setPanelOpen((open) => !open)}
             disabled={topUpBusy || !onTopUp}
             aria-busy={topUpBusy}
+            aria-expanded={panelOpen}
+            aria-controls={panelId}
             aria-label={t('me.credit.aria')}
           >
             {topUpBusy ? (
@@ -169,7 +208,68 @@ export function CreditTopUpCard({
           </Button>
         </div>
       </div>
-      {topUpError ? (
+
+      {panelOpen ? (
+        <section className="me-credit-plans" id={panelId} aria-labelledby={titleId}>
+          <header className="me-credit-plan-head">
+            <strong id={titleId}>{t('me.credit.plan.title')}</strong>
+            <p>{t('me.credit.plan.rate')}</p>
+          </header>
+          <div className="me-credit-plan-list">
+            {CREDIT_PLANS.map((plan) => {
+              const name = t(PLAN_NAME_KEYS[plan.id]);
+              const pending = topUpBusy && lastPlan === plan.id;
+              return (
+                <button
+                  key={plan.id}
+                  type="button"
+                  className={`me-credit-plan-option${lastPlan === plan.id ? ' is-selected' : ''}`}
+                  onClick={() => choosePlan(plan.id)}
+                  disabled={topUpBusy || !onTopUp}
+                  aria-label={t('me.credit.plan.selectAria', { name })}
+                >
+                  <span className="me-credit-plan-name">
+                    {name}
+                    {pending ? <LoaderCircle className="me-credit-spinner" size={14} aria-hidden /> : null}
+                  </span>
+                  <span className="me-credit-plan-points">{planPointsLine(plan)}</span>
+                  {plan.kind === 'subscription' ? (
+                    <span className="me-credit-plan-price">
+                      {t('me.credit.plan.pricePerMonth', {
+                        price: formatCreditPrice(plan.priceUsd, formatNumber, plan.priceFractionDigits),
+                      })}
+                    </span>
+                  ) : (
+                    <span className="me-credit-plan-meta">
+                      {t('me.credit.plan.validity', { months: plan.validityMonths })}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <p className="me-credit-plan-note">{t('me.credit.plan.subscriptionExpiry')}</p>
+          {topUpError ? (
+            <div className="me-credit-plan-error">
+              <p className="form-error" role="alert">
+                {topUpError}
+              </p>
+              {lastPlan ? (
+                <Button
+                  variant="tonal"
+                  size="small"
+                  onClick={() => choosePlan(lastPlan)}
+                  disabled={topUpBusy}
+                >
+                  {t('me.credit.plan.retry')}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {!panelOpen && topUpError ? (
         <p className="me-credit-error form-error" role="alert">
           {topUpError}
         </p>
