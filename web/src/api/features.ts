@@ -3,10 +3,99 @@ export type FeatureFlags = {
   environment?: string;
 };
 
-export async function fetchFeatureFlags(): Promise<FeatureFlags> {
-  const response = await fetch('/features', { headers: { Accept: 'application/json' } });
-  if (!response.ok) {
-    return { payments_enabled: false };
+const CACHE_KEY = 'agents-im.features.v1';
+const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+
+type CachedFeatureFlags = {
+  flags: FeatureFlags;
+  cachedAt: number;
+};
+
+function defaultStorage(): Storage | null {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage;
+  } catch {
+    return null;
   }
-  return response.json() as Promise<FeatureFlags>;
+}
+
+function isFeatureFlags(value: unknown): value is FeatureFlags {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { payments_enabled?: unknown }).payments_enabled === 'boolean'
+  );
+}
+
+/**
+ * Last-known feature flags, used only to paint the Credit card on the first
+ * frame. The card always revalidates with `/features` on mount; this cache just
+ * keeps the card from waiting a full round trip before it can render.
+ */
+export function readCachedFeatureFlags(now = Date.now(), storage = defaultStorage()): FeatureFlags | null {
+  if (!storage) {
+    return null;
+  }
+  let raw: string | null;
+  try {
+    raw = storage.getItem(CACHE_KEY);
+  } catch {
+    return null;
+  }
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw) as Partial<CachedFeatureFlags>;
+    const fresh =
+      typeof parsed.cachedAt === 'number' &&
+      parsed.cachedAt <= now + 60_000 &&
+      now - parsed.cachedAt <= CACHE_TTL_MS;
+    if (!fresh || !isFeatureFlags(parsed.flags)) {
+      storage.removeItem(CACHE_KEY);
+      return null;
+    }
+    return parsed.flags;
+  } catch {
+    try {
+      storage.removeItem(CACHE_KEY);
+    } catch {
+      // A storage that cannot remove is still safe to ignore.
+    }
+    return null;
+  }
+}
+
+export function cacheFeatureFlags(flags: FeatureFlags, now = Date.now(), storage = defaultStorage()): void {
+  if (!storage) {
+    return;
+  }
+  try {
+    storage.setItem(CACHE_KEY, JSON.stringify({ flags, cachedAt: now } satisfies CachedFeatureFlags));
+  } catch {
+    // Quota/private-mode failures must not break the page.
+  }
+}
+
+let inflight: Promise<FeatureFlags> | null = null;
+
+/**
+ * Fetch `/features`. Concurrent mounts share one request; the flag endpoint is
+ * a static env read on the gateway, so this only ever removes duplicates.
+ */
+export function fetchFeatureFlags(): Promise<FeatureFlags> {
+  if (inflight) {
+    return inflight;
+  }
+  const request = (async () => {
+    const response = await fetch('/features', { headers: { Accept: 'application/json' } });
+    if (!response.ok) {
+      return { payments_enabled: false } as FeatureFlags;
+    }
+    return response.json() as Promise<FeatureFlags>;
+  })();
+  inflight = request.finally(() => {
+    inflight = null;
+  });
+  return inflight;
 }

@@ -538,6 +538,60 @@
   border-top: 1px solid rgba(113, 122, 117, 0.16);
 }
 
+/* Cold-start placeholder: three skeleton rows keep the ledger page from
+   collapsing to a single "loading" line while the first page is in flight. */
+.credit-ledger-skeleton-row {
+  pointer-events: none;
+}
+
+.credit-ledger-skeleton {
+  display: block;
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    rgba(113, 122, 117, 0.1) 25%,
+    rgba(113, 122, 117, 0.2) 37%,
+    rgba(113, 122, 117, 0.1) 63%
+  );
+  background-size: 400% 100%;
+  animation: credit-skeleton-shimmer 1.4s ease infinite;
+}
+
+.credit-ledger-skeleton.is-icon {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--md-shape-corner-full);
+}
+
+.credit-ledger-skeleton.is-amount {
+  width: 84px;
+  height: 14px;
+  margin-bottom: 8px;
+}
+
+.credit-ledger-skeleton.is-meta {
+  width: 140px;
+  height: 10px;
+}
+
+.credit-ledger-skeleton.is-balance {
+  flex: 0 0 auto;
+  width: 56px;
+  height: 12px;
+}
+
+@keyframes credit-skeleton-shimmer {
+  from { background-position: 100% 50%; }
+  to { background-position: 0 50%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .credit-ledger-skeleton {
+    animation: none;
+  }
+}
+
 .credit-ledger-icon {
   flex: 0 0 auto;
   display: grid;

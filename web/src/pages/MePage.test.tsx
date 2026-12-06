@@ -11,6 +11,8 @@ vi.mock('../api/features', () => ({
   // 这些用例只验证资料编辑；让 flag 请求保持 pending，Credit 卡片不会挂载，
   // 也避免异步 setState 在同步断言之后触发 act 警告。
   fetchFeatureFlags: () => new Promise(() => {}),
+  readCachedFeatureFlags: () => null,
+  cacheFeatureFlags: () => {},
 }));
 
 const profile: UserProfile = {

@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   CreditAccount,
   CreditApi,
@@ -9,6 +9,7 @@ import type {
 } from '../api/credit';
 import type { UserProfile } from '../api/user';
 import { I18nProvider } from '../i18n';
+import { writeBalanceSnapshot, writeLedgerSnapshot } from '../features/credit/creditSnapshot';
 import { CreditLedgerPage } from './CreditLedgerPage';
 
 const profile: UserProfile = {
@@ -87,6 +88,12 @@ function renderPage(api: CreditApi) {
   );
 }
 
+beforeEach(() => {
+  // Snapshots are per-user first-paint state; keep every test cold so error
+  // and empty states are not masked by a previous test's cached page.
+  localStorage.clear();
+});
+
 describe('CreditLedgerPage', () => {
   it('shows the available balance and every ledger field', async () => {
     renderPage(createApi([{ items: [grant, spend], next_cursor: '' }]));
@@ -155,5 +162,36 @@ describe('CreditLedgerPage', () => {
 
     expect(await screen.findByText('余额加载失败')).toBeInTheDocument();
     expect(await screen.findByText('+50.00 USD')).toBeInTheDocument();
+  });
+  it('paints the cached page on the first frame and revalidates in the background', async () => {
+    writeBalanceSnapshot(profile.user_id, account);
+    writeLedgerSnapshot(profile.user_id, { items: [grant], nextCursor: '' });
+    let resolveLedger: ((page: CreditLedgerPageData) => void) | undefined;
+    const api: CreditApi = {
+      getBalance: vi.fn(async () => account),
+      getLedger: vi.fn(
+        () =>
+          new Promise<CreditLedgerPageData>((resolve) => {
+            resolveLedger = resolve;
+          }),
+      ),
+    };
+    renderPage(api);
+
+    expect(screen.getByText('30.00 USD')).toBeInTheDocument();
+    expect(screen.getByText('+50.00 USD')).toBeInTheDocument();
+
+    resolveLedger?.({ items: [spend], next_cursor: '' });
+    expect(await screen.findByText('-20.00 USD')).toBeInTheDocument();
+  });
+
+  it('renders skeleton rows instead of a bare loading line on a cold visit', () => {
+    const api: CreditApi = {
+      getBalance: vi.fn(() => new Promise<CreditAccount>(() => {})),
+      getLedger: vi.fn(() => new Promise<CreditLedgerPageData>(() => {})),
+    };
+    renderPage(api);
+
+    expect(document.querySelectorAll('.credit-ledger-skeleton-row')).toHaveLength(3);
   });
 });

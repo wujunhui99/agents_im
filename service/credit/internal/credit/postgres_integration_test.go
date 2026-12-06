@@ -335,6 +335,40 @@ func TestIntegrationGrantBalanceAndIdempotency(t *testing.T) {
 	env.assertInvariant(t)
 }
 
+func TestIntegrationBalanceCacheStaysConsistentWithWrites(t *testing.T) {
+	env := newTestEnv(t, "user")
+	env.grant(t, "10", 28, "cache-grant-1")
+
+	// The first read fills the process cache. A write must invalidate it so the
+	// very next read observes the write even though the TTL has not elapsed.
+	if account := env.balance(t); account.Available != "10.0000" {
+		t.Fatalf("balance after first grant = %+v", account)
+	}
+	if _, ok := env.store.balance.get(balanceCacheKey(env.ownerType, env.ownerID, "USD")); !ok {
+		t.Fatal("balance read did not populate the snapshot cache")
+	}
+
+	env.grant(t, "5", 28, "cache-grant-2")
+	if account := env.balance(t); account.Available != "15.0000" {
+		t.Fatalf("balance after grant = %s, want 15.0000 (stale cache?)", account.Available)
+	}
+
+	if _, err := env.spend(t, "4", "mcp_call", "cache-spend-1"); err != nil {
+		t.Fatalf("spend: %v", err)
+	}
+	if account := env.balance(t); account.Available != "11.0000" {
+		t.Fatalf("balance after spend = %s, want 11.0000 (stale cache?)", account.Available)
+	}
+
+	if _, err := env.revoke(t, "1", "cache-revoke-1"); err != nil {
+		t.Fatalf("revoke: %v", err)
+	}
+	if account := env.balance(t); account.Available != "10.0000" {
+		t.Fatalf("balance after revoke = %s, want 10.0000 (stale cache?)", account.Available)
+	}
+	env.assertInvariant(t)
+}
+
 func TestIntegrationLazyExpiryOnBalanceRead(t *testing.T) {
 	env := newTestEnv(t, "user")
 	result := env.grant(t, "10", 1, "grant-expire-read")
