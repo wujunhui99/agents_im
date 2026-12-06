@@ -6,6 +6,7 @@ import { Avatar } from '../components/ui/Avatar';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { LocaleSwitcher } from '../components/LocaleSwitcher';
+import { CreditTopUpCard } from '../components/CreditTopUpCard';
 import { ListCard } from '../components/ui/ListCard';
 import { RegionSelect } from '../components/RegionSelect';
 import { SelectField } from '../components/ui/SelectField';
@@ -198,6 +199,8 @@ export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdat
           <LocaleSwitcher />
         </div>
       </Card>
+
+      <CreditTopUpCard profile={visibleProfile} />
 
       {isEditing ? (
         <ListCard ariaLabel={t('me.edit.aria')} className="profile-edit-card">
