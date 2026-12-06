@@ -107,6 +107,19 @@ JWT 本身不出现在 URL；SPA 用一次性 code 换取 token，避免 Referer
   `user_id`（`hum_` public id）、`email`、`display_name`、`account_type`、
   `avatar_*`、`token`、`expires_at`。
 
+完成页（`web/src/pages/OAuthCompletePage.tsx`）对 `complete` 的三种输入都有
+可读反馈，不会白屏：
+
+| 输入 | 行为 |
+| --- | --- |
+| 无 `code` / 空 `code` | 直接显示“缺少登录凭证，请重新使用 Google 登录”，不请求 exchange |
+| 格式非法的 `code`（截断/手改） | 直接显示“登录凭证无效，请重新使用 Google 登录”，不请求 exchange |
+| 合法格式但已过期/重放 | exchange 返回 401，显示“登录凭证已过期，请重新使用 Google 登录” |
+| 成功 | 一次性 code 换 session，`history.replaceState` 回 `/`，session 只写入当前 origin 的 localStorage |
+
+`/auth/google/complete/`（带尾斜杠）也会被识别为完成页；这依赖 ingress 的
+Prefix 规则与 web 的 history fallback，路由识别在 `App.tsx` 里做了尾斜杠归一化。
+
 ## 4. 账号合并规则
 
 按顺序执行（`account_identities` 是唯一事实源）：
@@ -192,6 +205,25 @@ Ingress（`agtim.xyz` 与 `agenticim.xyz` 两个 web host 都要）：
 - `/auth/google/start`、`/auth/google/callback`、`/auth/google/exchange`（Exact）→ `oauth:8089`
 - `/auth/google/complete`（Prefix）→ `web:80`
 - 其余 `/auth` 仍 → `api-gateway:8080`
+
+UAT（`uat.agtim.xyz`，`deploy/k8s/ingress-uat.yaml`）同一套规则，后端换成
+`oauth-uat:8089` / `web:80` / `api-gateway-uat:8080`。`complete` 必须落在 web
+（SPA），落到 oauth 会得到 `404 page not found`。UAT 的 OAuth URL 只写在
+`deploy/k8s/uat.yaml` 的 `oauth-uat` Deployment 环境变量里：
+
+```yaml
+GOOGLE_REDIRECT_URL: https://uat.agtim.xyz/auth/google/callback
+GOOGLE_COMPLETE_URL: https://uat.agtim.xyz/auth/google/complete
+GITHUB_REDIRECT_URL: https://uat.agtim.xyz/auth/github/callback
+GITHUB_COMPLETE_URL: https://uat.agtim.xyz/auth/github/complete
+GOOGLE_FETCH_PROXY: https://cimd.agtim.xyz/fetch
+GOOGLE_FETCH_SECRET: <secret>
+```
+
+`oauth-uat` 覆盖共享 configmap 里的生产默认值；`ingress-uat.yaml` 是
+`agents-im-uat` 的唯一 Ingress 定义（此前 `uat.yaml` 里有一份同名 Ingress，
+重新 apply 工作负载会把 `/auth/google/complete` 改回 oauth，造成 404 回归）。
+`scripts/verify/verify-uat-oauth.sh` 在静态门禁里钉住这两点。
 
 ## 8. 回滚
 
