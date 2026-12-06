@@ -36,6 +36,7 @@ UAT social-login routing:
 | `/auth/github/start`, `/callback`, `/exchange` | `oauth-uat:8089` |
 | `/auth/github/complete` | `web:80` (SPA completion page) |
 | other `/auth/*` | `api-gateway-uat:8080` |
+| `/credit/*` | `credit-uat:8092` |
 
 Server-side resources (not stored in git):
 
@@ -62,7 +63,8 @@ node used: ~2.50GiB -> ~2.57GiB (+~71MiB, page cache included)
 - `public` schema is production; `uat` schema is UAT.
 - UAT role has `search_path=uat`, so all unqualified model queries stay in UAT.
 - Hardcoded `"public".` qualifiers were removed in commit `c5647e26`.
-- Credit service is not deployed for UAT yet; its `credit` schema is shared.
+- Credit runs as `credit-uat`; `uat.agtim.xyz/credit` forwards the browser JWT to
+  `credit-uat:8092`. Its `credit` schema is shared with production.
 
 ## OAuth clients
 

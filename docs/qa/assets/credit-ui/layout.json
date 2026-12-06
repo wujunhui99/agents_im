@@ -1,0 +1,28 @@
+{
+  "creditCard": {
+    "x": 92,
+    "y": 168,
+    "width": 1096,
+    "height": 74,
+    "classes": "md-card md-card-surface list-card me-credit-card"
+  },
+  "feedbackCard": {
+    "x": 92,
+    "y": 294,
+    "width": 1096,
+    "height": 220,
+    "classes": "md-card md-card-surface list-card"
+  },
+  "creditRow": {
+    "x": 93,
+    "y": 169,
+    "width": 1008,
+    "height": 72
+  },
+  "feedbackRow": {
+    "x": 93,
+    "y": 295,
+    "width": 1094,
+    "height": 72
+  }
+}

@@ -43,6 +43,13 @@ routes:
     handler: readyz
     auth: public
 
+  - id: features
+    method: GET
+    path: /features
+    kind: handler
+    handler: features
+    auth: public
+
   - id: metrics
     method: GET
     path: /metrics

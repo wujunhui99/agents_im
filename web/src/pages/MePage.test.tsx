@@ -5,6 +5,14 @@ import type { UserProfile } from '../api/user';
 import { I18nProvider } from '../i18n';
 import { MePage } from './MePage';
 
+// MePage 的 Credit 行由支付 feature flag 控制；该文件验证资料编辑，默认关闭，
+// 支付卡片的渲染与交互由 CreditTopUpCard.test.tsx 覆盖。
+vi.mock('../api/features', () => ({
+  // 这些用例只验证资料编辑；让 flag 请求保持 pending，Credit 卡片不会挂载，
+  // 也避免异步 setState 在同步断言之后触发 act 警告。
+  fetchFeatureFlags: () => new Promise(() => {}),
+}));
+
 const profile: UserProfile = {
   user_id: '1001',
   email: 'alice@example.test',
@@ -33,10 +41,10 @@ describe('MePage', () => {
   it('keeps Me-scoped menu entries and marks placeholder entries as coming soon except feedback', () => {
     render(<MePage profile={profile} onUpdateProfile={vi.fn()} onUploadAvatar={vi.fn()} />);
 
-    expect(screen.getByText('服务')).toBeInTheDocument();
+    expect(screen.queryByText('服务')).not.toBeInTheDocument();
     expect(screen.getByText('收藏')).toBeInTheDocument();
     expect(screen.getByText('设置')).toBeInTheDocument();
-    expect(screen.getAllByText('即将上线')).toHaveLength(3);
+    expect(screen.getAllByText('即将上线')).toHaveLength(2);
     expect(screen.getByText('反馈')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /反馈.*即将上线/ })).not.toBeInTheDocument();
     expect(screen.queryByText('朋友圈')).not.toBeInTheDocument();

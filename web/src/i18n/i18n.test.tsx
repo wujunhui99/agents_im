@@ -62,7 +62,7 @@ describe('browser language detection', () => {
   it('renders the browser language and has no in-app language switcher', () => {
     vi.stubGlobal('navigator', { language: 'en-US', languages: ['en-US'] });
     renderMePage();
-    expect(screen.getByText('Services')).toBeInTheDocument();
+    expect(screen.getByText('Feedback')).toBeInTheDocument();
     expect(screen.getByText('Email: alice@example.test')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'English' })).not.toBeInTheDocument();
     expect(screen.queryByText('Language')).not.toBeInTheDocument();
@@ -71,7 +71,7 @@ describe('browser language detection', () => {
   it('keeps Chinese for a Chinese browser and updates document.lang', async () => {
     vi.stubGlobal('navigator', { language: 'zh-CN', languages: ['zh-CN'] });
     renderMePage();
-    expect(screen.getByText('服务')).toBeInTheDocument();
+    expect(screen.getByText('反馈')).toBeInTheDocument();
     await waitFor(() => expect(document.documentElement.lang).toBe('zh-CN'));
   });
 });
