@@ -441,8 +441,81 @@
 
 @media (min-width: 720px) {
   .me-credit-plan-list {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* ── Direct top-up: user-entered USD amount ───────────────────────────── */
+.me-credit-topup-custom {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-shape-corner-medium);
+  background: var(--md-sys-color-surface);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.me-credit-topup-custom.is-selected {
+  border-color: var(--md-sys-color-primary);
+  box-shadow: inset 0 0 0 1px var(--md-sys-color-primary);
+}
+
+.me-credit-topup-custom-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--md-space-2);
+  flex-wrap: wrap;
+}
+
+.me-credit-topup-custom-head strong {
+  font-size: var(--md-type-title-small);
+}
+
+.me-credit-topup-custom-head span {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-body-small);
+}
+
+.me-credit-amount-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--md-space-2);
+}
+
+.me-credit-amount-field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.me-credit-amount-field .md-text-field-control {
+  min-height: 42px;
+}
+
+.me-credit-amount-submit {
+  flex: 0 0 auto;
+  gap: 6px;
+}
+
+.me-credit-amount-points {
+  min-height: 1.3em;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.me-credit-amount-help,
+.me-credit-amount-error {
+  margin: 0;
+  font-size: var(--md-type-body-small);
+  line-height: 1.45;
+}
+
+.me-credit-amount-help {
+  color: var(--md-sys-color-on-surface-variant);
 }
 
 .me-credit-plan-option {

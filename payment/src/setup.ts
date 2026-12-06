@@ -15,10 +15,10 @@ if (!storeId) {
 
 const { product } = await client.onetimeProducts.create({
   storeId,
-  name: "Agents IM Credit 10",
-  description: "Test credit pack for agents-im payment integration",
+  name: "Agents IM Credit",
+  description: "Template product for credit top-ups; the checkout sets the actual amount via priceSnapshot",
   prices: { USD: { amount: "1.00", taxCategory: TaxCategory.DigitalGoods } },
   successUrl: "http://localhost:8787/payment/success",
-  metadata: { credit_amount: "10", purpose: "credit_topup" },
+  metadata: { purpose: "credit_topup" },
 });
 console.log("product", product.id, product.name);

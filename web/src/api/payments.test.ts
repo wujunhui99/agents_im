@@ -19,19 +19,29 @@ afterEach(() => {
 });
 
 describe('payments API', () => {
-  it('creates a direct top-up through /api/payments/checkout with 100 points', async () => {
+  it('creates a custom direct top-up through /api/payments/checkout', async () => {
     const fetchMock = stubFetch(() =>
-      jsonResponse({ topup_id: 'topup_1', checkout_url: 'https://waffo.test/checkout/1' }),
+      jsonResponse({
+        topup_id: 'topup_1',
+        checkout_url: 'https://waffo.test/checkout/1',
+        amount_usd: '19.90',
+        credit_amount: '1990',
+      }),
     );
 
     await expect(
       createCreditCheckout({
         buyer_identity: '1001',
         buyer_email: 'alice@example.test',
-        credit_amount: '100',
+        amount_usd: '19.90',
         environment: 'uat',
       }),
-    ).resolves.toEqual({ topup_id: 'topup_1', checkout_url: 'https://waffo.test/checkout/1' });
+    ).resolves.toEqual({
+      topup_id: 'topup_1',
+      checkout_url: 'https://waffo.test/checkout/1',
+      amount_usd: '19.90',
+      credit_amount: '1990',
+    });
 
     expect(fetchMock).toHaveBeenCalledWith(
       'http://localhost:8788/api/payments/checkout',
@@ -41,7 +51,7 @@ describe('payments API', () => {
         body: JSON.stringify({
           buyer_identity: '1001',
           buyer_email: 'alice@example.test',
-          credit_amount: '100',
+          amount_usd: '19.90',
           environment: 'uat',
         }),
       }),

@@ -4,7 +4,7 @@ import type { UserProfile, UserProfilePatch } from '../api/user';
 import { createApiClient } from '../api/client';
 import { createCreditApi, type CreditApi } from '../api/credit';
 import { prefetchCredit } from '../features/credit/creditSnapshot';
-import type { CreditPlanId } from '../features/credit/creditPlans';
+import type { CreditTopUpSelection } from '../features/credit/creditPlans';
 import { readStoredSession } from '../auth/session';
 import { ActionRow } from '../components/ui/ActionRow';
 import { Avatar } from '../components/ui/Avatar';
@@ -57,8 +57,7 @@ type MePageProps = {
   /** App 注入带 JWT 的 client；独立渲染（测试）时回退到本地 session。 */
   creditApi?: CreditApi;
   /** 充值入口：具体支付链路由 App 注入（当前为 Pancake hosted checkout）。 */
-  onTopUp?: (plan: CreditPlanId) => void;
-  onPrepareTopUp?: () => void;
+  onTopUp?: (selection: CreditTopUpSelection) => void;
   topUpBusy?: boolean;
   topUpError?: string;
   /** 退出登录按钮随页面一起滚动，避免固定在列表下方遮住「收藏/设置」。 */
@@ -74,7 +73,6 @@ export function MePage({
   onOpenCredit,
   creditApi,
   onTopUp,
-  onPrepareTopUp,
   topUpBusy,
   topUpError,
   onLogout,
@@ -226,7 +224,6 @@ export function MePage({
         creditApi={effectiveCreditApi}
         onOpenLedger={onOpenCredit}
         onTopUp={onTopUp}
-        onPrepare={onPrepareTopUp}
         onPrefetch={() => prefetchCredit(profile.user_id, effectiveCreditApi)}
         topUpBusy={topUpBusy}
         topUpError={topUpError}

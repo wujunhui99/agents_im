@@ -28,7 +28,7 @@ import { AgentAuthPage } from './pages/AgentAuthPage';
 import { FeedbackPage } from './pages/FeedbackPage';
 import { CreditLedgerPage } from './pages/CreditLedgerPage';
 import { useCreditTopUp } from './features/credit/useCreditTopUp';
-import type { CreditPlanId } from './features/credit/creditPlans';
+import type { CreditTopUpSelection } from './features/credit/creditPlans';
 import { GitHubCompletePage } from './pages/GitHubCompletePage';
 import { GoogleCompletePage } from './pages/GoogleCompletePage';
 import { MePage } from './pages/MePage';
@@ -178,12 +178,7 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   // Payment entry: Pancake hosted checkout in the same tab (existing flow).
   // A future embedded provider (Waffo Pay / Stripe) only needs to replace the
   // controller's launch function; the Credit card itself has no payment logic.
-  const creditTopUp = useCreditTopUp({
-    profile: currentUser,
-    // Warm when the Me card becomes visible, not at app start: one session per
-    // visit instead of one unused session per login.
-    prefetchOnMount: false,
-  });
+  const creditTopUp = useCreditTopUp({ profile: currentUser });
   const adminApi = useMemo(() => createAdminApi(authedApiClient), [authedApiClient]);
   const activeWebSocketToken = webSocketToken ?? session?.token;
   const handleWebSocketAuthFailure = useCallback(() => {
@@ -455,7 +450,6 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
                   openCreditLedgerPage,
                   creditApi,
                   creditTopUp.topUp,
-                  creditTopUp.prefetch,
                   creditTopUp.busy,
                   creditTopUp.error,
                   webSocketUrl,
@@ -776,8 +770,7 @@ function renderPage(
   onOpenFeedback: () => void,
   onOpenCredit: () => void,
   creditApi: ReturnType<typeof createCreditApi>,
-  onTopUp: (plan: CreditPlanId) => void,
-  onPrepareTopUp: () => void,
+  onTopUp: (selection: CreditTopUpSelection) => void,
   topUpBusy: boolean,
   topUpError: string,
   webSocketUrl: string | undefined,
@@ -860,7 +853,6 @@ function renderPage(
       onOpenCredit={onOpenCredit}
       creditApi={creditApi}
       onTopUp={onTopUp}
-      onPrepareTopUp={onPrepareTopUp}
       topUpBusy={topUpBusy}
       topUpError={topUpError}
       onLogout={onLogout}
