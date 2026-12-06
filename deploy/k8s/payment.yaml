@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
         - name: payment-bff
-          image: ghcr.io/wujunhui99/agents_im/payment-bff:test2
+          image: ghcr.io/wujunhui99/agents_im/payment-bff:test3
           imagePullPolicy: IfNotPresent
           envFrom:
             - secretRef:
