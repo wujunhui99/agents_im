@@ -1,7 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CreditAccount, CreditApi } from '../../api/credit';
 import {
+  CREDIT_REQUEST_TIMEOUT_MS,
   CREDIT_SNAPSHOT_TTL_MS,
+  CreditRequestTimeoutError,
   clearCreditSnapshots,
   loadCreditBalance,
   loadCreditLedger,
@@ -38,6 +40,10 @@ function createApi(overrides: Partial<CreditApi> = {}): CreditApi {
 
 beforeEach(() => {
   localStorage.clear();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('credit snapshots', () => {
@@ -136,7 +142,11 @@ describe('credit loaders', () => {
 
     await loadCreditLedger('5005', api);
     expect(readLedgerSnapshot('5005')?.nextCursor).toBe('next');
-    expect(getLedger).toHaveBeenCalledWith('5005', { limit: 20, currency: 'USD' });
+    expect(getLedger).toHaveBeenCalledWith(
+      '5005',
+      { limit: 20, currency: 'USD' },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
   });
 
   it('throttles prefetch so a hover storm cannot fan out', () => {
@@ -148,4 +158,44 @@ describe('credit loaders', () => {
     expect(api.getBalance).toHaveBeenCalledTimes(1);
     expect(api.getLedger).toHaveBeenCalledTimes(1);
   });
+
+  it('times out a pending balance request, aborts it, and allows a retry', async () => {
+    vi.useFakeTimers();
+    const getBalance = vi
+      .fn<CreditApi['getBalance']>()
+      .mockImplementationOnce(() => new Promise<CreditAccount>(() => undefined))
+      .mockResolvedValueOnce(account);
+    const api = createApi({ getBalance });
+
+    const pending = loadCreditBalance('7007', api);
+    const rejected = expect(pending).rejects.toBeInstanceOf(CreditRequestTimeoutError);
+    await vi.advanceTimersByTimeAsync(CREDIT_REQUEST_TIMEOUT_MS);
+    await rejected;
+
+    // The timeout aborts the underlying fetch instead of leaving it pending.
+    expect(getBalance.mock.calls[0]?.[2]?.signal?.aborted).toBe(true);
+
+    // The timed-out key is removed from the in-flight map, so the retry starts
+    // a real new request instead of reusing the stuck promise.
+    await expect(loadCreditBalance('7007', api)).resolves.toMatchObject({ available_amount: '20.0000' });
+    expect(getBalance).toHaveBeenCalledTimes(2);
+  });
+
+  it('times out a pending ledger request and allows a retry', async () => {
+    vi.useFakeTimers();
+    const getLedger = vi
+      .fn<CreditApi['getLedger']>()
+      .mockImplementationOnce(() => new Promise(() => undefined))
+      .mockResolvedValueOnce({ items: [], next_cursor: '' });
+    const api = createApi({ getLedger });
+
+    const pending = loadCreditLedger('8008', api);
+    const rejected = expect(pending).rejects.toBeInstanceOf(CreditRequestTimeoutError);
+    await vi.advanceTimersByTimeAsync(CREDIT_REQUEST_TIMEOUT_MS);
+    await rejected;
+
+    await expect(loadCreditLedger('8008', api)).resolves.toMatchObject({ items: [] });
+    expect(getLedger).toHaveBeenCalledTimes(2);
+  });
+
 });

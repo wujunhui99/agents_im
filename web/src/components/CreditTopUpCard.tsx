@@ -3,7 +3,11 @@ import { CreditCard, LoaderCircle } from 'lucide-react';
 import type { UserProfile } from '../api/user';
 import { cacheFeatureFlags, fetchFeatureFlags, readCachedFeatureFlags } from '../api/features';
 import type { CreditAccount, CreditApi } from '../api/credit';
-import { loadCreditBalance, readBalanceSnapshot } from '../features/credit/creditSnapshot';
+import {
+  CREDIT_REQUEST_TIMEOUT_MS,
+  loadCreditBalance,
+  readBalanceSnapshot,
+} from '../features/credit/creditSnapshot';
 import {
   SUBSCRIPTION_PLANS,
   sameSelection,
@@ -41,6 +45,11 @@ type CreditTopUpCardProps = {
 };
 
 type BalanceState = 'idle' | 'loading' | 'ready' | 'error';
+
+// The loader rejects after CREDIT_REQUEST_TIMEOUT_MS. This second, slightly
+// later guard guarantees a terminal state even if a future loader path loses
+// the rejection (for example a custom creditApi that never settles).
+const BALANCE_LOADING_WATCHDOG_MS = CREDIT_REQUEST_TIMEOUT_MS + 1_000;
 
 const SUBSCRIPTION_NAME_KEYS: Record<SubscriptionPlanId, TranslationKey> = {
   starter: 'me.credit.plan.starterName',
@@ -80,9 +89,11 @@ export function CreditTopUpCard({
   const amountInputId = useId();
   const amountHelpId = useId();
   const amountErrorId = useId();
-  // Remembers which user the balance was requested for, so the null -> true
-  // feature-flag transition does not fire a duplicate balance request.
-  const requestedFor = useRef('');
+  // Bumped by the error-state retry button; every bump starts a fresh request.
+  const [balanceRetry, setBalanceRetry] = useState(0);
+  // Drops responses that belong to a superseded user/retry; unlike the old
+  // "requestedFor" guard it never suppresses the replacement request.
+  const balanceRequestSeq = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -110,7 +121,6 @@ export function CreditTopUpCard({
   // number on screen while the new request is in flight.
   useEffect(() => {
     const snapshot = readBalanceSnapshot(profile.user_id);
-    requestedFor.current = '';
     setBalance(snapshot);
     setBalanceState(snapshot ? 'ready' : 'loading');
   }, [profile.user_id]);
@@ -119,22 +129,28 @@ export function CreditTopUpCard({
     // `enabled === null` means "flags not known yet": fetch the balance in
     // parallel instead of serializing behind `/features`. A cached `false`
     // still skips the request entirely.
-    if (enabled === false || requestedFor.current === profile.user_id) {
+    if (enabled === false) {
       return;
     }
-    requestedFor.current = profile.user_id;
+    const seq = balanceRequestSeq.current + 1;
+    balanceRequestSeq.current = seq;
     let cancelled = false;
     setBalanceState((current) => (current === 'ready' ? 'ready' : 'loading'));
     loadCreditBalance(profile.user_id, creditApi)
       .then((account) => {
-        if (cancelled) {
+        // A newer effect run (flag change, retry, account switch) owns the
+        // state now. Crucially, that newer run re-issues the request and is
+        // not blocked by a "requestedFor" marker from the cancelled run: the
+        // old code could cancel the only in-flight request and then return
+        // early, leaving the card on "loading" forever.
+        if (cancelled || balanceRequestSeq.current !== seq) {
           return;
         }
         setBalance(account);
         setBalanceState('ready');
       })
       .catch(() => {
-        if (cancelled) {
+        if (cancelled || balanceRequestSeq.current !== seq) {
           return;
         }
         // A failed refresh keeps the cached balance; only a cold start shows
@@ -144,7 +160,25 @@ export function CreditTopUpCard({
     return () => {
       cancelled = true;
     };
-  }, [creditApi, enabled, profile.user_id]);
+  }, [balanceRetry, creditApi, enabled, profile.user_id]);
+
+  // Terminal-state guarantee: the card must never stay on "loading" because a
+  // request or a promise handler was lost.
+  useEffect(() => {
+    if (balanceState !== 'loading') {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setBalanceState((current) => (current === 'loading' ? 'error' : current));
+    }, BALANCE_LOADING_WATCHDOG_MS);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [balanceRetry, balanceState, profile.user_id]);
+
+  function retryBalance() {
+    setBalanceRetry((value) => value + 1);
+  }
 
   if (!enabled) {
     return null;
@@ -216,6 +250,17 @@ export function CreditTopUpCard({
           </span>
         </button>
         <div className="me-credit-topup">
+          {balanceState === 'error' ? (
+            <Button
+              variant="text"
+              size="small"
+              className="me-credit-retry"
+              onClick={retryBalance}
+              aria-label={t('me.credit.balanceRetryAria')}
+            >
+              {t('me.credit.retry')}
+            </Button>
+          ) : null}
           <Button
             variant="tonal"
             size="small"

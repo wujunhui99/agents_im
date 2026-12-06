@@ -13,6 +13,22 @@ import type { CreditAccount, CreditApi, CreditLedgerEntry, CreditLedgerPage } fr
  */
 export const CREDIT_SNAPSHOT_TTL_MS = 30 * 60 * 1000;
 
+/**
+ * Hard upper bound for one balance/ledger request. A browser fetch has no
+ * timeout of its own: without this, a wedged connection (proxy, Cloudflare,
+ * service pod) leaves the Me card on "loading" forever. The request is also
+ * aborted so the connection is released.
+ */
+export const CREDIT_REQUEST_TIMEOUT_MS = 9_000;
+
+/** Rejection used when a credit request exceeds CREDIT_REQUEST_TIMEOUT_MS. */
+export class CreditRequestTimeoutError extends Error {
+  constructor(message = 'credit request timed out') {
+    super(message);
+    this.name = 'CreditRequestTimeoutError';
+  }
+}
+
 const BALANCE_KEY_PREFIX = 'agents-im.credit.balance.v1';
 const LEDGER_KEY_PREFIX = 'agents-im.credit.ledger.v1';
 const PREFETCH_THROTTLE_MS = 30 * 1000;
@@ -200,6 +216,38 @@ export function clearCreditSnapshots(userId: string): void {
   }
 }
 
+function raceWithTimeout<T>(promise: Promise<T>, timeoutMs: number, onTimeout: () => void): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      onTimeout();
+      reject(new CreditRequestTimeoutError());
+    }, timeoutMs);
+    promise.then(
+      (value) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 // One in-flight request per (user, resource). The Me card and the ledger page
 // mount close together, and a hover prefetch can run just before navigation;
 // sharing the promise keeps those from turning into duplicate round trips.
@@ -211,21 +259,26 @@ export function loadCreditBalance(
   userId: string,
   api: CreditApi,
   currency = DEFAULT_CURRENCY,
+  options: { timeoutMs?: number } = {},
 ): Promise<CreditAccount> {
   const key = balanceKey(userId, currency);
   const existing = balanceInflight.get(key);
   if (existing) {
     return existing;
   }
-  const request = api
-    .getBalance(userId, currency)
-    .then((account) => {
-      writeBalanceSnapshot(userId, account);
-      return account;
-    })
-    .finally(() => {
-      balanceInflight.delete(key);
-    });
+  const controller = new AbortController();
+  const request = raceWithTimeout(
+    api
+      .getBalance(userId, currency, { signal: controller.signal })
+      .then((account) => {
+        writeBalanceSnapshot(userId, account);
+        return account;
+      }),
+    options.timeoutMs ?? CREDIT_REQUEST_TIMEOUT_MS,
+    () => controller.abort(),
+  ).finally(() => {
+    balanceInflight.delete(key);
+  });
   balanceInflight.set(key, request);
   return request;
 }
@@ -233,22 +286,30 @@ export function loadCreditBalance(
 export function loadCreditLedger(
   userId: string,
   api: CreditApi,
-  { limit = DEFAULT_LEDGER_LIMIT, currency = DEFAULT_CURRENCY }: { limit?: number; currency?: string } = {},
+  {
+    limit = DEFAULT_LEDGER_LIMIT,
+    currency = DEFAULT_CURRENCY,
+    timeoutMs,
+  }: { limit?: number; currency?: string; timeoutMs?: number } = {},
 ): Promise<CreditLedgerPage> {
   const key = `${ledgerKey(userId, currency)}:${limit}`;
   const existing = ledgerInflight.get(key);
   if (existing) {
     return existing;
   }
-  const request = api
-    .getLedger(userId, { limit, currency })
-    .then((page) => {
-      writeLedgerSnapshot(userId, { items: page.items, nextCursor: page.next_cursor ?? '' }, currency);
-      return page;
-    })
-    .finally(() => {
-      ledgerInflight.delete(key);
-    });
+  const controller = new AbortController();
+  const request = raceWithTimeout(
+    api
+      .getLedger(userId, { limit, currency }, { signal: controller.signal })
+      .then((page) => {
+        writeLedgerSnapshot(userId, { items: page.items, nextCursor: page.next_cursor ?? '' }, currency);
+        return page;
+      }),
+    timeoutMs ?? CREDIT_REQUEST_TIMEOUT_MS,
+    () => controller.abort(),
+  ).finally(() => {
+    ledgerInflight.delete(key);
+  });
   ledgerInflight.set(key, request);
   return request;
 }

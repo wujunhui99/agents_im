@@ -1,11 +1,11 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CreditAccount, CreditApi } from '../api/credit';
 import type { UserProfile } from '../api/user';
 import { I18nProvider } from '../i18n';
 import { MePage } from '../pages/MePage';
-import { writeBalanceSnapshot } from '../features/credit/creditSnapshot';
+import { CREDIT_REQUEST_TIMEOUT_MS, writeBalanceSnapshot } from '../features/credit/creditSnapshot';
 import type { CreditTopUpSelection } from '../features/credit/creditPlans';
 import { CreditTopUpCard } from './CreditTopUpCard';
 
@@ -87,6 +87,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.clearAllMocks();
+  vi.useRealTimers();
   localStorage.clear();
 });
 
@@ -379,4 +380,137 @@ describe('CreditTopUpCard', () => {
     await user.hover(await screen.findByRole('button', { name: '查看 Credit 明细' }));
     expect(onPrefetch).toHaveBeenCalled();
   });
+
+  it('does not lose a balance response when the feature flag arrives before it', async () => {
+    // First visit: no cached flag, no snapshot. /features resolves first (the
+    // common case, it is much smaller than the balance query), then the balance
+    // request resolves. The card must still leave the loading state.
+    mocks.fetchFeatureFlags.mockResolvedValue({ payments_enabled: true });
+    let resolveBalance: ((value: CreditAccount) => void) | undefined;
+    const api: CreditApi = {
+      getBalance: vi.fn(
+        () =>
+          new Promise<CreditAccount>((resolve) => {
+            resolveBalance = resolve;
+          }),
+      ),
+      getLedger: vi.fn(async () => ({ items: [], next_cursor: '' })),
+    };
+    render(
+      <I18nProvider initialLocale="zh-CN" storage={null}>
+        <CreditTopUpCard profile={profile} creditApi={api} onTopUp={vi.fn()} />
+      </I18nProvider>,
+    );
+
+    await waitFor(() => expect(api.getBalance).toHaveBeenCalledTimes(1));
+    // The flag has arrived and the card is rendered while the balance is still
+    // in flight.
+    expect(await screen.findByText('Credit')).toBeInTheDocument();
+    expect(screen.getByText('加载中…')).toBeInTheDocument();
+
+    resolveBalance?.(account);
+    expect(await screen.findByText('2000 积分')).toBeInTheDocument();
+    expect(screen.queryByText('加载中…')).not.toBeInTheDocument();
+  });
+
+  it('shows an error with retry when the first balance request fails', async () => {
+    const user = userEvent.setup();
+    // A cached flag means the flag fetch does not race the balance request, so
+    // this test sees exactly one attempt before the explicit retry.
+    mocks.readCachedFeatureFlags.mockReturnValue({ payments_enabled: true });
+    const failedAccountApi: CreditApi = {
+      getBalance: vi
+        .fn<CreditApi['getBalance']>()
+        .mockRejectedValueOnce(new Error('HTTP 500'))
+        .mockResolvedValueOnce(account),
+      getLedger: vi.fn(async () => ({ items: [], next_cursor: '' })),
+    };
+    render(cardElement(failedAccountApi, { onTopUp: vi.fn() }));
+
+    expect(await screen.findByText('余额加载失败')).toBeInTheDocument();
+    const retry = screen.getByRole('button', { name: '重试加载余额' });
+    await user.click(retry);
+
+    expect(await screen.findByText('2000 积分')).toBeInTheDocument();
+    expect(screen.queryByText('余额加载失败')).not.toBeInTheDocument();
+    expect(failedAccountApi.getBalance).toHaveBeenCalledTimes(2);
+  });
+
+  it('turns a never-settling balance request into an error with retry', async () => {
+    vi.useFakeTimers();
+    const pendingAccountApi: CreditApi = {
+      getBalance: vi
+        .fn<CreditApi['getBalance']>()
+        .mockImplementationOnce(() => new Promise<CreditAccount>(() => undefined))
+        .mockResolvedValueOnce(account),
+      getLedger: vi.fn(async () => ({ items: [], next_cursor: '' })),
+    };
+    render(cardElement(pendingAccountApi, { onTopUp: vi.fn() }));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText('加载中…')).toBeInTheDocument();
+
+    // The loader's own 9s timeout ends the loading state; the 10s watchdog is
+    // only a second line of defence.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(CREDIT_REQUEST_TIMEOUT_MS);
+    });
+    expect(screen.getByText('余额加载失败')).toBeInTheDocument();
+    expect(screen.queryByText('加载中…')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '重试加载余额' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText('2000 积分')).toBeInTheDocument();
+  });
+
+  it('keeps a cached balance while a refresh is pending and after it times out', async () => {
+    vi.useFakeTimers();
+    mocks.readCachedFeatureFlags.mockReturnValue({ payments_enabled: true });
+    writeBalanceSnapshot(profile.user_id, account);
+    const pendingAccountApi: CreditApi = {
+      getBalance: vi.fn(() => new Promise<CreditAccount>(() => undefined)),
+      getLedger: vi.fn(async () => ({ items: [], next_cursor: '' })),
+    };
+    render(cardElement(pendingAccountApi, { onTopUp: vi.fn() }));
+
+    expect(screen.getByText('2000 积分')).toBeInTheDocument();
+    expect(screen.queryByText('加载中…')).not.toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(CREDIT_REQUEST_TIMEOUT_MS);
+    });
+    // A failed background refresh never replaces the cached value with an
+    // error.
+    expect(screen.getByText('2000 积分')).toBeInTheDocument();
+    expect(screen.queryByText('余额加载失败')).not.toBeInTheDocument();
+  });
+
+  it('renders a zero balance instead of loading when the account does not exist yet', async () => {
+    mocks.readCachedFeatureFlags.mockReturnValue({ payments_enabled: true });
+    const zeroAccount: CreditAccount = {
+      ...account,
+      account_id: '',
+      total_amount: '0.0000',
+      available_amount: '0.0000',
+      permanent_available: '0.0000',
+      expiring_available: '0.0000',
+      used_amount: '0.0000',
+      version: 0,
+      updated_at: '0001-01-01T00:00:00Z',
+    };
+    const zeroApi: CreditApi = {
+      getBalance: vi.fn(async () => zeroAccount),
+      getLedger: vi.fn(async () => ({ items: [], next_cursor: '' })),
+    };
+    render(cardElement(zeroApi, { onTopUp: vi.fn() }));
+
+    expect(await screen.findByText('0 积分')).toBeInTheDocument();
+    expect(screen.queryByText('加载中…')).not.toBeInTheDocument();
+    expect(screen.queryByText('余额加载失败')).not.toBeInTheDocument();
+  });
+
 });

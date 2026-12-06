@@ -115,7 +115,34 @@ expiring grant、到期 grant 各一组。
   - 两个请求本来就并行，保持不变。
 - `/features` 结果缓存 12 小时（只用于首帧判断是否渲染卡片；每次 mount 仍会 revalidate）。
 
-### 3.3 预期时间线
+### 3.3 冷启动 loading 必须有终态（2026-12-06 补丁）
+
+线上 UAT 出现「首次进入 Me 页 Credit 一直显示加载中」：冷启动（无 feature flag
+缓存、无余额快照）时 `enabled === null`，余额请求先发出；`/features` 先返回
+`true` 触发 React effect cleanup（旧请求的 `cancelled = true`），新 effect 又被
+`requestedFor.current === user_id` 提前 return，不再发请求，于是旧请求即使成功
+返回也被丢弃，`balanceState` 永远停在 `loading`。管理员账号有缓存 flag/快照，
+`enabled` 首帧就是 `true`，所以不复现；新 Google 账号（如 UAT `wubuntu`）冷启动
+必现。
+
+补丁：
+
+- 去掉 `requestedFor` 守卫，改为 request sequence：flag 变化、重试、切换账号都会
+  重新 attach 或重新发请求；旧响应按 seq 丢弃，不会再出现「请求被取消且没人接
+  管」的中间态。
+- `loadCreditBalance` / `loadCreditLedger` 增加 **9s** 超时并 `AbortController`
+  abort 底层 fetch；超时 reject `CreditRequestTimeoutError`。
+- Me 卡片增加 **10s** loading watchdog（第二道保险）和错误态「重试」按钮；
+  `/me/credit` 明细页余额错误也提供重试。
+- 保留首帧快照：有快照时后台刷新失败仍显示旧值；无快照时失败显示错误 + 重试，
+  账户不存在返回 0 也按正常 `ready` 渲染为「0 积分」。
+
+回归测试：`web/src/components/CreditTopUpCard.test.tsx`、
+`web/src/features/credit/creditSnapshot.test.ts`、`web/src/pages/CreditLedgerPage.test.tsx`
+覆盖 flag/balance 竞态、pending、timeout、500 + retry、无 snapshot、已有 snapshot、
+零余额。
+
+### 3.4 预期时间线
 
 | 场景 | 改造前 | 改造后 |
 | --- | --- | --- |
@@ -149,8 +176,8 @@ expiring grant、到期 grant 各一组。
 4. **支付后延迟**：支付 webhook 调 `/admin/credit/grant` 走 credit 进程，写后
    缓存立即失效；用户回跳刷新页面即可看到新余额。若 webhook 失败，余额本就不会
    增加（与缓存无关）。
-5. **localStorage 不可用**（隐私模式/配额满）：快照读写静默失败，退回原来的
-   loading + 网络请求路径，不会报错。
+5. **localStorage 不可用**（隐私模式/配额满）：快照读写静默失败，退回 loading +
+   网络请求路径；请求仍有 9s 超时和错误 + 重试，不会永久 loading。
 6. **时钟回拨**：客户端拒绝未来时间戳的快照；服务端缓存用进程时钟，与 DB 的
    `now()` 偏差会体现在 2 秒窗口内，可接受。
 

@@ -48,9 +48,21 @@ export type CreditLedgerQuery = {
   currency?: string;
 };
 
+/**
+ * Per-request controls. `signal` lets the snapshot loader abort a request that
+ * exceeded its timeout instead of leaving it pending forever.
+ */
+export type CreditRequestOptions = {
+  signal?: AbortSignal;
+};
+
 export type CreditApi = {
-  getBalance: (ownerId: string, currency?: string) => Promise<CreditAccount>;
-  getLedger: (ownerId: string, query?: CreditLedgerQuery) => Promise<CreditLedgerPage>;
+  getBalance: (ownerId: string, currency?: string, options?: CreditRequestOptions) => Promise<CreditAccount>;
+  getLedger: (
+    ownerId: string,
+    query?: CreditLedgerQuery,
+    options?: CreditRequestOptions,
+  ) => Promise<CreditLedgerPage>;
 };
 
 const DEFAULT_CURRENCY = 'USD';
@@ -86,18 +98,26 @@ export function emptyCreditAccount(ownerId: string, currency = DEFAULT_CURRENCY)
 
 export function createCreditApi(api: ApiClient = createApiClient()): CreditApi {
   return {
-    async getBalance(ownerId, currency = DEFAULT_CURRENCY) {
+    async getBalance(ownerId, currency = DEFAULT_CURRENCY, options: CreditRequestOptions = {}) {
       const query = creditQuery(ownerId, currency);
-      const result = await api.get<{ account?: CreditAccount }>(`/credit/balance?${query}`);
+      const result = await api.get<{ account?: CreditAccount }>(`/credit/balance?${query}`, {
+        signal: options.signal,
+      });
       return result.account ?? emptyCreditAccount(ownerId, currency);
     },
-    async getLedger(ownerId, { limit = DEFAULT_LEDGER_LIMIT, cursor, currency = DEFAULT_CURRENCY } = {}) {
+    async getLedger(
+      ownerId,
+      { limit = DEFAULT_LEDGER_LIMIT, cursor, currency = DEFAULT_CURRENCY } = {},
+      options: CreditRequestOptions = {},
+    ) {
       const extra: Record<string, string> = { limit: String(limit) };
       if (cursor) {
         extra.cursor = cursor;
       }
       const query = creditQuery(ownerId, currency, extra);
-      const result = await api.get<CreditLedgerPage>(`/credit/ledger?${query}`);
+      const result = await api.get<CreditLedgerPage>(`/credit/ledger?${query}`, {
+        signal: options.signal,
+      });
       return {
         items: result.items ?? [],
         next_cursor: result.next_cursor ?? '',

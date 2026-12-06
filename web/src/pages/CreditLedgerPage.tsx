@@ -135,9 +135,19 @@ export function CreditLedgerPage({ profile, creditApi }: CreditLedgerPageProps) 
             <span className="credit-balance-label">{t('me.credit.balance')}</span>
             <strong className="credit-balance-value">{balanceText}</strong>
             {balanceState === 'error' ? (
-              <p className="form-error" role="alert">
-                {t('me.credit.balanceError')}
-              </p>
+              <div className="credit-balance-error">
+                <p className="form-error" role="alert">
+                  {t('me.credit.balanceError')}
+                </p>
+                <Button
+                  variant="text"
+                  size="small"
+                  onClick={() => void loadInitial()}
+                  aria-label={t('me.credit.balanceRetryAria')}
+                >
+                  {t('me.credit.retry')}
+                </Button>
+              </div>
             ) : null}
             {account?.next_expiry_at ? (
               <p className="credit-balance-expiry">

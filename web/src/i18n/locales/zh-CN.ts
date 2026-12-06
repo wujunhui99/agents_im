@@ -350,6 +350,7 @@ export const zhCN = {
   'me.credit.balance': '可用余额',
   'me.credit.loadingBalance': '加载中…',
   'me.credit.balanceError': '余额加载失败',
+  'me.credit.balanceRetryAria': '重试加载余额',
   'me.credit.ledgerTitle': 'Credit 明细',
   'me.credit.loading': '正在加载…',
   'me.credit.empty': '暂无 Credit 记录',

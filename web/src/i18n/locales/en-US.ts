@@ -348,6 +348,7 @@ export const enUS = {
   'me.credit.balance': 'Available balance',
   'me.credit.loadingBalance': 'Loading…',
   'me.credit.balanceError': 'Could not load balance',
+  'me.credit.balanceRetryAria': 'Retry loading balance',
   'me.credit.ledgerTitle': 'Credit activity',
   'me.credit.loading': 'Loading…',
   'me.credit.empty': 'No credit activity yet',

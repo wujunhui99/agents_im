@@ -195,4 +195,34 @@ describe('CreditLedgerPage', () => {
 
     expect(document.querySelectorAll('.credit-ledger-skeleton-row')).toHaveLength(3);
   });
+
+  it('offers a balance retry even when the ledger itself succeeded', async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    const api: CreditApi = {
+      getBalance: vi.fn(async () => {
+        if (fail) {
+          throw new Error('HTTP 500');
+        }
+        return account;
+      }),
+      getLedger: vi.fn(async () => ({ items: [], next_cursor: '' })),
+    };
+    // A distinct user id keeps this test off the in-flight promise that the
+    // "never settles" test above intentionally leaves for user 1001.
+    render(
+      <I18nProvider initialLocale="zh-CN" storage={null}>
+        <CreditLedgerPage profile={{ ...profile, user_id: '9009' }} creditApi={api} />
+      </I18nProvider>,
+    );
+
+    expect(await screen.findByText('余额加载失败')).toBeInTheDocument();
+    expect(api.getLedger).toHaveBeenCalledTimes(1);
+
+    fail = false;
+    await user.click(screen.getByRole('button', { name: '重试加载余额' }));
+    expect(await screen.findByText('3000 积分')).toBeInTheDocument();
+    expect(api.getBalance).toHaveBeenCalledTimes(2);
+  });
+
 });
