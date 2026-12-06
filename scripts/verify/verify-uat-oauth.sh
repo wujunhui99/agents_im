@@ -63,6 +63,7 @@ expected = {
     "/auth/github/exchange": ("Exact", "oauth-uat", 8089),
     "/auth/github/complete": ("Prefix", "web", 80),
     "/auth": ("Prefix", "api-gateway-uat", 8080),
+    "/credit": ("Prefix", "credit-uat", 8092),
     "/ws": ("Prefix", "msg-gateway-uat", 8084),
     "/": ("Prefix", "web", 80),
 }

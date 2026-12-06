@@ -240,6 +240,13 @@ spec:
             name: api-gateway-uat
             port:
               number: 8080
+      - path: /credit
+        pathType: Prefix
+        backend:
+          service:
+            name: credit-uat
+            port:
+              number: 8092
       - path: /features
         pathType: Prefix
         backend:

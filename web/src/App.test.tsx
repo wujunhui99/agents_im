@@ -1486,6 +1486,85 @@ describe('WeChat-inspired app shell', () => {
     expect(screen.getByRole('tab', { name: /我的/i })).toBeInTheDocument();
   });
 
+  it('opens the credit ledger from Me as a dedicated route and returns with browser back', async () => {
+    const user = userEvent.setup();
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const path = fetchPath(input);
+      if (path === '/features') {
+        // /features returns the flags directly (not the API envelope).
+        return Promise.resolve(jsonResponse({ payments_enabled: true }));
+      }
+      if (path.startsWith('/credit/balance')) {
+        return Promise.resolve(
+          jsonResponse({
+            code: 'OK',
+            message: 'ok',
+            data: {
+              account: {
+                account_id: 'acc_1',
+                owner_type: 'user',
+                owner_id: '1001',
+                currency: 'USD',
+                total_amount: '20.0000',
+                available_amount: '20.0000',
+                permanent_available: '20.0000',
+                expiring_available: '0.0000',
+                frozen_amount: '0.0000',
+                used_amount: '0.0000',
+                version: 1,
+                updated_at: '2026-12-06T01:00:00Z',
+                next_expiry_at: null,
+              },
+            },
+          }),
+        );
+      }
+      if (path.startsWith('/credit/ledger')) {
+        return Promise.resolve(
+          jsonResponse({
+            code: 'OK',
+            message: 'ok',
+            data: {
+              items: [
+                {
+                  tx_id: 'ctx_1',
+                  biz_type: 'grant',
+                  biz_id: 'grant_1',
+                  direction: 1,
+                  amount: '50.0000',
+                  balance_after: '50.0000',
+                  available_after: '50.0000',
+                  reason: 'welcome',
+                  created_at: '2026-12-05T10:00:00Z',
+                },
+              ],
+              next_cursor: '',
+            },
+          }),
+        );
+      }
+      return Promise.resolve(emptySeqsResponse());
+    });
+
+    render(<App initialUser={initialProfile} />);
+    await user.click(screen.getByRole('tab', { name: /我的/i }));
+
+    expect(await screen.findByText('20.00 USD')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '查看 Credit 明细' }));
+
+    expect(window.location.pathname).toBe('/me/credit');
+    expect(await screen.findByRole('heading', { name: 'Credit' })).toBeInTheDocument();
+    expect(await screen.findByText('+50.00 USD')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /我的/i })).not.toBeInTheDocument();
+
+    act(() => {
+      window.history.back();
+    });
+
+    await waitFor(() => expect(window.location.pathname).toBe('/'));
+    expect(await screen.findByRole('tabpanel', { name: '我的' })).toBeInTheDocument();
+  });
+
   it('uses the logged-in bearer token when uploading feedback images', async () => {
     const user = userEvent.setup();
     fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {

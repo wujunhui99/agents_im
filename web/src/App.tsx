@@ -6,6 +6,7 @@ import type { AuthUser } from './auth/session';
 import { createAdminApi } from './api/admin';
 import { createApiClient } from './api/client';
 import { createContactsApi, type ContactsApi } from './api/contacts';
+import { createCreditApi } from './api/credit';
 import { createFeedbackApi, type SubmitFeedbackRequest } from './api/feedback';
 import { createGroupsApi, type Group, type GroupsApi } from './api/groups';
 import { createMediaApi, type MediaApi } from './api/media';
@@ -25,6 +26,8 @@ import { DiscoverPage } from './pages/DiscoverPage';
 import { AdminConsole } from './pages/AdminConsole';
 import { AgentAuthPage } from './pages/AgentAuthPage';
 import { FeedbackPage } from './pages/FeedbackPage';
+import { CreditLedgerPage } from './pages/CreditLedgerPage';
+import { useCreditTopUp } from './features/credit/useCreditTopUp';
 import { GitHubCompletePage } from './pages/GitHubCompletePage';
 import { GoogleCompletePage } from './pages/GoogleCompletePage';
 import { MePage } from './pages/MePage';
@@ -42,7 +45,9 @@ import {
 } from './webmcp';
 
 type TabKey = 'messages' | 'contacts' | 'organizations' | 'discover' | 'me';
-type AppRoute = 'main' | 'feedback';
+type AppRoute = 'main' | 'feedback' | 'credit';
+
+const CREDIT_LEDGER_PATH = '/me/credit';
 
 type AppProps = {
   initialUser?: UserProfile;
@@ -168,6 +173,11 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   const contactsApi = useMemo(() => createContactsApi(authedApiClient), [authedApiClient]);
   const groupsApi = useMemo(() => createGroupsApi(authedApiClient), [authedApiClient]);
   const organizationsApi = useMemo(() => createOrganizationsApi(authedApiClient), [authedApiClient]);
+  const creditApi = useMemo(() => createCreditApi(authedApiClient), [authedApiClient]);
+  // Payment entry: Pancake hosted checkout in the same tab (existing flow).
+  // A future embedded provider (Waffo Pay / Stripe) only needs to replace the
+  // controller's launch function; the Credit card itself has no payment logic.
+  const creditTopUp = useCreditTopUp({ profile: currentUser });
   const adminApi = useMemo(() => createAdminApi(authedApiClient), [authedApiClient]);
   const activeWebSocketToken = webSocketToken ?? session?.token;
   const handleWebSocketAuthFailure = useCallback(() => {
@@ -186,7 +196,12 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
 
   // 浏览器标题随 tab 与语言变化，便于多标签页/自动化区分当前页面。
   useEffect(() => {
-    const label = appRoute === 'feedback' ? t('me.feedback.title') : t(`nav.${activeTab}`);
+    const label =
+      appRoute === 'feedback'
+        ? t('me.feedback.title')
+        : appRoute === 'credit'
+          ? t('me.credit.title')
+          : t(`nav.${activeTab}`);
     document.title = `${label} · ${t('common.app.name')}`;
   }, [activeTab, appRoute, t]);
 
@@ -348,6 +363,22 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
     setAppRoute('main');
   }
 
+  function openCreditLedgerPage() {
+    if (window.location.pathname !== CREDIT_LEDGER_PATH) {
+      window.history.pushState({ route: 'credit' }, '', CREDIT_LEDGER_PATH);
+    }
+    setAppRoute('credit');
+  }
+
+  function closeCreditLedgerPage() {
+    if (window.location.pathname === CREDIT_LEDGER_PATH && window.history.length > 1) {
+      window.history.back();
+      return;
+    }
+    window.history.replaceState({}, '', '/');
+    setAppRoute('main');
+  }
+
   if (isAdminRoute()) {
     return <AdminConsole adminApi={adminApi} adminEmail={session?.user.email} />;
   }
@@ -362,6 +393,19 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
               mediaApi={mediaApi}
               onSubmitFeedback={(request: SubmitFeedbackRequest) => feedbackApi.submitFeedback(request).then(() => undefined)}
             />
+          </section>
+        </section>
+      </main>
+    );
+  }
+
+  if (appRoute === 'credit') {
+    return (
+      <main className="app-shell" aria-label={t('common.app.frameAria')}>
+        <section className="phone-frame">
+          <TopBar title={t('me.credit.title')} onBack={closeCreditLedgerPage} />
+          <section className="content-area">
+            <CreditLedgerPage profile={currentUser} creditApi={creditApi} />
           </section>
         </section>
       </main>
@@ -402,6 +446,11 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
                   mediaApi,
                   uploadAvatar,
                   openFeedbackPage,
+                  openCreditLedgerPage,
+                  creditApi,
+                  creditTopUp.topUp,
+                  creditTopUp.busy,
+                  creditTopUp.error,
                   webSocketUrl,
                   activeWebSocketToken,
                   webSocketFactory,
@@ -457,7 +506,13 @@ function isAdminRoute() {
 }
 
 function appRouteFromLocation(): AppRoute {
-  return window.location.pathname === '/feedback' ? 'feedback' : 'main';
+  if (window.location.pathname === '/feedback') {
+    return 'feedback';
+  }
+  if (window.location.pathname === CREDIT_LEDGER_PATH) {
+    return 'credit';
+  }
+  return 'main';
 }
 
 function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMode?: boolean }) {
@@ -712,6 +767,11 @@ function renderPage(
   mediaApi: MediaApi,
   onUploadAvatar: (file: File) => Promise<UserProfile>,
   onOpenFeedback: () => void,
+  onOpenCredit: () => void,
+  creditApi: ReturnType<typeof createCreditApi>,
+  onTopUp: () => void,
+  topUpBusy: boolean,
+  topUpError: string,
   webSocketUrl: string | undefined,
   webSocketToken: string | undefined,
   webSocketFactory: WebSocketFactory | undefined,
@@ -789,6 +849,11 @@ function renderPage(
       onUpdateProfile={onUpdateProfile}
       onUploadAvatar={onUploadAvatar}
       onOpenFeedback={onOpenFeedback}
+      onOpenCredit={onOpenCredit}
+      creditApi={creditApi}
+      onTopUp={onTopUp}
+      topUpBusy={topUpBusy}
+      topUpError={topUpError}
       onLogout={onLogout}
     />
   );

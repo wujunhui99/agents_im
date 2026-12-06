@@ -522,6 +522,9 @@ GET /credit/ledger?owner_type=user&owner_id=hum_...&currency=USD&limit=50&cursor
 - `deploy/k8s/kustomization.yaml`：把 `etc/credit.yaml` 加入 ConfigMap。
 - `deploy/k8s/ingress-agtim.yaml`：`agtim.xyz/credit` → `credit:8092`；
   **不代理 `/admin/credit`**。
+- `deploy/k8s/ingress-uat.yaml`：`uat.agtim.xyz/credit` → `credit-uat:8092`；
+  浏览器 `Authorization: Bearer <JWT>` 原样转发，`/credit/balance` 与
+  `/credit/ledger` 均可从 UAT Web 直接读取。
 - `deploy/k8s/secrets.example.yaml`：新增两个 credit secret 占位符。
 
 ---

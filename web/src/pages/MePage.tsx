@@ -1,6 +1,9 @@
-import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from 'react';
 import { MessageSquareWarning, Settings } from 'lucide-react';
 import type { UserProfile, UserProfilePatch } from '../api/user';
+import { createApiClient } from '../api/client';
+import { createCreditApi, type CreditApi } from '../api/credit';
+import { readStoredSession } from '../auth/session';
 import { ActionRow } from '../components/ui/ActionRow';
 import { Avatar } from '../components/ui/Avatar';
 import { Button } from '../components/ui/Button';
@@ -47,11 +50,31 @@ type MePageProps = {
   onUploadAvatar: (file: File) => Promise<UserProfile>;
   onAvatarUpdated?: (profile: UserProfile) => void;
   onOpenFeedback?: () => void;
+  /** 打开 Credit 明细页（`/me/credit`）；未传时仅展示余额与充值入口。 */
+  onOpenCredit?: () => void;
+  /** App 注入带 JWT 的 client；独立渲染（测试）时回退到本地 session。 */
+  creditApi?: CreditApi;
+  /** 充值入口：具体支付链路由 App 注入（当前为 Pancake hosted checkout）。 */
+  onTopUp?: () => void;
+  topUpBusy?: boolean;
+  topUpError?: string;
   /** 退出登录按钮随页面一起滚动，避免固定在列表下方遮住「收藏/设置」。 */
   onLogout?: () => void;
 };
 
-export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdated, onOpenFeedback, onLogout }: MePageProps) {
+export function MePage({
+  profile,
+  onUpdateProfile,
+  onUploadAvatar,
+  onAvatarUpdated,
+  onOpenFeedback,
+  onOpenCredit,
+  creditApi,
+  onTopUp,
+  topUpBusy,
+  topUpError,
+  onLogout,
+}: MePageProps) {
   const { locale, t, translateError } = useI18n();
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState<ProfileDraft>(() => createDraft(profile));
@@ -65,6 +88,11 @@ export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdat
   // 桌面 577px 高时收藏/设置落在首屏外，也有明确的展开入口而不是凭空截断。
   const [moreOpen, setMoreOpen] = useState(true);
   const visibleProfile = { ...profile, avatar_url: avatarURL };
+  const fallbackCreditApi = useMemo(
+    () => createCreditApi(createApiClient({ getToken: () => readStoredSession()?.token })),
+    [],
+  );
+  const effectiveCreditApi = creditApi ?? fallbackCreditApi;
 
   useEffect(() => {
     setDraft(createDraft(profile));
@@ -189,7 +217,14 @@ export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdat
         </Button>
       </Card>
 
-      <CreditTopUpCard profile={visibleProfile} />
+      <CreditTopUpCard
+        profile={visibleProfile}
+        creditApi={effectiveCreditApi}
+        onOpenLedger={onOpenCredit}
+        onTopUp={onTopUp}
+        topUpBusy={topUpBusy}
+        topUpError={topUpError}
+      />
 
       {isEditing ? (
         <ListCard ariaLabel={t('me.edit.aria')} className="profile-edit-card">
@@ -254,15 +289,6 @@ export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdat
           </form>
         </ListCard>
       ) : null}
-
-      <ListCard>
-        <ActionRow
-          label={t('me.service.title')}
-          helper={t('me.service.helper')}
-          accent="green"
-          badge={t('common.badge.placeholder')}
-        />
-      </ListCard>
 
       <section className="me-more-section" aria-labelledby="me-more-heading">
         <header className="me-section-header">

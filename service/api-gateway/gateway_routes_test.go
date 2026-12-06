@@ -77,9 +77,10 @@ func testCatalog() *routes.Catalog {
 func loadDefaultTable(t *testing.T) *routes.Table {
 	t.Helper()
 	probes := map[string]http.HandlerFunc{
-		"healthz": func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("healthz")) },
-		"readyz":  func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("readyz")) },
-		"metrics": func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("metrics")) },
+		"healthz":  func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("healthz")) },
+		"readyz":   func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("readyz")) },
+		"metrics":  func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("metrics")) },
+		"features": func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("features")) },
 	}
 	handlers, err := buildHandlerRegistry(testContexts(), probes)
 	if err != nil {
@@ -104,6 +105,7 @@ var expectedEndpoints = []string{
 	"GET /healthz",
 	"GET /readyz",
 	"GET /metrics",
+	"GET /features",
 	"POST /auth/register/email-code",
 	"POST /auth/register",
 	"POST /auth/login",
@@ -283,6 +285,7 @@ func TestDefaultRouteTableKeepsPublicAllowlist(t *testing.T) {
 		"agent-resend-verification",
 		"agent-reset-password",
 		"agent-verify-email",
+		"features",
 		"healthz",
 		"media-avatar",
 		"metrics",
