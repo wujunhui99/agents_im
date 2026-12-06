@@ -2,7 +2,6 @@
   "_comment": "Single source of truth for the service registry. Consumed by detect-deploy-changes.py, deploy-k3s.sh, and dev-up.sh (via services.sh). 'backend' order is canonical and significant. Adding/removing a deployed service: edit here only.",
   "web": "web",
   "infra": [
-    "agents-im-minio-proxy",
     "loki",
     "alloy"
   ],

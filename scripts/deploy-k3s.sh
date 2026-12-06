@@ -15,7 +15,10 @@ ROLLOUT_SERVICES="${ROLLOUT_SERVICES:-}"
 RESTART_SERVICES="${RESTART_SERVICES:-}"
 RESTART_ROLLOUT="${RESTART_ROLLOUT:-false}"
 RENDER_ONLY="${RENDER_ONLY:-false}"
-ROLLOUT_PARALLELISM="${DEPLOY_ROLLOUT_PARALLELISM:-4}"
+# Single 2C4G node: roll one Deployment at a time by default. Every app
+# Deployment is RollingUpdate(maxSurge=1), so N concurrent waves would run N
+# extra pods at once and can OOM the node. Raise only with measured headroom.
+ROLLOUT_PARALLELISM="${DEPLOY_ROLLOUT_PARALLELISM:-1}"
 
 # Service registry comes from scripts/services.json (single source of truth),
 # shared with detect-deploy-changes.py and dev-up.sh.
@@ -34,9 +37,11 @@ workload_kind() {
   fi
 }
 
-# Recreate rollouts must respect startup dependencies. identity-rpc performs a
-# startup backfill through agent-rpc, while APIs/workers depend on RPCs. Keep
-# independent provider RPCs parallel, then identity-rpc, then all remaining apps.
+# Rollouts respect startup dependencies: identity-rpc performs a startup backfill
+# through agent-rpc, while APIs/workers depend on the RPCs. Providers go first,
+# then identity-rpc, then the remaining apps. Waves still apply one Deployment at
+# a time (ROLLOUT_PARALLELISM default 1) so a 2C4G node only ever runs one extra
+# maxSurge pod and never doubles the whole stack.
 ROLLOUT_PROVIDER_WAVE=(
   social-rpc msg-rpc resource-rpc admin-rpc
 )
@@ -411,6 +416,10 @@ cleanup_obsolete_resources() {
   # bind until the old edge is gone.
   ${KUBECTL} -n "${NAMESPACE}" delete deployment gateway --ignore-not-found=true
   ${KUBECTL} -n "${NAMESPACE}" delete service gateway gateway-headless --ignore-not-found=true
+  # MinIO moved into the cluster and agents-im-minio now selects app: minio.
+  # The socat proxy was retired; prune the leftover Deployment so it cannot be
+  # resurrected (it used to be the only Recreate exception in the manifest).
+  ${KUBECTL} -n "${NAMESPACE}" delete deployment agents-im-minio-proxy --ignore-not-found=true
 }
 
 apply_manifests() {
@@ -438,10 +447,10 @@ apply_manifests() {
   ensure_image_pull_secret
   cleanup_obsolete_resources
   # Shared and infrastructure resources are safe to apply immediately. App
-  # Deployments are applied below in dependency waves so their Recreate
-  # strategy cannot trigger a pull storm or startup dependency race. web is the
-  # exception (RollingUpdate, maxSurge 1): its wave still applies one extra pod
-  # at most and keeps the old pod serving until the new one is Ready.
+  # Deployments are applied below in dependency waves so a rollout cannot trigger
+  # a pull storm or a startup dependency race. Every app Deployment is
+  # RollingUpdate(maxUnavailable=0, maxSurge=1): a wave keeps the old pod serving
+  # until the new one is Ready and adds at most ROLLOUT_PARALLELISM extra pods.
   apply_rendered_manifests "${image_overrides}" exclude | ${KUBECTL} apply -f -
 
   if bool_true "${SKIP_SET_IMAGE}"; then

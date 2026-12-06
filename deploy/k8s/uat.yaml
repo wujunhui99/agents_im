@@ -1,3 +1,9 @@
+# agents-im UAT 环境（Plan A）。
+#
+# 与生产相同的镜像/清单结构，独立 Workload + 独立 Service；hostNetwork 已移除，
+# 所有 *-uat Deployment 都走 rollingUpdate(maxUnavailable=0, maxSurge=1,
+# minReadySeconds=10) + preStop，让新 Pod 先 Ready 再切流量。详见
+# deploy/k8s/uat/README.md。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -7,8 +13,13 @@ metadata:
     app: identity-rpc-uat
 spec:
   replicas: 1
+  # 零停机滚动（与生产一致）：新 Pod Ready 后才摘旧 Pod，单节点只多一个 Pod。
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  minReadySeconds: 10
   selector:
     matchLabels:
       app: identity-rpc-uat
@@ -17,11 +28,15 @@ spec:
       labels:
         app: identity-rpc-uat
     spec:
-      hostNetwork: false
+      terminationGracePeriodSeconds: 30
       containers:
       - name: identity-rpc
         image: ghcr.io/wujunhui99/agents_im/identity-rpc:uat1
         imagePullPolicy: IfNotPresent
+        lifecycle:
+          preStop:
+            exec:
+              command: ["sleep", "5"]
         resources:
           requests:
             cpu: 20m
@@ -83,8 +98,13 @@ metadata:
     app: social-rpc-uat
 spec:
   replicas: 1
+  # 零停机滚动（与生产一致）：新 Pod Ready 后才摘旧 Pod，单节点只多一个 Pod。
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  minReadySeconds: 10
   selector:
     matchLabels:
       app: social-rpc-uat
@@ -93,11 +113,15 @@ spec:
       labels:
         app: social-rpc-uat
     spec:
-      hostNetwork: false
+      terminationGracePeriodSeconds: 30
       containers:
       - name: social-rpc
         image: ghcr.io/wujunhui99/agents_im/social-rpc:uat1
         imagePullPolicy: IfNotPresent
+        lifecycle:
+          preStop:
+            exec:
+              command: ["sleep", "5"]
         resources:
           requests:
             cpu: 20m
@@ -159,8 +183,13 @@ metadata:
     app: msg-rpc-uat
 spec:
   replicas: 1
+  # 零停机滚动（与生产一致）：新 Pod Ready 后才摘旧 Pod，单节点只多一个 Pod。
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  minReadySeconds: 10
   selector:
     matchLabels:
       app: msg-rpc-uat
@@ -169,11 +198,15 @@ spec:
       labels:
         app: msg-rpc-uat
     spec:
-      hostNetwork: false
+      terminationGracePeriodSeconds: 30
       containers:
       - name: msg-rpc
         image: ghcr.io/wujunhui99/agents_im/msg-rpc:uat1
         imagePullPolicy: IfNotPresent
+        lifecycle:
+          preStop:
+            exec:
+              command: ["sleep", "5"]
         resources:
           requests:
             cpu: 20m
@@ -239,8 +272,13 @@ metadata:
     app: resource-rpc-uat
 spec:
   replicas: 1
+  # 零停机滚动（与生产一致）：新 Pod Ready 后才摘旧 Pod，单节点只多一个 Pod。
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  minReadySeconds: 10
   selector:
     matchLabels:
       app: resource-rpc-uat
@@ -249,11 +287,15 @@ spec:
       labels:
         app: resource-rpc-uat
     spec:
-      hostNetwork: false
+      terminationGracePeriodSeconds: 30
       containers:
       - name: resource-rpc
         image: ghcr.io/wujunhui99/agents_im/resource-rpc:uat1
         imagePullPolicy: IfNotPresent
+        lifecycle:
+          preStop:
+            exec:
+              command: ["sleep", "5"]
         resources:
           requests:
             cpu: 20m
@@ -317,8 +359,13 @@ metadata:
     app: api-gateway-uat
 spec:
   replicas: 1
+  # 零停机滚动（与生产一致）：新 Pod Ready 后才摘旧 Pod，单节点只多一个 Pod。
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  minReadySeconds: 10
   selector:
     matchLabels:
       app: api-gateway-uat
@@ -327,12 +374,16 @@ spec:
       labels:
         app: api-gateway-uat
     spec:
-      hostNetwork: false
+      terminationGracePeriodSeconds: 30
       serviceAccountName: agents-im-admin
       containers:
       - name: api-gateway
         image: ghcr.io/wujunhui99/agents_im/api-gateway:uat1
         imagePullPolicy: IfNotPresent
+        lifecycle:
+          preStop:
+            exec:
+              command: ["sleep", "5"]
         resources:
           requests:
             cpu: 20m
@@ -410,8 +461,13 @@ metadata:
     app: msg-gateway-uat
 spec:
   replicas: 1
+  # 零停机滚动（与生产一致）：新 Pod Ready 后才摘旧 Pod，单节点只多一个 Pod。
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  minReadySeconds: 10
   selector:
     matchLabels:
       app: msg-gateway-uat
@@ -420,11 +476,15 @@ spec:
       labels:
         app: msg-gateway-uat
     spec:
-      hostNetwork: false
+      terminationGracePeriodSeconds: 30
       containers:
       - name: msg-gateway
         image: ghcr.io/wujunhui99/agents_im/msg-gateway:uat1
         imagePullPolicy: IfNotPresent
+        lifecycle:
+          preStop:
+            exec:
+              command: ["sleep", "5"]
         resources:
           requests:
             cpu: 20m
@@ -492,8 +552,13 @@ metadata:
     app: oauth-uat
 spec:
   replicas: 1
+  # 零停机滚动（与生产一致）：新 Pod Ready 后才摘旧 Pod，单节点只多一个 Pod。
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  minReadySeconds: 10
   selector:
     matchLabels:
       app: oauth-uat
@@ -502,11 +567,15 @@ spec:
       labels:
         app: oauth-uat
     spec:
-      hostNetwork: false
+      terminationGracePeriodSeconds: 30
       containers:
       - name: oauth
         image: ghcr.io/wujunhui99/agents_im/oauth:uat1
         imagePullPolicy: IfNotPresent
+        lifecycle:
+          preStop:
+            exec:
+              command: ["sleep", "5"]
         resources:
           requests:
             cpu: 20m
@@ -665,8 +734,13 @@ metadata:
     app: credit-uat
 spec:
   replicas: 1
+  # 零停机滚动（与生产一致）：新 Pod Ready 后才摘旧 Pod，单节点只多一个 Pod。
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  minReadySeconds: 10
   selector:
     matchLabels:
       app: credit-uat
@@ -675,11 +749,15 @@ spec:
       labels:
         app: credit-uat
     spec:
-      hostNetwork: false
+      terminationGracePeriodSeconds: 30
       containers:
       - name: credit
         image: ghcr.io/wujunhui99/agents_im/credit:uat1
         imagePullPolicy: IfNotPresent
+        lifecycle:
+          preStop:
+            exec:
+              command: ["sleep", "5"]
         resources:
           requests:
             cpu: 20m

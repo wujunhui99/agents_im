@@ -149,17 +149,6 @@ patches:
       - op: replace
         path: /spec/replicas
         value: 0
-  - target:
-      kind: Deployment
-      name: agents-im-minio-proxy
-    patch: |-
-      $patch: delete
-      apiVersion: apps/v1
-      kind: Deployment
-      metadata:
-        name: agents-im-minio-proxy
-        namespace: agents-im-chaos
-
   # Trim the two edge gateways' memory ceiling so the namespace's
   # `limits.memory: 3Gi` quota fits all drill pods with headroom. Sum after
   # this patch: 6x256Mi (small services) + 2x384Mi (gateways) + 640Mi
