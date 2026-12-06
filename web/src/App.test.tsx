@@ -2194,3 +2194,35 @@ describe('WeChat-inspired app shell', () => {
     );
   });
 });
+
+describe('OAuth complete routing', () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    localStorage.clear();
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+    removeInstalledStyles();
+    resetTestLocation();
+  });
+
+  it.each([
+    ['https://uat.agtim.xyz/auth/google/complete', 'Google'],
+    ['https://uat.agtim.xyz/auth/google/complete/', 'Google'],
+    ['https://uat.agtim.xyz/auth/github/complete', 'GitHub'],
+    ['https://uat.agtim.xyz/auth/github/complete/', 'GitHub'],
+  ])('renders the %s completion page instead of the login page', async (url, provider) => {
+    setTestLocation(url);
+
+    render(<App />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(`缺少登录凭证，请重新使用 ${provider} 登录`);
+    expect(screen.queryByRole('heading', { name: '登录 Agents IM' })).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

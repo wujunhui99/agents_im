@@ -19,6 +19,24 @@ kubectl apply -f deploy/k8s/uat.yaml
 kubectl apply -f deploy/k8s/ingress-uat.yaml
 ```
 
+`deploy/k8s/ingress-uat.yaml` is the **only** Ingress that defines
+`agents-im-uat`. `deploy/k8s/uat.yaml` used to contain a second Ingress with the
+same name whose `/auth/google` and `/auth/github` prefixes sent
+`/auth/{google,github}/complete` to `oauth-uat`; because the two manifests owned
+the same object, applying `uat.yaml` after a routing fix silently restored the
+broken 404 route. Do not reintroduce an Ingress into `uat.yaml`; the static gate
+`scripts/verify/verify-uat-oauth.sh` fails if a second owner appears.
+
+UAT social-login routing:
+
+| Path | Backend |
+| --- | --- |
+| `/auth/google/start`, `/callback`, `/exchange` | `oauth-uat:8089` |
+| `/auth/google/complete` | `web:80` (SPA completion page) |
+| `/auth/github/start`, `/callback`, `/exchange` | `oauth-uat:8089` |
+| `/auth/github/complete` | `web:80` (SPA completion page) |
+| other `/auth/*` | `api-gateway-uat:8080` |
+
 Server-side resources (not stored in git):
 
 - secret `agents-im-secrets-uat` (copy of `agents-im-secrets` with UAT DATABASE_URL / COS bucket)
