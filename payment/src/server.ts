@@ -35,6 +35,12 @@ const DATA_DIR = process.env.DATA_DIR || "./data";
 const TOPUPS_FILE = `${DATA_DIR}/topups.json`;
 const EVENTS_FILE = `${DATA_DIR}/events.json`;
 
+function successUrlFor(environment: "uat" | "prod"): string {
+  return environment === "uat"
+    ? process.env.SUCCESS_URL_UAT || "https://uat.agtim.xyz/me/credit"
+    : process.env.SUCCESS_URL_PROD || "https://agtim.xyz/me/credit";
+}
+
 type Topup = {
   id: string;
   kind: "topup" | "subscription";
@@ -118,7 +124,7 @@ app.post("/api/payments/checkout", express.json(), async (req, res) => {
         environment,
       },
       expiresInSeconds: Number(process.env.CHECKOUT_EXPIRES_SECONDS || 7200),
-      successUrl: process.env.SUCCESS_URL || "https://uat.agtim.xyz/me/credit",
+      successUrl: successUrlFor(environment),
     });
     const topup: Topup = {
       id, kind: "topup", buyerIdentity, buyerEmail, amountUsd, creditAmount: String(points),
@@ -165,7 +171,7 @@ app.post("/api/payments/subscription", express.json(), async (req, res) => {
         environment,
       },
       expiresInSeconds: Number(process.env.CHECKOUT_EXPIRES_SECONDS || 7200),
-      successUrl: process.env.SUCCESS_URL || "https://uat.agtim.xyz/me/credit",
+      successUrl: successUrlFor(environment),
     });
     const topup: Topup = {
       id, kind: "subscription", plan, buyerIdentity, buyerEmail,
