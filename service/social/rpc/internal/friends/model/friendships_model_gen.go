@@ -50,7 +50,7 @@ type (
 func newFriendshipsModel(conn sqlx.SqlConn) *defaultFriendshipsModel {
 	return &defaultFriendshipsModel{
 		conn:  conn,
-		table: `"public"."friendships"`,
+		table: `"friendships"`,
 	}
 }
 

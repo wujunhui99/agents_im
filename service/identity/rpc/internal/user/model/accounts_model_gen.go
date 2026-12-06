@@ -53,7 +53,7 @@ type (
 func newAccountsModel(conn sqlx.SqlConn) *defaultAccountsModel {
 	return &defaultAccountsModel{
 		conn:  conn,
-		table: `"public"."accounts"`,
+		table: `"accounts"`,
 	}
 }
 

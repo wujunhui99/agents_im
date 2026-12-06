@@ -55,7 +55,7 @@ type (
 func newConversationThreadsModel(conn sqlx.SqlConn) *defaultConversationThreadsModel {
 	return &defaultConversationThreadsModel{
 		conn:  conn,
-		table: `"public"."conversation_threads"`,
+		table: `"conversation_threads"`,
 	}
 }
 

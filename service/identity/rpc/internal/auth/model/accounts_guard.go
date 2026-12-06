@@ -34,7 +34,7 @@ func NewAccountsGuardModel(conn sqlx.SqlConn) AccountsGuardModel {
 
 func (m *defaultAccountsGuardModel) FindAccountTypeByID(ctx context.Context, accountID string) (int64, error) {
 	var accountType int64
-	err := m.conn.QueryRowCtx(ctx, &accountType, `select account_type from "public"."accounts" where account_id = $1 limit 1`, accountID)
+	err := m.conn.QueryRowCtx(ctx, &accountType, `select account_type from "accounts" where account_id = $1 limit 1`, accountID)
 	if err != nil {
 		return 0, err
 	}

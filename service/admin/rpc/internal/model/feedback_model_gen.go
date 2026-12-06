@@ -56,7 +56,7 @@ type (
 func newFeedbackModel(conn sqlx.SqlConn) *defaultFeedbackModel {
 	return &defaultFeedbackModel{
 		conn:  conn,
-		table: `"public"."feedback"`,
+		table: `"feedback"`,
 	}
 }
 

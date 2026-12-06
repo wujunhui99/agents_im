@@ -31,7 +31,7 @@ type customOrganizationMembersModel struct {
 
 // NewOrganizationMembersModel 构造 organization_members 数据层。
 func NewOrganizationMembersModel(conn sqlx.SqlConn) OrganizationMembersModel {
-	return &customOrganizationMembersModel{conn: conn, table: `"public"."organization_members"`}
+	return &customOrganizationMembersModel{conn: conn, table: `"organization_members"`}
 }
 
 func (m *customOrganizationMembersModel) WithSession(session sqlx.Session) OrganizationMembersModel {

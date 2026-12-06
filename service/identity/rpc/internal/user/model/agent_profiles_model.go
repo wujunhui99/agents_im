@@ -139,7 +139,7 @@ type AgentProfiles struct {
 }
 
 func newAgentProfilesModel(conn sqlx.SqlConn) *defaultAgentProfilesModel {
-	return &defaultAgentProfilesModel{conn: conn, table: `"public"."agent_profiles"`}
+	return &defaultAgentProfilesModel{conn: conn, table: `"agent_profiles"`}
 }
 
 func (m *defaultAgentProfilesModel) Insert(ctx context.Context, data *AgentProfiles) (sql.Result, error) {

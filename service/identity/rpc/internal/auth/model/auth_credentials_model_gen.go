@@ -51,7 +51,7 @@ type (
 func newAuthCredentialsModel(conn sqlx.SqlConn) *defaultAuthCredentialsModel {
 	return &defaultAuthCredentialsModel{
 		conn:  conn,
-		table: `"public"."auth_credentials"`,
+		table: `"auth_credentials"`,
 	}
 }
 

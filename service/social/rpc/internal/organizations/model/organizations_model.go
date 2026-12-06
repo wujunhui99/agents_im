@@ -97,7 +97,7 @@ type customOrganizationsModel struct {
 
 // NewOrganizationsModel 构造 organizations 数据层。
 func NewOrganizationsModel(conn sqlx.SqlConn) OrganizationsModel {
-	return &customOrganizationsModel{conn: conn, table: `"public"."organizations"`}
+	return &customOrganizationsModel{conn: conn, table: `"organizations"`}
 }
 
 func (m *customOrganizationsModel) WithSession(session sqlx.Session) OrganizationsModel {
@@ -172,10 +172,10 @@ func (m *customOrganizationsModel) ListByMember(ctx context.Context, accountId s
 	query := fmt.Sprintf(`select o.org_id, o.public_id, o.name, o.description, o.avatar_media_id,
        o.max_members, o.invite_code, o.status, o.created_by, o.created_at, o.updated_at,
        m.role as current_role,
-       (select count(*) from "public"."organization_members" cm
+       (select count(*) from "organization_members" cm
          where cm.org_id = o.org_id and cm.status = $3) as member_count
 from %s o
-join "public"."organization_members" m
+join "organization_members" m
   on m.org_id = o.org_id and m.account_id = $1 and m.status = $3
 where o.status = $2`, m.table)
 	args := []any{accountId, OrgStatusActive, OrgMemberStatusActive}

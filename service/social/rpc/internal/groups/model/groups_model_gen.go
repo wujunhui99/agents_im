@@ -52,7 +52,7 @@ type (
 func newGroupsModel(conn sqlx.SqlConn) *defaultGroupsModel {
 	return &defaultGroupsModel{
 		conn:  conn,
-		table: `"public"."groups"`,
+		table: `"groups"`,
 	}
 }
 

@@ -68,7 +68,7 @@ type (
 func newMessagesModel(conn sqlx.SqlConn) *defaultMessagesModel {
 	return &defaultMessagesModel{
 		conn:  conn,
-		table: `"public"."messages"`,
+		table: `"messages"`,
 	}
 }
 

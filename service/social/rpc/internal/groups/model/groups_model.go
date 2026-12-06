@@ -68,7 +68,7 @@ func (m *customGroupsModel) FindGroupsByMember(ctx context.Context, accountId st
 	query := fmt.Sprintf(`select g.group_id, g.public_id, g.name, g.description, g.creator_account_id, g.created_at, g.updated_at, g.org_id
 from %s g
 join %s gm on gm.group_id = g.group_id
-where gm.account_id = $1 and gm.status = $2`, m.table, `"public"."group_members"`)
+where gm.account_id = $1 and gm.status = $2`, m.table, `"group_members"`)
 	args := []any{accountId, MemberStatusActive}
 	if orgId > 0 {
 		query += ` and g.org_id = $3`

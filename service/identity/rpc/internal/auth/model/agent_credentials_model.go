@@ -59,7 +59,7 @@ func NewAgentCredentialsModel(conn sqlx.SqlConn) AgentCredentialsModel {
 
 const agentCredentialSelect = `
 select client_id, account_id, secret_hash, secret_algo, scopes, created_at, updated_at, revoked_at
-from "public"."agent_credentials"`
+from "agent_credentials"`
 
 // agentOAuthClientUpsert 为 Agent 凭证同步 oauth_clients 行。
 //
@@ -72,12 +72,12 @@ from "public"."agent_credentials"`
 //   - redirect_uris / grant_types / auth method 不更新：authorization_code 交互
 //     流程可能已给同一个 Agent client 追加过 redirect_uri 与交互 grant。
 const agentOAuthClientUpsert = `
-insert into "public"."oauth_clients"
+insert into "oauth_clients"
   (client_id, account_id, client_name, redirect_uris, grant_types, scopes,
    token_endpoint_auth_method, source, revoked_at)
 values (
   $1, $2,
-  coalesce((select p.display_name from "public"."profiles" p where p.account_id = $2), ''),
+  coalesce((select p.display_name from "profiles" p where p.account_id = $2), ''),
   '[]'::jsonb,
   '["client_credentials"]'::jsonb,
   $3,
@@ -96,7 +96,7 @@ where oauth_clients.source = 'agent'`
 func (m *defaultAgentCredentialsModel) UpsertCredential(ctx context.Context, accountID, clientID, secretHash, scopes string) error {
 	return m.conn.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
 		if _, err := session.ExecCtx(ctx, `
-insert into "public"."agent_credentials" (client_id, account_id, secret_hash, secret_algo, scopes)
+insert into "agent_credentials" (client_id, account_id, secret_hash, secret_algo, scopes)
 values ($1, $2, $3, $4, $5)
 on conflict (client_id) do update
 set secret_hash = excluded.secret_hash,
@@ -118,7 +118,7 @@ func (m *defaultAgentCredentialsModel) RotateCredential(ctx context.Context, acc
 	var cred AgentCredential
 	err := m.conn.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
 		err := session.QueryRowCtx(ctx, &cred, `
-update "public"."agent_credentials"
+update "agent_credentials"
 set secret_hash = $2, secret_algo = $3, scopes = $4, revoked_at = null, updated_at = now()
 where account_id = $1
 returning client_id, account_id, secret_hash, secret_algo, scopes, created_at, updated_at, revoked_at`,
@@ -143,7 +143,7 @@ returning client_id, account_id, secret_hash, secret_algo, scopes, created_at, u
 
 func (m *defaultAgentCredentialsModel) RevokeCredential(ctx context.Context, accountID string) (bool, error) {
 	result, err := m.conn.ExecCtx(ctx, `
-update "public"."agent_credentials"
+update "agent_credentials"
 set revoked_at = now(), updated_at = now()
 where account_id = $1 and revoked_at is null`, accountID)
 	if err != nil {

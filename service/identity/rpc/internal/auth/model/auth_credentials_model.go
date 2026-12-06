@@ -135,7 +135,7 @@ func (m *customAuthCredentialsModel) findAuthByEmailKind(ctx context.Context, em
 	err := m.conn.QueryRowCtx(ctx, &row, `
 select c.account_id, c.password_hash, c.password_algo, a.account_type, a.email_verified_at
 from `+m.table+` c
-join "public"."accounts" a on a.account_id = c.account_id
+join "accounts" a on a.account_id = c.account_id
 where a.email_normalized = $1 and `+credentialAccountKindPredicate, email, sharemodel.AccountTypeDBAgent, kind == sharemodel.AccountKindAgent)
 	switch err {
 	case nil:
@@ -155,7 +155,7 @@ func (m *customAuthCredentialsModel) EmailExistsByKind(ctx context.Context, emai
 	var accountID string
 	err := m.conn.QueryRowCtx(ctx, &accountID, `
 select a.account_id
-from "public"."accounts" a
+from "accounts" a
 where a.email_normalized = $1 and a.email_normalized <> '' and `+credentialAccountKindPredicate+`
 limit 1`, emailNormalized, sharemodel.AccountTypeDBAgent, kind == sharemodel.AccountKindAgent)
 	switch err {

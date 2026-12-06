@@ -63,7 +63,7 @@ type (
 func newMediaObjectsModel(conn sqlx.SqlConn) *defaultMediaObjectsModel {
 	return &defaultMediaObjectsModel{
 		conn:  conn,
-		table: `"public"."media_objects"`,
+		table: `"media_objects"`,
 	}
 }
 

@@ -53,7 +53,7 @@ type (
 func newProfilesModel(conn sqlx.SqlConn) *defaultProfilesModel {
 	return &defaultProfilesModel{
 		conn:  conn,
-		table: `"public"."profiles"`,
+		table: `"profiles"`,
 	}
 }
 

@@ -54,7 +54,7 @@ type (
 func newUserConversationStatesModel(conn sqlx.SqlConn) *defaultUserConversationStatesModel {
 	return &defaultUserConversationStatesModel{
 		conn:  conn,
-		table: `"public"."user_conversation_states"`,
+		table: `"user_conversation_states"`,
 	}
 }
 

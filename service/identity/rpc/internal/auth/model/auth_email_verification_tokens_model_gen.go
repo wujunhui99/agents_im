@@ -54,7 +54,7 @@ type (
 func newAuthEmailVerificationTokensModel(conn sqlx.SqlConn) *defaultAuthEmailVerificationTokensModel {
 	return &defaultAuthEmailVerificationTokensModel{
 		conn:  conn,
-		table: `"public"."auth_email_verification_tokens"`,
+		table: `"auth_email_verification_tokens"`,
 	}
 }
 
