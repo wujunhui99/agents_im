@@ -53,8 +53,8 @@ Google:
 # 密码 / Google 登录不受影响。RedirectURL 必须与 GitHub OAuth App 的
 # Authorization callback URL 逐字节一致；空值默认
 # https://agtim.xyz/auth/github/callback。出口网络访问不了 github.com 时，
-# 用 GITHUB_FETCH_PROXY/GITHUB_FETCH_SECRET 走 fetch proxy（未设置时回退
-# GOOGLE_FETCH_PROXY）。
+# 用 GITHUB_FETCH_PROXY/GITHUB_FETCH_SECRET 把 token 端点（github.com）走
+# fetch proxy；api.github.com 仍直连，因为该代理不透传 Authorization 头。
 GitHub:
   ClientID: ${GITHUB_CLIENT_ID}
   ClientSecret: ${GITHUB_CLIENT_SECRET}

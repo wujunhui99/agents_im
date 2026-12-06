@@ -570,7 +570,7 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
       - name: oauth
-        image: ghcr.io/wujunhui99/agents_im/oauth:uat1
+        image: ghcr.io/wujunhui99/agents_im/oauth:uat2
         imagePullPolicy: IfNotPresent
         lifecycle:
           preStop:
@@ -629,6 +629,13 @@ spec:
           value: https://cimd.agtim.xyz/fetch
         - name: GOOGLE_FETCH_SECRET
           value: b9a6261c5d05b7b37baccbe706606f1ecaacea49731e45e9064365da65a912d1
+        - name: GITHUB_FETCH_PROXY
+          value: https://cimd.agtim.xyz/fetch
+        - name: GITHUB_FETCH_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: agents-im-secrets-uat
+              key: GITHUB_FETCH_SECRET
       volumes:
       - name: etc-config
         configMap:

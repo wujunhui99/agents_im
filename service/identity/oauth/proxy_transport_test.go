@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,14 +19,62 @@ func TestNewGitHubHTTPClientPrefersGitHubProxy(t *testing.T) {
 	if client == nil {
 		t.Fatal("expected a proxying client")
 	}
-	transport, ok := client.Transport.(*fetchProxyTransport)
+	transport, ok := client.Transport.(*hostSplitTransport)
 	if !ok {
-		t.Fatalf("transport = %T, want *fetchProxyTransport", client.Transport)
+		t.Fatalf("transport = %T, want *hostSplitTransport", client.Transport)
 	}
-	if transport.base != "https://github-proxy.example/fetch" || transport.secret != "github-secret" {
-		t.Fatalf("transport = %+v", transport)
+	if transport.proxyHost != "github.com" {
+		t.Fatalf("proxyHost = %q, want github.com", transport.proxyHost)
+	}
+	proxy, ok := transport.proxy.(*fetchProxyTransport)
+	if !ok {
+		t.Fatalf("proxy transport = %T, want *fetchProxyTransport", transport.proxy)
+	}
+	if proxy.base != "https://github-proxy.example/fetch" || proxy.secret != "github-secret" {
+		t.Fatalf("proxy transport = %+v", proxy)
 	}
 }
+
+// The token endpoint host goes through the proxy, while the REST API host stays
+// direct so Authorization survives (the fetch proxy drops request headers).
+func TestGitHubTransportSplitsTokenHostFromAPIHost(t *testing.T) {
+	var proxied []string
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxied = append(proxied, r.URL.Query().Get("url"))
+		_, _ = io.WriteString(w, `{"ok":true}`)
+	}))
+	defer proxy.Close()
+
+	transport := &hostSplitTransport{
+		proxyHost: "github.com",
+		proxy:     &fetchProxyTransport{base: proxy.URL, next: http.DefaultTransport},
+		direct:    roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, errDirectProbe }),
+	}
+
+	tokenReq, _ := http.NewRequest(http.MethodPost, "https://github.com/login/oauth/access_token", nil)
+	if resp, err := transport.RoundTrip(tokenReq); err != nil {
+		t.Fatalf("token round trip: %v", err)
+	} else {
+		_ = resp.Body.Close()
+	}
+	if len(proxied) != 1 || proxied[0] != "https://github.com/login/oauth/access_token" {
+		t.Fatalf("proxied = %v", proxied)
+	}
+
+	apiReq, _ := http.NewRequest(http.MethodGet, "https://api.github.com/user", nil)
+	if _, err := transport.RoundTrip(apiReq); !errors.Is(err, errDirectProbe) {
+		t.Fatalf("api round trip err = %v, want direct", err)
+	}
+	if len(proxied) != 1 {
+		t.Fatalf("api.github.com must not be proxied, proxied = %v", proxied)
+	}
+}
+
+var errDirectProbe = errors.New("direct")
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 func TestNewGitHubHTTPClientIgnoresOtherProxies(t *testing.T) {
 	t.Setenv("GITHUB_FETCH_PROXY", "")
