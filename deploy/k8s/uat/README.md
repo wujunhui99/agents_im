@@ -46,6 +46,36 @@ Server-side resources (not stored in git):
 The tunnel rule is in `/etc/cloudflared/config.yml` on the server; `uat.agtim.xyz`
 routes to `http://127.0.0.1:80` (Traefik), while production hosts use HTTPS origin.
 
+## Shared `web` Deployment
+
+UAT does **not** have its own frontend workload. `uat.agtim.xyz/` (and
+`/auth/{google,github}/complete`) is served by the same `Deployment/web` and the
+same `web` image as production `agtim.xyz`.
+
+Consequences:
+
+- A `web` release changes the SPA for production and UAT at the same time. There
+  is no separate UAT frontend version to roll back to.
+- `Deployment/web` now uses `RollingUpdate` with `maxUnavailable: 0`,
+  `maxSurge: 1` and `minReadySeconds: 10`. A web rollout keeps at least one
+  Ready pod behind Traefik, but the release window still touches both hosts: UAT
+  will briefly run the new bundle before production does, or the other way
+  around, depending on which pod the Service balances to.
+- Before this fix the shared Deployment used `Recreate`, so each web release
+  deleted the only pod and both hosts answered Traefik's plain-text
+  `no available server` for tens of seconds. See
+  `docs/deployment-k3s-pitfalls.md`.
+- Verify a web release during the rollout window (endpoints, not just
+  `kubectl get deploy`):
+
+  ```bash
+  kubectl -n agents-im get endpoints web -w
+  while true; do curl -sS -o /dev/null -w '%{http_code}\n' https://uat.agtim.xyz/; sleep 1; done
+  ```
+
+Do not scale `web` up permanently for UAT: the 2C4G node is the constraint, and
+`maxUnavailable: 0` already provides availability during rollouts.
+
 ## Resource usage
 
 Measured idle on the 2C4G node:

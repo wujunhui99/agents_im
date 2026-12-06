@@ -43,13 +43,16 @@ configMapGenerator:
 generatorOptions:
   disableNameSuffixHash: true
 patches:
+  # Only inject the GHCR pull secret here.
+  #
+  # Do NOT patch /spec/strategy at this level. A blanket Deployment patch is
+  # applied at render time and silently overrides whatever the manifest says,
+  # which is how web stayed `Recreate` (issue #704: Traefik `no available
+  # server` on uat.agtim.xyz during a web rollout). Every Deployment declares
+  # its own strategy explicitly and verify-deploy-static.sh asserts it.
   - target:
       kind: Deployment
     patch: |-
-      - op: add
-        path: /spec/strategy
-        value:
-          type: Recreate
       - op: add
         path: /spec/template/spec/imagePullSecrets
         value:

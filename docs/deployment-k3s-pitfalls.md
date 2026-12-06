@@ -99,6 +99,99 @@ bash scripts/test-deploy-k3s.sh
 bash scripts/test-no-latest-images.sh
 ```
 
+## Pitfall: `Recreate` on the shared `web` Deployment blanks uat.agtim.xyz
+
+Observed failure (plain-text body from Traefik, normally 502/503):
+
+```text
+no available server
+```
+
+`no available server` is Traefik's own body for a router with **zero ready
+backends**. It is not an application error, and it disappears on its own once a
+pod becomes Ready.
+
+Root cause:
+
+- `Deployment/web` ran `replicas: 1` with `strategy: Recreate`.
+- `Service/web:80` is the `/` backend of **both** `agtim.xyz` (production) and
+  `uat.agtim.xyz` (UAT ingress), and also serves `/auth/{google,github}/complete`.
+- On `kubectl set image deploy/web ...`, a template change or a config-only
+  restart, `Recreate` deletes the only pod **before** the replacement is pulled,
+  started and Ready. During that window the Service has no endpoints, so Traefik
+  answers `no available server`; tens of seconds later the new pod is Ready and
+  the site returns 200 again.
+- `deploy/k8s/kustomization.yaml` had a blanket Deployment patch that rewrote
+  `/spec/strategy` to `Recreate` **at render time**. It silently overrode the
+  manifest, so editing only `deploy/k8s/deployments.yaml` would not have fixed
+  the rendered output that `scripts/deploy-k3s.sh` applies.
+
+Current posture:
+
+- `Deployment/web` is `RollingUpdate` with `maxUnavailable: 0`, `maxSurge: 1`,
+  `minReadySeconds: 10` and `replicas: 1`. UAT stays cheap (no permanent second
+  replica); a rollout runs two pods only for its duration.
+- `web` is the only workload without `hostNetwork`, so two pods can coexist.
+  Every other Deployment stays `Recreate`: they bind a fixed host port on the
+  single node, so a second pod would collide and the rollout would deadlock.
+- `strategy` must be declared in each manifest. Do **not** add a kustomize
+  patch for `/spec/strategy`.
+- Probes: readiness and liveness use `GET /` on port `http` with
+  `timeoutSeconds: 3` (the 1s default can kill a healthy nginx that is
+  CPU-throttled at its `100m` limit). Readiness `periodSeconds: 5`. `/` is the
+  readiness contract because it only returns 200 when the image really contains
+  `index.html`; a missing SPA entry document fails readiness instead of serving
+  a blank page.
+- No PodDisruptionBudget: `maxUnavailable: 0` already guarantees a Ready pod
+  during a rollout, while `minAvailable: 1` on a single replica would block node
+  drains on this single-node cluster.
+
+Static gate (`scripts/verify/verify-deploy-static.sh`) asserts: `web` is
+`RollingUpdate` with `maxUnavailable: 0`, `maxSurge: 1`, `replicas: 1` and
+`minReadySeconds >= 10`; every other Deployment is `Recreate`; no kustomize
+patch rewrites `/spec/strategy`; every rendered Deployment declares a strategy;
+and the web probes hit `/` served by the nginx SPA fallback.
+
+Release-window verification — do not report a web release from
+`kubectl get deploy` alone:
+
+```bash
+# 1. Endpoints must never reach 0 while the rollout runs.
+kubectl -n agents-im get endpoints web -w
+
+# 2. In another shell, poll the public URL during the rollout.
+while true; do
+  printf '%s ' "$(date +%H:%M:%S)"
+  curl -sS -o /dev/null -w '%{http_code}\n' https://uat.agtim.xyz/
+  sleep 1
+done
+
+# 3. The old pod must stay until the new one is Ready.
+kubectl -n agents-im rollout status deploy/web --timeout=180s
+kubectl -n agents-im get pods -l app=web -w
+```
+
+Expected: `endpoints web` always lists at least one ready address, `curl` never
+prints `502`/`503`, and two pods coexist briefly (`maxSurge: 1`) before the old
+one terminates.
+
+Shared-environment note: UAT and production share the same `web` Deployment and
+the same `web` image. A web release therefore changes the SPA at
+`https://agtim.xyz` and `https://uat.agtim.xyz` at the same time. The rolling
+update removes the availability gap; it does not separate the two environments.
+
+Residual risks:
+
+- Requests already in flight on the terminating pod can still be reset while it
+  is removed from endpoints. This is a per-request edge, not a window of
+  `no available server`.
+- A slow GHCR pull now delays the rollout instead of causing an outage. A pull
+  that exceeds `rollout status --timeout=180s` still fails the deploy, but the
+  old pod keeps serving throughout.
+- Cloudflare Tunnel (`/etc/cloudflared/config.yml`, `uat.agtim.xyz` ->
+  `http://127.0.0.1:80`) has no origin failover. If Traefik itself is down the
+  same plain-text error appears; this fix only covers "no ready web endpoints".
+
 ## Pitfall: registry cache export can make hot builds slower
 
 The Drone runner uses a persistent BuildKit container and volume. Go module and build cache mounts therefore survive between builds without uploading a `mode=max` cache to GHCR. Exporting backend registry caches on every `main` build added roughly one minute to the measured hot path while duplicating large snapshots.
