@@ -435,12 +435,19 @@ function isAgentRoute() {
   return window.location.pathname === '/agent' || window.location.pathname.startsWith('/agent/');
 }
 
+function normalizePath(pathname: string): string {
+  // The ingress routes /auth/google/complete and /auth/github/complete by prefix
+  // to the web SPA, so a trailing slash can reach this bundle. Match it as the
+  // completion route instead of falling back to the login page.
+  return pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+}
+
 function isGoogleCompleteRoute() {
-  return window.location.pathname === '/auth/google/complete';
+  return normalizePath(window.location.pathname) === '/auth/google/complete';
 }
 
 function isGitHubCompleteRoute() {
-  return window.location.pathname === '/auth/github/complete';
+  return normalizePath(window.location.pathname) === '/auth/github/complete';
 }
 
 function isAdminRoute() {

@@ -34,9 +34,9 @@ spec:
         pathType: Prefix
         backend:
           service:
-            name: api-gateway-uat
+            name: web
             port:
-              number: 8080
+              number: 80
       - path: /auth/github/start
         pathType: Exact
         backend:
@@ -62,9 +62,9 @@ spec:
         pathType: Prefix
         backend:
           service:
-            name: api-gateway-uat
+            name: web
             port:
-              number: 8080
+              number: 80
       - path: /auth
         pathType: Prefix
         backend:

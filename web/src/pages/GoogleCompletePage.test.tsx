@@ -4,6 +4,9 @@ import { AuthProvider } from '../auth/AuthContext';
 import { AUTH_STORAGE_KEY, readStoredSession } from '../auth/session';
 import { GoogleCompletePage, googleLoginErrorMessage } from './GoogleCompletePage';
 
+// The callback issues a 256-bit base64url one-time code (43 characters today).
+const VALID_CODE = 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0UvW';
+
 function jsonResponse(body: unknown, init?: ResponseInit) {
   return new Response(JSON.stringify(body), {
     status: 200,
@@ -31,7 +34,7 @@ afterEach(() => {
 });
 
 describe('GoogleCompletePage', () => {
-  it('exchanges the code once and stores the session', async () => {
+  it('exchanges the code once, stores the session, and stays on the current origin', async () => {
     const fetcher = vi.fn<typeof fetch>(async () =>
       jsonResponse({
         code: 'OK',
@@ -47,7 +50,7 @@ describe('GoogleCompletePage', () => {
       }),
     );
     vi.stubGlobal('fetch', fetcher);
-    window.history.replaceState({}, '', '/auth/google/complete?code=one-time-code');
+    window.history.replaceState({}, '', `/auth/google/complete?code=${VALID_CODE}`);
 
     renderPage();
 
@@ -60,9 +63,15 @@ describe('GoogleCompletePage', () => {
       '/auth/google/exchange',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ code: 'one-time-code' }),
+        body: JSON.stringify({ code: VALID_CODE }),
       }),
     );
+    // The session must be created by the UAT (current) origin, never by a
+    // hard-coded production API host.
+    for (const [input] of fetcher.mock.calls) {
+      expect(String(input)).toMatch(/^\/(?!\/)/);
+      expect(String(input)).not.toContain('agtim.xyz');
+    }
     await waitFor(() => expect(window.location.pathname).toBe('/'));
   });
 
@@ -78,7 +87,33 @@ describe('GoogleCompletePage', () => {
     expect(readStoredSession()).toBeNull();
   });
 
-  it('shows the exchange failure and offers a way back', async () => {
+  it('shows a readable error when the code is missing', async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    vi.stubGlobal('fetch', fetcher);
+    window.history.replaceState({}, '', '/auth/google/complete');
+
+    renderPage();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('缺少登录凭证，请重新使用 Google 登录');
+    expect(screen.getByRole('link', { name: '返回登录页' })).toHaveAttribute('href', '/');
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(readStoredSession()).toBeNull();
+  });
+
+  it('rejects a malformed code locally without calling the exchange endpoint', async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    vi.stubGlobal('fetch', fetcher);
+    window.history.replaceState({}, '', '/auth/google/complete?code=not-a-real-code');
+
+    renderPage();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('登录凭证无效，请重新使用 Google 登录');
+    expect(screen.getByRole('link', { name: '返回登录页' })).toHaveAttribute('href', '/');
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(readStoredSession()).toBeNull();
+  });
+
+  it('shows the exchange failure for an expired or replayed code', async () => {
     const fetcher = vi.fn<typeof fetch>(async () =>
       jsonResponse(
         { code: 'UNAUTHENTICATED', message: 'login code is invalid or expired', data: null },
@@ -86,12 +121,13 @@ describe('GoogleCompletePage', () => {
       ),
     );
     vi.stubGlobal('fetch', fetcher);
-    window.history.replaceState({}, '', '/auth/google/complete?code=stale-code');
+    window.history.replaceState({}, '', `/auth/google/complete?code=${'B'.repeat(43)}`);
 
     renderPage();
 
     expect(await screen.findByRole('alert')).toHaveTextContent('登录凭证已过期');
     expect(screen.getByRole('link', { name: '返回登录页' })).toHaveAttribute('href', '/');
+    expect(fetcher).toHaveBeenCalledTimes(1);
     expect(readStoredSession()).toBeNull();
   });
 });

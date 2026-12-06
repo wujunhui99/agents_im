@@ -4,6 +4,9 @@ import { AuthProvider } from '../auth/AuthContext';
 import { AUTH_STORAGE_KEY, readStoredSession } from '../auth/session';
 import { GitHubCompletePage, githubLoginErrorMessage } from './GitHubCompletePage';
 
+// The callback issues a 256-bit base64url one-time code (43 characters today).
+const VALID_CODE = 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0UvW';
+
 function jsonResponse(body: unknown, init?: ResponseInit) {
   return new Response(JSON.stringify(body), {
     status: 200,
@@ -47,7 +50,7 @@ describe('GitHubCompletePage', () => {
       }),
     );
     vi.stubGlobal('fetch', fetcher);
-    window.history.replaceState({}, '', '/auth/github/complete?code=one-time-code');
+    window.history.replaceState({}, '', `/auth/github/complete?code=${VALID_CODE}`);
 
     renderPage();
 
@@ -60,7 +63,7 @@ describe('GitHubCompletePage', () => {
       '/auth/github/exchange',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ code: 'one-time-code' }),
+        body: JSON.stringify({ code: VALID_CODE }),
       }),
     );
     await waitFor(() => expect(window.location.pathname).toBe('/'));
@@ -86,7 +89,7 @@ describe('GitHubCompletePage', () => {
       ),
     );
     vi.stubGlobal('fetch', fetcher);
-    window.history.replaceState({}, '', '/auth/github/complete?code=stale-code');
+    window.history.replaceState({}, '', `/auth/github/complete?code=${'B'.repeat(43)}`);
 
     renderPage();
 
@@ -103,6 +106,18 @@ describe('GitHubCompletePage', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('缺少登录凭证，请重新使用 GitHub 登录');
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('rejects a malformed code locally without calling the exchange endpoint', async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    vi.stubGlobal('fetch', fetcher);
+    window.history.replaceState({}, '', '/auth/github/complete?code=not-a-real-code');
+
+    renderPage();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('登录凭证无效，请重新使用 GitHub 登录');
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(readStoredSession()).toBeNull();
   });
 });
 

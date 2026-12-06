@@ -9,6 +9,7 @@
 #   scripts/verify/verify-ddd-boundaries.sh    DDD layering boundaries (messages)
 #   scripts/verify/verify-contract-markers.sh   API/proto/schema/code contract surface
 #   scripts/verify/verify-deploy-static.sh      deploy / CI / middleware / k8s config
+#   scripts/verify/verify-uat-oauth.sh          UAT social-login ingress / OAuth-only URLs
 #   scripts/verify/verify-frontend-static.sh    web/ frontend gates (NOT run here;
 #       runs in the frontend-verification CI step — this orchestrator is backend-only)
 set -euo pipefail
@@ -68,6 +69,7 @@ syntax_check \
   scripts/verify/verify-ddd-boundaries.sh \
   scripts/verify/verify-contract-markers.sh \
   scripts/verify/verify-deploy-static.sh \
+  scripts/verify/verify-uat-oauth.sh \
   scripts/verify/verify-frontend-static.sh \
   scripts/test/run.sh \
   scripts/test/lib.sh \
@@ -87,6 +89,7 @@ bash "${SCRIPT_DIR}/verify/verify-gozero-boundaries.sh"
 bash "${SCRIPT_DIR}/verify/verify-ddd-boundaries.sh"
 bash "${SCRIPT_DIR}/verify/verify-contract-markers.sh"
 bash "${SCRIPT_DIR}/verify/verify-deploy-static.sh"
+bash "${SCRIPT_DIR}/verify/verify-uat-oauth.sh"
 # verify-frontend-static.sh deliberately runs in the frontend-verification CI
 # step (scripts/ci/drone-frontend-verify.sh), not here: the backend step should
 # not gate on frontend (web/) source.

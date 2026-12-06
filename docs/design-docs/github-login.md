@@ -202,6 +202,12 @@ Ingress（`agtim.xyz`、`agenticim.xyz` 两个 web host 都要）：
 - `/auth/github`（Prefix）→ `oauth:8089`（覆盖其余子路径）
 - 其余 `/auth` 仍 → `api-gateway:8080`
 
+UAT（`deploy/k8s/ingress-uat.yaml`，host `uat.agtim.xyz`）同上，后端为
+`oauth-uat:8089` / `web:80` / `api-gateway-uat:8080`；`GITHUB_REDIRECT_URL` /
+`GITHUB_COMPLETE_URL` 由 `oauth-uat` 的 env 覆盖为 `uat.agtim.xyz`。
+`agents-im-uat` 只能由 `ingress-uat.yaml` 定义（`uat.yaml` 里的同名 Ingress
+已删除），否则重新 apply 工作负载会把 `complete` 改回 oauth 并返回 404。
+
 本地开发（`web/vite.config.ts`）已把上述 4 个路径代理到 `http://127.0.0.1:8089`，
 `/auth/github/complete` 的 HTML 导航走 Vite history fallback。
 
