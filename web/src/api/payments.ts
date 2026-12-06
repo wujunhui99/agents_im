@@ -1,7 +1,8 @@
 export type CreditCheckoutRequest = {
   buyer_identity: string;
   buyer_email?: string;
-  credit_amount: string;
+  /** Charge amount in USD, at most two decimals (e.g. `"5.00"`). */
+  amount_usd: string;
   environment?: 'uat' | 'prod';
 };
 
@@ -9,6 +10,10 @@ export type CreditCheckoutResponse = {
   topup_id: string;
   checkout_url: string;
   expires_at?: string;
+  /** Canonical amount the server will charge, e.g. `"5.00"`. */
+  amount_usd?: string;
+  /** Points the server will grant (1 USD = 100 points). */
+  credit_amount?: string;
 };
 
 export type SubscriptionPlanId = 'starter' | 'pro';
@@ -34,7 +39,7 @@ async function postCheckout(path: string, body: unknown): Promise<CreditCheckout
   return response.json() as Promise<CreditCheckoutResponse>;
 }
 
-/** `credit_amount` is the points to grant (100 points = $1). */
+/** `amount_usd` is the amount to charge; the server derives the points. */
 export async function createCreditCheckout(request: CreditCheckoutRequest): Promise<CreditCheckoutResponse> {
   return postCheckout('/api/payments/checkout', request);
 }

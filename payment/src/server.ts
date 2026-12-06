@@ -2,16 +2,31 @@ import "dotenv/config";
 import express from "express";
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
-import { verifyWebhook } from "@waffo/pancake-ts";
+import { TaxCategory, verifyWebhook } from "@waffo/pancake-ts";
 import { client, storeId } from "./client.js";
+import {
+  TOPUP_MIN_USD,
+  maxTopUpUsdFromEnv,
+  resolveTopUpAmount,
+  topUpExpiresAt,
+} from "./amount.js";
 
 const PORT = Number(process.env.PORT || 8787);
 const PRODUCT_ID = process.env.WAFFO_PRODUCT_ID || "PROD_25HcDbzbecEpeF9vAC8aaU";
-const SUBSCRIPTION_PRODUCTS: Record<string, { productId: string; credits: number }> = {
-  starter: { productId: process.env.WAFFO_SUBSCRIPTION_STARTER_ID || "PROD_5suiuBQBrDV9c2GV2AkCAs", credits: 4000 },
-  pro: { productId: process.env.WAFFO_SUBSCRIPTION_PRO_ID || "PROD_3LC05KYOjPZfAf52av9Q0a", credits: 12000 },
+const SUBSCRIPTION_PRODUCTS: Record<string, { productId: string; credits: number; priceUsd: string }> = {
+  starter: {
+    productId: process.env.WAFFO_SUBSCRIPTION_STARTER_ID || "PROD_5suiuBQBrDV9c2GV2AkCAs",
+    credits: 4000,
+    priceUsd: "19.90",
+  },
+  pro: {
+    productId: process.env.WAFFO_SUBSCRIPTION_PRO_ID || "PROD_3LC05KYOjPZfAf52av9Q0a",
+    credits: 12000,
+    priceUsd: "59.90",
+  },
 };
-const DIRECT_CREDIT_EXPIRES_DAYS = 36 * 30;
+/** Upper bound for a single custom top-up; override with MAX_TOPUP_USD. */
+const MAX_TOPUP_USD = maxTopUpUsdFromEnv(process.env.MAX_TOPUP_USD);
 const WEBHOOK_ENV = (process.env.WAFFO_WEBHOOK_ENV || "test") as "test" | "prod";
 const CREDIT_ADMIN_URL = process.env.CREDIT_ADMIN_URL || "http://127.0.0.1:18092";
 const CREDIT_ADMIN_URL_UAT = process.env.CREDIT_ADMIN_URL_UAT || CREDIT_ADMIN_URL;
@@ -26,6 +41,8 @@ type Topup = {
   plan?: string;
   buyerIdentity: string;
   buyerEmail: string;
+  /** USD charged for this purchase, canonical two-decimal string. */
+  amountUsd: string;
   /** Points purchased/granted. Internal credit ledger remains USD: points / 100. */
   creditAmount: string;
   environment: "uat" | "prod";
@@ -69,32 +86,54 @@ app.post("/api/payments/checkout", express.json(), async (req, res) => {
   try {
     const buyerIdentity = String(req.body?.buyer_identity || "").trim();
     const buyerEmail = String(req.body?.buyer_email || "").trim();
-    const creditAmount = String(req.body?.credit_amount || "100").trim();
     const environment = req.body?.environment === "uat" ? "uat" : "prod";
     if (!buyerIdentity) return res.status(400).json({ error: "buyer_identity is required" });
-    if (!/^\d+$/.test(creditAmount)) return res.status(400).json({ error: "invalid credit_amount" });
+
+    // The server owns the charge: the browser sends a USD amount, and the
+    // metadata/points granted later come from this validated value.
+    const amount = resolveTopUpAmount(req.body, { minUsd: TOPUP_MIN_USD, maxUsd: MAX_TOPUP_USD });
+    if (!amount.ok) {
+      return res.status(400).json({
+        error: "invalid_amount_usd",
+        reason: amount.reason,
+        min_usd: TOPUP_MIN_USD,
+        max_usd: MAX_TOPUP_USD,
+      });
+    }
+    const { amountUsd, points } = amount.value;
 
     const id = `topup_${randomUUID().replaceAll("-", "")}`;
+    // One reusable fixed-price product, with the actual charge supplied per
+    // session through Waffo's priceSnapshot override.
     const result = await client.checkout.createSession({
       productId: PRODUCT_ID,
       currency: "USD",
+      priceSnapshot: { amount: amountUsd, taxCategory: TaxCategory.DigitalGoods },
       buyerEmail: buyerEmail || undefined,
       metadata: {
         topup_id: id,
         buyer_identity: buyerIdentity,
-        credit_amount: creditAmount,
+        credit_amount: String(points),
+        amount_usd: amountUsd,
         environment,
       },
       expiresInSeconds: Number(process.env.CHECKOUT_EXPIRES_SECONDS || 7200),
       successUrl: process.env.SUCCESS_URL || "https://uat.agtim.xyz/me/credit",
     });
     const topup: Topup = {
-      id, kind: "topup", buyerIdentity, buyerEmail, creditAmount, environment, status: "pending",
+      id, kind: "topup", buyerIdentity, buyerEmail, amountUsd, creditAmount: String(points),
+      environment, status: "pending",
       checkoutUrl: result.checkoutUrl, expiresAt: result.expiresAt, createdAt: new Date().toISOString(),
     };
     topups.push(topup);
     save(TOPUPS_FILE, topups);
-    res.json({ topup_id: id, checkout_url: result.checkoutUrl, expires_at: result.expiresAt });
+    res.json({
+      topup_id: id,
+      checkout_url: result.checkoutUrl,
+      expires_at: result.expiresAt,
+      amount_usd: amountUsd,
+      credit_amount: String(points),
+    });
   } catch (error) {
     console.error("checkout failed", error);
     res.status(502).json({ error: "checkout_failed" });
@@ -130,6 +169,7 @@ app.post("/api/payments/subscription", express.json(), async (req, res) => {
     });
     const topup: Topup = {
       id, kind: "subscription", plan, buyerIdentity, buyerEmail,
+      amountUsd: selected.priceUsd,
       creditAmount: String(selected.credits), environment, status: "pending",
       checkoutUrl: result.checkoutUrl, expiresAt: result.expiresAt, createdAt: new Date().toISOString(),
     };
@@ -158,7 +198,8 @@ async function grantCredit(input: {
   points: string;
   reason: string;
   eventId: string;
-  expiresAt?: string;
+  /** Explicit expiry: 36 months for top-ups, period end for subscriptions. */
+  expiresAt: string;
 }) {
   const creditBase = input.environment === "uat" ? CREDIT_ADMIN_URL_UAT : CREDIT_ADMIN_URL;
   const body: Record<string, unknown> = {
@@ -169,12 +210,8 @@ async function grantCredit(input: {
     currency: "USD",
     reason: input.reason,
     idempotency_key: `waffo:${input.eventId}`,
+    expires_at: input.expiresAt,
   };
-  if (input.expiresAt) {
-    body.expires_at = input.expiresAt;
-  } else {
-    body.expires_in_days = DIRECT_CREDIT_EXPIRES_DAYS;
-  }
   const grant = await fetch(`${creditBase}/admin/credit/grant`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Admin-Token": CREDIT_ADMIN_TOKEN },
@@ -216,7 +253,7 @@ app.post("/api/payments/webhook", express.raw({ type: "application/json" }), asy
           points: topup.creditAmount,
           reason: `waffo:${event.data.orderId}`,
           eventId: event.eventId,
-          expiresAt: undefined,
+          expiresAt: topUpExpiresAt(),
         });
         if (!ok) return res.sendStatus(503);
         topup.status = "completed";

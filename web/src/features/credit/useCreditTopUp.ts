@@ -2,13 +2,18 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createCreditCheckout, createSubscriptionCheckout } from '../../api/payments';
 import type { UserProfile } from '../../api/user';
 import { useI18n } from '../../i18n';
-import { creditPlanById, type CreditPlanId } from './creditPlans';
+import {
+  isTopUpSelection,
+  subscriptionPlanById,
+  type CreditTopUpSelection,
+} from './creditPlans';
+import { parseTopUpAmount } from './topUpAmount';
 
 export type CreditTopUpController = {
   busy: boolean;
   error: string;
-  topUp: (plan?: CreditPlanId) => Promise<void>;
-  prefetch: () => void;
+  /** Starts a hosted checkout for the selected amount or subscription plan. */
+  topUp: (selection: CreditTopUpSelection) => Promise<void>;
   reset: () => void;
 };
 
@@ -21,8 +26,6 @@ type UseCreditTopUpOptions = {
    * Pancake hosted checkout working with a same-tab redirect.
    */
   launchCheckout?: (checkoutUrl: string) => void;
-  /** Warm a session once the authenticated app mounts (UAT only for now). */
-  prefetchOnMount?: boolean;
 };
 
 export function paymentEnvironment(): 'uat' | 'prod' {
@@ -32,19 +35,17 @@ export function paymentEnvironment(): 'uat' | 'prod' {
 /**
  * Owns checkout creation and retry state for the Credit card.
  *
- * Direct top-ups still reuse a warm checkout session when one is available.
- * Subscriptions never do: each plan selection is a fresh authenticated Waffo
- * session, so a failed or cancelled attempt can be retried with a clean one.
+ * Every attempt creates a fresh session: a custom amount cannot be warmed
+ * ahead of time, and subscriptions must not reuse a previous session either.
  *
  * Retry is deliberately a new call, not a replay: a failed selection leaves
  * the picker open and the next click creates a new session.
  */
-export function useCreditTopUp({ profile, launchCheckout, prefetchOnMount = false }: UseCreditTopUpOptions): CreditTopUpController {
+export function useCreditTopUp({ profile, launchCheckout }: UseCreditTopUpOptions): CreditTopUpController {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const busyRef = useRef(false);
-  const checkoutRef = useRef<{ promise: Promise<Awaited<ReturnType<typeof createCreditCheckout>>>; expiresAt: number } | null>(null);
 
   const launch =
     launchCheckout ??
@@ -54,75 +55,45 @@ export function useCreditTopUp({ profile, launchCheckout, prefetchOnMount = fals
 
   const reset = useCallback(() => {
     busyRef.current = false;
-    checkoutRef.current = null;
     setBusy(false);
     setError('');
   }, []);
 
-  // Direct top-up: 100 points = $1, sent to the top-up endpoint as points.
-  const createTopUpCheckout = useCallback(() => {
-    const now = Date.now();
-    if (checkoutRef.current && checkoutRef.current.expiresAt > now + 10 * 60_000) {
-      return checkoutRef.current.promise;
+  const topUp = useCallback(async (selection: CreditTopUpSelection) => {
+    if (busyRef.current) {
+      return;
     }
-
-    const promise = createCreditCheckout({
-      buyer_identity: profile.user_id,
-      buyer_email: profile.email,
-      credit_amount: '100',
-      environment: paymentEnvironment(),
-    }).then((result) => {
-      const providerExpiry = result.expires_at ? Date.parse(result.expires_at) : now + 2 * 60 * 60_000;
-      // Keep our reusable snapshot below both the provider TTL and our 90m cap.
-      const expiresAt = Math.min(providerExpiry, now + 90 * 60_000);
-      checkoutRef.current = { promise, expiresAt };
-      return result;
-    }).catch((error) => {
-      if (checkoutRef.current?.promise === promise) {
-        checkoutRef.current = null;
+    // The card validates before calling, but the hook stays safe on its own.
+    const isTopUp = isTopUpSelection(selection);
+    let amountUsd = '';
+    if (isTopUp) {
+      const parsed = parseTopUpAmount(selection.amountUsd);
+      if (!parsed.ok) {
+        setError(t('me.credit.plan.amountInvalid'));
+        return;
       }
-      throw error;
-    });
-
-    // Reserve the single-flight slot immediately; the TTL is corrected on resolve.
-    checkoutRef.current = { promise, expiresAt: now + 90 * 60_000 };
-    return promise;
-  }, [profile.email, profile.user_id]);
-
-  const prefetch = useCallback(() => {
-    if (busyRef.current) {
-      return;
+      amountUsd = parsed.value.amountUsd;
+    } else {
+      subscriptionPlanById(selection.plan);
     }
-    void createTopUpCheckout().catch(() => {
-      // A prefetch is opportunistic; the click path retries with a fresh session.
-    });
-  }, [createTopUpCheckout]);
 
-  useEffect(() => {
-    if (prefetchOnMount) {
-      prefetch();
-    }
-  }, [prefetch, prefetchOnMount]);
-
-  const topUp = useCallback(async (planId: CreditPlanId = 'topup') => {
-    if (busyRef.current) {
-      return;
-    }
-    const plan = creditPlanById(planId);
     busyRef.current = true;
     setBusy(true);
     setError('');
     try {
-      const result = plan.kind === 'subscription'
-        ? await createSubscriptionCheckout({
+      const result = isTopUp
+        ? await createCreditCheckout({
             buyer_identity: profile.user_id,
             buyer_email: profile.email,
-            plan: plan.id,
+            amount_usd: amountUsd,
             environment: paymentEnvironment(),
           })
-        : await createTopUpCheckout();
-      // The session is single-use from here on; never replay this URL.
-      checkoutRef.current = null;
+        : await createSubscriptionCheckout({
+            buyer_identity: profile.user_id,
+            buyer_email: profile.email,
+            plan: selection.plan,
+            environment: paymentEnvironment(),
+          });
       launch(result.checkout_url);
     } catch {
       setError(t('me.credit.error'));
@@ -130,7 +101,7 @@ export function useCreditTopUp({ profile, launchCheckout, prefetchOnMount = fals
       busyRef.current = false;
       setBusy(false);
     }
-  }, [createTopUpCheckout, launch, profile.email, profile.user_id, t]);
+  }, [launch, profile.email, profile.user_id, t]);
 
   // A bfcache restore or a return from the Waffo tab means the previous attempt
   // is over; clear the busy/error state so the button can be used again.
@@ -152,8 +123,6 @@ export function useCreditTopUp({ profile, launchCheckout, prefetchOnMount = fals
         hidden = false;
         reset();
       }
-      // Return to the tab with a nearly expired snapshot: refresh it quietly.
-      prefetch();
     }
 
     window.addEventListener('pageshow', handlePageShow);
@@ -162,7 +131,7 @@ export function useCreditTopUp({ profile, launchCheckout, prefetchOnMount = fals
       window.removeEventListener('pageshow', handlePageShow);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [prefetch, reset]);
+  }, [reset]);
 
-  return { busy, error, topUp, prefetch, reset };
+  return { busy, error, topUp, reset };
 }

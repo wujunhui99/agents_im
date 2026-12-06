@@ -6,7 +6,7 @@ import type { UserProfile } from '../api/user';
 import { I18nProvider } from '../i18n';
 import { MePage } from '../pages/MePage';
 import { writeBalanceSnapshot } from '../features/credit/creditSnapshot';
-import type { CreditPlanId } from '../features/credit/creditPlans';
+import type { CreditTopUpSelection } from '../features/credit/creditPlans';
 import { CreditTopUpCard } from './CreditTopUpCard';
 
 const mocks = vi.hoisted(() => ({
@@ -57,7 +57,7 @@ function createCreditApi(): CreditApi {
 
 type CardProps = {
   onOpenLedger?: () => void;
-  onTopUp?: (plan: CreditPlanId) => void;
+  onTopUp?: (selection: CreditTopUpSelection) => void;
   onPrefetch?: () => void;
   topUpBusy?: boolean;
   topUpError?: string;
@@ -112,7 +112,7 @@ describe('CreditTopUpCard', () => {
     expect(onOpenLedger).toHaveBeenCalledTimes(1);
   });
 
-  it('opens a plan picker instead of starting checkout immediately', async () => {
+  it('opens a plan picker with a custom amount field and fixed subscriptions', async () => {
     const user = userEvent.setup();
     const { onTopUp } = renderCard();
 
@@ -127,10 +127,12 @@ describe('CreditTopUpCard', () => {
     expect(screen.getByText('选择充值方式')).toBeInTheDocument();
     expect(screen.getByText('1 美元 = 100 积分')).toBeInTheDocument();
 
-    // Direct top-up: 100 points / $1, valid for 36 months.
+    // Direct top-up: a user-entered USD amount, not a fixed $1 option.
     expect(screen.getByText('直接充值')).toBeInTheDocument();
-    expect(screen.getByText('100 积分 / $1')).toBeInTheDocument();
     expect(screen.getByText('有效期 36 个月')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: '充值金额（美元）' })).toHaveValue('');
+    expect(screen.getByText('输入 1 – 500 美元，最多 2 位小数')).toBeInTheDocument();
+    expect(screen.queryByText(/100 积分 \/ \$1/)).not.toBeInTheDocument();
 
     // Subscriptions: Starter $19.90/4000 points, Pro $59.90/12000 points.
     expect(screen.getByText('订阅 Starter')).toBeInTheDocument();
@@ -142,36 +144,104 @@ describe('CreditTopUpCard', () => {
     expect(screen.getByText('订阅积分在当前订阅周期结束时过期。')).toBeInTheDocument();
   });
 
-  it('calls the injected top-up entry with the selected plan', async () => {
+  it('shows the points and payment preview while typing a custom amount', async () => {
     const user = userEvent.setup();
     const { onTopUp } = renderCard();
 
     await user.click(await screen.findByRole('button', { name: '充值 Credit' }));
-    await user.click(screen.getByRole('button', { name: '选择 直接充值' }));
-    expect(onTopUp).toHaveBeenLastCalledWith('topup');
+    const input = screen.getByRole('textbox', { name: '充值金额（美元）' });
 
-    await user.click(screen.getByRole('button', { name: '选择 订阅 Starter' }));
-    expect(onTopUp).toHaveBeenLastCalledWith('starter');
+    await user.type(input, '5');
+    expect(screen.getByText('= 500 积分')).toBeInTheDocument();
+    expect(screen.getByText('支付 $5.00，获得 500 积分')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: '选择 订阅 Pro' }));
-    expect(onTopUp).toHaveBeenLastCalledWith('pro');
-    expect(onTopUp).toHaveBeenCalledTimes(3);
+    await user.click(screen.getByRole('button', { name: '支付 $5.00 充值' }));
+    expect(onTopUp).toHaveBeenLastCalledWith({ plan: 'topup', amountUsd: '5.00' });
   });
 
-  it('retries the failed plan from the picker', async () => {
+  it('normalizes a one-decimal amount before checkout', async () => {
+    const user = userEvent.setup();
+    const { onTopUp } = renderCard();
+
+    await user.click(await screen.findByRole('button', { name: '充值 Credit' }));
+    await user.type(screen.getByRole('textbox', { name: '充值金额（美元）' }), '19.9');
+
+    expect(screen.getByText('= 1990 积分')).toBeInTheDocument();
+    expect(screen.getByText('支付 $19.90，获得 1990 积分')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '支付 $19.90 充值' }));
+    expect(onTopUp).toHaveBeenLastCalledWith({ plan: 'topup', amountUsd: '19.90' });
+  });
+
+  it('validates the amount as the user types', async () => {
+    const user = userEvent.setup();
+    const { onTopUp } = renderCard();
+
+    await user.click(await screen.findByRole('button', { name: '充值 Credit' }));
+    const input = screen.getByRole('textbox', { name: '充值金额（美元）' });
+
+    await user.type(input, '0.5');
+    expect(screen.getByRole('alert')).toHaveTextContent('最低充值 1 美元');
+    expect(screen.getByRole('button', { name: '去支付' })).toBeDisabled();
+
+    await user.clear(input);
+    await user.type(input, '501');
+    expect(screen.getByRole('alert')).toHaveTextContent('单次最多充值 500 美元');
+
+    await user.clear(input);
+    await user.type(input, '1.234');
+    expect(screen.getByRole('alert')).toHaveTextContent('最多 2 位小数');
+
+    await user.clear(input);
+    await user.type(input, '8');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '支付 $8.00 充值' })).toBeEnabled();
+    expect(onTopUp).not.toHaveBeenCalled();
+  });
+
+  it('calls the injected top-up entry with the selected subscription plan', async () => {
+    const user = userEvent.setup();
+    const { onTopUp } = renderCard();
+
+    await user.click(await screen.findByRole('button', { name: '充值 Credit' }));
+    await user.click(screen.getByRole('button', { name: '选择 订阅 Starter' }));
+    expect(onTopUp).toHaveBeenLastCalledWith({ plan: 'starter' });
+
+    await user.click(screen.getByRole('button', { name: '选择 订阅 Pro' }));
+    expect(onTopUp).toHaveBeenLastCalledWith({ plan: 'pro' });
+    expect(onTopUp).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries the failed subscription from the picker', async () => {
     const user = userEvent.setup();
     const { api, onTopUp, view } = renderCard();
 
     await user.click(await screen.findByRole('button', { name: '充值 Credit' }));
     await user.click(screen.getByRole('button', { name: '选择 订阅 Starter' }));
-    expect(onTopUp).toHaveBeenCalledWith('starter');
+    expect(onTopUp).toHaveBeenCalledWith({ plan: 'starter' });
 
     view.rerender(cardElement(api, { onTopUp, topUpError: '无法创建支付，请稍后再试。' }));
 
     expect(screen.getByRole('alert')).toHaveTextContent('无法创建支付');
     await user.click(screen.getByRole('button', { name: '重试' }));
     expect(onTopUp).toHaveBeenCalledTimes(2);
-    expect(onTopUp).toHaveBeenLastCalledWith('starter');
+    expect(onTopUp).toHaveBeenLastCalledWith({ plan: 'starter' });
+  });
+
+  it('retries a failed top-up with the same amount', async () => {
+    const user = userEvent.setup();
+    const { api, onTopUp, view } = renderCard();
+
+    await user.click(await screen.findByRole('button', { name: '充值 Credit' }));
+    await user.type(screen.getByRole('textbox', { name: '充值金额（美元）' }), '7.5');
+    await user.click(screen.getByRole('button', { name: '支付 $7.50 充值' }));
+    expect(onTopUp).toHaveBeenLastCalledWith({ plan: 'topup', amountUsd: '7.50' });
+
+    view.rerender(cardElement(api, { onTopUp, topUpError: '无法创建支付，请稍后再试。' }));
+
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(onTopUp).toHaveBeenCalledTimes(2);
+    expect(onTopUp).toHaveBeenLastCalledWith({ plan: 'topup', amountUsd: '7.50' });
   });
 
   it('reflects the injected busy state', async () => {
@@ -205,8 +275,9 @@ describe('CreditTopUpCard', () => {
 
     expect(await screen.findByText('余额加载失败')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '充值 Credit' }));
-    await user.click(screen.getByRole('button', { name: '选择 直接充值' }));
-    expect(onTopUp).toHaveBeenCalledWith('topup');
+    await user.type(screen.getByRole('textbox', { name: '充值金额（美元）' }), '1');
+    await user.click(screen.getByRole('button', { name: '支付 $1.00 充值' }));
+    expect(onTopUp).toHaveBeenCalledWith({ plan: 'topup', amountUsd: '1.00' });
   });
 
   it('replaces the Services card on Me with the same ListCard row structure as Feedback', async () => {
@@ -247,7 +318,10 @@ describe('CreditTopUpCard', () => {
 
     expect(await screen.findByText('2000 points')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Top up credits' }));
-    expect(screen.getByText('100 points / $1')).toBeInTheDocument();
+    await user.type(screen.getByRole('textbox', { name: 'Amount (USD)' }), '5');
+    expect(screen.getByText('= 500 points')).toBeInTheDocument();
+    expect(screen.getByText('Pay $5.00 for 500 points')).toBeInTheDocument();
+    expect(screen.getByText('Valid for 36 months')).toBeInTheDocument();
     expect(screen.getByText('4000 points / month')).toBeInTheDocument();
     expect(screen.getByText('$19.90 / month')).toBeInTheDocument();
     expect(screen.getByText('12000 points / month')).toBeInTheDocument();
