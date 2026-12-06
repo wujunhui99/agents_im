@@ -62,11 +62,15 @@ function safeStorage(): Storage | null {
   }
 }
 
-function navigatorLanguage(): string {
+function navigatorLanguages(): string[] {
   try {
-    return typeof navigator === 'undefined' ? '' : navigator.language || '';
+    if (typeof navigator === 'undefined') {
+      return [];
+    }
+    const values = Array.isArray(navigator.languages) ? navigator.languages : [];
+    return [...values, navigator.language].filter((value): value is string => Boolean(value));
   } catch {
-    return '';
+    return [];
   }
 }
 
@@ -80,26 +84,38 @@ export function readStoredLocale(storage: Storage | null = safeStorage()): Local
 
 /**
  * 语言协商顺序：
- * 1. 用户显式选择（localStorage）；
- * 2. 浏览器 `navigator.language`：以 `zh` 开头 → zh-CN，其他非空值 → en-US；
- * 3. 都没有 → DEFAULT_LOCALE（zh-CN）。
+ * 1. 浏览器语言（`navigator.languages`，逐个匹配支持的语言）；
+ * 2. localStorage 中的历史偏好（兼容旧版本，作为 fallback）；
+ * 3. DEFAULT_LOCALE（zh-CN）。
+ *
+ * 产品不再提供站内语言切换，因此浏览器语言优先；旧版本写入的
+ * localStorage 只在浏览器语言无法映射时兜底。
  */
 export function resolveInitialLocale(
-  options: { stored?: string | null; language?: string | null } = {},
+  options: { stored?: string | null; language?: string | null; languages?: string[] | null } = {},
 ): Locale {
-  const stored = normalizeLocale(options.stored !== undefined ? options.stored : readStoredLocale());
-  if (stored) {
-    return stored;
+  const candidates = options.languages !== undefined
+    ? options.languages ?? []
+    : options.language !== undefined
+      ? [options.language]
+      : navigatorLanguages();
+  let sawBrowserLanguage = false;
+  for (const value of candidates) {
+    const raw = (value ?? '').trim();
+    if (raw) {
+      sawBrowserLanguage = true;
+    }
+    const normalized = normalizeLocale(value);
+    if (normalized) {
+      return normalized;
+    }
   }
-  const languageValue = options.language !== undefined ? options.language : navigatorLanguage();
-  const language = (languageValue ?? '').trim().toLowerCase();
-  if (language.startsWith('zh')) {
-    return 'zh-CN';
-  }
-  if (language) {
+  // 浏览器有语言但不在支持列表里时，回退到英文而不是中文。
+  if (sawBrowserLanguage) {
     return 'en-US';
   }
-  return DEFAULT_LOCALE;
+  const stored = normalizeLocale(options.stored !== undefined ? options.stored : readStoredLocale());
+  return stored ?? DEFAULT_LOCALE;
 }
 
 function applyDocumentLang(locale: Locale) {

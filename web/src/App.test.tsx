@@ -783,9 +783,6 @@ describe('WeChat-inspired app shell', () => {
 
     await user.click(screen.getByRole('tab', { name: '我的' }));
     await waitFor(() => expect(document.title).toBe('我的 · Agents IM'));
-
-    await user.click(screen.getByRole('button', { name: 'English' }));
-    await waitFor(() => expect(document.title).toBe('Me · Agents IM'));
   });
 
   it('defines a desktop shell breakpoint that expands beyond the mobile phone frame', () => {

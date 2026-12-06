@@ -81,3 +81,11 @@ The endpoint is registered for `order.completed`, `testMode: true`.
 - Store/mode checked after signature verification.
 - Events deduplicated by `eventType:eventId`.
 - Credit grant uses `waffo:<eventId>` as idempotency key.
+
+## Kubernetes test deployment
+
+- `deploy/k8s/payment.yaml`: Deployment/Service/Ingress for `payment-bff`.
+- Public base URL: `https://agtim.xyz/payment-api` (Traefik strips `/payment-api`).
+- Webhook: `https://agtim.xyz/payment-api/api/payments/webhook`.
+- Secret: `waffo-pancake` in namespace `agents-im`.
+- Image: `ghcr.io/wujunhui99/agents_im/payment-bff:test1`.

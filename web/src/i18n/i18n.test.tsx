@@ -1,11 +1,9 @@
 import { render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
 import { MePage } from '../pages/MePage';
 import {
   I18nProvider,
-  LOCALE_STORAGE_KEY,
   hasTranslation,
   localizeError,
   resolveInitialLocale,
@@ -34,14 +32,16 @@ function renderMePage(storage: Storage = window.localStorage) {
 }
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   setLocale('zh-CN');
   localStorage.clear();
 });
 
 describe('locale negotiation', () => {
-  it('uses a stored choice before the browser language', () => {
-    expect(resolveInitialLocale({ stored: 'en-US', language: 'zh-CN' })).toBe('en-US');
-    expect(resolveInitialLocale({ stored: 'zh-CN', language: 'en-US' })).toBe('zh-CN');
+  it('uses the browser language before a stored legacy choice', () => {
+    expect(resolveInitialLocale({ stored: 'en-US', language: 'zh-CN' })).toBe('zh-CN');
+    expect(resolveInitialLocale({ stored: 'zh-CN', language: 'en-US' })).toBe('en-US');
+    expect(resolveInitialLocale({ stored: 'zh-CN', languages: ['fr-FR', 'en-GB'] })).toBe('en-US');
   });
 
   it('detects Chinese browsers as zh-CN and other languages as en-US', () => {
@@ -53,43 +53,26 @@ describe('locale negotiation', () => {
 
   it('falls back to the product default when no language is available', () => {
     expect(resolveInitialLocale({ stored: null, language: '' })).toBe('zh-CN');
+    expect(resolveInitialLocale({ stored: 'en-US', language: 'fr-FR' })).toBe('en-US');
     expect(resolveInitialLocale({ stored: 'unsupported', language: '' })).toBe('zh-CN');
   });
 });
 
-describe('language switching', () => {
-  it('changes the UI, persists the choice, and updates document.lang', async () => {
-    const user = userEvent.setup();
-    const storage = window.localStorage;
-    renderMePage(storage);
-
-    expect(screen.getByText('服务')).toBeInTheDocument();
-    expect(screen.getByText('邮箱：alice@example.test')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'false');
-
-    await user.click(screen.getByRole('button', { name: 'English' }));
-
+describe('browser language detection', () => {
+  it('renders the browser language and has no in-app language switcher', () => {
+    vi.stubGlobal('navigator', { language: 'en-US', languages: ['en-US'] });
+    renderMePage();
     expect(screen.getByText('Services')).toBeInTheDocument();
     expect(screen.getByText('Email: alice@example.test')).toBeInTheDocument();
-    expect(screen.getByText('Language')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'true');
-    expect(storage.getItem(LOCALE_STORAGE_KEY)).toBe('en-US');
-    expect(document.documentElement.lang).toBe('en-US');
-
-    await user.click(screen.getByRole('button', { name: '中文' }));
-
-    expect(screen.getByText('服务')).toBeInTheDocument();
-    expect(storage.getItem(LOCALE_STORAGE_KEY)).toBe('zh-CN');
-    expect(document.documentElement.lang).toBe('zh-CN');
+    expect(screen.queryByRole('button', { name: 'English' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Language')).not.toBeInTheDocument();
   });
 
-  it('restores a persisted choice on the next visit', async () => {
-    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'en-US');
+  it('keeps Chinese for a Chinese browser and updates document.lang', async () => {
+    vi.stubGlobal('navigator', { language: 'zh-CN', languages: ['zh-CN'] });
     renderMePage();
-
-    await waitFor(() => expect(screen.getByText('Services')).toBeInTheDocument());
-    expect(screen.getByText('Choose the interface language')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('服务')).toBeInTheDocument();
+    await waitFor(() => expect(document.documentElement.lang).toBe('zh-CN'));
   });
 });
 

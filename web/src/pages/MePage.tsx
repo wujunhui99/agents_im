@@ -5,7 +5,6 @@ import { ActionRow } from '../components/ui/ActionRow';
 import { Avatar } from '../components/ui/Avatar';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
-import { LocaleSwitcher } from '../components/LocaleSwitcher';
 import { CreditTopUpCard } from '../components/CreditTopUpCard';
 import { ListCard } from '../components/ui/ListCard';
 import { RegionSelect } from '../components/RegionSelect';
@@ -188,16 +187,6 @@ export function MePage({ profile, onUpdateProfile, onUploadAvatar, onAvatarUpdat
         >
           <span>{t('common.action.edit')}</span>
         </Button>
-      </Card>
-
-      <Card className="me-language-card">
-        <div className="me-language-row">
-          <div>
-            <strong>{t('me.language.title')}</strong>
-            <p className="me-language-helper">{t('me.language.helper')}</p>
-          </div>
-          <LocaleSwitcher />
-        </div>
       </Card>
 
       <CreditTopUpCard profile={visibleProfile} />
