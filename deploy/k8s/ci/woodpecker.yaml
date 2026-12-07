@@ -31,6 +31,10 @@ rules:
   - apiGroups: [""]
     resources: ["pods/log"]
     verbs: ["get"]
+  # Kubernetes backend creates a Service per step when service containers are used.
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   # Some steps (service containers) may be attached to.
   - apiGroups: [""]
     resources: ["pods/exec"]
