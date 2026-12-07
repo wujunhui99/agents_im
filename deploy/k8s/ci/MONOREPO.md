@@ -43,7 +43,11 @@ deliberate: over-building is safer than shipping a stale shared package.
 
 ## Build and deploy
 
-- Kaniko builds `zot.ci.svc.cluster.local:5000/agents-im/<service>:<sha>`.
+- BuildKit (`ci/buildkitd`, persistent PVC) builds
+  `zot.ci.svc.cluster.local:5000/agents-im/<service>:<sha>`.
+  See [BUILDKIT.md](BUILDKIT.md) for deployment, cache/GC, rollback and
+  benchmarks. Go services must build `--opt target=backend` because the root
+  Dockerfile's final stage is `web`.
 - Kubelet pulls the same image through `127.0.0.1:30500` (K3s registry config).
 - Deploy steps use `ci/woodpecker-deployer-kubeconfig` and patch only the
   matching `<service>-uat` Deployment.
