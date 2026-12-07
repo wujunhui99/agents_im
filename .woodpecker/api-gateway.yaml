@@ -65,5 +65,5 @@ steps:
       - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im set image deploy/api-gateway-uat api-gateway=127.0.0.1:30500/agents-im/api-gateway:$CI_COMMIT_SHA
       - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im rollout status deploy/api-gateway-uat --timeout=180s
     when:
-      - event: push
+      - event: [push, manual]
         branch: [main, refactor/claude/issue-704-gateway-consolidation]

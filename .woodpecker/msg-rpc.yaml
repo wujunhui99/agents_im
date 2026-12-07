@@ -65,5 +65,5 @@ steps:
       - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im set image deploy/msg-rpc-uat msg-rpc=127.0.0.1:30500/agents-im/msg-rpc:$CI_COMMIT_SHA
       - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im rollout status deploy/msg-rpc-uat --timeout=180s
     when:
-      - event: push
+      - event: [push, manual]
         branch: [main, refactor/claude/issue-704-gateway-consolidation]
