@@ -16,11 +16,13 @@ when:
 skip_clone: true
 steps:
   - name: checkout
-    image: docker.m.daocloud.io/library/busybox:stable-musl
+    image: docker.m.daocloud.io/alpine/git:v2.47.2
     commands:
-      - mkdir -p "$CI_WORKSPACE"
-      - wget -q -O /tmp/src.tar.gz "https://codeload.github.com/wujunhui99/agents_im/tar.gz/$CI_COMMIT_SHA"
-      - tar -xzf /tmp/src.tar.gz -C "$CI_WORKSPACE" --strip-components=1
+      - rm -rf "$CI_WORKSPACE"
+      - git init -q "$CI_WORKSPACE"
+      - git -C "$CI_WORKSPACE" remote add origin https://cnb.cool/agents-im/agents_im
+      - git -C "$CI_WORKSPACE" fetch --depth=1 origin "$CI_COMMIT_SHA"
+      - git -C "$CI_WORKSPACE" checkout --detach FETCH_HEAD
   - name: build-push
     image: moby/buildkit:v0.24.0
     environment:
