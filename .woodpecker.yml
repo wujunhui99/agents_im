@@ -15,7 +15,19 @@
 #   CLI; never hardcode them here:
 #     woodpecker-cli repo secret add wujunhui99/agents_im zot_username
 #     woodpecker-cli repo secret add wujunhui99/agents_im zot_password
+# The node's direct github.com TLS path is intermittent. Pull the exact
+# commit tarball from codeload instead of the git smart-HTTP clone.
+skip_clone: true
+
 steps:
+  - name: checkout
+    image: docker.m.daocloud.io/library/busybox:stable-musl
+    commands:
+      - mkdir -p "$CI_WORKSPACE"
+      - wget -q -O /tmp/src.tar.gz "https://codeload.github.com/wujunhui99/agents_im/tar.gz/$CI_COMMIT_SHA"
+      - tar -xzf /tmp/src.tar.gz -C "$CI_WORKSPACE" --strip-components=1
+    when:
+      - event: [push, pull_request]
   - name: echo
     image: busybox:stable-musl
     commands:
