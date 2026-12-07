@@ -1,0 +1,169 @@
+# BuildKit daemon for Woodpecker CI (namespace `ci` only).
+#
+# Layout:
+#   PVC buildkitd-cache (20Gi) -> /var/lib/buildkit   (persists across Pod/StatefulSet restarts)
+#   Service buildkitd:1234     -> StatefulSet buildkitd-0
+#   ConfigMap buildkitd-config -> buildkitd.toml (GC, Docker Hub mirror, insecure Zot)
+#
+# Security note: the OCI worker needs mount/overlayfs privileges, so this Pod is
+# privileged. The blast radius is limited to namespace `ci`: no hostPath, no
+# hostNetwork, no hostPID, no ServiceAccount token, and CPU/memory limits are
+# enforced. A rootless attempt is documented in BUILDKIT.md; it is not usable on
+# this node because the standard image's OCI worker still requires privileged
+# mounts for overlayfs.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: buildkitd-config
+  namespace: ci
+data:
+  buildkitd.toml: |
+    [worker.oci]
+      enabled = true
+      gc = true
+      # Keep 2 GiB of recently used cache, never grow the cache past 15 GiB,
+      # and stop writing when the backing filesystem has less than 3 GiB free.
+      reservedSpace = "2GB"
+      maxUsedSpace = "15GB"
+      minFreeSpace = "3GB"
+      # One exec slot per worker. Woodpecker already runs one workflow at a
+      # time (WOODPECKER_MAX_WORKFLOWS=1); this also avoids step-level memory
+      # spikes on the 3.6 GiB node.
+      max-parallelism = 1
+
+    [registry."docker.io"]
+      mirrors = ["mirror.ccs.tencentyun.com"]
+
+    [registry."zot.ci.svc.cluster.local:5000"]
+      http = true
+      insecure = true
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: buildkitd-cache
+  namespace: ci
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: buildkitd
+  namespace: ci
+spec:
+  type: ClusterIP
+  selector:
+    app: buildkitd
+  ports:
+    - name: grpc
+      port: 1234
+      targetPort: 1234
+      protocol: TCP
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: buildkitd
+  namespace: ci
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: buildkitd
+  namespace: ci
+spec:
+  serviceName: buildkitd
+  replicas: 1
+  podManagementPolicy: OrderedReady
+  selector:
+    matchLabels:
+      app: buildkitd
+  template:
+    metadata:
+      labels:
+        app: buildkitd
+    spec:
+      serviceAccountName: buildkitd
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsUser: 0
+        runAsGroup: 0
+        seccompProfile:
+          type: Unconfined
+      containers:
+        - name: buildkitd
+          image: moby/buildkit:v0.24.0
+          imagePullPolicy: IfNotPresent
+          args:
+            - --addr=tcp://0.0.0.0:1234
+            - --config=/etc/buildkit/buildkitd.toml
+            # Use the Pod network namespace for build containers. This keeps
+            # registry/DNS access working without BuildKit managing CNI.
+            - --oci-worker-net=host
+          securityContext:
+            privileged: true
+          ports:
+            - name: grpc
+              containerPort: 1234
+              protocol: TCP
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+            limits:
+              cpu: 1500m
+              memory: 1536Mi
+          startupProbe:
+            exec:
+              command:
+                - buildctl
+                - --addr
+                - tcp://127.0.0.1:1234
+                - debug
+                - workers
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            exec:
+              command:
+                - buildctl
+                - --addr
+                - tcp://127.0.0.1:1234
+                - debug
+                - workers
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            exec:
+              command:
+                - buildctl
+                - --addr
+                - tcp://127.0.0.1:1234
+                - debug
+                - workers
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
+          volumeMounts:
+            - name: buildkit-cache
+              mountPath: /var/lib/buildkit
+            - name: buildkit-config
+              mountPath: /etc/buildkit
+              readOnly: true
+      volumes:
+        - name: buildkit-cache
+          persistentVolumeClaim:
+            claimName: buildkitd-cache
+        - name: buildkit-config
+          configMap:
+            name: buildkitd-config
