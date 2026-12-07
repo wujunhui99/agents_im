@@ -298,6 +298,67 @@ describe('MePage birthday input', () => {
 
     expect(input).toHaveValue('2020/01/02');
   });
+
+  it.each([
+    ['1999', '1999/'],
+    ['199911', '1999/11/'],
+    ['1999112', '1999/11/2'],
+  ])('auto-formats %s to %s while typing', async (typed, expected) => {
+    const user = userEvent.setup();
+    render(<MePage profile={profile} onUpdateProfile={vi.fn()} onUploadAvatar={vi.fn()} />);
+
+    await openEdit(user);
+    const input = screen.getByLabelText('生日');
+    await user.clear(input);
+    await user.type(input, typed);
+
+    expect(input).toHaveValue(expected);
+  });
+
+  it('saves the auto-formatted birthday as YYYY-MM-DD', async () => {
+    const user = userEvent.setup();
+    const onUpdateProfile = vi.fn(async () => {});
+    render(<MePage profile={profile} onUpdateProfile={onUpdateProfile} onUploadAvatar={vi.fn()} />);
+
+    await openEdit(user);
+    const input = screen.getByLabelText('生日');
+    await user.clear(input);
+    await user.type(input, '1999112');
+    expect(input).toHaveValue('1999/11/2');
+
+    await user.click(screen.getByRole('button', { name: '保存' }));
+    expect(onUpdateProfile).toHaveBeenCalledWith(expect.objectContaining({ birth_date: '1999-11-02' }));
+  });
+
+  it('formats pasted dash and compact dates', async () => {
+    const user = userEvent.setup();
+    render(<MePage profile={profile} onUpdateProfile={vi.fn()} onUploadAvatar={vi.fn()} />);
+
+    await openEdit(user);
+    const input = screen.getByLabelText('生日');
+    await user.clear(input);
+    await user.click(input);
+    await user.paste('1999-11-2');
+
+    expect(input).toHaveValue('1999/11/2');
+  });
+
+  it('lets Backspace delete the auto-inserted slash without getting stuck', async () => {
+    const user = userEvent.setup();
+    render(<MePage profile={profile} onUpdateProfile={vi.fn()} onUploadAvatar={vi.fn()} />);
+
+    await openEdit(user);
+    const input = screen.getByLabelText('生日');
+    await user.clear(input);
+    await user.type(input, '1999');
+    expect(input).toHaveValue('1999/');
+
+    await user.type(input, '{backspace}');
+    expect(input).toHaveValue('1999');
+
+    await user.type(input, '{backspace}');
+    expect(input).toHaveValue('199');
+  });
 });
 
 describe('MePage country or region select', () => {
@@ -391,6 +452,47 @@ describe('MePage country or region select', () => {
 
     await user.click(screen.getByRole('button', { name: '保存' }));
     expect(onUpdateProfile).toHaveBeenCalledWith(expect.objectContaining({ region: '' }));
+  });
+
+  it('shows Hong Kong with the product copy for ISO and legacy values', () => {
+    const { rerender } = render(
+      <MePage profile={{ ...profile, region: 'HK' }} onUpdateProfile={vi.fn()} onUploadAvatar={vi.fn()} />,
+    );
+    expect(screen.getByText('国家或地区：中国香港')).toBeInTheDocument();
+
+    rerender(
+      <MePage
+        profile={{ ...profile, region: '中国香港特别行政区' }}
+        onUpdateProfile={vi.fn()}
+        onUploadAvatar={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('国家或地区：中国香港')).toBeInTheDocument();
+    expect(screen.queryByText(/中国香港特别行政区/)).not.toBeInTheDocument();
+  });
+
+  it('selects Hong Kong from the dropdown, displays 中国香港 and saves HK', async () => {
+    const user = userEvent.setup();
+    const onUpdateProfile = vi.fn(async () => {});
+    render(
+      <MePage
+        profile={{ ...profile, region: '中国香港特别行政区' }}
+        onUpdateProfile={onUpdateProfile}
+        onUploadAvatar={vi.fn()}
+      />,
+    );
+
+    await openEdit(user);
+    const combobox = screen.getByRole('combobox', { name: '国家或地区' });
+    expect(combobox).toHaveTextContent('中国香港');
+
+    await user.click(combobox);
+    await user.type(screen.getByLabelText('搜索国家或地区'), '香港');
+    await user.click(screen.getByRole('option', { name: '中国香港' }));
+
+    expect(combobox).toHaveTextContent('中国香港');
+    await user.click(screen.getByRole('button', { name: '保存' }));
+    expect(onUpdateProfile).toHaveBeenCalledWith(expect.objectContaining({ region: 'HK' }));
   });
 
   it('localizes the label, options and errors in English', async () => {

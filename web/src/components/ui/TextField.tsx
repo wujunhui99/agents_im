@@ -1,13 +1,15 @@
-import { useId, type InputHTMLAttributes, type ReactNode } from 'react';
+import { useId, type InputHTMLAttributes, type ReactNode, type Ref } from 'react';
 
 type TextFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> & {
   label: string;
   leadingIcon?: ReactNode;
   hideLabel?: boolean;
   fieldClassName?: string;
+  /** 需要操作光标/选区时传入原生 input ref（React 19 的 ref 不是普通 prop）。 */
+  inputRef?: Ref<HTMLInputElement>;
 };
 
-export function TextField({ label, leadingIcon, hideLabel = false, fieldClassName = '', className = '', id, ...props }: TextFieldProps) {
+export function TextField({ label, leadingIcon, hideLabel = false, fieldClassName = '', className = '', id, inputRef, ...props }: TextFieldProps) {
   const generatedId = useId();
   const inputId = id ?? generatedId;
   const labelClassName = hideLabel ? 'sr-only' : 'md-text-field-label';
@@ -19,7 +21,7 @@ export function TextField({ label, leadingIcon, hideLabel = false, fieldClassNam
       <span className={labelClassName}>{label}</span>
       <span className={controlClasses}>
         {leadingIcon ? <span className="md-text-field-leading">{leadingIcon}</span> : null}
-        <input id={inputId} aria-label={hideLabel ? label : undefined} {...props} />
+        <input ref={inputRef} id={inputId} aria-label={hideLabel ? label : undefined} {...props} />
       </span>
     </label>
   );

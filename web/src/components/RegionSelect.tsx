@@ -12,7 +12,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useI18n } from '../i18n';
-import { isRegionCode, regionDisplayName, regionOptions } from '../utils/regionOptions';
+import { isRegionCode, normalizeRegionValue, regionDisplayName, regionOptions } from '../utils/regionOptions';
 
 type RegionEntry = {
   value: string;
@@ -117,12 +117,15 @@ export function RegionSelect({ label, value, onChange, fieldClassName = '', id }
   const [activeIndex, setActiveIndex] = useState(0);
   const [layout, setLayout] = useState<PanelLayout | null>(null);
 
-  const isLegacy = value !== '' && !isRegionCode(value);
-  const selectedLabel = value === ''
+  // 旧数据可能是「中国香港特别行政区」这类自由文本：先在展示层归一成 HK，
+  // 选中后由 onChange 保存 ISO 代码，保证回显和保存值一致。
+  const currentValue = normalizeRegionValue(value);
+  const isLegacy = currentValue !== '' && !isRegionCode(currentValue);
+  const selectedLabel = currentValue === ''
     ? t('me.profile.regionUnset')
     : isLegacy
-      ? value
-      : regionDisplayName(value, locale);
+      ? currentValue
+      : regionDisplayName(currentValue, locale);
 
   const entries = useMemo<RegionEntry[]>(() => {
     const unsetLabel = t('me.profile.regionUnset');
@@ -131,14 +134,14 @@ export function RegionSelect({ label, value, onChange, fieldClassName = '', id }
     ];
     if (isLegacy) {
       // 历史自由文本不是 ISO 代码：原样展示，且仍可被重新选中。
-      all.push({ value, label: value, search: value.toLowerCase(), isCode: false });
+      all.push({ value: currentValue, label: currentValue, search: currentValue.toLowerCase(), isCode: false });
     }
     for (const option of regionOptions(locale)) {
       all.push({ value: option.code, label: option.label, search: option.search, isCode: true });
     }
     const needle = query.trim().toLowerCase();
     return needle ? all.filter((entry) => entry.search.includes(needle)) : all;
-  }, [isLegacy, locale, query, t, value]);
+  }, [currentValue, isLegacy, locale, query, t]);
 
   const activeEntry = entries[activeIndex];
 
@@ -182,9 +185,9 @@ export function RegionSelect({ label, value, onChange, fieldClassName = '', id }
       setLayout(null);
       return;
     }
-    const selectedIndex = entries.findIndex((entry) => entry.value === value);
+    const selectedIndex = entries.findIndex((entry) => entry.value === currentValue);
     setActiveIndex(selectedIndex >= 0 ? selectedIndex : 0);
-  }, [entries, open, value]);
+  }, [currentValue, entries, open]);
 
   useEffect(() => {
     if (open) {
@@ -322,7 +325,7 @@ export function RegionSelect({ label, value, onChange, fieldClassName = '', id }
               key={entry.value || '__unset__'}
               id={`${fieldId}-opt-${index}`}
               role="option"
-              aria-selected={entry.value === value}
+              aria-selected={entry.value === currentValue}
               className={`region-field-option${index === activeIndex ? ' is-active' : ''}`}
               onMouseDown={(event) => {
                 event.preventDefault();
@@ -375,9 +378,9 @@ export function RegionSelect({ label, value, onChange, fieldClassName = '', id }
               }
             }}
           >
-            <span className={value === '' ? 'region-field-placeholder' : undefined}>{selectedLabel}</span>
+            <span className={currentValue === '' ? 'region-field-placeholder' : undefined}>{selectedLabel}</span>
           </button>
-          {value !== '' ? (
+          {currentValue !== '' ? (
             <button
               type="button"
               className="region-field-clear"

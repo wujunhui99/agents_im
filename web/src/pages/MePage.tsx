@@ -1,4 +1,4 @@
-import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MessageSquareWarning, Settings } from 'lucide-react';
 import type { UserProfile, UserProfilePatch } from '../api/user';
 import { createApiClient } from '../api/client';
@@ -18,6 +18,7 @@ import { TextField } from '../components/ui/TextField';
 import { useI18n, type TranslationKey } from '../i18n';
 import {
   formatBirthDateForDisplay,
+  formatBirthDateInput,
   normalizeBirthDateText,
   validateBirthDate,
   type BirthDateErrorReason,
@@ -86,6 +87,9 @@ export function MePage({
   const [avatarStatus, setAvatarStatus] = useState('');
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [avatarURL, setAvatarURL] = useState(profile.avatar_url ?? '');
+  const [birthDateRevision, setBirthDateRevision] = useState(0);
+  const birthDateInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingBirthDateCaret = useRef<number | null>(null);
   // 「更多」默认展开，但标题与展开/收起按钮始终可见：
   // 桌面 577px 高时收藏/设置落在首屏外，也有明确的展开入口而不是凭空截断。
   const [moreOpen, setMoreOpen] = useState(true);
@@ -163,6 +167,37 @@ export function MePage({
     setBirthDateError('');
     setIsEditing(false);
   }
+
+  function handleBirthDateChange(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const rawValue = input.value;
+    const result = formatBirthDateInput(rawValue, {
+      previousValue: draft.birth_date,
+      inputType: (event.nativeEvent as InputEvent).inputType,
+      caret: input.selectionStart ?? rawValue.length,
+    });
+
+    setBirthDateError('');
+    pendingBirthDateCaret.current = result.caret;
+    setDraft((current) => ({ ...current, birth_date: result.value }));
+    // 输入被格式化但字符串恰好没变（例如多敲了一个 `/`）时 React 不会重渲染，
+    // 用 revision 强制跑一次光标修正，避免 DOM 里残留未规范化的值。
+    setBirthDateRevision((current) => current + 1);
+  }
+
+  // 受控 input 重渲染后浏览器会把光标放到末尾；按格式化结果恢复光标。
+  useLayoutEffect(() => {
+    const input = birthDateInputRef.current;
+    if (!input || pendingBirthDateCaret.current === null) {
+      return;
+    }
+    const caret = pendingBirthDateCaret.current;
+    pendingBirthDateCaret.current = null;
+    if (input.value !== draft.birth_date) {
+      input.value = draft.birth_date;
+    }
+    input.setSelectionRange(caret, caret);
+  }, [birthDateRevision, draft.birth_date]);
 
   function handleBirthDateBlur() {
     setDraft((current) => ({ ...current, birth_date: normalizeBirthDateText(current.birth_date) }));
@@ -259,11 +294,9 @@ export function MePage({
               maxLength={10}
               autoComplete="off"
               placeholder={t('me.birthDate.placeholder')}
+              inputRef={birthDateInputRef}
               value={draft.birth_date}
-              onChange={(event) => {
-                setBirthDateError('');
-                setDraft((current) => ({ ...current, birth_date: event.target.value }));
-              }}
+              onChange={handleBirthDateChange}
               onBlur={handleBirthDateBlur}
               aria-invalid={birthDateError ? true : undefined}
               aria-describedby={birthDateError ? BIRTH_DATE_ERROR_ID : undefined}
