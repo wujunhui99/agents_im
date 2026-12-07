@@ -41,6 +41,7 @@ import (
 	friendssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/friends/svc"
 	groupssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/groups/svc"
 	mediasvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/media/svc"
+	momentssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/moments/svc"
 	msgsvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/svc"
 	organizationssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/organizations/svc"
 	usersvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/user/svc"
@@ -121,6 +122,10 @@ func run(configFile string) {
 	if err != nil {
 		log.Fatalf("build media api context: %v", err)
 	}
+	momentsCtx, err := momentssvc.NewServiceContext(c.Moments, httpAuth)
+	if err != nil {
+		log.Fatalf("build moments api context: %v", err)
+	}
 
 	// Real dependency readiness (issue #704 L6): one TCP dial per distinct
 	// downstream RPC address plus a Redis PING for the jti session store. The
@@ -158,6 +163,7 @@ func run(configFile string) {
 		Msg:           msgCtx,
 		Admin:         adminCtx,
 		Media:         mediaCtx,
+		Moments:       momentsCtx,
 	}
 	catalog, err := buildUpstreamCatalog(contexts)
 	if err != nil {

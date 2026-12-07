@@ -9,8 +9,6 @@ type DiscoverEntry = {
   accent: 'green' | 'blue' | 'purple' | 'orange' | 'gray';
 };
 
-// 发现页 4 个入口均未上线：整行禁用、无 chevron，只保留「即将上线」说明，
-// 避免用户/Automation 看到一个暗示可点却没有任何可交互元素的死胡同页面。
 const discoverGroups: DiscoverEntry[][] = [
   [{ id: 'moments', labelKey: 'discover.moments.label', helperKey: 'discover.moments.helper', accent: 'green' }],
   [
@@ -25,7 +23,12 @@ const discoverGroups: DiscoverEntry[][] = [
   [{ id: 'channels', labelKey: 'discover.channels.label', helperKey: 'discover.channels.helper', accent: 'orange' }],
 ];
 
-export function DiscoverPage() {
+type DiscoverPageProps = {
+  /** 打开「朋友动态」整页路由；未传时该入口保持不可用（例如独立渲染的测试）。 */
+  onOpenMoments?: () => void;
+};
+
+export function DiscoverPage({ onOpenMoments }: DiscoverPageProps = {}) {
   const { t } = useI18n();
 
   return (
@@ -38,15 +41,17 @@ export function DiscoverPage() {
         <ListCard key={group.map((item) => item.id).join('-')}>
           {group.map((item) => {
             const label = t(item.labelKey);
+            const interactive = item.id === 'moments' && Boolean(onOpenMoments);
             return (
               <ActionRow
                 key={item.id}
                 label={label}
                 helper={t(item.helperKey)}
                 accent={item.accent}
-                badge={t('common.badge.placeholder')}
-                disabled
+                badge={interactive ? undefined : t('common.badge.placeholder')}
+                disabled={!interactive}
                 disabledAriaLabel={t('discover.entry.aria.unavailable', { label })}
+                onClick={interactive ? onOpenMoments : undefined}
               />
             );
           })}

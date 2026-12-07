@@ -135,6 +135,9 @@ func TargetsFromConfig(cfg config.Config) []Target {
 		{name: "messages", conf: cfg.Media.MsgRPC},
 		{name: "social", conf: cfg.Media.FriendsRPC},
 		{name: "social", conf: cfg.Media.GroupsRPC},
+		{name: "social", conf: cfg.Moments.MomentsRPC},
+		{name: "identity", conf: cfg.Moments.UserRPC},
+		{name: "resource", conf: cfg.Moments.ResourceRPC},
 	}
 
 	optional := make(map[string]bool, len(cfg.Readiness.OptionalDependencies))

@@ -38,6 +38,19 @@ UAT social-login routing:
 | other `/auth/*` | `api-gateway-uat:8080` |
 | `/credit/*` | `credit-uat:8092` |
 
+## UAT-only routes ConfigMap
+
+`api-gateway-uat` reads `agents-im-routes-uat`, not the shared `agents-im-routes`
+that the production `api-gateway` mounts. The route table is validated against the
+binary's compiled handler names at startup, so a UAT-only route added to the shared
+ConfigMap would make the not-yet-upgraded production gateway crashloop on its next
+restart. Publish the UAT table with:
+
+```bash
+kubectl -n agents-im create configmap agents-im-routes-uat \
+  --from-file=routes.yaml=deploy/k8s/routes.yaml --dry-run=client -o yaml | kubectl apply -f -
+```
+
 Server-side resources (not stored in git):
 
 - secret `agents-im-secrets-uat` (copy of `agents-im-secrets` with UAT DATABASE_URL / COS bucket)

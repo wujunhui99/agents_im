@@ -15,7 +15,7 @@ type ActionRowProps = {
   onClick?: () => void;
   /** 即将上线/不可用的入口：不渲染 chevron，行本身标记为 disabled。 */
   disabled?: boolean;
-  /** disabled 行的可访问名称（例如「朋友圈 即将上线」）。 */
+  /** disabled 行的可访问名称（例如「扫一扫 即将上线」）。 */
   disabledAriaLabel?: string;
 };
 

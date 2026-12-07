@@ -1,0 +1,148 @@
+syntax = "v1"
+
+info (
+	title:   "Moments API"
+	desc:    "「朋友动态」HTTP API（动态流 / 发布 / 点赞 / 评论 / 删除）"
+	author:  "wujunhui99"
+	version: "v0.1.0"
+)
+
+// 产品名统一「朋友动态」；moments 只是代码/路由内部名。
+
+type MomentAuthor {
+	UserID        string `json:"user_id"`         // hum_ 公共 id
+	DisplayName   string `json:"display_name"`
+	Name          string `json:"name"`
+	AvatarMediaID string `json:"avatar_media_id"` // med_ 公共 id
+	AvatarURL     string `json:"avatar_url,optional"`
+}
+
+type MomentImage {
+	MediaID   string `json:"media_id"` // med_ 公共 id
+	URL       string `json:"url"`      // presigned GET
+	ExpiresAt int64  `json:"expires_at,optional"`
+}
+
+type MomentComment {
+	CommentID string       `json:"comment_id"`
+	Author    MomentAuthor `json:"author"`
+	Content   string       `json:"content"`
+	CreatedAt string       `json:"created_at"`
+}
+
+type Moment {
+	MomentID     string          `json:"moment_id"`
+	Author       MomentAuthor    `json:"author"`
+	Content      string          `json:"content"`
+	Visibility   string          `json:"visibility"` // public | friends | private
+	Images       []MomentImage   `json:"images"`
+	LikeCount    int32           `json:"like_count"`
+	CommentCount int32           `json:"comment_count"`
+	Liked        bool            `json:"liked"`
+	CanDelete    bool            `json:"can_delete"`
+	Comments     []MomentComment `json:"comments"`
+	CreatedAt    string          `json:"created_at"`
+	UpdatedAt    string          `json:"updated_at"`
+}
+
+type ListMomentsReq {
+	Cursor string `form:"cursor,optional"`
+	Limit  int32  `form:"limit,optional"`
+}
+
+type ListMomentsData {
+	Moments    []Moment `json:"moments"`
+	NextCursor string   `json:"next_cursor"`
+	HasMore    bool     `json:"has_more"`
+}
+
+type ListMomentsResp {
+	Code    string          `json:"code"`
+	Message string          `json:"message"`
+	Data    ListMomentsData `json:"data"`
+}
+
+type CreateMomentReq {
+	Content    string   `json:"content,optional"`
+	Visibility string   `json:"visibility,optional"`
+	MediaIDs   []string `json:"media_ids,optional"`
+}
+
+type MomentData {
+	Moment Moment `json:"moment"`
+}
+
+type MomentResp {
+	Code    string     `json:"code"`
+	Message string     `json:"message"`
+	Data    MomentData `json:"data"`
+}
+
+type MomentPathReq {
+	MomentID string `path:"moment_id"`
+}
+
+type DeleteMomentData {
+	Deleted bool `json:"deleted"`
+}
+
+type DeleteMomentResp {
+	Code    string           `json:"code"`
+	Message string           `json:"message"`
+	Data    DeleteMomentData `json:"data"`
+}
+
+type MomentLikeData {
+	Liked     bool  `json:"liked"`
+	LikeCount int32 `json:"like_count"`
+}
+
+type MomentLikeResp struct {
+	Code    string         `json:"code"`
+	Message string         `json:"message"`
+	Data    MomentLikeData `json:"data"`
+}
+
+type CreateCommentReq {
+	MomentID string `path:"moment_id"`
+	Content  string `json:"content"`
+}
+
+type CreateCommentData {
+	Comment      MomentComment `json:"comment"`
+	CommentCount int32         `json:"comment_count"`
+}
+
+type CreateCommentResp {
+	Code    string            `json:"code"`
+	Message string            `json:"message"`
+	Data    CreateCommentData `json:"data"`
+}
+
+@server (
+	jwt:        Auth
+	middleware: DeviceAuth
+	group:      moments
+)
+service moments-api {
+	@handler listMoments
+	get /moments (ListMomentsReq) returns (ListMomentsResp)
+
+	@handler createMoment
+	post /moments (CreateMomentReq) returns (MomentResp)
+
+	@handler getMoment
+	get /moments/:moment_id (MomentPathReq) returns (MomentResp)
+
+	@handler deleteMoment
+	delete /moments/:moment_id (MomentPathReq) returns (DeleteMomentResp)
+
+	@handler likeMoment
+	post /moments/:moment_id/likes (MomentPathReq) returns (MomentLikeResp)
+
+	@handler unlikeMoment
+	delete /moments/:moment_id/likes (MomentPathReq) returns (MomentLikeResp)
+
+	@handler createComment
+	post /moments/:moment_id/comments (CreateCommentReq) returns (CreateCommentResp)
+}

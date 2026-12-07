@@ -1,5 +1,8 @@
 when:
   - event: push
+    # 只允许从 UAT 集成分支发布；feature 分支的 push 不再自动部署（共享单节点，
+    # 并发构建会挤占生产资源，UAT 发布走合入后的集成分支）。
+    branch: refactor/claude/issue-704-gateway-consolidation
     path:
       include:
         - "web/**"

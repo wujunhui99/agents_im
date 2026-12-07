@@ -22,3 +22,4 @@
 新增需求时，先在本目录创建产品规格，再进入技术设计和执行计划。
 
 - [backend-mvp.md](./backend-mvp.md)：后端 MVP 范围、验收标准和非 MVP 边界
+- [moments.md](./moments.md)：朋友动态（moments）MVP 范围、可见性权限、API、UAT 部署与回滚

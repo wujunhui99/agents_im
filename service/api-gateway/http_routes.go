@@ -14,6 +14,8 @@ import (
 	groupssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/groups/svc"
 	mediahandler "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/media/handler"
 	mediasvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/media/svc"
+	moments "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/moments/handler/moments"
+	momentssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/moments/svc"
 	msg "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/handler/msg"
 	msgsvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/svc"
 	organizations "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/organizations/handler/organizations"
@@ -33,6 +35,7 @@ type httpDomainContexts struct {
 	Msg           *msgsvc.ServiceContext
 	Admin         *adminsvc.ServiceContext
 	Media         *mediasvc.ServiceContext
+	Moments       *momentssvc.ServiceContext
 }
 
 // buildUpstreamCatalog exposes the existing zrpc connections to the config-driven
@@ -87,6 +90,7 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 	msgCtx := contexts.Msg
 	adminCtx := contexts.Admin
 	mediaCtx := contexts.Media
+	momentsCtx := contexts.Moments
 
 	entries := []struct {
 		name    string
@@ -127,6 +131,15 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 		{"friends.list_friend_requests", friends.ListFriendRequestsHandler(friendsCtx)},
 		{"friends.accept_friend_request", friends.AcceptFriendRequestHandler(friendsCtx)},
 		{"friends.reject_friend_request", friends.RejectFriendRequestHandler(friendsCtx)},
+
+		// moments domain（朋友动态）：动态流/发布/点赞/评论/删除。
+		{"moments.list", moments.ListMomentsHandler(momentsCtx)},
+		{"moments.create", moments.CreateMomentHandler(momentsCtx)},
+		{"moments.get", moments.GetMomentHandler(momentsCtx)},
+		{"moments.delete", moments.DeleteMomentHandler(momentsCtx)},
+		{"moments.like", moments.LikeMomentHandler(momentsCtx)},
+		{"moments.unlike", moments.UnlikeMomentHandler(momentsCtx)},
+		{"moments.comment", moments.CreateCommentHandler(momentsCtx)},
 
 		// groups domain.
 		{"groups.create_group", groups.CreateGroupHandler(groupsCtx)},

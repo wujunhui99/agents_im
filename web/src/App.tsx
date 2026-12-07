@@ -10,6 +10,7 @@ import { createCreditApi } from './api/credit';
 import { createFeedbackApi, type SubmitFeedbackRequest } from './api/feedback';
 import { createGroupsApi, type Group, type GroupsApi } from './api/groups';
 import { createMediaApi, type MediaApi } from './api/media';
+import { createMomentsApi, type MomentsApi } from './api/moments';
 import { createMessageApi, type MessageApi } from './api/messages';
 import { createOrganizationsApi } from './api/organizations';
 import { createUserApi, type UserApi, type UserProfile, type UserProfilePatch } from './api/user';
@@ -32,6 +33,7 @@ import type { CreditTopUpSelection } from './features/credit/creditPlans';
 import { GitHubCompletePage } from './pages/GitHubCompletePage';
 import { GoogleCompletePage } from './pages/GoogleCompletePage';
 import { MePage } from './pages/MePage';
+import { MomentsPage } from './pages/MomentsPage';
 import { OrganizationsPage, type OrganizationContext } from './pages/OrganizationsPage';
 import { useI18n, type TFunction } from './i18n';
 import { uploadAvatarForProfile } from './utils/avatarUpload';
@@ -46,9 +48,10 @@ import {
 } from './webmcp';
 
 type TabKey = 'messages' | 'contacts' | 'organizations' | 'discover' | 'me';
-type AppRoute = 'main' | 'feedback' | 'credit';
+type AppRoute = 'main' | 'feedback' | 'credit' | 'moments';
 
 const CREDIT_LEDGER_PATH = '/me/credit';
+const MOMENTS_PATH = '/discover/moments';
 
 type AppProps = {
   initialUser?: UserProfile;
@@ -171,6 +174,7 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   const messageApi = useMemo(() => createMessageApi(authedApiClient), [authedApiClient]);
   const feedbackApi = useMemo(() => createFeedbackApi(authedApiClient), [authedApiClient]);
   const mediaApi = useMemo(() => createMediaApi(authedApiClient), [authedApiClient]);
+  const momentsApi = useMemo(() => createMomentsApi(authedApiClient), [authedApiClient]);
   const contactsApi = useMemo(() => createContactsApi(authedApiClient), [authedApiClient]);
   const groupsApi = useMemo(() => createGroupsApi(authedApiClient), [authedApiClient]);
   const organizationsApi = useMemo(() => createOrganizationsApi(authedApiClient), [authedApiClient]);
@@ -202,7 +206,9 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
         ? t('me.feedback.title')
         : appRoute === 'credit'
           ? t('me.credit.title')
-          : t(`nav.${activeTab}`);
+          : appRoute === 'moments'
+            ? t('moments.title')
+            : t(`nav.${activeTab}`);
     document.title = `${label} · ${t('common.app.name')}`;
   }, [activeTab, appRoute, t]);
 
@@ -380,8 +386,37 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
     setAppRoute('main');
   }
 
+  function openMomentsPage() {
+    if (window.location.pathname !== MOMENTS_PATH) {
+      window.history.pushState({ route: 'moments' }, '', MOMENTS_PATH);
+    }
+    setAppRoute('moments');
+  }
+
+  function closeMomentsPage() {
+    if (window.location.pathname === MOMENTS_PATH && window.history.length > 1) {
+      window.history.back();
+      return;
+    }
+    window.history.replaceState({}, '', '/');
+    setAppRoute('main');
+  }
+
   if (isAdminRoute()) {
     return <AdminConsole adminApi={adminApi} adminEmail={session?.user.email} />;
+  }
+
+  if (appRoute === 'moments') {
+    return (
+      <main className="app-shell" aria-label={t('common.app.frameAria')}>
+        <section className="phone-frame">
+          <TopBar title={t('moments.title')} onBack={closeMomentsPage} />
+          <section className="content-area">
+            <MomentsPage currentUser={currentUser} momentsApi={momentsApi} mediaApi={mediaApi} />
+          </section>
+        </section>
+      </main>
+    );
   }
 
   if (appRoute === 'feedback') {
@@ -469,6 +504,8 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
                   pendingConversationId,
                   clearPendingConversation,
                   handleConversationChange,
+                  momentsApi,
+                  openMomentsPage,
                 )}
               </section>
             );
@@ -509,6 +546,9 @@ function isAdminRoute() {
 function appRouteFromLocation(): AppRoute {
   if (window.location.pathname === '/feedback') {
     return 'feedback';
+  }
+  if (window.location.pathname === MOMENTS_PATH) {
+    return 'moments';
   }
   if (window.location.pathname === CREDIT_LEDGER_PATH) {
     return 'credit';
@@ -790,6 +830,8 @@ function renderPage(
   pendingConversationId: string | null,
   onPendingConversationConsumed: () => void,
   onConversationChange: (conversationId: string | null) => void,
+  momentsApi: MomentsApi,
+  onOpenMoments: () => void,
 ) {
   if (tab === 'messages') {
     return (
@@ -841,7 +883,7 @@ function renderPage(
   }
 
   if (tab === 'discover') {
-    return <DiscoverPage />;
+    return <DiscoverPage onOpenMoments={onOpenMoments} />;
   }
 
   return (

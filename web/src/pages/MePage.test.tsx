@@ -49,7 +49,7 @@ describe('MePage', () => {
     expect(screen.getAllByText('即将上线')).toHaveLength(2);
     expect(screen.getByText('反馈')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /反馈.*即将上线/ })).not.toBeInTheDocument();
-    expect(screen.queryByText('朋友圈')).not.toBeInTheDocument();
+    expect(screen.queryByText('朋友动态')).not.toBeInTheDocument();
   });
 
   it('renders feedback as a compact list row without an inline form', () => {

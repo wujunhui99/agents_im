@@ -1,6 +1,6 @@
-// Package svc 汇总 social-rpc 两个业务域的 ServiceContext：friends 与 groups。
-// 两者各自保持独立的依赖与数据层（friendships vs groups/group_members，表不变），
-// 但共享同一个进程、端口与 Telemetry。
+// Package svc 汇总 social-rpc 的四个业务域 ServiceContext：friends / groups /
+// organizations / moments。各域保持独立的依赖与数据层（friendships vs
+// groups/group_members vs moments），但共享同一个进程、端口与 Telemetry。
 package svc
 
 import (
@@ -9,6 +9,8 @@ import (
 	friendssvc "github.com/wujunhui99/agents_im/service/social/rpc/internal/friends/svc"
 	groupsconfig "github.com/wujunhui99/agents_im/service/social/rpc/internal/groups/config"
 	groupssvc "github.com/wujunhui99/agents_im/service/social/rpc/internal/groups/svc"
+	momentsconfig "github.com/wujunhui99/agents_im/service/social/rpc/internal/moments/config"
+	momentssvc "github.com/wujunhui99/agents_im/service/social/rpc/internal/moments/svc"
 	organizationsconfig "github.com/wujunhui99/agents_im/service/social/rpc/internal/organizations/config"
 	organizationssvc "github.com/wujunhui99/agents_im/service/social/rpc/internal/organizations/svc"
 )
@@ -18,6 +20,7 @@ type ServiceContext struct {
 	Friends       *friendssvc.ServiceContext
 	Groups        *groupssvc.ServiceContext
 	Organizations *organizationssvc.ServiceContext
+	Moments       *momentssvc.ServiceContext
 }
 
 func NewServiceContext(c config.Config) *ServiceContext {
@@ -32,5 +35,7 @@ func NewServiceContext(c config.Config) *ServiceContext {
 			DefaultMaxMembers: c.Organization.DefaultMaxMembers,
 			MaxMembersHardCap: c.Organization.MaxMembersHardCap,
 		}),
+		// 「朋友动态」：与 friends 同库（moments 表 + 读取 friendships 做可见性判定）。
+		Moments: momentssvc.NewServiceContext(momentsconfig.Config{DataSource: c.DataSource}),
 	}
 }

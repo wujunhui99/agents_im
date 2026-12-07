@@ -20,6 +20,7 @@ import (
 	friendsconfig "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/friends/config"
 	groupsconfig "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/groups/config"
 	mediaconfig "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/media/config"
+	momentsconfig "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/moments/config"
 	msgconfig "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/config"
 	organizationsconfig "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/organizations/config"
 	userconfig "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/user/config"
@@ -56,6 +57,8 @@ type Config struct {
 	Msg           msgconfig.Config
 	Admin         adminconfig.Config
 	Media         mediaconfig.Config
+	// Moments is the「朋友动态」BFF (moments.v1 + user profile + media presign).
+	Moments momentsconfig.Config
 }
 
 // ReadinessConfig tunes the /readyz dependency probe (issue #704 L6).

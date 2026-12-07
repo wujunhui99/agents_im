@@ -185,6 +185,8 @@ func TestRegistry(t *testing.T) {
 		"crd": KindCrd,
 		"grt": KindGrt,
 		"ctx": KindCtx,
+		"mom": KindMom,
+		"mcm": KindCmt,
 	}
 	got := Prefixes()
 	if len(got) != len(want) {

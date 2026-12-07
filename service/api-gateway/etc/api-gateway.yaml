@@ -91,3 +91,17 @@ Media:
     Endpoints:
       - 127.0.0.1:9093
     Timeout: 5000
+
+Moments:
+  MomentsRPC:
+    Endpoints:
+      - 127.0.0.1:9092
+    Timeout: 5000
+  UserRPC:
+    Endpoints:
+      - 127.0.0.1:9090
+    Timeout: 5000
+  ResourceRPC:
+    Endpoints:
+      - 127.0.0.1:9096
+    Timeout: 5000

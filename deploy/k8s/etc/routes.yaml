@@ -247,6 +247,49 @@ routes:
     kind: handler
     handler: friends.get_friendship
 
+  # ---- moments（朋友动态）----
+  - id: moments-list
+    method: GET
+    path: /moments
+    kind: handler
+    handler: moments.list
+
+  - id: moments-create
+    method: POST
+    path: /moments
+    kind: handler
+    handler: moments.create
+
+  - id: moments-get
+    method: GET
+    path: /moments/:moment_id
+    kind: handler
+    handler: moments.get
+
+  - id: moments-delete
+    method: DELETE
+    path: /moments/:moment_id
+    kind: handler
+    handler: moments.delete
+
+  - id: moments-like
+    method: POST
+    path: /moments/:moment_id/likes
+    kind: handler
+    handler: moments.like
+
+  - id: moments-unlike
+    method: DELETE
+    path: /moments/:moment_id/likes
+    kind: handler
+    handler: moments.unlike
+
+  - id: moments-comment
+    method: POST
+    path: /moments/:moment_id/comments
+    kind: handler
+    handler: moments.comment
+
   # ---- groups ----
   - id: groups-create
     method: POST
