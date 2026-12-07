@@ -1,0 +1,32 @@
+# Safe CD target used to prove the deploy path before giving CI access to the
+# real web/credit workloads. The image is built by the pipeline and pulled by
+# kubelet from the local Zot registry.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ci-smoke-app
+  namespace: ci
+  labels:
+    app: ci-smoke-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ci-smoke-app
+  template:
+    metadata:
+      labels:
+        app: ci-smoke-app
+    spec:
+      containers:
+        - name: app
+          image: 127.0.0.1:30500/agents-im/ci-smoke:kaniko-smoke
+          imagePullPolicy: IfNotPresent
+          command: ["sleep", "3600"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi

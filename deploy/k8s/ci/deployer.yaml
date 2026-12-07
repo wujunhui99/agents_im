@@ -1,0 +1,78 @@
+# Limited deploy identity used by the CD step. It can only mutate Deployments
+# in the agents-im namespace, never the whole cluster.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: woodpecker-deployer
+  namespace: ci
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: woodpecker-deployer-token
+  namespace: ci
+  annotations:
+    kubernetes.io/service-account.name: woodpecker-deployer
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: woodpecker-deployer
+  namespace: agents-im
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "patch", "update"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: woodpecker-deployer
+  namespace: agents-im
+subjects:
+  - kind: ServiceAccount
+    name: woodpecker-deployer
+    namespace: ci
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: woodpecker-deployer
+---
+# The smoke CD target lives in ci. This is intentionally scoped to that
+# namespace; production/UAT workloads remain covered only by the agents-im Role.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: woodpecker-deployer
+  namespace: ci
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "patch", "update"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: woodpecker-deployer
+  namespace: ci
+subjects:
+  - kind: ServiceAccount
+    name: woodpecker-deployer
+    namespace: ci
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: woodpecker-deployer

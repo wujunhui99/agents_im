@@ -425,3 +425,141 @@ sudo rm -f /etc/sysctl.d/99-ci-zot.conf && sudo sysctl --system
 | `kaniko-smoke-job.yaml` | 手动 Kaniko 构建验证 Job |
 | `smoke.Dockerfile` | 示例流水线构建的测试镜像 |
 | `../../../.woodpecker.yml` | 仓库根目录的 Woodpecker 流水线示例 |
+
+## 14. CD：从 Zot 拉镜像并部署
+
+### 14.1 K3s containerd 配置（已完成）
+
+节点用 `127.0.0.1:30500`（Zot NodePort）拉镜像。`/etc/rancher/k3s/registries.yaml`
+已追加：
+
+```yaml
+mirrors:
+  "127.0.0.1:30500":
+    endpoint:
+      - "http://127.0.0.1:30500"
+configs:
+  "127.0.0.1:30500":
+    auth:
+      username: ciadmin
+      password: <from ci/zot-credentials>
+    tls:
+      insecure_skip_verify: true
+```
+
+修改前已备份为 `/etc/rancher/k3s/registries.yaml.bak-ci-*`，并重启 K3s。
+验证：
+
+```bash
+sudo k3s crictl pull 127.0.0.1:30500/agents-im/ci-smoke:kaniko-smoke
+sudo k3s kubectl -n ci get pods
+```
+
+镜像名必须带端口，例如：
+
+```text
+127.0.0.1:30500/agents-im/web:<sha>
+```
+
+Pod 内不要用 `127.0.0.1:30500`（那是 Pod 自己）；构建/推送用
+`zot.ci.svc.cluster.local:5000`。
+
+### 14.2 受限 deploy 身份
+
+`deployer.yaml` 创建：
+
+```text
+ServiceAccount ci/woodpecker-deployer
+Role agents-im/woodpecker-deployer
+RoleBinding agents-im/woodpecker-deployer
+Role ci/woodpecker-deployer（仅 ci smoke 目标）
+Secret ci/woodpecker-deployer-token
+```
+
+权限只到：
+
+```text
+deployments: get/list/watch/patch/update
+replicasets/pods: get/list/watch
+```
+
+不能读 Secret、不能改 Service/Ingress、不能操作集群级资源。
+
+生成 kubeconfig 并保存为 CI 内 Secret（不提交 Git）：
+
+```bash
+ssh agents-im 'sudo bash -s' <<'SH'
+set -euo pipefail
+K="sudo k3s kubectl -n ci"
+for i in $(seq 1 20); do
+  TOKEN=$($K get secret woodpecker-deployer-token -o jsonpath='{.data.token}' | base64 -d || true)
+  [ -n "$TOKEN" ] && break
+  sleep 1
+done
+CA=$(sudo k3s kubectl config view --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')
+cat > /tmp/deployer-kubeconfig <<CFG
+apiVersion: v1
+kind: Config
+clusters:
+  - name: k3s
+    cluster:
+      server: https://kubernetes.default.svc
+      certificate-authority-data: $CA
+users:
+  - name: woodpecker-deployer
+    user:
+      token: $TOKEN
+contexts:
+  - name: woodpecker-deployer
+    context:
+      cluster: k3s
+      user: woodpecker-deployer
+current-context: woodpecker-deployer
+CFG
+$K create secret generic woodpecker-deployer-kubeconfig \
+  --from-file=kubeconfig=/tmp/deployer-kubeconfig \
+  --dry-run=client -o yaml | $K apply -f -
+rm -f /tmp/deployer-kubeconfig
+SH
+```
+
+把内容加入 Woodpecker secret（需要 OAuth 登录/CLI 后）：
+
+```text
+kubeconfig = base64(kubeconfig 文件)
+```
+
+### 14.3 流水线
+
+`.woodpecker.yml` 的 `deploy-ci-smoke`：
+
+```text
+Kaniko build/push ci-smoke:<commit>
+→ kubectl set image deploy/ci-smoke-app
+→ kubectl rollout status
+```
+
+`ci-smoke-app` 是安全演练目标，不会改 `agents-im`。验证通过后，把
+`ci-smoke-app` 替换为 `web-uat` / `credit-uat` 即可做 UAT CD；生产必须单独审批。
+
+### 14.4 验证记录
+
+```text
+K3s 重启后：agents-im 所有 Deployment 1/1
+crictl pull 127.0.0.1:30500/agents-im/ci-smoke:kaniko-smoke → up to date
+ci-smoke-app Pod Running
+受限 SA 执行 kubectl set image + rollout status → 成功
+非授权操作 secrets → Forbidden
+```
+
+回滚：
+
+```bash
+# K3s registry 配置
+sudo cp /etc/rancher/k3s/registries.yaml.bak-ci-<ts> /etc/rancher/k3s/registries.yaml
+sudo systemctl restart k3s
+
+# 删除 smoke 目标
+sudo k3s kubectl -n ci delete deploy/ci-smoke-app
+```
+

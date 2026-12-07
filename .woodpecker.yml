@@ -52,3 +52,19 @@ steps:
             memory: 1536Mi
     when:
       - event: [push, pull_request]
+
+  - name: deploy-ci-smoke
+    image: docker.m.daocloud.io/alpine/k8s:1.31.4
+    environment:
+      KUBECONFIG_B64:
+        from_secret: kubeconfig
+      TARGET_IMAGE: 127.0.0.1:30500/agents-im/ci-smoke
+    commands:
+      - printf '%s' "$KUBECONFIG_B64" | base64 -d > /tmp/kubeconfig
+      - kubectl --kubeconfig=/tmp/kubeconfig -n ci set image deploy/ci-smoke-app app="$TARGET_IMAGE:$CI_COMMIT_SHA"
+      - kubectl --kubeconfig=/tmp/kubeconfig -n ci rollout status deploy/ci-smoke-app --timeout=120s
+    depends_on:
+      - kaniko-build-push
+    when:
+      - event: push
+        branch: main
