@@ -1,0 +1,48 @@
+# Generated workflow inputs for the monorepo. Keep paths in sync with the
+# actual packages; this file is the reviewable source of the path filters.
+common_go:
+  - pkg/**
+  - go.mod
+  - go.sum
+  - Dockerfile
+  - deploy/k8s/deployments.yaml
+  - deploy/k8s/uat.yaml
+  - deploy/k8s/etc/**
+  - scripts/services.json
+services:
+  identity-rpc:
+    path: service/identity/rpc/**
+    deploy: identity-rpc-uat
+    container: identity-rpc
+  social-rpc:
+    path: service/social/rpc/**
+    deploy: social-rpc-uat
+    container: social-rpc
+  msg-rpc:
+    path: service/msg/rpc/**
+    deploy: msg-rpc-uat
+    container: msg-rpc
+  resource-rpc:
+    path: service/resource/rpc/**
+    deploy: resource-rpc-uat
+    container: resource-rpc
+  api-gateway:
+    path: service/api-gateway/**
+    deploy: api-gateway-uat
+    container: api-gateway
+  msg-gateway:
+    path: service/msg-gateway/**
+    deploy: msg-gateway-uat
+    container: msg-gateway
+  oauth:
+    path: service/identity/oauth/**
+    deploy: oauth-uat
+    container: oauth
+  credit:
+    path: service/credit/**
+    deploy: credit-uat
+    container: credit
+  web:
+    path: web/**
+    deploy: web-uat
+    container: web

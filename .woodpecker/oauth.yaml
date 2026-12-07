@@ -1,0 +1,53 @@
+when:
+  - event: push
+    path:
+      include:
+        - "service/identity/oauth/**"
+        - "pkg/**"
+        - "go.mod"
+        - "go.sum"
+        - "Dockerfile"
+        - "deploy/k8s/deployments.yaml"
+        - "deploy/k8s/uat.yaml"
+        - "deploy/k8s/etc/**"
+        - "scripts/services.json"
+
+skip_clone: true
+steps:
+  - name: checkout
+    image: docker.m.daocloud.io/library/busybox:stable-musl
+    commands:
+      - mkdir -p "$CI_WORKSPACE"
+      - wget -q -O /tmp/src.tar.gz "https://codeload.github.com/wujunhui99/agents_im/tar.gz/$CI_COMMIT_SHA"
+      - tar -xzf /tmp/src.tar.gz -C "$CI_WORKSPACE" --strip-components=1
+  - name: build-push
+    image: gcr.m.daocloud.io/kaniko-project/executor:v1.23.2-debug
+    environment:
+      ZOT_REGISTRY: zot.ci.svc.cluster.local:5000
+      ZOT_USER:
+        from_secret: zot_username
+      ZOT_PASSWORD:
+        from_secret: zot_password
+    commands:
+      - mkdir -p /kaniko/.docker
+      - AUTH=$(printf '%s:%s' "$ZOT_USER" "$ZOT_PASSWORD" | base64 | tr -d '\n')
+      - printf '{"auths":{"%s":{"auth":"%s"}}}' "$ZOT_REGISTRY" "$AUTH" > /kaniko/.docker/config.json
+      - /kaniko/executor --context="dir://$CI_WORKSPACE" --dockerfile="$CI_WORKSPACE/Dockerfile" --destination="$ZOT_REGISTRY/agents-im/oauth:$CI_COMMIT_SHA" --build-arg=SERVICE=oauth --insecure --skip-tls-verify --cleanup --verbosity=info
+    backend_options:
+      kubernetes:
+        resources:
+          requests:
+            cpu: 500m
+            memory: 512Mi
+          limits:
+            cpu: 1500m
+            memory: 1536Mi
+  - name: deploy-uat
+    image: docker.m.daocloud.io/alpine/k8s:1.31.4
+    environment:
+      KUBECONFIG_B64:
+        from_secret: kubeconfig
+    commands:
+      - printf '%s' "$KUBECONFIG_B64" | base64 -d > /tmp/kubeconfig
+      - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im set image deploy/oauth-uat oauth=127.0.0.1:30500/agents-im/oauth:$CI_COMMIT_SHA
+      - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im rollout status deploy/oauth-uat --timeout=180s

@@ -1,0 +1,45 @@
+when:
+  - event: push
+    path:
+      include:
+        - "service/mcp-gateway/**"
+        - "pkg/**"
+        - "go.mod"
+        - "go.sum"
+        - "Dockerfile"
+        - "deploy/k8s/deployments.yaml"
+        - "deploy/k8s/uat.yaml"
+        - "deploy/k8s/etc/**"
+        - "scripts/services.json"
+
+skip_clone: true
+steps:
+  - name: checkout
+    image: docker.m.daocloud.io/library/busybox:stable-musl
+    commands:
+      - mkdir -p "$CI_WORKSPACE"
+      - wget -q -O /tmp/src.tar.gz "https://codeload.github.com/wujunhui99/agents_im/tar.gz/$CI_COMMIT_SHA"
+      - tar -xzf /tmp/src.tar.gz -C "$CI_WORKSPACE" --strip-components=1
+  - name: build-push
+    image: gcr.m.daocloud.io/kaniko-project/executor:v1.23.2-debug
+    environment:
+      ZOT_REGISTRY: zot.ci.svc.cluster.local:5000
+      ZOT_USER:
+        from_secret: zot_username
+      ZOT_PASSWORD:
+        from_secret: zot_password
+    commands:
+      - mkdir -p /kaniko/.docker
+      - AUTH=$(printf '%s:%s' "$ZOT_USER" "$ZOT_PASSWORD" | base64 | tr -d '\n')
+      - printf '{"auths":{"%s":{"auth":"%s"}}}' "$ZOT_REGISTRY" "$AUTH" > /kaniko/.docker/config.json
+      - /kaniko/executor --context="dir://$CI_WORKSPACE" --dockerfile="$CI_WORKSPACE/Dockerfile" --destination="$ZOT_REGISTRY/agents-im/mcp-gateway:$CI_COMMIT_SHA" --build-arg=SERVICE=mcp-gateway --insecure --skip-tls-verify --cleanup --verbosity=info
+    backend_options:
+      kubernetes:
+        resources:
+          requests:
+            cpu: 500m
+            memory: 512Mi
+          limits:
+            cpu: 1500m
+            memory: 1536Mi
+  # No automatic deploy: this service has no UAT workload yet.

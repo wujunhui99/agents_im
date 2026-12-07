@@ -1,0 +1,34 @@
+when:
+  - event: push
+    path:
+      include:
+        - "pkg/**"
+        - "go.mod"
+        - "go.sum"
+        - "Dockerfile"
+        - "deploy/k8s/**"
+        - "scripts/**"
+
+skip_clone: true
+steps:
+  - name: checkout
+    image: docker.m.daocloud.io/library/busybox:stable-musl
+    commands:
+      - mkdir -p "$CI_WORKSPACE"
+      - wget -q -O /tmp/src.tar.gz "https://codeload.github.com/wujunhui99/agents_im/tar.gz/$CI_COMMIT_SHA"
+      - tar -xzf /tmp/src.tar.gz -C "$CI_WORKSPACE" --strip-components=1
+  - name: shared-go-check
+    image: docker.m.daocloud.io/library/golang:1.25-alpine
+    environment:
+      GOMAXPROCS: "1"
+    commands:
+      - go test -p=1 ./pkg/...
+    backend_options:
+      kubernetes:
+        resources:
+          requests:
+            cpu: 500m
+            memory: 512Mi
+          limits:
+            cpu: 1500m
+            memory: 1536Mi

@@ -1,0 +1,38 @@
+when:
+  - event: push
+    path:
+      include:
+        - "payment/**"
+        - "deploy/k8s/payment.yaml"
+
+skip_clone: true
+steps:
+  - name: checkout
+    image: docker.m.daocloud.io/library/busybox:stable-musl
+    commands:
+      - mkdir -p "$CI_WORKSPACE"
+      - wget -q -O /tmp/src.tar.gz "https://codeload.github.com/wujunhui99/agents_im/tar.gz/$CI_COMMIT_SHA"
+      - tar -xzf /tmp/src.tar.gz -C "$CI_WORKSPACE" --strip-components=1
+  - name: build-push
+    image: gcr.m.daocloud.io/kaniko-project/executor:v1.23.2-debug
+    environment:
+      ZOT_REGISTRY: zot.ci.svc.cluster.local:5000
+      ZOT_USER:
+        from_secret: zot_username
+      ZOT_PASSWORD:
+        from_secret: zot_password
+    commands:
+      - mkdir -p /kaniko/.docker
+      - AUTH=$(printf '%s:%s' "$ZOT_USER" "$ZOT_PASSWORD" | base64 | tr -d '\n')
+      - printf '{"auths":{"%s":{"auth":"%s"}}}' "$ZOT_REGISTRY" "$AUTH" > /kaniko/.docker/config.json
+      - /kaniko/executor --context="dir://$CI_WORKSPACE/payment" --dockerfile="$CI_WORKSPACE/payment/Dockerfile" --destination="$ZOT_REGISTRY/agents-im/payment-bff:$CI_COMMIT_SHA" --insecure --skip-tls-verify --cleanup --verbosity=info
+    backend_options:
+      kubernetes:
+        resources:
+          requests:
+            cpu: 500m
+            memory: 512Mi
+          limits:
+            cpu: 1500m
+            memory: 1536Mi
+  # No automatic deploy: payment-bff is shared with production and has no UAT workload.

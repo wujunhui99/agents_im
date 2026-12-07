@@ -1,0 +1,26 @@
+when:
+  - event: push
+    path:
+      include:
+        - ".woodpecker/**"
+
+skip_clone: true
+steps:
+  - name: checkout
+    image: docker.m.daocloud.io/library/busybox:stable-musl
+    commands:
+      - mkdir -p "$CI_WORKSPACE"
+      - wget -q -O /tmp/src.tar.gz "https://codeload.github.com/wujunhui99/agents_im/tar.gz/$CI_COMMIT_SHA"
+      - tar -xzf /tmp/src.tar.gz -C "$CI_WORKSPACE" --strip-components=1
+  - name: validate-yaml
+    image: docker.m.daocloud.io/library/python:3.12-alpine
+    commands:
+      - pip install --quiet pyyaml
+      - |
+        python - <<'PY'
+        import glob, yaml
+        files = glob.glob('.woodpecker/*.yaml')
+        for p in files:
+            yaml.safe_load(open(p))
+        print(f"validated {len(files)} workflows")
+        PY
