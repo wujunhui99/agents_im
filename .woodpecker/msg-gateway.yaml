@@ -1,5 +1,8 @@
 when:
   - event: push
+    # 只允许从 UAT 集成分支发布；feature 分支的 push 不再自动部署（共享单节点，
+    # 并发构建会挤占生产资源，UAT 发布走合入后的集成分支）。
+    branch: refactor/claude/issue-704-gateway-consolidation
     path:
       include:
         - "service/msg-gateway/**"
@@ -32,7 +35,7 @@ steps:
       - mkdir -p /kaniko/.docker
       - AUTH=$(printf '%s:%s' "$ZOT_USER" "$ZOT_PASSWORD" | base64 | tr -d '\n')
       - printf '{"auths":{"%s":{"auth":"%s"}}}' "$ZOT_REGISTRY" "$AUTH" > /kaniko/.docker/config.json
-      - /kaniko/executor --context="dir://$CI_WORKSPACE" --dockerfile="$CI_WORKSPACE/Dockerfile" --destination="$ZOT_REGISTRY/agents-im/msg-gateway:$CI_COMMIT_SHA" --build-arg=SERVICE=msg-gateway --insecure --skip-tls-verify --cleanup --verbosity=info
+      - /kaniko/executor --context="dir://$CI_WORKSPACE" --dockerfile="$CI_WORKSPACE/Dockerfile" --target=backend --destination="$ZOT_REGISTRY/agents-im/msg-gateway:$CI_COMMIT_SHA" --build-arg=SERVICE=msg-gateway --insecure --skip-tls-verify --cleanup --verbosity=info
     backend_options:
       kubernetes:
         resources:

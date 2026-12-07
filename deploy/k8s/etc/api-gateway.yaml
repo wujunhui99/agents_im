@@ -106,6 +106,20 @@ Media:
       - social-rpc:9092
     Timeout: 5000
 
+Moments:
+  MomentsRPC:
+    Endpoints:
+      - social-rpc:9092
+    Timeout: 5000
+  UserRPC:
+    Endpoints:
+      - identity-rpc:9090
+    Timeout: 5000
+  ResourceRPC:
+    Endpoints:
+      - resource-rpc:9096
+    Timeout: 5000
+
 Telemetry:
   Name: api-gateway
   Endpoint: ${AGENTS_IM_OTLP_ENDPOINT}

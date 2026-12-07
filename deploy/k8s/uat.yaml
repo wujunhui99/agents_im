@@ -450,7 +450,9 @@ spec:
           name: agents-im-etc-uat
       - name: routes-config
         configMap:
-          name: agents-im-routes
+          # UAT 专用的路由表：生产 api-gateway 与 UAT 共用 agents-im-routes 会让
+          # 未升级的生产二进制在下次重启时因未知路由/未知 handler 启动失败。
+          name: agents-im-routes-uat
 ---
 apiVersion: apps/v1
 kind: Deployment

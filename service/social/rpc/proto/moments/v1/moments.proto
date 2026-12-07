@@ -1,0 +1,130 @@
+// 「朋友动态」(moments) 的内部 RPC 契约。
+//
+// 这是 agents-im 仓库内的私有契约（不发布到 agents_im_protocol）：moments 目前只有
+// api-gateway(BFF) 一个调用方，pb 与服务端同仓演进；等契约稳定后再提升到
+// github.com/wujunhui99/agents_im_protocol。生成命令见同目录 README.md。
+//
+// 分层：social-rpc 只负责动态/点赞/评论的数据与可见性判定（复用 friendships）；
+// 作者资料、图片 presigned URL 由 api-gateway 的 moments BFF 跨域聚合（user-rpc +
+// resource-rpc），rpc 之间不互相调用。
+syntax = "proto3";
+
+package moments.v1;
+
+option go_package = "github.com/wujunhui99/agents_im/service/social/rpc/momentspb;momentspb";
+
+// Moments 是「朋友动态」的读写契约。
+service Moments {
+  // CreateMoment 发布一条动态（文字和/或 1..9 张图片）。
+  rpc CreateMoment(CreateMomentRequest) returns (CreateMomentResponse);
+  // ListFeed 按时间倒序返回本人 + 好友可见的动态（keyset 分页）。
+  rpc ListFeed(ListFeedRequest) returns (ListFeedResponse);
+  // GetMoment 读取单条动态（含评论），按可见范围鉴权。
+  rpc GetMoment(GetMomentRequest) returns (GetMomentResponse);
+  // DeleteMoment 软删自己的动态。
+  rpc DeleteMoment(DeleteMomentRequest) returns (DeleteMomentResponse);
+  // LikeMoment 点赞（幂等）。
+  rpc LikeMoment(LikeMomentRequest) returns (LikeMomentResponse);
+  // UnlikeMoment 取消点赞（幂等）。
+  rpc UnlikeMoment(UnlikeMomentRequest) returns (UnlikeMomentResponse);
+  // CreateComment 发表评论。
+  rpc CreateComment(CreateCommentRequest) returns (CreateCommentResponse);
+}
+
+// Moment 是一条动态的视图。author_id 是内部 account_id；public_author_id 是
+// 对外 hum_ 公共 id（directory 解析失败时为空，BFF 回退内部 id）。
+message Moment {
+  string moment_id = 1;        // mom_<22 base62>，对外唯一标识
+  string author_id = 2;        // 内部 account_id
+  string public_author_id = 3; // hum_<22 base62>
+  string content = 4;          // 纯文本，0..2000 字
+  string visibility = 5;       // public | friends | private
+  repeated string media_ids = 6; // med_<22 base62>，按发布顺序
+  int32 like_count = 7;
+  int32 comment_count = 8;
+  bool liked_by_me = 9;
+  repeated MomentComment comments = 10; // 时间正序；最多返回 50 条
+  string created_at = 11;      // RFC3339(UTC)
+  string updated_at = 12;      // RFC3339(UTC)
+}
+
+// MomentComment 是一条评论。author_id/public_author_id 语义同 Moment。
+message MomentComment {
+  string comment_id = 1;       // mcm_<22 base62>
+  string author_id = 2;        // 内部 account_id
+  string public_author_id = 3; // hum_<22 base62>
+  string content = 4;          // 1..500 字
+  string created_at = 5;       // RFC3339(UTC)
+}
+
+message CreateMomentRequest {
+  string viewer_id = 1;        // 内部 account_id（BFF 从 JWT 注入）
+  string content = 2;          // 可空（纯图片动态）
+  string visibility = 3;       // public | friends | private（空 = friends）
+  repeated string media_ids = 4; // med_ public id，0..9 个
+}
+
+message CreateMomentResponse {
+  Moment moment = 1;
+}
+
+message ListFeedRequest {
+  string viewer_id = 1;
+  string cursor = 2;           // 空 = 第一页；否则用上一页的 next_cursor
+  int32 limit = 3;             // 1..50，空/0 用默认 20
+}
+
+message ListFeedResponse {
+  repeated Moment moments = 1;
+  string next_cursor = 2;      // 空 = 没有更多
+  bool has_more = 3;
+}
+
+message GetMomentRequest {
+  string viewer_id = 1;
+  string moment_id = 2;        // mom_ public id（兼容内部十进制 id）
+}
+
+message GetMomentResponse {
+  Moment moment = 1;
+}
+
+message DeleteMomentRequest {
+  string viewer_id = 1;
+  string moment_id = 2;
+}
+
+message DeleteMomentResponse {
+  bool deleted = 1;
+}
+
+message LikeMomentRequest {
+  string viewer_id = 1;
+  string moment_id = 2;
+}
+
+message LikeMomentResponse {
+  bool liked = 1;
+  int32 like_count = 2;
+}
+
+message UnlikeMomentRequest {
+  string viewer_id = 1;
+  string moment_id = 2;
+}
+
+message UnlikeMomentResponse {
+  bool liked = 1;
+  int32 like_count = 2;
+}
+
+message CreateCommentRequest {
+  string viewer_id = 1;
+  string moment_id = 2;
+  string content = 3;
+}
+
+message CreateCommentResponse {
+  MomentComment comment = 1;
+  int32 comment_count = 2;
+}

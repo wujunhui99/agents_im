@@ -1,5 +1,8 @@
 when:
   - event: push
+    # 迁移只在主干合入后执行；feature/UAT 分支的 push 不得重放迁移到生产库
+    # （数据库地址来自 repo secret，且 UAT 与生产共用一个实例）。
+    branch: main
     path:
       include:
         - "db/migrations/**"

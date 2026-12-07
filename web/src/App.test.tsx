@@ -809,7 +809,7 @@ describe('WeChat-inspired app shell', () => {
 
     await user.click(screen.getByRole('tab', { name: /发现/i }));
     expect(screen.getByRole('tabpanel', { name: '发现' })).toBeInTheDocument();
-    expect(screen.getByText('朋友圈')).toBeInTheDocument();
+    expect(screen.getByText('朋友动态')).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: /我的/i }));
     expect(screen.getByRole('tabpanel', { name: '我的' })).toBeInTheDocument();
@@ -1063,26 +1063,54 @@ describe('WeChat-inspired app shell', () => {
     expect(countFetchCalls(fetchMock, '/conversations/seqs?conversationIds=')).toBe(1);
   });
 
-  it('renders discover entries as clearly disabled coming-soon rows', async () => {
+  it('opens 朋友动态 from discover and keeps the other entries disabled', async () => {
     const user = userEvent.setup();
     render(<App />);
 
     await user.click(screen.getByRole('tab', { name: /发现/i }));
 
     expect(screen.getByRole('heading', { name: '发现' })).toBeInTheDocument();
-    expect(screen.getByText('朋友圈')).toBeInTheDocument();
+    expect(screen.getByText('朋友动态')).toBeInTheDocument();
     expect(screen.getByText('扫一扫')).toBeInTheDocument();
     expect(screen.getByText('小程序')).toBeInTheDocument();
     expect(screen.getByText('视频号')).toBeInTheDocument();
-    expect(screen.getAllByText('即将上线')).toHaveLength(4);
+    // 「朋友动态」已上线可点；其余 3 个入口仍是明确的 disabled coming-soon 行。
+    expect(screen.getAllByText('即将上线')).toHaveLength(3);
     expect(screen.queryByText('MVP 占位')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '朋友动态' })).toBeEnabled();
 
-    // 4 个入口都是明确的 disabled 按钮，页面不再暗示可点却无任何可交互元素。
-    for (const label of ['朋友圈', '扫一扫', '小程序', '视频号']) {
+    for (const label of ['扫一扫', '小程序', '视频号']) {
       const row = screen.getByRole('button', { name: `${label} 即将上线` });
       expect(row).toBeDisabled();
     }
     expect(screen.getByText('扫码能力正在开发中')).toBeInTheDocument();
+  });
+
+  it('opens 朋友动态 as a full-page route from discover and returns to the tabs', async () => {
+    const user = userEvent.setup();
+    fetchMock.mockImplementation(async (input) => {
+      const path = fetchPath(input);
+      if (path === '/moments' || path.startsWith('/moments?')) {
+        return jsonResponse({ code: 'OK', message: 'ok', data: { moments: [], next_cursor: '', has_more: false } });
+      }
+      return jsonResponse({ code: 'OK', message: 'ok', data: {} });
+    });
+    render(<App />);
+
+    await user.click(screen.getByRole('tab', { name: /发现/i }));
+    await user.click(screen.getByRole('button', { name: '朋友动态' }));
+
+    expect(window.location.pathname).toBe('/discover/moments');
+    expect(await screen.findByRole('heading', { name: '朋友动态' })).toBeInTheDocument();
+    expect(await screen.findByText('还没有动态，发布第一条吧')).toBeInTheDocument();
+    // 整页路由不显示底部 Tab 栏。
+    expect(screen.queryByRole('tab', { name: /我的/i })).not.toBeInTheDocument();
+
+    act(() => {
+      window.history.back();
+    });
+    await waitFor(() => expect(window.location.pathname).toBe('/'));
+    expect(await screen.findByRole('tabpanel', { name: '发现' })).toBeInTheDocument();
   });
 
   it('edits mutable profile fields from the me page through the user API adapter', async () => {

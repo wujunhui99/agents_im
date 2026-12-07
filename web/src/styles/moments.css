@@ -1,0 +1,398 @@
+/* 「朋友动态」(moments)：发现 → 朋友动态 的整页路由样式。
+   复用 tokens 与既有 Card/Avatar/Button 外观，不引入新的 UI 框架。 */
+
+.moments-page {
+  padding-top: var(--md-space-2);
+}
+
+.moments-header {
+  display: flex;
+  align-items: center;
+  gap: var(--md-space-3);
+  margin: 0 18px;
+  padding: var(--md-space-2) 0;
+}
+
+.moments-header-copy {
+  min-width: 0;
+}
+
+.moments-header-copy h2 {
+  margin: 0;
+  font-size: var(--md-type-title-large);
+  line-height: var(--md-line-height-tight);
+  color: var(--md-sys-color-on-surface);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.moments-header-copy p {
+  margin: 2px 0 0;
+  font-size: var(--md-type-body-small);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+/* ---- 发布器 ---- */
+
+.moments-composer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--md-space-2);
+  margin: 0 12px;
+  padding: var(--md-space-3);
+}
+
+.moments-composer-input {
+  width: 100%;
+  min-height: 72px;
+  border: none;
+  background: transparent;
+  resize: vertical;
+  font: inherit;
+  font-size: var(--md-type-body-large);
+  line-height: var(--md-line-height-normal);
+  color: var(--md-sys-color-on-surface);
+}
+
+.moments-composer-input:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 4px;
+  border-radius: var(--md-shape-corner-small);
+}
+
+.moments-compose-previews {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.moments-compose-preview {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border-radius: var(--md-shape-corner-small);
+  background: var(--md-sys-color-surface-container);
+}
+
+.moments-compose-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.moments-preview-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 24px;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--md-shape-corner-full);
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+}
+
+.moments-composer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--md-space-2);
+}
+
+.moments-composer-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--md-space-2);
+  min-width: 0;
+}
+
+.moments-tool-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--md-sys-color-primary);
+}
+
+.moments-visibility-select {
+  min-width: 108px;
+  width: 108px;
+}
+
+.moments-visibility-select .md-text-field-control {
+  padding-left: 10px;
+  padding-right: 6px;
+  min-height: 36px;
+  background: var(--md-sys-color-surface-container-low);
+}
+
+.moments-status {
+  margin: 0;
+  font-size: var(--md-type-body-small);
+  color: var(--md-sys-color-primary);
+}
+
+/* ---- 动态流 ---- */
+
+.moments-feed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--md-space-3);
+  margin: 0 12px;
+}
+
+.moments-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--md-space-2);
+  padding: var(--md-space-3);
+}
+
+.moments-card-header {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--md-space-2);
+}
+
+.moments-card-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.moments-author {
+  margin: 0;
+  font-size: var(--md-type-title-medium);
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.moments-time {
+  display: flex;
+  align-items: center;
+  gap: var(--md-space-2);
+  margin: 2px 0 0;
+  font-size: var(--md-type-body-small);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.moments-visibility {
+  padding: 1px 6px;
+  border-radius: var(--md-shape-corner-full);
+  background: var(--md-sys-color-surface-container);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.moments-visibility-public {
+  color: var(--app-accent-blue);
+}
+
+.moments-visibility-friends {
+  color: var(--app-accent-green);
+}
+
+.moments-visibility-private {
+  color: var(--app-accent-orange);
+}
+
+.moments-delete {
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.moments-content {
+  margin: 0;
+  font-size: var(--md-type-body-large);
+  line-height: var(--md-line-height-normal);
+  color: var(--md-sys-color-on-surface);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ---- 图片网格：1 / 2 / 3 / 4 / 9 ---- */
+
+.moments-image-grid {
+  display: grid;
+  gap: 4px;
+  align-self: stretch;
+  max-width: 100%;
+}
+
+.moments-image-grid-single {
+  grid-template-columns: minmax(0, 260px);
+}
+
+.moments-image-grid-two,
+.moments-image-grid-four {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 320px;
+}
+
+.moments-image-grid-nine {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: 360px;
+}
+
+.moments-image-cell {
+  position: relative;
+  padding: 0;
+  border: none;
+  overflow: hidden;
+  border-radius: var(--md-shape-corner-small);
+  background: var(--md-sys-color-surface-container);
+  aspect-ratio: 1 / 1;
+  cursor: zoom-in;
+}
+
+.moments-image-grid-single .moments-image-cell {
+  aspect-ratio: 4 / 3;
+}
+
+.moments-image-cell img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.moments-image-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 4px;
+  font-size: 11px;
+  color: var(--md-sys-color-on-surface-variant);
+  text-align: center;
+}
+
+/* ---- 点赞 / 评论 ---- */
+
+.moments-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--md-space-4);
+  padding-top: var(--md-space-2);
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.moments-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.moments-action.is-active {
+  color: var(--md-sys-color-error);
+}
+
+.moments-action-static {
+  font-size: var(--md-type-label-large);
+}
+
+.moments-comments {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: var(--md-space-2);
+  list-style: none;
+  border-radius: var(--md-shape-corner-small);
+  background: var(--md-sys-color-surface-container-low);
+}
+
+.moments-comment {
+  font-size: var(--md-type-body-medium);
+  line-height: var(--md-line-height-normal);
+  word-break: break-word;
+}
+
+.moments-comment-author {
+  color: var(--app-accent-blue);
+  font-weight: 600;
+  margin-right: 6px;
+}
+
+.moments-comment-content {
+  color: var(--md-sys-color-on-surface);
+}
+
+.moments-comment-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.moments-comment-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 8px 12px;
+  border: none;
+  border-radius: var(--md-shape-corner-full);
+  background: var(--md-sys-color-surface-container);
+  font: inherit;
+  font-size: var(--md-type-body-medium);
+  color: var(--md-sys-color-on-surface);
+}
+
+.moments-comment-input:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 1px;
+}
+
+.moments-comment-send {
+  color: var(--md-sys-color-primary);
+}
+
+.moments-load-more {
+  display: flex;
+  justify-content: center;
+  padding: var(--md-space-2) 0 var(--md-space-4);
+}
+
+/* ---- 大图预览 ---- */
+
+.moments-preview-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--md-space-4);
+  background: rgba(0, 0, 0, 0.88);
+}
+
+.moments-preview-overlay img {
+  max-width: 94vw;
+  max-height: 92vh;
+  object-fit: contain;
+  border-radius: var(--md-shape-corner-small);
+}
+
+.moments-preview-close {
+  position: absolute;
+  top: var(--md-space-4);
+  right: var(--md-space-4);
+  color: #fff;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+@media (max-width: 520px) {
+  .moments-header {
+    margin: 0 14px;
+  }
+
+  .moments-composer,
+  .moments-feed {
+    margin: 0 8px;
+  }
+}
