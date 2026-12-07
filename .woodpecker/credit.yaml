@@ -11,6 +11,7 @@ when:
         - "deploy/k8s/uat.yaml"
         - "deploy/k8s/etc/**"
         - "scripts/services.json"
+  - event: manual
 
 skip_clone: true
 steps:
@@ -62,3 +63,6 @@ steps:
       - printf '%s' "$KUBECONFIG_B64" | base64 -d > /tmp/kubeconfig
       - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im set image deploy/credit-uat credit=127.0.0.1:30500/agents-im/credit:$CI_COMMIT_SHA
       - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im rollout status deploy/credit-uat --timeout=180s
+    when:
+      - event: push
+        branch: [main, refactor/claude/issue-704-gateway-consolidation]
