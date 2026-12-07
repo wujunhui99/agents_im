@@ -35,6 +35,10 @@ rules:
   - apiGroups: [""]
     resources: ["services"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Per-step secret used by the Kubernetes backend for registry/plugin credentials.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   # Some steps (service containers) may be attached to.
   - apiGroups: [""]
     resources: ["pods/exec"]
