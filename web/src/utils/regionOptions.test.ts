@@ -28,6 +28,26 @@ describe('ISO region codes', () => {
     expect(regionDisplayName('AQ', 'en-US')).toBe('Antarctica');
   });
 
+  it('uses the product copy for Hong Kong and Macao instead of CLDR SAR names', () => {
+    // CLDR 45+ 的 zh-CN 会给出「中国香港特别行政区」，必须显式覆盖。
+    expect(regionDisplayName('HK', 'zh-CN')).toBe('中国香港');
+    expect(regionDisplayName('MO', 'zh-CN')).toBe('中国澳门');
+    expect(regionDisplayName('HK', 'en-US')).toBe('Hong Kong SAR');
+    expect(regionDisplayName('MO', 'en-US')).toBe('Macao SAR');
+    expect(regionDisplayName('hk', 'zh-CN')).toBe('中国香港');
+  });
+
+  it('maps legacy Hong Kong/Macao free text to ISO codes before display and save', () => {
+    expect(normalizeRegionValue('中国香港特别行政区')).toBe('HK');
+    expect(normalizeRegionValue('中国香港')).toBe('HK');
+    expect(normalizeRegionValue('香港')).toBe('HK');
+    expect(normalizeRegionValue('Hong Kong SAR China')).toBe('HK');
+    expect(normalizeRegionValue('中国澳门特别行政区')).toBe('MO');
+    expect(normalizeRegionValue('Macao SAR')).toBe('MO');
+    expect(regionDisplayName('中国香港特别行政区', 'zh-CN')).toBe('中国香港');
+    expect(regionDisplayName('Hong Kong SAR China', 'en-US')).toBe('Hong Kong SAR');
+  });
+
   it('normalizes known codes and keeps historical free text', () => {
     expect(normalizeRegionValue('cn')).toBe('CN');
     expect(normalizeRegionValue(' aq ')).toBe('AQ');
@@ -49,6 +69,8 @@ describe('ISO region codes', () => {
     expect(filterRegionOptions(options, 'JP').some((option) => option.code === 'JP')).toBe(true);
     expect(filterRegionOptions(options, '日本').some((option) => option.code === 'JP')).toBe(true);
     expect(filterRegionOptions(options, 'Japan').some((option) => option.code === 'JP')).toBe(true);
+    expect(filterRegionOptions(options, 'Hong Kong').some((option) => option.code === 'HK')).toBe(true);
+    expect(filterRegionOptions(options, '香港').some((option) => option.code === 'HK')).toBe(true);
   });
 
   it('returns no options for an unmatched query', () => {
