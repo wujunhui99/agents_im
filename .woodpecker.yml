@@ -34,7 +34,7 @@ steps:
       - echo "Woodpecker Kubernetes backend OK"
       - uname -a
       - nproc
-      - head -2 /etc/os-release
+      - head -2 /etc/os-release || true
     when:
       - event: [push, pull_request]
 
