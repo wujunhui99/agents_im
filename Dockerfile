@@ -8,15 +8,15 @@ RUN sed -i 's#dl-cdn.alpinelinux.org#mirrors.aliyun.com#g' /etc/apk/repositories
 ENV GOPROXY=https://goproxy.cn,direct \
     GOSUMDB=sum.golang.google.cn
 COPY go.mod go.sum ./
-RUN --mount=type=cache,target=/go/pkg/mod go mod download
+RUN --mount=type=cache,id=gomod,target=/go/pkg/mod go mod download
 COPY . .
 ARG SERVICE
 RUN test -n "$SERVICE"
 # Build only the detector-selected service for this image. The package mapping
 # stays in scripts/services.json so Docker, local tooling, and deploy selection
 # share one service registry.
-RUN --mount=type=cache,target=/go/pkg/mod \
-    --mount=type=cache,target=/root/.cache/go-build <<'EOF'
+RUN --mount=type=cache,id=gomod,target=/go/pkg/mod \
+    --mount=type=cache,id=gobuild,target=/root/.cache/go-build <<'EOF'
 set -eu
 pkg="$(python3 - "$SERVICE" <<'PY'
 import json
