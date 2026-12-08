@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { createAuthApi, type AuthResponse, type RegistrationEmailCodeData } from '../api/auth';
+import { createAuthApi, type AuthResponse, type LoginEmailCodeData, type RegistrationEmailCodeData } from '../api/auth';
 import {
   createAgentAuthApi,
   type AgentEmailCodeData,
@@ -30,6 +30,8 @@ type AuthContextValue = {
   login(input: LoginInput): Promise<AuthSession>;
   register(input: RegisterInput): Promise<AuthSession>;
   requestRegistrationEmailCode(email: string): Promise<RegistrationEmailCodeData>;
+  sendLoginEmailCode(email: string): Promise<LoginEmailCodeData>;
+  loginWithEmailCode(email: string, code: string): Promise<AuthSession>;
   completeGoogleLogin(code: string): Promise<AuthSession>;
   completeGitHubLogin(code: string): Promise<AuthSession>;
   loginAgent(input: AgentLoginInput): Promise<AuthSession>;
@@ -90,6 +92,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function requestRegistrationEmailCode(email: string) {
     return api.requestRegistrationEmailCode(email);
+  }
+
+  async function sendLoginEmailCode(email: string) {
+    return api.sendLoginEmailCode(email);
+  }
+
+  async function loginWithEmailCode(email: string, code: string) {
+    const response = await api.loginWithEmailCode(email, code);
+    return persistSession(toSession(response));
   }
 
   async function completeGoogleLogin(code: string) {
@@ -180,6 +191,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       register,
       requestRegistrationEmailCode,
+      sendLoginEmailCode,
+      loginWithEmailCode,
       completeGoogleLogin,
       completeGitHubLogin,
       loginAgent,
@@ -199,6 +212,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       register,
       requestRegistrationEmailCode,
+      sendLoginEmailCode,
+      loginWithEmailCode,
       completeGoogleLogin,
       completeGitHubLogin,
       loginAgent,

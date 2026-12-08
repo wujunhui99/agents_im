@@ -4,7 +4,7 @@ import { AuthProvider, KICKED_SESSION_MESSAGE, useAuth } from './auth/AuthContex
 import { navigateBackAfterLogin } from './auth/returnTo';
 import type { AuthUser } from './auth/session';
 import { createAdminApi } from './api/admin';
-import { createApiClient } from './api/client';
+import { ApiError, createApiClient } from './api/client';
 import { createContactsApi, type ContactsApi } from './api/contacts';
 import { createCreditApi } from './api/credit';
 import { createFeedbackApi, type SubmitFeedbackRequest } from './api/feedback';
@@ -558,8 +558,9 @@ function appRouteFromLocation(): AppRoute {
 
 function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMode?: boolean }) {
   const { t, translateError } = useI18n();
-  const { login, register, requestRegistrationEmailCode } = useAuth();
+  const { login, register, requestRegistrationEmailCode, sendLoginEmailCode, loginWithEmailCode } = useAuth();
   const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [loginMethod, setLoginMethod] = useState<'password' | 'email-code'>('password');
   const [email, setEmail] = useState('');
   const [emailVerificationCode, setEmailVerificationCode] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -568,18 +569,36 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
   const [emailCodeFeedback, setEmailCodeFeedback] = useState<{ kind: 'error' | 'success'; message: string } | null>(null);
   const [sendingEmailCode, setSendingEmailCode] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [resendIn, setResendIn] = useState(0);
   const isRegister = !adminMode && mode === 'register';
+  const isEmailCodeLogin = !adminMode && mode === 'login' && loginMethod === 'email-code';
   const canSubmitRegister =
     email.trim() !== '' &&
     emailVerificationCode.trim() !== '' &&
     displayName.trim() !== '' &&
     password !== '';
-  const isSubmitDisabled = submitting || (isRegister && !canSubmitRegister);
+  const canSubmitEmailCodeLogin = email.trim() !== '' && /^\d{6}$/.test(emailVerificationCode.trim());
+  const isSubmitDisabled =
+    submitting || (isRegister && !canSubmitRegister) || (isEmailCodeLogin && !canSubmitEmailCodeLogin);
+  const codeButtonLabel = sendingEmailCode
+    ? t('auth.action.sending')
+    : resendIn > 0
+      ? t('auth.action.resendIn', { seconds: resendIn })
+      : t('auth.action.sendCode');
 
   useEffect(() => {
     const titleKey = adminMode ? 'auth.admin.title' : isRegister ? 'auth.register.title' : 'auth.login.title';
     document.title = t(titleKey);
   }, [adminMode, isRegister, t]);
+
+  // 登录验证码重发倒计时：归零后按钮恢复可点。
+  useEffect(() => {
+    if (resendIn <= 0) {
+      return;
+    }
+    const timer = window.setTimeout(() => setResendIn((value) => Math.max(0, value - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendIn]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -593,6 +612,16 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
       setError(t('auth.error.emailRequired'));
       return;
     }
+    if (isEmailCodeLogin) {
+      if (!isLikelyEmail(email)) {
+        setError(t('auth.error.emailInvalid'));
+        return;
+      }
+      if (!/^\d{6}$/.test(emailVerificationCode.trim())) {
+        setError(t('auth.error.codeFormat'));
+        return;
+      }
+    }
 
     setSubmitting(true);
 
@@ -604,6 +633,12 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
           displayName: displayName.trim(),
           password,
         });
+      } else if (isEmailCodeLogin) {
+        await loginWithEmailCode(email.trim(), emailVerificationCode.trim());
+        // A login started from /oauth/authorize returns to the consent page.
+        if (navigateBackAfterLogin()) {
+          return;
+        }
       } else {
         await login({
           email: email.trim(),
@@ -617,7 +652,12 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
         }
       }
     } catch (caughtError) {
-      setError(translateError(caughtError, 'auth.error.requestFailed', 'auth'));
+      if (isEmailCodeLogin && caughtError instanceof ApiError && caughtError.code === 'UNAUTHENTICATED') {
+        // 账号不存在与验证码错误/过期统一提示，不泄露账号是否存在。
+        setError(t('auth.error.codeInvalid'));
+      } else {
+        setError(translateError(caughtError, 'auth.error.requestFailed', 'auth'));
+      }
     } finally {
       setSubmitting(false);
     }
@@ -625,15 +665,26 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
 
   function switchMode(nextMode: 'login' | 'register') {
     setMode(nextMode);
+    setLoginMethod('password');
     setError('');
     setEmailCodeFeedback(null);
     setSendingEmailCode(false);
+    setResendIn(0);
+  }
+
+  function switchLoginMethod(nextMethod: 'password' | 'email-code') {
+    setLoginMethod(nextMethod);
+    setError('');
+    setEmailCodeFeedback(null);
+    setEmailVerificationCode('');
+    setResendIn(0);
   }
 
   function handleEmailChange(event: ChangeEvent<HTMLInputElement>) {
     setEmail(event.target.value);
     setEmailVerificationCode('');
     setEmailCodeFeedback(null);
+    setResendIn(0);
   }
 
   async function handleSendRegistrationEmailCode() {
@@ -659,6 +710,34 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
     }
   }
 
+  async function handleSendLoginEmailCode() {
+    setError('');
+    setEmailCodeFeedback(null);
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setEmailCodeFeedback({ kind: 'error', message: t('auth.error.emailRequiredForCode') });
+      return;
+    }
+    if (!isLikelyEmail(trimmedEmail)) {
+      setEmailCodeFeedback({ kind: 'error', message: t('auth.error.emailInvalid') });
+      return;
+    }
+
+    setSendingEmailCode(true);
+    try {
+      const result = await sendLoginEmailCode(trimmedEmail);
+      setEmailCodeFeedback({
+        kind: 'success',
+        message: t('auth.code.loginSent', { email: result.email, minutes: result.expire_minutes }),
+      });
+      setResendIn(60);
+    } catch (caughtError) {
+      setEmailCodeFeedback({ kind: 'error', message: translateError(caughtError, 'auth.error.requestFailed', 'auth') });
+    } finally {
+      setSendingEmailCode(false);
+    }
+  }
+
   return (
     <main className="app-shell auth-app-shell" aria-label={t('auth.page.aria')}>
       <section className="phone-frame auth-frame">
@@ -671,6 +750,27 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
         </div>
 
         <form className="auth-form" onSubmit={handleSubmit}>
+          {!adminMode && mode === 'login' ? (
+            <div className="auth-method-switch" role="group" aria-label={t('auth.method.aria')}>
+              <Button
+                type="button"
+                variant={loginMethod === 'password' ? 'tonal' : 'text'}
+                aria-pressed={loginMethod === 'password'}
+                onClick={() => switchLoginMethod('password')}
+              >
+                {t('auth.method.password')}
+              </Button>
+              <Button
+                type="button"
+                variant={loginMethod === 'email-code' ? 'tonal' : 'text'}
+                aria-pressed={loginMethod === 'email-code'}
+                onClick={() => switchLoginMethod('email-code')}
+              >
+                {t('auth.method.emailCode')}
+              </Button>
+            </div>
+          ) : null}
+
           {isRegister ? (
             <>
               <TextField
@@ -714,20 +814,54 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
                 fieldClassName="auth-field"
               />
             </>
-          ) : null}
+          ) : (
+            <>
+              <TextField
+                id="auth-email"
+                label={t('auth.field.email')}
+                value={email}
+                onChange={handleEmailChange}
+                type="email"
+                autoComplete="email"
+                required
+                fieldClassName="auth-field"
+              />
 
-          {!isRegister ? (
-            <TextField
-              id="auth-email"
-              label={t('auth.field.email')}
-              value={email}
-              onChange={handleEmailChange}
-              type="email"
-              autoComplete="email"
-              required
-              fieldClassName="auth-field"
-            />
-          ) : null}
+              {isEmailCodeLogin ? (
+                <>
+                  <Button
+                    className="auth-code-button"
+                    type="button"
+                    variant="tonal"
+                    onClick={handleSendLoginEmailCode}
+                    disabled={sendingEmailCode || resendIn > 0}
+                  >
+                    {codeButtonLabel}
+                  </Button>
+
+                  {emailCodeFeedback ? (
+                    <p
+                      className={emailCodeFeedback.kind === 'error' ? 'auth-error' : 'auth-success'}
+                      role={emailCodeFeedback.kind === 'error' ? 'alert' : 'status'}
+                    >
+                      {emailCodeFeedback.message}
+                    </p>
+                  ) : null}
+
+                  <TextField
+                    id="auth-email-code"
+                    label={t('auth.field.code')}
+                    value={emailVerificationCode}
+                    onChange={(event) => setEmailVerificationCode(event.target.value)}
+                    autoComplete="one-time-code"
+                    inputMode="numeric"
+                    required
+                    fieldClassName="auth-field"
+                  />
+                </>
+              ) : null}
+            </>
+          )}
 
           {isRegister ? (
             <TextField
@@ -741,16 +875,18 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
             />
           ) : null}
 
-          <TextField
-            id="auth-password"
-            label={t('auth.field.password')}
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            type="password"
-            autoComplete={isRegister ? 'new-password' : 'current-password'}
-            required
-            fieldClassName="auth-field"
-          />
+          {!isEmailCodeLogin ? (
+            <TextField
+              id="auth-password"
+              label={t('auth.field.password')}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              type="password"
+              autoComplete={isRegister ? 'new-password' : 'current-password'}
+              required
+              fieldClassName="auth-field"
+            />
+          ) : null}
 
           {prompt ? (
             <p className="auth-error" role="alert">
@@ -793,6 +929,10 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
       </section>
     </main>
   );
+}
+
+function isLikelyEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
 function renderPage(

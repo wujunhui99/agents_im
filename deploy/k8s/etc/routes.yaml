@@ -79,6 +79,20 @@ routes:
     handler: auth.login
     auth: public
 
+  - id: auth-send-login-email-code
+    method: POST
+    path: /auth/login/email-code
+    kind: handler
+    handler: auth.send_login_email_code
+    auth: public
+
+  - id: auth-login-with-email-code
+    method: POST
+    path: /auth/login/with-email-code
+    kind: handler
+    handler: auth.login_with_email_code
+    auth: public
+
   - id: auth-validate
     method: POST
     path: /auth/validate

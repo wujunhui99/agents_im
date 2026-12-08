@@ -47,6 +47,29 @@ type LoginReq {
 	Device     string `json:"device,optional"`
 }
 
+// LoginEmailCodeReq 请求发送登录验证码。
+type LoginEmailCodeReq {
+	Email string `json:"email"`
+}
+
+// LoginEmailCodeData 对存在与不存在的邮箱返回同一形状，避免枚举账号。
+type LoginEmailCodeData {
+	Email         string `json:"email"`
+	ExpireMinutes int    `json:"expire_minutes"`
+}
+
+type LoginEmailCodeResp {
+	Code    string             `json:"code"`
+	Message string             `json:"message"`
+	Data    LoginEmailCodeData `json:"data"`
+}
+
+type LoginWithEmailCodeReq {
+	Email  string `json:"email"`
+	Code   string `json:"code"`
+	Device string `json:"device,optional"`
+}
+
 type RegistrationEmailCodeReq {
 	Email string `json:"email"`
 }
@@ -224,6 +247,12 @@ service auth-api {
 
 	@handler login
 	post /auth/login (LoginReq) returns (AuthResp)
+
+	@handler sendLoginEmailCode
+	post /auth/login/email-code (LoginEmailCodeReq) returns (LoginEmailCodeResp)
+
+	@handler loginWithEmailCode
+	post /auth/login/with-email-code (LoginWithEmailCodeReq) returns (AuthResp)
 
 	@handler validateToken
 	post /auth/validate (ValidateTokenReq) returns (ValidateTokenResp)

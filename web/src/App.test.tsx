@@ -379,6 +379,113 @@ describe('Auth flow', () => {
     });
   });
 
+  it('signs in with an email verification code and enters the app', async () => {
+    const user = userEvent.setup();
+    setTestLocation('https://agenticim.xyz/');
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const path = fetchPath(input);
+      const method = fetchMethod(init);
+      if (path === '/auth/login/email-code' && method === 'POST') {
+        return Promise.resolve(
+          jsonResponse({
+            code: 'OK',
+            message: 'ok',
+            data: { email: 'alice@example.test', expire_minutes: 10 },
+          }),
+        );
+      }
+      if (path === '/auth/login/with-email-code' && method === 'POST') {
+        return Promise.resolve(
+          jsonResponse({
+            code: 'OK',
+            message: 'ok',
+            data: {
+              user_id: '1001',
+              email: 'alice@example.test',
+              display_name: 'Alice Chen',
+              token: 'email-code-token',
+              expires_at: '2026-04-30T12:00:00Z',
+            },
+          }),
+        );
+      }
+      if (path === '/conversations/seqs?conversationIds=') {
+        return Promise.resolve(emptySeqsResponse());
+      }
+      return Promise.reject(new Error(`Unhandled fetch: ${path}`));
+    });
+
+    render(<App />);
+
+    // 密码登录仍是默认方式；切换到邮箱验证码登录后不再要求密码。
+    expect(screen.getByLabelText('密码')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '邮箱验证码登录' }));
+    expect(screen.queryByLabelText('密码')).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.test');
+    await user.click(screen.getByRole('button', { name: '发送验证码' }));
+    expect(
+      await screen.findByText('如果该邮箱已注册，验证码已发送至 alice@example.test，10 分钟内有效'),
+    ).toBeInTheDocument();
+
+    // 发送后进入倒计时，重发按钮保持禁用。
+    expect(screen.getByRole('button', { name: /秒后重新发送/ })).toBeDisabled();
+
+    await user.type(screen.getByLabelText('验证码'), '123456');
+    await user.click(screen.getByRole('button', { name: '登录' }));
+
+    expect(await screen.findByRole('tabpanel', { name: '消息' })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/auth/login/email-code',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ email: 'alice@example.test' }),
+      }),
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/auth/login/with-email-code',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ email: 'alice@example.test', code: '123456' }),
+      }),
+    );
+    expect(JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) ?? '{}')).toMatchObject({
+      token: 'email-code-token',
+      user: { email: 'alice@example.test', displayName: 'Alice Chen' },
+    });
+  });
+
+  it('shows a uniform error for an invalid email verification code', async () => {
+    const user = userEvent.setup();
+    setTestLocation('https://agenticim.xyz/');
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const path = fetchPath(input);
+      const method = fetchMethod(init);
+      if (path === '/auth/login/with-email-code' && method === 'POST') {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              code: 'UNAUTHENTICATED',
+              message: 'email verification code is invalid or expired',
+              data: null,
+            }),
+            { status: 401, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      return Promise.reject(new Error(`Unhandled fetch: ${path}`));
+    });
+
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: '邮箱验证码登录' }));
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.test');
+    await user.type(screen.getByLabelText('验证码'), '123456');
+    await user.click(screen.getByRole('button', { name: '登录' }));
+
+    expect(await screen.findByText('验证码错误或已过期')).toBeInTheDocument();
+    expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+  });
+
   it('renders the isolated admin console for an authenticated admin route', async () => {
     window.history.pushState({}, '', '/admin');
     storeSession({

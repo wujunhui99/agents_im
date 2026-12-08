@@ -90,11 +90,14 @@ func TestValidateTokenCallsAuthRPC(t *testing.T) {
 type recordingAuthRPC struct {
 	authclient.Auth
 
-	registerReq  *authpb.RegisterRequest
-	loginReq     *authpb.LoginRequest
-	authResp     *authpb.AuthResponse
-	validateReq  *authpb.ValidateTokenRequest
-	validateResp *authpb.ValidateTokenResponse
+	registerReq      *authpb.RegisterRequest
+	loginReq         *authpb.LoginRequest
+	sendLoginReq     *authpb.LoginEmailCodeRequest
+	loginWithCodeReq *authpb.LoginWithEmailCodeRequest
+	authResp         *authpb.AuthResponse
+	validateReq      *authpb.ValidateTokenRequest
+	validateResp     *authpb.ValidateTokenResponse
+	sendLoginResp    *authpb.LoginEmailCodeResponse
 }
 
 func (c *recordingAuthRPC) Register(_ context.Context, in *authpb.RegisterRequest, _ ...grpc.CallOption) (*authpb.AuthResponse, error) {
@@ -104,6 +107,16 @@ func (c *recordingAuthRPC) Register(_ context.Context, in *authpb.RegisterReques
 
 func (c *recordingAuthRPC) Login(_ context.Context, in *authpb.LoginRequest, _ ...grpc.CallOption) (*authpb.AuthResponse, error) {
 	c.loginReq = in
+	return c.authResp, nil
+}
+
+func (c *recordingAuthRPC) SendLoginEmailCode(_ context.Context, in *authpb.LoginEmailCodeRequest, _ ...grpc.CallOption) (*authpb.LoginEmailCodeResponse, error) {
+	c.sendLoginReq = in
+	return c.sendLoginResp, nil
+}
+
+func (c *recordingAuthRPC) LoginWithEmailCode(_ context.Context, in *authpb.LoginWithEmailCodeRequest, _ ...grpc.CallOption) (*authpb.AuthResponse, error) {
+	c.loginWithCodeReq = in
 	return c.authResp, nil
 }
 
@@ -176,5 +189,75 @@ func TestRegisterRejectsLegacyIdentifier(t *testing.T) {
 	}
 	if client.registerReq != nil {
 		t.Fatal("legacy identifier must not reach auth-rpc")
+	}
+}
+
+func TestSendLoginEmailCodeForwardsEmail(t *testing.T) {
+	client := &recordingAuthRPC{sendLoginResp: &authpb.LoginEmailCodeResponse{
+		Email:         "alice@example.test",
+		ExpireMinutes: 10,
+	}}
+	svcCtx := &svc.ServiceContext{LoginAuthRPC: client}
+
+	resp, err := NewSendLoginEmailCodeLogic(context.Background(), svcCtx).SendLoginEmailCode(&types.LoginEmailCodeReq{Email: "alice@example.test"})
+	if err != nil {
+		t.Fatalf("SendLoginEmailCode returned error: %v", err)
+	}
+	if client.sendLoginReq == nil || client.sendLoginReq.GetEmail() != "alice@example.test" {
+		t.Fatalf("email was not forwarded to auth RPC: %+v", client.sendLoginReq)
+	}
+	if resp.Data.Email != "alice@example.test" || resp.Data.ExpireMinutes != 10 {
+		t.Fatalf("unexpected response: %+v", resp.Data)
+	}
+}
+
+func TestLoginWithEmailCodeForwardsCredentialsAndReturnsToken(t *testing.T) {
+	client := &recordingAuthRPC{authResp: &authpb.AuthResponse{
+		UserId:       "usr_1",
+		PublicUserId: "usr_public_1",
+		Email:        "alice@example.test",
+		DisplayName:  "Alice",
+		Token:        "[REDACTED]",
+		ExpiresAt:    "2026-05-27T00:00:00Z",
+	}}
+	svcCtx := &svc.ServiceContext{LoginAuthRPC: client}
+
+	resp, err := NewLoginWithEmailCodeLogic(context.Background(), svcCtx).LoginWithEmailCode(&types.LoginWithEmailCodeReq{
+		Email:  "alice@example.test",
+		Code:   "123456",
+		Device: "web",
+	})
+	if err != nil {
+		t.Fatalf("LoginWithEmailCode returned error: %v", err)
+	}
+	if client.loginWithCodeReq == nil {
+		t.Fatal("LoginWithEmailCode did not call auth RPC")
+	}
+	if got := client.loginWithCodeReq.GetEmail(); got != "alice@example.test" {
+		t.Fatalf("email = %q", got)
+	}
+	if got := client.loginWithCodeReq.GetCode(); got != "123456" {
+		t.Fatalf("code = %q", got)
+	}
+	if got := client.loginWithCodeReq.GetDevice(); got != "web" {
+		t.Fatalf("device = %q", got)
+	}
+	if resp.Data.Token != "[REDACTED]" || resp.Data.Email != "alice@example.test" {
+		t.Fatalf("unexpected response: %+v", resp.Data)
+	}
+}
+
+func TestLoginWithEmailCodeRequiresEmailAndCode(t *testing.T) {
+	client := &recordingAuthRPC{}
+	svcCtx := &svc.ServiceContext{LoginAuthRPC: client}
+
+	if _, err := NewLoginWithEmailCodeLogic(context.Background(), svcCtx).LoginWithEmailCode(&types.LoginWithEmailCodeReq{Code: "123456"}); err == nil {
+		t.Fatal("missing email should fail")
+	}
+	if _, err := NewLoginWithEmailCodeLogic(context.Background(), svcCtx).LoginWithEmailCode(&types.LoginWithEmailCodeReq{Email: "alice@example.test"}); err == nil {
+		t.Fatal("missing code should fail")
+	}
+	if client.loginWithCodeReq != nil {
+		t.Fatal("invalid request must not reach auth-rpc")
 	}
 }

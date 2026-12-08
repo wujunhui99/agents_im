@@ -32,6 +32,27 @@ type LoginReq struct {
 	Device     string `json:"device,optional"`
 }
 
+type LoginEmailCodeReq struct {
+	Email string `json:"email"`
+}
+
+type LoginEmailCodeData struct {
+	Email         string `json:"email"`
+	ExpireMinutes int    `json:"expire_minutes"`
+}
+
+type LoginEmailCodeResp struct {
+	Code    string             `json:"code"`
+	Message string             `json:"message"`
+	Data    LoginEmailCodeData `json:"data"`
+}
+
+type LoginWithEmailCodeReq struct {
+	Email  string `json:"email"`
+	Code   string `json:"code"`
+	Device string `json:"device,optional"`
+}
+
 type RegisterReq struct {
 	Identifier            string `json:"identifier,optional"`
 	Email                 string `json:"email,optional"`

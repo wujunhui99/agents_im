@@ -189,3 +189,15 @@
   flex-direction: column;
   gap: var(--md-space-3);
 }
+
+.auth-method-switch {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--md-sys-color-surface-container-high, var(--md-sys-color-surface));
+}
+
+.auth-method-switch .md-button {
+  flex: 1;
+}

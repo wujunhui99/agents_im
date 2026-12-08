@@ -19,6 +19,7 @@ type ServiceContext struct {
 	Config       config.Config
 	AuthConn     *grpc.ClientConn
 	AuthRPC      authclient.Auth
+	LoginAuthRPC authclient.LoginAuth
 	AgentAuthRPC authclient.AgentAuth
 }
 
@@ -34,6 +35,7 @@ func NewServiceContext(c config.Config) (*ServiceContext, error) {
 		AuthConn:     cli.Conn(),
 		Config:       c,
 		AuthRPC:      authclient.NewAuth(cli),
+		LoginAuthRPC: authclient.NewLoginAuth(cli),
 		AgentAuthRPC: authclient.NewAgentAuth(cli),
 	}, nil
 }
