@@ -20,8 +20,8 @@ import (
 //     PublicUserId/PublicFriendId；公共 id 缺失时回退内部 id。
 
 // resolveAccountID 把入站用户引用解析为内部 account_id。
-// hum_... 必须能在 directory 命中，否则返回 NotFound；非公共 id 透传，保持
-// 原有校验/关系判定语义。
+// hum_/agt_ 公共 id 必须能在 directory 命中，否则返回 NotFound；非公共 id 透传，
+// 保持原有校验/关系判定语义。Agent 与人类都是一等好友对象（issue #704）。
 func resolveAccountID(ctx context.Context, svcCtx *svc.ServiceContext, ref, field string) (string, error) {
 	ref, err := validateRequiredID(ref, field)
 	if err != nil {
@@ -37,7 +37,7 @@ func resolveAccountID(ctx context.Context, svcCtx *svc.ServiceContext, ref, fiel
 	if err != nil && !errors.Is(err, sqlx.ErrNotFound) {
 		return "", err
 	}
-	if isPublicRef(ref, publicid.KindHum) {
+	if isPublicRef(ref, publicid.KindHum) || isPublicRef(ref, publicid.KindAgt) {
 		return "", apperror.NotFound(field + " not found")
 	}
 	return ref, nil

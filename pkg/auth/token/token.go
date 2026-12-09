@@ -52,12 +52,29 @@ type Claims struct {
 	ActSubject string
 }
 
-// Kind returns the logical account kind, defaulting legacy tokens (no typ) to human.
+// AccountTypeServiceAgent is the `typ` claim carried by an internal Agent
+// service token. It is deliberately distinct from "agent" (which is a
+// user-facing Agent login token): a service token is only accepted by internal
+// service-to-service surfaces, is minted from the shared JWT secret, has no
+// session (jti) revocation and never belongs to a publicly logged-in account.
+const AccountTypeServiceAgent = "service_agent"
+
+// Kind returns the logical account kind, defaulting legacy tokens (no typ) to
+// human. A service_agent token is an Agent for every ownership/ACL decision.
 func (c Claims) Kind() string {
-	if strings.TrimSpace(c.AccountType) == "" {
+	switch strings.TrimSpace(c.AccountType) {
+	case "":
 		return string(sharemodel.AccountKindHuman)
+	case AccountTypeServiceAgent:
+		return string(sharemodel.AccountKindAgent)
+	default:
+		return c.AccountType
 	}
-	return c.AccountType
+}
+
+// IsServiceAgent reports whether the token is an internal Agent service token.
+func (c Claims) IsServiceAgent() bool {
+	return strings.TrimSpace(c.AccountType) == AccountTypeServiceAgent
 }
 
 type Manager interface {
@@ -249,9 +266,50 @@ func (m *HMACTokenManager) issue(userID, publicUserID, email, accountType, authP
 		ExpiresAt:    issuedAt.Add(m.ttl),
 	}
 
+	return m.signClaims(claims)
+}
+
+// IssueServiceAgent mints an internal Agent service token: sub/uid are the
+// Agent's internal account id and agt_ public id, `typ` is service_agent, and
+// the token carries an internal audience/scope. It is never issued by a public
+// login endpoint; only operator tooling (cmd/agent-seed) and the internal
+// runtime mint it from the shared JWT secret.
+func (m *HMACTokenManager) IssueServiceAgent(subject, publicID, email string, ttl time.Duration) (string, Claims, error) {
+	subject = strings.TrimSpace(subject)
+	if subject == "" {
+		return "", Claims{}, apperror.InvalidArgument("subject is required")
+	}
+	if strings.TrimSpace(publicID) == "" {
+		publicID = subject
+	}
+	if ttl <= 0 {
+		ttl = m.ttl
+	}
+	issuedAt := m.now().UTC()
+	claims := Claims{
+		UserID:       subject,
+		PublicUserID: publicID,
+		Email:        strings.TrimSpace(email),
+		AccountType:  AccountTypeServiceAgent,
+		JTI:          uuid.NewString(),
+		IssuedAt:     issuedAt,
+		ExpiresAt:    issuedAt.Add(ttl),
+		Audience:     "agents-im-internal",
+		Scope:        "agent.runtime",
+		Issuer:       "agents-im",
+	}
+	return m.signClaims(claims)
+}
+
+// signClaims encodes and signs one claims set using the manager's HS256 secret.
+func (m *HMACTokenManager) signClaims(claims Claims) (string, Claims, error) {
 	headerSegment, err := encodeJSON(tokenHeader{Algorithm: "HS256", Type: "JWT"})
 	if err != nil {
 		return "", Claims{}, err
+	}
+	var act *actorClaim
+	if claims.ActSubject != "" {
+		act = &actorClaim{Subject: claims.ActSubject}
 	}
 	payloadSegment, err := encodeJSON(tokenPayload{
 		Subject:      claims.UserID,
@@ -267,6 +325,11 @@ func (m *HMACTokenManager) issue(userID, publicUserID, email, accountType, authP
 		LoginIP:      claims.LoginIP,
 		IssuedAt:     claims.IssuedAt.Unix(),
 		ExpiresAt:    claims.ExpiresAt.Unix(),
+		ClientID:     claims.ClientID,
+		Audience:     claims.Audience,
+		Scope:        claims.Scope,
+		Issuer:       claims.Issuer,
+		Act:          act,
 	})
 	if err != nil {
 		return "", Claims{}, err

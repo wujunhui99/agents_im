@@ -18,5 +18,7 @@ type Config struct {
 	// Organization 是组织子域专属配置（默认成员上限 / 硬顶）；不配置时使用
 	// 200 / 1000 的默认值。
 	Organization organizationconfig.Config `json:",optional"`
+	// FriendRequestLimitPerHour is forwarded to friends-rpc (default 20/hour).
+	FriendRequestLimitPerHour int `json:",optional"`
 	// tracing 用 go-zero 自带 Telemetry（ServiceConf 内，由 yaml 配置），不用 pkg/observability。
 }

@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
@@ -34,6 +35,8 @@ type (
 		MarkAcceptedDeleted(ctx context.Context, accountID, friendID string) (*Friendships, error)
 		// MarkAcceptedDeletedSilent 把反向 accepted 关系置为 deleted（无则忽略），不返回行。
 		MarkAcceptedDeletedSilent(ctx context.Context, accountID, friendID string) error
+		// CountCreatedSince 统计某账号在 since 之后创建/更新的关系行数，用于好友请求限流。
+		CountCreatedSince(ctx context.Context, accountID string, since time.Time) (int64, error)
 	}
 
 	customFriendshipsModel struct {
@@ -140,4 +143,16 @@ set status = $3, updated_at = now()
 where account_id = $1 and friend_account_id = $2 and status = $4`, m.table)
 	_, err := m.conn.ExecCtx(ctx, query, accountID, friendID, FriendshipStatusDeleted, FriendshipStatusAccepted)
 	return err
+}
+
+// CountCreatedSince counts relationship rows created/updated by accountID after
+// since. AddFriend throttles on this so one account (especially an Agent) cannot
+// scan the user directory with friend requests.
+func (m *customFriendshipsModel) CountCreatedSince(ctx context.Context, accountID string, since time.Time) (int64, error) {
+	var count int64
+	query := fmt.Sprintf(`select count(*) from %s where account_id = $1 and created_at >= $2`, m.table)
+	if err := m.conn.QueryRowCtx(ctx, &count, query, accountID, since); err != nil {
+		return 0, err
+	}
+	return count, nil
 }
