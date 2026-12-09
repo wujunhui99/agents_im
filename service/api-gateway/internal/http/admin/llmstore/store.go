@@ -191,6 +191,27 @@ returning id, display_name, base_url, model, enabled, is_default,
 	return saved, nil
 }
 
+// SetInternalAgentsModel makes every internal Agent use the Admin-selected
+// provider/model. The Eino engine reads the per-agent profile, so updating only
+// the runtime ConfigMap leaves stale routing behind. Internal Agents are the
+// only ones whose model is platform-managed; external Agents are untouched.
+func (s *Store) SetInternalAgentsModel(ctx context.Context, provider, model string) error {
+	if strings.TrimSpace(provider) == "" {
+		provider = "mock"
+	}
+	if strings.TrimSpace(model) == "" {
+		model = "mock-chat"
+	}
+	if _, err := s.pool.Exec(ctx, `
+update agent_profiles
+set model_provider = $1, model_name = $2, updated_at = now()
+where agent_kind = 'internal'
+`, strings.TrimSpace(provider), strings.TrimSpace(model)); err != nil {
+		return fmt.Errorf("llmstore: update internal agent model: %w", err)
+	}
+	return nil
+}
+
 // Active returns the provider the runtime should apply: the enabled default, or
 // (when no default is marked) the oldest enabled provider. nil means no enabled
 // provider.

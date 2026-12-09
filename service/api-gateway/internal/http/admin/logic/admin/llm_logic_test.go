@@ -70,6 +70,10 @@ func (f *fakeLLMStore) Stats(_ context.Context, filter llmstore.StatsFilter) (ll
 	return f.stats, f.err
 }
 
+func (f *fakeLLMStore) SetInternalAgentsModel(context.Context, string, string) error {
+	return f.err
+}
+
 type fakeLLMWriter struct {
 	secrets   map[string]string
 	configMap map[string]string

@@ -37,6 +37,10 @@ type LLMProviderStore interface {
 	Save(ctx context.Context, p llmstore.Provider) (llmstore.Provider, error)
 	Active(ctx context.Context) (*llmstore.Provider, error)
 	Stats(ctx context.Context, filter llmstore.StatsFilter) (llmstore.Stats, error)
+	// SetInternalAgentsModel aligns internal Agent profiles with the Admin
+	// default so the Eino engine does not keep routing through a stale
+	// per-agent provider/model after a provider switch.
+	SetInternalAgentsModel(ctx context.Context, provider, model string) error
 }
 
 // LLMRuntimeWriter is the Kubernetes write port (Secret + ConfigMap + Deployment).
@@ -257,6 +261,9 @@ func (l *LLMLogic) applyActiveProvider() (bool, string) {
 		baseURL = active.BaseURL
 		model = active.Model
 		secretName = active.SecretName
+	}
+	if err := store.SetInternalAgentsModel(l.ctx, providerID, model); err != nil {
+		return false, "配置已保存，但更新 internal Agent 模型失败：" + safeWriteMessage(err)
 	}
 	if err := writer.UpdateConfigMapData(l.ctx, l.runtimeConfigMap(), map[string]string{
 		"LLM_PROVIDER": providerID,
