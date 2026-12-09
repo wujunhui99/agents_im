@@ -5,22 +5,22 @@ describe('parseTopUpAmount', () => {
   it('turns whole-dollar input into a canonical amount and points', () => {
     expect(parseTopUpAmount('5')).toEqual({
       ok: true,
-      value: { cents: 500, amountUsd: '5.00', points: 500 },
+      value: { cents: 500, amountUsd: '5.00', points: 1000 },
     });
     expect(parseTopUpAmount('100')).toEqual({
       ok: true,
-      value: { cents: 10_000, amountUsd: '100.00', points: 10_000 },
+      value: { cents: 10_000, amountUsd: '100.00', points: 20_000 },
     });
   });
 
   it('keeps cents exact for one and two decimal input', () => {
     expect(parseTopUpAmount('19.9')).toEqual({
       ok: true,
-      value: { cents: 1990, amountUsd: '19.90', points: 1990 },
+      value: { cents: 1990, amountUsd: '19.90', points: 3980 },
     });
     expect(parseTopUpAmount('19.99')).toEqual({
       ok: true,
-      value: { cents: 1999, amountUsd: '19.99', points: 1999 },
+      value: { cents: 1999, amountUsd: '19.99', points: 3998 },
     });
   });
 
@@ -39,7 +39,7 @@ describe('parseTopUpAmount', () => {
   it('treats a trailing decimal point as a whole-dollar amount', () => {
     expect(parseTopUpAmount('1.')).toEqual({
       ok: true,
-      value: { cents: 100, amountUsd: '1.00', points: 100 },
+      value: { cents: 100, amountUsd: '1.00', points: 200 },
     });
   });
 
@@ -60,7 +60,7 @@ describe('parseTopUpAmount', () => {
     expect(parseTopUpAmount('101', { maxUsd: 100 })).toEqual({ ok: false, error: 'max' });
     expect(parseTopUpAmount('100', { maxUsd: 100 })).toEqual({
       ok: true,
-      value: { cents: 10_000, amountUsd: '100.00', points: 10_000 },
+      value: { cents: 10_000, amountUsd: '100.00', points: 20_000 },
     });
   });
 });
