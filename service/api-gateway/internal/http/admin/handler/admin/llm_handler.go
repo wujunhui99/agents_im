@@ -66,6 +66,26 @@ func UpdateLLMProviderHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 	}
 }
 
+// ListLLMModelsHandler probes GET {baseUrl}/models with the submitted key. The
+// body is parsed into memory only; it is never logged by this handler.
+func ListLLMModelsHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req types.AdminLLMModelsReq
+		if err := httpx.Parse(r, &req); err != nil {
+			httpx.ErrorCtx(r.Context(), w, apperror.InvalidArgument("invalid model discovery body"))
+			return
+		}
+		l := admin.NewLLMLogic(r.Context(), svcCtx)
+		resp, err := l.ListModels(&req)
+		recordConfigAudit(r, svcCtx, "probe", "llm_provider_models", "", err)
+		if err != nil {
+			httpx.ErrorCtx(r.Context(), w, err)
+			return
+		}
+		httpx.OkJsonCtx(r.Context(), w, resp)
+	}
+}
+
 func LLMTokenStatsHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req types.AdminLLMTokenStatsReq

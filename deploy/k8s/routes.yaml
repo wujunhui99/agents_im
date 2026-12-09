@@ -582,6 +582,18 @@ routes:
       required: true
       roles: [admin]
 
+  - id: admin-llm-list-models
+    method: POST
+    path: /admin/llm/providers/models
+    kind: handler
+    handler: admin.list_llm_models
+    auth:
+      required: true
+      roles: [admin]
+    # Upstream /models is bounded by a 10s client timeout; leave headroom for
+    # the gateway's buffered response path.
+    timeout: 15s
+
   - id: admin-llm-update-provider
     method: PUT
     path: /admin/llm/providers/:id

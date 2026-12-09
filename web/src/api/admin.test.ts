@@ -130,6 +130,7 @@ describe('admin API adapter', () => {
     const api = createAdminApi(createApiClient({ fetchImpl }));
 
     await api.listLLMProviders();
+    await api.listLLMModels({ apiKey: 'sk-secret-abcd', baseUrl: 'https://api.deepseek.com' });
     await api.createLLMProvider({
       id: 'deepseek',
       baseUrl: 'https://api.deepseek.com',
@@ -149,11 +150,12 @@ describe('admin API adapter', () => {
 
     expect(requested).toEqual([
       'GET /admin/llm/providers',
+      'POST /admin/llm/providers/models',
       'POST /admin/llm/providers',
       'PUT /admin/llm/providers/deepseek',
       'GET /admin/llm/token-stats?from=2026-12-09&to=2026-12-09&groupBy=model',
     ]);
-    const body = JSON.parse(String(fetchImpl.mock.calls[1]?.[1]?.body));
+    const body = JSON.parse(String(fetchImpl.mock.calls[2]?.[1]?.body));
     expect(body.apiKey).toBe('sk-secret-abcd');
   });
 

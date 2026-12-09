@@ -189,6 +189,7 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 		{"admin.get_secret", admin.GetSecretHandler(adminCtx)},
 		{"admin.list_llm_providers", admin.ListLLMProvidersHandler(adminCtx)},
 		{"admin.create_llm_provider", admin.CreateLLMProviderHandler(adminCtx)},
+		{"admin.list_llm_models", admin.ListLLMModelsHandler(adminCtx)},
 		{"admin.update_llm_provider", admin.UpdateLLMProviderHandler(adminCtx)},
 		{"admin.llm_token_stats", admin.LLMTokenStatsHandler(adminCtx)},
 

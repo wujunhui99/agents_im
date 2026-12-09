@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/kube"
+	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/llmprobe"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/llmstore"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/types"
 )
@@ -103,6 +105,19 @@ func (f *fakeLLMWriter) ApplyRuntimeLLM(_ context.Context, target kube.RuntimeLL
 	return nil
 }
 
+type fakeLLMProber struct {
+	result llmprobe.Result
+	err    error
+	key    string
+	base   string
+}
+
+func (f *fakeLLMProber) ListModels(_ context.Context, baseURL, apiKey string) (llmprobe.Result, error) {
+	f.base = baseURL
+	f.key = apiKey
+	return f.result, f.err
+}
+
 func newTestLLMLogic(store *fakeLLMStore, writer *fakeLLMWriter) *LLMLogic {
 	return &LLMLogic{
 		ctx:        context.Background(),
@@ -111,6 +126,45 @@ func newTestLLMLogic(store *fakeLLMStore, writer *fakeLLMWriter) *LLMLogic {
 		deployment: "agent-runtime-uat",
 		container:  "agent-runtime",
 		configMap:  "agent-runtime-uat",
+	}
+}
+
+func TestListModelsReturnsProviderModelsAndNeverEchoesKey(t *testing.T) {
+	prober := &fakeLLMProber{result: llmprobe.Result{
+		Models:       []string{"deepseek-chat", "deepseek-reasoner"},
+		DefaultModel: "deepseek-chat",
+		BaseURL:      llmprobe.DefaultBaseURL,
+	}}
+	logic := newTestLLMLogic(newFakeLLMStore(), newFakeLLMWriter())
+	logic.proberPort = prober
+
+	resp, err := logic.ListModels(&types.AdminLLMModelsReq{APIKey: "sk-test-key"})
+	if err != nil {
+		t.Fatalf("ListModels: %v", err)
+	}
+	if prober.key != "sk-test-key" || prober.base != llmprobe.DefaultBaseURL {
+		t.Fatalf("probe args key=%q base=%q", prober.key, prober.base)
+	}
+	if len(resp.Data.Models) != 2 || resp.Data.DefaultModel != "deepseek-chat" {
+		t.Fatalf("data = %+v", resp.Data)
+	}
+	if strings.Contains(resp.Data.DefaultModel, "sk-") {
+		t.Fatal("response must not echo the key")
+	}
+}
+
+func TestListModelsMapsUnauthorizedAndRejectsEmptyKey(t *testing.T) {
+	logic := newTestLLMLogic(newFakeLLMStore(), newFakeLLMWriter())
+	if _, err := logic.ListModels(&types.AdminLLMModelsReq{APIKey: ""}); apperror.From(err).Code != apperror.CodeInvalidArgument {
+		t.Fatalf("empty key err = %v", err)
+	}
+	logic.proberPort = &fakeLLMProber{err: &llmprobe.StatusError{StatusCode: 401}}
+	_, err := logic.ListModels(&types.AdminLLMModelsReq{APIKey: "sk-test-key"})
+	if err == nil || strings.Contains(err.Error(), "sk-test-key") {
+		t.Fatalf("unauthorized err = %v", err)
+	}
+	if apperror.From(err).Code != apperror.CodeInvalidArgument {
+		t.Fatalf("code = %v, want INVALID_ARGUMENT", apperror.From(err).Code)
 	}
 }
 

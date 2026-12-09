@@ -314,6 +314,11 @@ function createAdminApi(overrides?: Partial<AdminApi>): AdminApi {
       ],
     })),
     listLLMProviders: vi.fn(async () => llmProviders),
+    listLLMModels: vi.fn(async () => ({
+      models: ['deepseek-chat', 'deepseek-reasoner'],
+      defaultModel: 'deepseek-chat',
+      baseUrl: 'https://api.deepseek.com',
+    })),
     createLLMProvider: vi.fn(async (request) => ({
       provider: {
         id: request.id,
@@ -785,6 +790,51 @@ describe('AdminConsole config viewer', () => {
       ),
     );
     expect(await screen.findByText(/已应用：agent-runtime-uat/)).toBeInTheDocument();
+    expect(screen.queryByText(/sk-secret-abcd/)).not.toBeInTheDocument();
+  });
+
+  it('fetches models from the provider, defaults to deepseek-chat and saves the selected model', async () => {
+    const user = userEvent.setup();
+    const adminApi = createAdminApi();
+    const createLLMProvider = vi.fn(async (request) => ({
+      provider: {
+        id: request.id,
+        displayName: request.displayName || request.id,
+        baseUrl: request.baseUrl,
+        model: request.model,
+        enabled: request.enabled,
+        isDefault: request.isDefault,
+        secretName: `llm-${request.id}-api-key`,
+        keyMasked: '****abcd',
+      },
+      applied: true,
+      applyMessage: '已应用：agent-runtime-uat 正在滚动重启',
+    }));
+    adminApi.createLLMProvider = createLLMProvider;
+
+    render(<AdminConsole adminApi={adminApi} />);
+    await user.click(await screen.findByRole('button', { name: 'LLM 管理' }));
+
+    await user.type(screen.getByPlaceholderText('sk-...（只写不读）'), 'sk-secret-abcd');
+    await user.click(screen.getByRole('button', { name: '拉取模型' }));
+
+    await waitFor(() =>
+      expect(adminApi.listLLMModels).toHaveBeenCalledWith({
+        apiKey: 'sk-secret-abcd',
+        baseUrl: 'https://api.deepseek.com',
+      }),
+    );
+    const select = await screen.findByRole('combobox', { name: /Model/ });
+    expect(select).toHaveValue('deepseek-chat');
+    expect(await screen.findByRole('status')).toHaveTextContent('已拉取 2 个模型');
+
+    await user.selectOptions(select, 'deepseek-reasoner');
+    await user.click(screen.getByRole('button', { name: '新增供应商' }));
+    await waitFor(() =>
+      expect(createLLMProvider).toHaveBeenCalledWith(
+        expect.objectContaining({ model: 'deepseek-reasoner', apiKey: 'sk-secret-abcd' }),
+      ),
+    );
     expect(screen.queryByText(/sk-secret-abcd/)).not.toBeInTheDocument();
   });
 

@@ -26,6 +26,7 @@
 | --- | --- | --- |
 | GET | `/admin/llm/providers` | 列表 + activeId + runtime target |
 | POST | `/admin/llm/providers` | 新增；`apiKey` 必填 |
+| POST | `/admin/llm/providers/models` | 只读探测 `GET {baseUrl}/models`；入参仅 `apiKey`（可选 `baseUrl`，默认 `https://api.deepseek.com`） |
 | PUT | `/admin/llm/providers/:id` | 编辑/启用/禁用；`apiKey` 为空表示保持原 key |
 | GET | `/admin/llm/token-stats` | `from/to/groupBy=provider\|model\|agent`，可选 provider/model/agent 过滤 |
 
@@ -35,8 +36,13 @@
   数据库只保存 `secret_name` + `key_last4`。
 - 列表/详情只返回 `****<last4>`；不返回前缀、不返回长度以外的 key 信息。
 - handler 不记录 request body；逻辑层错误只包含操作名 + 资源名。
+- 模型探测的 key 只在内存中用于出站 Bearer header，不写 DB/日志/响应；上游错误只映射为状态码文案，不回显上游 body 或 key。
+- `observability` 的日志脱敏新增 `apiKey`/`api_key`/`api-key` 形态，避免框架日志出现 key 时漏脱敏。
+- 模型探测的 `baseUrl` 必须是 https，且拒绝回环/内网/链路本地 IP 字面量（基础 SSRF 防护）。
 - 编辑时 key 留空 = 保持原 key；新增时 key 必填（`mock` 除外）。
 - provider id 限定 `^[a-z][a-z0-9-]{1,31}$`；base URL 必须是绝对 https URL。
+
+Admin UI 流程：只填 API Key → 点击「拉取模型」→ 从 `/models` 返回的列表选择模型（默认 `deepseek-chat`）→ 保存。Provider ID / 显示名 / Base URL 收进「高级选项」；Base URL 默认 `https://api.deepseek.com`。
 
 保存后的应用链路（无需用户 kubectl）：
 
@@ -109,11 +115,15 @@ kubectl apply -f deploy/k8s/uat.yaml        # 只改了 api-gateway-uat 的 imag
 kubectl apply -f deploy/k8s/web-uat.yaml
 kubectl apply -f deploy/k8s/ingress-uat.yaml
 
-# 5) UAT 路由表（api-gateway-uat 读 agents-im-routes-uat）
+# 5) UAT Ingress：/admin/llm/providers 与 /admin/llm/token-stats 走 api-gateway；
+#    /admin/llm 本身是 SPA 路由，继续落到 `/` -> web-uat。
+kubectl apply -f deploy/k8s/ingress-uat.yaml
+
+# 6) UAT 路由表（api-gateway-uat 读 agents-im-routes-uat）
 kubectl -n agents-im create configmap agents-im-routes-uat \
   --from-file=routes.yaml=deploy/k8s/routes.yaml --dry-run=client -o yaml | kubectl apply -f -
 
-# 6) 等待滚动完成
+# 7) 等待滚动完成
 kubectl -n agents-im rollout status deploy/api-gateway-uat --timeout=180s
 kubectl -n agents-im rollout status deploy/agent-runtime-uat --timeout=180s
 kubectl -n agents-im rollout status deploy/web-uat --timeout=180s

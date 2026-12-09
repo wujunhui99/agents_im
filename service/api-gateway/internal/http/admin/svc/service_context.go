@@ -22,6 +22,7 @@ import (
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/bootstrap"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/config"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/kube"
+	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/llmprobe"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/llmstore"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/authclient"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
@@ -64,6 +65,8 @@ type ServiceContext struct {
 	// LLMWriter 与 ConfigReader 共用同一个 in-cluster 客户端：写 per-provider
 	// Secret、合并 runtime ConfigMap、滚动重启 runtime Deployment。
 	LLMWriter kube.Writer
+	// LLMProber 是 Admin「拉取模型」的只读上游客户端（不持久化 key）。
+	LLMProber llmprobe.Prober
 	// LLM runtime 应用目标（默认 UAT；由部署环境变量覆盖）。
 	LLMRuntimeDeployment string
 	LLMRuntimeContainer  string
@@ -126,6 +129,7 @@ func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceCon
 		ConfigAudit:          audit.NewRecorder(),
 		LLMStore:             llmDB,
 		LLMStoreErr:          llmDBErr,
+		LLMProber:            llmprobe.NewHTTP(),
 		LLMWriter:            llmWriter(configReader, configReaderErr),
 		LLMRuntimeDeployment: envOr("ADMIN_LLM_RUNTIME_DEPLOYMENT", defaultRuntimeName("agent-runtime")),
 		LLMRuntimeContainer:  envOr("ADMIN_LLM_RUNTIME_CONTAINER", "agent-runtime"),

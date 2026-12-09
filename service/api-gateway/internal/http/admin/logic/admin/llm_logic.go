@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/kube"
+	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/llmprobe"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/llmstore"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/svc"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/types"
@@ -50,6 +52,7 @@ type LLMLogic struct {
 	ctx        context.Context
 	storePort  LLMProviderStore
 	writerPort LLMRuntimeWriter
+	proberPort llmprobe.Prober
 	deployment string
 	container  string
 	configMap  string
@@ -66,6 +69,7 @@ func NewLLMLogic(ctx context.Context, svcCtx *svc.ServiceContext) *LLMLogic {
 	if svcCtx != nil {
 		logic.storePort = svcCtx.LLMStore
 		logic.writerPort = svcCtx.LLMWriter
+		logic.proberPort = svcCtx.LLMProber
 		if strings.TrimSpace(svcCtx.LLMRuntimeDeployment) != "" {
 			logic.deployment = svcCtx.LLMRuntimeDeployment
 		}
@@ -279,6 +283,38 @@ func (l *LLMLogic) applyActiveProvider() (bool, string) {
 	return true, fmt.Sprintf("已应用：%s 正在滚动重启并使用 %s / %s", l.runtimeDeployment(), providerID, model)
 }
 
+// ListModels performs a one-shot, read-only model discovery call. The key is
+// consumed only in memory for the outbound request; no store or writer is used.
+func (l *LLMLogic) ListModels(req *types.AdminLLMModelsReq) (*types.AdminLLMModelsResp, error) {
+	key := strings.TrimSpace(req.APIKey)
+	if err := validateAPIKey(key); err != nil {
+		return nil, err
+	}
+	baseURL := strings.TrimSpace(req.BaseURL)
+	if baseURL == "" {
+		baseURL = llmprobe.DefaultBaseURL
+	}
+	prober := l.proberPort
+	if prober == nil {
+		prober = llmprobe.NewHTTP()
+	}
+	ctx, cancel := context.WithTimeout(l.ctx, 12*time.Second)
+	defer cancel()
+	result, err := prober.ListModels(ctx, baseURL, key)
+	if err != nil {
+		return nil, mapProbeError(err)
+	}
+	return &types.AdminLLMModelsResp{
+		Code:    codeOK,
+		Message: messageOK,
+		Data: types.AdminLLMModelsData{
+			Models:       result.Models,
+			DefaultModel: result.DefaultModel,
+			BaseURL:      result.BaseURL,
+		},
+	}, nil
+}
+
 func (l *LLMLogic) TokenStats(req *types.AdminLLMTokenStatsReq) (*types.AdminLLMTokenStatsResp, error) {
 	store, err := l.store()
 	if err != nil {
@@ -420,6 +456,39 @@ func validateAPIKey(key string) error {
 }
 
 // maskLast4 is the only display form of a stored key. It never reveals a prefix.
+// mapProbeError converts an upstream failure into an actionable admin error.
+// It never includes the API key or the upstream body.
+func mapProbeError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, llmprobe.ErrInvalidBaseURL) {
+		return apperror.InvalidArgument("baseUrl 必须是 https 地址，且不能指向回环/内网 IP")
+	}
+	var statusErr *llmprobe.StatusError
+	if errors.As(err, &statusErr) {
+		switch statusErr.StatusCode {
+		case 401, 403:
+			return apperror.InvalidArgument("API Key 无效或无权访问模型列表")
+		case 429:
+			return apperror.ServiceUnavailable("模型列表请求被上游限流（HTTP 429），请稍后重试")
+		default:
+			return apperror.ServiceUnavailable(fmt.Sprintf("模型列表请求失败（HTTP %d）", statusErr.StatusCode))
+		}
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return apperror.ServiceUnavailable("模型列表请求超时")
+	}
+	var netErr interface{ Timeout() bool }
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return apperror.ServiceUnavailable("模型列表请求超时")
+	}
+	if strings.Contains(strings.ToLower(err.Error()), "no models") {
+		return apperror.NotFound("该 API Key 没有可用模型")
+	}
+	return apperror.ServiceUnavailable("模型列表请求失败：上游不可达或响应格式不正确")
+}
+
 func maskLast4(last4 string) string {
 	last4 = strings.TrimSpace(last4)
 	if last4 == "" {

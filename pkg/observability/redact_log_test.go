@@ -8,6 +8,8 @@ func TestRedactSensitive(t *testing.T) {
 		`{"password":"p@ss","identifier":"bob"}`:                            `{"password":"[REDACTED]","identifier":"bob"}`,
 		`token=abc123&user=bob`:                                             `token=[REDACTED]&user=bob`,
 		`no credentials here`:                                               `no credentials here`,
+		`{"apiKey":"sk-secret-abcd","baseUrl":"https://api.deepseek.com"}`:  `{"apiKey":"[REDACTED]","baseUrl":"https://api.deepseek.com"}`,
+		`api_key=sk-secret-abcd&model=deepseek-chat`:                        `api_key=[REDACTED]&model=deepseek-chat`,
 	}
 	for in, want := range cases {
 		if got := RedactSensitive(in); got != want {

@@ -124,6 +124,9 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
   const [llmEditingId, setLLMEditingId] = useState('');
   const [llmSaving, setLLMSaving] = useState(false);
   const [llmForm, setLLMForm] = useState<AdminLLMForm>(emptyLLMForm());
+  const [llmModels, setLLMModels] = useState<string[]>([]);
+  const [llmModelsLoading, setLLMModelsLoading] = useState(false);
+  const [llmModelsError, setLLMModelsError] = useState('');
   const [tokenStats, setTokenStats] = useState<AdminTokenStatsResponse | null>(null);
   const [tokenStatsLoading, setTokenStatsLoading] = useState(false);
   const [tokenStatsLoaded, setTokenStatsLoaded] = useState(false);
@@ -474,6 +477,8 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
 
   function editLLMProvider(provider: AdminLLMProvider) {
     setLLMEditingId(provider.id);
+    setLLMModels(provider.model ? [provider.model] : []);
+    setLLMModelsError('');
     setLLMForm({
       id: provider.id,
       displayName: provider.displayName,
@@ -490,6 +495,8 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
   function resetLLMForm() {
     setLLMEditingId('');
     setLLMForm(emptyLLMForm());
+    setLLMModels([]);
+    setLLMModelsError('');
     setLLMNotice('');
     setLLMError('');
   }
@@ -526,12 +533,41 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
         isDefault: data.provider.isDefault,
         apiKey: '',
       });
+      setLLMModels(data.provider.model ? [data.provider.model] : []);
       await loadLLMProviders();
       setLLMNotice(data.applyMessage || '供应商已保存');
     } catch (error) {
       setLLMError(errorMessage(error, 'Could not save LLM provider'));
     } finally {
       setLLMSaving(false);
+    }
+  }
+
+  async function fetchLLMModels() {
+    const apiKey = llmForm.apiKey.trim();
+    if (!apiKey) {
+      setLLMModelsError('请先填写 API Key');
+      return;
+    }
+    setLLMModelsLoading(true);
+    setLLMModelsError('');
+    setLLMNotice('');
+    try {
+      const data = await api.listLLMModels({
+        apiKey,
+        baseUrl: llmForm.baseUrl.trim() || undefined,
+      });
+      setLLMModels(data.models);
+      setLLMForm((current) => ({
+        ...current,
+        model: data.models.includes(current.model) ? current.model : data.defaultModel || current.model,
+      }));
+      setLLMNotice(`已拉取 ${data.models.length} 个模型，默认 ${data.defaultModel}`);
+    } catch (error) {
+      setLLMModels([]);
+      setLLMModelsError(errorMessage(error, 'Could not fetch models'));
+    } finally {
+      setLLMModelsLoading(false);
     }
   }
 
@@ -691,6 +727,10 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
             editingId: llmEditingId,
             form: llmForm,
             setForm: setLLMForm,
+            models: llmModels,
+            modelsLoading: llmModelsLoading,
+            modelsError: llmModelsError,
+            onFetchModels: fetchLLMModels,
             onReload: loadLLMProviders,
             onEdit: editLLMProvider,
             onToggle: toggleLLMProvider,
@@ -1707,6 +1747,10 @@ function renderLLM({
   editingId,
   form,
   setForm,
+  models,
+  modelsLoading,
+  modelsError,
+  onFetchModels,
   onReload,
   onEdit,
   onToggle,
@@ -1723,12 +1767,19 @@ function renderLLM({
   editingId: string;
   form: AdminLLMForm;
   setForm: (form: AdminLLMForm) => void;
+  models: string[];
+  modelsLoading: boolean;
+  modelsError: string;
+  onFetchModels: () => void;
   onReload: () => void;
   onEdit: (provider: AdminLLMProvider) => void;
   onToggle: (provider: AdminLLMProvider) => void;
   onReset: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
+  const modelOptions = Array.from(
+    new Set([...(models.length > 0 ? models : []), form.model || 'deepseek-chat'].filter(Boolean)),
+  );
   return (
     <div className="admin-page admin-llm-page">
       <header className="admin-page-header">
@@ -1750,51 +1801,73 @@ function renderLLM({
 
       <form className="admin-llm-form" onSubmit={onSubmit}>
         <div className="admin-form-grid">
-          <label>
-            <span>Provider ID</span>
-            <input
-              value={form.id}
-              onChange={(event) => setForm({ ...form, id: event.target.value })}
-              placeholder="deepseek"
-              disabled={Boolean(editingId)}
-            />
+          <label className="admin-form-wide">
+            <span>DeepSeek API Key {editingId ? '（留空表示保持不变）' : ''}</span>
+            <div className="admin-key-row">
+              <input
+                type="password"
+                value={form.apiKey}
+                onChange={(event) => setForm({ ...form, apiKey: event.target.value })}
+                placeholder={editingId ? '留空表示保持现有 key' : 'sk-...（只写不读）'}
+                autoComplete="new-password"
+                spellCheck={false}
+              />
+              <button
+                type="button"
+                className="admin-secondary-button"
+                onClick={onFetchModels}
+                disabled={modelsLoading || saving}
+              >
+                {modelsLoading ? '拉取中…' : '拉取模型'}
+              </button>
+            </div>
+            <small className="admin-field-hint">
+              Key 只在内存中用于请求 <code>GET /models</code>，不落库、不写日志、不在响应中回显。
+            </small>
           </label>
           <label>
-            <span>显示名称</span>
-            <input
-              value={form.displayName}
-              onChange={(event) => setForm({ ...form, displayName: event.target.value })}
-              placeholder="DeepSeek"
-            />
-          </label>
-          <label>
-            <span>Base URL</span>
-            <input
-              value={form.baseUrl}
-              onChange={(event) => setForm({ ...form, baseUrl: event.target.value })}
-              placeholder="https://api.deepseek.com"
-            />
-          </label>
-          <label>
-            <span>Model</span>
-            <input
+            <span>Model（来自 DeepSeek /models）</span>
+            <select
               value={form.model}
               onChange={(event) => setForm({ ...form, model: event.target.value })}
-              placeholder="deepseek-chat"
-            />
-          </label>
-          <label className="admin-form-wide">
-            <span>API Key {editingId ? '（留空表示保持不变）' : ''}</span>
-            <input
-              type="password"
-              value={form.apiKey}
-              onChange={(event) => setForm({ ...form, apiKey: event.target.value })}
-              placeholder={editingId ? '留空表示保持现有 key' : 'sk-...（只写不读）'}
-              autoComplete="new-password"
-              spellCheck={false}
-            />
+            >
+              {modelOptions.map((model) => (
+                <option value={model} key={model}>{model}</option>
+              ))}
+            </select>
           </label>
         </div>
+        {modelsError ? <p className="admin-error">{modelsError}</p> : null}
+        <details className="admin-llm-advanced">
+          <summary>高级选项（Provider ID / 显示名 / Base URL）</summary>
+          <div className="admin-form-grid">
+            <label>
+              <span>Provider ID</span>
+              <input
+                value={form.id}
+                onChange={(event) => setForm({ ...form, id: event.target.value })}
+                placeholder="deepseek"
+                disabled={Boolean(editingId)}
+              />
+            </label>
+            <label>
+              <span>显示名称</span>
+              <input
+                value={form.displayName}
+                onChange={(event) => setForm({ ...form, displayName: event.target.value })}
+                placeholder="DeepSeek"
+              />
+            </label>
+            <label className="admin-form-wide">
+              <span>Base URL</span>
+              <input
+                value={form.baseUrl}
+                onChange={(event) => setForm({ ...form, baseUrl: event.target.value })}
+                placeholder="https://api.deepseek.com"
+              />
+            </label>
+          </div>
+        </details>
         <div className="admin-form-actions">
           <label className="admin-checkbox">
             <input
@@ -1820,6 +1893,7 @@ function renderLLM({
               取消编辑
             </button>
           ) : null}
+          <span className="admin-field-hint">保存后自动写入 Secret 并滚动重启 {runtimeDeployment || 'agent-runtime-uat'}</span>
         </div>
       </form>
 

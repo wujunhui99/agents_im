@@ -184,6 +184,30 @@ spec:
             name: api-gateway-uat
             port:
               number: 8080
+      # Admin LLM API (longest-prefix wins over the /admin/llm SPA rule below).
+      - path: /admin/llm/providers
+        pathType: Prefix
+        backend:
+          service:
+            name: api-gateway-uat
+            port:
+              number: 8080
+      - path: /admin/llm/token-stats
+        pathType: Prefix
+        backend:
+          service:
+            name: api-gateway-uat
+            port:
+              number: 8080
+      # The SPA route itself. Longest-prefix matching keeps the API paths above
+      # on api-gateway while /admin/llm renders the Admin Console from web-uat.
+      - path: /admin/llm
+        pathType: Prefix
+        backend:
+          service:
+            name: web-uat
+            port:
+              number: 80
       - path: /api/feedback
         pathType: Prefix
         backend:

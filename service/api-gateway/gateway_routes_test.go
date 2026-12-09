@@ -185,6 +185,7 @@ var expectedEndpoints = []string{
 	"GET /admin/config/secrets/:name",
 	"GET /admin/llm/providers",
 	"POST /admin/llm/providers",
+	"POST /admin/llm/providers/models",
 	"PUT /admin/llm/providers/:id",
 	"GET /admin/llm/token-stats",
 }

@@ -737,7 +737,8 @@
   font-weight: 600;
 }
 
-.admin-form-grid input {
+.admin-form-grid input,
+.admin-form-grid select {
   min-height: 36px;
   padding: 0 10px;
   border: 1px solid #c7d1dd;
@@ -746,6 +747,47 @@
   color: #1f2933;
   font: inherit;
 }
+
+.admin-key-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-key-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.admin-key-row .admin-secondary-button {
+  min-height: 36px;
+  white-space: nowrap;
+}
+
+.admin-field-hint {
+  color: #697586;
+  font-size: 0.78rem;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.admin-llm-advanced {
+  padding: 10px 12px;
+  border: 1px dashed #c7d1dd;
+  border-radius: 8px;
+}
+
+.admin-llm-advanced summary {
+  color: #344054;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-llm-advanced .admin-form-grid {
+  margin-top: 12px;
+}
+
 
 .admin-form-grid input:disabled {
   background: #f2f4f7;

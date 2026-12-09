@@ -11,7 +11,7 @@ import (
 // sensitiveValuePattern matches common credential field assignments inside a
 // free-form log line, covering both proto text form (`password:"x"`), JSON
 // (`"password":"x"`) and query/CLI forms (`token=x`).
-const sensitiveKey = `"?[A-Za-z_]*(?:password|passwd|pwd|secret|token|authorization|credential)[A-Za-z_]*"?`
+const sensitiveKey = `"?[A-Za-z_]*(?:password|passwd|pwd|secret|token|authorization|credential|api[-_]?key)[A-Za-z_]*"?`
 
 var (
 	quotedValuePattern   = regexp.MustCompile(`(?i)("?` + sensitiveKey + `"?(?:\s*[:=]\s*))"[^"]*"`)
@@ -23,6 +23,7 @@ var (
 // this fast path can only skip the regex when nothing could possibly match.
 var sensitiveMarkers = [...]string{
 	"password", "passwd", "pwd", "secret", "token", "authorization", "credential",
+	"apikey", "api_key", "api-key",
 }
 
 // hasSensitiveMarker reports whether line may contain a credential key. Log

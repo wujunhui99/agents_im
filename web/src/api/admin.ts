@@ -220,6 +220,18 @@ export type AdminLLMProviderSaveRequest = {
   apiKey?: string;
 };
 
+export type AdminLLMModelsRequest = {
+  apiKey: string;
+  /** Empty/undefined uses https://api.deepseek.com. */
+  baseUrl?: string;
+};
+
+export type AdminLLMModelsResponse = {
+  models: string[];
+  defaultModel: string;
+  baseUrl: string;
+};
+
 export type AdminLLMProviderSaveResponse = {
   provider: AdminLLMProvider;
   applied: boolean;
@@ -275,6 +287,7 @@ export type AdminApi = {
   getSecret: (name: string) => Promise<AdminSecretDetail>;
   listLLMProviders: () => Promise<AdminLLMProviderListResponse>;
   createLLMProvider: (request: AdminLLMProviderSaveRequest) => Promise<AdminLLMProviderSaveResponse>;
+  listLLMModels: (request: AdminLLMModelsRequest) => Promise<AdminLLMModelsResponse>;
   updateLLMProvider: (id: string, request: AdminLLMProviderSaveRequest) => Promise<AdminLLMProviderSaveResponse>;
   getLLMTokenStats: (request?: AdminTokenStatsRequest) => Promise<AdminTokenStatsResponse>;
 };
@@ -339,6 +352,9 @@ export function createAdminApi(api: ApiClient = createApiClient()): AdminApi {
     },
     createLLMProvider(request) {
       return api.post<AdminLLMProviderSaveResponse>('/admin/llm/providers', request);
+    },
+    listLLMModels(request) {
+      return api.post<AdminLLMModelsResponse>('/admin/llm/providers/models', request);
     },
     updateLLMProvider(id, request) {
       return api.put<AdminLLMProviderSaveResponse>(`/admin/llm/providers/${encodeURIComponent(id)}`, request);

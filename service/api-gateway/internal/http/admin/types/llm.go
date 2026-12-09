@@ -115,3 +115,23 @@ type AdminLLMTokenStatsResp struct {
 	Message string                 `json:"message"`
 	Data    AdminLLMTokenStatsData `json:"data"`
 }
+
+// AdminLLMModelsReq is the read-only model discovery request. apiKey is used
+// only in memory for the outbound Bearer header; it is never stored or echoed.
+type AdminLLMModelsReq struct {
+	APIKey string `json:"apiKey"`
+	// BaseURL is optional; empty means https://api.deepseek.com.
+	BaseURL string `json:"baseUrl,optional"`
+}
+
+type AdminLLMModelsData struct {
+	Models       []string `json:"models"`
+	DefaultModel string   `json:"defaultModel"`
+	BaseURL      string   `json:"baseUrl"`
+}
+
+type AdminLLMModelsResp struct {
+	Code    string             `json:"code"`
+	Message string             `json:"message"`
+	Data    AdminLLMModelsData `json:"data"`
+}
