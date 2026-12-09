@@ -125,3 +125,40 @@ func TestApplyRuntimeLLMPatchesEnvAndRestartsWithoutSecretValue(t *testing.T) {
 		t.Fatal("restart annotation missing")
 	}
 }
+
+func TestApplyRuntimeLLMToMockClearsSecretRef(t *testing.T) {
+	deployment := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: "agent-runtime-uat", Namespace: Namespace},
+		Spec: appsv1.DeploymentSpec{
+			Template: corev1.PodTemplateSpec{
+				Spec: corev1.PodSpec{
+					Containers: []corev1.Container{{
+						Name: "agent-runtime",
+						Env: []corev1.EnvVar{{
+							Name: "LLM_API_KEY",
+							ValueFrom: &corev1.EnvVarSource{
+								SecretKeyRef: &corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: "llm-deepseek-api-key"}, Key: "api-key"},
+							},
+						}},
+					}},
+				},
+			},
+		},
+	}
+	writer, clients := newWriterClient(deployment)
+	if err := writer.ApplyRuntimeLLM(context.Background(), RuntimeLLMTarget{
+		Deployment: "agent-runtime-uat",
+		Container:  "agent-runtime",
+	}); err != nil {
+		t.Fatalf("apply mock runtime: %v", err)
+	}
+	var patch string
+	for _, action := range clients.Actions() {
+		if action.GetVerb() == "patch" && action.GetResource().Resource == "deployments" {
+			patch = string(action.(k8stesting.PatchAction).GetPatch())
+		}
+	}
+	if !strings.Contains(patch, `"valueFrom":null`) {
+		t.Fatalf("mock patch must clear valueFrom: %s", patch)
+	}
+}

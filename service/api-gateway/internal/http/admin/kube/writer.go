@@ -127,10 +127,15 @@ func (c *Client) ApplyRuntimeLLM(ctx context.Context, target RuntimeLLMTarget) e
 				"optional": true,
 			},
 		}
+		// A strategic merge keeps unspecified map fields. Clear a previous
+		// literal `value` so the EnvVar never carries both value and valueFrom.
+		apiKeyEnv["value"] = nil
 	} else {
 		// No real provider: override any envFrom-injected key with an empty value
 		// so a leftover shared-secret LLM_API_KEY cannot be used implicitly.
 		apiKeyEnv["value"] = ""
+		// Conversely, clear a previous valueFrom before switching back to mock.
+		apiKeyEnv["valueFrom"] = nil
 	}
 	restartedAt := target.RestartedAt
 	if restartedAt.IsZero() {
