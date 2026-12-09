@@ -75,7 +75,7 @@ spec:
         - name: REDIS_DB
           value: '1'
         - name: PASSKEY_ENABLED
-          value: 'false'
+          value: 'true'
         - name: PASSKEY_RP_ID
           value: uat.agtim.xyz
         - name: PASSKEY_ORIGINS
@@ -412,7 +412,7 @@ spec:
         - name: REDIS_DB
           value: '1'
         - name: PASSKEY_ENABLED
-          value: 'false'
+          value: 'true'
         - name: GATEWAY_WS_ALLOWED_ORIGINS
           value: https://uat.agtim.xyz
         - name: GOOGLE_REDIRECT_URL
