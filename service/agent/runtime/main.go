@@ -88,9 +88,9 @@ func run() error {
 	}
 
 	serviceToken := strings.TrimSpace(cfg.Agent.ServiceToken)
+	tokenManager := token.NewHMACTokenManager(cfg.Agent.JWTSecret, cfg.Agent.TokenTTL)
 	if serviceToken == "" && cfg.Agent.JWTSecret != "" {
-		manager := token.NewHMACTokenManager(cfg.Agent.JWTSecret, cfg.Agent.TokenTTL)
-		minted, _, err := manager.IssueServiceAgent(cfg.Agent.AccountID, profile.PublicID, profileDisplayEmail(cfg), cfg.Agent.TokenTTL)
+		minted, _, err := tokenManager.IssueServiceAgent(cfg.Agent.AccountID, profile.PublicID, profileDisplayEmail(cfg), cfg.Agent.TokenTTL)
 		if err != nil {
 			return err
 		}
@@ -107,13 +107,13 @@ func run() error {
 	}
 	defer msgClient.Close()
 
+	socialHandle, err := socialclient.New(cfg.Social.RPCAddr, serviceToken)
+	if err != nil {
+		return err
+	}
+	defer socialHandle.Close()
 	var friendAccepter agent.FriendAccepter
 	if cfg.Social.AutoAccept {
-		socialHandle, err := socialclient.New(cfg.Social.RPCAddr, serviceToken)
-		if err != nil {
-			return err
-		}
-		defer socialHandle.Close()
 		friendAccepter = socialHandle
 	}
 
@@ -156,11 +156,25 @@ func run() error {
 	})
 	go poller.Run(rootCtx)
 
+	friendRequests := &agent.FriendRequestService{
+		AgentID:       cfg.Agent.AccountID,
+		AgentPublicID: profile.PublicID,
+		Resolver:      storeHandle,
+		Sender:        socialHandle,
+		Limiter:       agent.NewFriendRequestLimiter(cfg.Agent.FriendRequestsPerHour, time.Hour),
+	}
+	var serviceAuth *httpapi.ServiceAuthorizer
+	if cfg.Agent.JWTSecret != "" {
+		serviceAuth = &httpapi.ServiceAuthorizer{Manager: tokenManager, AccountID: cfg.Agent.AccountID, PublicID: profile.PublicID}
+	}
+
 	handler := httpapi.New(httpapi.Deps{
-		Service: cfg.Name,
-		Store:   storeHandle,
-		Msg:     msgClient,
-		Metrics: metricSet,
+		Service:        cfg.Name,
+		Store:          storeHandle,
+		Msg:            msgClient,
+		Metrics:        metricSet,
+		FriendRequests: friendRequests,
+		ServiceAuth:    serviceAuth,
 		Info: httpapi.Info{
 			Service:          cfg.Name,
 			Environment:      strings.TrimSpace(os.Getenv("AGENTS_IM_ENV")),

@@ -160,11 +160,21 @@ freeze/settle.
 - All Agents can be friends. `social-rpc` now resolves `agt_…` public ids in
   addition to `hum_…`.
 - The runtime auto-accepts **incoming** friend requests addressed to the internal
-  Agent (it has no UI). Agent-initiated requests are intentionally not
-  implemented, so an Agent cannot scan or spam the user directory.
-- `AddFriend` is rate limited per sender: at most
-  `FriendRequestLimitPerHour` (default 20) new/updated relationship rows per
-  rolling hour, enforced in the friends domain (not a global gateway bucket).
+  Agent (it has no UI).
+- **Agent-initiated requests**: `POST /internal/friend-requests` on the runtime,
+  guarded by a `typ=service_agent` Bearer token for this exact Agent, body
+  `{"target_user_id":"hum_…"}`. The Agent becomes the requester; the human sees a
+  normal `pending` request in `/friends/requests` and can accept or reject it.
+  There is deliberately no search/list-users method: the caller must name one
+  explicit human target.
+- Two independent limits protect the user directory:
+  - runtime: `AGENT_RUNTIME_AGENT_FRIEND_REQUESTS_PER_HOUR` (default 5), in-process
+    rolling window, first line of defense against a runaway Agent loop;
+  - social domain: `FriendRequestLimitPerHour` (default 20) DB-backed per-sender
+    count of new/updated relationship rows in the last rolling hour. This is the
+    restart-safe, authoritative limit and also covers human senders.
+- After accept, the normal single-chat ACL allows messages/replies. Reject leaves
+  both directions at `rejected` and no chat is possible.
 - Single-chat send still requires an accepted friendship. Replies reuse the
   existing `messages` table and message-rpc pipeline with
   `message_origin=ai`, `agent_account_id`, `trigger_server_msg_id`,
@@ -196,14 +206,18 @@ freeze/settle.
 | `AGENT_RUNTIME_REPLY_TIMEOUT` / `MAX_REPLY_RUNES` | `45s` / `4000` | |
 | `AGENT_RUNTIME_STALE_RUN_AFTER` | `5m` | |
 | `AGENT_RUNTIME_AUTO_ACCEPT_FRIENDS` | `true` | |
+| `AGENT_RUNTIME_AGENT_FRIEND_REQUESTS_PER_HOUR` | `5` | Agent-initiated endpoint budget |
 | `AGENT_RUNTIME_ENABLED` | `true` | poller switch |
 
 ## 8. UAT deployment
 
 - Migration 041 applied to the `uat` schema only.
 - `cmd/agent-seed` created `helper@internal.local` / `agt_38OJVllDgu5zU3i9QOmjYO`.
-- Image `127.0.0.1:30500/agents-im/agent-runtime:uat-runtime2` built with
-  BuildKit and pushed to the in-cluster Zot registry.
+- Images built with BuildKit and pushed to the in-cluster Zot registry:
+  `127.0.0.1:30500/agents-im/agent-runtime:uat-runtime5` and
+  `127.0.0.1:30500/agents-im/social-rpc:uat-ratelimit1` (the social image carries
+  the `agt_` resolution and per-sender request limit; the live UAT
+  `social-rpc-uat` Deployment was rolled to it).
 - `deploy/k8s/agent-runtime-uat.yaml` defines ConfigMap + Deployment + Service
   in `agents-im`; it uses `agents-im-config`, `agent-runtime-uat` and
   `agents-im-secrets-uat`.
@@ -224,6 +238,14 @@ freeze/settle.
   0.0285; credit ledger shows `-5.0000` reserve and `+4.9715` refund.
 - Refund drill (`MOCK_LLM_FAIL=true`): run failed, no AI reply, ledger shows
   `-5.0000` reserve and `+5.0000` refund.
+- Agent-initiated friend requests: runtime endpoint returned `pending` for two
+  explicit human targets; user A saw the incoming request and **accepted**
+  (both directions `accepted`, then sent a message and received an AI reply);
+  user B **rejected** (both directions `rejected`).
+- Rate limits: with UAT `FriendRequestLimitPerHour=2`, the social domain returned
+  `ResourceExhausted` and the runtime mapped it to HTTP `429`; after restoring
+  the default, a request succeeded again. The runtime's own 5/hour limiter
+  returned `429` on the 6th call in the process.
 
 ## 10. Risks / not done
 
@@ -239,6 +261,11 @@ freeze/settle.
   provider success and send may under-charge/refund a delivered reply; P1 should
   persist a `send_started` state.
 - **Production** — not deployed, no production migration/manifest changes.
+- **Agent-initiated trigger is explicit** — the endpoint is operator/tool driven;
+  there is no autonomous target discovery, by design. P1 can expose it as an
+  Eino tool once a product flow defines which users an Agent may approach.
+- **Runtime limiter is in-process** — restart resets it; social's DB-backed
+  20/hour limit remains authoritative.
 - **`agent_runs` rename** — legacy audit data is preserved as
   `agent_runs_audit`, but any out-of-repo tooling reading `agent_runs` would need
   updating. No in-repo Go code read it.
@@ -269,6 +296,11 @@ alter table uat.agent_profiles
   drop column if exists agent_kind;
 ```
 
-4. The `social-rpc` `agt_` resolution and per-sender friend-request rate limit are
-   backward compatible; revert the image if required. The `pkg/auth/token`
+4. Revert `social-rpc-uat` to its previous image if required (rollback of the
+   rate-limit/`agt_` change); the live pre-change image was
+   `docker.io/agents-im/social-rpc:moments2`:
+   `kubectl -n agents-im set image deploy/social-rpc-uat social-rpc=docker.io/agents-im/social-rpc:moments2`.
+   The `social-rpc` changes are additive and backward compatible.
+5. Delete `/internal/friend-requests` callers; the endpoint only exists on the
+   runtime image. It is not exposed through the public Ingress. The `pkg/auth/token`
    `service_agent` addition is additive.

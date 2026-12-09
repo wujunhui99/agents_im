@@ -11,10 +11,13 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/wujunhui99/agents_im/service/agent/runtime/internal/agent"
 	friendspb "github.com/wujunhui99/agents_im_protocol/friends/v1"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 )
 
 // Client wraps friends-rpc.
@@ -43,6 +46,30 @@ func (c *Client) Close() error {
 		return nil
 	}
 	return c.conn.Close()
+}
+
+// RequestFriend makes the Agent the requester: the target human receives a
+// normal pending request and must accept/reject it. Exactly one explicit target
+// is allowed per call; there is no directory search/iteration here.
+func (c *Client) RequestFriend(ctx context.Context, agentID, targetRef string) (string, error) {
+	if c == nil || c.client == nil {
+		return "", fmt.Errorf("socialclient: not configured")
+	}
+	callCtx := ctx
+	if c.serviceToken != "" {
+		callCtx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+c.serviceToken)
+	}
+	response, err := c.client.AddFriend(callCtx, &friendspb.AddFriendRequest{
+		UserId:   agentID,
+		FriendId: targetRef,
+	})
+	if err != nil {
+		if status.Code(err) == codes.ResourceExhausted {
+			return "", agent.ErrFriendRequestRateLimited
+		}
+		return "", fmt.Errorf("socialclient: add friend %s: %w", targetRef, err)
+	}
+	return response.GetFriendship().GetStatus(), nil
 }
 
 // AcceptIncoming accepts every pending incoming request addressed to agentID and

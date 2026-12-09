@@ -61,6 +61,9 @@ type AgentConfig struct {
 	// ServiceToken is an optional pre-minted typ=service_agent token.
 	ServiceToken string
 	TokenTTL     time.Duration
+	// FriendRequestsPerHour caps Agent-initiated friend requests (in-process;
+	// social-rpc keeps the authoritative DB-backed per-sender limit).
+	FriendRequestsPerHour int
 }
 
 // LLMConfig selects the LLM adapter route.
@@ -142,12 +145,13 @@ func Load() (Config, error) {
 		HTTPAddr:    envString("AGENT_RUNTIME_HTTP_ADDR", DefaultHTTPAddr),
 		DatabaseURL: strings.TrimSpace(os.Getenv("DATABASE_URL")),
 		Agent: AgentConfig{
-			AccountID:    strings.TrimSpace(os.Getenv("AGENT_RUNTIME_AGENT_ACCOUNT_ID")),
-			PublicID:     strings.TrimSpace(os.Getenv("AGENT_RUNTIME_AGENT_PUBLIC_ID")),
-			Email:        strings.TrimSpace(os.Getenv("AGENT_RUNTIME_AGENT_EMAIL")),
-			JWTSecret:    firstNonEmpty(strings.TrimSpace(os.Getenv("AGENT_RUNTIME_JWT_SECRET")), strings.TrimSpace(os.Getenv("JWT_ACCESS_SECRET"))),
-			ServiceToken: strings.TrimSpace(os.Getenv("AGENT_RUNTIME_SERVICE_TOKEN")),
-			TokenTTL:     envDuration("AGENT_RUNTIME_TOKEN_TTL", 24*time.Hour),
+			AccountID:             strings.TrimSpace(os.Getenv("AGENT_RUNTIME_AGENT_ACCOUNT_ID")),
+			PublicID:              strings.TrimSpace(os.Getenv("AGENT_RUNTIME_AGENT_PUBLIC_ID")),
+			Email:                 strings.TrimSpace(os.Getenv("AGENT_RUNTIME_AGENT_EMAIL")),
+			JWTSecret:             firstNonEmpty(strings.TrimSpace(os.Getenv("AGENT_RUNTIME_JWT_SECRET")), strings.TrimSpace(os.Getenv("JWT_ACCESS_SECRET"))),
+			ServiceToken:          strings.TrimSpace(os.Getenv("AGENT_RUNTIME_SERVICE_TOKEN")),
+			TokenTTL:              envDuration("AGENT_RUNTIME_TOKEN_TTL", 24*time.Hour),
+			FriendRequestsPerHour: envInt("AGENT_RUNTIME_AGENT_FRIEND_REQUESTS_PER_HOUR", 5),
 		},
 		LLM: LLMConfig{
 			Provider:     strings.ToLower(envString("LLM_PROVIDER", "deepseek")),

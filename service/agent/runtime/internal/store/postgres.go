@@ -387,6 +387,29 @@ select account_type, coalesce(public_id, '') from accounts where account_id = $1
 	return "user", publicID, nil
 }
 
+// ResolveHumanTarget resolves one explicit human public/internal id for an
+// Agent-initiated friend request. Agent targets are rejected: this endpoint must
+// never create an Agent-to-Agent relationship.
+func (s *Store) ResolveHumanTarget(ctx context.Context, ref string) (internalID, publicID string, err error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return "", "", fmt.Errorf("agent-runtime store: target is required")
+	}
+	err = s.pool.QueryRow(ctx, `
+select account_id, coalesce(public_id, '')
+from accounts
+where (account_id = $1 or public_id = $1) and account_type <> 2
+limit 1
+`, ref).Scan(&internalID, &publicID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", fmt.Errorf("agent-runtime store: human target %q not found", ref)
+	}
+	if err != nil {
+		return "", "", fmt.Errorf("agent-runtime store: resolve human target: %w", err)
+	}
+	return internalID, publicID, nil
+}
+
 // RunTriggerSender finds the account that triggered a stale run.
 func (s *Store) RunTriggerSender(ctx context.Context, triggerMessageID string) (string, error) {
 	var senderID string
