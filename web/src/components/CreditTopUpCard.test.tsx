@@ -105,8 +105,8 @@ describe('CreditTopUpCard', () => {
     const onOpenLedger = vi.fn();
     renderCard({ onOpenLedger });
 
-    // 20.0000 USD × 100 = 2000 积分
-    expect(await screen.findByText('2000 积分')).toBeInTheDocument();
+    // 20.0000 USD × 200 = 4000 积分
+    expect(await screen.findByText('4000 积分')).toBeInTheDocument();
     expect(screen.queryByText(/USD/)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '查看 Credit 明细' }));
@@ -126,14 +126,14 @@ describe('CreditTopUpCard', () => {
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
     expect(onTopUp).not.toHaveBeenCalled();
     expect(screen.getByText('选择充值方式')).toBeInTheDocument();
-    expect(screen.getByText('1 美元 = 100 积分')).toBeInTheDocument();
+    expect(screen.getByText('1 美元 = 200 积分')).toBeInTheDocument();
 
     // Direct top-up: a user-entered USD amount, not a fixed $1 option.
     expect(screen.getByText('直接充值')).toBeInTheDocument();
     expect(screen.getByText('有效期 36 个月')).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: '充值金额（美元）' })).toHaveValue('');
     expect(screen.getByText('输入 1 – 500 美元，最多 2 位小数')).toBeInTheDocument();
-    expect(screen.queryByText(/100 积分 \/ \$1/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/200 积分 \/ \$1/)).not.toBeInTheDocument();
 
     // Subscriptions: Starter $19.90/4000 points, Pro $59.90/12000 points.
     expect(screen.getByText('订阅 Starter')).toBeInTheDocument();
@@ -153,8 +153,8 @@ describe('CreditTopUpCard', () => {
     const input = screen.getByRole('textbox', { name: '充值金额（美元）' });
 
     await user.type(input, '5');
-    expect(screen.getByText('= 500 积分')).toBeInTheDocument();
-    expect(screen.getByText('支付 $5.00，获得 500 积分')).toBeInTheDocument();
+    expect(screen.getByText('= 1000 积分')).toBeInTheDocument();
+    expect(screen.getByText('支付 $5.00，获得 1000 积分')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '支付 $5.00 充值' }));
     expect(onTopUp).toHaveBeenLastCalledWith({ plan: 'topup', amountUsd: '5.00' });
@@ -167,8 +167,8 @@ describe('CreditTopUpCard', () => {
     await user.click(await screen.findByRole('button', { name: '充值 Credit' }));
     await user.type(screen.getByRole('textbox', { name: '充值金额（美元）' }), '19.9');
 
-    expect(screen.getByText('= 1990 积分')).toBeInTheDocument();
-    expect(screen.getByText('支付 $19.90，获得 1990 积分')).toBeInTheDocument();
+    expect(screen.getByText('= 3980 积分')).toBeInTheDocument();
+    expect(screen.getByText('支付 $19.90，获得 3980 积分')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '支付 $19.90 充值' }));
     expect(onTopUp).toHaveBeenLastCalledWith({ plan: 'topup', amountUsd: '19.90' });
@@ -248,7 +248,7 @@ describe('CreditTopUpCard', () => {
   it('reflects the injected busy state', async () => {
     renderCard({ topUpBusy: true });
 
-    expect(await screen.findByText('2000 积分')).toBeInTheDocument();
+    expect(await screen.findByText('4000 积分')).toBeInTheDocument();
     const busyButton = screen.getByRole('button', { name: '充值 Credit' });
     expect(busyButton).toBeDisabled();
     expect(busyButton).toHaveAttribute('aria-busy', 'true');
@@ -258,7 +258,7 @@ describe('CreditTopUpCard', () => {
   it('reflects the injected checkout error', async () => {
     renderCard({ topUpError: '无法创建支付，请稍后再试。' });
 
-    expect(await screen.findByText('2000 积分')).toBeInTheDocument();
+    expect(await screen.findByText('4000 积分')).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('无法创建支付');
     expect(screen.getByRole('button', { name: '充值 Credit' })).toBeEnabled();
   });
@@ -297,7 +297,7 @@ describe('CreditTopUpCard', () => {
       </I18nProvider>,
     );
 
-    expect(await screen.findByText('2000 积分')).toBeInTheDocument();
+    expect(await screen.findByText('4000 积分')).toBeInTheDocument();
     expect(screen.queryByText('服务')).not.toBeInTheDocument();
 
     const card = screen.getByRole('region', { name: 'Credit' });
@@ -317,11 +317,11 @@ describe('CreditTopUpCard', () => {
       </I18nProvider>,
     );
 
-    expect(await screen.findByText('2000 points')).toBeInTheDocument();
+    expect(await screen.findByText('4000 points')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Top up credits' }));
     await user.type(screen.getByRole('textbox', { name: 'Amount (USD)' }), '5');
-    expect(screen.getByText('= 500 points')).toBeInTheDocument();
-    expect(screen.getByText('Pay $5.00 for 500 points')).toBeInTheDocument();
+    expect(screen.getByText('= 1000 points')).toBeInTheDocument();
+    expect(screen.getByText('Pay $5.00 for 1000 points')).toBeInTheDocument();
     expect(screen.getByText('Valid for 36 months')).toBeInTheDocument();
     expect(screen.getByText('4000 points / month')).toBeInTheDocument();
     expect(screen.getByText('$19.90 / month')).toBeInTheDocument();
@@ -344,7 +344,7 @@ describe('CreditTopUpCard', () => {
     expect(screen.queryByText('Credit')).not.toBeInTheDocument();
 
     resolveFlags?.({ payments_enabled: true });
-    expect(await screen.findByText('2000 积分')).toBeInTheDocument();
+    expect(await screen.findByText('4000 积分')).toBeInTheDocument();
   });
 
   it('paints a cached balance on the first frame and still revalidates', async () => {
@@ -352,7 +352,7 @@ describe('CreditTopUpCard', () => {
     writeBalanceSnapshot(profile.user_id, account);
     const { api } = renderCard();
 
-    expect(screen.getByText('2000 积分')).toBeInTheDocument();
+    expect(screen.getByText('4000 积分')).toBeInTheDocument();
     await waitFor(() => expect(api.getBalance).toHaveBeenCalledTimes(1));
   });
 
@@ -368,7 +368,7 @@ describe('CreditTopUpCard', () => {
     );
 
     await waitFor(() => expect(api.getBalance).toHaveBeenCalledTimes(1));
-    expect(screen.getByText('2000 积分')).toBeInTheDocument();
+    expect(screen.getByText('4000 积分')).toBeInTheDocument();
     expect(screen.queryByText('余额加载失败')).not.toBeInTheDocument();
   });
 
@@ -409,7 +409,7 @@ describe('CreditTopUpCard', () => {
     expect(screen.getByText('加载中…')).toBeInTheDocument();
 
     resolveBalance?.(account);
-    expect(await screen.findByText('2000 积分')).toBeInTheDocument();
+    expect(await screen.findByText('4000 积分')).toBeInTheDocument();
     expect(screen.queryByText('加载中…')).not.toBeInTheDocument();
   });
 
@@ -431,7 +431,7 @@ describe('CreditTopUpCard', () => {
     const retry = screen.getByRole('button', { name: '重试加载余额' });
     await user.click(retry);
 
-    expect(await screen.findByText('2000 积分')).toBeInTheDocument();
+    expect(await screen.findByText('4000 积分')).toBeInTheDocument();
     expect(screen.queryByText('余额加载失败')).not.toBeInTheDocument();
     expect(failedAccountApi.getBalance).toHaveBeenCalledTimes(2);
   });
@@ -464,7 +464,7 @@ describe('CreditTopUpCard', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(screen.getByText('2000 积分')).toBeInTheDocument();
+    expect(screen.getByText('4000 积分')).toBeInTheDocument();
   });
 
   it('keeps a cached balance while a refresh is pending and after it times out', async () => {
@@ -477,7 +477,7 @@ describe('CreditTopUpCard', () => {
     };
     render(cardElement(pendingAccountApi, { onTopUp: vi.fn() }));
 
-    expect(screen.getByText('2000 积分')).toBeInTheDocument();
+    expect(screen.getByText('4000 积分')).toBeInTheDocument();
     expect(screen.queryByText('加载中…')).not.toBeInTheDocument();
 
     await act(async () => {
@@ -485,7 +485,7 @@ describe('CreditTopUpCard', () => {
     });
     // A failed background refresh never replaces the cached value with an
     // error.
-    expect(screen.getByText('2000 积分')).toBeInTheDocument();
+    expect(screen.getByText('4000 积分')).toBeInTheDocument();
     expect(screen.queryByText('余额加载失败')).not.toBeInTheDocument();
   });
 

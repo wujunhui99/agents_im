@@ -1,6 +1,7 @@
 package billing
 
 import (
+	"fmt"
 	"strings"
 	"time"
 )
@@ -29,6 +30,59 @@ var (
 	deepSeekProPeak   = Rate{CacheHitPer1K: 358, CacheMissPer1K: 10734, CompletionPer1K: 32200}
 	deepSeekProOff    = Rate{CacheHitPer1K: 179, CacheMissPer1K: 5367, CompletionPer1K: 16100}
 )
+
+// PriceTable is the configurable DeepSeek rate card. Values are
+// 1/10000-credit units per 1K tokens. The zero value is invalid; use
+// DefaultPriceTable or PriceTableFromEnv.
+type PriceTable struct {
+	FlashPeak Rate
+	FlashOff  Rate
+	ProPeak   Rate
+	ProOff    Rate
+}
+
+// DefaultPriceTable returns the 25%-cost card shipped with the runtime.
+func DefaultPriceTable() PriceTable {
+	return PriceTable{
+		FlashPeak: deepSeekFlashPeak,
+		FlashOff:  deepSeekFlashOff,
+		ProPeak:   deepSeekProPeak,
+		ProOff:    deepSeekProOff,
+	}
+}
+
+// PriceTableFromEnv reads the twelve optional rate overrides from env. Missing
+// or invalid values keep their default, so a partial ConfigMap is safe. Each
+// value is 1/10000-credit units per 1K tokens.
+func PriceTableFromEnv(getenv func(string) string) PriceTable {
+	t := DefaultPriceTable()
+	read := func(name string, dst *int64) {
+		if getenv == nil {
+			return
+		}
+		raw := getenv(name)
+		if raw == "" {
+			return
+		}
+		var v int64
+		if _, err := fmt.Sscan(raw, &v); err == nil && v >= 0 && v <= 1_000_000_000 {
+			*dst = v
+		}
+	}
+	read("AGENT_RUNTIME_PRICE_DEEPSEEK_FLASH_PEAK_CACHE_HIT", &t.FlashPeak.CacheHitPer1K)
+	read("AGENT_RUNTIME_PRICE_DEEPSEEK_FLASH_PEAK_CACHE_MISS", &t.FlashPeak.CacheMissPer1K)
+	read("AGENT_RUNTIME_PRICE_DEEPSEEK_FLASH_PEAK_COMPLETION", &t.FlashPeak.CompletionPer1K)
+	read("AGENT_RUNTIME_PRICE_DEEPSEEK_FLASH_OFF_CACHE_HIT", &t.FlashOff.CacheHitPer1K)
+	read("AGENT_RUNTIME_PRICE_DEEPSEEK_FLASH_OFF_CACHE_MISS", &t.FlashOff.CacheMissPer1K)
+	read("AGENT_RUNTIME_PRICE_DEEPSEEK_FLASH_OFF_COMPLETION", &t.FlashOff.CompletionPer1K)
+	read("AGENT_RUNTIME_PRICE_DEEPSEEK_PRO_PEAK_CACHE_HIT", &t.ProPeak.CacheHitPer1K)
+	read("AGENT_RUNTIME_PRICE_DEEPSEEK_PRO_PEAK_CACHE_MISS", &t.ProPeak.CacheMissPer1K)
+	read("AGENT_RUNTIME_PRICE_DEEPSEEK_PRO_PEAK_COMPLETION", &t.ProPeak.CompletionPer1K)
+	read("AGENT_RUNTIME_PRICE_DEEPSEEK_PRO_OFF_CACHE_HIT", &t.ProOff.CacheHitPer1K)
+	read("AGENT_RUNTIME_PRICE_DEEPSEEK_PRO_OFF_CACHE_MISS", &t.ProOff.CacheMissPer1K)
+	read("AGENT_RUNTIME_PRICE_DEEPSEEK_PRO_OFF_COMPLETION", &t.ProOff.CompletionPer1K)
+	return t
+}
 
 // Cost returns the charge in 1/10000-credit units for a usage split. cached is a
 // subset of promptTokens and receives the cache-hit rate; the remainder uses
@@ -59,6 +113,11 @@ func (r Rate) Cost(promptTokens, completionTokens, cachedTokens int) int64 {
 // RatesFor returns the provider/model rate for at. Models outside the known
 // DeepSeek table fall back to the caller's configured two-price rate.
 func RatesFor(provider, model string, at time.Time) (Rate, bool) {
+	return DefaultPriceTable().RatesFor(provider, model, at)
+}
+
+// RatesFor resolves a model against this table.
+func (t PriceTable) RatesFor(provider, model string, at time.Time) (Rate, bool) {
 	name := strings.ToLower(strings.TrimSpace(model))
 	if !strings.Contains(name, "deepseek") {
 		return Rate{}, false
@@ -67,21 +126,21 @@ func RatesFor(provider, model string, at time.Time) (Rate, bool) {
 	switch {
 	case strings.Contains(name, "pro"):
 		if peak {
-			return deepSeekProPeak, true
+			return t.ProPeak, true
 		}
-		return deepSeekProOff, true
+		return t.ProOff, true
 	case strings.Contains(name, "flash"), strings.Contains(name, "chat"):
 		if peak {
-			return deepSeekFlashPeak, true
+			return t.FlashPeak, true
 		}
-		return deepSeekFlashOff, true
+		return t.FlashOff, true
 	default:
 		// Unknown DeepSeek model: use Flash pricing rather than silently
 		// charging a different provider's fallback.
 		if peak {
-			return deepSeekFlashPeak, true
+			return t.FlashPeak, true
 		}
-		return deepSeekFlashOff, true
+		return t.FlashOff, true
 	}
 }
 

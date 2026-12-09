@@ -20,6 +20,8 @@ spec:
           image: ghcr.io/wujunhui99/agents_im/payment-bff:test3
           imagePullPolicy: IfNotPresent
           envFrom:
+            - configMapRef:
+                name: agents-im-config
             - secretRef:
                 name: waffo-pancake
           ports:

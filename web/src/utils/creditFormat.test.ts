@@ -28,16 +28,16 @@ function entry(overrides: Partial<CreditLedgerEntry>): CreditLedgerEntry {
 }
 
 describe('credit points formatting', () => {
-  it('converts USD to points at 1 USD = 100 points', () => {
-    expect(CREDIT_POINTS_PER_USD).toBe(100);
-    expect(creditPointsValue('20.0000')).toBe(2000);
-    expect(formatCreditPoints('20.0000', formatNumber)).toBe('2000');
-    expect(formatCreditPointsWithUnit('20.0000', formatNumber, '积分')).toBe('2000 积分');
+  it('converts USD to points at 1 USD = 200 points', () => {
+    expect(CREDIT_POINTS_PER_USD).toBe(200);
+    expect(creditPointsValue('20.0000')).toBe(4000);
+    expect(formatCreditPoints('20.0000', formatNumber)).toBe('4000');
+    expect(formatCreditPointsWithUnit('20.0000', formatNumber, '积分')).toBe('4000 积分');
   });
 
   it('keeps sub-point precision without floating-point noise', () => {
-    expect(formatCreditPoints('0.2900', formatNumber)).toBe('29');
-    expect(formatCreditPoints('0.0001', formatNumber)).toBe('0.01');
+    expect(formatCreditPoints('0.2900', formatNumber)).toBe('58');
+    expect(formatCreditPoints('0.0001', formatNumber)).toBe('0.02');
     expect(formatCreditPoints(null, formatNumber)).toBe('0');
   });
 
@@ -50,10 +50,10 @@ describe('credit points formatting', () => {
 
   it('adds the income/expense sign to points amounts', () => {
     expect(creditPointsWithSign(entry({ direction: 1, amount: '50.0000' }), formatNumber, '积分')).toBe(
-      '+5000 积分',
+      '+10000 积分',
     );
     expect(creditPointsWithSign(entry({ direction: -1, amount: '20.0000' }), formatNumber, '积分')).toBe(
-      '-2000 积分',
+      '-4000 积分',
     );
   });
 });

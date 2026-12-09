@@ -422,7 +422,7 @@ export const enUS = {
   'me.credit.biz.expire': 'Expired',
   'me.credit.pointsUnit': 'points',
   'me.credit.plan.title': 'Choose how to top up',
-  'me.credit.plan.rate': '$1 = 100 points',
+  'me.credit.plan.rate': '$1 = 200 points',
   'me.credit.plan.topupName': 'Direct top-up',
   'me.credit.plan.amountLabel': 'Amount (USD)',
   'me.credit.plan.amountPlaceholder': '1 – 500',

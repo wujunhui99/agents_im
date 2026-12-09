@@ -1,11 +1,14 @@
 /**
  * Top-up amount rules shared by the checkout endpoint and its tests.
  *
- * Product rule: 1 USD = 100 points, so one cent is exactly one point. All
+ * Product rule: 1 USD = 200 points by default; one cent is two points. All
  * arithmetic below stays in integer cents; never parse a float for money.
+ * CREDIT_POINTS_PER_USD is read from the ConfigMap by server.ts; the exported
+ * constant is the default used by tests and callers that do not override it.
  */
 
-export const CREDIT_POINTS_PER_USD = 100;
+export const CREDIT_POINTS_PER_USD = 200;
+export const LEGACY_CREDIT_POINTS_PER_USD = 100;
 export const TOPUP_MIN_USD = 1;
 export const TOPUP_MAX_USD = 500;
 /** Direct top-ups are valid for 36 months from the completed payment. */
@@ -16,7 +19,7 @@ export type TopUpAmount = {
   cents: number;
   /** Canonical two-decimal USD string, e.g. `"19.90"`. */
   amountUsd: string;
-  /** Points to grant; one cent = one point. */
+  /** Points to grant at the configured points-per-USD ratio. */
   points: number;
 };
 
@@ -32,10 +35,11 @@ export type TopUpAmountResolution =
  */
 export function parseTopUpAmountUsd(
   raw: unknown,
-  options: { minUsd?: number; maxUsd?: number } = {},
+  options: { minUsd?: number; maxUsd?: number; creditPointsPerUsd?: number } = {},
 ): TopUpAmountResolution {
   const minUsd = options.minUsd ?? TOPUP_MIN_USD;
   const maxUsd = options.maxUsd ?? TOPUP_MAX_USD;
+  const pointsPerUsd = options.creditPointsPerUsd ?? CREDIT_POINTS_PER_USD;
   if (typeof raw !== 'string' && typeof raw !== 'number') {
     return { ok: false, reason: 'required' };
   }
@@ -64,7 +68,7 @@ export function parseTopUpAmountUsd(
     value: {
       cents,
       amountUsd: (cents / 100).toFixed(2),
-      points: cents,
+      points: Math.round((cents / 100) * pointsPerUsd),
     },
   };
 }
@@ -76,7 +80,7 @@ export function parseTopUpAmountUsd(
  */
 export function resolveTopUpAmount(
   body: { amount_usd?: unknown; credit_amount?: unknown },
-  options: { minUsd?: number; maxUsd?: number } = {},
+  options: { minUsd?: number; maxUsd?: number; creditPointsPerUsd?: number } = {},
 ): TopUpAmountResolution {
   const amountUsd = body?.amount_usd;
   if (amountUsd === undefined || amountUsd === null || amountUsd === '') {
@@ -88,11 +92,13 @@ export function resolveTopUpAmount(
     if (!/^\d{1,12}$/.test(legacyText)) {
       return { ok: false, reason: 'format' };
     }
-    const points = Number(legacyText);
-    if (points % CREDIT_POINTS_PER_USD !== 0) {
+    const legacyPoints = Number(legacyText);
+    // Old bundles sent points at the legacy 100/USD ratio. Convert that amount
+    // to USD, then re-price it at the current (default 200/USD) ratio.
+    if (legacyPoints % LEGACY_CREDIT_POINTS_PER_USD !== 0) {
       return { ok: false, reason: 'precision' };
     }
-    return parseTopUpAmountUsd(points / CREDIT_POINTS_PER_USD, options);
+    return parseTopUpAmountUsd(legacyPoints / LEGACY_CREDIT_POINTS_PER_USD, options);
   }
   return parseTopUpAmountUsd(amountUsd, options);
 }
@@ -124,6 +130,18 @@ export function maxTopUpUsdFromEnv(value: string | undefined): number {
   const parsed = Number(value.trim());
   if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 1_000_000) {
     return TOPUP_MAX_USD;
+  }
+  return parsed;
+}
+
+/** Reads CREDIT_POINTS_PER_USD from the environment, defaulting to 200. */
+export function creditPointsPerUsdFromEnv(value: string | undefined): number {
+  if (!value || !value.trim()) {
+    return CREDIT_POINTS_PER_USD;
+  }
+  const parsed = Number(value.trim());
+  if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 1_000_000) {
+    return CREDIT_POINTS_PER_USD;
   }
   return parsed;
 }

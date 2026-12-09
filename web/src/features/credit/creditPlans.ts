@@ -2,7 +2,7 @@
  * Purchase options shown by the Credit top-up panel.
  *
  * The credit service stores USD; `points` is the user-facing unit
- * (1 USD = 100 points). A direct top-up is any user-entered USD amount in the
+ * (1 USD = 200 points). A direct top-up is any user-entered USD amount in the
  * `[1, 500]` range and grants that many points valid for 36 months.
  * Subscriptions keep their fixed monthly prices and grant points every billing
  * period; those points expire at the end of that period.

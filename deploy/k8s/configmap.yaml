@@ -5,6 +5,23 @@ metadata:
   namespace: agents-im
 data:
   AGENTS_IM_ENV: "production"
+  # Product credit display/top-up ratio (1 USD = 200 points). Payment-bff and
+  # the web/credit copy use this default; override here for a rollout.
+  CREDIT_POINTS_PER_USD: "200"
+  # DeepSeek token price card, 1/10000-credit units per 1K tokens; defaults are
+  # the 25%-cost rates. Runtime overrides any of these without a rebuild.
+  AGENT_RUNTIME_PRICE_DEEPSEEK_FLASH_PEAK_CACHE_HIT: "48"
+  AGENT_RUNTIME_PRICE_DEEPSEEK_FLASH_PEAK_CACHE_MISS: "2386"
+  AGENT_RUNTIME_PRICE_DEEPSEEK_FLASH_PEAK_COMPLETION: "9541"
+  AGENT_RUNTIME_PRICE_DEEPSEEK_FLASH_OFF_CACHE_HIT: "24"
+  AGENT_RUNTIME_PRICE_DEEPSEEK_FLASH_OFF_CACHE_MISS: "1193"
+  AGENT_RUNTIME_PRICE_DEEPSEEK_FLASH_OFF_COMPLETION: "4771"
+  AGENT_RUNTIME_PRICE_DEEPSEEK_PRO_PEAK_CACHE_HIT: "358"
+  AGENT_RUNTIME_PRICE_DEEPSEEK_PRO_PEAK_CACHE_MISS: "10734"
+  AGENT_RUNTIME_PRICE_DEEPSEEK_PRO_PEAK_COMPLETION: "32200"
+  AGENT_RUNTIME_PRICE_DEEPSEEK_PRO_OFF_CACHE_HIT: "179"
+  AGENT_RUNTIME_PRICE_DEEPSEEK_PRO_OFF_CACHE_MISS: "5367"
+  AGENT_RUNTIME_PRICE_DEEPSEEK_PRO_OFF_COMPLETION: "16100"
   # 精简中间件全部在集群内（4GB 单机 k3s）：PostgreSQL + Redis + Loki + Alloy。
   # DATABASE_URL 含密码，因此放在 agents-im-secrets（configmap 重复定义会被 secretRef 覆盖），
   # 值固定为 postgres://agents_im:<password>@postgres.agents-im.svc.cluster.local:5432/agents_im?sslmode=disable

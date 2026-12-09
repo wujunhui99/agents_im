@@ -4,6 +4,7 @@ import {
   TOPUP_MAX_USD,
   addMonthsUtc,
   maxTopUpUsdFromEnv,
+  creditPointsPerUsdFromEnv,
   parseTopUpAmountUsd,
   resolveTopUpAmount,
   topUpExpiresAt,
@@ -13,26 +14,26 @@ describe("parseTopUpAmountUsd", () => {
   it("turns whole-dollar input into a canonical USD amount and points", () => {
     assert.deepEqual(parseTopUpAmountUsd("5"), {
       ok: true,
-      value: { cents: 500, amountUsd: "5.00", points: 500 },
+      value: { cents: 500, amountUsd: "5.00", points: 1_000 },
     });
     assert.deepEqual(parseTopUpAmountUsd(1), {
       ok: true,
-      value: { cents: 100, amountUsd: "1.00", points: 100 },
+      value: { cents: 100, amountUsd: "1.00", points: 200 },
     });
     assert.deepEqual(parseTopUpAmountUsd("100"), {
       ok: true,
-      value: { cents: 10_000, amountUsd: "100.00", points: 10_000 },
+      value: { cents: 10_000, amountUsd: "100.00", points: 20_000 },
     });
   });
 
   it("keeps cents exact for amounts with one or two decimals", () => {
     assert.deepEqual(parseTopUpAmountUsd("19.9"), {
       ok: true,
-      value: { cents: 1990, amountUsd: "19.90", points: 1990 },
+      value: { cents: 1990, amountUsd: "19.90", points: 3_980 },
     });
     assert.deepEqual(parseTopUpAmountUsd("19.99"), {
       ok: true,
-      value: { cents: 1999, amountUsd: "19.99", points: 1999 },
+      value: { cents: 1999, amountUsd: "19.99", points: 3_998 },
     });
   });
 
@@ -51,7 +52,7 @@ describe("parseTopUpAmountUsd", () => {
   it("treats a trailing decimal point as a whole-dollar amount", () => {
     assert.deepEqual(parseTopUpAmountUsd("1."), {
       ok: true,
-      value: { cents: 100, amountUsd: "1.00", points: 100 },
+      value: { cents: 100, amountUsd: "1.00", points: 200 },
     });
   });
 
@@ -74,7 +75,7 @@ describe("parseTopUpAmountUsd", () => {
     assert.deepEqual(parseTopUpAmountUsd("101", { maxUsd: 100 }), { ok: false, reason: "max" });
     assert.deepEqual(parseTopUpAmountUsd("100", { maxUsd: 100 }), {
       ok: true,
-      value: { cents: 10_000, amountUsd: "100.00", points: 10_000 },
+      value: { cents: 10_000, amountUsd: "100.00", points: 20_000 },
     });
   });
 });
@@ -84,7 +85,7 @@ describe("resolveTopUpAmount", () => {
     const result = resolveTopUpAmount({ amount_usd: "5", credit_amount: "999" });
     assert.deepEqual(result, {
       ok: true,
-      value: { cents: 500, amountUsd: "5.00", points: 500 },
+      value: { cents: 500, amountUsd: "5.00", points: 1_000 },
     });
   });
 
@@ -92,7 +93,7 @@ describe("resolveTopUpAmount", () => {
     const result = resolveTopUpAmount({ credit_amount: "100" });
     assert.deepEqual(result, {
       ok: true,
-      value: { cents: 100, amountUsd: "1.00", points: 100 },
+      value: { cents: 100, amountUsd: "1.00", points: 200 },
     });
   });
 
@@ -136,5 +137,15 @@ describe("maxTopUpUsdFromEnv", () => {
   it("reads a positive configured maximum", () => {
     assert.equal(maxTopUpUsdFromEnv("1000"), 1000);
     assert.equal(maxTopUpUsdFromEnv("250.50"), 250.5);
+  });
+});
+
+describe("creditPointsPerUsdFromEnv", () => {
+  it("defaults to 200 and accepts a positive integer override", () => {
+    assert.equal(creditPointsPerUsdFromEnv(undefined), 200);
+    assert.equal(creditPointsPerUsdFromEnv(""), 200);
+    assert.equal(creditPointsPerUsdFromEnv("abc"), 200);
+    assert.equal(creditPointsPerUsdFromEnv("0"), 200);
+    assert.equal(creditPointsPerUsdFromEnv("100"), 100);
   });
 });

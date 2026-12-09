@@ -6,6 +6,7 @@ import { TaxCategory, verifyWebhook } from "@waffo/pancake-ts";
 import { client, storeId } from "./client.js";
 import {
   TOPUP_MIN_USD,
+  creditPointsPerUsdFromEnv,
   maxTopUpUsdFromEnv,
   resolveTopUpAmount,
   topUpExpiresAt,
@@ -27,6 +28,7 @@ const SUBSCRIPTION_PRODUCTS: Record<string, { productId: string; credits: number
 };
 /** Upper bound for a single custom top-up; override with MAX_TOPUP_USD. */
 const MAX_TOPUP_USD = maxTopUpUsdFromEnv(process.env.MAX_TOPUP_USD);
+const CREDIT_POINTS_PER_USD = creditPointsPerUsdFromEnv(process.env.CREDIT_POINTS_PER_USD);
 const WEBHOOK_ENV = (process.env.WAFFO_WEBHOOK_ENV || "test") as "test" | "prod";
 const CREDIT_ADMIN_URL = process.env.CREDIT_ADMIN_URL || "http://127.0.0.1:18092";
 const CREDIT_ADMIN_URL_UAT = process.env.CREDIT_ADMIN_URL_UAT || CREDIT_ADMIN_URL;
@@ -56,7 +58,7 @@ type Topup = {
   buyerEmail: string;
   /** USD charged for this purchase, canonical two-decimal string. */
   amountUsd: string;
-  /** Points purchased/granted. Internal credit ledger remains USD: points / 100. */
+  /** Points purchased/granted. Internal credit ledger remains USD: points / configured ratio. */
   creditAmount: string;
   environment: "uat" | "prod";
   status: "pending" | "completed";
@@ -104,7 +106,11 @@ app.post("/api/payments/checkout", express.json(), async (req, res) => {
 
     // The server owns the charge: the browser sends a USD amount, and the
     // metadata/points granted later come from this validated value.
-    const amount = resolveTopUpAmount(req.body, { minUsd: TOPUP_MIN_USD, maxUsd: MAX_TOPUP_USD });
+    const amount = resolveTopUpAmount(req.body, {
+      minUsd: TOPUP_MIN_USD,
+      maxUsd: MAX_TOPUP_USD,
+      creditPointsPerUsd: CREDIT_POINTS_PER_USD,
+    });
     if (!amount.ok) {
       return res.status(400).json({
         error: "invalid_amount_usd",
@@ -218,7 +224,7 @@ async function grantCredit(input: {
   const body: Record<string, unknown> = {
     owner_type: "user",
     owner_id: input.ownerId,
-    amount: (Number(input.points) / 100).toFixed(2),
+    amount: (Number(input.points) / CREDIT_POINTS_PER_USD).toFixed(2),
     grant_kind: "expiring",
     currency: "USD",
     reason: input.reason,

@@ -120,9 +120,12 @@ type CreditConfig struct {
 	Currency   string
 	// ReserveAmount is the amount pre-deducted before each model call.
 	ReserveAmount string
-	// PricePer1KPrompt / PricePer1KCompletion price token usage, 4 decimals.
+	// PricePer1KPrompt / PricePer1KCompletion are the fallback price for
+	// non-DeepSeek models, 4 decimals.
 	PricePer1KPrompt     string
 	PricePer1KCompletion string
+	// Pricing is the DeepSeek rate card, overridable from the ConfigMap.
+	Pricing billing.PriceTable
 }
 
 // RuntimeConfig tunes inbox polling and bounded context.
@@ -180,6 +183,7 @@ func Load() (Config, error) {
 			ReserveAmount:        envString("AGENT_RUNTIME_RESERVE_CREDITS", DefaultReserve),
 			PricePer1KPrompt:     envString("AGENT_RUNTIME_PRICE_PER_1K_PROMPT", DefaultPromptPrice),
 			PricePer1KCompletion: envString("AGENT_RUNTIME_PRICE_PER_1K_COMPLETION", DefaultComplPrice),
+			Pricing:              billing.PriceTableFromEnv(os.Getenv),
 		},
 		Runtime: RuntimeConfig{
 			Enabled:           envBool("AGENT_RUNTIME_ENABLED", true),

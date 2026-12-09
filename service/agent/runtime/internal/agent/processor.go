@@ -29,6 +29,7 @@ type Processor struct {
 	reserveAmount   int64
 	promptPrice     int64
 	compPrice       int64
+	pricing         billing.PriceTable
 	now             func() time.Time
 	maxReplyRunes   int
 	builder         ContextBuilder
@@ -42,6 +43,7 @@ type ProcessorConfig struct {
 	ReserveAmount     string
 	PricePer1KPrompt  string
 	PricePer1KComp    string
+	Pricing           billing.PriceTable
 	MaxRecentMessages int
 	MaxContextChars   int
 	MaxReplyRunes     int
@@ -76,6 +78,9 @@ func NewProcessor(cfg ProcessorConfig, store Store, credit CreditClient, eng eng
 	if err != nil {
 		return nil, fmt.Errorf("agent: completion price: %w", err)
 	}
+	if cfg.Pricing == (billing.PriceTable{}) {
+		cfg.Pricing = billing.DefaultPriceTable()
+	}
 	if cfg.ReplyTimeout <= 0 {
 		cfg.ReplyTimeout = 45 * time.Second
 	}
@@ -94,6 +99,7 @@ func NewProcessor(cfg ProcessorConfig, store Store, credit CreditClient, eng eng
 		reserveAmount:   reserve,
 		promptPrice:     promptPrice,
 		compPrice:       compPrice,
+		pricing:         cfg.Pricing,
 		now:             time.Now,
 		maxReplyRunes:   cfg.MaxReplyRunes,
 		builder: ContextBuilder{
@@ -239,7 +245,7 @@ func (p *Processor) ProcessConversation(ctx context.Context, pending PendingConv
 		CacheMissPer1K:  p.promptPrice,
 		CompletionPer1K: p.compPrice,
 	}
-	if deepSeekRate, ok := billing.RatesFor(attemptProvider, modelName(profile), p.now()); ok {
+	if deepSeekRate, ok := p.pricing.RatesFor(attemptProvider, modelName(profile), p.now()); ok {
 		rate = deepSeekRate
 	}
 	actual := rate.Cost(usage.PromptTokens, usage.CompletionTokens, usage.CachedTokens)

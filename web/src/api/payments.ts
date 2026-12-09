@@ -12,7 +12,7 @@ export type CreditCheckoutResponse = {
   expires_at?: string;
   /** Canonical amount the server will charge, e.g. `"5.00"`. */
   amount_usd?: string;
-  /** Points the server will grant (1 USD = 100 points). */
+  /** Points the server will grant (1 USD = 200 points by default). */
   credit_amount?: string;
 };
 

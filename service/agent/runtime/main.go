@@ -137,6 +137,7 @@ func run() error {
 		ReserveAmount:     cfg.Credit.ReserveAmount,
 		PricePer1KPrompt:  cfg.Credit.PricePer1KPrompt,
 		PricePer1KComp:    cfg.Credit.PricePer1KCompletion,
+		Pricing:           cfg.Credit.Pricing,
 		MaxRecentMessages: cfg.Runtime.MaxRecentMessages,
 		MaxContextChars:   cfg.Runtime.MaxContextChars,
 		MaxReplyRunes:     cfg.Runtime.MaxReplyRunes,

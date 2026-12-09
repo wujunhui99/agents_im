@@ -424,7 +424,7 @@ export const zhCN = {
   'me.credit.biz.expire': '过期',
   'me.credit.pointsUnit': '积分',
   'me.credit.plan.title': '选择充值方式',
-  'me.credit.plan.rate': '1 美元 = 100 积分',
+  'me.credit.plan.rate': '1 美元 = 200 积分',
   'me.credit.plan.topupName': '直接充值',
   'me.credit.plan.amountLabel': '充值金额（美元）',
   'me.credit.plan.amountPlaceholder': '1 – 500',

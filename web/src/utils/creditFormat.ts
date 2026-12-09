@@ -2,9 +2,9 @@ import type { CreditLedgerEntry } from '../api/credit';
 
 /**
  * Product rule: the credit service keeps balances in USD (numeric(20,4)), but
- * users see points. 1 USD = 100 points, so `20.0000` renders as `2000`.
+ * users see points. 1 USD = 200 points, so `20.0000` renders as `4000`.
  */
-export const CREDIT_POINTS_PER_USD = 100;
+export const CREDIT_POINTS_PER_USD = 200;
 
 /** The ledger returns numeric(20,4) as text; Number() normalizes it for Intl. */
 export function creditAmountValue(value: string | number | null | undefined): number {
