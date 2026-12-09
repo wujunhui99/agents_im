@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/ctxuser"
@@ -98,7 +99,11 @@ func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceCon
 	if configReaderErr != nil {
 		log.Printf("admin config viewer unavailable (not running in-cluster with agents-im-admin): %v", configReaderErr)
 	}
-	llmDB, llmDBErr := llmstore.NewFromEnv(context.Background())
+	llmDB, llmDBErr := func() (*llmstore.Store, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		return llmstore.NewFromEnv(ctx)
+	}()
 	if llmDBErr != nil {
 		// Do not log the raw error: a malformed DSN can echo credentials.
 		log.Printf("admin LLM management unavailable (DATABASE_URL missing or unreachable)")
