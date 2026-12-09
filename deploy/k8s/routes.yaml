@@ -93,6 +93,53 @@ routes:
     handler: auth.login_with_email_code
     auth: public
 
+  # ---- passkey / WebAuthn（登录 begin/finish 公开；管理接口需登录）----
+  # 限流在 identity-rpc 内按 IP / account 做固定窗口（begin/finish 各 30/分钟），
+  # 不用路由级全局 token bucket，避免一个用户拖垮所有登录。
+  - id: auth-passkey-login-begin
+    method: POST
+    path: /auth/passkey/login/begin
+    kind: handler
+    handler: auth.passkey_login_begin
+    auth: public
+
+  - id: auth-passkey-login-finish
+    method: POST
+    path: /auth/passkey/login/finish
+    kind: handler
+    handler: auth.passkey_login_finish
+    auth: public
+
+  - id: auth-passkey-register-begin
+    method: POST
+    path: /auth/passkey/register/begin
+    kind: handler
+    handler: auth.passkey_register_begin
+
+  - id: auth-passkey-register-finish
+    method: POST
+    path: /auth/passkey/register/finish
+    kind: handler
+    handler: auth.passkey_register_finish
+
+  - id: auth-passkey-list
+    method: GET
+    path: /auth/passkey/credentials
+    kind: handler
+    handler: auth.passkey_list
+
+  - id: auth-passkey-rename
+    method: PATCH
+    path: /auth/passkey/credentials/:id
+    kind: handler
+    handler: auth.passkey_rename
+
+  - id: auth-passkey-revoke
+    method: DELETE
+    path: /auth/passkey/credentials/:id
+    kind: handler
+    handler: auth.passkey_revoke
+
   - id: auth-validate
     method: POST
     path: /auth/validate

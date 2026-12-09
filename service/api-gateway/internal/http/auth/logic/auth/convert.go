@@ -65,6 +65,11 @@ func apiError(err error) error {
 		return apperror.NotFound(st.Message())
 	case codes.AlreadyExists:
 		return apperror.AlreadyExists(st.Message())
+	case codes.FailedPrecondition:
+		if rest, ok := strings.CutPrefix(st.Message(), string(apperror.CodePasskeyLastCredential)+": "); ok {
+			return apperror.New(apperror.CodePasskeyLastCredential, rest)
+		}
+		return apperror.Internal("internal server error")
 	case codes.ResourceExhausted:
 		return apperror.RateLimited(st.Message())
 	case codes.Unavailable:

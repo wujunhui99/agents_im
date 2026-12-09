@@ -3,6 +3,8 @@
 
 package types
 
+import "encoding/json"
+
 type AuthData struct {
 	UserID        string `json:"user_id"`
 	Identifier    string `json:"identifier,optional"`
@@ -227,4 +229,84 @@ type AgentCredentialRevokeResp struct {
 	Code    string                    `json:"code"`
 	Message string                    `json:"message"`
 	Data    AgentCredentialRevokeData `json:"data"`
+}
+
+// ---- Passkey / WebAuthn ----
+//
+// public_key 是 WebAuthn publicKey options 对象（SimpleWebAuthn 的 optionsJSON），
+// 由 BFF 从 identity-rpc 的 public_key_json 解包；不是字符串。
+
+type PasskeyRegistrationBeginReq struct{}
+
+type PasskeyRegistrationFinishReq struct {
+	CeremonyID     string `json:"ceremony_id"`
+	CredentialJSON string `json:"credential_json"`
+	Name           string `json:"name,optional"`
+}
+
+type PasskeyLoginBeginReq struct{}
+
+type PasskeyLoginFinishReq struct {
+	CeremonyID     string `json:"ceremony_id"`
+	CredentialJSON string `json:"credential_json"`
+	Device         string `json:"device,optional"`
+}
+
+type PasskeyRenameReq struct {
+	PasskeyID string `path:"id"`
+	Name      string `json:"name"`
+}
+
+type PasskeyRevokeReq struct {
+	PasskeyID string `path:"id"`
+}
+
+type PasskeyOptionsData struct {
+	CeremonyID string          `json:"ceremony_id"`
+	PublicKey  json.RawMessage `json:"public_key"`
+	ExpiresIn  int64           `json:"expires_in_seconds"`
+}
+
+type PasskeyOptionsResp struct {
+	Code    string             `json:"code"`
+	Message string             `json:"message"`
+	Data    PasskeyOptionsData `json:"data"`
+}
+
+type PasskeyCredentialData struct {
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	CreatedAt      string   `json:"created_at"`
+	LastUsedAt     string   `json:"last_used_at,optional"`
+	BackupEligible bool     `json:"backup_eligible"`
+	BackupState    bool     `json:"backup_state"`
+	Transports     []string `json:"transports"`
+}
+
+type PasskeyCredentialResp struct {
+	Code    string                `json:"code"`
+	Message string                `json:"message"`
+	Data    PasskeyCredentialData `json:"data"`
+}
+
+type PasskeyListData struct {
+	Credentials            []PasskeyCredentialData `json:"credentials"`
+	FallbackLoginAvailable bool                    `json:"fallback_login_available"`
+}
+
+type PasskeyListResp struct {
+	Code    string          `json:"code"`
+	Message string          `json:"message"`
+	Data    PasskeyListData `json:"data"`
+}
+
+type PasskeyRevokeData struct {
+	Revoked        bool  `json:"revoked"`
+	RemainingCount int64 `json:"remaining_count"`
+}
+
+type PasskeyRevokeResp struct {
+	Code    string            `json:"code"`
+	Message string            `json:"message"`
+	Data    PasskeyRevokeData `json:"data"`
 }

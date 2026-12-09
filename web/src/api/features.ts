@@ -1,5 +1,7 @@
 export type FeatureFlags = {
   payments_enabled: boolean;
+  /** 服务端 PASSKEY_ENABLED；缺失时按关闭处理。 */
+  passkey_enabled?: boolean;
   environment?: string;
 };
 

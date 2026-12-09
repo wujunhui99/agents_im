@@ -19,6 +19,8 @@ const (
 	// "组织成员已满" instead of a generic duplicate error.
 	CodeOrgMemberLimitReached Code = "ORG_MEMBER_LIMIT_REACHED"
 	CodeRateLimited           Code = "RATE_LIMITED"
+	// CodePasskeyLastCredential 表示撤销会删除账号最后一种登录方式。
+	CodePasskeyLastCredential Code = "PASSKEY_LAST_CREDENTIAL"
 	// CodeInsufficientCredit is a spend/revoke that would take an account's
 	// available balance below zero. It is distinct from a generic conflict so
 	// clients can surface "余额不足" without string matching.
@@ -133,6 +135,8 @@ func HTTPStatus(err error) int {
 		return http.StatusConflict
 	case CodeRateLimited:
 		return http.StatusTooManyRequests
+	case CodePasskeyLastCredential:
+		return http.StatusConflict
 	case CodeServiceUnavailable:
 		return http.StatusServiceUnavailable
 	default:

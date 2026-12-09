@@ -2,6 +2,7 @@ package rpcerror
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"google.golang.org/grpc/codes"
@@ -48,6 +49,11 @@ func FromStatus(err error) error {
 		return apperror.NotFound(st.Message())
 	case codes.AlreadyExists:
 		return apperror.AlreadyExists(st.Message())
+	case codes.FailedPrecondition:
+		if rest, ok := strings.CutPrefix(st.Message(), string(apperror.CodePasskeyLastCredential)+": "); ok {
+			return apperror.New(apperror.CodePasskeyLastCredential, rest)
+		}
+		return apperror.Internal("internal server error")
 	case codes.ResourceExhausted:
 		return apperror.RateLimited(st.Message())
 	case codes.Unavailable:
@@ -85,6 +91,9 @@ func ToStatus(err error) error {
 		// organization BFF reconstruct the domain code without changing the
 		// meaning of FailedPrecondition for other domains (e.g. mail).
 		return status.Error(codes.FailedPrecondition, "ORG_MEMBER_LIMIT_REACHED: "+appErr.Message)
+	case apperror.CodePasskeyLastCredential:
+		// 与 org 成员上限同一策略：FailedPrecondition + 前缀，BFF 还原领域 code。
+		return status.Error(codes.FailedPrecondition, string(apperror.CodePasskeyLastCredential)+": "+appErr.Message)
 	case apperror.CodeRateLimited:
 		return status.Error(codes.ResourceExhausted, appErr.Message)
 	case apperror.CodeServiceUnavailable:

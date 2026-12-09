@@ -1,17 +1,22 @@
 # syntax=docker/dockerfile:1.7
 FROM golang:1.25-alpine AS backend-builder
 WORKDIR /src
-RUN apk add --no-cache git python3
+# This CI host cannot reach dl-cdn.alpinelinux.org or proxy.golang.org.
+# Build-only mirrors keep cold builds working; the runtime stages are unchanged.
+RUN sed -i 's#dl-cdn.alpinelinux.org#mirrors.aliyun.com#g' /etc/apk/repositories \
+    && apk add --no-cache git python3
+ENV GOPROXY=https://goproxy.cn,direct \
+    GOSUMDB=sum.golang.google.cn
 COPY go.mod go.sum ./
-RUN --mount=type=cache,target=/go/pkg/mod go mod download
+RUN --mount=type=cache,id=gomod,target=/go/pkg/mod go mod download
 COPY . .
 ARG SERVICE
 RUN test -n "$SERVICE"
 # Build only the detector-selected service for this image. The package mapping
 # stays in scripts/services.json so Docker, local tooling, and deploy selection
 # share one service registry.
-RUN --mount=type=cache,target=/go/pkg/mod \
-    --mount=type=cache,target=/root/.cache/go-build <<'EOF'
+RUN --mount=type=cache,id=gomod,target=/go/pkg/mod \
+    --mount=type=cache,id=gobuild,target=/root/.cache/go-build <<'EOF'
 set -eu
 pkg="$(python3 - "$SERVICE" <<'PY'
 import json
@@ -32,7 +37,8 @@ CGO_ENABLED=0 GOOS=linux go build -tags no_k8s -trimpath -ldflags='-s -w' -o /ou
 EOF
 
 FROM alpine:3.22 AS backend
-RUN apk add --no-cache ca-certificates tzdata
+RUN sed -i 's#dl-cdn.alpinelinux.org#mirrors.aliyun.com#g' /etc/apk/repositories \
+    && apk add --no-cache ca-certificates tzdata
 WORKDIR /app
 COPY --from=backend-builder /out/service /app/service
 COPY etc /app/etc

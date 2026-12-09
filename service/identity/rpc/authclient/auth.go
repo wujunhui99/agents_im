@@ -14,34 +14,47 @@ import (
 )
 
 type (
-	AuthResponse                    = auth.AuthResponse
-	EnsureAdminCredentialRequest    = auth.EnsureAdminCredentialRequest
-	EnsureAdminCredentialResponse   = auth.EnsureAdminCredentialResponse
-	EnsureTestCredentialRequest     = auth.EnsureTestCredentialRequest
-	EnsureTestCredentialResponse    = auth.EnsureTestCredentialResponse
-	LoginRequest                    = auth.LoginRequest
-	LoginEmailCodeRequest           = auth.LoginEmailCodeRequest
-	LoginEmailCodeResponse          = auth.LoginEmailCodeResponse
-	LoginWithEmailCodeRequest       = auth.LoginWithEmailCodeRequest
-	RegisterRequest                 = auth.RegisterRequest
-	RegisterAgentRequest            = auth.RegisterAgentRequest
-	RegisterAgentResponse           = auth.RegisterAgentResponse
-	VerifyAgentEmailRequest         = auth.VerifyAgentEmailRequest
-	VerifyAgentEmailResponse        = auth.VerifyAgentEmailResponse
-	ResendAgentVerificationRequest  = auth.ResendAgentVerificationRequest
-	ResendAgentVerificationResponse = auth.ResendAgentVerificationResponse
-	AgentPasswordResetRequest       = auth.AgentPasswordResetRequest
-	AgentPasswordResetResponse      = auth.AgentPasswordResetResponse
-	ResetAgentPasswordRequest       = auth.ResetAgentPasswordRequest
-	ResetAgentPasswordResponse      = auth.ResetAgentPasswordResponse
-	RotateAgentCredentialRequest    = auth.RotateAgentCredentialRequest
-	RotateAgentCredentialResponse   = auth.RotateAgentCredentialResponse
-	RevokeAgentCredentialRequest    = auth.RevokeAgentCredentialRequest
-	RevokeAgentCredentialResponse   = auth.RevokeAgentCredentialResponse
-	RegistrationEmailCodeRequest    = auth.RegistrationEmailCodeRequest
-	RegistrationEmailCodeResponse   = auth.RegistrationEmailCodeResponse
-	ValidateTokenRequest            = auth.ValidateTokenRequest
-	ValidateTokenResponse           = auth.ValidateTokenResponse
+	AuthResponse                     = auth.AuthResponse
+	EnsureAdminCredentialRequest     = auth.EnsureAdminCredentialRequest
+	EnsureAdminCredentialResponse    = auth.EnsureAdminCredentialResponse
+	EnsureTestCredentialRequest      = auth.EnsureTestCredentialRequest
+	EnsureTestCredentialResponse     = auth.EnsureTestCredentialResponse
+	LoginRequest                     = auth.LoginRequest
+	LoginEmailCodeRequest            = auth.LoginEmailCodeRequest
+	LoginEmailCodeResponse           = auth.LoginEmailCodeResponse
+	LoginWithEmailCodeRequest        = auth.LoginWithEmailCodeRequest
+	RegisterRequest                  = auth.RegisterRequest
+	RegisterAgentRequest             = auth.RegisterAgentRequest
+	RegisterAgentResponse            = auth.RegisterAgentResponse
+	VerifyAgentEmailRequest          = auth.VerifyAgentEmailRequest
+	VerifyAgentEmailResponse         = auth.VerifyAgentEmailResponse
+	ResendAgentVerificationRequest   = auth.ResendAgentVerificationRequest
+	ResendAgentVerificationResponse  = auth.ResendAgentVerificationResponse
+	AgentPasswordResetRequest        = auth.AgentPasswordResetRequest
+	AgentPasswordResetResponse       = auth.AgentPasswordResetResponse
+	ResetAgentPasswordRequest        = auth.ResetAgentPasswordRequest
+	ResetAgentPasswordResponse       = auth.ResetAgentPasswordResponse
+	RotateAgentCredentialRequest     = auth.RotateAgentCredentialRequest
+	RotateAgentCredentialResponse    = auth.RotateAgentCredentialResponse
+	RevokeAgentCredentialRequest     = auth.RevokeAgentCredentialRequest
+	RevokeAgentCredentialResponse    = auth.RevokeAgentCredentialResponse
+	RegistrationEmailCodeRequest     = auth.RegistrationEmailCodeRequest
+	RegistrationEmailCodeResponse    = auth.RegistrationEmailCodeResponse
+	ValidateTokenRequest             = auth.ValidateTokenRequest
+	ValidateTokenResponse            = auth.ValidateTokenResponse
+	PasskeyRegistrationBeginRequest  = auth.PasskeyRegistrationBeginRequest
+	PasskeyRegistrationBeginResponse = auth.PasskeyRegistrationBeginResponse
+	PasskeyRegistrationFinishRequest = auth.PasskeyRegistrationFinishRequest
+	PasskeyLoginBeginRequest         = auth.PasskeyLoginBeginRequest
+	PasskeyLoginBeginResponse        = auth.PasskeyLoginBeginResponse
+	PasskeyLoginFinishRequest        = auth.PasskeyLoginFinishRequest
+	PasskeyCredential                = auth.PasskeyCredential
+	PasskeyCredentialResponse        = auth.PasskeyCredentialResponse
+	ListPasskeysRequest              = auth.ListPasskeysRequest
+	ListPasskeysResponse             = auth.ListPasskeysResponse
+	RenamePasskeyRequest             = auth.RenamePasskeyRequest
+	RevokePasskeyRequest             = auth.RevokePasskeyRequest
+	RevokePasskeyResponse            = auth.RevokePasskeyResponse
 
 	Auth interface {
 		RequestRegistrationEmailCode(ctx context.Context, in *RegistrationEmailCodeRequest, opts ...grpc.CallOption) (*RegistrationEmailCodeResponse, error)
@@ -65,6 +78,23 @@ type (
 type LoginAuth interface {
 	SendLoginEmailCode(ctx context.Context, in *LoginEmailCodeRequest, opts ...grpc.CallOption) (*LoginEmailCodeResponse, error)
 	LoginWithEmailCode(ctx context.Context, in *LoginWithEmailCodeRequest, opts ...grpc.CallOption) (*AuthResponse, error)
+}
+
+// PasskeyAuth 是 Passkey/WebAuthn RPC 面。与 Auth 分开声明，避免给既有 fake/实现
+// 增加方法而破坏兼容；*defaultAuth 同时实现两者。
+type PasskeyAuth interface {
+	PasskeyRegistrationBegin(ctx context.Context, in *PasskeyRegistrationBeginRequest, opts ...grpc.CallOption) (*PasskeyRegistrationBeginResponse, error)
+	PasskeyRegistrationFinish(ctx context.Context, in *PasskeyRegistrationFinishRequest, opts ...grpc.CallOption) (*PasskeyCredentialResponse, error)
+	PasskeyLoginBegin(ctx context.Context, in *PasskeyLoginBeginRequest, opts ...grpc.CallOption) (*PasskeyLoginBeginResponse, error)
+	PasskeyLoginFinish(ctx context.Context, in *PasskeyLoginFinishRequest, opts ...grpc.CallOption) (*AuthResponse, error)
+	ListPasskeys(ctx context.Context, in *ListPasskeysRequest, opts ...grpc.CallOption) (*ListPasskeysResponse, error)
+	RenamePasskey(ctx context.Context, in *RenamePasskeyRequest, opts ...grpc.CallOption) (*PasskeyCredentialResponse, error)
+	RevokePasskey(ctx context.Context, in *RevokePasskeyRequest, opts ...grpc.CallOption) (*RevokePasskeyResponse, error)
+}
+
+// NewPasskeyAuth returns the Passkey surface over the same connection.
+func NewPasskeyAuth(cli zrpc.Client) PasskeyAuth {
+	return &defaultAuth{cli: cli}
 }
 
 // AgentAuth 是 Agent 身份 RPC 面。与 Auth 分开声明，避免给既有 fake/实现
@@ -181,4 +211,39 @@ func (m *defaultAuth) RotateAgentCredential(ctx context.Context, in *RotateAgent
 func (m *defaultAuth) RevokeAgentCredential(ctx context.Context, in *RevokeAgentCredentialRequest, opts ...grpc.CallOption) (*RevokeAgentCredentialResponse, error) {
 	client := auth.NewAuthClient(m.cli.Conn())
 	return client.RevokeAgentCredential(ctx, in, opts...)
+}
+
+func (m *defaultAuth) PasskeyRegistrationBegin(ctx context.Context, in *PasskeyRegistrationBeginRequest, opts ...grpc.CallOption) (*PasskeyRegistrationBeginResponse, error) {
+	client := auth.NewAuthClient(m.cli.Conn())
+	return client.PasskeyRegistrationBegin(ctx, in, opts...)
+}
+
+func (m *defaultAuth) PasskeyRegistrationFinish(ctx context.Context, in *PasskeyRegistrationFinishRequest, opts ...grpc.CallOption) (*PasskeyCredentialResponse, error) {
+	client := auth.NewAuthClient(m.cli.Conn())
+	return client.PasskeyRegistrationFinish(ctx, in, opts...)
+}
+
+func (m *defaultAuth) PasskeyLoginBegin(ctx context.Context, in *PasskeyLoginBeginRequest, opts ...grpc.CallOption) (*PasskeyLoginBeginResponse, error) {
+	client := auth.NewAuthClient(m.cli.Conn())
+	return client.PasskeyLoginBegin(ctx, in, opts...)
+}
+
+func (m *defaultAuth) PasskeyLoginFinish(ctx context.Context, in *PasskeyLoginFinishRequest, opts ...grpc.CallOption) (*AuthResponse, error) {
+	client := auth.NewAuthClient(m.cli.Conn())
+	return client.PasskeyLoginFinish(ctx, in, opts...)
+}
+
+func (m *defaultAuth) ListPasskeys(ctx context.Context, in *ListPasskeysRequest, opts ...grpc.CallOption) (*ListPasskeysResponse, error) {
+	client := auth.NewAuthClient(m.cli.Conn())
+	return client.ListPasskeys(ctx, in, opts...)
+}
+
+func (m *defaultAuth) RenamePasskey(ctx context.Context, in *RenamePasskeyRequest, opts ...grpc.CallOption) (*PasskeyCredentialResponse, error) {
+	client := auth.NewAuthClient(m.cli.Conn())
+	return client.RenamePasskey(ctx, in, opts...)
+}
+
+func (m *defaultAuth) RevokePasskey(ctx context.Context, in *RevokePasskeyRequest, opts ...grpc.CallOption) (*RevokePasskeyResponse, error) {
+	client := auth.NewAuthClient(m.cli.Conn())
+	return client.RevokePasskey(ctx, in, opts...)
 }
