@@ -189,3 +189,16 @@
   flex-direction: column;
   gap: var(--md-space-3);
 }
+
+/* Passkey 登录入口：与邮箱/密码表单并列，不自动提交、不触发 OTP。 */
+.auth-passkey {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: var(--md-space-5);
+}
+
+.auth-passkey-button {
+  width: 100%;
+  min-height: 44px;
+}

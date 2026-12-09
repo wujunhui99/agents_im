@@ -4,6 +4,7 @@ import { AuthProvider, KICKED_SESSION_MESSAGE, useAuth } from './auth/AuthContex
 import { navigateBackAfterLogin } from './auth/returnTo';
 import type { AuthUser } from './auth/session';
 import { createAdminApi } from './api/admin';
+import { fetchFeatureFlags } from './api/features';
 import { createApiClient } from './api/client';
 import { createContactsApi, type ContactsApi } from './api/contacts';
 import { createCreditApi } from './api/credit';
@@ -35,6 +36,7 @@ import { MePage } from './pages/MePage';
 import { OrganizationsPage, type OrganizationContext } from './pages/OrganizationsPage';
 import { useI18n, type TFunction } from './i18n';
 import { uploadAvatarForProfile } from './utils/avatarUpload';
+import { isPasskeyCancelled, isPasskeySupported } from './utils/passkey';
 import { emailHandle } from './utils/profileDisplay';
 import {
   buildSendMessageRequest,
@@ -516,9 +518,9 @@ function appRouteFromLocation(): AppRoute {
   return 'main';
 }
 
-function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMode?: boolean }) {
+export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMode?: boolean }) {
   const { t, translateError } = useI18n();
-  const { login, register, requestRegistrationEmailCode } = useAuth();
+  const { login, register, loginWithPasskey, requestRegistrationEmailCode } = useAuth();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [emailVerificationCode, setEmailVerificationCode] = useState('');
@@ -528,6 +530,8 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
   const [emailCodeFeedback, setEmailCodeFeedback] = useState<{ kind: 'error' | 'success'; message: string } | null>(null);
   const [sendingEmailCode, setSendingEmailCode] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passkeyEnabled, setPasskeyEnabled] = useState(false);
   const isRegister = !adminMode && mode === 'register';
   const canSubmitRegister =
     email.trim() !== '' &&
@@ -540,6 +544,51 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
     const titleKey = adminMode ? 'auth.admin.title' : isRegister ? 'auth.register.title' : 'auth.login.title';
     document.title = t(titleKey);
   }, [adminMode, isRegister, t]);
+
+  // 仅当浏览器支持 WebAuthn 时才查询/展示 Passkey，避免在不支持的浏览器里
+  // 多一次请求，也避免把不可用入口显示给用户。
+  useEffect(() => {
+    if (adminMode || isRegister || !isPasskeySupported()) {
+      setPasskeyEnabled(false);
+      return;
+    }
+    let cancelled = false;
+    fetchFeatureFlags()
+      .then((flags) => {
+        if (!cancelled) {
+          setPasskeyEnabled(flags.passkey_enabled === true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPasskeyEnabled(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [adminMode, isRegister]);
+
+  async function handlePasskeyLogin() {
+    if (passkeyBusy || submitting) {
+      return;
+    }
+    setError('');
+    setPasskeyBusy(true);
+    try {
+      await loginWithPasskey();
+      // 与密码登录一致：从 /oauth/authorize 发起的登录回到 consent 页。
+      if (navigateBackAfterLogin()) {
+        return;
+      }
+    } catch (caughtError) {
+      // 取消/超时与真实失败分开提示；邮箱+密码表单始终保留，不自动提交。
+      // 不展示后端验签细节；失败统一提示并保留邮箱/密码 fallback。
+      setError(isPasskeyCancelled(caughtError) ? t('auth.passkey.cancelled') : t('auth.passkey.failed'));
+    } finally {
+      setPasskeyBusy(false);
+    }
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -724,10 +773,25 @@ function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMo
             </p>
           ) : null}
 
-          <Button className="auth-submit" type="submit" disabled={isSubmitDisabled}>
+          <Button className="auth-submit" type="submit" disabled={isSubmitDisabled || passkeyBusy}>
             {submitting ? t('auth.action.pleaseWait') : isRegister ? t('auth.action.register') : t('auth.action.login')}
           </Button>
         </form>
+
+        {!adminMode && !isRegister && passkeyEnabled ? (
+          <div className="auth-passkey">
+            <span className="auth-oauth-label">{t('auth.passkey.or')}</span>
+            <Button
+              type="button"
+              variant="tonal"
+              className="auth-passkey-button"
+              onClick={handlePasskeyLogin}
+              disabled={passkeyBusy || submitting}
+            >
+              {passkeyBusy ? t('auth.action.pleaseWait') : t('auth.passkey.login')}
+            </Button>
+          </div>
+        ) : null}
 
         {!adminMode ? (
           <div className="auth-oauth">

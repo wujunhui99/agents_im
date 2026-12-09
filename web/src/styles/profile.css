@@ -916,3 +916,173 @@
   gap: 8px;
   flex-wrap: wrap;
 }
+
+/* ── Passkey 管理卡片 ─────────────────────────────────────────────────── */
+.passkey-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--md-space-3);
+}
+
+.passkey-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--md-space-3);
+  flex-wrap: wrap;
+}
+
+.passkey-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.passkey-heading h2 {
+  margin: 0;
+  font-size: var(--md-type-title-medium);
+}
+
+.passkey-heading p {
+  margin: 2px 0 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-body-small);
+}
+
+.passkey-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+.passkey-empty {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-body-small);
+}
+
+.passkey-error-block {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--md-space-2);
+  flex-wrap: wrap;
+}
+
+.passkey-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.passkey-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--md-space-3);
+  padding: 10px 0;
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+  flex-wrap: wrap;
+}
+
+.passkey-item:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.passkey-item-main {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.passkey-item-main strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.passkey-meta {
+  margin: 2px 0 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-body-small);
+}
+
+.passkey-badges {
+  display: flex;
+  gap: 6px;
+  margin: 6px 0 0;
+  flex-wrap: wrap;
+}
+
+.passkey-badges span {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-label-small);
+}
+
+.passkey-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.passkey-revoke,
+.passkey-revoke-confirm {
+  color: var(--md-sys-color-error);
+}
+
+.passkey-rename {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.passkey-rename-field {
+  width: 100%;
+}
+
+.passkey-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--md-radius-small);
+  background: var(--md-sys-color-error-container);
+  color: var(--md-sys-color-on-error-container);
+  font-size: var(--md-type-body-small);
+}
+
+.passkey-notice {
+  margin: 0;
+  color: var(--md-sys-color-primary);
+  font-size: var(--md-type-body-small);
+}
+
+.passkey-notice-error {
+  color: var(--md-sys-color-error);
+}
+
+@media (max-width: 420px) {
+  .passkey-header,
+  .passkey-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .passkey-item-actions {
+    justify-content: flex-end;
+  }
+}

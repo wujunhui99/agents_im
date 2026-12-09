@@ -11,6 +11,7 @@ import { Avatar } from '../components/ui/Avatar';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { CreditTopUpCard } from '../components/CreditTopUpCard';
+import { PasskeySettings } from '../components/PasskeySettings';
 import { ListCard } from '../components/ui/ListCard';
 import { RegionSelect } from '../components/RegionSelect';
 import { SelectField } from '../components/ui/SelectField';
@@ -228,6 +229,8 @@ export function MePage({
         topUpBusy={topUpBusy}
         topUpError={topUpError}
       />
+
+      <PasskeySettings />
 
       {isEditing ? (
         <ListCard ariaLabel={t('me.edit.aria')} className="profile-edit-card">

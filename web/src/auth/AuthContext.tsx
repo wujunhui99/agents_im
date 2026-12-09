@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createAuthApi, type AuthResponse, type RegistrationEmailCodeData } from '../api/auth';
+import { createPasskeyApi } from '../api/passkey';
 import {
   createAgentAuthApi,
   type AgentEmailCodeData,
@@ -11,6 +12,7 @@ import {
 import { ApiError, createApiClient } from '../api/client';
 import { clearStoredSession, readStoredSession, writeStoredSession, type AuthSession, type AuthUser } from './session';
 import { emailHandle } from '../utils/profileDisplay';
+import { runPasskeyLogin } from '../utils/passkey';
 
 type LoginInput = {
   email: string;
@@ -32,6 +34,8 @@ type AuthContextValue = {
   requestRegistrationEmailCode(email: string): Promise<RegistrationEmailCodeData>;
   completeGoogleLogin(code: string): Promise<AuthSession>;
   completeGitHubLogin(code: string): Promise<AuthSession>;
+  /** Passkey/WebAuthn 登录；失败时保留密码/邮箱登录路径。 */
+  loginWithPasskey(): Promise<AuthSession>;
   loginAgent(input: AgentLoginInput): Promise<AuthSession>;
   registerAgent(input: AgentRegisterRequest): Promise<AgentRegisterResponse>;
   verifyAgentEmail(email: string, code: string): Promise<AgentVerifyEmailResponse>;
@@ -64,6 +68,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ),
     [session?.token],
   );
+  const passkeyApi = useMemo(() => createPasskeyApi(createApiClient()), []);
   const agentApi = useMemo(
     () =>
       createAgentAuthApi(
@@ -90,6 +95,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function requestRegistrationEmailCode(email: string) {
     return api.requestRegistrationEmailCode(email);
+  }
+
+  async function loginWithPasskey() {
+    const response = await runPasskeyLogin(passkeyApi);
+    return persistSession(toSession(response));
   }
 
   async function completeGoogleLogin(code: string) {
@@ -179,6 +189,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authPrompt,
       login,
       register,
+      loginWithPasskey,
       requestRegistrationEmailCode,
       completeGoogleLogin,
       completeGitHubLogin,
@@ -198,6 +209,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       session,
       login,
       register,
+      loginWithPasskey,
       requestRegistrationEmailCode,
       completeGoogleLogin,
       completeGitHubLogin,
