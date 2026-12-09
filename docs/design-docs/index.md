@@ -60,6 +60,7 @@
 - [google-login.md](./google-login.md)：人类账号 Google OIDC 登录（Authorization Code + PKCE）、按 email 合并/建号、Agent 隔离、state/nonce/email_verified 安全约束与回滚（issue #704）
 - [credit-custom-topup.md](./credit-custom-topup.md)：Credit 自定义 USD 金额充值 — 金额校验/整数分、Waffo `priceSnapshot` 证据、36 个月有效期、web 输入与重试（issue #704）
 - [github-login.md](./github-login.md)：人类账号 GitHub OAuth 2.0 登录（Authorization Code + state）、primary verified email 规则、与 Google 共用的账号合并规则、大陆出口代理与回滚（issue #704）
+- [passkey-login.md](./passkey-login.md)：Passkey/WebAuthn 登录 — RP 配置、服务端 challenge、discoverable 登录、多凭证管理、最后凭证保护、限流/统一失败/签名计数与回滚（`feat/passkey-login`）
 
 - [backend-mvp-contract.md](./backend-mvp-contract.md)：前端开工前后端 MVP 接口契约、WebSocket 命令和投递语义
 - [rust-ws-fanout.md](./rust-ws-fanout.md)：Rust WebSocket fanout Phase 1 原型（ws.v1 二进制、gateway.v1 推送、10ms 合并、jti 鉴权、与 Go gateway 的边界及 Phase 2 方案）
