@@ -108,6 +108,14 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 		{"auth.register", auth.RegisterHandler(authCtx)},
 		{"auth.request_registration_email_code", auth.RequestRegistrationEmailCodeHandler(authCtx)},
 		{"auth.validate_token", auth.ValidateTokenHandler(authCtx)},
+		// passkey: 登录 begin/finish 公开（服务端 ceremony/限流），管理接口需登录。
+		{"auth.passkey_login_begin", auth.PasskeyLoginBeginHandler(authCtx)},
+		{"auth.passkey_login_finish", auth.PasskeyLoginFinishHandler(authCtx)},
+		{"auth.passkey_register_begin", auth.PasskeyRegistrationBeginHandler(authCtx)},
+		{"auth.passkey_register_finish", auth.PasskeyRegistrationFinishHandler(authCtx)},
+		{"auth.passkey_list", auth.ListPasskeysHandler(authCtx)},
+		{"auth.passkey_rename", auth.RenamePasskeyHandler(authCtx)},
+		{"auth.passkey_revoke", auth.RevokePasskeyHandler(authCtx)},
 
 		// agent auth domain (public register/login/verify; credential routes require auth).
 		{"agent.register", auth.AgentRegisterHandler(authCtx)},

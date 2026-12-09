@@ -2,16 +2,19 @@ package svc
 
 import (
 	"log"
+	"os"
 	"time"
 
 	"github.com/wujunhui99/agents_im/pkg/auth/token"
 	"github.com/wujunhui99/agents_im/pkg/middleware"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/auth/config"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/auth/model"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/auth/passkey"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 	"github.com/wujunhui99/agents_im/service/resource/rpc/mailclient"
 
 	"github.com/zeromicro/go-zero/core/stores/postgres"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
 	"github.com/zeromicro/go-zero/zrpc"
 )
 
@@ -36,6 +39,9 @@ type ServiceContext struct {
 	AgentCredentials   model.AgentCredentialsModel
 	// AccountsGuard 是跨域鉴权读 keystone 例外（详见 model/accounts_guard.go 注释）。
 	AccountsGuard model.AccountsGuardModel
+	// Passkeys 是 Passkey/WebAuthn 能力。PASSKEY_ENABLED=false 时所有方法返回
+	// ErrDisabled，不影响既有登录方式。
+	Passkeys *passkey.Service
 }
 
 func NewServiceContext(c config.Config) *ServiceContext {
@@ -61,7 +67,23 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		EmailVerifications: model.NewAuthEmailVerificationTokensModel(conn),
 		AgentCredentials:   model.NewAgentCredentialsModel(conn),
 		AccountsGuard:      model.NewAccountsGuardModel(conn),
+		Passkeys:           newPasskeyService(c, conn),
 	}
+}
+
+// newPasskeyService 从环境变量加载 RP 配置并构造 Passkey 服务。配置非法时直接
+// 失败（fail fast），不会静默回退到不安全默认值。
+func newPasskeyService(c config.Config, conn sqlx.SqlConn) *passkey.Service {
+	passkeyConfig, err := config.LoadPasskeyConfigFromEnv(os.Getenv)
+	if err != nil {
+		log.Fatalf("load passkey config: %v", err)
+	}
+	service, err := passkey.New(passkeyConfig, c.SessionRedis,
+		model.NewPasskeyCredentialsModel(conn), model.NewAccountLoginStateModel(conn))
+	if err != nil {
+		log.Fatalf("init passkey service: %v", err)
+	}
+	return service
 }
 
 // SetUsers injects the in-process user implementation used by auth logic.

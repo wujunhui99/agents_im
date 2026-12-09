@@ -143,8 +143,10 @@ func run(configFile string) {
 		"features": func(w http.ResponseWriter, _ *http.Request) {
 			enabled := strings.EqualFold(strings.TrimSpace(os.Getenv("FEATURES_PAYMENTS_ENABLED")), "true")
 			w.Header().Set("Content-Type", "application/json")
+			passkeyEnabled := strings.EqualFold(strings.TrimSpace(os.Getenv("PASSKEY_ENABLED")), "true")
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"payments_enabled": enabled,
+				"passkey_enabled":  passkeyEnabled,
 				"environment":      os.Getenv("AGENTS_IM_ENV"),
 			})
 		},
