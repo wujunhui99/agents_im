@@ -1020,6 +1020,36 @@ if not gateway:
 if gateway.get("spec", {}).get("template", {}).get("spec", {}).get("serviceAccountName") != "agents-im-admin":
     print("deploy/k8s/deployments.yaml: api-gateway must run as ServiceAccount agents-im-admin", file=sys.stderr)
     sys.exit(1)
+
+# Admin LLM: writes are bounded to per-provider Secrets + the UAT runtime, and
+# NO role may grant delete on Secrets.
+secret_role = by_key.get(("Role", "agents-im-llm-secret-writer"))
+if not secret_role or secret_role.get("metadata", {}).get("namespace") != "agents-im":
+    print("deploy/k8s/rbac.yaml: missing Role agents-im-llm-secret-writer", file=sys.stderr)
+    sys.exit(1)
+for rule in secret_role.get("rules") or []:
+    verbs = set(rule.get("verbs") or [])
+    if "delete" in verbs or "deletecollection" in verbs:
+        print("deploy/k8s/rbac.yaml: llm secret writer must never delete Secrets", file=sys.stderr)
+        sys.exit(1)
+    if rule.get("resources") != ["secrets"]:
+        print("deploy/k8s/rbac.yaml: llm secret writer may only touch secrets", file=sys.stderr)
+        sys.exit(1)
+    if "create" in verbs and rule.get("resourceNames"):
+        print("deploy/k8s/rbac.yaml: create cannot be restricted by resourceNames", file=sys.stderr)
+        sys.exit(1)
+
+applier = by_key.get(("Role", "agents-im-llm-runtime-applier"))
+if not applier or applier.get("metadata", {}).get("namespace") != "agents-im":
+    print("deploy/k8s/rbac.yaml: missing Role agents-im-llm-runtime-applier", file=sys.stderr)
+    sys.exit(1)
+for rule in applier.get("rules") or []:
+    if set(rule.get("resourceNames") or []) != {"agent-runtime-uat"}:
+        print("deploy/k8s/rbac.yaml: llm runtime applier must be limited to agent-runtime-uat", file=sys.stderr)
+        sys.exit(1)
+    if set(rule.get("verbs") or []) - {"get", "patch", "update"}:
+        print("deploy/k8s/rbac.yaml: llm runtime applier has unexpected verbs", file=sys.stderr)
+        sys.exit(1)
 PY3
 
 bash scripts/test-deploy-k3s.sh
