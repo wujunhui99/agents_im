@@ -46,6 +46,30 @@ func TestChatParsesUsageAndCachedTokens(t *testing.T) {
 	}
 }
 
+func TestChatParsesDeepSeekTopLevelCacheHit(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+		  "model": "deepseek-flash",
+		  "choices": [{"message": {"role":"assistant","content":"ok"}, "finish_reason":"stop"}],
+		  "usage": {"prompt_tokens": 100, "completion_tokens": 5, "total_tokens": 105,
+		            "prompt_cache_hit_tokens": 80, "prompt_cache_miss_tokens": 20}
+		}`))
+	}))
+	defer server.Close()
+	provider, err := New(Config{Name: "deepseek", BaseURL: server.URL, APIKey: "secret-key", DefaultModel: "deepseek-flash"})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	response, err := provider.Chat(context.Background(), llm.Request{Messages: []llm.Message{{Role: llm.RoleUser, Content: "hi"}}})
+	if err != nil {
+		t.Fatalf("Chat: %v", err)
+	}
+	if response.Usage.CachedTokens != 80 {
+		t.Fatalf("cached tokens = %d, want 80", response.Usage.CachedTokens)
+	}
+}
+
 func TestStreamParsesSSEAndFinalUsage(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
