@@ -25,10 +25,12 @@ export function isPasskeySupported(scope: PasskeyGlobal | undefined = globalThis
 
 /** WebAuthn 取消/超时在浏览器里统一表现为 NotAllowedError 或 AbortError。 */
 export function isPasskeyCancelled(error: unknown): boolean {
-  if (!(error instanceof Error)) {
+  // 浏览器抛的是 DOMException（多数实现继承 Error，但不要依赖 instanceof）。
+  if (typeof error !== 'object' || error === null) {
     return false;
   }
-  return error.name === 'NotAllowedError' || error.name === 'AbortError';
+  const name = (error as { name?: unknown }).name;
+  return name === 'NotAllowedError' || name === 'AbortError';
 }
 
 /**
