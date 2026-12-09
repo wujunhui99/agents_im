@@ -3,7 +3,14 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../i18n';
 import { AdminConsole } from './AdminConsole';
-import type { AdminApi, AdminConversationMessagesResponse, AdminDashboard, AdminUserSearchResponse } from '../api/admin';
+import type {
+  AdminApi,
+  AdminConversationMessagesResponse,
+  AdminDashboard,
+  AdminLLMProviderListResponse,
+  AdminTokenStatsResponse,
+  AdminUserSearchResponse,
+} from '../api/admin';
 import type { MediaApi } from '../api/media';
 
 const ALICE_PUBLIC_ID = 'hum_AAAAAAAAAAAAAAAAAAAAAA';
@@ -122,6 +129,57 @@ function createMediaApi(): MediaApi {
     })),
   };
 }
+
+const llmProviders: AdminLLMProviderListResponse = {
+  items: [
+    {
+      id: 'deepseek',
+      displayName: 'DeepSeek',
+      baseUrl: 'https://api.deepseek.com',
+      model: 'deepseek-chat',
+      enabled: true,
+      isDefault: true,
+      secretName: 'llm-deepseek-api-key',
+      keyMasked: '****abcd',
+      updatedAt: '2026-12-09T00:00:00Z',
+    },
+  ],
+  activeId: 'deepseek',
+  runtimeDeployment: 'agent-runtime-uat',
+  runtimeConfigMap: 'agent-runtime-uat',
+};
+
+const tokenStats: AdminTokenStatsResponse = {
+  from: '2026-12-09T00:00:00Z',
+  to: '2026-12-10T00:00:00Z',
+  groupBy: 'provider',
+  totals: {
+    groupKey: '',
+    calls: 3,
+    succeeded: 2,
+    failed: 1,
+    pending: 0,
+    promptTokens: 1200,
+    completionTokens: 400,
+    cachedTokens: 300,
+    totalTokens: 1600,
+    credits: '2.5000',
+  },
+  items: [
+    {
+      groupKey: 'deepseek',
+      calls: 3,
+      succeeded: 2,
+      failed: 1,
+      pending: 0,
+      promptTokens: 1200,
+      completionTokens: 400,
+      cachedTokens: 300,
+      totalTokens: 1600,
+      credits: '2.5000',
+    },
+  ],
+};
 
 function createAdminApi(overrides?: Partial<AdminApi>): AdminApi {
   return {
@@ -255,6 +313,36 @@ function createAdminApi(overrides?: Partial<AdminApi>): AdminApi {
         { key: 'DB_PASSWORD', length: 16, masked: '••••••••' },
       ],
     })),
+    listLLMProviders: vi.fn(async () => llmProviders),
+    createLLMProvider: vi.fn(async (request) => ({
+      provider: {
+        id: request.id,
+        displayName: request.displayName || request.id,
+        baseUrl: request.baseUrl,
+        model: request.model,
+        enabled: request.enabled,
+        isDefault: request.isDefault,
+        secretName: `llm-${request.id}-api-key`,
+        keyMasked: request.apiKey ? '****abcd' : '',
+      },
+      applied: true,
+      applyMessage: '已应用：agent-runtime-uat 正在滚动重启',
+    })),
+    updateLLMProvider: vi.fn(async (id, request) => ({
+      provider: {
+        id,
+        displayName: request.displayName || id,
+        baseUrl: request.baseUrl,
+        model: request.model,
+        enabled: request.enabled,
+        isDefault: request.isDefault,
+        secretName: `llm-${id}-api-key`,
+        keyMasked: '****abcd',
+      },
+      applied: true,
+      applyMessage: '已应用：agent-runtime-uat 正在滚动重启',
+    })),
+    getLLMTokenStats: vi.fn(async () => tokenStats),
     ...overrides,
   };
 }
@@ -659,6 +747,66 @@ describe('AdminConsole config viewer', () => {
     await user.click(await screen.findByRole('button', { name: '配置' }));
 
     expect(await screen.findByText('Could not load configuration: kubernetes API unavailable')).toBeInTheDocument();
+  });
+
+  it('lists LLM providers with masked keys and saves a new provider without echoing the key', async () => {
+    const user = userEvent.setup();
+    const adminApi = createAdminApi();
+    const createLLMProvider = vi.fn(async (request) => ({
+      provider: {
+        id: request.id,
+        displayName: request.displayName || request.id,
+        baseUrl: request.baseUrl,
+        model: request.model,
+        enabled: request.enabled,
+        isDefault: request.isDefault,
+        secretName: `llm-${request.id}-api-key`,
+        keyMasked: '****abcd',
+      },
+      applied: true,
+      applyMessage: '已应用：agent-runtime-uat 正在滚动重启',
+    }));
+    adminApi.createLLMProvider = createLLMProvider;
+
+    render(<AdminConsole adminApi={adminApi} />);
+    await user.click(await screen.findByRole('button', { name: 'LLM 管理' }));
+
+    const table = await screen.findByRole('table', { name: 'LLM provider list' });
+    expect(within(table).getByText('****abcd')).toBeInTheDocument();
+    expect(within(table).getByText('deepseek-chat')).toBeInTheDocument();
+    expect(screen.queryByText(/sk-secret-abcd/)).not.toBeInTheDocument();
+
+    await user.type(screen.getByPlaceholderText('sk-...（只写不读）'), 'sk-secret-abcd');
+    await user.click(screen.getByRole('button', { name: '新增供应商' }));
+
+    await waitFor(() =>
+      expect(createLLMProvider).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'deepseek', apiKey: 'sk-secret-abcd' }),
+      ),
+    );
+    expect(await screen.findByText(/已应用：agent-runtime-uat/)).toBeInTheDocument();
+    expect(screen.queryByText(/sk-secret-abcd/)).not.toBeInTheDocument();
+  });
+
+  it('shows token statistics totals and the empty state', async () => {
+    const user = userEvent.setup();
+    const adminApi = createAdminApi();
+    render(<AdminConsole adminApi={adminApi} />);
+    await user.click(await screen.findByRole('button', { name: 'Token 统计' }));
+
+    const table = await screen.findByRole('table', { name: 'Token stats table' });
+    expect(within(table).getByText('deepseek')).toBeInTheDocument();
+    expect(within(table).getByText('1,200')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Token totals' })).toBeInTheDocument();
+
+    adminApi.getLLMTokenStats = vi.fn(async () => ({
+      ...tokenStats,
+      totals: { ...tokenStats.totals, calls: 0, succeeded: 0, failed: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, totalTokens: 0, credits: '0.0000' },
+      items: [],
+    }));
+    await user.click(screen.getByRole('button', { name: '查询' }));
+    const empty = await screen.findByRole('region', { name: 'Empty token stats' });
+    expect(within(empty).getByText('该时间范围没有 token 数据')).toBeInTheDocument();
   });
 
   it('opens the configuration view directly for the /admin/config SPA route', async () => {

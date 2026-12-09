@@ -214,7 +214,7 @@ freeze/settle.
 - Migration 041 applied to the `uat` schema only.
 - `cmd/agent-seed` created `helper@internal.local` / `agt_38OJVllDgu5zU3i9QOmjYO`.
 - Images built with BuildKit and pushed to the in-cluster Zot registry:
-  `127.0.0.1:30500/agents-im/agent-runtime:uat-runtime5` and
+  `127.0.0.1:30500/agents-im/agent-runtime:uat-runtime6`（042 起记录 provider/cached_tokens） and
   `127.0.0.1:30500/agents-im/social-rpc:uat-ratelimit1` (the social image carries
   the `agt_` resolution and per-sender request limit; the live UAT
   `social-rpc-uat` Deployment was rolled to it).

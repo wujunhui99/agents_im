@@ -183,6 +183,10 @@ var expectedEndpoints = []string{
 	"GET /admin/config/configmaps/:name",
 	"GET /admin/config/secrets",
 	"GET /admin/config/secrets/:name",
+	"GET /admin/llm/providers",
+	"POST /admin/llm/providers",
+	"PUT /admin/llm/providers/:id",
+	"GET /admin/llm/token-stats",
 }
 
 func TestDefaultRouteTableCoversEveryExistingEndpoint(t *testing.T) {

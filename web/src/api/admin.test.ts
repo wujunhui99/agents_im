@@ -121,6 +121,42 @@ describe('admin API adapter', () => {
     ]);
   });
 
+  it('manages LLM providers and token stats through admin routes', async () => {
+    const requested: string[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      requested.push(`${init?.method ?? 'GET'} ${fetchPath(input)}`);
+      return jsonResponse({ code: 'OK', message: 'ok', data: { items: [] } });
+    });
+    const api = createAdminApi(createApiClient({ fetchImpl }));
+
+    await api.listLLMProviders();
+    await api.createLLMProvider({
+      id: 'deepseek',
+      baseUrl: 'https://api.deepseek.com',
+      model: 'deepseek-chat',
+      enabled: true,
+      isDefault: true,
+      apiKey: 'sk-secret-abcd',
+    });
+    await api.updateLLMProvider('deepseek', {
+      id: 'deepseek',
+      baseUrl: 'https://api.deepseek.com',
+      model: 'deepseek-chat',
+      enabled: false,
+      isDefault: false,
+    });
+    await api.getLLMTokenStats({ from: '2026-12-09', to: '2026-12-09', groupBy: 'model' });
+
+    expect(requested).toEqual([
+      'GET /admin/llm/providers',
+      'POST /admin/llm/providers',
+      'PUT /admin/llm/providers/deepseek',
+      'GET /admin/llm/token-stats?from=2026-12-09&to=2026-12-09&groupBy=model',
+    ]);
+    const body = JSON.parse(String(fetchImpl.mock.calls[1]?.[1]?.body));
+    expect(body.apiKey).toBe('sk-secret-abcd');
+  });
+
   it('surfaces the server error message from the envelope', async () => {
     const fetchImpl = vi.fn(async () =>
       jsonResponse({ code: 'UNAUTHENTICATED', message: 'token expired', data: null }, { status: 401 }),

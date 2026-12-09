@@ -55,12 +55,12 @@ func (f *fakeStore) GetRunByIdempotencyKey(context.Context, string) (Run, error)
 	}
 	return *f.existingRun, nil
 }
-func (f *fakeStore) MarkRunRunning(_ context.Context, runID, model string, reserved int64) error {
-	f.running = &Run{RunID: runID, Model: model, CreditReserved: reserved}
+func (f *fakeStore) MarkRunRunning(_ context.Context, runID, provider, model string, reserved int64) error {
+	f.running = &Run{RunID: runID, Provider: provider, Model: model, CreditReserved: reserved}
 	return nil
 }
-func (f *fakeStore) MarkRunSucceeded(_ context.Context, runID string, prompt, completion int, charged int64, replyID string) error {
-	f.succeeded = &Run{RunID: runID, PromptTokens: prompt, CompletionTokens: completion, CreditCharged: charged, ReplyMessageID: replyID}
+func (f *fakeStore) MarkRunSucceeded(_ context.Context, runID, provider string, prompt, completion, cached int, charged int64, replyID string) error {
+	f.succeeded = &Run{RunID: runID, Provider: provider, PromptTokens: prompt, CompletionTokens: completion, CachedTokens: cached, CreditCharged: charged, ReplyMessageID: replyID}
 	return nil
 }
 func (f *fakeStore) MarkRunFailed(_ context.Context, runID, errorText string) error {
@@ -138,6 +138,7 @@ func newTestProcessor(t *testing.T, st *fakeStore, credit *fakeCredit, eng *fake
 		PricePer1KComp:    "1.5000",
 		MaxRecentMessages: 10,
 		MaxContextChars:   4000,
+		DefaultProvider:   "mock",
 		MaxReplyRunes:     1000,
 		ReplyTimeout:      5 * time.Second,
 		StaleRunAfter:     time.Minute,
@@ -163,7 +164,7 @@ func TestProcessConversationHappyPathSettlesAndReplies(t *testing.T) {
 	credit := &fakeCredit{}
 	eng := &fakeEngine{response: engine.Response{
 		Text:  "你好，我是 AI",
-		Usage: llm.Usage{PromptTokens: 100, CompletionTokens: 50},
+		Usage: llm.Usage{PromptTokens: 100, CompletionTokens: 50, CachedTokens: 20},
 	}}
 	sender := &fakeSender{id: "msg_reply"}
 	processor := newTestProcessor(t, st, credit, eng, sender)
@@ -178,6 +179,9 @@ func TestProcessConversationHappyPathSettlesAndReplies(t *testing.T) {
 	// 100 prompt tokens * 0.5/1K + 50 completion * 1.5/1K = 0.1250 credits.
 	if st.succeeded == nil || st.succeeded.CreditCharged != 1250 {
 		t.Fatalf("succeeded = %+v, want charged 1250", st.succeeded)
+	}
+	if st.succeeded.Provider != "mock" || st.succeeded.CachedTokens != 20 {
+		t.Fatalf("succeeded provider/cached = %+v, want mock/20", st.succeeded)
 	}
 	if len(sender.replies) != 1 || sender.replies[0].ReceiverID != "1001" || sender.replies[0].Text != "你好，我是 AI" {
 		t.Fatalf("replies = %+v", sender.replies)

@@ -711,6 +711,113 @@
   padding: 0 10px;
 }
 
+
+/* ---- Admin LLM providers + token statistics --------------------------- */
+.admin-llm-form {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid #d9dee7;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.admin-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.admin-form-grid label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: #344054;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.admin-form-grid input {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid #c7d1dd;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1f2933;
+  font: inherit;
+}
+
+.admin-form-grid input:disabled {
+  background: #f2f4f7;
+  color: #697586;
+}
+
+.admin-form-wide {
+  grid-column: 1 / -1;
+}
+
+.admin-form-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.admin-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #344054;
+  font-size: 0.88rem;
+}
+
+.admin-checkbox input {
+  width: 16px;
+  height: 16px;
+}
+
+.admin-row-llm {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(56px, 0.25fr) minmax(70px, 0.3fr) minmax(90px, 0.4fr) minmax(150px, 0.6fr);
+}
+
+.admin-row-token {
+  grid-template-columns: minmax(0, 1.2fr) repeat(7, minmax(62px, 0.45fr)) minmax(80px, 0.5fr);
+}
+
+.admin-row-llm small {
+  display: block;
+  margin-top: 2px;
+  color: #697586;
+  font-size: 0.76rem;
+  overflow-wrap: anywhere;
+}
+
+.admin-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-row-actions .admin-secondary-button {
+  min-height: 30px;
+  padding: 0 9px;
+}
+
+.admin-token-filters label {
+  min-width: 140px;
+}
+
+.admin-token-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.admin-token-totals {
+  grid-template-columns: repeat(3, minmax(150px, 1fr));
+}
+
 @media (max-width: 840px) {
   .admin-shell {
     grid-template-columns: 1fr;
@@ -741,7 +848,11 @@
   .admin-row-feedback,
   .admin-row-config,
   .admin-row-secret,
-  .admin-row-secret-key {
+  .admin-row-secret-key,
+  .admin-row-llm,
+  .admin-row-token,
+  .admin-form-grid,
+  .admin-token-totals {
     grid-template-columns: 1fr;
   }
 

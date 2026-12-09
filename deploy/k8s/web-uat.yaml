@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
         - name: web
-          image: ghcr.io/wujunhui99/agents_im/web:profilefix1
+          image: ghcr.io/wujunhui99/agents_im/web:llmadmin1
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"strings"
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/ctxuser"
@@ -19,6 +21,7 @@ import (
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/bootstrap"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/config"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/kube"
+	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/llmstore"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/authclient"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 	adminpb "github.com/wujunhui99/agents_im_protocol/admin/v1"
@@ -52,6 +55,18 @@ type ServiceContext struct {
 	ConfigReaderErr error
 	// ConfigAudit 记录每次配置读取（结构化日志；不新建审计表）。
 	ConfigAudit *audit.Recorder
+	// LLMStore 是 Admin LLM 供应商与 Token 统计的数据层。它使用 api-gateway
+	// 进程自带的 DATABASE_URL（与 UAT schema 一致）；未配置时请求返回 503，
+	// 进程仍可正常启动。
+	LLMStore    *llmstore.Store
+	LLMStoreErr error
+	// LLMWriter 与 ConfigReader 共用同一个 in-cluster 客户端：写 per-provider
+	// Secret、合并 runtime ConfigMap、滚动重启 runtime Deployment。
+	LLMWriter kube.Writer
+	// LLM runtime 应用目标（默认 UAT；由部署环境变量覆盖）。
+	LLMRuntimeDeployment string
+	LLMRuntimeContainer  string
+	LLMRuntimeConfigMap  string
 }
 
 func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceContext, error) {
@@ -83,6 +98,11 @@ func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceCon
 	if configReaderErr != nil {
 		log.Printf("admin config viewer unavailable (not running in-cluster with agents-im-admin): %v", configReaderErr)
 	}
+	llmDB, llmDBErr := llmstore.NewFromEnv(context.Background())
+	if llmDBErr != nil {
+		// Do not log the raw error: a malformed DSN can echo credentials.
+		log.Printf("admin LLM management unavailable (DATABASE_URL missing or unreachable)")
+	}
 
 	if created, err := bootstrap.EnsureAdminAccount(context.Background(), c.AdminBootstrap, userRPC, authRPC); err != nil {
 		return nil, fmt.Errorf("bootstrap admin account: %w", err)
@@ -90,16 +110,47 @@ func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceCon
 		log.Printf("admin bootstrap account ensured for email %q", c.AdminBootstrap.BootstrapEmail())
 	}
 	return &ServiceContext{
-		AdminConn:       cli.Conn(),
-		Config:          c,
-		AdminRPC:        adminRPC,
-		UserRPC:         userRPC,
-		AuthRPC:         authRPC,
-		DeviceAuth:      chainMiddlewares(deviceAuth, adminOnlyMiddleware(adminRPC)),
-		ConfigReader:    configReader,
-		ConfigReaderErr: configReaderErr,
-		ConfigAudit:     audit.NewRecorder(),
+		AdminConn:            cli.Conn(),
+		Config:               c,
+		AdminRPC:             adminRPC,
+		UserRPC:              userRPC,
+		AuthRPC:              authRPC,
+		DeviceAuth:           chainMiddlewares(deviceAuth, adminOnlyMiddleware(adminRPC)),
+		ConfigReader:         configReader,
+		ConfigReaderErr:      configReaderErr,
+		ConfigAudit:          audit.NewRecorder(),
+		LLMStore:             llmDB,
+		LLMStoreErr:          llmDBErr,
+		LLMWriter:            llmWriter(configReader, configReaderErr),
+		LLMRuntimeDeployment: envOr("ADMIN_LLM_RUNTIME_DEPLOYMENT", defaultRuntimeName("agent-runtime")),
+		LLMRuntimeContainer:  envOr("ADMIN_LLM_RUNTIME_CONTAINER", "agent-runtime"),
+		LLMRuntimeConfigMap:  envOr("ADMIN_LLM_RUNTIME_CONFIGMAP", defaultRuntimeName("agent-runtime")),
 	}, nil
+}
+
+// llmWriter returns the Kubernetes writer only when the in-cluster client
+// exists; otherwise the logic layer reports a precise 503.
+func llmWriter(reader *kube.Client, readerErr error) kube.Writer {
+	if readerErr != nil || reader == nil {
+		return nil
+	}
+	return reader
+}
+
+// defaultRuntimeName keeps the UAT suffix explicit instead of letting a
+// production gateway address the UAT workload by accident.
+func defaultRuntimeName(base string) string {
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("AGENTS_IM_ENV")), "uat") {
+		return base + "-uat"
+	}
+	return base
+}
+
+func envOr(key, fallback string) string {
+	if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+		return value
+	}
+	return fallback
 }
 
 func hasRPCClientConfig(conf zrpc.RpcClientConf) bool {

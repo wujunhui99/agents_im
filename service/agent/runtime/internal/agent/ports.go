@@ -15,8 +15,8 @@ type Store interface {
 
 	CreateRun(ctx context.Context, run Run) (bool, error)
 	GetRunByIdempotencyKey(ctx context.Context, key string) (Run, error)
-	MarkRunRunning(ctx context.Context, runID, model string, reserved int64) error
-	MarkRunSucceeded(ctx context.Context, runID string, promptTokens, completionTokens int, charged int64, replyMessageID string) error
+	MarkRunRunning(ctx context.Context, runID, provider, model string, reserved int64) error
+	MarkRunSucceeded(ctx context.Context, runID, provider string, promptTokens, completionTokens, cachedTokens int, charged int64, replyMessageID string) error
 	MarkRunFailed(ctx context.Context, runID, errorText string) error
 	StaleRuns(ctx context.Context, olderThan time.Time) ([]Run, error)
 	HasReplyForRun(ctx context.Context, runID string) (bool, error)

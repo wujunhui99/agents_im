@@ -562,3 +562,40 @@ routes:
     auth:
       required: true
       roles: [admin]
+
+  # ---- admin LLM 供应商管理 + Token 统计（admin 角色；Key 只写 Secret）----
+  - id: admin-llm-list-providers
+    method: GET
+    path: /admin/llm/providers
+    kind: handler
+    handler: admin.list_llm_providers
+    auth:
+      required: true
+      roles: [admin]
+
+  - id: admin-llm-create-provider
+    method: POST
+    path: /admin/llm/providers
+    kind: handler
+    handler: admin.create_llm_provider
+    auth:
+      required: true
+      roles: [admin]
+
+  - id: admin-llm-update-provider
+    method: PUT
+    path: /admin/llm/providers/:id
+    kind: handler
+    handler: admin.update_llm_provider
+    auth:
+      required: true
+      roles: [admin]
+
+  - id: admin-llm-token-stats
+    method: GET
+    path: /admin/llm/token-stats
+    kind: handler
+    handler: admin.llm_token_stats
+    auth:
+      required: true
+      roles: [admin]

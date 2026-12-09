@@ -270,14 +270,14 @@ func (s *Store) GetRunByIdempotencyKey(ctx context.Context, key string) (agent.R
 	var run agent.Run
 	err := s.pool.QueryRow(ctx, `
 select run_id, agent_account_id, conversation_id, trigger_message_id, idempotency_key,
-       status, model, prompt_tokens, completion_tokens, credit_reserved, credit_charged,
-       reply_message_id, error, created_at, updated_at
+       status, provider, model, prompt_tokens, completion_tokens, cached_tokens,
+       credit_reserved, credit_charged, reply_message_id, error, created_at, updated_at
 from agent_runs
 where idempotency_key = $1
 `, key).Scan(
 		&run.RunID, &run.AgentAccountID, &run.ConversationID, &run.TriggerMessageID, &run.IdempotencyKey,
-		&run.Status, &run.Model, &run.PromptTokens, &run.CompletionTokens, &run.CreditReserved,
-		&run.CreditCharged, &run.ReplyMessageID, &run.Error, &run.CreatedAt, &run.UpdatedAt,
+		&run.Status, &run.Provider, &run.Model, &run.PromptTokens, &run.CompletionTokens, &run.CachedTokens,
+		&run.CreditReserved, &run.CreditCharged, &run.ReplyMessageID, &run.Error, &run.CreatedAt, &run.UpdatedAt,
 	)
 	if err != nil {
 		return agent.Run{}, fmt.Errorf("agent-runtime store: load run: %w", err)
@@ -285,37 +285,42 @@ where idempotency_key = $1
 	return run, nil
 }
 
-// MarkRunRunning records the model and reservation before the provider call.
-func (s *Store) MarkRunRunning(ctx context.Context, runID, model string, reserved int64) error {
+// MarkRunRunning records the attempted provider/model and reservation before
+// the provider call, so failed calls are still attributable in token stats.
+func (s *Store) MarkRunRunning(ctx context.Context, runID, provider, model string, reserved int64) error {
 	_, err := s.pool.Exec(ctx, `
 update agent_runs
 set status = 'running',
-    model = $2,
-    credit_reserved = $3,
+    provider = $2,
+    model = $3,
+    credit_reserved = $4,
     started_at = coalesce(started_at, now()),
     updated_at = now()
 where run_id = $1
-`, runID, model, reserved)
+`, runID, provider, model, reserved)
 	if err != nil {
 		return fmt.Errorf("agent-runtime store: mark run running: %w", err)
 	}
 	return nil
 }
 
-// MarkRunSucceeded records token usage, final charge and the reply id.
-func (s *Store) MarkRunSucceeded(ctx context.Context, runID string, promptTokens, completionTokens int, charged int64, replyMessageID string) error {
+// MarkRunSucceeded records the serving provider, unified token usage (including
+// cached prompt tokens), final charge and the reply id.
+func (s *Store) MarkRunSucceeded(ctx context.Context, runID, provider string, promptTokens, completionTokens, cachedTokens int, charged int64, replyMessageID string) error {
 	_, err := s.pool.Exec(ctx, `
 update agent_runs
 set status = 'succeeded',
-    prompt_tokens = $2,
-    completion_tokens = $3,
-    credit_charged = $4,
-    reply_message_id = $5,
+    provider = $2,
+    prompt_tokens = $3,
+    completion_tokens = $4,
+    cached_tokens = $5,
+    credit_charged = $6,
+    reply_message_id = $7,
     error = '',
     finished_at = now(),
     updated_at = now()
 where run_id = $1
-`, runID, promptTokens, completionTokens, charged, replyMessageID)
+`, runID, provider, promptTokens, completionTokens, cachedTokens, charged, replyMessageID)
 	if err != nil {
 		return fmt.Errorf("agent-runtime store: mark run succeeded: %w", err)
 	}
@@ -345,8 +350,8 @@ where run_id = $1
 func (s *Store) StaleRuns(ctx context.Context, olderThan time.Time) ([]agent.Run, error) {
 	rows, err := s.pool.Query(ctx, `
 select run_id, agent_account_id, conversation_id, trigger_message_id, idempotency_key,
-       status, model, prompt_tokens, completion_tokens, credit_reserved, credit_charged,
-       reply_message_id, error, created_at, updated_at
+       status, provider, model, prompt_tokens, completion_tokens, cached_tokens,
+       credit_reserved, credit_charged, reply_message_id, error, created_at, updated_at
 from agent_runs
 where status in ('pending', 'running') and updated_at < $1
 order by created_at asc
@@ -361,8 +366,8 @@ limit 50
 		var run agent.Run
 		if err := rows.Scan(
 			&run.RunID, &run.AgentAccountID, &run.ConversationID, &run.TriggerMessageID, &run.IdempotencyKey,
-			&run.Status, &run.Model, &run.PromptTokens, &run.CompletionTokens, &run.CreditReserved,
-			&run.CreditCharged, &run.ReplyMessageID, &run.Error, &run.CreatedAt, &run.UpdatedAt,
+			&run.Status, &run.Provider, &run.Model, &run.PromptTokens, &run.CompletionTokens, &run.CachedTokens,
+			&run.CreditReserved, &run.CreditCharged, &run.ReplyMessageID, &run.Error, &run.CreatedAt, &run.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}

@@ -61,19 +61,21 @@ const (
 
 // Run is one agent_runs row.
 type Run struct {
-	RunID             string
-	AgentAccountID    string
-	ConversationID    string
-	TriggerMessageID  string
-	IdempotencyKey    string
-	Status            string
-	Model             string
-	PromptTokens      int
-	CompletionTokens  int
-	CreditReserved    int64
-	CreditCharged     int64
-	ReplyMessageID    string
-	Error             string
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	RunID            string
+	AgentAccountID   string
+	ConversationID   string
+	TriggerMessageID string
+	IdempotencyKey   string
+	Status           string
+	Provider         string
+	Model            string
+	PromptTokens     int
+	CompletionTokens int
+	CachedTokens     int
+	CreditReserved   int64
+	CreditCharged    int64
+	ReplyMessageID   string
+	Error            string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }

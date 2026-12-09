@@ -24,14 +24,15 @@ type Processor struct {
 	locks  *lock.Keyed
 	metric Metrics
 
-	agentID       string
-	reserveAmount int64
-	promptPrice   int64
-	compPrice     int64
-	maxReplyRunes int
-	builder       ContextBuilder
-	replyTimeout  time.Duration
-	staleAfter    time.Duration
+	agentID         string
+	defaultProvider string
+	reserveAmount   int64
+	promptPrice     int64
+	compPrice       int64
+	maxReplyRunes   int
+	builder         ContextBuilder
+	replyTimeout    time.Duration
+	staleAfter      time.Duration
 }
 
 // ProcessorConfig configures a Processor.
@@ -43,6 +44,7 @@ type ProcessorConfig struct {
 	MaxRecentMessages int
 	MaxContextChars   int
 	MaxReplyRunes     int
+	DefaultProvider   string
 	ReplyTimeout      time.Duration
 	StaleRunAfter     time.Duration
 }
@@ -80,17 +82,18 @@ func NewProcessor(cfg ProcessorConfig, store Store, credit CreditClient, eng eng
 		cfg.StaleRunAfter = 5 * time.Minute
 	}
 	return &Processor{
-		store:         store,
-		credit:        credit,
-		engine:        eng,
-		sender:        sender,
-		locks:         lock.New(),
-		metric:        metric,
-		agentID:       strings.TrimSpace(cfg.AgentID),
-		reserveAmount: reserve,
-		promptPrice:   promptPrice,
-		compPrice:     compPrice,
-		maxReplyRunes: cfg.MaxReplyRunes,
+		store:           store,
+		credit:          credit,
+		engine:          eng,
+		sender:          sender,
+		locks:           lock.New(),
+		metric:          metric,
+		agentID:         strings.TrimSpace(cfg.AgentID),
+		defaultProvider: strings.ToLower(strings.TrimSpace(cfg.DefaultProvider)),
+		reserveAmount:   reserve,
+		promptPrice:     promptPrice,
+		compPrice:       compPrice,
+		maxReplyRunes:   cfg.MaxReplyRunes,
 		builder: ContextBuilder{
 			MaxMessages: cfg.MaxRecentMessages,
 			MaxChars:    cfg.MaxContextChars,
@@ -184,7 +187,11 @@ func (p *Processor) ProcessConversation(ctx context.Context, pending PendingConv
 			return p.failRun(ctx, run, pending, fmt.Errorf("reserve credit: %w", err))
 		}
 	}
-	if err := p.store.MarkRunRunning(ctx, runID, modelName(profile), reserved); err != nil {
+	attemptProvider := strings.TrimSpace(profile.ModelProvider)
+	if attemptProvider == "" {
+		attemptProvider = p.defaultProvider
+	}
+	if err := p.store.MarkRunRunning(ctx, runID, attemptProvider, modelName(profile), reserved); err != nil {
 		p.refundQuietly(ctx, ownerType, ownerID, runID, reserved)
 		return p.failRun(ctx, run, pending, err)
 	}
@@ -262,7 +269,11 @@ func (p *Processor) ProcessConversation(ctx context.Context, pending PendingConv
 		}
 	}
 
-	if err := p.store.MarkRunSucceeded(ctx, runID, usage.PromptTokens, usage.CompletionTokens, charged, replyID); err != nil {
+	usedProvider := strings.TrimSpace(response.Provider)
+	if usedProvider == "" {
+		usedProvider = attemptProvider
+	}
+	if err := p.store.MarkRunSucceeded(ctx, runID, usedProvider, usage.PromptTokens, usage.CompletionTokens, usage.CachedTokens, charged, replyID); err != nil {
 		log.Printf("agent-runtime: run %s succeeded but state update failed: %v", runID, err)
 	}
 	if err := p.store.AdvanceState(ctx, p.agentID, pending.ConversationID, pending.MaxSeq); err != nil {
@@ -336,7 +347,7 @@ func (p *Processor) RecoverStale(ctx context.Context) {
 			log.Printf("agent-runtime: stale run %s reply check: %v", run.RunID, err)
 			continue
 		} else if hasReply {
-			if err := p.store.MarkRunSucceeded(ctx, run.RunID, run.PromptTokens, run.CompletionTokens, run.CreditCharged, ""); err != nil {
+			if err := p.store.MarkRunSucceeded(ctx, run.RunID, run.Provider, run.PromptTokens, run.CompletionTokens, run.CachedTokens, run.CreditCharged, ""); err != nil {
 				log.Printf("agent-runtime: recover stale run %s: %v", run.RunID, err)
 			}
 			continue

@@ -37,3 +37,78 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: agents-im-config-reader
+---
+# Admin LLM manager: write the per-provider API-key Secret.
+#
+# Least privilege:
+#   * no delete verb anywhere;
+#   * create is namespace-wide because Kubernetes RBAC cannot restrict `create`
+#     by resourceName (a create request carries no name);
+#   * get/update/patch are limited to the per-provider Secret names used by the
+#     Admin UI. A new provider needs its `llm-<id>-api-key` name added here
+#     before its key can be rotated (first save works via create).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agents-im-llm-secret-writer
+  namespace: agents-im
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames:
+      - llm-deepseek-api-key
+      - llm-openai-api-key
+    verbs: ["get", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agents-im-admin-llm-secret-writer
+  namespace: agents-im
+subjects:
+  - kind: ServiceAccount
+    name: agents-im-admin
+    namespace: agents-im
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agents-im-llm-secret-writer
+---
+# Admin LLM manager: apply the active provider to the UAT runtime.
+#
+# Names are fixed in RBAC; the API only ever addresses ADMIN_LLM_RUNTIME_*
+# defaults. Production Deployments/ConfigMaps are not listed and therefore not
+# writable by this ServiceAccount.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agents-im-llm-runtime-applier
+  namespace: agents-im
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames:
+      - agent-runtime-uat
+    verbs: ["get", "update", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames:
+      - agent-runtime-uat
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agents-im-admin-llm-runtime-applier
+  namespace: agents-im
+subjects:
+  - kind: ServiceAccount
+    name: agents-im-admin
+    namespace: agents-im
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agents-im-llm-runtime-applier

@@ -141,6 +141,7 @@ func run() error {
 		MaxContextChars:   cfg.Runtime.MaxContextChars,
 		MaxReplyRunes:     cfg.Runtime.MaxReplyRunes,
 		ReplyTimeout:      cfg.Runtime.ReplyTimeout,
+		DefaultProvider:   cfg.LLM.Provider,
 		StaleRunAfter:     cfg.Runtime.StaleRunAfter,
 	}, storeHandle, creditClient, engineInstance, msgClient, metricSet)
 	if err != nil {

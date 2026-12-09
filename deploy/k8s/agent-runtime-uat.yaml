@@ -31,9 +31,10 @@ data:
   AGENT_RUNTIME_AGENT_FRIEND_REQUESTS_PER_HOUR: "5"
   AGENT_RUNTIME_POLL_INTERVAL: "2s"
   AGENT_RUNTIME_ENABLED: "true"
-  # Mock provider: UAT chain validation only, NOT real AI. Switch to
-  # LLM_PROVIDER=deepseek + LLM_BASE_URL=https://api.deepseek.com +
-  # LLM_MODEL=deepseek-chat and inject LLM_API_KEY via a secret when a key exists.
+  # Provider values below are the mock bootstrap. The Admin UI's LLM manager
+  # overwrites LLM_PROVIDER/LLM_BASE_URL/LLM_MODEL here and points LLM_API_KEY at
+  # the per-provider Secret `llm-<provider-id>-api-key` (data key `api-key`),
+  # then rolls this Deployment. Do not put an API key in this ConfigMap.
   LLM_PROVIDER: "mock"
   LLM_MODEL: "mock-chat"
 ---
@@ -63,7 +64,7 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
         - name: agent-runtime
-          image: "127.0.0.1:30500/agents-im/agent-runtime:uat-runtime5"
+          image: "127.0.0.1:30500/agents-im/agent-runtime:uat-runtime6"
           imagePullPolicy: IfNotPresent
           lifecycle:
             preStop:
@@ -77,6 +78,17 @@ spec:
                 name: agent-runtime-uat
             - secretRef:
                 name: agents-im-secrets-uat
+          env:
+            # Per-provider Secret written only by the Admin LLM manager. Optional
+            # so the mock bootstrap works before the first key is saved; an
+            # explicit env entry overrides any legacy LLM_API_KEY imported by the
+            # envFrom secret above.
+            - name: LLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: llm-deepseek-api-key
+                  key: api-key
+                  optional: true
           ports:
             - name: http
               containerPort: 8095

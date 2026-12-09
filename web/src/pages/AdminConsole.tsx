@@ -9,6 +9,8 @@ import {
   type AdminConfigMapSummary,
   type AdminDashboard,
   type AdminFeedback,
+  type AdminLLMProvider,
+  type AdminLLMProviderSaveResponse,
   type AdminSecretDetail,
   type AdminSecretSummary,
   type AdminTestAccountCreateResponse,
@@ -17,6 +19,8 @@ import {
   type AdminUserDetailResponse,
   type AdminUserFriendsResponse,
   type AdminUserSearchResponse,
+  type AdminTokenStatsGroupBy,
+  type AdminTokenStatsResponse,
 } from '../api/admin';
 import {
   createMediaApi,
@@ -24,13 +28,23 @@ import {
 } from '../api/media';
 import { getLocale, useI18n, type TFunction } from '../i18n';
 
-type AdminView = 'dashboard' | 'conversation' | 'users' | 'feedback' | 'config';
+type AdminView = 'dashboard' | 'conversation' | 'users' | 'feedback' | 'config' | 'llm' | 'tokens';
 
 type FeedbackAttachment = {
   mediaId: string;
   filename: string;
   sizeBytes?: number;
   contentType?: string;
+};
+
+type AdminLLMForm = {
+  id: string;
+  displayName: string;
+  baseUrl: string;
+  model: string;
+  enabled: boolean;
+  isDefault: boolean;
+  apiKey: string;
 };
 
 type AdminConsoleProps = {
@@ -46,6 +60,8 @@ const navItems: Array<{ key: AdminView; labelKey: string }> = [
   { key: 'users', labelKey: 'admin.nav.users' },
   { key: 'feedback', labelKey: 'admin.nav.feedback' },
   { key: 'config', labelKey: 'admin.nav.config' },
+  { key: 'llm', labelKey: 'admin.nav.llm' },
+  { key: 'tokens', labelKey: 'admin.nav.tokens' },
 ];
 
 const CONVERSATION_ID_PLACEHOLDER = 'group:grp_... 或 single:hum_...:hum_...';
@@ -98,6 +114,23 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
   const [configLoaded, setConfigLoaded] = useState(false);
   const [configNotice, setConfigNotice] = useState('');
   const configDetailRef = useRef<HTMLElement | null>(null);
+  const [llmProviders, setLLMProviders] = useState<AdminLLMProvider[]>([]);
+  const [llmActiveId, setLLMActiveId] = useState('');
+  const [llmRuntimeDeployment, setLLMRuntimeDeployment] = useState('');
+  const [llmLoading, setLLMLoading] = useState(false);
+  const [llmLoaded, setLLMLoaded] = useState(false);
+  const [llmError, setLLMError] = useState('');
+  const [llmNotice, setLLMNotice] = useState('');
+  const [llmEditingId, setLLMEditingId] = useState('');
+  const [llmSaving, setLLMSaving] = useState(false);
+  const [llmForm, setLLMForm] = useState<AdminLLMForm>(emptyLLMForm());
+  const [tokenStats, setTokenStats] = useState<AdminTokenStatsResponse | null>(null);
+  const [tokenStatsLoading, setTokenStatsLoading] = useState(false);
+  const [tokenStatsLoaded, setTokenStatsLoaded] = useState(false);
+  const [tokenStatsError, setTokenStatsError] = useState('');
+  const [tokenStatsFrom, setTokenStatsFrom] = useState(() => dayString(new Date()));
+  const [tokenStatsTo, setTokenStatsTo] = useState(() => dayString(new Date()));
+  const [tokenStatsGroupBy, setTokenStatsGroupBy] = useState<AdminTokenStatsGroupBy>('provider');
 
   // 页面标题跟随当前管理页，便于浏览器多标签与自动化区分。
   useEffect(() => {
@@ -183,6 +216,12 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
   useEffect(() => {
     if (activeView === 'config' && !configLoaded && !configLoading) {
       void loadConfig();
+    }
+    if (activeView === 'llm' && !llmLoaded && !llmLoading) {
+      void loadLLMProviders();
+    }
+    if (activeView === 'tokens' && !tokenStatsLoaded && !tokenStatsLoading) {
+      void loadTokenStats();
     }
     // 只在首屏按 URL 直达时触发；后续切 tab 由 switchView 懒加载。
   }, []);
@@ -348,6 +387,12 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
     if (view === 'config' && !configLoaded && !configLoading) {
       void loadConfig();
     }
+    if (view === 'llm' && !llmLoaded && !llmLoading) {
+      void loadLLMProviders();
+    }
+    if (view === 'tokens' && !tokenStatsLoaded && !tokenStatsLoading) {
+      void loadTokenStats();
+    }
   }
 
   async function loadConfig() {
@@ -407,6 +452,137 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
     } catch {
       setConfigNotice('复制失败，请手动选择文本');
     }
+  }
+
+  async function loadLLMProviders() {
+    setLLMLoading(true);
+    setLLMError('');
+    setLLMNotice('');
+    try {
+      const data = await api.listLLMProviders();
+      setLLMProviders(data.items);
+      setLLMActiveId(data.activeId);
+      setLLMRuntimeDeployment(data.runtimeDeployment);
+      setLLMLoaded(true);
+    } catch (error) {
+      setLLMProviders([]);
+      setLLMError(errorMessage(error, 'Could not load LLM providers'));
+    } finally {
+      setLLMLoading(false);
+    }
+  }
+
+  function editLLMProvider(provider: AdminLLMProvider) {
+    setLLMEditingId(provider.id);
+    setLLMForm({
+      id: provider.id,
+      displayName: provider.displayName,
+      baseUrl: provider.baseUrl,
+      model: provider.model,
+      enabled: provider.enabled,
+      isDefault: provider.isDefault,
+      apiKey: '',
+    });
+    setLLMNotice('');
+    setLLMError('');
+  }
+
+  function resetLLMForm() {
+    setLLMEditingId('');
+    setLLMForm(emptyLLMForm());
+    setLLMNotice('');
+    setLLMError('');
+  }
+
+  async function saveLLMProvider(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const request = {
+      id: llmForm.id.trim().toLowerCase(),
+      displayName: llmForm.displayName.trim(),
+      baseUrl: llmForm.baseUrl.trim(),
+      model: llmForm.model.trim(),
+      enabled: llmForm.enabled,
+      isDefault: llmForm.isDefault,
+      apiKey: llmForm.apiKey.trim() || undefined,
+    };
+    if (!request.id || !request.model || !request.baseUrl) {
+      setLLMError('Provider id、Base URL 和 model 必填');
+      return;
+    }
+    setLLMSaving(true);
+    setLLMError('');
+    setLLMNotice('');
+    try {
+      const data: AdminLLMProviderSaveResponse = llmEditingId
+        ? await api.updateLLMProvider(llmEditingId, request)
+        : await api.createLLMProvider(request);
+      setLLMEditingId(data.provider.id);
+      setLLMForm({
+        id: data.provider.id,
+        displayName: data.provider.displayName,
+        baseUrl: data.provider.baseUrl,
+        model: data.provider.model,
+        enabled: data.provider.enabled,
+        isDefault: data.provider.isDefault,
+        apiKey: '',
+      });
+      await loadLLMProviders();
+      setLLMNotice(data.applyMessage || '供应商已保存');
+    } catch (error) {
+      setLLMError(errorMessage(error, 'Could not save LLM provider'));
+    } finally {
+      setLLMSaving(false);
+    }
+  }
+
+  async function toggleLLMProvider(provider: AdminLLMProvider) {
+    setLLMSaving(true);
+    setLLMError('');
+    setLLMNotice('');
+    try {
+      const data = await api.updateLLMProvider(provider.id, {
+        id: provider.id,
+        displayName: provider.displayName,
+        baseUrl: provider.baseUrl,
+        model: provider.model,
+        enabled: !provider.enabled,
+        isDefault: provider.isDefault,
+        apiKey: undefined,
+      });
+      await loadLLMProviders();
+      setLLMNotice(data.applyMessage || (provider.enabled ? '供应商已禁用' : '供应商已启用'));
+    } catch (error) {
+      setLLMError(errorMessage(error, 'Could not update LLM provider'));
+    } finally {
+      setLLMSaving(false);
+    }
+  }
+
+  async function loadTokenStats() {
+    setTokenStatsLoading(true);
+    setTokenStatsError('');
+    try {
+      const data = await api.getLLMTokenStats({
+        from: tokenStatsFrom,
+        to: tokenStatsTo,
+        groupBy: tokenStatsGroupBy,
+      });
+      setTokenStats(data);
+      setTokenStatsLoaded(true);
+    } catch (error) {
+      setTokenStats(null);
+      setTokenStatsError(errorMessage(error, 'Could not load token statistics'));
+    } finally {
+      setTokenStatsLoading(false);
+    }
+  }
+
+  function setTokenPreset(days: number) {
+    const today = new Date();
+    const from = new Date(today);
+    from.setDate(from.getDate() - (days - 1));
+    setTokenStatsFrom(dayString(from));
+    setTokenStatsTo(dayString(today));
   }
 
   return (
@@ -503,6 +679,41 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
             },
             detailRef: configDetailRef,
           })}
+        {activeView === 'llm' &&
+          renderLLM({
+            providers: llmProviders,
+            activeId: llmActiveId,
+            runtimeDeployment: llmRuntimeDeployment,
+            loading: llmLoading,
+            saving: llmSaving,
+            error: llmError,
+            notice: llmNotice,
+            editingId: llmEditingId,
+            form: llmForm,
+            setForm: setLLMForm,
+            onReload: loadLLMProviders,
+            onEdit: editLLMProvider,
+            onToggle: toggleLLMProvider,
+            onReset: resetLLMForm,
+            onSubmit: saveLLMProvider,
+          })}
+        {activeView === 'tokens' &&
+          renderTokenStats({
+            stats: tokenStats,
+            loading: tokenStatsLoading,
+            error: tokenStatsError,
+            from: tokenStatsFrom,
+            to: tokenStatsTo,
+            groupBy: tokenStatsGroupBy,
+            setFrom: setTokenStatsFrom,
+            setTo: setTokenStatsTo,
+            setGroupBy: setTokenStatsGroupBy,
+            onPreset: setTokenPreset,
+            onSubmit: (event) => {
+              event.preventDefault();
+              void loadTokenStats();
+            },
+          })}
         {activeView === 'feedback' &&
           renderFeedback({
             t,
@@ -536,6 +747,12 @@ function initialAdminViewFromPath(): AdminView {
   }
   if (pathname === '/admin/config' || pathname.startsWith('/admin/config/')) {
     return 'config';
+  }
+  if (pathname === '/admin/llm' || pathname.startsWith('/admin/llm/')) {
+    return 'llm';
+  }
+  if (pathname === '/admin/tokens' || pathname.startsWith('/admin/tokens/')) {
+    return 'tokens';
   }
   return 'dashboard';
 }
@@ -1451,6 +1668,334 @@ function renderConfig({
             </div>
           )}
         </section>
+      ) : null}
+    </div>
+  );
+}
+
+function emptyLLMForm(): AdminLLMForm {
+  return {
+    id: 'deepseek',
+    displayName: 'DeepSeek',
+    baseUrl: 'https://api.deepseek.com',
+    model: 'deepseek-chat',
+    enabled: true,
+    isDefault: true,
+    apiKey: '',
+  };
+}
+
+function dayString(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function formatTokens(value: number): string {
+  return new Intl.NumberFormat('en-US').format(value);
+}
+
+function renderLLM({
+  providers,
+  activeId,
+  runtimeDeployment,
+  loading,
+  saving,
+  error,
+  notice,
+  editingId,
+  form,
+  setForm,
+  onReload,
+  onEdit,
+  onToggle,
+  onReset,
+  onSubmit,
+}: {
+  providers: AdminLLMProvider[];
+  activeId: string;
+  runtimeDeployment: string;
+  loading: boolean;
+  saving: boolean;
+  error: string;
+  notice: string;
+  editingId: string;
+  form: AdminLLMForm;
+  setForm: (form: AdminLLMForm) => void;
+  onReload: () => void;
+  onEdit: (provider: AdminLLMProvider) => void;
+  onToggle: (provider: AdminLLMProvider) => void;
+  onReset: () => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+}) {
+  return (
+    <div className="admin-page admin-llm-page">
+      <header className="admin-page-header">
+        <div>
+          <h2>LLM 管理</h2>
+          <p className="admin-page-copy">
+            API Key 只写不读：保存到 <code>llm-&lt;provider-id&gt;-api-key</code> Secret，页面只显示
+            masked（last4）。保存后自动更新 <code>{runtimeDeployment || 'agent-runtime-uat'}</code> 并滚动重启。
+          </p>
+        </div>
+        <button type="button" className="admin-secondary-button" onClick={onReload} disabled={loading}>
+          <RefreshCw aria-hidden="true" size={16} />
+          刷新
+        </button>
+      </header>
+
+      {notice ? <p className="admin-status" role="status">{notice}</p> : null}
+      {error ? <p className="admin-error">{error}</p> : null}
+
+      <form className="admin-llm-form" onSubmit={onSubmit}>
+        <div className="admin-form-grid">
+          <label>
+            <span>Provider ID</span>
+            <input
+              value={form.id}
+              onChange={(event) => setForm({ ...form, id: event.target.value })}
+              placeholder="deepseek"
+              disabled={Boolean(editingId)}
+            />
+          </label>
+          <label>
+            <span>显示名称</span>
+            <input
+              value={form.displayName}
+              onChange={(event) => setForm({ ...form, displayName: event.target.value })}
+              placeholder="DeepSeek"
+            />
+          </label>
+          <label>
+            <span>Base URL</span>
+            <input
+              value={form.baseUrl}
+              onChange={(event) => setForm({ ...form, baseUrl: event.target.value })}
+              placeholder="https://api.deepseek.com"
+            />
+          </label>
+          <label>
+            <span>Model</span>
+            <input
+              value={form.model}
+              onChange={(event) => setForm({ ...form, model: event.target.value })}
+              placeholder="deepseek-chat"
+            />
+          </label>
+          <label className="admin-form-wide">
+            <span>API Key {editingId ? '（留空表示保持不变）' : ''}</span>
+            <input
+              type="password"
+              value={form.apiKey}
+              onChange={(event) => setForm({ ...form, apiKey: event.target.value })}
+              placeholder={editingId ? '留空表示保持现有 key' : 'sk-...（只写不读）'}
+              autoComplete="new-password"
+              spellCheck={false}
+            />
+          </label>
+        </div>
+        <div className="admin-form-actions">
+          <label className="admin-checkbox">
+            <input
+              type="checkbox"
+              checked={form.enabled}
+              onChange={(event) => setForm({ ...form, enabled: event.target.checked })}
+            />
+            启用
+          </label>
+          <label className="admin-checkbox">
+            <input
+              type="checkbox"
+              checked={form.isDefault}
+              onChange={(event) => setForm({ ...form, isDefault: event.target.checked })}
+            />
+            默认
+          </label>
+          <button type="submit" className="admin-primary-button" disabled={saving}>
+            {saving ? '保存中…' : editingId ? '保存修改' : '新增供应商'}
+          </button>
+          {editingId ? (
+            <button type="button" className="admin-secondary-button" onClick={onReset} disabled={saving}>
+              取消编辑
+            </button>
+          ) : null}
+        </div>
+      </form>
+
+      {loading ? <p className="admin-status">Loading LLM providers</p> : null}
+      {!loading && !error && providers.length === 0 ? (
+        <section className="admin-empty admin-config-empty" aria-label="Empty LLM provider list">
+          <Settings2 aria-hidden="true" size={24} />
+          <div>
+            <h3>暂无 LLM 供应商</h3>
+            <p>填写 DeepSeek key 后保存；没有 key 时 runtime 继续使用 mock。</p>
+          </div>
+        </section>
+      ) : null}
+      {!loading && providers.length > 0 ? (
+        <div className="admin-table" role="table" aria-label="LLM provider list">
+          <TableHeader
+            className="admin-row-llm"
+            labels={['Provider', 'Model / Base URL', '默认', '状态', 'API Key', '操作']}
+          />
+          {providers.map((provider) => (
+            <div className="admin-row admin-row-static admin-row-llm" role="row" key={provider.id}>
+              <span role="cell">
+                <code>{provider.id}</code>
+                <small>{provider.displayName}</small>
+                {provider.id === activeId ? <small>runtime active</small> : null}
+              </span>
+              <span role="cell">
+                <code>{provider.model}</code>
+                <small>{provider.baseUrl || '—'}</small>
+              </span>
+              <span role="cell">{provider.isDefault ? '默认' : '—'}</span>
+              <span role="cell">{provider.enabled ? '已启用' : '已禁用'}</span>
+              <span role="cell"><code>{provider.keyMasked || '未配置'}</code></span>
+              <span role="cell" className="admin-row-actions">
+                <button type="button" className="admin-secondary-button" onClick={() => onEdit(provider)}>
+                  编辑
+                </button>
+                <button
+                  type="button"
+                  className="admin-secondary-button"
+                  onClick={() => onToggle(provider)}
+                  disabled={saving}
+                >
+                  {provider.enabled ? '禁用' : '启用'}
+                </button>
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function renderTokenStats({
+  stats,
+  loading,
+  error,
+  from,
+  to,
+  groupBy,
+  setFrom,
+  setTo,
+  setGroupBy,
+  onPreset,
+  onSubmit,
+}: {
+  stats: AdminTokenStatsResponse | null;
+  loading: boolean;
+  error: string;
+  from: string;
+  to: string;
+  groupBy: AdminTokenStatsGroupBy;
+  setFrom: (value: string) => void;
+  setTo: (value: string) => void;
+  setGroupBy: (value: AdminTokenStatsGroupBy) => void;
+  onPreset: (days: number) => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+}) {
+  const totals = stats?.totals;
+  const cards = totals
+    ? [
+        { label: '调用次数', value: formatTokens(totals.calls) },
+        { label: '成功 / 失败', value: `${formatTokens(totals.succeeded)} / ${formatTokens(totals.failed)}` },
+        { label: 'Prompt tokens', value: formatTokens(totals.promptTokens) },
+        { label: 'Completion tokens', value: formatTokens(totals.completionTokens) },
+        { label: 'Cached tokens', value: formatTokens(totals.cachedTokens) },
+        { label: '积分消耗', value: totals.credits },
+      ]
+    : [];
+  return (
+    <div className="admin-page admin-token-page">
+      <header className="admin-page-header">
+        <div>
+          <h2>Token 统计</h2>
+          <p className="admin-page-copy">
+            直接聚合 <code>agent_runs</code>：调用次数、成功/失败、prompt/completion/cached tokens 与积分消耗。
+          </p>
+        </div>
+      </header>
+
+      <form className="admin-inline-form admin-token-filters" onSubmit={onSubmit}>
+        <label>
+          <span>From</span>
+          <input type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
+        </label>
+        <label>
+          <span>To</span>
+          <input type="date" value={to} onChange={(event) => setTo(event.target.value)} />
+        </label>
+        <label>
+          <span>分组</span>
+          <select
+            value={groupBy}
+            onChange={(event) => setGroupBy(event.target.value as AdminTokenStatsGroupBy)}
+          >
+            <option value="provider">provider</option>
+            <option value="model">model</option>
+            <option value="agent">agent</option>
+          </select>
+        </label>
+        <button type="submit" className="admin-primary-button" disabled={loading}>
+          <RefreshCw aria-hidden="true" size={16} />
+          查询
+        </button>
+        <div className="admin-token-presets">
+          <button type="button" className="admin-secondary-button" onClick={() => onPreset(1)}>今日</button>
+          <button type="button" className="admin-secondary-button" onClick={() => onPreset(7)}>近 7 天</button>
+          <button type="button" className="admin-secondary-button" onClick={() => onPreset(30)}>近 30 天</button>
+        </div>
+      </form>
+
+      {loading ? <p className="admin-status">Loading token statistics</p> : null}
+      {error ? <p className="admin-error">{error}</p> : null}
+
+      {!loading && !error && totals ? (
+        <section className="admin-stat-grid admin-token-totals" aria-label="Token totals">
+          {cards.map((card) => (
+            <article className="admin-stat-card" key={card.label}>
+              <span>{card.label}</span>
+              <strong>{card.value}</strong>
+            </article>
+          ))}
+        </section>
+      ) : null}
+
+      {!loading && !error && stats && stats.items.length === 0 ? (
+        <section className="admin-empty admin-config-empty" aria-label="Empty token stats">
+          <Database aria-hidden="true" size={24} />
+          <div>
+            <h3>该时间范围没有 token 数据</h3>
+            <p>没有数据时统计保持空态；发送一条 Agent 消息后再查询。</p>
+          </div>
+        </section>
+      ) : null}
+
+      {!loading && !error && stats && stats.items.length > 0 ? (
+        <div className="admin-table" role="table" aria-label="Token stats table">
+          <TableHeader
+            className="admin-row-token"
+            labels={['分组', '调用', '成功', '失败', 'Prompt', 'Completion', 'Cached', 'Total', '积分']}
+          />
+          {stats.items.map((item) => (
+            <div className="admin-row admin-row-static admin-row-token" role="row" key={item.groupKey || 'unknown'}>
+              <span role="cell"><code>{item.groupKey || '(unknown)'}</code></span>
+              <span role="cell">{formatTokens(item.calls)}</span>
+              <span role="cell">{formatTokens(item.succeeded)}</span>
+              <span role="cell">{formatTokens(item.failed)}</span>
+              <span role="cell">{formatTokens(item.promptTokens)}</span>
+              <span role="cell">{formatTokens(item.completionTokens)}</span>
+              <span role="cell">{formatTokens(item.cachedTokens)}</span>
+              <span role="cell">{formatTokens(item.totalTokens)}</span>
+              <span role="cell">{item.credits}</span>
+            </div>
+          ))}
+        </div>
       ) : null}
     </div>
   );

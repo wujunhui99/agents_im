@@ -188,6 +188,76 @@ export type AdminSecretDetail = {
   keys: AdminSecretKey[];
 };
 
+export type AdminLLMProvider = {
+  id: string;
+  displayName: string;
+  baseUrl: string;
+  model: string;
+  enabled: boolean;
+  isDefault: boolean;
+  secretName: string;
+  /** Only "****<last4>" is ever returned; the full key is write-only. */
+  keyMasked: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type AdminLLMProviderListResponse = {
+  items: AdminLLMProvider[];
+  activeId: string;
+  runtimeDeployment: string;
+  runtimeConfigMap: string;
+};
+
+export type AdminLLMProviderSaveRequest = {
+  id: string;
+  displayName?: string;
+  baseUrl: string;
+  model: string;
+  enabled: boolean;
+  isDefault: boolean;
+  /** Empty on edit means "keep the current key". */
+  apiKey?: string;
+};
+
+export type AdminLLMProviderSaveResponse = {
+  provider: AdminLLMProvider;
+  applied: boolean;
+  applyMessage: string;
+};
+
+export type AdminTokenStatsGroupBy = 'provider' | 'model' | 'agent';
+
+export type AdminTokenStatsBucket = {
+  groupKey: string;
+  calls: number;
+  succeeded: number;
+  failed: number;
+  pending: number;
+  promptTokens: number;
+  completionTokens: number;
+  cachedTokens: number;
+  totalTokens: number;
+  credits: string;
+};
+
+export type AdminTokenStatsResponse = {
+  from: string;
+  to: string;
+  groupBy: AdminTokenStatsGroupBy;
+  totals: AdminTokenStatsBucket;
+  items: AdminTokenStatsBucket[];
+};
+
+export type AdminTokenStatsRequest = {
+  from?: string;
+  to?: string;
+  groupBy?: AdminTokenStatsGroupBy;
+  provider?: string;
+  model?: string;
+  agent?: string;
+};
+
 export type AdminApi = {
   getDashboard: () => Promise<AdminDashboard>;
   getConversationMessages: (conversationId: string) => Promise<AdminConversationMessagesResponse>;
@@ -203,6 +273,10 @@ export type AdminApi = {
   getConfigMap: (name: string) => Promise<AdminConfigMapDetail>;
   listSecrets: () => Promise<AdminSecretListResponse>;
   getSecret: (name: string) => Promise<AdminSecretDetail>;
+  listLLMProviders: () => Promise<AdminLLMProviderListResponse>;
+  createLLMProvider: (request: AdminLLMProviderSaveRequest) => Promise<AdminLLMProviderSaveResponse>;
+  updateLLMProvider: (id: string, request: AdminLLMProviderSaveRequest) => Promise<AdminLLMProviderSaveResponse>;
+  getLLMTokenStats: (request?: AdminTokenStatsRequest) => Promise<AdminTokenStatsResponse>;
 };
 
 export function createAdminApi(api: ApiClient = createApiClient()): AdminApi {
@@ -259,6 +333,26 @@ export function createAdminApi(api: ApiClient = createApiClient()): AdminApi {
     },
     getSecret(name) {
       return api.get<AdminSecretDetail>(`/admin/config/secrets/${encodeURIComponent(name)}`);
+    },
+    listLLMProviders() {
+      return api.get<AdminLLMProviderListResponse>('/admin/llm/providers');
+    },
+    createLLMProvider(request) {
+      return api.post<AdminLLMProviderSaveResponse>('/admin/llm/providers', request);
+    },
+    updateLLMProvider(id, request) {
+      return api.put<AdminLLMProviderSaveResponse>(`/admin/llm/providers/${encodeURIComponent(id)}`, request);
+    },
+    getLLMTokenStats(request = {}) {
+      const params = new URLSearchParams();
+      if (request.from) params.set('from', request.from);
+      if (request.to) params.set('to', request.to);
+      if (request.groupBy) params.set('groupBy', request.groupBy);
+      if (request.provider) params.set('provider', request.provider);
+      if (request.model) params.set('model', request.model);
+      if (request.agent) params.set('agent', request.agent);
+      const query = params.toString();
+      return api.get<AdminTokenStatsResponse>(`/admin/llm/token-stats${query ? `?${query}` : ''}`);
     },
   };
 }
