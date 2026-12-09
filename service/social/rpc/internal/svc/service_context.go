@@ -27,8 +27,11 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	return &ServiceContext{
 		Config: c,
 		// 两个域共用同一个 Postgres DataSource；各自的 svc 只构造本域的 model。
-		Friends: friendssvc.NewServiceContext(friendsconfig.Config{DataSource: c.DataSource}),
-		Groups:  groupssvc.NewServiceContext(groupsconfig.Config{DataSource: c.DataSource}),
+		Friends: friendssvc.NewServiceContext(friendsconfig.Config{
+			DataSource:                c.DataSource,
+			FriendRequestLimitPerHour: c.FriendRequestLimitPerHour,
+		}),
+		Groups: groupssvc.NewServiceContext(groupsconfig.Config{DataSource: c.DataSource}),
 		// 组织子域共享同一个 Postgres，但保留独立 model/svc；成员上限配置从聚合配置注入。
 		Organizations: organizationssvc.NewServiceContext(organizationsconfig.Config{
 			DataSource:        c.DataSource,

@@ -3,7 +3,9 @@ package logic
 import (
 	"context"
 	"errors"
+	"time"
 
+	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
 	"github.com/wujunhui99/agents_im/service/social/rpc/internal/friends/model"
 	"github.com/wujunhui99/agents_im/service/social/rpc/internal/friends/svc"
@@ -28,6 +30,20 @@ func (l *AddFriendLogic) AddFriend(in *friends.AddFriendRequest) (*friends.AddFr
 	userID, friendID, err := resolveFriendshipPair(l.ctx, l.svcCtx, in.GetUserId(), in.GetFriendId())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
+	}
+
+	// 限流：同一账号每滚动小时最多发起 N 次好友请求（默认 20），防止 Agent/脚本
+	// 批量扫用户目录。计数含已存在关系的 created_at 重置，重复骚扰同一人也计入。
+	limit := l.svcCtx.Config.FriendRequestLimitPerHour
+	if limit <= 0 {
+		limit = 20
+	}
+	recent, err := l.svcCtx.FriendshipModel.CountCreatedSince(l.ctx, userID, time.Now().Add(-time.Hour))
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	if recent >= int64(limit) {
+		return nil, rpcerror.ToStatus(apperror.RateLimited("friend request rate limit exceeded"))
 	}
 
 	var row *model.Friendships

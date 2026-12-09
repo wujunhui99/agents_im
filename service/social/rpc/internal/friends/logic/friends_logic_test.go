@@ -57,6 +57,7 @@ func (f *fakeDirectory) AccountPublicIDs(_ context.Context, internalIDs []string
 // --- fake model（仅实现被测路径用到的方法，内嵌接口兜底其余）---
 
 type fakeFriendshipsModel struct {
+	recentCount int64
 	model.FriendshipsModel
 	rows map[string]*model.Friendships // account|friend -> row
 }
@@ -131,6 +132,10 @@ func (f *fakeFriendshipsModel) MarkAcceptedDeleted(_ context.Context, accountID,
 		return &c, nil
 	}
 	return nil, model.ErrNotFound
+}
+
+func (f *fakeFriendshipsModel) CountCreatedSince(context.Context, string, time.Time) (int64, error) {
+	return f.recentCount, nil
 }
 
 func (f *fakeFriendshipsModel) MarkAcceptedDeletedSilent(_ context.Context, accountID, friendID string) error {
@@ -433,5 +438,19 @@ func TestUnknownPublicUserReturnsNotFound(t *testing.T) {
 	})
 	if err == nil || codeOf(t, err) != codes.NotFound {
 		t.Fatalf("err = %v, want NotFound", err)
+	}
+}
+
+func TestAddFriendRateLimitRejectsBulkRequests(t *testing.T) {
+	ctx := context.Background()
+	model := newFakeModel()
+	model.recentCount = 20
+	svcCtx := newSvc(model)
+	_, err := NewAddFriendLogic(ctx, svcCtx).AddFriend(&friends.AddFriendRequest{UserId: "agent", FriendId: "victim"})
+	if err == nil {
+		t.Fatal("expected rate-limit error")
+	}
+	if code := codeOf(t, err); code != codes.ResourceExhausted {
+		t.Fatalf("code = %v, want ResourceExhausted", code)
 	}
 }

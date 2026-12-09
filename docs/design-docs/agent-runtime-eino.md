@@ -1,6 +1,10 @@
 # Agent Runtime Eino Boundary
 
-Status: Accepted
+Status: Superseded by [agent-internal-runtime.md](./agent-internal-runtime.md)
+
+> Historical: this document describes the retired `internal/agentruntime`
+> contract. The current implementation is `service/agent/runtime`; see the new
+> document for identity, inbox, credit and deployment decisions.
 
 ## Background
 

@@ -1,0 +1,118 @@
+# UAT-only deployment for the internal Agent runtime.
+#
+# Production is intentionally NOT changed by this file. Apply it by hand:
+#
+#   kubectl apply -f deploy/k8s/agent-runtime-uat.yaml
+#
+# The Agent account/profile is created by cmd/agent-seed on the UAT schema
+# (search_path=uat); its ids are non-secret and live in the ConfigMap below.
+# Re-run the seed with new values and update this ConfigMap when rotating it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agent-runtime-uat
+  namespace: agents-im
+data:
+  AGENTS_IM_ENV: "uat"
+  # Filled by cmd/agent-seed (account_id + agt_ public id).
+  AGENT_RUNTIME_AGENT_ACCOUNT_ID: "123993172702604288"
+  AGENT_RUNTIME_AGENT_PUBLIC_ID: "agt_38OJVllDgu5zU3i9QOmjYO"
+  AGENT_RUNTIME_AGENT_EMAIL: "helper@internal.local"
+  # UAT-only service names (the shared agents-im-config points at production).
+  AGENT_RUNTIME_MSG_RPC_ADDR: "msg-rpc-uat.agents-im.svc.cluster.local:9098"
+  AGENT_RUNTIME_SOCIAL_RPC_ADDR: "social-rpc-uat.agents-im.svc.cluster.local:9092"
+  AGENT_RUNTIME_CREDIT_URL: "http://credit-uat.agents-im.svc.cluster.local:8092"
+  AGENT_RUNTIME_CREDIT_ENABLED: "true"
+  AGENT_RUNTIME_CREDIT_CURRENCY: "USD"
+  AGENT_RUNTIME_RESERVE_CREDITS: "5.0000"
+  AGENT_RUNTIME_PRICE_PER_1K_PROMPT: "0.5000"
+  AGENT_RUNTIME_PRICE_PER_1K_COMPLETION: "1.5000"
+  AGENT_RUNTIME_AUTO_ACCEPT_FRIENDS: "true"
+  AGENT_RUNTIME_AGENT_FRIEND_REQUESTS_PER_HOUR: "5"
+  AGENT_RUNTIME_POLL_INTERVAL: "2s"
+  AGENT_RUNTIME_ENABLED: "true"
+  # Mock provider: UAT chain validation only, NOT real AI. Switch to
+  # LLM_PROVIDER=deepseek + LLM_BASE_URL=https://api.deepseek.com +
+  # LLM_MODEL=deepseek-chat and inject LLM_API_KEY via a secret when a key exists.
+  LLM_PROVIDER: "mock"
+  LLM_MODEL: "mock-chat"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-runtime-uat
+  namespace: agents-im
+  labels:
+    app: agent-runtime-uat
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  minReadySeconds: 10
+  selector:
+    matchLabels:
+      app: agent-runtime-uat
+  template:
+    metadata:
+      labels:
+        app: agent-runtime-uat
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: agent-runtime
+          image: "127.0.0.1:30500/agents-im/agent-runtime:uat-runtime5"
+          imagePullPolicy: IfNotPresent
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
+          args: []
+          envFrom:
+            - configMapRef:
+                name: agents-im-config
+            - configMapRef:
+                name: agent-runtime-uat
+            - secretRef:
+                name: agents-im-secrets-uat
+          ports:
+            - name: http
+              containerPort: 8095
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-runtime-uat
+  namespace: agents-im
+  labels:
+    app: agent-runtime-uat
+spec:
+  type: ClusterIP
+  selector:
+    app: agent-runtime-uat
+  ports:
+    - name: http
+      port: 8095
+      targetPort: http
