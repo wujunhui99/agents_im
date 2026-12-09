@@ -248,7 +248,8 @@ select %s as group_key,
        coalesce(sum(completion_tokens), 0)::bigint,
        coalesce(sum(cached_tokens), 0)::bigint,
        coalesce(sum(prompt_tokens + completion_tokens), 0)::bigint,
-       coalesce(sum(credit_charged), 0)::text
+       -- credit_charged is stored in 1/10000 credit units; Admin exposes credits.
+       round(coalesce(sum(credit_charged), 0) / 10000.0, 4)::text
 from agent_runs
 where created_at >= $1 and created_at < $2
   and ($3 = '' or provider = $3)
@@ -283,7 +284,8 @@ select count(*)::bigint,
        coalesce(sum(completion_tokens), 0)::bigint,
        coalesce(sum(cached_tokens), 0)::bigint,
        coalesce(sum(prompt_tokens + completion_tokens), 0)::bigint,
-       coalesce(sum(credit_charged), 0)::text
+       -- credit_charged is stored in 1/10000 credit units; Admin exposes credits.
+       round(coalesce(sum(credit_charged), 0) / 10000.0, 4)::text
 from agent_runs
 where created_at >= $1 and created_at < $2
   and ($3 = '' or provider = $3)

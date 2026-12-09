@@ -29,6 +29,7 @@ type Processor struct {
 	reserveAmount   int64
 	promptPrice     int64
 	compPrice       int64
+	now             func() time.Time
 	maxReplyRunes   int
 	builder         ContextBuilder
 	replyTimeout    time.Duration
@@ -93,6 +94,7 @@ func NewProcessor(cfg ProcessorConfig, store Store, credit CreditClient, eng eng
 		reserveAmount:   reserve,
 		promptPrice:     promptPrice,
 		compPrice:       compPrice,
+		now:             time.Now,
 		maxReplyRunes:   cfg.MaxReplyRunes,
 		builder: ContextBuilder{
 			MaxMessages: cfg.MaxRecentMessages,
@@ -232,7 +234,15 @@ func (p *Processor) ProcessConversation(ctx context.Context, pending PendingConv
 	if usage.PromptTokens == 0 && usage.CompletionTokens == 0 {
 		usage = EstimateUsage(window.SystemPrompt, window.Messages, replyText)
 	}
-	actual := billing.Cost(usage.PromptTokens, usage.CompletionTokens, p.promptPrice, p.compPrice)
+	rate := billing.Rate{
+		CacheHitPer1K:   p.promptPrice,
+		CacheMissPer1K:  p.promptPrice,
+		CompletionPer1K: p.compPrice,
+	}
+	if deepSeekRate, ok := billing.RatesFor(attemptProvider, modelName(profile), p.now()); ok {
+		rate = deepSeekRate
+	}
+	actual := rate.Cost(usage.PromptTokens, usage.CompletionTokens, usage.CachedTokens)
 	settlement := billing.Settle(reserved, actual)
 
 	// Send first: a reply that never reached the IM pipeline must refund in full.
