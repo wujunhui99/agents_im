@@ -243,7 +243,10 @@ func (p *Processor) ProcessConversation(ctx context.Context, pending PendingConv
 		return finished
 	}
 
-	charged := settlement.Charged
+	charged := int64(0)
+	if p.credit != nil {
+		charged = settlement.Charged
+	}
 	if p.credit != nil && settlement.Extra > 0 {
 		if err := p.credit.ChargeExtra(ctx, ownerType, ownerID, runID, billing.FormatAmount4(settlement.Extra)); err != nil {
 			// Under-billing is visible in logs/metrics; never fail a delivered

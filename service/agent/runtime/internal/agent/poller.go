@@ -21,6 +21,7 @@ type Poller struct {
 	enabled        bool
 	autoAccept     bool
 	friendAccepter FriendAccepter
+	lastRecovery   time.Time
 }
 
 // FriendAccepter accepts incoming friend requests for the Agent. An internal
@@ -86,6 +87,13 @@ func (p *Poller) pollOnce(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
+	// Recover abandoned runs on a timer, not only when the inbox is empty: a
+	// stuck pending/running run keeps its conversation in the pending list, so an
+	// "only when idle" recovery would never fire.
+	if time.Since(p.lastRecovery) >= time.Minute {
+		p.processor.RecoverStale(ctx)
+		p.lastRecovery = time.Now()
+	}
 	if p.autoAccept && p.friendAccepter != nil {
 		if accepted, err := p.friendAccepter.AcceptIncoming(ctx, p.processor.AgentID()); err != nil {
 			log.Printf("agent-runtime: auto-accept friend requests: %v", err)
@@ -105,10 +113,5 @@ func (p *Poller) pollOnce(ctx context.Context) {
 		if err := p.processor.ProcessConversation(ctx, conversation); err != nil {
 			log.Printf("agent-runtime: conversation %s: %v", conversation.ConversationID, err)
 		}
-	}
-	// Opportunistic stale recovery keeps a single crashed run from blocking a
-	// conversation after the poller loop itself survived.
-	if len(pending) == 0 {
-		p.processor.RecoverStale(ctx)
 	}
 }

@@ -62,7 +62,7 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
         - name: agent-runtime
-          image: "127.0.0.1:30500/agents-im/agent-runtime:uat-runtime2"
+          image: "127.0.0.1:30500/agents-im/agent-runtime:uat-runtime3"
           imagePullPolicy: IfNotPresent
           lifecycle:
             preStop:

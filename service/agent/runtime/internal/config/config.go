@@ -253,8 +253,11 @@ func (c Config) Resolve() (Config, error) {
 		if c.Credit.BaseURL == "" {
 			return c, errors.New("agent-runtime: AGENT_RUNTIME_CREDIT_URL is required when credit is enabled")
 		}
-		if c.Credit.InternalToken == "" && c.Credit.AdminToken == "" {
-			return c, errors.New("agent-runtime: CREDIT_INTERNAL_TOKEN (spend) or CREDIT_ADMIN_TOKEN (refund) is required when credit is enabled")
+		if c.Credit.InternalToken == "" {
+			return c, errors.New("agent-runtime: CREDIT_INTERNAL_TOKEN (spend) is required when credit is enabled")
+		}
+		if c.Credit.AdminToken == "" {
+			return c, errors.New("agent-runtime: CREDIT_ADMIN_TOKEN (refund grant) is required when credit is enabled")
 		}
 	}
 	if _, err := billing.ParseAmount4(c.Credit.ReserveAmount); err != nil {
