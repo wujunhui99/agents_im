@@ -1,4 +1,4 @@
--- 042_passkey_credentials.sql — Passkey / WebAuthn 登录凭证。
+-- 043_passkey_credentials.sql — Passkey / WebAuthn 登录凭证。
 --
 -- 目标：在 auth 域增加 RP 自有的通行密钥能力，复用现有 JWT + 活跃会话签发，
 -- 不新建会话体系、不引入身份 SaaS、不做「匿名 Passkey 即创建账号」。
@@ -24,7 +24,7 @@
 -- 回滚（先关闭 PASSKEY_ENABLED 并回滚应用，再执行）：
 --   drop table if exists passkey_credentials;
 --   drop table if exists passkey_accounts;
--- 回滚只删除 042 新增对象，accounts/auth_credentials/会话数据不受影响；已签发的
+-- 回滚只删除 043 新增对象，accounts/auth_credentials/会话数据不受影响；已签发的
 -- JWT 仍按既有 TTL/单设备会话合同处理。
 
 -- ---------------------------------------------------------------------------

@@ -56,7 +56,7 @@ web (React)
   会在 `GOTOOLCHAIN=local` 的构建环境里引入额外工具链下载风险。
 - 前端使用 `@simplewebauthn/browser@14.2.0`（锁定精确版本，动态 import）。
 
-### 数据模型（迁移 042）
+### 数据模型（迁移 043）
 
 `passkey_accounts (account_id, rp_id, user_handle, created_at)`
 
