@@ -15,6 +15,8 @@ type PasskeySettingsProps = {
   passkeyApi?: PasskeyApi;
   /** 测试注入 feature flag；未传时读取 /features。 */
   featureEnabled?: boolean;
+  /** Hide the duplicate title/description when rendered inside a Modal. */
+  hideHeader?: boolean;
 };
 
 type Notice = { kind: 'success' | 'error'; message: string };
@@ -23,7 +25,7 @@ type Notice = { kind: 'success' | 'error'; message: string };
  * 「我的 → 通行密钥」管理卡片：添加、列表、重命名、撤销。
  * 最后一个凭证保护由服务端兜底，前端在无其它登录方式时提前禁用撤销。
  */
-export function PasskeySettings({ passkeyApi, featureEnabled }: PasskeySettingsProps) {
+export function PasskeySettings({ passkeyApi, featureEnabled, hideHeader = false }: PasskeySettingsProps) {
   const { t, formatDate, translateError } = useI18n();
   const [supported] = useState(() => isPasskeySupported());
   const [enabled, setEnabled] = useState<boolean | null>(featureEnabled ?? null);
@@ -158,26 +160,42 @@ export function PasskeySettings({ passkeyApi, featureEnabled }: PasskeySettingsP
   const onlyCredentialWithoutFallback = credentials.length === 1 && !fallbackAvailable;
 
   return (
-    <Card className="passkey-card" variant="elevated">
-      <header className="passkey-header">
-        <div className="passkey-heading">
-          <div>
-            <h2>{t('me.passkey.title')}</h2>
-            <p>{t('me.passkey.helper')}</p>
+    <Card className={hideHeader ? 'passkey-card passkey-card-embedded' : 'passkey-card'} variant="elevated">
+      {hideHeader ? (
+        supported ? (
+          <div className="passkey-modal-toolbar">
+            <Button
+              variant="outlined"
+              size="small"
+              className="passkey-add"
+              onClick={handleAdd}
+              disabled={loading || busyAction !== null}
+            >
+              {busyAction === 'add' ? t('me.passkey.adding') : t('me.passkey.add')}
+            </Button>
           </div>
-        </div>
-        {supported ? (
-          <Button
-            variant="outlined"
-            size="small"
-            className="passkey-add"
-            onClick={handleAdd}
-            disabled={loading || busyAction !== null}
-          >
-            {busyAction === 'add' ? t('me.passkey.adding') : t('me.passkey.add')}
-          </Button>
-        ) : null}
-      </header>
+        ) : null
+      ) : (
+        <header className="passkey-header">
+          <div className="passkey-heading">
+            <div>
+              <h2>{t('me.passkey.title')}</h2>
+              <p>{t('me.passkey.helper')}</p>
+            </div>
+          </div>
+          {supported ? (
+            <Button
+              variant="outlined"
+              size="small"
+              className="passkey-add"
+              onClick={handleAdd}
+              disabled={loading || busyAction !== null}
+            >
+              {busyAction === 'add' ? t('me.passkey.adding') : t('me.passkey.add')}
+            </Button>
+          ) : null}
+        </header>
+      )}
 
       {!supported ? (
         <p className="passkey-empty" role="status">
