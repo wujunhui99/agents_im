@@ -132,3 +132,46 @@ UAT uses dedicated OAuth clients, not the production ones:
 
 Client secrets live only in the server-side secret `agents-im-secrets-uat`
 as `GOOGLE_CLIENT_SECRET` / `GITHUB_CLIENT_SECRET`. Never commit them.
+
+## Google OIDC egress
+
+The Seoul cluster reaches `accounts.google.com`, `oauth2.googleapis.com` and
+`www.googleapis.com` directly, so both environments must leave
+`GOOGLE_FETCH_PROXY` empty. `cimd.agtim.xyz` (the old CIMD fetch proxy worker)
+has no public DNS record any more. Pointing `GOOGLE_FETCH_PROXY` at it makes
+every `/auth/google/start` fail during OIDC discovery with
+`dial tcp: lookup cimd.agtim.xyz ... no such host`, which the API reports as
+`SERVICE_UNAVAILABLE` / `google login provider is unavailable`.
+
+Check the live Deployments after applying manifests:
+
+```bash
+kubectl -n agents-im get deploy oauth oauth-uat \
+  -o jsonpath='{range .items[*]}{.metadata.name}: {range .spec.template.spec.containers[0].env[?(@.name=="GOOGLE_FETCH_PROXY")]}{.value}{end}{"\n"}{end}'
+```
+
+If either Deployment still has the old proxy env, the deploy owner removes it
+(this triggers a normal rolling update):
+
+```bash
+kubectl -n agents-im set env deploy/oauth GOOGLE_FETCH_PROXY- GOOGLE_FETCH_SECRET-
+kubectl -n agents-im set env deploy/oauth-uat GOOGLE_FETCH_PROXY- GOOGLE_FETCH_SECRET-
+```
+
+Production uses its own OAuth client
+(`771247481758-l3p445ff8pb0o9vmqn9ngpbra3vth4tu.apps.googleusercontent.com`) with
+redirect URI `https://agtim.xyz/auth/google/callback`. Both redirect URIs must
+exist in the corresponding Google Cloud Console client. If Google shows
+`redirect_uri_mismatch`, add the exact URI there; this repository cannot change
+Google Console.
+
+Verify after rollout (expect `302` and a `Location` on `accounts.google.com`):
+
+```bash
+curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' https://uat.agtim.xyz/auth/google/start
+curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' https://agtim.xyz/auth/google/start
+```
+
+The oauth service logs the real provider error, keyed by the response
+`trace_id`, e.g. `google oauth: start: provider unavailable
+(reason=oidc_discovery): ...`. It never logs the client secret.
