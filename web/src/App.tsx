@@ -998,7 +998,7 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
 
   return (
     <main className="app-shell auth-app-shell" aria-label={t('auth.page.aria')}>
-      <section className="phone-frame auth-frame">
+      <section className="phone-frame auth-frame auth-frame-form">
         <div className="auth-hero">
           <Avatar label={<ShieldCheck size={30} />} color="green" size="large" />
           <div className="auth-hero-copy">
@@ -1014,7 +1014,11 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
                     ? t('auth.register.title')
                     : t('auth.login.title')}
             </h1>
-            {isReset ? <p className="auth-hint">{t('auth.reset.description')}</p> : null}
+            {isReset ? (
+              <p className="auth-hint">{t('auth.reset.description')}</p>
+            ) : adminMode ? null : (
+              <p className="auth-hint auth-hero-description">{t('auth.hero.description')}</p>
+            )}
           </div>
         </div>
 

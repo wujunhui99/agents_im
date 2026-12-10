@@ -1,12 +1,37 @@
-.auth-frame {
+/*
+ * Auth pages own the whole viewport. `.auth-app-shell` cancels the app shell's
+ * 28px grid padding + centering, which used to push a fixed-height frame past
+ * the viewport and clip the top of the form on desktop.
+ */
+.auth-app-shell {
+  display: block;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 0;
+  background: var(--md-sys-color-surface-container);
+}
+
+.auth-app-shell > .auth-frame {
+  /* Higher specificity than `.phone-frame` on purpose: auth pages grow with
+     their content instead of inheriting the capped phone-shell height. */
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-width: 520px;
-  margin: 0 auto;
-  min-height: 0;
-  padding: 64px 28px 28px;
+  max-width: none;
+  min-height: 100vh;
+  min-height: 100dvh;
+  height: auto;
+  max-height: none;
+  margin: 0;
+  padding:
+    calc(24px + env(safe-area-inset-top))
+    20px
+    calc(28px + env(safe-area-inset-bottom));
+  overflow-x: hidden;
   overflow-y: auto;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
   background:
     linear-gradient(180deg, rgba(182, 241, 217, 0.55), transparent 280px),
     var(--md-sys-color-surface-container);
@@ -16,7 +41,18 @@
   display: flex;
   align-items: center;
   gap: var(--md-space-4);
-  margin-bottom: 34px;
+  margin-bottom: 28px;
+}
+
+.auth-hero-copy {
+  min-width: 0;
+}
+
+.auth-hero-description {
+  max-width: 34ch;
+  margin-top: 10px;
+  font-size: var(--md-type-size-14);
+  line-height: var(--md-line-height-normal);
 }
 
 .auth-hero h1 {
@@ -25,6 +61,7 @@
   font-size: var(--md-type-size-24);
   line-height: var(--md-line-height-tight);
   letter-spacing: 0;
+  overflow-wrap: anywhere;
 }
 
 .auth-kicker {
@@ -190,6 +227,21 @@
   gap: var(--md-space-3);
 }
 
+.auth-method-switch {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-full);
+  background: var(--md-sys-color-surface-container-high, var(--md-sys-color-surface));
+}
+
+.auth-method-switch .md-button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+
 /* Passkey 登录入口：与邮箱/密码表单并列，不自动提交、不触发 OTP。 */
 .auth-passkey {
   display: flex;
@@ -326,26 +378,65 @@
   width: 100%;
 }
 
-/* Desktop sign-in: two columns, the form never falls to the viewport bottom. */
+/*
+ * Tablet: one centred column, but still a full-height page rather than the
+ * phone shell's fixed-height card. The 900px breakpoint switches to the
+ * two-column desktop layout.
+ */
+@media (min-width: 521px) and (max-width: 899px) {
+  .auth-app-shell > .auth-frame {
+    max-width: 560px;
+    margin: 0 auto;
+    padding:
+      calc(40px + env(safe-area-inset-top))
+      32px
+      calc(40px + env(safe-area-inset-bottom));
+  }
+
+  .auth-hero {
+    margin-bottom: 32px;
+  }
+}
+
+/*
+ * Desktop sign-in: the whole viewport is a two-column surface. The brand /
+ * security column takes the remaining width, the form column stays 420–520px,
+ * and `align-content: start` keeps the top of the form on screen when the
+ * content is taller than the viewport (it scrolls instead of being clipped).
+ */
 @media (min-width: 900px) {
-  .auth-frame {
-    max-width: 980px;
+  /* Non-form auth pages (OAuth callback/complete, agent auth) keep a readable
+     centred column instead of stretching their short content full-bleed. */
+  .auth-app-shell > .auth-frame:not(.auth-frame-form) {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: clamp(40px, 6vh, 72px) 32px;
+    background:
+      linear-gradient(110deg, rgba(182, 241, 217, 0.58), transparent 58%),
+      var(--md-sys-color-surface-container);
+  }
+
+  .auth-app-shell > .auth-frame.auth-frame-form {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 420px);
+    max-width: none;
+    grid-template-columns: minmax(0, 1fr) clamp(420px, 34vw, 520px);
     grid-template-areas:
       "hero form"
       "hero passkey"
       "hero oauth"
       "hero switch";
-    align-content: center;
+    align-content: start;
     align-items: start;
-    gap: 0 var(--space-8);
-    padding: var(--space-8) clamp(24px, 5vw, 56px);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--md-elevation-frame);
+    gap: 0 clamp(40px, 6vw, 100px);
+    padding: clamp(40px, 6vh, 72px) clamp(32px, 7vw, 120px);
+    border-radius: 0;
+    box-shadow: none;
+    background:
+      linear-gradient(110deg, rgba(182, 241, 217, 0.58), transparent 58%),
+      var(--md-sys-color-surface-container);
   }
 
-  .auth-hero {
+  .auth-frame.auth-frame-form .auth-hero {
     grid-area: hero;
     flex-direction: column;
     align-items: flex-start;
@@ -353,28 +444,33 @@
     align-self: stretch;
     gap: var(--space-4);
     margin-bottom: 0;
-    padding-right: var(--space-8);
+    padding: var(--space-4) var(--space-8) var(--space-4) 0;
     border-right: 1px solid rgba(113, 122, 117, 0.16);
   }
 
-  .auth-hero h1 {
+  .auth-frame.auth-frame-form .auth-hero h1 {
     font-size: var(--md-type-size-32);
     line-height: var(--md-line-height-tight);
   }
 
-  .auth-form {
+  .auth-frame.auth-frame-form .auth-hero-description {
+    margin-top: var(--space-4);
+    font-size: var(--md-type-size-16);
+  }
+
+  .auth-frame.auth-frame-form .auth-form {
     grid-area: form;
   }
 
-  .auth-passkey {
+  .auth-frame.auth-frame-form .auth-passkey {
     grid-area: passkey;
   }
 
-  .auth-oauth {
+  .auth-frame.auth-frame-form .auth-oauth {
     grid-area: oauth;
   }
 
-  .auth-switch {
+  .auth-frame.auth-frame-form .auth-switch {
     grid-area: switch;
     justify-content: flex-start;
     margin-top: 0;
@@ -417,24 +513,42 @@
   font-weight: var(--md-type-weight-medium);
 }
 
+/*
+ * "Signed in on another device" notice: a compact inline banner, not a full
+ * red error card. It wraps gracefully on narrow screens without growing tall.
+ */
 .auth-kicked {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-error), transparent 70%);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--md-sys-color-error-container), white 30%);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "message action"
+    "hint action";
+  align-items: center;
+  gap: 2px 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-error), transparent 76%);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--md-sys-color-error-container), white 55%);
 }
 
 .auth-kicked p {
+  grid-area: message;
   margin: 0;
   color: var(--md-sys-color-on-surface);
-  font-size: var(--md-type-size-14);
+  font-size: var(--md-type-size-13);
+  line-height: 1.35;
 }
 
 .auth-kicked .auth-hint {
+  grid-area: hint;
+  margin: 0;
   color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-12);
+}
+
+.auth-kicked .md-button {
+  grid-area: action;
+  min-height: 32px;
+  padding: 0 10px;
   font-size: var(--md-type-size-12);
 }
