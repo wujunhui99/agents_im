@@ -99,7 +99,7 @@ export function PasskeySecurityItem({ passkeyApi }: { passkeyApi?: PasskeyApi })
           void load();
         }}
       >
-        <PasskeySettings passkeyApi={api} featureEnabled={enabled === true} />
+        <PasskeySettings passkeyApi={api} featureEnabled={enabled === true} hideHeader />
       </Modal>
     </li>
   );

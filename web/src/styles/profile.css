@@ -1229,3 +1229,16 @@
     gap: var(--space-8);
   }
 }
+
+.passkey-card-embedded {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+.passkey-modal-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--space-2);
+}
