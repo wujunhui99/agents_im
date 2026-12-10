@@ -39,6 +39,12 @@ var (
 		idempotencyKey:  "agent-reset-email-code-",
 		cooldownMessage: "agent password reset email code was sent too recently",
 	}
+	loginEmailCode = emailCodeTemplate{
+		purpose:         model.EmailVerificationPurposeLogin,
+		subject:         "AgenticIM 登录验证码",
+		idempotencyKey:  "auth-login-email-code-",
+		cooldownMessage: "login email code was sent too recently",
+	}
 )
 
 // sendEmailCode 生成并发送一次性验证码，写 auth_email_verification_tokens。

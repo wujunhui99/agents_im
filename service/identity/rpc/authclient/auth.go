@@ -20,6 +20,9 @@ type (
 	EnsureTestCredentialRequest      = auth.EnsureTestCredentialRequest
 	EnsureTestCredentialResponse     = auth.EnsureTestCredentialResponse
 	LoginRequest                     = auth.LoginRequest
+	LoginEmailCodeRequest            = auth.LoginEmailCodeRequest
+	LoginEmailCodeResponse           = auth.LoginEmailCodeResponse
+	LoginWithEmailCodeRequest        = auth.LoginWithEmailCodeRequest
 	RegisterRequest                  = auth.RegisterRequest
 	RegisterAgentRequest             = auth.RegisterAgentRequest
 	RegisterAgentResponse            = auth.RegisterAgentResponse
@@ -100,6 +103,19 @@ func NewPasswordAuth(cli zrpc.Client) PasswordAuth {
 	return &defaultAuth{cli: cli}
 }
 
+// LoginAuth is the email-code login RPC surface. It is declared separately from
+// Auth so existing fakes stay compatible; *defaultAuth implements both. The
+// product only exposes it through the password-reset flow, not as a login tab.
+type LoginAuth interface {
+	SendLoginEmailCode(ctx context.Context, in *LoginEmailCodeRequest, opts ...grpc.CallOption) (*LoginEmailCodeResponse, error)
+	LoginWithEmailCode(ctx context.Context, in *LoginWithEmailCodeRequest, opts ...grpc.CallOption) (*AuthResponse, error)
+}
+
+// NewLoginAuth returns the email-code login surface over the same connection.
+func NewLoginAuth(cli zrpc.Client) LoginAuth {
+	return &defaultAuth{cli: cli}
+}
+
 // AgentAuth 是 Agent 身份 RPC 面。与 Auth 分开声明，避免给既有 fake/实现
 // 增加方法而破坏兼容；*defaultAuth 同时实现两者。
 type AgentAuth interface {
@@ -137,6 +153,16 @@ func (m *defaultAuth) Register(ctx context.Context, in *RegisterRequest, opts ..
 func (m *defaultAuth) Login(ctx context.Context, in *LoginRequest, opts ...grpc.CallOption) (*AuthResponse, error) {
 	client := auth.NewAuthClient(m.cli.Conn())
 	return client.Login(ctx, in, opts...)
+}
+
+func (m *defaultAuth) SendLoginEmailCode(ctx context.Context, in *LoginEmailCodeRequest, opts ...grpc.CallOption) (*LoginEmailCodeResponse, error) {
+	client := auth.NewAuthClient(m.cli.Conn())
+	return client.SendLoginEmailCode(ctx, in, opts...)
+}
+
+func (m *defaultAuth) LoginWithEmailCode(ctx context.Context, in *LoginWithEmailCodeRequest, opts ...grpc.CallOption) (*AuthResponse, error) {
+	client := auth.NewAuthClient(m.cli.Conn())
+	return client.LoginWithEmailCode(ctx, in, opts...)
 }
 
 func (m *defaultAuth) ValidateToken(ctx context.Context, in *ValidateTokenRequest, opts ...grpc.CallOption) (*ValidateTokenResponse, error) {

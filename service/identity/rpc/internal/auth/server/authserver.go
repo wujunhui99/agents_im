@@ -38,6 +38,16 @@ func (s *AuthServer) Login(ctx context.Context, in *auth.LoginRequest) (*auth.Au
 	return l.Login(in)
 }
 
+func (s *AuthServer) SendLoginEmailCode(ctx context.Context, in *auth.LoginEmailCodeRequest) (*auth.LoginEmailCodeResponse, error) {
+	l := logic.NewSendLoginEmailCodeLogic(ctx, s.svcCtx)
+	return l.SendLoginEmailCode(in)
+}
+
+func (s *AuthServer) LoginWithEmailCode(ctx context.Context, in *auth.LoginWithEmailCodeRequest) (*auth.AuthResponse, error) {
+	l := logic.NewLoginWithEmailCodeLogic(ctx, s.svcCtx)
+	return l.LoginWithEmailCode(in)
+}
+
 func (s *AuthServer) ValidateToken(ctx context.Context, in *auth.ValidateTokenRequest) (*auth.ValidateTokenResponse, error) {
 	l := logic.NewValidateTokenLogic(ctx, s.svcCtx)
 	return l.ValidateToken(in)

@@ -105,6 +105,8 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 
 		// auth domain (login/register/email-code/validate public; change password requires auth).
 		{"auth.login", auth.LoginHandler(authCtx)},
+		{"auth.send_login_email_code", auth.SendLoginEmailCodeHandler(authCtx)},
+		{"auth.login_with_email_code", auth.LoginWithEmailCodeHandler(authCtx)},
 		{"auth.register", auth.RegisterHandler(authCtx)},
 		{"auth.request_registration_email_code", auth.RequestRegistrationEmailCodeHandler(authCtx)},
 		{"auth.validate_token", auth.ValidateTokenHandler(authCtx)},
