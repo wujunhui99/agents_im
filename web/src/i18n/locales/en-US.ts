@@ -566,7 +566,7 @@ export const enUS = {
   'contacts.action.retry': 'Try again',
   'auth.login.forgotPassword': 'Forgot password?',
   'auth.reset.title': 'Reset password',
-  'auth.reset.kicker': 'Account recovery',
+  'auth.reset.kicker': 'Security',
   'auth.reset.description': 'Verify your email with a code, then choose a new password.',
   'auth.reset.sendCode': 'Send sign-in code',
   'auth.reset.resend': 'Resend',

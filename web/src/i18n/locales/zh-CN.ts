@@ -568,7 +568,7 @@ export const zhCN = {
   'contacts.action.retry': '重试',
   'auth.login.forgotPassword': '忘记密码？',
   'auth.reset.title': '重置密码',
-  'auth.reset.kicker': '账号找回',
+  'auth.reset.kicker': '安全设置',
   'auth.reset.description': '用邮箱验证码确认身份后设置新密码。',
   'auth.reset.sendCode': '发送登录验证码',
   'auth.reset.resend': '重新发送',
