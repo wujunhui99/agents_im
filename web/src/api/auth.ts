@@ -41,6 +41,8 @@ export type AuthApi = {
   requestRegistrationEmailCode(email: string): Promise<RegistrationEmailCodeData>;
   sendLoginEmailCode(email: string): Promise<LoginEmailCodeData>;
   loginWithEmailCode(email: string, code: string): Promise<AuthResponse>;
+  /** Set a new password with the Bearer token from a fresh email-code login. */
+  resetPassword(password: string, token: string): Promise<unknown>;
   exchangeGoogle(code: string): Promise<AuthResponse>;
   exchangeGitHub(code: string): Promise<AuthResponse>;
 };
@@ -78,6 +80,9 @@ export function createAuthApi(api: ApiClient = createApiClient()): AuthApi {
         { email, code },
         { auth: false },
       );
+    },
+    resetPassword(password, token) {
+      return api.post('/auth/password', { password }, { token });
     },
     exchangeGoogle(code) {
       return api.post<AuthResponse>('/auth/google/exchange', { code }, { auth: false });

@@ -18,7 +18,7 @@
 .admin-kicker {
   margin: 0 0 6px;
   color: #52606d;
-  font-size: 0.78rem;
+  font-size: var(--md-type-size-12);
   text-transform: uppercase;
   letter-spacing: 0;
 }
@@ -31,13 +31,13 @@
 }
 
 .admin-sidebar h1 {
-  font-size: 1.35rem;
+  font-size: var(--md-type-size-24);
 }
 
 .admin-account {
   margin: 6px 0 0;
   color: #52606d;
-  font-size: 0.85rem;
+  font-size: var(--md-type-size-14);
   overflow-wrap: anywhere;
 }
 
@@ -50,7 +50,7 @@
 
 .admin-message-meta code {
   color: #0f6b45;
-  font-size: 0.78rem;
+  font-size: var(--md-type-size-12);
 }
 
 .admin-nav {
@@ -63,7 +63,7 @@
 .admin-secondary-button,
 .admin-row {
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font: inherit;
   cursor: pointer;
 }
@@ -98,7 +98,7 @@
 }
 
 .admin-page-header h2 {
-  font-size: 1.4rem;
+  font-size: var(--md-type-size-24);
 }
 
 .admin-stat-grid {
@@ -111,7 +111,7 @@
 .admin-detail-panel {
   background: #ffffff;
   border: 1px solid #d9dee7;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 
 .admin-stat-card {
@@ -128,11 +128,11 @@
 
 .admin-stat-card span {
   color: #52606d;
-  font-size: 0.85rem;
+  font-size: var(--md-type-size-14);
 }
 
 .admin-stat-card strong {
-  font-size: 1.8rem;
+  font-size: var(--md-type-size-32);
 }
 
 .admin-dashboard-recent {
@@ -170,8 +170,8 @@
   border-color: #c7d1dd;
   background: #eef4f8;
   color: #344054;
-  font-size: 0.78rem;
-  font-weight: 700;
+  font-size: var(--md-type-size-12);
+  font-weight: var(--md-type-weight-semibold);
   text-transform: uppercase;
   letter-spacing: 0.02em;
 }
@@ -200,7 +200,7 @@
 }
 
 .admin-row-static {
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 
 .admin-row-conversation {
@@ -228,7 +228,7 @@
 .admin-inline-form input {
   min-height: 42px;
   border: 1px solid #a7b0bf;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   padding: 0 12px;
   font: inherit;
   background: #ffffff;
@@ -240,7 +240,7 @@
 .admin-textarea-field textarea {
   min-height: 42px;
   border: 1px solid #a7b0bf;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   padding: 0 12px;
   font: inherit;
   color: #1f2933;
@@ -295,8 +295,8 @@
 
 .admin-link {
   color: #176b4d;
-  font-size: 0.85rem;
-  font-weight: 650;
+  font-size: var(--md-type-size-14);
+  font-weight: var(--md-type-weight-semibold);
   overflow-wrap: anywhere;
 }
 
@@ -310,7 +310,7 @@
 .admin-error {
   margin: 0;
   padding: 12px 14px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 
 .admin-status {
@@ -338,7 +338,7 @@
 .admin-message-row {
   background: #ffffff;
   border: 1px solid #d9dee7;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   padding: 12px;
   display: grid;
   gap: 8px;
@@ -379,7 +379,7 @@
   flex-wrap: wrap;
   padding: 14px;
   border: 1px solid #d9dee7;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: #ffffff;
 }
 
@@ -393,8 +393,8 @@
   gap: 7px;
   min-width: min(360px, 100%);
   color: #344054;
-  font-size: 0.88rem;
-  font-weight: 650;
+  font-size: var(--md-type-size-14);
+  font-weight: var(--md-type-weight-semibold);
 }
 
 .admin-select-field > span,
@@ -413,11 +413,11 @@
   min-height: 26px;
   display: inline-flex;
   align-items: center;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   padding: 0 10px;
   background: #eef4f8;
   color: #344054;
-  font-size: 0.78rem;
+  font-size: var(--md-type-size-12);
   font-weight: 750;
 }
 
@@ -461,7 +461,7 @@
 
 .admin-feedback-empty h3 {
   color: #1f2933;
-  font-size: 1rem;
+  font-size: var(--md-type-size-16);
 }
 
 .admin-feedback-detail {
@@ -503,7 +503,7 @@
 .admin-feedback-attachments h4 {
   margin: 0;
   color: #1f2933;
-  font-size: 0.95rem;
+  font-size: var(--md-type-size-16);
 }
 
 .admin-feedback-attachment-grid {
@@ -519,7 +519,7 @@
   align-content: start;
   padding: 10px;
   border: 1px solid #d9dee7;
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: #f8fafc;
   color: #1f2933;
   text-decoration: none;
@@ -527,14 +527,14 @@
 
 .admin-feedback-attachment-card:hover {
   border-color: #0f6b45;
-  box-shadow: 0 10px 24px rgba(15, 107, 69, 0.12);
+  box-shadow: var(--md-elevation-level2);
 }
 
 .admin-feedback-attachment-card img {
   width: 100%;
   height: 120px;
   object-fit: cover;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: #e4e7ec;
 }
 
@@ -542,7 +542,7 @@
   min-height: 120px;
   display: grid;
   place-items: center;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: #e4e7ec;
   color: #52606d;
 }
@@ -562,7 +562,7 @@
   padding: 4px;
   width: fit-content;
   border: 1px solid #d9dee7;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: #ffffff;
 }
 
@@ -604,7 +604,7 @@
 
 .admin-config-empty h3 {
   color: #1f2933;
-  font-size: 1rem;
+  font-size: var(--md-type-size-16);
 }
 
 .admin-row-config {
@@ -648,7 +648,7 @@
   align-items: center;
   padding: 9px 10px;
   border: 1px solid #d9dee7;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: #ffffff;
 }
 
@@ -657,8 +657,8 @@
   border-color: #c7d1dd;
   background: #eef4f8;
   color: #344054;
-  font-size: 0.78rem;
-  font-weight: 700;
+  font-size: var(--md-type-size-12);
+  font-weight: var(--md-type-weight-semibold);
   text-transform: uppercase;
   letter-spacing: 0.02em;
 }
@@ -676,7 +676,7 @@
   color: #1f2933;
   font: inherit;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.82rem;
+  font-size: var(--md-type-size-12);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -690,7 +690,7 @@
   display: inline-block;
   margin-top: 4px;
   color: #697586;
-  font-size: 0.78rem;
+  font-size: var(--md-type-size-12);
 }
 
 .admin-config-warning {
@@ -700,10 +700,10 @@
   align-items: center;
   gap: 8px;
   border: 1px solid #f3d38a;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: #fffaeb;
   color: #7a4a00;
-  font-size: 0.88rem;
+  font-size: var(--md-type-size-14);
 }
 
 .admin-config-copy {
@@ -718,7 +718,7 @@
   gap: 14px;
   padding: 16px;
   border: 1px solid #d9dee7;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: #ffffff;
 }
 
@@ -733,7 +733,7 @@
   gap: 6px;
   min-width: 0;
   color: #344054;
-  font-size: 0.82rem;
+  font-size: var(--md-type-size-12);
   font-weight: 600;
 }
 
@@ -742,7 +742,7 @@
   min-height: 36px;
   padding: 0 10px;
   border: 1px solid #c7d1dd;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: #ffffff;
   color: #1f2933;
   font: inherit;
@@ -766,7 +766,7 @@
 
 .admin-field-hint {
   color: #697586;
-  font-size: 0.78rem;
+  font-size: var(--md-type-size-12);
   font-weight: 400;
   line-height: 1.4;
 }
@@ -774,12 +774,12 @@
 .admin-llm-advanced {
   padding: 10px 12px;
   border: 1px dashed #c7d1dd;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 
 .admin-llm-advanced summary {
   color: #344054;
-  font-size: 0.86rem;
+  font-size: var(--md-type-size-14);
   font-weight: 600;
   cursor: pointer;
 }
@@ -810,7 +810,7 @@
   align-items: center;
   gap: 6px;
   color: #344054;
-  font-size: 0.88rem;
+  font-size: var(--md-type-size-14);
 }
 
 .admin-checkbox input {
@@ -830,7 +830,7 @@
   display: block;
   margin-top: 2px;
   color: #697586;
-  font-size: 0.76rem;
+  font-size: var(--md-type-size-12);
   overflow-wrap: anywhere;
 }
 
@@ -902,4 +902,96 @@
     min-width: 0;
     grid-template-columns: 1fr;
   }
+}
+
+/* ── Brand alignment with the toC app ──────────────────────────────────── */
+/* The console is internal, but it shares the Agents IM type, color and
+   interaction tokens so it never looks like a separate product. */
+.admin-shell {
+  font-family: var(--md-type-font-family);
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-background);
+}
+
+.admin-sidebar {
+  background: var(--md-sys-color-surface-container-low);
+  border-right-color: var(--md-sys-color-outline-variant);
+}
+
+.admin-kicker {
+  color: var(--md-sys-color-primary);
+  font-size: var(--md-type-size-12);
+  font-weight: var(--md-type-weight-semibold);
+}
+
+.admin-sidebar h1 {
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-type-size-24);
+  font-weight: var(--md-type-weight-semibold);
+}
+
+.admin-account {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-12);
+}
+
+.admin-nav-button {
+  border-radius: var(--radius-md);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-14);
+  min-height: var(--touch-target-min);
+}
+
+.admin-nav-button.active,
+.admin-nav-button:hover {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.admin-primary-button {
+  min-height: var(--touch-target-min);
+  border-radius: var(--radius-full);
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+  font-weight: var(--md-type-weight-semibold);
+}
+
+.admin-secondary-button {
+  min-height: var(--touch-target-min);
+  border-radius: var(--radius-full);
+  border: 1px solid var(--md-sys-color-outline);
+  color: var(--md-sys-color-primary);
+  background: transparent;
+}
+
+.admin-shell :focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.admin-shell :where(input, select, textarea) {
+  min-height: var(--touch-target-min);
+  border-radius: var(--radius-md);
+}
+
+.admin-message-meta code {
+  color: var(--md-sys-color-primary);
+  font-size: var(--md-type-size-12);
+}
+
+.admin-brand {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.admin-brand-logo {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-md);
+  color: var(--md-sys-color-on-primary);
+  background: var(--md-sys-color-primary);
 }

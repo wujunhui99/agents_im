@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { KeyRound, LockKeyhole, ScanFace, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fingerprint, KeyRound, ScanFace, ShieldCheck } from 'lucide-react';
 import { createApiClient } from '../api/client';
 import { fetchFeatureFlags } from '../api/features';
 import { createPasskeyApi } from '../api/passkey';
 import { readStoredSession } from '../auth/session';
-import { Button } from '../components/ui/Button';
+import { Button } from './ui/Button';
+import { Modal } from './ui/Modal';
 import { useI18n } from '../i18n';
 import { isPasskeyCancelled, isPasskeySupported, runPasskeyRegistration } from '../utils/passkey';
 
@@ -20,6 +21,9 @@ function dismissKey(accountId: string): string {
  * its own: the browser prompt only opens after the user presses the button.
  * It is hidden for users who already have a credential, who opted out, or
  * whose browser doesn't support WebAuthn.
+ *
+ * `evaluatedRef` makes the one-shot marker immune to React StrictMode's
+ * double effect invocation: the marker is consumed only once per mount.
  */
 export function PasskeyLoginPrompt() {
   const { t, translateError } = useI18n();
@@ -29,12 +33,26 @@ export function PasskeyLoginPrompt() {
   const [busy, setBusy] = useState(false);
   const [dontAsk, setDontAsk] = useState(false);
   const [error, setError] = useState('');
+  const evaluatedRef = useRef(false);
+  const mountedRef = useRef(true);
+  const createButtonRef = useRef<HTMLButtonElement | null>(null);
   const api = useMemo(
     () => createPasskeyApi(createApiClient({ getToken: () => readStoredSession()?.token })),
     [],
   );
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (evaluatedRef.current) {
+      return;
+    }
+    evaluatedRef.current = true;
     // Consume the one-shot marker written by persistSession. This is what makes
     // the prompt "after login" rather than "on every reload with a session".
     const pending = sessionStorage.getItem(PENDING_KEY) === '1';
@@ -45,15 +63,16 @@ export function PasskeyLoginPrompt() {
     if (localStorage.getItem(dismissKey(accountId)) === '1') {
       return;
     }
-    let cancelled = false;
     fetchFeatureFlags()
       .then(async (flags) => {
-        if (cancelled || flags.passkey_enabled !== true) {
+        // mountedRef (not a per-effect flag) survives StrictMode's simulated
+        // effect cleanup, so the one-shot prompt still resolves after remount.
+        if (!mountedRef.current || flags.passkey_enabled !== true) {
           return;
         }
         try {
           const data = await api.list();
-          if (!cancelled && data.credentials.length === 0) {
+          if (mountedRef.current && data.credentials.length === 0) {
             setVisible(true);
           }
         } catch {
@@ -61,14 +80,11 @@ export function PasskeyLoginPrompt() {
         }
       })
       .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
   }, [accountId, api]);
 
   const skip = useCallback(() => {
-    // Like Clink, Skip is only for this appearance; the next real login may
-    // offer it again unless "don't ask again" was checked.
+    // Skip only hides this appearance; the next real login may offer it again
+    // unless "don't ask again" was checked.
     setVisible(false);
   }, []);
 
@@ -95,58 +111,60 @@ export function PasskeyLoginPrompt() {
     }
   }, [accountId, api, busy, t, translateError]);
 
-  if (!visible) {
-    return null;
-  }
-
   return (
-    <div className="passkey-prompt-overlay" role="presentation">
-      <section
-        className="passkey-prompt-card"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="passkey-prompt-title"
-        aria-describedby="passkey-prompt-body"
-      >
-        <h2 id="passkey-prompt-title">{t('auth.passkey.prompt.title')}</h2>
-        <div className="passkey-prompt-illustration" aria-hidden="true">
-          <span className="passkey-prompt-icon"><KeyRound size={24} /></span>
-          <span className="passkey-prompt-icon"><LockKeyhole size={24} /></span>
-          <span className="passkey-prompt-icon"><ScanFace size={24} /></span>
-          <span className="passkey-prompt-connector" />
-          <span className="passkey-prompt-shield"><ShieldCheck size={56} /></span>
+    <Modal
+      open={visible}
+      title={t('auth.passkey.prompt.title')}
+      description={t('auth.passkey.prompt.body')}
+      closeLabel={t('common.action.close')}
+      onClose={skip}
+      className="passkey-prompt-modal"
+      initialFocusRef={createButtonRef}
+      footer={
+        <div className="passkey-prompt-actions">
+          <Button
+            ref={createButtonRef}
+            className="passkey-prompt-primary"
+            onClick={() => void create()}
+            loading={busy}
+          >
+            {busy ? t('auth.passkey.prompt.creating') : t('auth.passkey.prompt.create')}
+          </Button>
+          <Button variant="outlined" className="passkey-prompt-secondary" onClick={skip} disabled={busy}>
+            {t('auth.passkey.prompt.skip')}
+          </Button>
         </div>
-        <p id="passkey-prompt-body">{t('auth.passkey.prompt.body')}</p>
-        <ul className="passkey-prompt-points">
-          <li>{t('auth.passkey.prompt.pointOne')}</li>
-          <li>{t('auth.passkey.prompt.pointTwo')}</li>
-        </ul>
-        {error ? <p className="passkey-prompt-error" role="alert">{error}</p> : null}
-        <Button className="passkey-prompt-primary" onClick={() => void create()} disabled={busy}>
-          {busy ? t('auth.passkey.prompt.creating') : t('auth.passkey.prompt.create')}
-        </Button>
-        <Button className="passkey-prompt-secondary" variant="outlined" onClick={skip} disabled={busy}>
-          {t('auth.passkey.prompt.skip')}
-        </Button>
-        <label className="passkey-prompt-optout">
-          <input
-            type="checkbox"
-            checked={dontAsk}
-            onChange={(event) => {
-              const checked = event.target.checked;
-              setDontAsk(checked);
-              if (accountId) {
-                if (checked) {
-                  localStorage.setItem(dismissKey(accountId), '1');
-                } else {
-                  localStorage.removeItem(dismissKey(accountId));
-                }
+      }
+    >
+      <div className="passkey-prompt-hero" aria-hidden="true">
+        <span className="passkey-prompt-icon"><KeyRound size={22} /></span>
+        <span className="passkey-prompt-icon"><Fingerprint size={22} /></span>
+        <span className="passkey-prompt-icon"><ScanFace size={22} /></span>
+        <span className="passkey-prompt-shield"><ShieldCheck size={30} /></span>
+      </div>
+      <ul className="passkey-prompt-points">
+        <li>{t('auth.passkey.prompt.pointOne')}</li>
+        <li>{t('auth.passkey.prompt.pointTwo')}</li>
+      </ul>
+      {error ? <p className="passkey-prompt-error" role="alert">{error}</p> : null}
+      <label className="passkey-prompt-optout">
+        <input
+          type="checkbox"
+          checked={dontAsk}
+          onChange={(event) => {
+            const checked = event.target.checked;
+            setDontAsk(checked);
+            if (accountId) {
+              if (checked) {
+                localStorage.setItem(dismissKey(accountId), '1');
+              } else {
+                localStorage.removeItem(dismissKey(accountId));
               }
-            }}
-          />
-          {t('auth.passkey.prompt.dontAsk')}
-        </label>
-      </section>
-    </div>
+            }
+          }}
+        />
+        {t('auth.passkey.prompt.dontAsk')}
+      </label>
+    </Modal>
   );
 }

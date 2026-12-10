@@ -25,7 +25,7 @@
   color: var(--md-sys-color-primary);
   background: color-mix(in srgb, var(--md-sys-color-primary-container), white 18%);
   font-size: var(--md-type-label-medium);
-  font-weight: 700;
+  font-weight: var(--md-type-weight-semibold);
   cursor: pointer;
 }
 
@@ -35,7 +35,7 @@
 }
 
 .profile-main strong {
-  font-size: 21px;
+  font-size: var(--md-type-size-24);
 }
 
 .profile-avatar-status {
@@ -183,13 +183,13 @@
   border: 1px solid rgba(113, 122, 117, 0.18);
   border-radius: var(--md-shape-corner-medium);
   background: var(--md-sys-color-surface);
-  box-shadow: 0 10px 30px rgba(16, 24, 20, 0.18);
+  box-shadow: var(--md-elevation-level3);
   overflow: hidden;
   overscroll-behavior: contain;
 }
 
 .region-field-popover--above {
-  box-shadow: 0 -10px 30px rgba(16, 24, 20, 0.16);
+  box-shadow: var(--md-elevation-level2);
 }
 
 .region-field-search {
@@ -252,7 +252,7 @@
 
 .region-field-option[aria-selected='true'] {
   color: var(--md-sys-color-primary);
-  font-weight: 650;
+  font-weight: var(--md-type-weight-semibold);
 }
 
 .region-field-code {
@@ -305,7 +305,7 @@
   margin: 0;
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--md-type-label-medium);
-  font-weight: 650;
+  font-weight: var(--md-type-weight-semibold);
 }
 
 .logout-button {
@@ -373,6 +373,7 @@
    左侧「打开明细」按钮用 ::after 铺满整行（top-up 按钮堆叠在其上），
    因此点击卡片任意空白处都能进入明细页，同时避免 button 嵌套 button。 */
 .me-credit-card {
+  min-height: 132px;
   padding: 0;
 }
 
@@ -523,7 +524,7 @@
 .me-credit-amount-points {
   min-height: 1.3em;
   margin: 0;
-  font-size: 15px;
+  font-size: var(--md-type-size-16);
   font-weight: 750;
   font-variant-numeric: tabular-nums;
 }
@@ -579,11 +580,11 @@
   gap: 6px;
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--md-type-body-small);
-  font-weight: 650;
+  font-weight: var(--md-type-weight-semibold);
 }
 
 .me-credit-plan-points {
-  font-size: 15px;
+  font-size: var(--md-type-size-16);
   font-weight: 750;
   font-variant-numeric: tabular-nums;
 }
@@ -664,13 +665,13 @@
 .credit-balance-label {
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--md-type-label-medium);
-  font-weight: 650;
+  font-weight: var(--md-type-weight-semibold);
 }
 
 .credit-balance-value {
   margin-top: 2px;
   color: var(--md-sys-color-on-surface);
-  font-size: 28px;
+  font-size: var(--md-type-size-32);
   font-weight: 750;
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
@@ -720,7 +721,7 @@
   margin: 0;
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--md-type-label-medium);
-  font-weight: 650;
+  font-weight: var(--md-type-weight-semibold);
 }
 
 .credit-ledger-note {
@@ -760,7 +761,7 @@
 
 .credit-ledger-skeleton {
   display: block;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: linear-gradient(
     90deg,
     rgba(113, 122, 117, 0.1) 25%,
@@ -875,12 +876,12 @@
 
 .credit-ledger-balance span {
   color: var(--md-sys-color-on-surface-variant);
-  font-size: 11px;
+  font-size: var(--md-type-size-12);
 }
 
 .credit-ledger-balance strong {
   font-size: var(--md-type-body-small);
-  font-weight: 650;
+  font-weight: var(--md-type-weight-semibold);
   font-variant-numeric: tabular-nums;
 }
 
@@ -920,11 +921,11 @@
 
 @media (max-width: 420px) {
   .credit-balance-value {
-    font-size: 25px;
+    font-size: var(--md-type-size-24);
   }
 
   .credit-ledger-balance strong {
-    font-size: 11px;
+    font-size: var(--md-type-size-12);
   }
 }
 
@@ -937,13 +938,16 @@
 
 /* ── Passkey 管理卡片 ─────────────────────────────────────────────────── */
 .passkey-card {
+  min-height: 168px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 16px;
-  background: #fff;
-  border: 0;
-  border-radius: 16px;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--md-sys-color-primary-container), white 58%), transparent 140px),
+    var(--md-sys-color-surface);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-primary), transparent 76%);
+  border-radius: var(--radius-lg);
   box-shadow: none;
 }
 
@@ -951,7 +955,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-3);
   flex-wrap: wrap;
 }
 
@@ -963,50 +967,38 @@
 
 .passkey-heading h2 {
   margin: 0;
-  color: #161616;
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 1.5;
-  letter-spacing: 0;
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-type-size-18);
+  font-weight: var(--md-type-weight-semibold);
+  line-height: var(--md-line-height-tight);
 }
 
 .passkey-heading p {
-  margin: 2px 0 0;
-  color: #747474;
-  font-size: 12px;
-  line-height: 1.5;
+  margin: var(--space-1) 0 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-14);
+  line-height: var(--md-line-height-normal);
 }
 
 .passkey-add {
   flex: none;
-  min-height: 36px;
-  padding: 0 12px;
-  border: 1px solid #e1e1e1;
-  border-radius: 10px;
-  background: #fff;
-  color: #747474;
-  font-size: 12px;
-  font-weight: 500;
-  box-shadow: none;
 }
 
 .passkey-add:hover {
-  border-color: #b5b5b5;
-  color: #161616;
-  background: #fff;
+  background: color-mix(in srgb, var(--md-sys-color-primary), transparent 92%);
 }
 
 .passkey-empty {
   margin: 0;
-  color: #747474;
-  font-size: 14px;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-14);
 }
 
 .passkey-error-block {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
   flex-wrap: wrap;
 }
 
@@ -1016,18 +1008,18 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 .passkey-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 12px;
-  border: 1px solid #e9ebf0;
-  border-radius: 12px;
-  background: #f8f9fc;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--radius-md);
+  background: var(--md-sys-color-surface-container-low);
   flex-wrap: wrap;
 }
 
@@ -1039,56 +1031,53 @@
 .passkey-item-main strong {
   display: block;
   overflow-wrap: anywhere;
-  color: #161616;
-  font-size: 14px;
-  font-weight: 500;
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-type-size-14);
+  font-weight: var(--md-type-weight-semibold);
 }
 
 .passkey-meta {
-  margin: 2px 0 0;
-  color: #9ca3af;
-  font-size: 12px;
+  margin: var(--space-1) 0 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-12);
 }
 
 .passkey-badges {
   display: flex;
-  gap: 6px;
-  margin: 6px 0 0;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
   flex-wrap: wrap;
 }
 
 .passkey-badges span {
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: #f0f1f4;
-  color: #9ca3af;
-  font-size: 11px;
-  font-weight: 500;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  font-size: var(--md-type-size-12);
+  font-weight: var(--md-type-weight-medium);
 }
 
 .passkey-item-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   flex-wrap: wrap;
 }
 
-.passkey-revoke,
+.passkey-revoke {
+  color: var(--md-sys-color-error);
+}
+
 .passkey-revoke-confirm {
-  min-height: 36px;
-  padding: 0 12px;
-  border: 1px solid #e1e1e1;
-  border-radius: 10px;
-  background: #fff;
-  color: #747474;
-  font-size: 12px;
-  font-weight: 500;
+  color: var(--md-sys-color-on-primary);
+  background: var(--md-sys-color-error);
 }
 
 .passkey-rename {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .passkey-rename-field {
@@ -1098,53 +1087,23 @@
 .passkey-warning {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  gap: var(--space-2);
   margin: 0;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: #f0f1f4;
-  color: #9ca3af;
-  font-size: 12px;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-12);
 }
 
 .passkey-notice {
   margin: 0;
-  color: #747474;
-  font-size: 12px;
+  color: var(--md-sys-color-primary);
+  font-size: var(--md-type-size-12);
 }
 
 .passkey-notice-error {
-  color: #ba1a1a;
-}
-
-@media (min-width: 640px) {
-  .passkey-card {
-    gap: 20px;
-    padding: 24px;
-    border: 1.5px solid #e9ebf0;
-    border-radius: 20px;
-  }
-
-  .passkey-heading h2 {
-    font-size: 20px;
-    font-weight: 400;
-    line-height: 30px;
-    letter-spacing: -0.64px;
-  }
-
-  .passkey-heading p {
-    font-size: 14px;
-  }
-
-  .passkey-add {
-    min-height: 40px;
-    padding: 0 14px;
-    font-size: 14px;
-  }
-
-  .passkey-item {
-    padding: 16px;
-  }
+  color: var(--md-sys-color-error);
 }
 
 @media (max-width: 420px) {
@@ -1156,5 +1115,117 @@
 
   .passkey-item-actions {
     justify-content: flex-end;
+  }
+}
+
+/* ── Account & security ─────────────────────────────────────────────────── */
+
+.account-security-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.account-security-header {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.account-security-icon {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-md);
+  color: var(--md-sys-color-primary);
+  background: var(--md-sys-color-primary-container);
+}
+
+.account-security-header h2 {
+  margin: 0;
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-type-size-18);
+  font-weight: var(--md-type-weight-semibold);
+}
+
+.account-security-header p {
+  margin: var(--space-1) 0 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-12);
+}
+
+.account-security-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.account-security-list li {
+  min-height: var(--touch-target-min);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-top: 1px solid rgba(113, 122, 117, 0.14);
+}
+
+.account-security-list li:first-child {
+  border-top: 0;
+}
+
+.account-security-row-icon {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  color: var(--md-sys-color-on-surface-variant);
+  background: var(--md-sys-color-surface-container);
+}
+
+.account-security-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.account-security-copy strong {
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-type-size-14);
+  font-weight: var(--md-type-weight-semibold);
+}
+
+.account-security-copy span {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-12);
+  overflow-wrap: anywhere;
+}
+
+/* Me inputs meet the 44px touch height on phones. */
+.profile-field .md-text-field-control {
+  min-height: var(--touch-target-min);
+}
+
+/* Desktop credit ledger aligns into stable columns instead of a stretched row. */
+@media (min-width: 1024px) {
+  .credit-ledger-row {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) minmax(140px, 180px);
+    align-items: center;
+  }
+
+  .credit-ledger-balance {
+    text-align: right;
+  }
+
+  .credit-balance-split {
+    gap: var(--space-8);
   }
 }

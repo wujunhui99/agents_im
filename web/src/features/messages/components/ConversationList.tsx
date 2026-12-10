@@ -1,13 +1,17 @@
-import { MessageCircle } from 'lucide-react';
+import { MessageCircle, Sparkles } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useI18n } from '../../../i18n';
 import type { UserApi, UserProfile } from '../../../api/user';
 import { Avatar } from '../../../components/ui/Avatar';
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
+import { EmptyState, ErrorState } from '../../../components/ui/ErrorState';
 import { ListItem } from '../../../components/ui/ListItem';
 import { SearchBox } from '../../../components/ui/SearchBox';
+import { ConversationListSkeleton } from '../../../components/ui/Skeleton';
 import type { Conversation } from '../../../models/messages';
+import { formatRelativeTime } from '../../../utils/time';
 import { StartChatPanel } from './StartChatPanel';
 
 export function ConversationList({
@@ -20,10 +24,18 @@ export function ConversationList({
   onStartChat,
   onSelect,
   emptyStateReady,
+  query = '',
+  onQueryChange,
+  isSearching = false,
+  error = '',
+  retrying = false,
+  onRetry,
+  workspaceSwitcher,
+  onOpenMoments,
 }: {
   conversations: Conversation[];
   status: string;
-  /** 首次加载已成功结束；只有此时才显示「暂无会话」空态，避免加载中/失败时误导。 */
+  /** First load finished successfully; only then may an empty state be shown. */
   emptyStateReady: boolean;
   userApi: UserApi;
   showStartChat: boolean;
@@ -31,77 +43,156 @@ export function ConversationList({
   onCloseStartChat: () => void;
   onStartChat: (profile: UserProfile) => void;
   onSelect: (conversationId: string) => void;
+  query?: string;
+  onQueryChange?: (value: string) => void;
+  isSearching?: boolean;
+  error?: string;
+  retrying?: boolean;
+  onRetry?: () => void;
+  workspaceSwitcher?: ReactNode;
+  onOpenMoments?: () => void;
 }) {
-  const { t } = useI18n();
-  const isEmpty = conversations.length === 0;
-  // 「暂无会话」只保留一处：加载成功且确实为空时用空态卡片承载；
-  // 连接状态（重连/已重连等）仍显示在顶部状态行，但不再重复输出空态文案。
-  const showEmptyState = isEmpty && emptyStateReady;
-  const showStatus = status !== '' && !(showEmptyState && status === t('messages.status.empty'));
+  const { t, locale, formatDate } = useI18n();
+  const hasQuery = query.trim() !== '';
+  const hasConversations = conversations.length > 0;
+  const showEmptyState = !hasQuery && !hasConversations && emptyStateReady && !error;
+  const showSearchEmpty = hasQuery && !hasConversations && !error;
+  const showSkeleton = !error && !emptyStateReady && !hasConversations;
+  // Success/connection banners are transient and owned by the page; an error
+  // never renders alongside an empty state.
+  const showStatus = status !== '' && !error;
+
   return (
     <div className="page-stack conversation-list-page">
-      <SearchBox placeholder={t('messages.search.placeholder')} />
+      <div className="conversation-list-toolbar">
+        {workspaceSwitcher ? <div className="conversation-workspace">{workspaceSwitcher}</div> : null}
+        {onOpenMoments ? (
+          <Button
+            variant="text"
+            size="small"
+            className="moments-entry"
+            aria-label={t('messages.list.momentsAria')}
+            onClick={onOpenMoments}
+          >
+            <Sparkles size={16} aria-hidden="true" />
+            <span>{t('nav.moments')}</span>
+          </Button>
+        ) : null}
+      </div>
+      <SearchBox
+        placeholder={t('messages.search.placeholder')}
+        ariaLabel={t('messages.search.aria')}
+        value={query}
+        onChange={onQueryChange}
+        clearLabel={t('messages.search.clear')}
+      />
       {showStartChat ? <StartChatPanel userApi={userApi} onStartChat={onStartChat} onClose={onCloseStartChat} /> : null}
       {showStatus ? (
-        <p className="inline-status" role="status">
+        <p className="inline-status transient-status" role="status">
           {status}
         </p>
       ) : null}
-      {showEmptyState ? (
-        <div className="empty-state empty-state-action">
-          <p>{t('messages.list.empty')}</p>
-          <Button className="compact-command" type="button" onClick={onOpenStartChat}>
-            <MessageCircle size={17} />
-            <span>{t('messages.action.startChat')}</span>
-          </Button>
+
+      {error ? (
+        <ErrorState
+          title={t('messages.error.title')}
+          description={error}
+          retryLabel={t('messages.error.retry')}
+          onRetry={onRetry}
+          retrying={retrying}
+        />
+      ) : null}
+
+      {showSkeleton ? (
+        <div className="conversation-skeleton-wrap">
+          <ConversationListSkeleton />
         </div>
       ) : null}
-      {isEmpty ? null : (
-        <Card className="list-card conversation-list" role="list" aria-label={t('messages.list.aria')}>
-          {conversations.map((item) => (
-            <div className="conversation-list-item" role="listitem" key={item.id}>
-              <ListItem
-                className="conversation-row conversation-button"
-                onClick={() => onSelect(item.id)}
-                leading={
-                  <Avatar
-                    label={item.avatar}
-                    color={item.color}
-                    src={item.avatarUrl}
-                    alt={t('common.avatarAlt', { name: item.title })}
-                  />
-                }
-                headline={
-                  <span className="row-title-line">
-                    <span>{item.title}</span>
-                    <time>{item.time}</time>
-                  </span>
-                }
-                supportingText={
-                  <>
-                    {item.previewOrigin === 'ai' ? (
-                      <span className="conversation-origin-badge">AI Agent</span>
-                    ) : null}
-                    {item.previewOrigin === 'system' ? (
-                      <span className="conversation-origin-badge conversation-origin-system">
-                        {t('messages.origin.system')}
-                      </span>
-                    ) : null}
-                    {item.preview}
-                  </>
-                }
-                trailing={
-                  item.unread > 0 ? (
-                    <Badge tone="error" className="unread-badge">
-                      {item.unread}
-                    </Badge>
-                  ) : null
-                }
-              />
-            </div>
-          ))}
+
+      {showEmptyState ? (
+        <EmptyState
+          icon={<MessageCircle size={26} />}
+          title={t('messages.list.empty')}
+          description={t('messages.list.emptyHint')}
+          action={
+            <Button className="compact-command" type="button" onClick={onOpenStartChat}>
+              <MessageCircle size={17} aria-hidden="true" />
+              <span>{t('messages.action.startChat')}</span>
+            </Button>
+          }
+        />
+      ) : null}
+
+      {showSearchEmpty ? (
+        <EmptyState
+          title={t('messages.search.noResults', { query: query.trim() })}
+          description={t('messages.search.noResultsHint')}
+        />
+      ) : null}
+
+      {hasConversations ? (
+        <Card
+          className="list-card conversation-list"
+          role="list"
+          aria-label={t('messages.list.aria')}
+          aria-busy={isSearching || undefined}
+        >
+          {conversations.map((item) => {
+            const relative = item.lastMessageAt
+              ? formatRelativeTime(item.lastMessageAt, { locale, t, formatDate })
+              : item.time;
+            return (
+              <div className="conversation-list-item" role="listitem" key={item.id}>
+                <ListItem
+                  className="conversation-row conversation-button"
+                  ariaLabel={
+                    item.preview
+                      ? `${t('messages.list.itemAria', { name: item.title })} ${item.preview}`
+                      : t('messages.list.itemAria', { name: item.title })
+                  }
+                  onClick={() => onSelect(item.id)}
+                  leading={
+                    <Avatar
+                      label={item.avatar}
+                      color={item.color}
+                      src={item.avatarUrl}
+                      alt={t('common.avatarAlt', { name: item.title })}
+                    />
+                  }
+                  headline={
+                    <span className="row-title-line">
+                      <span>{item.title}</span>
+                      <time dateTime={item.lastMessageAt ? new Date(item.lastMessageAt).toISOString() : undefined}>
+                        {relative}
+                      </time>
+                    </span>
+                  }
+                  supportingText={
+                    <>
+                      {item.previewOrigin === 'ai' ? (
+                        <span className="conversation-origin-badge">AI Agent</span>
+                      ) : null}
+                      {item.previewOrigin === 'system' ? (
+                        <span className="conversation-origin-badge conversation-origin-system">
+                          {t('messages.origin.system')}
+                        </span>
+                      ) : null}
+                      {item.preview}
+                    </>
+                  }
+                  trailing={
+                    item.unread > 0 ? (
+                      <Badge tone="error" className="unread-badge">
+                        {item.unread}
+                      </Badge>
+                    ) : null
+                  }
+                />
+              </div>
+            );
+          })}
         </Card>
-      )}
+      ) : null}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import type { ChatMessage, Conversation } from '../../../models/messages';
 import type { UserProfile } from '../../../api/user';
 import { friendshipToUserProfile } from '../../../components/ContactsPage';
 import { UNKNOWN_CONTACT_LABEL, avatarText, profileDisplayName } from '../../../utils/profileDisplay';
+import { getLocale, translate } from '../../../i18n';
 import { attachGroupSenderDisplayName, groupMemberDisplayNameMap } from './groupUtils';
 import { messageDisplayText } from './mediaUtils';
 import { canonicalChatMessages, hasAuthoritativeSeq, isServerCanonical, maxReadableSeq, orderedChatMessages } from './messageOrdering';
@@ -102,7 +103,7 @@ export function liveMessagePeerTarget(message: ChatMessage) {
 
 export function liveMessageToConversation(message: ChatMessage): Conversation {
   const isGroup = message.chatType === 'group';
-  const title = isGroup ? '群聊' : UNKNOWN_CONTACT_LABEL;
+  const title = isGroup ? translate(getLocale(), 'messages.groupFallback') : UNKNOWN_CONTACT_LABEL;
   return {
     id: message.conversationId,
     title,
@@ -110,7 +111,8 @@ export function liveMessageToConversation(message: ChatMessage): Conversation {
     avatarUrl: undefined,
     preview: messageDisplayText(message),
     previewOrigin: message.messageOrigin,
-    time: '刚刚',
+    time: '',
+    lastMessageAt: message.sendTime,
     unread: message.direction === 'incoming' ? 1 : 0,
     maxSeq: message.seq,
     hasReadSeq: 0,
@@ -129,7 +131,7 @@ export function userProfileToDraftConversation(profile: UserProfile): Conversati
     title,
     avatar: avatarText(title),
     avatarUrl: profile.avatar_url,
-    preview: '暂无消息',
+    preview: translate(getLocale(), 'messages.list.noMessages'),
     time: '',
     unread: 0,
     maxSeq: 0,
@@ -142,13 +144,13 @@ export function userProfileToDraftConversation(profile: UserProfile): Conversati
 }
 
 export function groupToConversation(group: Group): Conversation {
-  const title = group.name || '群聊';
+  const title = group.name || translate(getLocale(), 'messages.groupFallback');
   return {
     id: groupConversationId(group.group_id),
     title,
     avatar: avatarText(title),
     avatarUrl: group.avatar_url,
-    preview: '暂无消息',
+    preview: translate(getLocale(), 'messages.list.noMessages'),
     time: '',
     unread: 0,
     maxSeq: 0,
@@ -166,15 +168,16 @@ export function conversationStateToView(state: ConversationSeqState, currentUser
   const lastMessage = ordered[ordered.length - 1] ?? serverLastMessage(state.lastMessage, currentUserId);
   const peerId = inferPeerId(state.conversationId, currentUserId, lastMessage);
   const isGroup = state.conversationId.startsWith('group:');
-  const title = isGroup ? '群聊' : UNKNOWN_CONTACT_LABEL;
+  const title = isGroup ? translate(getLocale(), 'messages.groupFallback') : UNKNOWN_CONTACT_LABEL;
   return {
     id: state.conversationId,
     title,
     avatar: avatarText(title),
     avatarUrl: undefined,
-    preview: lastMessage ? messageDisplayText(lastMessage) : '暂无消息',
+    preview: lastMessage ? messageDisplayText(lastMessage) : translate(getLocale(), 'messages.list.noMessages'),
     previewOrigin: lastMessage?.messageOrigin,
-    time: state.maxSeqTime ? '刚刚' : '',
+    time: '',
+    lastMessageAt: state.maxSeqTime ?? lastMessage?.sendTime,
     unread: state.unreadCount ?? 0,
     maxSeq: state.maxSeq,
     hasReadSeq: state.hasReadSeq ?? 0,
@@ -208,7 +211,7 @@ export function hydrateGroupConversationMembers(conversations: Conversation[], g
 
 export function applyGroupMetadata(conversation: Conversation, group: Group, members: GroupMember[] | Record<string, string>): Conversation {
   const memberDisplayNames = Array.isArray(members) ? groupMemberDisplayNameMap(members) : members;
-  const title = group.name || conversation.title || '群聊';
+  const title = group.name || conversation.title || translate(getLocale(), 'messages.groupFallback');
   return {
     ...conversation,
     title,
@@ -257,7 +260,8 @@ export function mergeConversation(current: Conversation, loaded: Conversation): 
     preview: lastMessage ? messageDisplayText(lastMessage) : loaded.preview,
     avatarUrl: title === current.title ? current.avatarUrl : loaded.avatarUrl,
     previewOrigin: lastMessage?.messageOrigin ?? loaded.previewOrigin,
-    time: lastMessage ? '刚刚' : loaded.time,
+    time: loaded.time,
+    lastMessageAt: lastMessage?.sendTime ?? loaded.lastMessageAt,
     unread,
     maxSeq,
     hasReadSeq,

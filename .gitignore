@@ -10,6 +10,7 @@ reports/
 web/node_modules/
 web/dist/
 web/coverage/
+web/.shots/
 
 # TypeScript build info
 *.tsbuildinfo

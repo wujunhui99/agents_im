@@ -14,20 +14,22 @@
 
 ## 当前阶段范围
 
-前端第一阶段参考微信主框架，完成四个一级页面：
+前端当前只有三个一级页面（`消息 / 联系人 / 我的`），组织改为工作空间切换，朋友动态从消息页入口进入：
 
-1. **消息**：会话列表、未读数、最近消息预览；登录和恢复会话后默认通过 `GET /conversations/seqs`、`GET /conversations/:conversation_id/messages` 拉真实后端消息，不依赖先发送新消息，并通过 `POST /messages` 发送。无会话时支持通过 email 搜索用户并发起单聊。
+1. **消息**：会话列表、未读数、最近消息预览；登录和恢复会话后默认通过 `GET /conversations/seqs`、`GET /conversations/:conversation_id/messages` 拉真实后端消息，不依赖先发送新消息，并通过 `POST /messages` 发送。会话搜索真实过滤 `title` / `preview`；首屏失败显示错误原因与重试，不渲染「暂无会话」。无会话时支持通过 email 搜索用户并发起单聊。
 2. **联系人**：新的朋友、群聊、标签、公众号入口；进入联系人页后自动调用 `GET /friends` 拉真实好友列表，`刷新好友` 仅作为失败后的手动重试；支持 email 搜索用户、添加好友动作，均走真实 `user/friends` REST adapter。群聊入口调用 `GET /groups` 列出本人 active 群聊，并可从已接受好友中选择成员调用 `POST /groups` 创建群聊。`标签 / 公众号` 入口在第一阶段明确标记为 `暂未开放`。
-3. **发现**：「朋友动态」可进入整页动态流（发布/点赞/评论）；扫一扫、小程序、视频号仍为明确的 `MVP 占位`，不会伪造真实扫码/内容生态能力。
-4. **我的**：个人资料卡、用户详情、服务、收藏、设置入口；支持编辑 `display_name`、`gender`、`birth_date`、`region` 等可变资料字段，并支持退出登录。「朋友动态」入口只保留在 `发现` 页。资料字段编辑约定见下文「我的页资料字段」。
+3. **我的**：个人资料卡、账号与安全、积分、通行密钥、动态入口、反馈与退出登录；支持编辑 `display_name`、`gender`、`birth_date`、`region` 等可变资料字段。资料字段编辑约定见下文「我的页资料字段」。
+
+工作空间（组织）不再占用一级 Tab：桌面 rail 和消息列表头部提供工作空间切换器，`/organizations` 是整页管理路由。朋友动态入口位于消息列表头部与桌面 rail，`/moments` 是整页路由，`/discover` 不再是产品入口。
 
 当前 `web/src/api/{auth,user,contacts,groups,messages}.ts` 均基于统一 `createApiClient` 封装 REST contract，共享 envelope 解析、错误处理和 bearer token 注入。认证页调用真实 `/auth/login`、`/auth/register/email-code` 与 `/auth/register`；我的页通过 typed user API adapter 调用 `PATCH /me` 更新资料。
 
 ## Material 3-inspired 轻量设计系统
 
-当前前端保留微信式四 Tab 产品方向：`消息 / 联系人 / 发现 / 我的`，视觉层重构为轻量自研的 Google Material Design 3-inspired 系统。该系统只使用原生 CSS variables 和本仓库 React 组件，不依赖 `@material/web`、`@mui/*` 或其他重型 UI 框架。
+当前前端保留微信式三 Tab 产品方向：`消息 / 联系人 / 我的`，视觉层为轻量自研的 Google Material Design 3-inspired 系统。该系统只使用原生 CSS variables 和本仓库 React 组件，不依赖 `@material/web`、`@mui/*` 或其他重型 UI 框架。
 
-- 登录后的四个一级 Tab 在单次 SPA 会话内采用 lazy keepalive：首次打开后保持组件挂载，切换 Tab 只隐藏非当前面板，避免 `消息`/`联系人` 已加载状态被清空并重复请求；页面刷新或 App 重新挂载仍可重新从服务端加载。
+- 登录后的三个一级 Tab 在单次 SPA 会话内采用 lazy keepalive：首次打开后保持组件挂载，切换 Tab 只隐藏非当前面板，避免 `消息`/`联系人` 已加载状态被清空并重复请求；页面刷新或 App 重新挂载仍可重新从服务端加载。
+- 响应式壳：<768px 保持 430px 单列移动壳；768–1023px 为真正的平板双栏（会话列表 + 详情）；≥1024px 为桌面三栏（rail + 会话列表 + 内容区）并隐藏底部 TabBar。聊天正文最大 720px 居中，Me/Contacts/Credit 单列最大 840px。
 - `web/src/styles/tokens.css` 定义 design tokens：颜色、surface / tonal roles、shape、spacing、typography、state layer、shadow/elevation。
 - `web/src/styles.css` 引入 tokens 并按 app shell、components、pages 组织样式，兼容既有页面 class。
 - `web/src/components/ui/` 提供轻量组件：`Button`、`Card`、`TextField`、`SelectField`、`TopAppBar`、`NavigationBar`、`ListItem`、`Avatar`、`Badge`、`MessageBubble`，以及兼容入口 `TopBar`、`TabBar`、`ListCard`、`SearchBox`、`ActionRow`。
@@ -39,9 +41,19 @@
 `web/src/pages/MePage.tsx` 的资料编辑表单遵循以下约定，相关工具在 `web/src/utils/`：
 
 - **性别**：三态下拉 `male / female / unknown`，界面分别显示 `男 / 女 / 保密`（英文 `Male / Female / Prefer not to say`）。空值和历史 `other` 都归一到 `unknown` 并显示「保密」，不再提供「其他」；保存只发送 `male / female / unknown`。
-- **生日**：不使用 `<input type="date">`（浏览器会按 locale 显示 `年/月/日`），而是 `type="text"` + `inputMode="numeric"` + `maxLength=10` 的输入框，展示与占位统一为 `yyyy/mm/dd`。输入接受 `2020/01/02` 与 `2020-01-02`；保存前用 `validateBirthDate` 校验真实日历日期并拒绝未来日期（`disallowFuture` / `now` 可配置），通过后统一转成后端契约的 `YYYY-MM-DD`，空值表示清空。
+- **生日**：桌面端使用 `type="text"` + `inputMode="numeric"` + `maxLength=10`，展示与占位统一为 `yyyy/mm/dd`；移动端（`max-width: 767px`）改用原生 `<input type="date">`，由系统日期选择器输入。两条路径都由 `validateBirthDate` 校验真实日历日期并拒绝未来日期（`disallowFuture` / `now` 可配置），保存前统一转成后端契约的 `YYYY-MM-DD`，空值表示清空。
 - **国家或地区**：可搜索下拉 `RegionSelect`，选项为 ISO 3166-1 alpha-2 全集（249 个，含 `AQ` 南极洲），展示名由 `Intl.DisplayNames(locale, { type: 'region' })` 本地化，搜索同时匹配代码、中文名和英文名。选择后存 ISO 代码（如 `CN`、`AQ`）；后端 `profiles.region` 仍是 text，历史自由文本（如 `Shanghai`）原样展示并保留，不会被清空，前端只负责代码规范化。清空通过「未设置」选项或清除按钮完成。
 - 字段文案全部走 i18n（`me.gender.*`、`me.birthDate.*`、`me.region.*`），不在组件里硬编码中文。
+
+## 路由与信息架构
+
+- SPA 路由由 `web/src/app/routing.ts` 统一解析，URL 是当前页面的唯一事实源（刷新/深链/浏览器返回一致）：
+  - `/chats`：消息列表；`/chats/:conversationId`：单个会话（`encodeURIComponent(id)`，兼容旧 `/messages/...` 链接）。
+  - `/contacts`、`/me`、`/me/credit`、`/moments`、`/feedback`、`/organizations`。
+  - `/discover` 与 `/discover/moments` 仅保留兼容解析（分别回消息页与朋友动态），不再有「发现」一级入口。
+- 选择 `/chats` 而非常用的 `/messages`：`/messages` 是 Vite/nginx 代理到消息后端的前缀，SPA 深链不能占用它。
+- 根路径 `/` 会 replace 到 `/chats`，保证从整页路由浏览器返回时回到真实 Tab URL。
+- 聊天 URL 由 App 控制：打开会话 push `/chats/:id`，返回按钮/浏览器返回关闭聊天；移动端聊天隐藏底部 TabBar，只保留 composer 单底栏与 safe-area。
 
 ## 消息页边界
 
@@ -89,11 +101,12 @@ web/
       messages/          # 消息页和聊天窗口真实 API UI
     models/
       messages.ts        # frontend message/conversation models
-    pages/               # DiscoverPage、MePage
+    pages/               # MePage、MomentsPage、FeedbackPage、CreditLedgerPage、AdminConsole 等整页路由
     styles/
       tokens.css         # design tokens：颜色、surface、shape、spacing、typography、state layer、elevation
-    App.tsx              # 认证入口、四 Tab shell 和页面路由
-    App.test.tsx         # 认证、主导航、联系人/加好友、消息页、发现占位和我的页编辑行为测试
+    app/routing.ts       # URL 路由解析：/chats、/chats/:id、/contacts、/me、/me/credit、/moments、/feedback、/organizations
+    App.tsx              # 认证入口、三 Tab shell、桌面 rail 和整页路由
+    App.test.tsx         # 认证、三 Tab 导航、桌面/平板壳、联系人/好友、消息页、整页路由和我的页编辑行为测试
     main.tsx
     styles.css
 ```
@@ -104,7 +117,9 @@ web/
 - 后端响应必须使用统一 envelope：`{ "code": "OK", "message": "ok", "data": {} }`。`code !== "OK"` 或 HTTP 非 2xx 时抛出 typed `ApiError`。
 - 受保护接口由 client 注入 `Authorization: Bearer *** token。
 - MVP 认证状态使用 React Context 和 localStorage。保存内容限于 access token 与当前用户展示信息；遇到损坏 session 会清理并回到登录页。
-- 未登录时显示登录/注册页；注册页要求填写邮箱、发送验证码、填写验证码后再提交 `/auth/register`。登录或注册成功后进入 `消息 / 联系人 / 发现 / 我的` 四 Tab。`我的` 页展示当前用户昵称、email、账号类型和地区，不展示内部 user/account ID，并提供退出登录。
+- 未登录时显示登录/注册页；注册页要求邮箱格式校验、60s 验证码冷却、6 位数字验证码、Terms/Privacy 勾选后再提交 `/auth/register`。登录或注册成功后进入 `消息 / 联系人 / 我的` 三 Tab。`我的` 页展示当前用户昵称、email、账号类型和地区，不展示内部 user/account ID，并提供退出登录（带确认）。
+- 忘记密码走「重置密码」：`POST /auth/login/email-code` 发送登录验证码 → `POST /auth/login/with-email-code` 换取 token → `POST /auth/password`（Bearer token，body `{password}`）重置密码。前端在 `resetPasswordWithEmailCode` 中完成串联，重置成功后才持久化 session；接口不可用时显示明确错误，不伪造成功。
+- 登录页 Passkey 入口与登录后提示统一使用 Agents IM 绿色 token 体系；提示只在真实登录后出现一次（sessionStorage 一次性标记，刷新/恢复 session 不弹），并复用共享 `Modal` 的 focus trap、Esc 与焦点恢复。
 
 ## 本地命令
 

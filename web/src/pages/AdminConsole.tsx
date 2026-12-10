@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
-import { Copy, Database, Filter, Inbox, KeyRound, MessageSquareText, RefreshCw, Search, Settings2, ShieldAlert, Users } from 'lucide-react';
+import { Copy, Database, Filter, Inbox, KeyRound, MessageSquareText, RefreshCw, Search, Settings2, ShieldAlert, Users, MessageCircle } from 'lucide-react';
 import {
   createAdminApi,
   type AdminApi,
@@ -624,10 +624,15 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
   return (
     <main className="admin-shell">
       <aside className="admin-sidebar" aria-label={t('admin.nav.aria')}>
-        <div>
-          <p className="admin-kicker">{t('admin.brand.kicker')}</p>
-          <h1>{t('admin.brand.title')}</h1>
-          {adminEmail ? <p className="admin-account">{adminEmail}</p> : null}
+        <div className="admin-brand">
+          <span className="admin-brand-logo" aria-hidden="true">
+            <MessageCircle size={20} />
+          </span>
+          <div>
+            <p className="admin-kicker">{t('admin.brand.kicker')}</p>
+            <h1>{t('admin.brand.title')}</h1>
+            {adminEmail ? <p className="admin-account">{adminEmail}</p> : null}
+          </div>
         </div>
         <nav className="admin-nav">
           {navItems.map((item) => (

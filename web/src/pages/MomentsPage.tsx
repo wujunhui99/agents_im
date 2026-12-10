@@ -7,6 +7,8 @@ import type { UserProfile } from '../api/user';
 import { Avatar } from '../components/ui/Avatar';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { EmptyState, ErrorState } from '../components/ui/ErrorState';
+import { CardSkeleton } from '../components/ui/Skeleton';
 import { SelectField } from '../components/ui/SelectField';
 import { useI18n } from '../i18n';
 import { uploadFileToMedia } from '../utils/mediaTransfer';
@@ -34,6 +36,7 @@ export function MomentsPage({ currentUser, momentsApi, mediaApi }: MomentsPagePr
   const [feed, setFeed] = useState<Moment[]>([]);
   const [nextCursor, setNextCursor] = useState('');
   const [hasMore, setHasMore] = useState(false);
+  const [feedNonce, setFeedNonce] = useState(0);
   const [feedState, setFeedState] = useState<FeedState>('loading');
   const [feedError, setFeedError] = useState('');
   const [loadingMore, setLoadingMore] = useState(false);
@@ -90,7 +93,7 @@ export function MomentsPage({ currentUser, momentsApi, mediaApi }: MomentsPagePr
       cancelled = true;
     };
     // applyFeedPage 只依赖 setState，重新拉取由 momentsApi 身份变化触发。
-  }, [momentsApi]);
+  }, [momentsApi, feedNonce, translateError]);
 
   // 释放本地预览 URL，避免长时间停留在动态页时泄漏 object URL。
   useEffect(() => {
@@ -397,20 +400,21 @@ export function MomentsPage({ currentUser, momentsApi, mediaApi }: MomentsPagePr
       ) : null}
 
       {feedState === 'loading' ? (
-        <p className="inline-status" role="status">
-          {t('moments.feed.loading')}
-        </p>
-      ) : null}
-      {feedState === 'error' ? (
-        <div className="empty-state empty-state-action">
-          <p role="alert">{feedError || t('moments.feed.loadFailed')}</p>
-          <Button type="button" variant="tonal" className="compact-command" onClick={() => window.location.reload()}>
-            {t('common.action.refresh')}
-          </Button>
+        <div className="moments-skeleton" role="status" aria-label={t('moments.feed.loading')}>
+          <CardSkeleton lines={3} />
+          <CardSkeleton lines={2} />
         </div>
       ) : null}
+      {feedState === 'error' ? (
+        <ErrorState
+          title={t('moments.feed.loadFailed')}
+          description={feedError}
+          retryLabel={t('common.action.retry')}
+          onRetry={() => setFeedNonce((value) => value + 1)}
+        />
+      ) : null}
       {feedState === 'ready' && feed.length === 0 ? (
-        <p className="empty-state">{t('moments.feed.empty')}</p>
+        <EmptyState title={t('moments.feed.empty')} />
       ) : null}
 
       <div className="moments-feed">

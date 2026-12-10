@@ -101,3 +101,41 @@ describe('PasskeyLoginPrompt', () => {
     expect(localStorage.getItem('agents-im.passkey.prompt.dismissed.v1:user-1')).toBe('1');
   });
 });
+
+describe('PasskeyLoginPrompt accessibility and branding', () => {
+  it('focuses the primary action, traps Tab inside the dialog and closes on Escape', async () => {
+    const user = userEvent.setup();
+    renderPrompt();
+    const dialog = await screen.findByRole('dialog');
+    const createButton = screen.getByRole('button', { name: '创建通行密钥' });
+
+    await waitFor(() => expect(createButton).toHaveFocus());
+
+    await user.tab({ shift: true });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('evaluates the one-shot login marker only once under StrictMode', async () => {
+    const { StrictMode } = await import('react');
+    render(
+      <StrictMode>
+        <I18nProvider initialLocale="zh-CN" storage={null}>
+          <PasskeyLoginPrompt />
+        </I18nProvider>
+      </StrictMode>,
+    );
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('uses the Agents IM green token palette, not an orange gradient', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync('src/styles/auth.css', 'utf8');
+    expect(css).not.toMatch(/f97316|f472b6/);
+    expect(css).not.toMatch(/linear-gradient\(90deg,\s*#/);
+    expect(css).toMatch(/\.passkey-prompt-icon\s*{[^}]*var\(--md-sys-color-primary\)/s);
+    expect(css).toMatch(/\.passkey-prompt-shield\s*{[^}]*var\(--md-sys-color-primary\)/s);
+  });
+});
