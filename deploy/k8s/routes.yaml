@@ -340,43 +340,43 @@ routes:
   # ---- moments（朋友动态）----
   - id: moments-list
     method: GET
-    path: /moments
+    path: /api/moments
     kind: handler
     handler: moments.list
 
   - id: moments-create
     method: POST
-    path: /moments
+    path: /api/moments
     kind: handler
     handler: moments.create
 
   - id: moments-get
     method: GET
-    path: /moments/:moment_id
+    path: /api/moments/:moment_id
     kind: handler
     handler: moments.get
 
   - id: moments-delete
     method: DELETE
-    path: /moments/:moment_id
+    path: /api/moments/:moment_id
     kind: handler
     handler: moments.delete
 
   - id: moments-like
     method: POST
-    path: /moments/:moment_id/likes
+    path: /api/moments/:moment_id/likes
     kind: handler
     handler: moments.like
 
   - id: moments-unlike
     method: DELETE
-    path: /moments/:moment_id/likes
+    path: /api/moments/:moment_id/likes
     kind: handler
     handler: moments.unlike
 
   - id: moments-comment
     method: POST
-    path: /moments/:moment_id/comments
+    path: /api/moments/:moment_id/comments
     kind: handler
     handler: moments.comment
 
@@ -432,55 +432,55 @@ routes:
   # ---- organizations（issue #704；组织可选，个人模式不经过这些路由）----
   - id: organizations-create
     method: POST
-    path: /organizations
+    path: /api/organizations
     kind: handler
     handler: organizations.create_organization
 
   - id: organizations-list
     method: GET
-    path: /organizations
+    path: /api/organizations
     kind: handler
     handler: organizations.list_organizations
 
   - id: organizations-join
     method: POST
-    path: /organizations/join
+    path: /api/organizations/join
     kind: handler
     handler: organizations.join_organization
 
   - id: organizations-get
     method: GET
-    path: /organizations/:org_id
+    path: /api/organizations/:org_id
     kind: handler
     handler: organizations.get_organization
 
   - id: organizations-update
     method: PATCH
-    path: /organizations/:org_id
+    path: /api/organizations/:org_id
     kind: handler
     handler: organizations.update_organization
 
   - id: organizations-add-member
     method: POST
-    path: /organizations/:org_id/members
+    path: /api/organizations/:org_id/members
     kind: handler
     handler: organizations.add_member
 
   - id: organizations-list-members
     method: GET
-    path: /organizations/:org_id/members
+    path: /api/organizations/:org_id/members
     kind: handler
     handler: organizations.list_members
 
   - id: organizations-remove-member
     method: DELETE
-    path: /organizations/:org_id/members/:account_id
+    path: /api/organizations/:org_id/members/:account_id
     kind: handler
     handler: organizations.remove_member
 
   - id: organizations-leave
     method: POST
-    path: /organizations/:org_id/leave
+    path: /api/organizations/:org_id/leave
     kind: handler
     handler: organizations.leave_organization
 

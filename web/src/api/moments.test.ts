@@ -38,13 +38,13 @@ describe('moments API adapter', () => {
     await api.createComment('mom_1', 'nice');
 
     expect(calls.map((call) => [String(call.input), call.init?.method ?? 'GET'])).toEqual([
-      ['http://api.test/moments?cursor=cur&limit=20', 'GET'],
-      ['http://api.test/moments', 'POST'],
-      ['http://api.test/moments/mom_1', 'GET'],
-      ['http://api.test/moments/mom_1', 'DELETE'],
-      ['http://api.test/moments/mom_1/likes', 'POST'],
-      ['http://api.test/moments/mom_1/likes', 'DELETE'],
-      ['http://api.test/moments/mom_1/comments', 'POST'],
+      ['http://api.test/api/moments?cursor=cur&limit=20', 'GET'],
+      ['http://api.test/api/moments', 'POST'],
+      ['http://api.test/api/moments/mom_1', 'GET'],
+      ['http://api.test/api/moments/mom_1', 'DELETE'],
+      ['http://api.test/api/moments/mom_1/likes', 'POST'],
+      ['http://api.test/api/moments/mom_1/likes', 'DELETE'],
+      ['http://api.test/api/moments/mom_1/comments', 'POST'],
     ]);
     expect(headersFor(calls[0]).get('Authorization')).toBe('Bearer ***');
     expect(JSON.parse(String(calls[1].init?.body))).toEqual({

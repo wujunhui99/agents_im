@@ -41,7 +41,7 @@ describe('organizations API adapter', () => {
 
     await expect(api.createOrganization({ name: 'Agents Team', max_members: 200 })).resolves.toEqual(organization);
     expect(fetcher).toHaveBeenCalledWith(
-      'http://api.test/organizations',
+      'http://api.test/api/organizations',
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify({ name: 'Agents Team', max_members: 200 }),
@@ -58,7 +58,7 @@ describe('organizations API adapter', () => {
 
     await api.listOrganizations(organization.org_id);
     expect(fetcher).toHaveBeenCalledWith(
-      `http://api.test/organizations?org_id=${encodeURIComponent(organization.org_id)}`,
+      `http://api.test/api/organizations?org_id=${encodeURIComponent(organization.org_id)}`,
       expect.objectContaining({
         method: 'GET',
         headers: expect.objectContaining({ 'X-Org-ID': organization.org_id }),
@@ -69,7 +69,7 @@ describe('organizations API adapter', () => {
   it('paginates members and supports add/remove/leave/join endpoints', async () => {
     const fetcher = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
-      if (url.includes('/organizations/join')) {
+      if (url.includes('/api/organizations/join')) {
         return jsonResponse({ code: 'OK', message: 'ok', data: { member, already_member: false } });
       }
       if (url.includes('/members/hum_')) {
@@ -97,13 +97,13 @@ describe('organizations API adapter', () => {
 
     const urls = fetcher.mock.calls.map(([input]) => String(input));
     expect(urls[0]).toBe(
-      `http://api.test/organizations/${encodeURIComponent(organization.org_id)}/members?limit=20&offset=0`,
+      `http://api.test/api/organizations/${encodeURIComponent(organization.org_id)}/members?limit=20&offset=0`,
     );
-    expect(urls[1]).toBe(`http://api.test/organizations/${encodeURIComponent(organization.org_id)}/members`);
+    expect(urls[1]).toBe(`http://api.test/api/organizations/${encodeURIComponent(organization.org_id)}/members`);
     expect(urls[2]).toBe(
-      `http://api.test/organizations/${encodeURIComponent(organization.org_id)}/members/${encodeURIComponent(member.account_id)}`,
+      `http://api.test/api/organizations/${encodeURIComponent(organization.org_id)}/members/${encodeURIComponent(member.account_id)}`,
     );
-    expect(urls[3]).toBe(`http://api.test/organizations/${encodeURIComponent(organization.org_id)}/leave`);
-    expect(urls[4]).toBe('http://api.test/organizations/join');
+    expect(urls[3]).toBe(`http://api.test/api/organizations/${encodeURIComponent(organization.org_id)}/leave`);
+    expect(urls[4]).toBe('http://api.test/api/organizations/join');
   });
 });

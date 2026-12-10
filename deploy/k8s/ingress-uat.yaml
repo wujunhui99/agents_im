@@ -136,7 +136,15 @@ spec:
             name: api-gateway-uat
             port:
               number: 8080
+      # /moments and /organizations are SPA deep links; their APIs live under /api/*.
       - path: /moments
+        pathType: Exact
+        backend:
+          service:
+            name: web-uat
+            port:
+              number: 80
+      - path: /api/moments
         pathType: Prefix
         backend:
           service:
@@ -266,6 +274,13 @@ spec:
             port:
               number: 8089
       - path: /organizations
+        pathType: Exact
+        backend:
+          service:
+            name: web-uat
+            port:
+              number: 80
+      - path: /api/organizations
         pathType: Prefix
         backend:
           service:

@@ -1223,7 +1223,7 @@ describe('WeChat-inspired app shell', () => {
     const user = userEvent.setup();
     fetchMock.mockImplementation(async (input) => {
       const path = fetchPath(input);
-      if (path === '/moments' || path.startsWith('/moments?')) {
+      if (path === '/api/moments' || path.startsWith('/api/moments?')) {
         return jsonResponse({ code: 'OK', message: 'ok', data: { moments: [], next_cursor: '', has_more: false } });
       }
       return jsonResponse({ code: 'OK', message: 'ok', data: {} });

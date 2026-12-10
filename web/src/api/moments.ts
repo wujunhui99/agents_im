@@ -86,25 +86,25 @@ export function createMomentsApi(api: ApiClient = createApiClient()): MomentsApi
         params.set('limit', String(options.limit));
       }
       const query = params.toString();
-      return api.get<ListMomentsData>(`/moments${query ? `?${query}` : ''}`);
+      return api.get<ListMomentsData>(`/api/moments${query ? `?${query}` : ''}`);
     },
     createMoment(request) {
-      return api.post<MomentData>('/moments', request);
+      return api.post<MomentData>('/api/moments', request);
     },
     getMoment(momentId) {
-      return api.get<MomentData>(`/moments/${encodeURIComponent(momentId)}`);
+      return api.get<MomentData>(`/api/moments/${encodeURIComponent(momentId)}`);
     },
     deleteMoment(momentId) {
-      return api.delete<DeleteMomentData>(`/moments/${encodeURIComponent(momentId)}`);
+      return api.delete<DeleteMomentData>(`/api/moments/${encodeURIComponent(momentId)}`);
     },
     likeMoment(momentId) {
-      return api.post<MomentLikeData>(`/moments/${encodeURIComponent(momentId)}/likes`);
+      return api.post<MomentLikeData>(`/api/moments/${encodeURIComponent(momentId)}/likes`);
     },
     unlikeMoment(momentId) {
-      return api.delete<MomentLikeData>(`/moments/${encodeURIComponent(momentId)}/likes`);
+      return api.delete<MomentLikeData>(`/api/moments/${encodeURIComponent(momentId)}/likes`);
     },
     createComment(momentId, content) {
-      return api.post<CreateCommentData>(`/moments/${encodeURIComponent(momentId)}/comments`, { content });
+      return api.post<CreateCommentData>(`/api/moments/${encodeURIComponent(momentId)}/comments`, { content });
     },
   };
 }
