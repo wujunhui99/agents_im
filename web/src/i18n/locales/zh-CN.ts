@@ -47,6 +47,7 @@ export const zhCN = {
   'auth.brand.kicker': 'Agents IM',
   'auth.admin.kicker': 'Agents IM Admin',
   'auth.login.title': '登录 Agents IM',
+  'auth.hero.description': '安全登录，继续与联系人和 Agent 对话。',
   'auth.register.title': '注册 Agents IM',
   'auth.admin.title': '登录 Agents IM Admin',
   'auth.admin.prompt': '请使用管理员账号登录管理后台',

@@ -45,6 +45,7 @@ export const enUS = {
   'auth.brand.kicker': 'Agents IM',
   'auth.admin.kicker': 'Agents IM Admin',
   'auth.login.title': 'Sign in to Agents IM',
+  'auth.hero.description': 'Sign in securely to keep chatting with your contacts and agents.',
   'auth.register.title': 'Create an Agents IM account',
   'auth.admin.title': 'Sign in to Agents IM Admin',
   'auth.admin.prompt': 'Sign in with an administrator account to open the console',
