@@ -55,6 +55,8 @@ type (
 	RenamePasskeyRequest             = auth.RenamePasskeyRequest
 	RevokePasskeyRequest             = auth.RevokePasskeyRequest
 	RevokePasskeyResponse            = auth.RevokePasskeyResponse
+	ChangePasswordRequest            = auth.ChangePasswordRequest
+	ChangePasswordResponse           = auth.ChangePasswordResponse
 
 	Auth interface {
 		RequestRegistrationEmailCode(ctx context.Context, in *RegistrationEmailCodeRequest, opts ...grpc.CallOption) (*RegistrationEmailCodeResponse, error)
@@ -94,6 +96,17 @@ type PasskeyAuth interface {
 
 // NewPasskeyAuth returns the Passkey surface over the same connection.
 func NewPasskeyAuth(cli zrpc.Client) PasskeyAuth {
+	return &defaultAuth{cli: cli}
+}
+
+// PasswordAuth 是「已登录修改密码」RPC 面。单独声明，避免给既有 Auth fake
+// 增加方法；*defaultAuth 同时实现。
+type PasswordAuth interface {
+	ChangePassword(ctx context.Context, in *ChangePasswordRequest, opts ...grpc.CallOption) (*ChangePasswordResponse, error)
+}
+
+// NewPasswordAuth returns the change-password surface over the same connection.
+func NewPasswordAuth(cli zrpc.Client) PasswordAuth {
 	return &defaultAuth{cli: cli}
 }
 
@@ -246,4 +259,9 @@ func (m *defaultAuth) RenamePasskey(ctx context.Context, in *RenamePasskeyReques
 func (m *defaultAuth) RevokePasskey(ctx context.Context, in *RevokePasskeyRequest, opts ...grpc.CallOption) (*RevokePasskeyResponse, error) {
 	client := auth.NewAuthClient(m.cli.Conn())
 	return client.RevokePasskey(ctx, in, opts...)
+}
+
+func (m *defaultAuth) ChangePassword(ctx context.Context, in *ChangePasswordRequest, opts ...grpc.CallOption) (*ChangePasswordResponse, error) {
+	client := auth.NewAuthClient(m.cli.Conn())
+	return client.ChangePassword(ctx, in, opts...)
 }

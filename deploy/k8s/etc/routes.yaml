@@ -57,7 +57,7 @@ routes:
     handler: metrics
     auth: public
 
-  # ---- auth（全部公开：登录/注册/验证码/令牌校验）----
+  # ---- auth（登录/注册/验证码/令牌校验公开；修改密码需登录）----
   - id: auth-register-email-code
     method: POST
     path: /auth/register/email-code
@@ -146,6 +146,16 @@ routes:
     kind: handler
     handler: auth.validate_token
     auth: public
+
+  # 忘记密码第二步：用户先用邮箱验证码登录拿到 JWT，再带 Bearer token
+  # 设置新密码。账号由 token 决定，body 只有 {"password": "..."}。
+  # 限流在 handler 内按账号固定窗口 10/分钟（见 auth/svc/password_change_limiter.go）。
+  - id: auth-change-password
+    method: POST
+    path: /auth/password
+    kind: handler
+    handler: auth.change_password
+    auth: required
 
   # ---- agent auth（公开：注册/登录/验证/重置；凭证接口需登录）----
   - id: agent-register
