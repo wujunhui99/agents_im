@@ -37,15 +37,19 @@
 
 ## API（api-gateway BFF，JWT + DeviceAuth）
 
+浏览器 SPA 使用 `/moments` 深链；客户端 API 全部在 `/api/moments` 下，前端刷新时
+ingress 把 `/moments` 交给 web、把 `/api/moments` 交给 api-gateway，避免刷新落到
+API 返回 401 JSON。
+
 | Method | Path | 说明 |
 | --- | --- | --- |
-| GET | `/moments?cursor=&limit=` | 动态流，默认 20，最大 50；返回 `moments/next_cursor/has_more` |
-| POST | `/moments` | 发布：`{content, visibility, media_ids[]}` |
-| GET | `/moments/:moment_id` | 单条动态（含评论） |
-| DELETE | `/moments/:moment_id` | 软删自己的动态 |
-| POST | `/moments/:moment_id/likes` | 点赞（幂等） |
-| DELETE | `/moments/:moment_id/likes` | 取消点赞（幂等） |
-| POST | `/moments/:moment_id/comments` | 评论 `{content}` |
+| GET | `/api/moments?cursor=&limit=` | 动态流，默认 20，最大 50；返回 `moments/next_cursor/has_more` |
+| POST | `/api/moments` | 发布：`{content, visibility, media_ids[]}` |
+| GET | `/api/moments/:moment_id` | 单条动态（含评论） |
+| DELETE | `/api/moments/:moment_id` | 软删自己的动态 |
+| POST | `/api/moments/:moment_id/likes` | 点赞（幂等） |
+| DELETE | `/api/moments/:moment_id/likes` | 取消点赞（幂等） |
+| POST | `/api/moments/:moment_id/comments` | 评论 `{content}` |
 
 响应统一 `{code, message, data}`；ID 对外使用 `mom_` / `mcm_` / `hum_` / `med_` 公共 ID，内部 snowflake/bigint 不出服务边界。
 
@@ -70,7 +74,7 @@
 
 ## 前端
 
-- 路由：`/discover/moments`（与 `/feedback`、`/me/credit` 相同的整页路由模式；用子路径避开 API 的 `/moments` 前缀，刷新也能落到 SPA）；发现页入口可点，其余 3 个入口保持「即将上线」禁用。
+- 路由：`/moments`（兼容 `/discover/moments`）是与 `/feedback`、`/me/credit` 相同的整页路由；API 在 `/api/moments` 下，ingress 的 exact `/moments` 落到 web，刷新仍返回 SPA。发现页入口可点，其余 3 个入口保持「即将上线」禁用。
 - 复用：`Card`/`Avatar`/`Button`/`SelectField`、`uploadFileToMedia`（媒体上传编排）、设计 tokens；不引入新 UI 框架。
 - i18n：`moments.*` 中英文键；中文 UI 只出现「朋友动态」。
 - 响应式：1440 与 390 均验证；390 下单列、图片网格不溢出、底部安全区留白。
@@ -106,7 +110,7 @@ cd web && npm ci && npm run test:run && npm run lint && npm run build
    ```
    `deploy/k8s/uat.yaml` 的 `api-gateway-uat` 已指向该 ConfigMap。
 3. 配置：`agents-im-etc-uat` 的 `api-gateway.yaml` 增加 `Moments` 段（MomentsRPC→social-rpc-uat:9092、UserRPC→identity-rpc-uat:9090、ResourceRPC→resource-rpc-uat:9096）。
-4. Ingress：`agents-im-uat` 增加 `/moments` → `api-gateway-uat:8080`。
+4. Ingress：`agents-im-uat` 增加 `/moments` Exact → `web-uat:80`（SPA 深链）与 `/api/moments` Prefix → `api-gateway-uat:8080`。
 5. 镜像：构建并推送 `social-rpc`、`api-gateway`、`web`，逐个 `kubectl set image deploy/<svc>-uat` + `rollout status`（单节点，一次一个）。
 6. 生产：本分支不合入、不部署生产；生产的 `agents-im-routes` 保持旧表，直到与新版 api-gateway 同一次发布一起升级。
 

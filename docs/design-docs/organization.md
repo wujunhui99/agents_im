@@ -127,15 +127,18 @@ REST 由 api-gateway 暴露，全部需要登录（JWT），人类与 Agent 使�
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/organizations` | 创建；body: `name`、`description?`、`max_members?`、`avatar_media_id?` |
-| GET | `/organizations` | 我的组织列表；可选 `?org_id=` / `X-Org-ID` 过滤 |
-| GET | `/organizations/:org_id` | 详情（成员数、我的角色、邀请码） |
-| PATCH | `/organizations/:org_id` | 改资料 / max_members（owner/admin） |
-| POST | `/organizations/:org_id/members` | 邀请/添加；body: `account_id`、`role?` |
-| DELETE | `/organizations/:org_id/members/:account_id` | 移除成员；`:account_id=me` 表示自己退出 |
-| POST | `/organizations/join` | 用 `invite_code` 加入 |
-| GET | `/organizations/:org_id/members` | 成员列表，`?limit=&offset=`（limit 1..100，默认 20） |
-| POST | `/organizations/:org_id/leave` | 退出组织 |
+| POST | `/api/organizations` | 创建；body: `name`、`description?`、`max_members?`、`avatar_media_id?` |
+| GET | `/api/organizations` | 我的组织列表；可选 `?org_id=` / `X-Org-ID` 过滤 |
+| GET | `/api/organizations/:org_id` | 详情（成员数、我的角色、邀请码） |
+| PATCH | `/api/organizations/:org_id` | 改资料 / max_members（owner/admin） |
+| POST | `/api/organizations/:org_id/members` | 邀请/添加；body: `account_id`、`role?` |
+| DELETE | `/api/organizations/:org_id/members/:account_id` | 移除成员；`:account_id=me` 表示自己退出 |
+| POST | `/api/organizations/join` | 用 `invite_code` 加入 |
+| GET | `/api/organizations/:org_id/members` | 成员列表，`?limit=&offset=`（limit 1..100，默认 20） |
+| POST | `/api/organizations/:org_id/leave` | 退出组织 |
+
+浏览器 SPA 的 `/organizations`（含 `/organizations/:org_id` 深链）由 ingress 交给 web；
+以上 API 全部在 `/api/organizations` 下，避免刷新深链落到 API 返回 401 JSON。
 
 响应使用现有 `{code,message,data}` 包封与 snake_case 字段。主要错误：
 
