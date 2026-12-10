@@ -1,5 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Building2, Compass, Contact, MessageCircle, ShieldCheck, UserRound } from 'lucide-react';
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
+import { Contact, MessageCircle, ShieldCheck, UserRound } from 'lucide-react';
 import { AuthProvider, KICKED_SESSION_MESSAGE, useAuth } from './auth/AuthContext';
 import { PasskeyLoginPrompt } from './components/PasskeyLoginPrompt';
 import { navigateBackAfterLogin } from './auth/returnTo';
@@ -16,21 +27,23 @@ import { createMessageApi, type MessageApi } from './api/messages';
 import { createOrganizationsApi } from './api/organizations';
 import { createUserApi, type UserApi, type UserProfile, type UserProfilePatch } from './api/user';
 import type { WebSocketFactory } from './api/websocketClient';
+import { isFullPageRoute, navigateTo, tabForRoute, useAppRoute, type AppRoute, type TopLevelTab } from './app/routing';
 import ContactsPage, { friendshipToUserProfile, isAcceptedFriendship } from './components/ContactsPage';
+import { DesktopRail } from './components/DesktopRail';
+import { WorkspaceSwitcher } from './components/WorkspaceSwitcher';
 import { Avatar } from './components/ui/Avatar';
+import { ConfirmDialog } from './components/ui/ConfirmDialog';
+import { PasswordField } from './components/ui/TextField';
 import { Button } from './components/ui/Button';
 import { TabBar, type TabDefinition } from './components/ui/TabBar';
 import { TopBar } from './components/ui/TopBar';
 import { TextField } from './components/ui/TextField';
+import { ToastProvider, useToast } from './components/ui/ToastProvider';
 import { MessagesPage } from './features/messages/MessagesPage';
 import { OAuthButton } from './components/OAuthButtons';
-import { DiscoverPage } from './pages/DiscoverPage';
-import { AdminConsole } from './pages/AdminConsole';
 import { AgentAuthPage } from './pages/AgentAuthPage';
-import { FeedbackPage } from './pages/FeedbackPage';
 import { CreditLedgerPage } from './pages/CreditLedgerPage';
 import { useCreditTopUp } from './features/credit/useCreditTopUp';
-import type { CreditTopUpSelection } from './features/credit/creditPlans';
 import { GitHubCompletePage } from './pages/GitHubCompletePage';
 import { GoogleCompletePage } from './pages/GoogleCompletePage';
 import { MePage } from './pages/MePage';
@@ -39,6 +52,7 @@ import { useI18n, type TFunction } from './i18n';
 import { uploadAvatarForProfile } from './utils/avatarUpload';
 import { isPasskeyCancelled, isPasskeySupported } from './utils/passkey';
 import { emailHandle } from './utils/profileDisplay';
+import { maskEmail } from './utils/time';
 import {
   buildSendMessageRequest,
   contactMatchesQuery,
@@ -48,10 +62,12 @@ import {
   type WebMcpTab,
 } from './webmcp';
 
-type TabKey = 'messages' | 'contacts' | 'organizations' | 'discover' | 'me';
-type AppRoute = 'main' | 'feedback' | 'credit';
+type TabKey = TopLevelTab;
 
-const CREDIT_LEDGER_PATH = '/me/credit';
+// Route-level code splitting: the admin console and feedback page are not on
+// the first-paint path.
+const AdminConsole = lazy(() => import('./pages/AdminConsole').then((module) => ({ default: module.AdminConsole })));
+const FeedbackPage = lazy(() => import('./pages/FeedbackPage').then((module) => ({ default: module.FeedbackPage })));
 
 type AppProps = {
   initialUser?: UserProfile;
@@ -63,9 +79,20 @@ type AppProps = {
 
 function App(props: AppProps) {
   return (
-    <AuthProvider>
-      <AuthGate {...props} />
-    </AuthProvider>
+    <ToastProvider>
+      <AuthProvider>
+        <AuthGate {...props} />
+      </AuthProvider>
+    </ToastProvider>
+  );
+}
+
+function RouteFallback() {
+  const { t } = useI18n();
+  return (
+    <div className="route-fallback" role="status">
+      {t('common.action.loading')}
+    </div>
   );
 }
 
@@ -87,7 +114,11 @@ function AuthGate(props: AppProps) {
     if (!session || session.user.accountType !== 'admin') {
       return <AuthPage prompt={session ? t('auth.admin.prompt') : authPrompt} adminMode />;
     }
-    return <AdminConsole adminApi={adminApi} mediaApi={adminMediaApi} adminEmail={session.user.email} />;
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <AdminConsole adminApi={adminApi} mediaApi={adminMediaApi} adminEmail={session.user.email} />
+      </Suspense>
+    );
   }
 
   if (isAgentRoute()) {
@@ -123,25 +154,25 @@ type AuthenticatedAppProps = AppProps & {
 
 function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSocketToken, webSocketFactory }: AuthenticatedAppProps) {
   const { t } = useI18n();
+  const { showToast } = useToast();
+  const { route, navigate } = useAppRoute();
   const tabs: TabDefinition<TabKey>[] = useMemo(
     () => [
       { key: 'messages', label: t('nav.messages'), icon: MessageCircle },
       { key: 'contacts', label: t('nav.contacts'), icon: Contact },
-      { key: 'organizations', label: t('nav.organizations'), icon: Building2 },
-      { key: 'discover', label: t('nav.discover'), icon: Compass },
       { key: 'me', label: t('nav.me'), icon: UserRound },
     ],
     [t],
   );
-  const [activeTab, setActiveTab] = useState<TabKey>('messages');
+  const [lastTab, setLastTab] = useState<TabKey>('messages');
   const [mountedTabs, setMountedTabs] = useState<Set<TabKey>>(() => new Set(['messages']));
-  const [appRoute, setAppRoute] = useState<AppRoute>(() => appRouteFromLocation());
   const [currentUser, setCurrentUser] = useState<UserProfile>(() => initialUser ?? userProfileFromAuth(authUser));
   const [startChatSignal] = useState(0);
   const [pendingChatProfile, setPendingChatProfile] = useState<UserProfile | null>(null);
   const [pendingGroup, setPendingGroup] = useState<Group | null>(null);
   const [organizationContext, setOrganizationContext] = useState<OrganizationContext | null>(() => readOrganizationContext());
   const [pendingConversationId, setPendingConversationId] = useState<string | null>(null);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   // Latest state for WebMCP tools. Tools read this ref instead of closing over
   // React state, so navigating never re-registers tools or loses the binding.
   const webMcpStateRef = useRef<WebMcpAppState>({
@@ -149,6 +180,19 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
     user_id: currentUser.user_id,
     conversation_id: null,
   });
+
+  // Canonicalise the root URL to the real primary tab so browser back from a
+  // full-page route returns to `/messages` (or the tab the user came from).
+  useEffect(() => {
+    if (window.location.pathname === '/') {
+      const target = `/chats${window.location.search}`;
+      window.history.replaceState({ path: target }, '', target);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  }, []);
+
+  const routeTab = tabForRoute(route);
+  const activeTab: TabKey = routeTab ?? lastTab;
   webMcpStateRef.current = {
     tab: activeTab,
     user_id: currentUser.user_id,
@@ -156,6 +200,7 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
     // a parent render never rolls an immediate tool update back to null.
     conversation_id: webMcpStateRef.current.conversation_id,
   };
+
   const { handleAuthFailure, session, logout, updateSessionUser } = useAuth();
   const effectiveUserApi = useMemo(
     () =>
@@ -183,9 +228,6 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   const groupsApi = useMemo(() => createGroupsApi(authedApiClient), [authedApiClient]);
   const organizationsApi = useMemo(() => createOrganizationsApi(authedApiClient), [authedApiClient]);
   const creditApi = useMemo(() => createCreditApi(authedApiClient), [authedApiClient]);
-  // Payment entry: Pancake hosted checkout in the same tab (existing flow).
-  // A future embedded provider (Waffo Pay / Stripe) only needs to replace the
-  // controller's launch function; the Credit card itself has no payment logic.
   const creditTopUp = useCreditTopUp({ profile: currentUser });
   const adminApi = useMemo(() => createAdminApi(authedApiClient), [authedApiClient]);
   const activeWebSocketToken = webSocketToken ?? session?.token;
@@ -193,26 +235,50 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
     handleAuthFailure({ token: activeWebSocketToken ?? null });
   }, [activeWebSocketToken, handleAuthFailure]);
 
-  const switchTab = useCallback((nextTab: TabKey) => {
-    setActiveTab(nextTab);
-    setMountedTabs((current) => {
-      if (current.has(nextTab)) {
-        return current;
-      }
-      return new Set(current).add(nextTab);
-    });
-  }, []);
+  const navigateTab = useCallback(
+    (nextTab: TabKey) => {
+      navigate({ name: nextTab });
+    },
+    [navigate],
+  );
 
-  // 浏览器标题随 tab 与语言变化，便于多标签页/自动化区分当前页面。
+  // Keep the last tab for full-page routes (feedback/credit/organizations).
+  useEffect(() => {
+    if (routeTab) {
+      setLastTab(routeTab);
+      setMountedTabs((current) => (current.has(routeTab) ? current : new Set(current).add(routeTab)));
+    }
+  }, [routeTab]);
+
+  // 浏览器标题随路由与语言变化，便于多标签页/自动化区分当前页面。
   useEffect(() => {
     const label =
-      appRoute === 'feedback'
+      route.name === 'feedback'
         ? t('me.feedback.title')
-        : appRoute === 'credit'
+        : route.name === 'credit'
           ? t('me.credit.title')
-          : t(`nav.${activeTab}`);
+          : route.name === 'organizations'
+              ? t('organizations.page.aria')
+              : t(`nav.${activeTab}`);
     document.title = `${label} · ${t('common.app.name')}`;
-  }, [activeTab, appRoute, t]);
+  }, [activeTab, route.name, t]);
+
+  // Global connectivity state: the shell reports offline/online once instead
+  // of leaving stale status text on every page.
+  useEffect(() => {
+    function handleOffline() {
+      showToast({ message: t('common.status.offline'), tone: 'error', duration: 5000 });
+    }
+    function handleOnline() {
+      showToast({ message: t('common.status.online'), tone: 'success' });
+    }
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [showToast, t]);
 
   const handleConversationChange = useCallback((conversationId: string | null) => {
     webMcpStateRef.current = { ...webMcpStateRef.current, conversation_id: conversationId };
@@ -225,11 +291,23 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   // WebMCP 只在显式开关（env / ?webmcp=test / localStorage）命中时注册；
   // 生产构建默认 no-op。context 全部通过参数注入，本模块不持有全局状态。
   useEffect(() => {
-    // Admin console has an elevated session and exposes no WebMCP tools; do not
-    // register the end-user tools there even if a test switch is present.
     if (isAdminRoute()) {
       return undefined;
     }
+    const navigateToolTab = (tab: WebMcpTab) => {
+      webMcpStateRef.current = { ...webMcpStateRef.current, tab };
+      if (tab === 'organizations') {
+        navigate({ name: 'organizations' });
+        return;
+      }
+      if (tab === 'discover') {
+        // Discover/Moments are not part of the production product. Keep the
+        // automation tab contract valid by landing on a real page.
+        navigate({ name: 'me' });
+        return;
+      }
+      navigate({ name: tab });
+    };
     const installation = installWebMcp({
       context: {
         getState: () => ({
@@ -238,13 +316,12 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
           conversation_id: webMcpStateRef.current.conversation_id,
         }),
         switchTab: (tab: WebMcpTab) => {
-          webMcpStateRef.current = { ...webMcpStateRef.current, tab };
-          switchTab(tab);
+          navigateToolTab(tab);
         },
         openConversation: (conversationId: string) => {
           webMcpStateRef.current = { ...webMcpStateRef.current, conversation_id: conversationId };
           setPendingConversationId(conversationId);
-          switchTab('messages');
+          navigate({ name: 'messages', conversationId });
         },
         sendMessage: async ({ conversationId, content }) => {
           const response = await messageApi.sendMessage(
@@ -287,16 +364,7 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
       },
     });
     return () => installation.dispose();
-  }, [contactsApi, messageApi, switchTab]);
-
-  useEffect(() => {
-    function handlePopState() {
-      setAppRoute(appRouteFromLocation());
-    }
-
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+  }, [contactsApi, messageApi, navigate]);
 
   async function updateProfile(patch: UserProfilePatch) {
     const updatedUser = await effectiveUserApi.patchCurrentUser(patch);
@@ -317,7 +385,7 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
 
   function openChatFromContact(profile: UserProfile) {
     setPendingChatProfile({ ...profile });
-    switchTab('messages');
+    navigate({ name: 'messages' });
   }
 
   const selectOrganization = useCallback((next: OrganizationContext | null) => {
@@ -333,228 +401,342 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
 
   function openGroupFromContact(group: Group) {
     setPendingGroup({ ...group });
-    switchTab('messages');
+    navigate({ name: 'messages' });
   }
 
-  function clearPendingChatProfile() {
-    setPendingChatProfile((current) => {
-      if (!current) {
-        return current;
+  // Stable callbacks: the pending-signal effects depend on them, so a new
+  // identity every render would re-run handleStartChat and loop.
+  const clearPendingChatProfile = useCallback(() => {
+    setPendingChatProfile(null);
+  }, []);
+
+  const clearPendingGroup = useCallback(() => {
+    setPendingGroup(null);
+  }, []);
+
+  const closeFullPage = useCallback(
+    (fallback: AppRoute = { name: 'messages' }) => {
+      const historyState = window.history.state as { path?: unknown } | null;
+      if (historyState && typeof historyState.path === 'string') {
+        window.history.back();
+        return;
       }
-      window.setTimeout(() => setPendingChatProfile(null), 0);
-      return current;
-    });
-  }
-
-  function clearPendingGroup() {
-    setPendingGroup((current) => {
-      if (!current) {
-        return current;
-      }
-      window.setTimeout(() => setPendingGroup(null), 0);
-      return current;
-    });
-  }
-
-  function openFeedbackPage() {
-    if (window.location.pathname !== '/feedback') {
-      window.history.pushState({ route: 'feedback' }, '', '/feedback');
-    }
-    setAppRoute('feedback');
-  }
-
-  function closeFeedbackPage() {
-    if (window.location.pathname === '/feedback' && window.history.length > 1) {
-      window.history.back();
-      return;
-    }
-    window.history.replaceState({}, '', '/');
-    setAppRoute('main');
-  }
-
-  function openCreditLedgerPage() {
-    if (window.location.pathname !== CREDIT_LEDGER_PATH) {
-      window.history.pushState({ route: 'credit' }, '', CREDIT_LEDGER_PATH);
-    }
-    setAppRoute('credit');
-  }
-
-  function closeCreditLedgerPage() {
-    if (window.location.pathname === CREDIT_LEDGER_PATH && window.history.length > 1) {
-      window.history.back();
-      return;
-    }
-    window.history.replaceState({}, '', '/');
-    setAppRoute('main');
-  }
+      navigate(fallback, { replace: true });
+    },
+    [navigate],
+  );
 
   if (isAdminRoute()) {
-    return <AdminConsole adminApi={adminApi} adminEmail={session?.user.email} />;
-  }
-
-  if (appRoute === 'feedback') {
     return (
-      <main className="app-shell" aria-label={t('common.app.frameAria')}>
-        <section className="phone-frame">
-          <TopBar title={t('me.feedback.title')} onBack={closeFeedbackPage} />
-          <section className="content-area">
-            <FeedbackPage
-              mediaApi={mediaApi}
-              onSubmitFeedback={(request: SubmitFeedbackRequest) => feedbackApi.submitFeedback(request).then(() => undefined)}
-            />
-          </section>
-        </section>
-      </main>
+      <Suspense fallback={<RouteFallback />}>
+        <AdminConsole adminApi={adminApi} adminEmail={session?.user.email} />
+      </Suspense>
     );
   }
 
-  if (appRoute === 'credit') {
-    return (
-      <main className="app-shell" aria-label={t('common.app.frameAria')}>
-        <section className="phone-frame">
-          <TopBar title={t('me.credit.title')} onBack={closeCreditLedgerPage} />
-          <section className="content-area">
-            <CreditLedgerPage profile={currentUser} creditApi={creditApi} />
-          </section>
-        </section>
-      </main>
-    );
+  const workspaceSwitcher = (variant: 'rail' | 'compact') => (
+    <WorkspaceSwitcher
+      organizationsApi={organizationsApi}
+      context={organizationContext}
+      onSelect={selectOrganization}
+      onOpenManager={() => navigate({ name: 'organizations' })}
+      variant={variant}
+    />
+  );
+
+  const rail = (
+    <DesktopRail
+      tabs={tabs}
+      activeTab={activeTab}
+      onNavigate={navigateTab}
+      workspace={workspaceSwitcher('rail')}
+      userLabel={currentUser.display_name || currentUser.name || emailHandle(currentUser.email)}
+      userAvatarUrl={currentUser.avatar_url}
+      onOpenMe={() => navigate({ name: 'me' })}
+    />
+  );
+
+  if (isFullPageRoute(route)) {
+    const fullPage = renderFullPage({
+      route,
+      t,
+      currentUser,
+      mediaApi,
+      feedbackApi,
+      creditApi,
+      organizationsApi,
+      organizationContext,
+      selectOrganization,
+      close: closeFullPage,
+    });
+    if (fullPage) {
+      return (
+        <main className="app-shell" aria-label={t('common.app.frameAria')}>
+          <div className="app-frame">
+            {rail}
+            <section className="phone-frame">
+              <TopBar title={fullPage.title} onBack={fullPage.onBack} />
+              <section className="content-area full-page-content">{fullPage.content}</section>
+            </section>
+          </div>
+        </main>
+      );
+    }
   }
+
+  const conversationOpen = route.name === 'messages' && Boolean(route.conversationId);
 
   return (
     <main className="app-shell" aria-label={t('common.app.frameAria')}>
-      <section className="phone-frame">
-        <section className="content-area">
-          {tabs.map((tab) => {
-            const isActive = tab.key === activeTab;
-            if (!isActive && !mountedTabs.has(tab.key)) {
-              return null;
-            }
+      <div className={`app-frame${conversationOpen ? ' app-frame-chat' : ''}`}>
+        {rail}
+        <section className="phone-frame">
+          <section className="content-area">
+            {tabs.map((tab) => {
+              const isActive = tab.key === activeTab;
+              if (!isActive && !mountedTabs.has(tab.key)) {
+                return null;
+              }
 
-            return (
-              <section
-                className={`tab-panel ${isActive ? 'tab-panel-active' : 'tab-panel-inactive'}`}
-                data-active={isActive ? 'true' : 'false'}
-                role="tabpanel"
-                aria-label={tab.label}
-                aria-hidden={isActive ? undefined : true}
-                inert={isActive ? undefined : true}
-                hidden={!isActive}
-                key={tab.key}
-              >
-                {renderPage(
-                  t,
-                  tab.key,
-                  currentUser,
-                  updateProfile,
-                  handleLogout,
-                  effectiveUserApi,
-                  contactsApi,
-                  groupsApi,
-                  messageApi,
-                  mediaApi,
-                  uploadAvatar,
-                  openFeedbackPage,
-                  openCreditLedgerPage,
-                  creditApi,
-                  creditTopUp.topUp,
-                  creditTopUp.busy,
-                  creditTopUp.error,
-                  webSocketUrl,
-                  activeWebSocketToken,
-                  webSocketFactory,
-                  handleWebSocketAuthFailure,
-                  startChatSignal,
-                  pendingChatProfile,
-                  pendingGroup,
-                  clearPendingChatProfile,
-                  clearPendingGroup,
-                  openChatFromContact,
-                  openGroupFromContact,
-                  organizationsApi,
-                  organizationContext,
-                  selectOrganization,
-                  pendingConversationId,
-                  clearPendingConversation,
-                  handleConversationChange,
-                )}
-              </section>
-            );
-          })}
+              return (
+                <section
+                  className={`tab-panel tab-panel-${tab.key} ${isActive ? 'tab-panel-active' : 'tab-panel-inactive'}`}
+                  data-active={isActive ? 'true' : 'false'}
+                  role="tabpanel"
+                  id={`tabpanel-${tab.key}`}
+                  aria-labelledby={`tab-${tab.key}`}
+                  aria-label={tab.label}
+                  aria-hidden={isActive ? undefined : true}
+                  inert={isActive ? undefined : true}
+                  hidden={!isActive}
+                  key={tab.key}
+                >
+                  {renderPage({
+                    t,
+                    tab: tab.key,
+                    currentUser,
+                    updateProfile,
+                    handleLogout,
+                    requestLogoutConfirm: () => setLogoutConfirmOpen(true),
+                    userApi: effectiveUserApi,
+                    contactsApi,
+                    groupsApi,
+                    messageApi,
+                    mediaApi,
+                    uploadAvatar,
+                    feedbackApi,
+                    creditApi,
+                    creditTopUp,
+                    webSocketUrl,
+                    activeWebSocketToken,
+                    webSocketFactory,
+                    handleWebSocketAuthFailure,
+                    startChatSignal,
+                    pendingChatProfile,
+                    pendingGroup,
+                    clearPendingChatProfile,
+                    clearPendingGroup,
+                    openChatFromContact,
+                    openGroupFromContact,
+                    organizationsApi,
+                    organizationContext,
+                    selectOrganization,
+                    pendingConversationId,
+                    clearPendingConversation,
+                    handleConversationChange,
+                    conversationId: route.name === 'messages' ? route.conversationId ?? null : null,
+                    onConversationSelect: (conversationId) =>
+                      navigate({ name: 'messages', conversationId }, { replace: conversationId === null }),
+                    workspaceSwitcher: workspaceSwitcher('compact'),
+                  })}
+                </section>
+              );
+            })}
+          </section>
+
+          <TabBar tabs={tabs} activeTab={activeTab} onChange={navigateTab} />
         </section>
-
-        <TabBar tabs={tabs} activeTab={activeTab} onChange={switchTab} />
-      </section>
+      </div>
+      <ConfirmDialog
+        open={logoutConfirmOpen}
+        title={t('me.logout.confirmTitle')}
+        description={t('me.logout.confirmBody')}
+        confirmLabel={t('me.logout.confirm')}
+        cancelLabel={t('me.logout.cancel')}
+        closeLabel={t('common.action.close')}
+        destructive
+        onConfirm={() => {
+          setLogoutConfirmOpen(false);
+          handleLogout();
+        }}
+        onClose={() => setLogoutConfirmOpen(false)}
+      />
     </main>
   );
 }
 
-function isAgentRoute() {
-  return window.location.pathname === '/agent' || window.location.pathname.startsWith('/agent/');
-}
+type FullPageResult = {
+  title: string;
+  onBack: () => void;
+  content: ReactNode;
+};
 
-function normalizePath(pathname: string): string {
-  // The ingress routes /auth/google/complete and /auth/github/complete by prefix
-  // to the web SPA, so a trailing slash can reach this bundle. Match it as the
-  // completion route instead of falling back to the login page.
-  return pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
-}
-
-function isGoogleCompleteRoute() {
-  return normalizePath(window.location.pathname) === '/auth/google/complete';
-}
-
-function isGitHubCompleteRoute() {
-  return normalizePath(window.location.pathname) === '/auth/github/complete';
-}
-
-function isAdminRoute() {
-  const { hostname, pathname } = window.location;
-  const adminHosts = new Set(['ms.agenticim.xyz', 'ms.agtim.xyz', 'admin.agtim.xyz']);
-  return adminHosts.has(hostname) || pathname === '/admin' || pathname.startsWith('/admin/');
-}
-
-function appRouteFromLocation(): AppRoute {
-  if (window.location.pathname === '/feedback') {
-    return 'feedback';
+function renderFullPage({
+  route,
+  t,
+  currentUser,
+  mediaApi,
+  feedbackApi,
+  creditApi,
+  organizationsApi,
+  organizationContext,
+  selectOrganization,
+  close,
+}: {
+  route: AppRoute;
+  t: TFunction;
+  currentUser: UserProfile;
+  mediaApi: MediaApi;
+  feedbackApi: ReturnType<typeof createFeedbackApi>;
+  creditApi: ReturnType<typeof createCreditApi>;
+  organizationsApi: ReturnType<typeof createOrganizationsApi>;
+  organizationContext: OrganizationContext | null;
+  selectOrganization: (context: OrganizationContext | null) => void;
+  close: (fallback?: AppRoute) => void;
+}): FullPageResult | null {
+  if (route.name === 'feedback') {
+    return {
+      title: t('me.feedback.title'),
+      onBack: () => close({ name: 'me' }),
+      content: (
+        <Suspense fallback={<RouteFallback />}>
+          <FeedbackPage
+            mediaApi={mediaApi}
+            onSubmitFeedback={(request: SubmitFeedbackRequest) =>
+              feedbackApi.submitFeedback(request).then(() => undefined)
+            }
+          />
+        </Suspense>
+      ),
+    };
   }
-  if (window.location.pathname === CREDIT_LEDGER_PATH) {
-    return 'credit';
+  if (route.name === 'credit') {
+    return {
+      title: t('me.credit.title'),
+      onBack: () => close({ name: 'me' }),
+      content: <CreditLedgerPage profile={currentUser} creditApi={creditApi} />,
+    };
   }
-  return 'main';
+  if (route.name === 'organizations') {
+    return {
+      title: t('organizations.page.aria'),
+      onBack: () => close({ name: 'messages' }),
+      content: (
+        <OrganizationsPage
+          api={organizationsApi}
+          context={organizationContext}
+          onSelectOrganization={selectOrganization}
+        />
+      ),
+    };
+  }
+  return null;
 }
+
+// ── Authentication page ────────────────────────────────────────────────────
+
+type AuthMode = 'login' | 'register' | 'reset';
+type AuthFieldErrors = Partial<Record<'email' | 'code' | 'displayName' | 'password' | 'confirmPassword' | 'terms', string>>;
 
 export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMode?: boolean }) {
   const { t, translateError } = useI18n();
-  const { login, register, loginWithPasskey, requestRegistrationEmailCode } = useAuth();
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const { showToast } = useToast();
+  const {
+    login,
+    register,
+    requestRegistrationEmailCode,
+    sendLoginEmailCode,
+    loginWithPasskey,
+    resetPasswordWithEmailCode,
+  } = useAuth();
+  const [mode, setMode] = useState<AuthMode>('login');
   const [email, setEmail] = useState('');
   const [emailVerificationCode, setEmailVerificationCode] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<AuthFieldErrors>({});
   const [emailCodeFeedback, setEmailCodeFeedback] = useState<{ kind: 'error' | 'success'; message: string } | null>(null);
   const [sendingEmailCode, setSendingEmailCode] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [resendIn, setResendIn] = useState(0);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [passkeyEnabled, setPasskeyEnabled] = useState(false);
+  const [resetSuccess, setResetSuccess] = useState(false);
+  const [resetRequested] = useState(() => {
+    try {
+      return window.sessionStorage.getItem('agents-im.auth.reset-requested') === '1';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    if (!resetRequested) {
+      return;
+    }
+    try {
+      window.sessionStorage.removeItem('agents-im.auth.reset-requested');
+    } catch {
+      // Ignore storage failures; the reset page still opened once.
+    }
+    setMode('reset');
+  }, [resetRequested]);
   const isRegister = !adminMode && mode === 'register';
+  const isReset = !adminMode && mode === 'reset';
   const canSubmitRegister =
     email.trim() !== '' &&
-    emailVerificationCode.trim() !== '' &&
+    emailVerificationCode.trim().length === 6 &&
     displayName.trim() !== '' &&
     password !== '';
-  const isSubmitDisabled = submitting || (isRegister && !canSubmitRegister);
+  const canSubmitEmailCodeLogin = email.trim() !== '' && /^\d{6}$/.test(emailVerificationCode.trim());
+  const isSubmitDisabled =
+    submitting ||
+    (isRegister && (!canSubmitRegister || !acceptedTerms)) ||
+    (isReset && (!canSubmitEmailCodeLogin || !password || !confirmPassword));
+  const codeButtonLabel = sendingEmailCode
+    ? t('auth.action.sending')
+    : resendIn > 0
+      ? t('auth.action.resendIn', { seconds: resendIn })
+      : isReset
+        ? t('auth.reset.sendCode')
+        : t('auth.action.sendCode');
 
   useEffect(() => {
-    const titleKey = adminMode ? 'auth.admin.title' : isRegister ? 'auth.register.title' : 'auth.login.title';
+    const titleKey = adminMode
+      ? 'auth.admin.title'
+      : isReset
+        ? 'auth.reset.title'
+        : isRegister
+          ? 'auth.register.title'
+          : 'auth.login.title';
     document.title = t(titleKey);
-  }, [adminMode, isRegister, t]);
+  }, [adminMode, isRegister, isReset, t]);
+
+  // 验证码重发倒计时：归零后按钮恢复可点。
+  useEffect(() => {
+    if (resendIn <= 0) {
+      return;
+    }
+    const timer = window.setTimeout(() => setResendIn((value) => Math.max(0, value - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendIn]);
 
   // 仅当浏览器支持 WebAuthn 时才查询/展示 Passkey，避免在不支持的浏览器里
   // 多一次请求，也避免把不可用入口显示给用户。
   useEffect(() => {
-    if (adminMode || isRegister || !isPasskeySupported()) {
+    if (adminMode || isRegister || isReset || !isPasskeySupported()) {
       setPasskeyEnabled(false);
       return;
     }
@@ -573,7 +755,7 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
     return () => {
       cancelled = true;
     };
-  }, [adminMode, isRegister]);
+  }, [adminMode, isRegister, isReset]);
 
   async function handlePasskeyLogin() {
     if (passkeyBusy || submitting) {
@@ -583,29 +765,108 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
     setPasskeyBusy(true);
     try {
       await loginWithPasskey();
-      // 与密码登录一致：从 /oauth/authorize 发起的登录回到 consent 页。
       if (navigateBackAfterLogin()) {
         return;
       }
     } catch (caughtError) {
-      // 取消/超时与真实失败分开提示；邮箱+密码表单始终保留，不自动提交。
-      // 不展示后端验签细节；失败统一提示并保留邮箱/密码 fallback。
       setError(isPasskeyCancelled(caughtError) ? t('auth.passkey.cancelled') : t('auth.passkey.failed'));
     } finally {
       setPasskeyBusy(false);
     }
   }
 
+  function focusFirstError(nextErrors: AuthFieldErrors) {
+    const order: Array<[keyof AuthFieldErrors, string]> = [
+      ['email', 'auth-email'],
+      ['code', 'auth-email-code'],
+      ['displayName', 'auth-display-name'],
+      ['password', 'auth-password'],
+      ['confirmPassword', 'auth-confirm-password'],
+      ['terms', 'auth-terms'],
+    ];
+    for (const [key, elementId] of order) {
+      if (nextErrors[key]) {
+        const element = document.getElementById(elementId);
+        element?.focus();
+        return;
+      }
+    }
+  }
+
+  function validateLoginFields(): AuthFieldErrors {
+    const next: AuthFieldErrors = {};
+    if (!email.trim()) {
+      next.email = t('auth.error.emailRequired');
+    } else if (!isLikelyEmail(email)) {
+      next.email = t('auth.error.emailInvalid');
+    }
+    if (isRegister) {
+      if (emailVerificationCode.trim().length !== 6) {
+        next.code = t('auth.error.codeFormat');
+      }
+      if (!displayName.trim()) {
+        next.displayName = t('auth.error.requiredAll');
+      }
+    }
+    if (!isRegister) {
+      if (!password) {
+        next.password = t('auth.error.passwordRequired');
+      }
+    }
+    if (isRegister) {
+      if (!password) {
+        next.password = t('auth.error.passwordRequired');
+      }
+      if (!acceptedTerms) {
+        next.terms = t('auth.register.termsRequired');
+      }
+    }
+    return next;
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
+    setFieldErrors({});
 
-    if (isRegister && !canSubmitRegister) {
-      setError(t('auth.error.requiredAll'));
+    if (isReset) {
+      const next: AuthFieldErrors = {};
+      if (!email.trim()) {
+        next.email = t('auth.error.emailRequired');
+      } else if (!isLikelyEmail(email)) {
+        next.email = t('auth.error.emailInvalid');
+      }
+      if (!/^\d{6}$/.test(emailVerificationCode.trim())) {
+        next.code = t('auth.error.codeFormat');
+      }
+      if (password.length < 8) {
+        next.password = t('auth.reset.passwordTooShort');
+      }
+      if (confirmPassword !== password) {
+        next.confirmPassword = t('auth.reset.mismatch');
+      }
+      if (Object.keys(next).length > 0) {
+        setFieldErrors(next);
+        focusFirstError(next);
+        return;
+      }
+      setSubmitting(true);
+      try {
+        await resetPasswordWithEmailCode(email.trim(), emailVerificationCode.trim(), password);
+        setResetSuccess(true);
+        showToast({ message: t('auth.reset.success'), tone: 'success' });
+      } catch (caughtError) {
+        setError(translateError(caughtError, 'auth.reset.failed', 'auth'));
+      } finally {
+        setSubmitting(false);
+      }
       return;
     }
-    if (!email.trim()) {
-      setError(t('auth.error.emailRequired'));
+
+    const nextErrors = validateLoginFields();
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      focusFirstError(nextErrors);
       return;
     }
 
@@ -624,9 +885,6 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
           email: email.trim(),
           password,
         });
-        // A login started from /oauth/authorize returns to the consent page.
-        // return_to is validated against the current origin and the fixed
-        // /oauth/authorize path, so this cannot become an open redirect.
         if (navigateBackAfterLogin()) {
           return;
         }
@@ -638,17 +896,29 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
     }
   }
 
-  function switchMode(nextMode: 'login' | 'register') {
+  function switchMode(nextMode: AuthMode) {
     setMode(nextMode);
     setError('');
+    setFieldErrors({});
     setEmailCodeFeedback(null);
     setSendingEmailCode(false);
+    setResendIn(0);
+    setPassword('');
+    setConfirmPassword('');
+    setEmailVerificationCode('');
   }
 
   function handleEmailChange(event: ChangeEvent<HTMLInputElement>) {
     setEmail(event.target.value);
     setEmailVerificationCode('');
     setEmailCodeFeedback(null);
+    setFieldErrors((current) => ({ ...current, email: undefined, code: undefined }));
+    setResendIn(0);
+  }
+
+  function handleCodeChange(value: string) {
+    setEmailVerificationCode(value.replace(/\D/g, '').slice(0, 6));
+    setFieldErrors((current) => ({ ...current, code: undefined }));
   }
 
   async function handleSendRegistrationEmailCode() {
@@ -659,14 +929,19 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
       setEmailCodeFeedback({ kind: 'error', message: t('auth.error.emailRequiredForCode') });
       return;
     }
+    if (!isLikelyEmail(trimmedEmail)) {
+      setEmailCodeFeedback({ kind: 'error', message: t('auth.error.emailInvalid') });
+      return;
+    }
 
     setSendingEmailCode(true);
     try {
       const result = await requestRegistrationEmailCode(trimmedEmail);
       setEmailCodeFeedback({
         kind: 'success',
-        message: t('auth.code.sent', { email: result.email, minutes: result.expire_minutes }),
+        message: t('auth.code.sentMasked', { email: maskEmail(result.email), minutes: result.expire_minutes }),
       });
+      setResendIn(60);
     } catch (caughtError) {
       setEmailCodeFeedback({ kind: 'error', message: translateError(caughtError, 'auth.error.requestFailed', 'auth') });
     } finally {
@@ -674,19 +949,77 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
     }
   }
 
+  async function handleSendLoginEmailCode() {
+    setError('');
+    setEmailCodeFeedback(null);
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setEmailCodeFeedback({ kind: 'error', message: t('auth.error.emailRequiredForCode') });
+      return;
+    }
+    if (!isLikelyEmail(trimmedEmail)) {
+      setEmailCodeFeedback({ kind: 'error', message: t('auth.error.emailInvalid') });
+      return;
+    }
+
+    setSendingEmailCode(true);
+    try {
+      const result = await sendLoginEmailCode(trimmedEmail);
+      setEmailCodeFeedback({
+        kind: 'success',
+        message: t(isReset ? 'auth.reset.codeSent' : 'auth.code.loginSentMasked', {
+          email: maskEmail(result.email),
+          minutes: result.expire_minutes,
+        }),
+      });
+      setResendIn(60);
+    } catch (caughtError) {
+      setEmailCodeFeedback({ kind: 'error', message: translateError(caughtError, 'auth.error.codeSendFailed', 'auth') });
+    } finally {
+      setSendingEmailCode(false);
+    }
+  }
+
+  const codeField = (id: string) => (
+    <TextField
+      id={id}
+      label={isReset ? t('auth.reset.codeLabel') : t('auth.field.code')}
+      value={emailVerificationCode}
+      onChange={(event) => handleCodeChange(event.target.value)}
+      autoComplete="one-time-code"
+      inputMode="numeric"
+      pattern="[0-9]*"
+      maxLength={6}
+      required
+      error={fieldErrors.code}
+      fieldClassName="auth-field"
+    />
+  );
+
   return (
     <main className="app-shell auth-app-shell" aria-label={t('auth.page.aria')}>
       <section className="phone-frame auth-frame">
         <div className="auth-hero">
           <Avatar label={<ShieldCheck size={30} />} color="green" size="large" />
           <div className="auth-hero-copy">
-            <p className="auth-kicker">{adminMode ? t('auth.admin.kicker') : t('auth.brand.kicker')}</p>
-            <h1>{adminMode ? t('auth.admin.title') : isRegister ? t('auth.register.title') : t('auth.login.title')}</h1>
+            <p className="auth-kicker">
+              {adminMode ? t('auth.admin.kicker') : isReset ? t('auth.reset.kicker') : t('auth.brand.kicker')}
+            </p>
+            <h1>
+              {adminMode
+                ? t('auth.admin.title')
+                : isReset
+                  ? t('auth.reset.title')
+                  : isRegister
+                    ? t('auth.register.title')
+                    : t('auth.login.title')}
+            </h1>
+            {isReset ? <p className="auth-hint">{t('auth.reset.description')}</p> : null}
           </div>
         </div>
 
-        <form className="auth-form" onSubmit={handleSubmit}>
-          {isRegister ? (
+        <form className="auth-form" onSubmit={handleSubmit} noValidate>
+          {isReset ? (
             <>
               <TextField
                 id="auth-email"
@@ -696,6 +1029,66 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
                 type="email"
                 autoComplete="email"
                 required
+                error={fieldErrors.email}
+                fieldClassName="auth-field"
+              />
+              <Button
+                className="auth-code-button"
+                type="button"
+                variant="tonal"
+                onClick={handleSendLoginEmailCode}
+                disabled={sendingEmailCode || resendIn > 0}
+              >
+                {codeButtonLabel}
+              </Button>
+              {emailCodeFeedback ? (
+                <p
+                  className={emailCodeFeedback.kind === 'error' ? 'auth-error' : 'auth-success'}
+                  role={emailCodeFeedback.kind === 'error' ? 'alert' : 'status'}
+                >
+                  {emailCodeFeedback.message}
+                </p>
+              ) : null}
+              {codeField('auth-email-code')}
+              <PasswordField
+                id="auth-password"
+                label={t('auth.reset.newPassword')}
+                value={password}
+                onChange={(event) => {
+                  setPassword(event.target.value);
+                  setFieldErrors((current) => ({ ...current, password: undefined }));
+                }}
+                autoComplete="new-password"
+                required
+                error={fieldErrors.password}
+                fieldClassName="auth-field"
+              />
+              <PasswordField
+                id="auth-confirm-password"
+                label={t('auth.reset.confirmPassword')}
+                value={confirmPassword}
+                onChange={(event) => {
+                  setConfirmPassword(event.target.value);
+                  setFieldErrors((current) => ({ ...current, confirmPassword: undefined }));
+                }}
+                autoComplete="new-password"
+                required
+                error={fieldErrors.confirmPassword}
+                fieldClassName="auth-field"
+              />
+              <p className="auth-hint">{t('auth.reset.emailStepHint')}</p>
+            </>
+          ) : isRegister ? (
+            <>
+              <TextField
+                id="auth-email"
+                label={t('auth.field.email')}
+                value={email}
+                onChange={handleEmailChange}
+                type="email"
+                autoComplete="email"
+                required
+                error={fieldErrors.email}
                 fieldClassName="auth-field"
               />
 
@@ -704,9 +1097,9 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
                 type="button"
                 variant="tonal"
                 onClick={handleSendRegistrationEmailCode}
-                disabled={sendingEmailCode}
+                disabled={sendingEmailCode || resendIn > 0}
               >
-                {sendingEmailCode ? t('auth.action.sending') : t('auth.action.sendCode')}
+                {codeButtonLabel}
               </Button>
 
               {emailCodeFeedback ? (
@@ -718,58 +1111,110 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
                 </p>
               ) : null}
 
+              {codeField('auth-email-code')}
+            </>
+          ) : (
+            <>
               <TextField
-                id="auth-email-code"
-                label={t('auth.field.code')}
-                value={emailVerificationCode}
-                onChange={(event) => setEmailVerificationCode(event.target.value)}
-                autoComplete="one-time-code"
-                inputMode="numeric"
+                id="auth-email"
+                label={t('auth.field.email')}
+                value={email}
+                onChange={handleEmailChange}
+                type="email"
+                autoComplete="email"
                 required
+                error={fieldErrors.email}
                 fieldClassName="auth-field"
               />
-            </>
-          ) : null}
 
-          {!isRegister ? (
-            <TextField
-              id="auth-email"
-              label={t('auth.field.email')}
-              value={email}
-              onChange={handleEmailChange}
-              type="email"
-              autoComplete="email"
-              required
-              fieldClassName="auth-field"
-            />
-          ) : null}
+            </>
+          )}
 
           {isRegister ? (
             <TextField
               id="auth-display-name"
               label={t('auth.field.displayName')}
               value={displayName}
-              onChange={(event) => setDisplayName(event.target.value)}
+              onChange={(event) => {
+                setDisplayName(event.target.value);
+                setFieldErrors((current) => ({ ...current, displayName: undefined }));
+              }}
               autoComplete="nickname"
               required
+              error={fieldErrors.displayName}
               fieldClassName="auth-field"
             />
           ) : null}
 
-          <TextField
-            id="auth-password"
-            label={t('auth.field.password')}
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            type="password"
-            autoComplete={isRegister ? 'new-password' : 'current-password'}
-            required
-            fieldClassName="auth-field"
-          />
+          {!isReset ? (
+            <>
+              <PasswordField
+                id="auth-password"
+                label={t('auth.field.password')}
+                value={password}
+                onChange={(event) => {
+                  setPassword(event.target.value);
+                  setFieldErrors((current) => ({ ...current, password: undefined }));
+                }}
+                autoComplete={isRegister ? 'new-password' : 'current-password'}
+                required
+                error={fieldErrors.password}
+                fieldClassName="auth-field"
+              />
+              {!adminMode && !isRegister ? (
+                <Button variant="text" className="auth-forgot" onClick={() => switchMode('reset')}>
+                  {t('auth.login.forgotPassword')}
+                </Button>
+              ) : null}
+            </>
+          ) : null}
+
+          {isRegister ? (
+            <div className="auth-terms">
+              <label className="auth-terms-label">
+                <input
+                  id="auth-terms"
+                  type="checkbox"
+                  checked={acceptedTerms}
+                  aria-invalid={fieldErrors.terms ? true : undefined}
+                  aria-describedby={fieldErrors.terms ? 'auth-terms-error' : undefined}
+                  onChange={(event) => {
+                    setAcceptedTerms(event.target.checked);
+                    setFieldErrors((current) => ({ ...current, terms: undefined }));
+                  }}
+                />
+                <span>
+                  {t('auth.register.termsPrefix')}{' '}
+                  <a href="https://agenticim.xyz/terms" target="_blank" rel="noreferrer">
+                    {t('auth.register.termsLabel')}
+                  </a>{' '}
+                  {t('auth.register.and')}{' '}
+                  <a href="https://agenticim.xyz/privacy" target="_blank" rel="noreferrer">
+                    {t('auth.register.privacyLabel')}
+                  </a>
+                </span>
+              </label>
+              {fieldErrors.terms ? (
+                <p id="auth-terms-error" className="form-error" role="alert">
+                  {fieldErrors.terms}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
 
           {prompt ? (
-            <p className="auth-error" role="alert">
-              {prompt === KICKED_SESSION_MESSAGE ? t('auth.session.kicked') : prompt}
+            <div className="auth-kicked" role="alert">
+              <p>{prompt === KICKED_SESSION_MESSAGE ? t('auth.session.kicked') : prompt}</p>
+              <p className="auth-hint">{t('auth.session.kickedNext')}</p>
+              <Button variant="tonal" size="small" onClick={() => switchMode('reset')}>
+                {t('auth.session.resetAction')}
+              </Button>
+            </div>
+          ) : null}
+
+          {resetSuccess ? (
+            <p className="auth-success" role="status">
+              {t('auth.reset.success')}
             </p>
           ) : null}
 
@@ -779,12 +1224,26 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
             </p>
           ) : null}
 
-          <Button className="auth-submit" type="submit" disabled={isSubmitDisabled || passkeyBusy}>
-            {submitting ? t('auth.action.pleaseWait') : isRegister ? t('auth.action.register') : t('auth.action.login')}
+          <Button className="auth-submit" type="submit" loading={submitting} disabled={isSubmitDisabled || passkeyBusy}>
+            {submitting
+              ? isReset
+                ? t('auth.reset.submitting')
+                : t('auth.action.pleaseWait')
+              : isReset
+                ? t('auth.reset.submit')
+                : isRegister
+                  ? t('auth.action.register')
+                  : t('auth.action.login')}
           </Button>
+
+          {isReset ? (
+            <Button variant="text" onClick={() => switchMode('login')}>
+              {t('auth.reset.backToLogin')}
+            </Button>
+          ) : null}
         </form>
 
-        {!adminMode && !isRegister && passkeyEnabled ? (
+        {!adminMode && !isRegister && !isReset && passkeyEnabled ? (
           <div className="auth-passkey">
             <span className="auth-oauth-label">{t('auth.passkey.or')}</span>
             <Button
@@ -809,7 +1268,7 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
 
         {!adminMode ? (
           <div className="auth-switch">
-            {isRegister ? (
+            {isRegister || isReset ? (
               <Button variant="text" onClick={() => switchMode('login')}>
                 {t('auth.switch.toLogin')}
               </Button>
@@ -825,63 +1284,76 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
   );
 }
 
-function renderPage(
-  t: TFunction,
-  tab: TabKey,
-  currentUser: UserProfile,
-  onUpdateProfile: (patch: UserProfilePatch) => Promise<void>,
-  onLogout: () => void,
-  userApi: UserApi,
-  contactsApi: ContactsApi,
-  groupsApi: GroupsApi,
-  messageApi: MessageApi,
-  mediaApi: MediaApi,
-  onUploadAvatar: (file: File) => Promise<UserProfile>,
-  onOpenFeedback: () => void,
-  onOpenCredit: () => void,
-  creditApi: ReturnType<typeof createCreditApi>,
-  onTopUp: (selection: CreditTopUpSelection) => void,
-  topUpBusy: boolean,
-  topUpError: string,
-  webSocketUrl: string | undefined,
-  webSocketToken: string | undefined,
-  webSocketFactory: WebSocketFactory | undefined,
-  onAuthFailure: (failure: unknown) => void,
-  startChatSignal: number,
-  pendingChatProfile: UserProfile | null,
-  pendingGroup: Group | null,
-  onPendingChatConsumed: () => void,
-  onPendingGroupConsumed: () => void,
-  onOpenChatFromContact: (profile: UserProfile) => void,
-  onOpenGroupFromContact: (group: Group) => void,
-  organizationsApi: ReturnType<typeof createOrganizationsApi>,
-  organizationContext: OrganizationContext | null,
-  onSelectOrganization: (context: OrganizationContext | null) => void,
-  pendingConversationId: string | null,
-  onPendingConversationConsumed: () => void,
-  onConversationChange: (conversationId: string | null) => void,
-) {
+function isLikelyEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+}
+
+// ── Page rendering ─────────────────────────────────────────────────────────
+
+type RenderPageArgs = {
+  t: TFunction;
+  tab: TabKey;
+  currentUser: UserProfile;
+  updateProfile: (patch: UserProfilePatch) => Promise<void>;
+  handleLogout: () => void;
+  requestLogoutConfirm: () => void;
+  userApi: UserApi;
+  contactsApi: ContactsApi;
+  groupsApi: GroupsApi;
+  messageApi: MessageApi;
+  mediaApi: MediaApi;
+  uploadAvatar: (file: File) => Promise<UserProfile>;
+  feedbackApi: ReturnType<typeof createFeedbackApi>;
+  creditApi: ReturnType<typeof createCreditApi>;
+  creditTopUp: ReturnType<typeof useCreditTopUp>;
+  webSocketUrl: string | undefined;
+  activeWebSocketToken: string | undefined;
+  webSocketFactory: WebSocketFactory | undefined;
+  handleWebSocketAuthFailure: (failure: unknown) => void;
+  startChatSignal: number;
+  pendingChatProfile: UserProfile | null;
+  pendingGroup: Group | null;
+  clearPendingChatProfile: () => void;
+  clearPendingGroup: () => void;
+  openChatFromContact: (profile: UserProfile) => void;
+  openGroupFromContact: (group: Group) => void;
+  organizationsApi: ReturnType<typeof createOrganizationsApi>;
+  organizationContext: OrganizationContext | null;
+  selectOrganization: (context: OrganizationContext | null) => void;
+  pendingConversationId: string | null;
+  clearPendingConversation: () => void;
+  handleConversationChange: (conversationId: string | null) => void;
+  conversationId: string | null;
+  onConversationSelect: (conversationId: string | null) => void;
+  workspaceSwitcher: ReactNode;
+};
+
+function renderPage(args: RenderPageArgs) {
+  const { tab } = args;
   if (tab === 'messages') {
     return (
       <MessagesPage
-        currentUserId={currentUser.user_id}
-        userApi={userApi}
-        messageApi={messageApi}
-        mediaApi={mediaApi}
-        contactsApi={contactsApi}
-        groupsApi={groupsApi}
-        webSocketUrl={webSocketUrl}
-        webSocketToken={webSocketToken}
-        webSocketFactory={webSocketFactory}
-        onAuthFailure={onAuthFailure}
-        startChatSignal={startChatSignal}
-        pendingChatProfile={pendingChatProfile}
-        pendingGroup={pendingGroup}
-        onPendingChatConsumed={onPendingChatConsumed}
-        onPendingGroupConsumed={onPendingGroupConsumed}
-        pendingConversationId={pendingConversationId}
-        onPendingConversationConsumed={onPendingConversationConsumed}
-        onConversationChange={onConversationChange}
+        currentUserId={args.currentUser.user_id}
+        userApi={args.userApi}
+        messageApi={args.messageApi}
+        mediaApi={args.mediaApi}
+        contactsApi={args.contactsApi}
+        groupsApi={args.groupsApi}
+        webSocketUrl={args.webSocketUrl}
+        webSocketToken={args.activeWebSocketToken}
+        webSocketFactory={args.webSocketFactory}
+        onAuthFailure={args.handleWebSocketAuthFailure}
+        startChatSignal={args.startChatSignal}
+        pendingChatProfile={args.pendingChatProfile}
+        pendingGroup={args.pendingGroup}
+        onPendingChatConsumed={args.clearPendingChatProfile}
+        onPendingGroupConsumed={args.clearPendingGroup}
+        pendingConversationId={args.pendingConversationId}
+        onPendingConversationConsumed={args.clearPendingConversation}
+        onConversationChange={args.handleConversationChange}
+        conversationId={args.conversationId}
+        onConversationSelect={args.onConversationSelect}
+        workspaceSwitcher={args.workspaceSwitcher}
       />
     );
   }
@@ -889,45 +1361,59 @@ function renderPage(
   if (tab === 'contacts') {
     return (
       <ContactsPage
-        userApi={userApi}
-        contactsApi={contactsApi}
-        groupsApi={groupsApi}
-        orgId={organizationContext?.id}
-        orgName={organizationContext?.name}
-        onStartChat={onOpenChatFromContact}
-        onOpenGroup={onOpenGroupFromContact}
+        userApi={args.userApi}
+        contactsApi={args.contactsApi}
+        groupsApi={args.groupsApi}
+        orgId={args.organizationContext?.id}
+        orgName={args.organizationContext?.name}
+        onStartChat={args.openChatFromContact}
+        onOpenGroup={args.openGroupFromContact}
       />
     );
-  }
-
-  if (tab === 'organizations') {
-    return (
-      <OrganizationsPage
-        api={organizationsApi}
-        context={organizationContext}
-        onSelectOrganization={onSelectOrganization}
-      />
-    );
-  }
-
-  if (tab === 'discover') {
-    return <DiscoverPage />;
   }
 
   return (
     <MePage
-      profile={currentUser}
-      onUpdateProfile={onUpdateProfile}
-      onUploadAvatar={onUploadAvatar}
-      onOpenFeedback={onOpenFeedback}
-      onOpenCredit={onOpenCredit}
-      creditApi={creditApi}
-      onTopUp={onTopUp}
-      topUpBusy={topUpBusy}
-      topUpError={topUpError}
-      onLogout={onLogout}
+      profile={args.currentUser}
+      onUpdateProfile={args.updateProfile}
+      onUploadAvatar={args.uploadAvatar}
+      onOpenFeedback={() => navigateTo('/feedback')}
+      onOpenCredit={() => navigateTo('/me/credit')}
+      onOpenPasswordReset={() => {
+        window.sessionStorage.setItem('agents-im.auth.reset-requested', '1');
+        args.handleLogout();
+      }}
+      creditApi={args.creditApi}
+      onTopUp={args.creditTopUp.topUp}
+      topUpBusy={args.creditTopUp.busy}
+      topUpError={args.creditTopUp.error}
+      onLogout={args.requestLogoutConfirm}
     />
   );
+}
+
+// ── helpers ────────────────────────────────────────────────────────────────
+
+function isAgentRoute() {
+  return window.location.pathname === '/agent' || window.location.pathname.startsWith('/agent/');
+}
+
+function normalizePath(pathname: string): string {
+  return pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+}
+
+function isGoogleCompleteRoute() {
+  return normalizePath(window.location.pathname) === '/auth/google/complete';
+}
+
+function isGitHubCompleteRoute() {
+  return normalizePath(window.location.pathname) === '/auth/github/complete';
+}
+
+function isAdminRoute() {
+  const { hostname, pathname } = window.location;
+  const adminHosts = new Set(['ms.agenticim.xyz', 'ms.agtim.xyz', 'admin.agtim.xyz']);
+  return adminHosts.has(hostname) || pathname === '/admin' || pathname.startsWith('/admin/');
 }
 
 function readOrganizationContext(): OrganizationContext | null {

@@ -35,7 +35,7 @@ strong {
   display: block;
   color: var(--md-sys-color-on-surface);
   font-size: var(--md-type-title-medium);
-  font-weight: 650;
+  font-weight: var(--md-type-weight-semibold);
 }
 
 p,
@@ -60,4 +60,59 @@ time {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+
+/* ── Global interaction & accessibility baseline ─────────────────────────── */
+
+/*
+ * One visible focus treatment everywhere: a 2px solid primary ring with a
+ * 2px offset. Component-specific rules may add a background, but must not
+ * replace the ring with a translucent token.
+ */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* Pointer interaction should not draw the keyboard-only ring. */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* Visible press feedback (disabled controls never move). */
+@media (hover: hover) {
+  .md-button:active:not(:disabled),
+  .md-navigation-item:active:not(:disabled),
+  .md-list-item:active:not(:disabled),
+  .conversation-row:active:not(:disabled),
+  .action-row:active:not(:disabled) {
+    transform: scale(0.985);
+    transition-duration: var(--motion-fast);
+  }
+}
+
+/*
+ * Honour the OS reduced-motion preference globally: remove transitions,
+ * animations and smooth scrolling rather than shipping per-component opt-outs.
+ */
+@media (prefers-reduced-motion: reduce) {
+  html:focus-within {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (forced-colors: active) {
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid CanvasText;
+  }
 }

@@ -135,7 +135,7 @@ Content-Type: application/json
 
 ### Change Password (Forgot Password)
 
-The forgot-password flow reuses email-code login: send the login code with `POST /auth/login/email-code`, log in with `POST /auth/login/with-email-code`, then set the new password with the returned bearer token.
+The forgot-password flow reuses email-code login: send the login code with `POST /auth/login/email-code`, log in with `POST /auth/login/with-email-code`, then set the new password with the returned bearer token. The production web app does not render an email-code login tab; those two endpoints exist only for this reset flow.
 
 ```http
 POST /auth/password

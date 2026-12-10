@@ -52,6 +52,8 @@ export type Conversation = {
   preview: string;
   previewOrigin?: MessageOrigin;
   time: string;
+  /** Timestamp used to render the locale-aware relative time. */
+  lastMessageAt?: number;
   unread: number;
   maxSeq?: number;
   hasReadSeq?: number;

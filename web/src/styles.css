@@ -2,6 +2,7 @@
 @import "./styles/base.css";
 @import "./styles/layout.css";
 @import "./styles/md-components.css";
+@import "./styles/ui-kit.css";
 @import "./styles/md-list-avatar.css";
 @import "./styles/auth.css";
 @import "./styles/contacts.css";

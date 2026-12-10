@@ -1,29 +1,56 @@
 import { useAuth } from '../auth/AuthContext';
+import { getLocale, translate, useI18n, type TFunction } from '../i18n';
 import { OAuthCompletePage, oauthLoginErrorMessage } from './OAuthCompletePage';
 
-const githubErrorMessages: Record<string, string> = {
-  access_denied: '已取消 GitHub 授权',
-  invalid_request: '登录请求不完整，请重新使用 GitHub 登录',
-  invalid_state: '登录状态已过期或被重复使用，请重新登录',
-  github_unavailable: 'GitHub 登录暂时不可用，请稍后重试',
-  invalid_token: 'GitHub 返回的账号信息无效，请重试',
-  email_unverified: '该 GitHub 账号没有已验证的主邮箱，无法用于登录',
-  account_conflict: '该邮箱已绑定其他 GitHub 账号，请使用密码登录或联系管理员',
-  login_failed: '登录失败，请稍后重试',
-  server_error: '服务暂时不可用，请稍后重试',
+const GITHUB = 'GitHub';
+
+type OAuthErrorKey =
+  | 'access_denied'
+  | 'invalid_request'
+  | 'invalid_state'
+  | 'unavailable'
+  | 'invalid_token'
+  | 'github_email_unverified'
+  | 'account_conflict'
+  | 'login_failed'
+  | 'server_error';
+
+const githubErrorKeyMap: Record<string, OAuthErrorKey> = {
+  access_denied: 'access_denied',
+  invalid_request: 'invalid_request',
+  invalid_state: 'invalid_state',
+  github_unavailable: 'unavailable',
+  invalid_token: 'invalid_token',
+  email_unverified: 'github_email_unverified',
+  account_conflict: 'account_conflict',
+  login_failed: 'login_failed',
+  server_error: 'server_error',
 };
 
+export function githubErrorMessages(t: TFunction): Record<string, string> {
+  return Object.fromEntries(
+    [
+      ['default', t('oauth.error.default', { provider: GITHUB })],
+      ...Object.entries(githubErrorKeyMap).map(([code, key]) => [
+      code,
+      t(`oauth.error.${key}`, { provider: GITHUB }),
+    ]),
+    ],
+  );
+}
+
 export function githubLoginErrorMessage(code: string | null | undefined): string {
-  return oauthLoginErrorMessage(code, githubErrorMessages, 'GitHub');
+  return oauthLoginErrorMessage(code, githubErrorMessages((key, vars) => translate(getLocale(), key, vars)), GITHUB);
 }
 
 export function GitHubCompletePage() {
   const { completeGitHubLogin } = useAuth();
+  const { t } = useI18n();
   return (
     <OAuthCompletePage
-      providerName="GitHub"
+      providerName={GITHUB}
       completeLogin={completeGitHubLogin}
-      errorMessages={githubErrorMessages}
+      errorMessages={githubErrorMessages(t)}
     />
   );
 }

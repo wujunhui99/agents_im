@@ -348,8 +348,9 @@ describe('Auth flow', () => {
     await user.type(screen.getByLabelText('昵称'), 'New User');
     await user.type(screen.getByLabelText('密码'), 'test-password');
     await user.click(screen.getByRole('button', { name: '发送验证码' }));
-    expect(await screen.findByText('验证码已发送至 new_user@example.com，10 分钟内有效')).toBeInTheDocument();
+    expect(await screen.findByText('验证码已发送至 n***r@example.com，10 分钟内有效')).toBeInTheDocument();
     await user.type(screen.getByLabelText('验证码'), '123456');
+    await user.click(screen.getByRole('checkbox'));
     await user.click(screen.getByRole('button', { name: '注册并登录' }));
 
     expect(await screen.findByRole('tabpanel', { name: '消息' })).toBeInTheDocument();
@@ -377,6 +378,26 @@ describe('Auth flow', () => {
       token: 'register-token',
       user: { email: 'new_user@example.com', displayName: 'New User' },
     });
+  });
+
+  it('keeps password/OAuth login and the reset entry without an email-code login tab', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    expect(screen.getByLabelText('密码')).toBeInTheDocument();
+    // The passwordless verification endpoints exist only for the reset flow;
+    // they must not surface as a login method.
+    expect(screen.queryByRole('button', { name: '邮箱验证码登录' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '使用 Google 登录' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '使用 GitHub 登录' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '忘记密码？' }));
+    expect(screen.getByRole('heading', { name: '重置密码' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '发送登录验证码' })).toBeInTheDocument();
+    expect(screen.getByLabelText('新密码')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '返回登录' }));
+    expect(screen.getByLabelText('密码')).toBeInTheDocument();
   });
 
   it('renders the isolated admin console for an authenticated admin route', async () => {
@@ -588,6 +609,7 @@ describe('Auth flow', () => {
     expect(submitButton).toBeDisabled();
 
     await user.type(screen.getByLabelText('验证码'), '123456');
+    await user.click(screen.getByRole('checkbox'));
 
     expect(submitButton).toBeEnabled();
   });
@@ -629,7 +651,7 @@ describe('Auth flow', () => {
       );
     });
 
-    expect(await screen.findByText('验证码已发送至 new_user@example.com，10 分钟内有效')).toBeInTheDocument();
+    expect(await screen.findByText('验证码已发送至 n***r@example.com，10 分钟内有效')).toBeInTheDocument();
   });
 
   it('shows Chinese errors for send-code and registration failures', async () => {
@@ -670,14 +692,15 @@ describe('Auth flow', () => {
     await user.type(screen.getByLabelText('邮箱'), 'bad-email');
     await user.click(screen.getByRole('button', { name: '发送验证码' }));
 
-    // INVALID_ARGUMENT 按 code 映射为通用校验文案，不再直出后端 message。
-    expect(await screen.findByRole('alert')).toHaveTextContent('提交的信息有误，请检查后重试');
+    // 本地先做邮箱格式校验，不发无意义的验证码请求。
+    expect(await screen.findByRole('alert')).toHaveTextContent('邮箱格式不正确');
 
     await user.clear(screen.getByLabelText('邮箱'));
     await user.type(screen.getByLabelText('邮箱'), 'new_user@example.com');
     await user.type(screen.getByLabelText('昵称'), 'New User');
     await user.type(screen.getByLabelText('密码'), 'test-password');
     await user.type(screen.getByLabelText('验证码'), '999999');
+    await user.click(screen.getByRole('checkbox'));
     await user.click(screen.getByRole('button', { name: '注册并登录' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('提交的信息有误，请检查后重试');
@@ -694,6 +717,8 @@ describe('Auth flow', () => {
     expect(screen.getAllByText('Alice Chen').length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole('button', { name: '退出登录' }));
+    const dialog = await screen.findByRole('alertdialog', { name: '退出登录？' });
+    await user.click(within(dialog).getByRole('button', { name: '确认退出' }));
 
     expect(screen.getByRole('heading', { name: '登录 Agents IM' })).toBeInTheDocument();
     expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
@@ -757,13 +782,14 @@ describe('WeChat-inspired app shell', () => {
     resetTestLocation();
   });
 
-  it('renders the four primary tabs', async () => {
+  it('renders the three primary tabs', async () => {
     render(<App />);
 
     expect(screen.getByRole('tab', { name: /消息/i })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /联系人/i })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /发现/i })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /我的/i })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /发现/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /组织/i })).not.toBeInTheDocument();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/conversations/seqs?conversationIds=', expect.anything()));
   });
 
@@ -792,6 +818,38 @@ describe('WeChat-inspired app shell', () => {
     expect(stylesCss).toMatch(/@media \(min-width: 900px\)[\s\S]*\.content-area\s*{[\s\S]*max-width:\s*none/);
   });
 
+  it('renders the desktop rail plus a two-pane messages layout at >=1024px', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query.includes('min-width: 768px') || query.includes('min-width: 1024px'),
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
+
+    render(<App />);
+
+    expect(await screen.findByRole('complementary', { name: '主导航' })).toBeInTheDocument();
+    const rail = screen.getByRole('complementary', { name: '主导航' });
+    expect(within(rail).getByRole('button', { name: '消息' })).toBeInTheDocument();
+    expect(within(rail).getByRole('button', { name: '联系人' })).toBeInTheDocument();
+    expect(within(rail).getByRole('button', { name: '我的' })).toBeInTheDocument();
+
+    // The conversation list and the detail pane coexist on desktop.
+    expect(document.querySelector('.messages-list-pane')).not.toBeNull();
+    expect(document.querySelector('.messages-detail-pane')).not.toBeNull();
+    expect(document.querySelector('.messages-detail-empty')).not.toBeNull();
+
+    expect(stylesCss).toMatch(/@media \(min-width: 1024px\)[\s\S]*\.app-frame\s*{[\s\S]*grid-template-columns:/);
+    expect(stylesCss).toMatch(/@media \(min-width: 1024px\)[\s\S]*\.md-navigation-bar\s*{[\s\S]*display:\s*none/);
+  });
+
   it('keeps stacked page cards at their intrinsic height inside the scrollable mobile viewport', () => {
     expect(stylesCss).toMatch(/\.page-stack\s*>\s*\.md-card\s*{[\s\S]*flex-shrink:\s*0/);
   });
@@ -806,10 +864,6 @@ describe('WeChat-inspired app shell', () => {
     await user.click(screen.getByRole('tab', { name: /联系人/i }));
     expect(screen.getByRole('tabpanel', { name: '联系人' })).toBeInTheDocument();
     expect(screen.getByText('新的朋友')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('tab', { name: /发现/i }));
-    expect(screen.getByRole('tabpanel', { name: '发现' })).toBeInTheDocument();
-    expect(screen.getByText('朋友圈')).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: /我的/i }));
     expect(screen.getByRole('tabpanel', { name: '我的' })).toBeInTheDocument();
@@ -943,7 +997,7 @@ describe('WeChat-inspired app shell', () => {
     expect(await screen.findByRole('button', { name: '同意 Carol Wu' })).toBeInTheDocument();
     await user.type(screen.getByLabelText('按邮箱搜索用户'), 'cached@example.test');
 
-    await user.click(screen.getByRole('tab', { name: /发现/i }));
+    await user.click(screen.getByRole('tab', { name: /消息/i }));
     await user.click(screen.getByRole('tab', { name: /联系人/i }));
 
     expect(within(screen.getByRole('region', { name: '好友列表' })).getByRole('button', { name: '和 Bob Lin 聊天' })).toBeInTheDocument();
@@ -1056,33 +1110,31 @@ describe('WeChat-inspired app shell', () => {
     const row = await screen.findByRole('button', { name: /Bob Lin/ });
     expect(within(row).getByText('cached conversation preview')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: /发现/i }));
+    await user.click(screen.getByRole('tab', { name: /联系人/i }));
     await user.click(screen.getByRole('tab', { name: /消息/i }));
 
     expect(within(screen.getByRole('button', { name: /Bob Lin/ })).getByText('cached conversation preview')).toBeInTheDocument();
     expect(countFetchCalls(fetchMock, '/conversations/seqs?conversationIds=')).toBe(1);
   });
 
-  it('renders discover entries as clearly disabled coming-soon rows', async () => {
-    const user = userEvent.setup();
+  it('has no Discover tab or Moments entry in the production three-tab shell', async () => {
     render(<App />);
 
-    await user.click(screen.getByRole('tab', { name: /发现/i }));
+    expect(await screen.findByRole('tabpanel', { name: '消息' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /发现/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '打开朋友动态' })).not.toBeInTheDocument();
+    expect(screen.queryByText('朋友动态')).not.toBeInTheDocument();
+    expect(screen.queryByText('扫一扫')).not.toBeInTheDocument();
+    expect(screen.queryByText('小程序')).not.toBeInTheDocument();
+    expect(screen.queryByText('视频号')).not.toBeInTheDocument();
+  });
 
-    expect(screen.getByRole('heading', { name: '发现' })).toBeInTheDocument();
-    expect(screen.getByText('朋友圈')).toBeInTheDocument();
-    expect(screen.getByText('扫一扫')).toBeInTheDocument();
-    expect(screen.getByText('小程序')).toBeInTheDocument();
-    expect(screen.getByText('视频号')).toBeInTheDocument();
-    expect(screen.getAllByText('即将上线')).toHaveLength(4);
-    expect(screen.queryByText('MVP 占位')).not.toBeInTheDocument();
+  it('retired /moments deep links fall back to messages instead of a dead route', async () => {
+    window.history.pushState({}, '', '/moments');
+    render(<App />);
 
-    // 4 个入口都是明确的 disabled 按钮，页面不再暗示可点却无任何可交互元素。
-    for (const label of ['朋友圈', '扫一扫', '小程序', '视频号']) {
-      const row = screen.getByRole('button', { name: `${label} 即将上线` });
-      expect(row).toBeDisabled();
-    }
-    expect(screen.getByText('扫码能力正在开发中')).toBeInTheDocument();
+    expect(await screen.findByRole('tabpanel', { name: '消息' })).toBeInTheDocument();
+    expect(screen.queryByText('朋友动态')).not.toBeInTheDocument();
   });
 
   it('edits mutable profile fields from the me page through the user API adapter', async () => {
@@ -1474,14 +1526,14 @@ describe('WeChat-inspired app shell', () => {
 
     expect(window.location.pathname).toBe('/feedback');
     expect(await screen.findByRole('heading', { name: '反馈' })).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: '意见反馈表单' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: '意见反馈表单' })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /我的/i })).not.toBeInTheDocument();
 
     act(() => {
       window.history.back();
     });
 
-    await waitFor(() => expect(window.location.pathname).toBe('/'));
+    await waitFor(() => expect(window.location.pathname).toBe('/profile'));
     expect(await screen.findByRole('tabpanel', { name: '我的' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /我的/i })).toBeInTheDocument();
   });
@@ -1550,10 +1602,10 @@ describe('WeChat-inspired app shell', () => {
     await user.click(screen.getByRole('tab', { name: /我的/i }));
 
     expect(await screen.findByText('2000 积分')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '查看 Credit 明细' }));
+    await user.click(screen.getByRole('button', { name: '查看积分明细' }));
 
     expect(window.location.pathname).toBe('/me/credit');
-    expect(await screen.findByRole('heading', { name: 'Credit' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '积分' })).toBeInTheDocument();
     expect(await screen.findByText('+5000 积分')).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /我的/i })).not.toBeInTheDocument();
 
@@ -1561,7 +1613,7 @@ describe('WeChat-inspired app shell', () => {
       window.history.back();
     });
 
-    await waitFor(() => expect(window.location.pathname).toBe('/'));
+    await waitFor(() => expect(window.location.pathname).toBe('/profile'));
     expect(await screen.findByRole('tabpanel', { name: '我的' })).toBeInTheDocument();
   });
 
@@ -1725,7 +1777,7 @@ describe('WeChat-inspired app shell', () => {
     expect(screen.queryByText('2002')).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith('/friends', expect.objectContaining({ method: 'GET' }));
 
-    await user.click(screen.getByRole('tab', { name: /发现/i }));
+    await user.click(screen.getByRole('tab', { name: /消息/i }));
     await user.click(screen.getByRole('tab', { name: /联系人/i }));
 
     await user.click(screen.getByRole('button', { name: '和 Bob 聊天' }));

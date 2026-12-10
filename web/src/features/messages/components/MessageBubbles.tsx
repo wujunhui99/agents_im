@@ -1,7 +1,9 @@
-import { Download, FileText, Image as ImageIcon, RefreshCw, X } from 'lucide-react';
+import { Download, FileText, Image as ImageIcon, RefreshCw } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { GetMediaDownloadURLOptions, MediaApi } from '../../../api/media';
 import { Button } from '../../../components/ui/Button';
+import { Modal } from '../../../components/ui/Modal';
+import { useI18n } from '../../../i18n';
 import type { ChatMessage } from '../../../models/messages';
 import type { MediaDownloadHandler } from '../types';
 import {
@@ -42,6 +44,7 @@ export function FileMessageBubble({
   onStatus: (status: string) => void;
   metadata: ReactNode;
 }) {
+  const { t } = useI18n();
   const payload = useMemo(() => parseFileMessagePayload(message.content), [message.content]);
   const mediaId = payload.mediaId;
   const filename = fileMessageFilename(payload);
@@ -52,7 +55,7 @@ export function FileMessageBubble({
 
   async function handleDownload() {
     if (!mediaId) {
-      const msg = '文件信息缺失，无法下载';
+      const msg = t('messages.media.missingFile');
       setDownloadError(msg);
       onStatus(msg);
       return;
@@ -62,16 +65,16 @@ export function FileMessageBubble({
     const cached = freshMediaUrl(message);
     if (cached) {
       downloadMedia(cached, filename);
-      onStatus('已获取文件下载链接');
+      onStatus(t('messages.media.fileDownloadReady'));
       setDownloading(false);
       return;
     }
     try {
       const result = await mediaApi.getDownloadURL(mediaId, mediaDownloadOptions(message.serverMsgId));
       downloadMedia(result.downloadUrl, filename);
-      onStatus('已获取文件下载链接');
+      onStatus(t('messages.media.fileDownloadReady'));
     } catch {
-      const msg = '下载文件失败，请稍后重试';
+      const msg = t('messages.media.fileDownloadFailed');
       setDownloadError(msg);
       onStatus(msg);
     } finally {
@@ -93,7 +96,7 @@ export function FileMessageBubble({
             size="small"
             className="file-download-button"
             type="button"
-            aria-label={`下载${label}`}
+            aria-label={t('messages.media.downloadAria', { name: label })}
             onClick={handleDownload}
             disabled={downloading}
           >
@@ -120,6 +123,7 @@ export function ImageMessageBubble({
   onStatus: (status: string) => void;
   metadata: ReactNode;
 }) {
+  const { t } = useI18n();
   const payload = useMemo(() => parseImageMessagePayload(message.content), [message.content]);
   const mediaId = payload.mediaId;
   const serverMsgId = message.serverMsgId;
@@ -136,7 +140,7 @@ export function ImageMessageBubble({
     let cancelled = false;
     if (!mediaId) {
       setImageUrl('');
-      setLoadError('图片信息缺失，无法加载');
+      setLoadError(t('messages.media.imageMissing'));
       return () => { cancelled = true; };
     }
     const cached = freshMediaUrl(message);
@@ -153,14 +157,14 @@ export function ImageMessageBubble({
       .then((result) => { if (!cancelled) setImageUrl(result.downloadUrl); })
       .catch(() => {
         if (!cancelled) {
-          const msg = '图片加载失败，请稍后重试';
+          const msg = t('messages.media.imageLoadFailed');
           setLoadError(msg);
           onStatus(msg);
         }
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [mediaApi, mediaId, message.mediaUrl, message.mediaUrlExpiresAt, onStatus, serverMsgId]);
+  }, [mediaApi, mediaId, message.mediaUrl, message.mediaUrlExpiresAt, onStatus, serverMsgId, t]);
 
   async function retryLoad() {
     if (!mediaId || loading) return;
@@ -170,7 +174,7 @@ export function ImageMessageBubble({
       const result = await mediaApi.getDownloadURL(mediaId, mediaDownloadOptions(serverMsgId));
       setImageUrl(result.downloadUrl);
     } catch {
-      const msg = '图片加载失败，请稍后重试';
+      const msg = t('messages.media.imageLoadFailed');
       setLoadError(msg);
       onStatus(msg);
     } finally {
@@ -180,7 +184,7 @@ export function ImageMessageBubble({
 
   async function handleDownload() {
     if (!mediaId) {
-      const msg = '图片信息缺失，无法下载';
+      const msg = t('messages.media.imageMissing');
       setDownloadError(msg);
       onStatus(msg);
       return;
@@ -190,9 +194,9 @@ export function ImageMessageBubble({
     try {
       const result = await mediaApi.getDownloadURL(mediaId, mediaDownloadOptions(serverMsgId));
       downloadMedia(result.downloadUrl, filename);
-      onStatus('已获取图片下载链接');
+      onStatus(t('messages.media.imageDownloadReady'));
     } catch {
-      const msg = '下载图片失败，请稍后重试';
+      const msg = t('messages.media.imageDownloadFailed');
       setDownloadError(msg);
       onStatus(msg);
     } finally {
@@ -205,19 +209,19 @@ export function ImageMessageBubble({
       <div className={`image-message-card image-message-card-${message.direction}`}>
         <div className="image-message-frame">
           {imageUrl ? (
-            <button className="image-preview-button" type="button" aria-label={`预览${label}`} onClick={() => setPreviewOpen(true)}>
+            <button className="image-preview-button" type="button" aria-label={t('messages.media.previewAria', { name: label })} onClick={() => setPreviewOpen(true)}>
               <img src={imageUrl} alt={label} />
             </button>
           ) : (
             <button
               className="image-preview-button image-preview-placeholder"
               type="button"
-              aria-label={loadError ? `重新加载${label}` : label}
+              aria-label={loadError ? t('messages.media.reloadAria', { name: label }) : label}
               onClick={retryLoad}
               disabled={!mediaId || loading}
             >
               <ImageIcon size={22} />
-              <span>{loading ? '正在加载图片' : loadError || '图片信息缺失，无法加载'}</span>
+              <span>{loading ? t('messages.media.loadingImage') : loadError || t('messages.media.imageMissing')}</span>
               {loadError ? <RefreshCw size={14} /> : null}
             </button>
           )}
@@ -229,7 +233,7 @@ export function ImageMessageBubble({
             size="small"
             className="image-download-button"
             type="button"
-            aria-label={`下载${label}`}
+            aria-label={t('messages.media.downloadAria', { name: label })}
             onClick={handleDownload}
             disabled={downloading}
           >
@@ -271,23 +275,36 @@ function ImagePreviewDialog({
   downloading: boolean;
   error: string;
 }) {
+  const { t } = useI18n();
   return (
-    <div className="image-preview-overlay" role="dialog" aria-modal="true" aria-label="图片预览">
+    <Modal
+      open
+      title={t('messages.media.imagePreview')}
+      closeLabel={t('messages.media.closePreview')}
+      onClose={onClose}
+      className="image-preview-dialog"
+      footer={
+        <Button variant="tonal" onClick={onDownload} loading={downloading}>
+          <Download size={18} aria-hidden="true" />
+          <span>{t('messages.media.downloadAria', { name: label })}</span>
+        </Button>
+      }
+    >
       <div className="image-preview-toolbar">
         <span>{filename}</span>
-        <div className="image-preview-actions">
-          <Button variant="icon" type="button" aria-label={`下载${label}`} onClick={onDownload} disabled={downloading}>
-            <Download size={18} />
-          </Button>
-          <Button variant="icon" type="button" aria-label="关闭预览" onClick={onClose}>
-            <X size={20} />
-          </Button>
-        </div>
       </div>
       <div className="image-preview-content">
-        {imageUrl ? <img src={imageUrl} alt={`预览${label}`} /> : <p>{error || '图片加载中'}</p>}
+        {imageUrl ? (
+          <img src={imageUrl} alt={t('messages.media.previewAlt', { name: label })} />
+        ) : (
+          <p>{error || t('messages.media.imageLoading')}</p>
+        )}
       </div>
-      {error ? <p className="image-preview-error" role="alert">{error}</p> : null}
-    </div>
+      {error ? (
+        <p className="image-preview-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </Modal>
   );
 }

@@ -173,7 +173,7 @@
 
 ### `POST /auth/password`
 
-忘记密码第三步（不是找回密码）：用户先用邮箱验证码登录拿到 JWT，再带 Bearer token 设置新密码。
+忘记密码第三步（不是找回密码）：用户先用邮箱验证码登录拿到 JWT，再带 Bearer token 设置新密码。生产 Web 不展示「邮箱验证码登录」入口；`POST /auth/login/email-code` 与 `POST /auth/login/with-email-code` 仅由忘记密码流程调用，但接口本身是 passwordless 登录能力，部署与安全评审需要知悉。
 
 请求头：`Authorization: Bearer <access_token>`。体里只有新密码，账号由 token 决定，**不接受客户端自报 account_id/email**：
 
