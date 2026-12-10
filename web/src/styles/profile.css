@@ -921,12 +921,17 @@
 .passkey-card {
   display: flex;
   flex-direction: column;
-  gap: var(--md-space-3);
+  gap: var(--md-space-4);
+  padding: 16px;
+  border: 1px solid #e9ebf0;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: none;
 }
 
 .passkey-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--md-space-3);
   flex-wrap: wrap;
@@ -935,37 +940,45 @@
 .passkey-heading {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
   min-width: 0;
 }
 
 .passkey-heading h2 {
   margin: 0;
-  font-size: var(--md-type-title-medium);
+  color: #161616;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.5;
 }
 
 .passkey-heading p {
   margin: 2px 0 0;
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--md-type-body-small);
+  color: #747474;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
-.passkey-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
+.passkey-add {
   flex: none;
-  border-radius: 50%;
-  background: var(--md-sys-color-secondary-container);
-  color: var(--md-sys-color-on-secondary-container);
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid #e1e1e1;
+  border-radius: 10px;
+  background: #fff;
+  color: #747474;
+  font-size: 12px;
+  box-shadow: none;
+}
+
+.passkey-add:hover {
+  border-color: #b5b5b5;
+  color: #161616;
 }
 
 .passkey-empty {
   margin: 0;
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--md-type-body-small);
+  color: #747474;
+  font-size: 14px;
 }
 
 .passkey-error-block {
@@ -982,22 +995,19 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .passkey-item {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--md-space-3);
-  padding: 10px 0;
-  border-top: 1px solid var(--md-sys-color-outline-variant);
+  padding: 12px;
+  border: 1px solid #e9ebf0;
+  border-radius: 12px;
+  background: #f8f9fc;
   flex-wrap: wrap;
-}
-
-.passkey-item:first-child {
-  border-top: none;
-  padding-top: 0;
 }
 
 .passkey-item-main {
@@ -1076,6 +1086,10 @@
 }
 
 @media (max-width: 420px) {
+  .passkey-card {
+    padding: 16px;
+  }
+
   .passkey-header,
   .passkey-item {
     flex-direction: column;

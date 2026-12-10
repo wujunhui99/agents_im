@@ -310,17 +310,19 @@
   font-size: 16px;
 }
 
-.passkey-prompt-primary {
+.passkey-prompt-card .passkey-prompt-primary {
   border: 0;
+  border-radius: 14px;
   color: #fff;
-  background: linear-gradient(100deg, #f97316, #ec4899);
-  box-shadow: 0 8px 18px rgba(236, 72, 153, 0.18);
+  background: linear-gradient(100deg, #ff6b35, #f72585);
+  box-shadow: 0 8px 18px rgba(247, 37, 133, 0.2);
 }
 
-.passkey-prompt-secondary {
+.passkey-prompt-card .passkey-prompt-secondary {
   color: #3f3f46;
   background: #fff;
-  border-color: #d4d4d8;
+  border: 1px solid #d4d4d8;
+  border-radius: 14px;
 }
 
 .passkey-prompt-error {
