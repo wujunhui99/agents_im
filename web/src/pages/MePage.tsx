@@ -11,7 +11,7 @@ import { Avatar } from '../components/ui/Avatar';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { CreditTopUpCard } from '../components/CreditTopUpCard';
-import { PasskeySettings } from '../components/PasskeySettings';
+import { PasskeySecurityItem } from '../components/PasskeySecurityItem';
 import { ListCard } from '../components/ui/ListCard';
 import { RegionSelect } from '../components/RegionSelect';
 import { SelectField } from '../components/ui/SelectField';
@@ -270,8 +270,6 @@ export function MePage({
         topUpError={topUpError}
       />
 
-      <PasskeySettings />
-
       <Card className="account-security-card" variant="elevated">
         <header className="account-security-header">
           <span className="account-security-icon" aria-hidden="true">
@@ -302,13 +300,7 @@ export function MePage({
               <span>{profile.email ?? t('me.profile.unbound')}</span>
             </span>
           </li>
-          <li>
-            <span className="account-security-row-icon" aria-hidden="true"><ShieldCheck size={17} /></span>
-            <span className="account-security-copy">
-              <strong>{t('me.security.passkey')}</strong>
-              <span>{t('me.security.passkeyHelper')}</span>
-            </span>
-          </li>
+          <PasskeySecurityItem />
           <li>
             <span className="account-security-row-icon" aria-hidden="true"><Laptop size={17} /></span>
             <span className="account-security-copy">
