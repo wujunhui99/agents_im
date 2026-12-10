@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { KeyRound, ShieldCheck, Trash2 } from 'lucide-react';
+import { ShieldCheck, Trash2 } from 'lucide-react';
 import { ApiError, createApiClient } from '../api/client';
 import { fetchFeatureFlags } from '../api/features';
 import { createPasskeyApi, type PasskeyApi, type PasskeyCredential } from '../api/passkey';
@@ -161,9 +161,6 @@ export function PasskeySettings({ passkeyApi, featureEnabled }: PasskeySettingsP
     <Card className="passkey-card" variant="elevated">
       <header className="passkey-header">
         <div className="passkey-heading">
-          <span className="passkey-icon" aria-hidden="true">
-            <KeyRound size={20} />
-          </span>
           <div>
             <h2>{t('me.passkey.title')}</h2>
             <p>{t('me.passkey.helper')}</p>
@@ -171,7 +168,7 @@ export function PasskeySettings({ passkeyApi, featureEnabled }: PasskeySettingsP
         </div>
         {supported ? (
           <Button
-            variant="tonal"
+            variant="outlined"
             size="small"
             className="passkey-add"
             onClick={handleAdd}

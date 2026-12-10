@@ -66,13 +66,6 @@ export function PasskeyLoginPrompt() {
     };
   }, [accountId, api]);
 
-  const finish = useCallback(() => {
-    if (dontAsk && accountId) {
-      localStorage.setItem(dismissKey(accountId), '1');
-    }
-    setVisible(false);
-  }, [accountId, dontAsk]);
-
   const skip = useCallback(() => {
     // Like Clink, Skip is only for this appearance; the next real login may
     // offer it again unless "don't ask again" was checked.
