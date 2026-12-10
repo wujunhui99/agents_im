@@ -291,7 +291,7 @@ describe('Auth flow', () => {
     render(<App />);
 
     expect(screen.getByRole('heading', { name: '登录 Agents IM' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'AgenticIM Management' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Agents IM Admin' })).not.toBeInTheDocument();
 
     await user.type(screen.getByLabelText('邮箱'), 'missing@example.test');
     await user.type(screen.getByLabelText('密码'), 'wrong-password');
@@ -514,7 +514,7 @@ describe('Auth flow', () => {
 
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: 'AgenticIM Management' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Agents IM Admin' })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /消息/i })).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
       '/admin/dashboard',
@@ -531,8 +531,8 @@ describe('Auth flow', () => {
 
     render(<App />);
 
-    expect(screen.getByRole('heading', { name: '登录 AgenticIM Management' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'AgenticIM Management' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '登录 Agents IM Admin' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Agents IM Admin' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '注册账号' })).not.toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalledWith('/admin/dashboard', expect.anything());
   });
@@ -543,7 +543,7 @@ describe('Auth flow', () => {
     render(<App />);
 
     expect(screen.getByRole('heading', { name: '登录 Agents IM' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'AgenticIM Management' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Agents IM Admin' })).not.toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -583,7 +583,7 @@ describe('Auth flow', () => {
 
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: 'AgenticIM Management' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Agents IM Admin' })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /消息/i })).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
       '/admin/dashboard',
@@ -653,7 +653,7 @@ describe('Auth flow', () => {
     });
 
     render(<App />);
-    await screen.findByRole('heading', { name: 'AgenticIM Management' });
+    await screen.findByRole('heading', { name: 'Agents IM Admin' });
     await user.click(screen.getByRole('button', { name: 'Users' }));
 
     expect(await screen.findByRole('columnheader', { name: 'Display name' })).toBeInTheDocument();
@@ -672,7 +672,7 @@ describe('Auth flow', () => {
 
     expect(await screen.findByRole('tabpanel', { name: '消息' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /消息/i })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'AgenticIM Management' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Agents IM Admin' })).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith('/conversations/seqs?conversationIds=', expect.anything());
   });
 
