@@ -30,6 +30,10 @@ vi.mock('../utils/passkey', () => ({
   runPasskeyRegistration: (...args: unknown[]) => mocks.register(...args),
 }));
 
+vi.mock('../utils/deviceName', () => ({
+  buildPasskeyName: () => 'macOS · Chrome · 7F3A',
+}));
+
 vi.mock('../auth/session', () => ({
   readStoredSession: () => ({
     token: 'token',
@@ -81,6 +85,7 @@ describe('PasskeyLoginPrompt', () => {
     expect(mocks.register).not.toHaveBeenCalled();
     await user.click(await screen.findByRole('button', { name: '创建通行密钥' }));
     await waitFor(() => expect(mocks.register).toHaveBeenCalledTimes(1));
+    expect(mocks.register).toHaveBeenCalledWith(expect.anything(), 'macOS · Chrome · 7F3A');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(localStorage.getItem('agents-im.passkey.prompt.dismissed.v1:user-1')).toBe('1');
   });
