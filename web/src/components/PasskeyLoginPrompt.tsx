@@ -8,6 +8,7 @@ import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
 import { useI18n } from '../i18n';
 import { isPasskeyCancelled, isPasskeySupported, runPasskeyRegistration } from '../utils/passkey';
+import { detectPasskeyDeviceName } from '../utils/deviceName';
 
 const DISMISS_KEY_PREFIX = 'agents-im.passkey.prompt.dismissed.v1:';
 const PENDING_KEY = 'agents-im.passkey.prompt.pending.v1';
@@ -95,7 +96,7 @@ export function PasskeyLoginPrompt() {
     setBusy(true);
     setError('');
     try {
-      await runPasskeyRegistration(api);
+      await runPasskeyRegistration(api, detectPasskeyDeviceName());
       if (accountId) {
         localStorage.setItem(dismissKey(accountId), '1');
       }

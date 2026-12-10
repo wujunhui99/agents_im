@@ -9,6 +9,7 @@ import { Card } from '../components/ui/Card';
 import { TextField } from '../components/ui/TextField';
 import { useI18n } from '../i18n';
 import { isPasskeyCancelled, isPasskeySupported, runPasskeyRegistration } from '../utils/passkey';
+import { detectPasskeyDeviceName } from '../utils/deviceName';
 
 type PasskeySettingsProps = {
   /** App 注入带 JWT 的 client；独立渲染（测试）时回退到本地 session。 */
@@ -95,7 +96,7 @@ export function PasskeySettings({ passkeyApi, featureEnabled, hideHeader = false
     setError('');
     setNotice(null);
     try {
-      await runPasskeyRegistration(api);
+      await runPasskeyRegistration(api, detectPasskeyDeviceName());
       setNotice({ kind: 'success', message: t('me.passkey.added') });
       await load();
     } catch (caughtError) {
