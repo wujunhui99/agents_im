@@ -87,3 +87,19 @@ comment on column passkey_credentials.aaguid is
 create index if not exists passkey_credentials_account_active_idx
   on passkey_credentials (account_id, created_at desc)
   where revoked_at is null;
+
+
+-- ---------------------------------------------------------------------------
+-- 3. 运行态角色授权：迁移以 postgres 执行，应用以 agents_im_uat / agents_im
+--    连接；create table 不会自动给运行态角色 DML 权限。
+-- ---------------------------------------------------------------------------
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'agents_im_uat') then
+    execute 'grant select, insert, update, delete on passkey_accounts, passkey_credentials to agents_im_uat';
+  end if;
+  if exists (select 1 from pg_roles where rolname = 'agents_im') then
+    execute 'grant select, insert, update, delete on passkey_accounts, passkey_credentials to agents_im';
+  end if;
+end;
+$$;
