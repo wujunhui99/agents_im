@@ -122,13 +122,6 @@ spec:
             name: api-gateway-uat
             port:
               number: 8080
-      - path: /me
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway-uat
-            port:
-              number: 8080
       - path: /users
         pathType: Prefix
         backend:
