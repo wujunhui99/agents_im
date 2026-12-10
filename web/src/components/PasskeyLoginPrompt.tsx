@@ -108,13 +108,14 @@ export function PasskeyLoginPrompt() {
         aria-labelledby="passkey-prompt-title"
         aria-describedby="passkey-prompt-body"
       >
-        <div className="passkey-prompt-illustration" aria-hidden="true">
-          <span className="passkey-prompt-icon"><KeyRound size={22} /></span>
-          <span className="passkey-prompt-icon"><LockKeyhole size={22} /></span>
-          <span className="passkey-prompt-icon"><ScanFace size={22} /></span>
-          <span className="passkey-prompt-shield"><ShieldCheck size={28} /></span>
-        </div>
         <h2 id="passkey-prompt-title">{t('auth.passkey.prompt.title')}</h2>
+        <div className="passkey-prompt-illustration" aria-hidden="true">
+          <span className="passkey-prompt-icon"><KeyRound size={24} /></span>
+          <span className="passkey-prompt-icon"><LockKeyhole size={24} /></span>
+          <span className="passkey-prompt-icon"><ScanFace size={24} /></span>
+          <span className="passkey-prompt-connector" />
+          <span className="passkey-prompt-shield"><ShieldCheck size={56} /></span>
+        </div>
         <p id="passkey-prompt-body">{t('auth.passkey.prompt.body')}</p>
         <ul className="passkey-prompt-points">
           <li>{t('auth.passkey.prompt.pointOne')}</li>
