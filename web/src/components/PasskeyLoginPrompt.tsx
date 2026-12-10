@@ -9,14 +9,10 @@ import { useI18n } from '../i18n';
 import { isPasskeyCancelled, isPasskeySupported, runPasskeyRegistration } from '../utils/passkey';
 
 const DISMISS_KEY_PREFIX = 'agents-im.passkey.prompt.dismissed.v1:';
-const SKIP_KEY_PREFIX = 'agents-im.passkey.prompt.skipped.v1:';
+const PENDING_KEY = 'agents-im.passkey.prompt.pending.v1';
 
 function dismissKey(accountId: string): string {
   return `${DISMISS_KEY_PREFIX}${accountId}`;
-}
-
-function skipKey(accountId: string): string {
-  return `${SKIP_KEY_PREFIX}${accountId}`;
 }
 
 /**
@@ -39,13 +35,14 @@ export function PasskeyLoginPrompt() {
   );
 
   useEffect(() => {
-    if (!accountId || !isPasskeySupported()) {
+    // Consume the one-shot marker written by persistSession. This is what makes
+    // the prompt "after login" rather than "on every reload with a session".
+    const pending = sessionStorage.getItem(PENDING_KEY) === '1';
+    sessionStorage.removeItem(PENDING_KEY);
+    if (!pending || !accountId || !isPasskeySupported()) {
       return;
     }
     if (localStorage.getItem(dismissKey(accountId)) === '1') {
-      return;
-    }
-    if (sessionStorage.getItem(skipKey(accountId)) === '1') {
       return;
     }
     let cancelled = false;
@@ -77,11 +74,10 @@ export function PasskeyLoginPrompt() {
   }, [accountId, dontAsk]);
 
   const skip = useCallback(() => {
-    if (accountId) {
-      sessionStorage.setItem(skipKey(accountId), '1');
-    }
-    finish();
-  }, [accountId, finish]);
+    // Like Clink, Skip is only for this appearance; the next real login may
+    // offer it again unless "don't ask again" was checked.
+    setVisible(false);
+  }, []);
 
   const create = useCallback(async () => {
     if (busy) {
@@ -139,7 +135,17 @@ export function PasskeyLoginPrompt() {
           <input
             type="checkbox"
             checked={dontAsk}
-            onChange={(event) => setDontAsk(event.target.checked)}
+            onChange={(event) => {
+              const checked = event.target.checked;
+              setDontAsk(checked);
+              if (accountId) {
+                if (checked) {
+                  localStorage.setItem(dismissKey(accountId), '1');
+                } else {
+                  localStorage.removeItem(dismissKey(accountId));
+                }
+              }
+            }}
           />
           {t('auth.passkey.prompt.dontAsk')}
         </label>
