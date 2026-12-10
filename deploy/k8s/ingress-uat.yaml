@@ -107,6 +107,21 @@ spec:
             name: web-uat
             port:
               number: 80
+      # /me 是浏览器 SPA 深链；API 已迁到 /api/me。exact 优先于旧 /me prefix。
+      - path: /me
+        pathType: Exact
+        backend:
+          service:
+            name: web-uat
+            port:
+              number: 80
+      - path: /api/me
+        pathType: Prefix
+        backend:
+          service:
+            name: api-gateway-uat
+            port:
+              number: 8080
       - path: /me
         pathType: Prefix
         backend:

@@ -219,6 +219,25 @@ routes:
     kind: handler
     handler: user.get_me
 
+  # Browser SPA 使用 /me；把客户端 API 移到 /api/me，避免与 SPA 深链冲突。
+  - id: user-get-me-api
+    method: GET
+    path: /api/me
+    kind: handler
+    handler: user.get_me
+
+  - id: user-update-me-api
+    method: PATCH
+    path: /api/me
+    kind: handler
+    handler: user.update_me
+
+  - id: user-update-me-avatar-api
+    method: PATCH
+    path: /api/me/avatar
+    kind: handler
+    handler: user.update_me_avatar
+
   - id: user-update-me
     method: PATCH
     path: /me
