@@ -99,7 +99,7 @@ describe('PasskeySettings', () => {
     await user.click(screen.getByRole('button', { name: '添加通行密钥' }));
 
     expect(await screen.findByText('已添加通行密钥')).toBeInTheDocument();
-    expect(passkeyUtils.runPasskeyRegistration).toHaveBeenCalledWith(api);
+    expect(passkeyUtils.runPasskeyRegistration).toHaveBeenCalledWith(api, expect.any(String));
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
   });
 
