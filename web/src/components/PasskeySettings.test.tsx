@@ -18,6 +18,10 @@ vi.mock('../utils/passkey', () => ({
   runPasskeyRegistration: (...args: unknown[]) => passkeyUtils.runPasskeyRegistration(...args),
 }));
 
+vi.mock('../utils/deviceName', () => ({
+  buildPasskeyName: () => 'macOS · Chrome · 7F3A',
+}));
+
 const credential: PasskeyCredential = {
   id: 'pk_1',
   name: 'MacBook',
@@ -99,7 +103,7 @@ describe('PasskeySettings', () => {
     await user.click(screen.getByRole('button', { name: '添加通行密钥' }));
 
     expect(await screen.findByText('已添加通行密钥')).toBeInTheDocument();
-    expect(passkeyUtils.runPasskeyRegistration).toHaveBeenCalledWith(api, expect.any(String));
+    expect(passkeyUtils.runPasskeyRegistration).toHaveBeenCalledWith(api, 'macOS · Chrome · 7F3A');
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
   });
 
