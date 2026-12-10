@@ -204,7 +204,7 @@
 }
 
 
-/* Post-login passkey opt-in. One-time, dismissible; never auto-triggers WebAuthn. */
+/* Post-login passkey opt-in. Mirrors Clink PasskeyPromptStep. */
 .passkey-prompt-overlay {
   position: fixed;
   inset: 0;
@@ -212,25 +212,34 @@
   display: grid;
   place-items: center;
   padding: 20px;
-  background: rgba(17, 24, 39, 0.42);
-  backdrop-filter: blur(3px);
+  background: rgba(17, 24, 39, 0.32);
+  backdrop-filter: blur(2px);
 }
 
 .passkey-prompt-card {
-  width: min(100%, 480px);
-  padding: 34px 34px 24px;
-  border-radius: 26px;
+  width: min(100%, 540px);
+  padding: 24px;
+  border-radius: 20px;
   background: #fff;
-  box-shadow: 0 24px 80px rgba(15, 23, 42, 0.22);
+  box-shadow: 0 4px 12.5px rgba(0, 0, 0, 0.06);
   text-align: center;
+}
+
+.passkey-prompt-card h2 {
+  margin: 0 0 24px;
+  color: #161616;
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: -0.64px;
 }
 
 .passkey-prompt-illustration {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  margin-bottom: 18px;
+  gap: 0;
+  margin-bottom: 24px;
 }
 
 .passkey-prompt-icon,
@@ -242,44 +251,47 @@
 }
 
 .passkey-prompt-icon {
-  width: 54px;
-  height: 54px;
-  border: 1px solid #ffe3d4;
+  width: 56px;
+  height: 56px;
+  border: 2px solid #fff;
   border-radius: 50%;
   color: #f97316;
-  background: #fff7f1;
-  box-shadow: 0 6px 16px rgba(249, 115, 22, 0.08);
+  background: #fde3d2;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.08);
+}
+
+.passkey-prompt-icon:not(:first-child) {
+  margin-left: -10px;
+}
+
+.passkey-prompt-connector {
+  width: 16px;
+  height: 2px;
+  margin: 0 8px;
+  background: #e9ebf0;
 }
 
 .passkey-prompt-shield {
-  width: 62px;
-  height: 62px;
-  margin-left: 6px;
-  color: #fff;
-  background: #f97316;
-  border-radius: 17px;
-  box-shadow: 0 8px 20px rgba(249, 115, 22, 0.25);
-}
-
-.passkey-prompt-card h2 {
-  margin: 0 0 12px;
-  color: #18181b;
-  font-size: 30px;
-  line-height: 1.25;
-  letter-spacing: -0.02em;
+  width: 56px;
+  height: 56px;
+  margin-left: 0;
+  color: #f97316;
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .passkey-prompt-card p {
   margin: 0;
-  color: #52525b;
-  font-size: 15px;
-  line-height: 1.7;
+  color: #747474;
+  font-size: 14px;
+  line-height: 1.5;
 }
 
 .passkey-prompt-points {
   display: grid;
-  gap: 10px;
-  margin: 22px 0 24px;
+  gap: 12px;
+  margin: 24px 0;
   padding: 0;
   list-style: none;
   text-align: left;
@@ -287,9 +299,9 @@
 
 .passkey-prompt-points li {
   position: relative;
-  padding-left: 26px;
-  color: #3f3f46;
-  font-size: 15px;
+  padding-left: 24px;
+  color: #161616;
+  font-size: 14px;
   line-height: 1.5;
 }
 
@@ -305,24 +317,34 @@
 .passkey-prompt-secondary {
   width: 100%;
   min-height: 52px;
-  margin-top: 10px;
-  border-radius: 14px;
-  font-size: 16px;
+  margin-top: 12px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 600;
 }
 
 .passkey-prompt-card .passkey-prompt-primary {
   border: 0;
-  border-radius: 14px;
+  border-radius: 12px;
   color: #fff;
-  background: linear-gradient(100deg, #ff6b35, #f72585);
-  box-shadow: 0 8px 18px rgba(247, 37, 133, 0.2);
+  background: linear-gradient(90deg, #f97316, #f472b6);
+  box-shadow: none;
+}
+
+.passkey-prompt-card .passkey-prompt-primary:hover {
+  filter: brightness(1.05);
 }
 
 .passkey-prompt-card .passkey-prompt-secondary {
-  color: #3f3f46;
+  color: #161616;
   background: #fff;
-  border: 1px solid #d4d4d8;
-  border-radius: 14px;
+  border: 1px solid #e9ebf0;
+  border-radius: 12px;
+}
+
+.passkey-prompt-card .passkey-prompt-secondary:hover {
+  border-color: #d5d8e0;
+  background: #f8f9fc;
 }
 
 .passkey-prompt-error {
@@ -336,21 +358,27 @@
   align-items: center;
   gap: 8px;
   margin-top: 20px;
-  color: #71717a;
-  font-size: 14px;
+  color: #747474;
+  font-size: 13px;
   cursor: pointer;
 }
 
 .passkey-prompt-optout input {
-  width: 17px;
-  height: 17px;
-  accent-color: #f97316;
+  width: 16px;
+  height: 16px;
+  accent-color: #ff9472;
+}
+
+@media (min-width: 640px) {
+  .passkey-prompt-card {
+    padding: 40px;
+  }
 }
 
 @media (max-width: 520px) {
   .passkey-prompt-card {
-    padding: 28px 22px 20px;
-    border-radius: 22px;
+    padding: 24px 20px 20px;
+    border-radius: 18px;
   }
 
   .passkey-prompt-card h2 {
@@ -358,17 +386,12 @@
   }
 
   .passkey-prompt-icon {
-    width: 46px;
-    height: 46px;
+    width: 48px;
+    height: 48px;
   }
 
   .passkey-prompt-shield {
-    width: 54px;
-    height: 54px;
-  }
-
-  .passkey-prompt-primary,
-  .passkey-prompt-secondary {
-    min-height: 48px;
+    width: 48px;
+    height: 48px;
   }
 }
