@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectPasskeyDeviceName } from './deviceName';
+import { buildPasskeyName, detectPasskeyDeviceName, getPasskeyDeviceSuffix } from './deviceName';
 
 describe('detectPasskeyDeviceName', () => {
   it('labels a macOS Chrome passkey', () => {
@@ -47,5 +47,29 @@ describe('detectPasskeyDeviceName', () => {
 
   it('falls back to Passkey when the platform is unknown', () => {
     expect(detectPasskeyDeviceName({ userAgent: 'custom-agent', platform: '' })).toBe('Passkey');
+  });
+
+  it('adds a stable per-browser suffix so two Macs do not collide', () => {
+    const first = new Map<string, string>();
+    const second = new Map<string, string>();
+    const storage = (map: Map<string, string>): Storage => ({
+      getItem: (key) => map.get(key) ?? null,
+      setItem: (key, value) => void map.set(key, value),
+      removeItem: () => {},
+      clear: () => map.clear(),
+      key: () => null,
+      length: 0,
+    });
+    const hints = {
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36',
+      platform: 'MacIntel',
+    };
+    const a = buildPasskeyName(hints, storage(first));
+    const b = buildPasskeyName(hints, storage(second));
+    expect(a).toMatch(/^macOS · Chrome · [0-9A-F]{4}$/);
+    expect(b).toMatch(/^macOS · Chrome · [0-9A-F]{4}$/);
+    expect(a).not.toBe(b);
+    expect(buildPasskeyName(hints, storage(first))).toBe(a);
+    expect(getPasskeyDeviceSuffix(storage(first))).toBe(a.slice(-4));
   });
 });

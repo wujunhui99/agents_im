@@ -23,6 +23,44 @@ export function detectPasskeyDeviceName(hints: NavigatorHints = globalThis.navig
   return [os, browser].filter(Boolean).join(' · ') || 'Passkey';
 }
 
+const DEVICE_ID_KEY = 'agents-im.passkey.deviceId.v1';
+
+type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
+
+/**
+ * Stable, random per-browser suffix. It is not a hardware fingerprint and never
+ * leaves the browser except as part of the editable passkey name.
+ */
+export function getPasskeyDeviceSuffix(storage?: StorageLike | null): string {
+  const target = storage ?? safeLocalStorage();
+  try {
+    const existing = target?.getItem(DEVICE_ID_KEY);
+    if (existing && /^[0-9a-f]{8}$/i.test(existing)) {
+      return existing.slice(0, 4).toUpperCase();
+    }
+    const bytes = new Uint8Array(4);
+    crypto.getRandomValues(bytes);
+    const id = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    target?.setItem(DEVICE_ID_KEY, id);
+    return id.slice(0, 4).toUpperCase();
+  } catch {
+    return '????';
+  }
+}
+
+/** Suggested name for a new passkey, e.g. `macOS · Chrome · 7F3A`. */
+export function buildPasskeyName(hints?: NavigatorHints, storage?: StorageLike | null): string {
+  return `${detectPasskeyDeviceName(hints)} · ${getPasskeyDeviceSuffix(storage)}`;
+}
+
+function safeLocalStorage(): StorageLike | null {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function detectOs(ua: string, platformHint: string, touchPoints: number): string {
   if (/iPhone|iPod/i.test(ua)) {
     return 'iPhone';
