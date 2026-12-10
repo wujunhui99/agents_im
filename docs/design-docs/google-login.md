@@ -216,9 +216,14 @@ GOOGLE_REDIRECT_URL: https://uat.agtim.xyz/auth/google/callback
 GOOGLE_COMPLETE_URL: https://uat.agtim.xyz/auth/google/complete
 GITHUB_REDIRECT_URL: https://uat.agtim.xyz/auth/github/callback
 GITHUB_COMPLETE_URL: https://uat.agtim.xyz/auth/github/complete
-GOOGLE_FETCH_PROXY: https://cimd.agtim.xyz/fetch
-GOOGLE_FETCH_SECRET: <secret>
+GOOGLE_FETCH_PROXY: ""
 ```
+
+Seoul 集群可直连 `accounts.google.com` / `oauth2.googleapis.com` /
+`www.googleapis.com`，因此 `GOOGLE_FETCH_PROXY` 必须为空：旧的
+`cimd.agtim.xyz` 代理域名已无公网 DNS，配置后 `/auth/google/start` 会在 OIDC
+discovery 阶段返回 503（日志 `reason=oidc_discovery`，错误为
+`lookup cimd.agtim.xyz ... no such host`）。
 
 `oauth-uat` 覆盖共享 configmap 里的生产默认值；`ingress-uat.yaml` 是
 `agents-im-uat` 的唯一 Ingress 定义（此前 `uat.yaml` 里有一份同名 Ingress，

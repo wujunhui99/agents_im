@@ -635,10 +635,12 @@ spec:
           value: https://uat.agtim.xyz/auth/github/callback
         - name: GITHUB_COMPLETE_URL
           value: https://uat.agtim.xyz/auth/github/complete
+        # Seoul 集群可直连 Google OIDC（discovery/JWKS/token 均可达），保持直连。
+        # cimd.agtim.xyz 已无公网 DNS 记录（NXDOMAIN），一旦配置
+        # GOOGLE_FETCH_PROXY，所有 /auth/google/* 都会在 discovery 阶段 503。
+        # 显式置空也避免上游 ConfigMap 漂移重新引入代理。
         - name: GOOGLE_FETCH_PROXY
-          value: https://cimd.agtim.xyz/fetch
-        - name: GOOGLE_FETCH_SECRET
-          value: b9a6261c5d05b7b37baccbe706606f1ecaacea49731e45e9064365da65a912d1
+          value: ""
         - name: GITHUB_FETCH_PROXY
           value: https://cimd.agtim.xyz/fetch
         - name: GITHUB_FETCH_SECRET

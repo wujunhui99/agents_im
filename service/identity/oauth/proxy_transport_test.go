@@ -154,3 +154,59 @@ func TestFetchProxyTransportRewritesRequest(t *testing.T) {
 		t.Fatalf("body = %s", body)
 	}
 }
+
+func TestNewGoogleHTTPClientDirectWhenUnconfigured(t *testing.T) {
+	t.Setenv("GOOGLE_FETCH_PROXY", "")
+	t.Setenv("GOOGLE_FETCH_SECRET", "ignored-without-proxy")
+
+	client, err := newGoogleHTTPClient()
+	if err != nil {
+		t.Fatalf("newGoogleHTTPClient: %v", err)
+	}
+	if client != nil {
+		t.Fatalf("client = %+v, want nil (direct egress)", client)
+	}
+}
+
+// A malformed proxy must fail startup instead of silently falling back to
+// direct egress: a half-configured proxy otherwise looks healthy until the
+// first Google login.
+func TestNewGoogleHTTPClientRejectsMalformedProxy(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		proxy string
+	}{
+		{"no-scheme", "cimd.agtim.xyz/fetch"},
+		{"not-https", "http://cimd.agtim.xyz/fetch"},
+		{"no-host", "https:///fetch"},
+		{"unparsable", "://bad"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("GOOGLE_FETCH_PROXY", tc.proxy)
+			t.Setenv("GOOGLE_FETCH_SECRET", "secret")
+			if _, err := newGoogleHTTPClient(); err == nil {
+				t.Fatalf("proxy %q accepted, want error", tc.proxy)
+			}
+		})
+	}
+}
+
+func TestNewGoogleHTTPClientUsesFetchProxy(t *testing.T) {
+	t.Setenv("GOOGLE_FETCH_PROXY", "https://google-proxy.example/fetch")
+	t.Setenv("GOOGLE_FETCH_SECRET", "google-secret")
+
+	client, err := newGoogleHTTPClient()
+	if err != nil {
+		t.Fatalf("newGoogleHTTPClient: %v", err)
+	}
+	if client == nil {
+		t.Fatal("expected a proxying client")
+	}
+	transport, ok := client.Transport.(*fetchProxyTransport)
+	if !ok {
+		t.Fatalf("transport = %T, want *fetchProxyTransport", client.Transport)
+	}
+	if transport.base != "https://google-proxy.example/fetch" || transport.secret != "google-secret" {
+		t.Fatalf("proxy transport = %+v", transport)
+	}
+}
