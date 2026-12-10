@@ -146,3 +146,9 @@ func (s *AuthServer) RevokePasskey(ctx context.Context, in *auth.RevokePasskeyRe
 	l := logic.NewRevokePasskeyLogic(ctx, s.svcCtx)
 	return l.RevokePasskey(in)
 }
+
+// ChangePassword 更新已认证人类账号的密码（toC 忘记密码，v0.12.0）。
+func (s *AuthServer) ChangePassword(ctx context.Context, in *auth.ChangePasswordRequest) (*auth.ChangePasswordResponse, error) {
+	l := logic.NewChangePasswordLogic(ctx, s.svcCtx)
+	return l.ChangePassword(in)
+}

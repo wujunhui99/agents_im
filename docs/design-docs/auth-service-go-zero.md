@@ -23,6 +23,7 @@ RPC 方法：
 - `Login(LoginRequest) returns (AuthResponse)`
 - `ValidateToken(ValidateTokenRequest) returns (ValidateTokenResponse)`
 - `ParseToken(ValidateTokenRequest) returns (ValidateTokenResponse)`
+- `ChangePassword(ChangePasswordRequest) returns (ChangePasswordResponse)`（account_id 由 BFF 从 JWT 注入，仅人类账号）
 
 ### auth-api
 
@@ -37,6 +38,7 @@ HTTP 接口：
 - `POST /auth/register`
 - `POST /auth/login`
 - `POST /auth/validate`
+- `POST /auth/password`（需登录；忘记密码第二步）
 
 选择 `POST /auth/validate` 是为了避免与 `user-api` 的 `/me` 冲突；受保护 HTTP API 通过 go-zero JWT middleware 在本服务签发的 access token 中读取 `user_id`。
 

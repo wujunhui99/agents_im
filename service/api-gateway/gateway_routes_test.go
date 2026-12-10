@@ -112,6 +112,7 @@ var expectedEndpoints = []string{
 	"POST /auth/login/email-code",
 	"POST /auth/login/with-email-code",
 	"POST /auth/validate",
+	"POST /auth/password",
 	"POST /auth/passkey/login/begin",
 	"POST /auth/passkey/login/finish",
 	"POST /auth/passkey/register/begin",
