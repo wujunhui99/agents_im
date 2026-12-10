@@ -52,6 +52,7 @@ beforeEach(() => {
   mocks.register.mockReset();
   localStorage.clear();
   sessionStorage.clear();
+  sessionStorage.setItem('agents-im.passkey.prompt.pending.v1', '1');
 });
 
 describe('PasskeyLoginPrompt', () => {
@@ -59,6 +60,12 @@ describe('PasskeyLoginPrompt', () => {
     renderPrompt();
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     expect(screen.getByText('下次登录更快捷')).toBeInTheDocument();
+  });
+
+  it('does not show after a refresh with an existing session', async () => {
+    sessionStorage.removeItem('agents-im.passkey.prompt.pending.v1');
+    renderPrompt();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   it('does not show when a passkey already exists', async () => {
@@ -78,12 +85,11 @@ describe('PasskeyLoginPrompt', () => {
     expect(localStorage.getItem('agents-im.passkey.prompt.dismissed.v1:user-1')).toBe('1');
   });
 
-  it('skip hides for this session only', async () => {
+  it('skip hides without persisting an opt-out', async () => {
     const user = userEvent.setup();
     renderPrompt();
     await user.click(await screen.findByRole('button', { name: '跳过' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(sessionStorage.getItem('agents-im.passkey.prompt.skipped.v1:user-1')).toBe('1');
     expect(localStorage.getItem('agents-im.passkey.prompt.dismissed.v1:user-1')).toBeNull();
   });
 

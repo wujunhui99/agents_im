@@ -176,6 +176,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   function persistSession(nextSession: AuthSession) {
+    // Only an actual sign-in should evaluate the post-login passkey prompt.
+    // A refreshed/recovered session must not prompt again.
+    sessionStorage.setItem('agents-im.passkey.prompt.pending.v1', '1');
     writeStoredSession(nextSession);
     sessionRef.current = nextSession;
     setAuthPrompt('');
