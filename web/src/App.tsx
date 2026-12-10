@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Building2, Compass, Contact, MessageCircle, ShieldCheck, UserRound } from 'lucide-react';
 import { AuthProvider, KICKED_SESSION_MESSAGE, useAuth } from './auth/AuthContext';
+import { PasskeyLoginPrompt } from './components/PasskeyLoginPrompt';
 import { navigateBackAfterLogin } from './auth/returnTo';
 import type { AuthUser } from './auth/session';
 import { createAdminApi } from './api/admin';
@@ -111,7 +112,12 @@ function AuthGate(props: AppProps) {
     return <AuthPage prompt={authPrompt} />;
   }
 
-  return <AuthenticatedApp {...props} authUser={session.user} />;
+  return (
+    <>
+      <AuthenticatedApp {...props} authUser={session.user} />
+      <PasskeyLoginPrompt />
+    </>
+  );
 }
 
 type AuthenticatedAppProps = AppProps & {

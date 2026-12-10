@@ -215,3 +215,114 @@
   min-height: 44px;
 }
 
+
+/* Post-login passkey opt-in. One-time, dismissible; never auto-triggers WebAuthn. */
+.passkey-prompt-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(17, 24, 39, 0.42);
+  backdrop-filter: blur(3px);
+}
+
+.passkey-prompt-card {
+  width: min(100%, 420px);
+  padding: 30px 26px 22px;
+  border-radius: 24px;
+  background: #fff;
+  box-shadow: 0 24px 80px rgba(15, 23, 42, 0.22);
+  text-align: center;
+}
+
+.passkey-prompt-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 14px;
+  border-radius: 20px;
+  color: #ea580c;
+  background: linear-gradient(145deg, #fff1e8, #ffe1d2);
+}
+
+.passkey-prompt-card h2 {
+  margin: 0 0 10px;
+  color: #18181b;
+  font-size: 24px;
+  line-height: 1.25;
+}
+
+.passkey-prompt-card p {
+  margin: 0;
+  color: #52525b;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.passkey-prompt-points {
+  display: grid;
+  gap: 8px;
+  margin: 18px 0 20px;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.passkey-prompt-points li {
+  position: relative;
+  padding-left: 24px;
+  color: #3f3f46;
+  font-size: 14px;
+}
+
+.passkey-prompt-points li::before {
+  content: "✓";
+  position: absolute;
+  left: 2px;
+  color: #f97316;
+  font-weight: 700;
+}
+
+.passkey-prompt-primary,
+.passkey-prompt-secondary {
+  width: 100%;
+  min-height: 46px;
+  margin-top: 10px;
+}
+
+.passkey-prompt-primary {
+  border: 0;
+  color: #fff;
+  background: linear-gradient(100deg, #f97316, #ec4899);
+}
+
+.passkey-prompt-secondary {
+  color: #3f3f46;
+  background: #fff;
+}
+
+.passkey-prompt-error {
+  margin-top: 12px !important;
+  color: #b91c1c !important;
+  font-size: 13px !important;
+}
+
+.passkey-prompt-optout {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  color: #71717a;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.passkey-prompt-optout input {
+  width: 16px;
+  height: 16px;
+  accent-color: #f97316;
+}
