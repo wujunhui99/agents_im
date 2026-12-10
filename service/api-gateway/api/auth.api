@@ -86,6 +86,23 @@ type ValidateTokenResp {
 	Data    ValidateTokenData `json:"data"`
 }
 
+// ---- 忘记密码（已登录重置密码）----
+
+// ChangePasswordReq 只有新密码；账号由 Bearer JWT 决定。
+type ChangePasswordReq {
+	Password string `json:"password"`
+}
+
+type ChangePasswordData {
+	Changed bool `json:"changed"`
+}
+
+type ChangePasswordResp {
+	Code    string             `json:"code"`
+	Message string             `json:"message"`
+	Data    ChangePasswordData `json:"data"`
+}
+
 type AgentRegisterReq {
 	Email        string   `json:"email"`
 	Password     string   `json:"password"`
@@ -297,6 +314,9 @@ service auth-api {
 
 	@handler validateToken
 	post /auth/validate (ValidateTokenReq) returns (ValidateTokenResp)
+
+	@handler changePassword
+	post /auth/password (ChangePasswordReq) returns (ChangePasswordResp)
 
 	@handler agentRegister
 	post /agent/auth/register (AgentRegisterReq) returns (AgentRegisterResp)

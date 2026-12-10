@@ -110,6 +110,7 @@ var expectedEndpoints = []string{
 	"POST /auth/register",
 	"POST /auth/login",
 	"POST /auth/validate",
+	"POST /auth/password",
 	"POST /auth/passkey/login/begin",
 	"POST /auth/passkey/login/finish",
 	"POST /auth/passkey/register/begin",

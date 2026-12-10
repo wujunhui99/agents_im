@@ -103,11 +103,13 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 		{"user.get_user_by_email", user.GetUserByEmailHandler(userCtx)},
 		{"user.get_account_by_email", user.GetAccountByEmailHandler(userCtx)},
 
-		// auth domain (all public: login/register/email-code/validate).
+		// auth domain (login/register/email-code/validate public; change password requires auth).
 		{"auth.login", auth.LoginHandler(authCtx)},
 		{"auth.register", auth.RegisterHandler(authCtx)},
 		{"auth.request_registration_email_code", auth.RequestRegistrationEmailCodeHandler(authCtx)},
 		{"auth.validate_token", auth.ValidateTokenHandler(authCtx)},
+		// 忘记密码第二步：已登录用户带 JWT 设置新密码。
+		{"auth.change_password", auth.ChangePasswordHandler(authCtx)},
 		// passkey: 登录 begin/finish 公开（服务端 ceremony/限流），管理接口需登录。
 		{"auth.passkey_login_begin", auth.PasskeyLoginBeginHandler(authCtx)},
 		{"auth.passkey_login_finish", auth.PasskeyLoginFinishHandler(authCtx)},

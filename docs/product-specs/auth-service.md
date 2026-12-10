@@ -171,6 +171,37 @@
 }
 ```
 
+### `POST /auth/password`
+
+忘记密码第三步（不是找回密码）：用户先用邮箱验证码登录拿到 JWT，再带 Bearer token 设置新密码。
+
+请求头：`Authorization: Bearer <access_token>`。体里只有新密码，账号由 token 决定，**不接受客户端自报 account_id/email**：
+
+```json
+{
+  "password": "new-example-password"
+}
+```
+
+响应：
+
+```json
+{
+  "code": "OK",
+  "message": "ok",
+  "data": {
+    "changed": true
+  }
+}
+```
+
+规则：
+
+- 只允许人类账号（`user`/`admin`/`test`）；`agent` 账号、未知账号统一返回 403 `FORBIDDEN`，不泄露账号是否存在。
+- 密码沿用现有注册规则：8~128 字符；不合规返回 400。
+- 只更新 `auth_credentials` 的 bcrypt 哈希；当前 JWT 与既有单设备会话保持有效，不会把本次请求踢下线。
+- 按账号固定窗口限流：10 次/分钟，超出返回 429。
+
 ## 依赖关系
 
 - `auth` 依赖 `user` 的 `CreateUser` 与 email 唯一约束（`ExistsByEmail` 用于查询）。
