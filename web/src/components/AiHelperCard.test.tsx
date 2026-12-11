@@ -58,7 +58,7 @@ beforeEach(() => {
     payments_enabled: false,
     ai_helper_enabled: true,
     ai_helper_public_id: HELPER_ID,
-    ai_helper_name: 'AI 助手',
+    ai_helper_name: 'Echo',
   });
 });
 
@@ -87,7 +87,20 @@ describe('AiHelperCard', () => {
     renderCard(api);
 
     await waitFor(() => expect(mocks.fetchFeatureFlags).toHaveBeenCalledTimes(1));
-    expect(await screen.findByRole('button', { name: '添加 AI 助手' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Echo' })).toBeInTheDocument();
+    expect(screen.getByText('AI 助手')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '添加 AI 助手' })).toBeInTheDocument();
+  });
+
+  it('keeps the global name Echo and localizes only the role subtitle', async () => {
+    render(
+      <I18nProvider initialLocale="en-US" storage={null}>
+        <AiHelperCard contactsApi={createApi()} onOpenContacts={vi.fn()} />
+      </I18nProvider>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Echo' })).toBeInTheDocument();
+    expect(screen.getByText('AI assistant')).toBeInTheDocument();
   });
 
   it('adds the configured helper id through the normal friend flow', async () => {

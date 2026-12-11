@@ -1288,8 +1288,14 @@
   line-height: 1.4;
 }
 
-.ai-helper-copy p.ai-helper-status {
+.ai-helper-copy p.ai-helper-role {
   color: var(--md-sys-color-primary);
+  font-size: var(--md-type-size-12);
+  font-weight: 600;
+}
+
+.ai-helper-copy p.ai-helper-status {
+  color: var(--md-sys-color-on-surface-variant);
   font-size: var(--md-type-size-12);
 }
 

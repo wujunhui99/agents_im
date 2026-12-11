@@ -15,7 +15,7 @@
 //
 //	DATABASE_URL='postgres://...' JWT_ACCESS_SECRET='...' \
 //	go run ./cmd/agent-seed \
-//	  -slug=helper -display-name='AI 小助手' \
+//	  -slug=helper -display-name='Echo' \
 //	  -description='平台内部 AI 助手' \
 //	  -model-provider=mock -model=mock-chat \
 //	  -system-prompt='你是 agents_im 的 AI 助手...' \

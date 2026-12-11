@@ -70,7 +70,7 @@ func TestFeatureFlagsHandlerExposesConfiguredHelper(t *testing.T) {
 	clearFeatureEnv(t)
 	t.Setenv("AI_HELPER_ENABLED", "true")
 	t.Setenv("AI_HELPER_PUBLIC_ID", "agt_38OJVllDgu5zU3i9QOmjYO")
-	t.Setenv("AI_HELPER_NAME", "AI 助手")
+	t.Setenv("AI_HELPER_NAME", "Echo")
 
 	body, _ := readFeatureFlags(t)
 	if !body.AIHelperEnabled {
@@ -79,7 +79,7 @@ func TestFeatureFlagsHandlerExposesConfiguredHelper(t *testing.T) {
 	if body.AIHelperPublicID != "agt_38OJVllDgu5zU3i9QOmjYO" {
 		t.Fatalf("ai_helper_public_id = %q", body.AIHelperPublicID)
 	}
-	if body.AIHelperName != "AI 助手" {
+	if body.AIHelperName != "Echo" {
 		t.Fatalf("ai_helper_name = %q", body.AIHelperName)
 	}
 }
