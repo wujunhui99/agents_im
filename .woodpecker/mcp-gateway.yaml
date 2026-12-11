@@ -22,7 +22,7 @@ steps:
       - wget -q -O /tmp/src.tar.gz "https://codeload.github.com/wujunhui99/agents_im/tar.gz/$CI_COMMIT_SHA"
       - tar -xzf /tmp/src.tar.gz -C "$CI_WORKSPACE" --strip-components=1
   - name: build-push
-    image: gcr.m.daocloud.io/kaniko-project/executor:v1.23.2-debug
+    image: gcr.io/kaniko-project/executor:v1.23.2-debug
     environment:
       ZOT_REGISTRY: zot.ci.svc.cluster.local:5000
       ZOT_USER:
