@@ -449,7 +449,7 @@ routes:
 
   - id: msg-create-feedback
     method: POST
-    path: /api/feedback
+    path: /feedback
     kind: handler
     handler: msg.create_feedback
 
@@ -524,19 +524,19 @@ routes:
 
   - id: admin-feedback-list
     method: GET
-    path: /api/admin/feedback
+    path: /admin/feedback
     kind: handler
     handler: admin.list_feedback
 
   - id: admin-feedback-get
     method: GET
-    path: /api/admin/feedback/:feedback_id
+    path: /admin/feedback/:feedback_id
     kind: handler
     handler: admin.get_feedback
 
   - id: admin-feedback-update
     method: PATCH
-    path: /api/admin/feedback/:feedback_id
+    path: /admin/feedback/:feedback_id
     kind: handler
     handler: admin.update_feedback
 
