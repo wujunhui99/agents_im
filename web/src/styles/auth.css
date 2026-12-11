@@ -189,3 +189,209 @@
   flex-direction: column;
   gap: var(--md-space-3);
 }
+
+/* Passkey 登录入口：与邮箱/密码表单并列，不自动提交、不触发 OTP。 */
+.auth-passkey {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: var(--md-space-5);
+}
+
+.auth-passkey-button {
+  width: 100%;
+  min-height: 44px;
+}
+
+
+/* Post-login passkey opt-in. Mirrors Clink PasskeyPromptStep. */
+.passkey-prompt-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(17, 24, 39, 0.32);
+  backdrop-filter: blur(2px);
+}
+
+.passkey-prompt-card {
+  width: min(100%, 540px);
+  padding: 24px;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 4px 12.5px rgba(0, 0, 0, 0.06);
+  text-align: center;
+}
+
+.passkey-prompt-card h2 {
+  margin: 0 0 24px;
+  color: #161616;
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: -0.64px;
+}
+
+.passkey-prompt-illustration {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  margin-bottom: 24px;
+}
+
+.passkey-prompt-icon,
+.passkey-prompt-shield {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.passkey-prompt-icon {
+  width: 56px;
+  height: 56px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  color: #f97316;
+  background: #fde3d2;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.08);
+}
+
+.passkey-prompt-icon:not(:first-child) {
+  margin-left: -10px;
+}
+
+.passkey-prompt-connector {
+  width: 16px;
+  height: 2px;
+  margin: 0 8px;
+  background: #e9ebf0;
+}
+
+.passkey-prompt-shield {
+  width: 56px;
+  height: 56px;
+  margin-left: 0;
+  color: #f97316;
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.passkey-prompt-card p {
+  margin: 0;
+  color: #747474;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.passkey-prompt-points {
+  display: grid;
+  gap: 12px;
+  margin: 24px 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.passkey-prompt-points li {
+  position: relative;
+  padding-left: 24px;
+  color: #161616;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.passkey-prompt-points li::before {
+  content: "✓";
+  position: absolute;
+  left: 2px;
+  color: #f97316;
+  font-weight: 700;
+}
+
+.passkey-prompt-primary,
+.passkey-prompt-secondary {
+  width: 100%;
+  min-height: 52px;
+  margin-top: 12px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.passkey-prompt-card .passkey-prompt-primary {
+  border: 0;
+  border-radius: 12px;
+  color: #fff;
+  background: linear-gradient(90deg, #f97316, #f472b6);
+  box-shadow: none;
+}
+
+.passkey-prompt-card .passkey-prompt-primary:hover {
+  filter: brightness(1.05);
+}
+
+.passkey-prompt-card .passkey-prompt-secondary {
+  color: #161616;
+  background: #fff;
+  border: 1px solid #e9ebf0;
+  border-radius: 12px;
+}
+
+.passkey-prompt-card .passkey-prompt-secondary:hover {
+  border-color: #d5d8e0;
+  background: #f8f9fc;
+}
+
+.passkey-prompt-error {
+  margin-top: 12px !important;
+  color: #b91c1c !important;
+  font-size: 13px !important;
+}
+
+.passkey-prompt-optout {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 20px;
+  color: #747474;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.passkey-prompt-optout input {
+  width: 16px;
+  height: 16px;
+  accent-color: #ff9472;
+}
+
+@media (min-width: 640px) {
+  .passkey-prompt-card {
+    padding: 40px;
+  }
+}
+
+@media (max-width: 520px) {
+  .passkey-prompt-card {
+    padding: 24px 20px 20px;
+    border-radius: 18px;
+  }
+
+  .passkey-prompt-card h2 {
+    font-size: 26px;
+  }
+
+  .passkey-prompt-icon {
+    width: 48px;
+    height: 48px;
+  }
+
+  .passkey-prompt-shield {
+    width: 48px;
+    height: 48px;
+  }
+}

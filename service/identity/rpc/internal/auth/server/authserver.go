@@ -99,3 +99,40 @@ func (s *AuthServer) RevokeAgentCredential(ctx context.Context, in *auth.RevokeA
 	l := logic.NewRevokeAgentCredentialLogic(ctx, s.svcCtx)
 	return l.RevokeAgentCredential(in)
 }
+
+// ---- Passkey / WebAuthn（v0.11.0）----
+
+func (s *AuthServer) PasskeyRegistrationBegin(ctx context.Context, in *auth.PasskeyRegistrationBeginRequest) (*auth.PasskeyRegistrationBeginResponse, error) {
+	l := logic.NewPasskeyRegistrationBeginLogic(ctx, s.svcCtx)
+	return l.PasskeyRegistrationBegin(in)
+}
+
+func (s *AuthServer) PasskeyRegistrationFinish(ctx context.Context, in *auth.PasskeyRegistrationFinishRequest) (*auth.PasskeyCredentialResponse, error) {
+	l := logic.NewPasskeyRegistrationFinishLogic(ctx, s.svcCtx)
+	return l.PasskeyRegistrationFinish(in)
+}
+
+func (s *AuthServer) PasskeyLoginBegin(ctx context.Context, in *auth.PasskeyLoginBeginRequest) (*auth.PasskeyLoginBeginResponse, error) {
+	l := logic.NewPasskeyLoginBeginLogic(ctx, s.svcCtx)
+	return l.PasskeyLoginBegin(in)
+}
+
+func (s *AuthServer) PasskeyLoginFinish(ctx context.Context, in *auth.PasskeyLoginFinishRequest) (*auth.AuthResponse, error) {
+	l := logic.NewPasskeyLoginFinishLogic(ctx, s.svcCtx)
+	return l.PasskeyLoginFinish(in)
+}
+
+func (s *AuthServer) ListPasskeys(ctx context.Context, in *auth.ListPasskeysRequest) (*auth.ListPasskeysResponse, error) {
+	l := logic.NewListPasskeysLogic(ctx, s.svcCtx)
+	return l.ListPasskeys(in)
+}
+
+func (s *AuthServer) RenamePasskey(ctx context.Context, in *auth.RenamePasskeyRequest) (*auth.PasskeyCredentialResponse, error) {
+	l := logic.NewRenamePasskeyLogic(ctx, s.svcCtx)
+	return l.RenamePasskey(in)
+}
+
+func (s *AuthServer) RevokePasskey(ctx context.Context, in *auth.RevokePasskeyRequest) (*auth.RevokePasskeyResponse, error) {
+	l := logic.NewRevokePasskeyLogic(ctx, s.svcCtx)
+	return l.RevokePasskey(in)
+}

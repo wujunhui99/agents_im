@@ -212,6 +212,76 @@ type AgentCredentialRevokeResp {
 	Data    AgentCredentialRevokeData `json:"data"`
 }
 
+// ---- Passkey / WebAuthn ----
+
+type PasskeyOptionsData {
+	CeremonyID string `json:"ceremony_id"`
+	// PublicKey 在 wire 上是 WebAuthn publicKey options JSON 对象（不是字符串）；
+	// goctl 的 .api DSL 无法表达任意 JSON 对象，这里用 string 占位。
+	PublicKey string `json:"public_key"`
+	ExpiresIn int64  `json:"expires_in_seconds"`
+}
+
+type PasskeyOptionsResp {
+	Code    string             `json:"code"`
+	Message string             `json:"message"`
+	Data    PasskeyOptionsData `json:"data"`
+}
+
+type PasskeyRegistrationFinishReq {
+	CeremonyID     string `json:"ceremony_id"`
+	CredentialJSON string `json:"credential_json"`
+	Name           string `json:"name,optional"`
+}
+
+type PasskeyLoginFinishReq {
+	CeremonyID     string `json:"ceremony_id"`
+	CredentialJSON string `json:"credential_json"`
+	Device         string `json:"device,optional"`
+}
+
+type PasskeyCredentialData {
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	CreatedAt      string   `json:"created_at"`
+	LastUsedAt     string   `json:"last_used_at,optional"`
+	BackupEligible bool     `json:"backup_eligible"`
+	BackupState    bool     `json:"backup_state"`
+	Transports     []string `json:"transports"`
+}
+
+type PasskeyCredentialResp {
+	Code    string                `json:"code"`
+	Message string                `json:"message"`
+	Data    PasskeyCredentialData `json:"data"`
+}
+
+type PasskeyListData {
+	Credentials            []PasskeyCredentialData `json:"credentials"`
+	FallbackLoginAvailable bool                    `json:"fallback_login_available"`
+}
+
+type PasskeyListResp {
+	Code    string          `json:"code"`
+	Message string          `json:"message"`
+	Data    PasskeyListData `json:"data"`
+}
+
+type PasskeyRenameReq {
+	Name string `json:"name"`
+}
+
+type PasskeyRevokeData {
+	Revoked        bool  `json:"revoked"`
+	RemainingCount int64 `json:"remaining_count"`
+}
+
+type PasskeyRevokeResp {
+	Code    string            `json:"code"`
+	Message string            `json:"message"`
+	Data    PasskeyRevokeData `json:"data"`
+}
+
 @server (
 	group: auth
 )
@@ -251,4 +321,27 @@ service auth-api {
 
 	@handler agentCredentialRevoke
 	post /agent/credentials/revoke (AgentCredentialRevokeReq) returns (AgentCredentialRevokeResp)
+
+	// Passkey / WebAuthn：登录 begin/finish 公开；管理接口由 JWT 鉴权，
+	// account_id 只从 token 解析，不从请求体读取。
+	@handler passkeyLoginBegin
+	post /auth/passkey/login/begin (PasskeyOptionsData) returns (PasskeyOptionsResp)
+
+	@handler passkeyLoginFinish
+	post /auth/passkey/login/finish (PasskeyLoginFinishReq) returns (AuthResp)
+
+	@handler passkeyRegistrationBegin
+	post /auth/passkey/register/begin (PasskeyOptionsData) returns (PasskeyOptionsResp)
+
+	@handler passkeyRegistrationFinish
+	post /auth/passkey/register/finish (PasskeyRegistrationFinishReq) returns (PasskeyCredentialResp)
+
+	@handler listPasskeys
+	get /auth/passkey/credentials returns (PasskeyListResp)
+
+	@handler renamePasskey
+	patch /auth/passkey/credentials/:id (PasskeyRenameReq) returns (PasskeyCredentialResp)
+
+	@handler revokePasskey
+	delete /auth/passkey/credentials/:id returns (PasskeyRevokeResp)
 }

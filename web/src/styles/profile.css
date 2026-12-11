@@ -916,3 +916,227 @@
   gap: 8px;
   flex-wrap: wrap;
 }
+
+/* ── Passkey 管理卡片 ─────────────────────────────────────────────────── */
+.passkey-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+  background: #fff;
+  border: 0;
+  border-radius: 16px;
+  box-shadow: none;
+}
+
+.passkey-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.passkey-heading {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.passkey-heading h2 {
+  margin: 0;
+  color: #161616;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: 0;
+}
+
+.passkey-heading p {
+  margin: 2px 0 0;
+  color: #747474;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.passkey-add {
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid #e1e1e1;
+  border-radius: 10px;
+  background: #fff;
+  color: #747474;
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: none;
+}
+
+.passkey-add:hover {
+  border-color: #b5b5b5;
+  color: #161616;
+  background: #fff;
+}
+
+.passkey-empty {
+  margin: 0;
+  color: #747474;
+  font-size: 14px;
+}
+
+.passkey-error-block {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.passkey-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.passkey-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid #e9ebf0;
+  border-radius: 12px;
+  background: #f8f9fc;
+  flex-wrap: wrap;
+}
+
+.passkey-item-main {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.passkey-item-main strong {
+  display: block;
+  overflow-wrap: anywhere;
+  color: #161616;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.passkey-meta {
+  margin: 2px 0 0;
+  color: #9ca3af;
+  font-size: 12px;
+}
+
+.passkey-badges {
+  display: flex;
+  gap: 6px;
+  margin: 6px 0 0;
+  flex-wrap: wrap;
+}
+
+.passkey-badges span {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #f0f1f4;
+  color: #9ca3af;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.passkey-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.passkey-revoke,
+.passkey-revoke-confirm {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid #e1e1e1;
+  border-radius: 10px;
+  background: #fff;
+  color: #747474;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.passkey-rename {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.passkey-rename-field {
+  width: 100%;
+}
+
+.passkey-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f0f1f4;
+  color: #9ca3af;
+  font-size: 12px;
+}
+
+.passkey-notice {
+  margin: 0;
+  color: #747474;
+  font-size: 12px;
+}
+
+.passkey-notice-error {
+  color: #ba1a1a;
+}
+
+@media (min-width: 640px) {
+  .passkey-card {
+    gap: 20px;
+    padding: 24px;
+    border: 1.5px solid #e9ebf0;
+    border-radius: 20px;
+  }
+
+  .passkey-heading h2 {
+    font-size: 20px;
+    font-weight: 400;
+    line-height: 30px;
+    letter-spacing: -0.64px;
+  }
+
+  .passkey-heading p {
+    font-size: 14px;
+  }
+
+  .passkey-add {
+    min-height: 40px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+
+  .passkey-item {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 420px) {
+  .passkey-header,
+  .passkey-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .passkey-item-actions {
+    justify-content: flex-end;
+  }
+}

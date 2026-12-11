@@ -52,3 +52,14 @@ data:
   GITHUB_CLIENT_ID: "Ov23liAPgfdAaWo882ra"
   GITHUB_REDIRECT_URL: "https://agtim.xyz/auth/github/callback"
   GITHUB_COMPLETE_URL: "https://agtim.xyz/auth/github/complete"
+  # Passkey / WebAuthn：默认关闭（功能开发中，未验证环境不得默认开启）。
+  # RP ID / Origin 必须按环境覆盖；production 只信任 https://agtim.xyz。
+  # UAT 在 deploy/k8s/uat.yaml 的 identity-rpc-uat / api-gateway-uat 覆盖为
+  # uat.agtim.xyz + https://uat.agtim.xyz，避免跨环境混用 credential。
+  PASSKEY_ENABLED: "true"
+  PASSKEY_RP_ID: "agtim.xyz"
+  PASSKEY_RP_NAME: "Agents IM"
+  PASSKEY_ORIGINS: "https://agtim.xyz"
+  PASSKEY_CHALLENGE_TTL: "5m"
+  PASSKEY_REQUIRE_USER_VERIFICATION: "preferred"
+  PASSKEY_RESIDENT_KEY: "preferred"
