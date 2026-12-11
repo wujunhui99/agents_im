@@ -15,7 +15,7 @@ steps:
     commands:
       - rm -rf "$CI_WORKSPACE"
       - git init -q "$CI_WORKSPACE"
-      - git -C "$CI_WORKSPACE" remote add origin https://cnb.cool/agents-im/agents_im
+      - git -C "$CI_WORKSPACE" remote add origin https://github.com/wujunhui99/agents_im.git
       - git -C "$CI_WORKSPACE" fetch --depth=1 origin "$CI_COMMIT_SHA"
       - git -C "$CI_WORKSPACE" checkout --detach FETCH_HEAD
   - name: migrate-postgres

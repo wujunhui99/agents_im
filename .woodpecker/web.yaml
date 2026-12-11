@@ -2,7 +2,7 @@ when:
   - event: push
     # 只允许从 UAT 集成分支发布；feature 分支的 push 不再自动部署（共享单节点，
     # 并发构建会挤占生产资源，UAT 发布走合入后的集成分支）。
-    branch: refactor/claude/issue-704-gateway-consolidation
+    branch: feat/agent-runtime-llm-admin
     path:
       include:
         - "web/**"
@@ -17,7 +17,7 @@ steps:
     commands:
       - rm -rf "$CI_WORKSPACE"
       - git init -q "$CI_WORKSPACE"
-      - git -C "$CI_WORKSPACE" remote add origin https://cnb.cool/agents-im/agents_im
+      - git -C "$CI_WORKSPACE" remote add origin https://github.com/wujunhui99/agents_im.git
       - git -C "$CI_WORKSPACE" fetch --depth=1 origin "$CI_COMMIT_SHA"
       - git -C "$CI_WORKSPACE" checkout --detach FETCH_HEAD
   - name: build-push
@@ -62,4 +62,4 @@ steps:
       - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im rollout status deploy/web-uat --timeout=180s
     when:
       - event: [push, manual]
-        branch: [main, refactor/claude/issue-704-gateway-consolidation]
+        branch: [main, feat/agent-runtime-llm-admin]
