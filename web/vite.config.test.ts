@@ -13,8 +13,8 @@ describe('Vite local backend proxy', () => {
       '/admin/conversations',
       '/admin/users',
       '/admin/test-accounts',
-      '/api/admin/feedback',
-      '/api/feedback',
+      // Same-origin browser API; Traefik/Vite strip /api before the gateway.
+      '/api',
       '/auth',
       '/me',
       '/users',
@@ -24,7 +24,6 @@ describe('Vite local backend proxy', () => {
       '/messages',
       '/conversations',
       '/groups',
-      '/organizations',
     ]) {
       expect(proxy[prefix]).toMatchObject({ target: 'http://127.0.0.1:8080' });
     }

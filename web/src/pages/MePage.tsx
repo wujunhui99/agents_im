@@ -1,6 +1,7 @@
 import { ChangeEvent, FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { KeyRound, Laptop, Mail, MessageSquareWarning, Settings, ShieldCheck } from 'lucide-react';
 import type { UserProfile, UserProfilePatch } from '../api/user';
+import type { ContactsApi } from '../api/contacts';
 import { createApiClient } from '../api/client';
 import { createCreditApi, type CreditApi } from '../api/credit';
 import { prefetchCredit } from '../features/credit/creditSnapshot';
@@ -11,6 +12,7 @@ import { Avatar } from '../components/ui/Avatar';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { CreditTopUpCard } from '../components/CreditTopUpCard';
+import { AiHelperCard } from '../components/AiHelperCard';
 import { PasskeySecurityItem } from '../components/PasskeySecurityItem';
 import { ListCard } from '../components/ui/ListCard';
 import { RegionSelect } from '../components/RegionSelect';
@@ -67,6 +69,9 @@ type MePageProps = {
   onLogout?: () => void;
   /** 打开重置密码流程（由 App 统一处理登出与认证页路由）。 */
   onOpenPasswordReset?: () => void;
+  /** 浏览器端的联系人 API；测试可注入，生产使用当前 session。 */
+  contactsApi?: ContactsApi;
+  onOpenContacts?: () => void;
 };
 
 export function MePage({
@@ -82,6 +87,8 @@ export function MePage({
   topUpError,
   onLogout,
   onOpenPasswordReset,
+  contactsApi,
+  onOpenContacts,
 }: MePageProps) {
   const { locale, t, translateError } = useI18n();
   const [isEditing, setIsEditing] = useState(false);
@@ -259,6 +266,8 @@ export function MePage({
           <span>{t('common.action.edit')}</span>
         </Button>
       </Card>
+
+      <AiHelperCard contactsApi={contactsApi} onOpenContacts={onOpenContacts} />
 
       <CreditTopUpCard
         profile={visibleProfile}

@@ -7,6 +7,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe('feature flag cache', () => {
@@ -51,6 +52,18 @@ describe('fetchFeatureFlags', () => {
     resolveFetch?.(new Response(JSON.stringify({ payments_enabled: true }), { status: 200 }));
     await expect(first).resolves.toEqual({ payments_enabled: true });
     await expect(second).resolves.toEqual({ payments_enabled: true });
+  });
+
+  it('uses VITE_API_BASE_URL and bypasses the HTTP cache', async () => {
+    vi.stubEnv('VITE_API_BASE_URL', '/api');
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ payments_enabled: true }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(fetchFeatureFlags()).resolves.toEqual({ payments_enabled: true });
+    expect(fetchMock).toHaveBeenCalledWith('/api/features', {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    });
   });
 
   it('fails closed when the endpoint is not ok', async () => {

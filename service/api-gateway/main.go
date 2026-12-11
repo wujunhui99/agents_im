@@ -55,6 +55,31 @@ func main() {
 	run(*configFile)
 }
 
+// featureFlagsHandler exposes deploy-time switches to the Web. Production omits
+// the AI helper env entirely, so the entry stays hidden there.
+func featureFlagsHandler(w http.ResponseWriter, _ *http.Request) {
+	enabled := strings.EqualFold(strings.TrimSpace(os.Getenv("FEATURES_PAYMENTS_ENABLED")), "true")
+	w.Header().Set("Content-Type", "application/json")
+	// Feature switches are deploy-time state; never let a browser or
+	// intermediary serve an old response after a rollout.
+	w.Header().Set("Cache-Control", "no-store")
+	passkeyEnabled := strings.EqualFold(strings.TrimSpace(os.Getenv("PASSKEY_ENABLED")), "true")
+	// One shared platform helper, opted in per deployment. Without both
+	// the switch and an explicit public id the Web entry stays hidden;
+	// the name is display-only and falls back to localized copy in Web.
+	aiHelperID := strings.TrimSpace(os.Getenv("AI_HELPER_PUBLIC_ID"))
+	aiHelperEnabled := strings.EqualFold(strings.TrimSpace(os.Getenv("AI_HELPER_ENABLED")), "true") && aiHelperID != ""
+	aiHelperName := strings.TrimSpace(os.Getenv("AI_HELPER_NAME"))
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"payments_enabled":    enabled,
+		"passkey_enabled":     passkeyEnabled,
+		"ai_helper_enabled":   aiHelperEnabled,
+		"ai_helper_public_id": aiHelperID,
+		"ai_helper_name":      aiHelperName,
+		"environment":         os.Getenv("AGENTS_IM_ENV"),
+	})
+}
+
 // run loads the api-gateway config and serves the REST BFF on 8080.
 func run(configFile string) {
 	observability.InstallRedactingLogger()
@@ -145,16 +170,7 @@ func run(configFile string) {
 		"metrics": observability.PrivateMetricsHandler(),
 		// Runtime feature flags. ConfigMap/env decides what UAT may expose;
 		// production keeps payments off until the release switch is flipped.
-		"features": func(w http.ResponseWriter, _ *http.Request) {
-			enabled := strings.EqualFold(strings.TrimSpace(os.Getenv("FEATURES_PAYMENTS_ENABLED")), "true")
-			w.Header().Set("Content-Type", "application/json")
-			passkeyEnabled := strings.EqualFold(strings.TrimSpace(os.Getenv("PASSKEY_ENABLED")), "true")
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"payments_enabled": enabled,
-				"passkey_enabled":  passkeyEnabled,
-				"environment":      os.Getenv("AGENTS_IM_ENV"),
-			})
-		},
+		"features": featureFlagsHandler,
 	}
 	contexts := httpDomainContexts{
 		User:          userCtx,
