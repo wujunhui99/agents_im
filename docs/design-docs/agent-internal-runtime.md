@@ -225,6 +225,27 @@ freeze/settle.
   `LLM_PROVIDER=deepseek`, `LLM_MODEL=deepseek-chat`, `LLM_BASE_URL`, and inject
   `LLM_API_KEY` through a Secret for a real E2E.
 
+### 8.1 Web entry (UAT only)
+
+The Web My page exposes a single shared helper entry; it never creates a
+per-user Agent and never opens a chat by itself.
+
+- `GET /features` (served with `Cache-Control: no-store`) adds
+  `ai_helper_enabled`, `ai_helper_public_id`, and `ai_helper_name`.
+  `ai_helper_enabled` requires `AI_HELPER_ENABLED=true` **and** a non-empty
+  `AI_HELPER_PUBLIC_ID`; production sets neither, so the card is hidden.
+- UAT injects `AI_HELPER_ENABLED=true`,
+  `AI_HELPER_PUBLIC_ID=agt_38OJVllDgu5zU3i9QOmjYO`, and
+  `AI_HELPER_NAME=AI 助手` into `api-gateway-uat` only.
+- Web revalidates `/features` on mount (the 12h local cache is only a paint
+  hint for Credit) and reads friend state through `GET /friends` and
+  `GET /friends/requests`.
+- Add uses the normal `POST /friends` flow with the helper public id. An
+  accepted add opens `/contacts` immediately; a pending add polls the accepted
+  friend list every 2s for up to 30s and then opens `/contacts` exactly once.
+  An existing friend shows “Open Contacts” and is never re-added. Unfriending in
+  Contacts makes the next Me-page revalidation return the card to “not added”.
+
 ## 9. Verification evidence
 
 - `go build ./...` passes.

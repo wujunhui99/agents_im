@@ -2,6 +2,10 @@ export type FeatureFlags = {
   payments_enabled: boolean;
   /** 服务端 PASSKEY_ENABLED；缺失时按关闭处理。 */
   passkey_enabled?: boolean;
+  /** 内部 Eino AI 助手的公开 id；仅启用该入口的部署（UAT）会设置。 */
+  ai_helper_public_id?: string;
+  ai_helper_name?: string;
+  ai_helper_enabled?: boolean;
   environment?: string;
 };
 
@@ -90,7 +94,13 @@ export function fetchFeatureFlags(): Promise<FeatureFlags> {
     return inflight;
   }
   const request = (async () => {
-    const response = await fetch('/features', { headers: { Accept: 'application/json' } });
+    const base = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
+    // Deploy-time switches (payments, AI helper) must not be answered from a
+    // heuristically cached response; the 12h local cache is a paint hint only.
+    const response = await fetch(`${base}/features`, {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    });
     if (!response.ok) {
       return { payments_enabled: false } as FeatureFlags;
     }

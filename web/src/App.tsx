@@ -1484,6 +1484,8 @@ function renderPage(args: RenderPageArgs) {
       topUpBusy={args.creditTopUp.busy}
       topUpError={args.creditTopUp.error}
       onLogout={args.requestLogoutConfirm}
+      contactsApi={args.contactsApi}
+      onOpenContacts={() => navigateTo('/contacts')}
     />
   );
 }

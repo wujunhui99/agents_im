@@ -12,6 +12,14 @@ import {
   useI18n,
 } from './index';
 
+// MePage 现在包含依赖 /features 的 AI 助手卡片；这些用例只验证文案，
+// 让 flag 请求保持 pending，避免真实网络请求在断言后触发异步更新。
+vi.mock('../api/features', () => ({
+  fetchFeatureFlags: () => new Promise(() => {}),
+  readCachedFeatureFlags: () => null,
+  cacheFeatureFlags: () => {},
+}));
+
 const profile = {
   user_id: '1001',
   email: 'alice@example.test',

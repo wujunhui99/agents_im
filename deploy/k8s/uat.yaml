@@ -384,7 +384,7 @@ spec:
       serviceAccountName: agents-im-admin
       containers:
       - name: api-gateway
-        image: ghcr.io/wujunhui99/agents_im/api-gateway:uat-llmadmin1
+        image: 127.0.0.1:30500/agents-im/api-gateway:uat-aihelper1
         imagePullPolicy: IfNotPresent
         lifecycle:
           preStop:
@@ -425,6 +425,12 @@ spec:
           value: https://uat.agtim.xyz/auth/github/complete
         - name: FEATURES_PAYMENTS_ENABLED
           value: 'true'
+        - name: AI_HELPER_ENABLED
+          value: 'true'
+        - name: AI_HELPER_PUBLIC_ID
+          value: agt_38OJVllDgu5zU3i9QOmjYO
+        - name: AI_HELPER_NAME
+          value: AI 助手
         envFrom:
         - configMapRef:
             name: agents-im-config
