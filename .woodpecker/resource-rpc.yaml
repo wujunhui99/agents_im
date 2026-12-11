@@ -10,8 +10,6 @@ when:
         - "go.mod"
         - "go.sum"
         - "Dockerfile"
-        - "deploy/k8s/deployments.yaml"
-        - "deploy/k8s/uat.yaml"
         - "deploy/k8s/etc/**"
         - "scripts/services.json"
 
