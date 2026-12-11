@@ -1,0 +1,78 @@
+# Browser API namespace: same-origin https://uat.agtim.xyz/api/*.
+# Traefik strips /api before forwarding to the existing api-gateway routes.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: strip-api-uat
+  namespace: agents-im
+spec:
+  stripPrefix:
+    prefixes:
+      - /api
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: agents-im-uat-browser-api
+  namespace: agents-im
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    traefik.ingress.kubernetes.io/router.middlewares: agents-im-strip-api-uat@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - uat.agtim.xyz
+      secretName: uat-agtim-xyz-tls
+  rules:
+    - host: uat.agtim.xyz
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway-uat
+                port:
+                  number: 8080
+---
+# Machine/public API: https://uat-api.agtim.xyz/*
+# No /api prefix, no browser cookie, no CORS requirement for CLI/Postman.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: agents-im-uat-machine-api
+  namespace: agents-im
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - uat-api.agtim.xyz
+      secretName: uat-api-agtim-xyz-tls
+  rules:
+    - host: uat-api.agtim.xyz
+      http:
+        paths:
+          - path: /ws
+            pathType: Prefix
+            backend:
+              service:
+                name: msg-gateway-uat
+                port:
+                  number: 8084
+          - path: /.well-known/oauth-authorization-server
+            pathType: Exact
+            backend:
+              service:
+                name: oauth-uat
+                port:
+                  number: 8089
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway-uat
+                port:
+                  number: 8080

@@ -33,7 +33,7 @@ describe('user API adapter', () => {
     } as never);
 
     expect(fetcher).toHaveBeenCalledWith(
-      'http://api.test/api/me',
+      'http://api.test/me',
       expect.objectContaining({
         method: 'PATCH',
         headers: expect.objectContaining({
@@ -72,7 +72,7 @@ describe('user API adapter', () => {
     const result = await api.patchCurrentUserAvatar('med_avatar_1');
 
     expect(fetcher).toHaveBeenCalledWith(
-      'http://api.test/api/me/avatar',
+      'http://api.test/me/avatar',
       expect.objectContaining({
         method: 'PATCH',
         headers: expect.objectContaining({

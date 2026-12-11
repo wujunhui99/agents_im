@@ -1223,7 +1223,7 @@ describe('WeChat-inspired app shell', () => {
     const user = userEvent.setup();
     fetchMock.mockImplementation(async (input) => {
       const path = fetchPath(input);
-      if (path === '/api/moments' || path.startsWith('/api/moments?')) {
+      if (path === '/moments' || path.startsWith('/moments?')) {
         return jsonResponse({ code: 'OK', message: 'ok', data: { moments: [], next_cursor: '', has_more: false } });
       }
       return jsonResponse({ code: 'OK', message: 'ok', data: {} });
@@ -1774,7 +1774,7 @@ describe('WeChat-inspired app shell', () => {
           }),
         );
       }
-      if (path === '/api/feedback' && method === 'POST') {
+      if (path === '/feedback' && method === 'POST') {
         return Promise.resolve(
           jsonResponse({ code: 'OK', message: 'ok', data: { feedbackId: 'fb_auth', status: 'new' } }),
         );
@@ -1805,7 +1805,7 @@ describe('WeChat-inspired app shell', () => {
       }),
     );
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/feedback',
+      '/feedback',
       expect.objectContaining({
         method: 'POST',
         headers: expect.objectContaining({ Authorization: 'Bearer test-token' }),

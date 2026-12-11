@@ -87,31 +87,31 @@ function orgQuery(orgId?: string) {
 export function createOrganizationsApi(api: ApiClient = createApiClient()): OrganizationsApi {
   return {
     listOrganizations(orgId?: string) {
-      return api.get<ListOrganizationsData>(`/api/organizations${orgQuery(orgId)}`, {
+      return api.get<ListOrganizationsData>(`/organizations${orgQuery(orgId)}`, {
         headers: orgId ? { 'X-Org-ID': orgId } : undefined,
       });
     },
     getOrganization(orgId: string) {
-      return api.get<Organization>(`/api/organizations/${encodeURIComponent(orgId)}`);
+      return api.get<Organization>(`/organizations/${encodeURIComponent(orgId)}`);
     },
     createOrganization(request: CreateOrganizationRequest) {
-      return api.post<Organization>('/api/organizations', request);
+      return api.post<Organization>('/organizations', request);
     },
     updateOrganization(orgId: string, request: UpdateOrganizationRequest) {
-      return api.patch<Organization>(`/api/organizations/${encodeURIComponent(orgId)}`, request);
+      return api.patch<Organization>(`/organizations/${encodeURIComponent(orgId)}`, request);
     },
     joinOrganization(inviteCode: string) {
-      return api.post<OrganizationMemberData>('/api/organizations/join', { invite_code: inviteCode });
+      return api.post<OrganizationMemberData>('/organizations/join', { invite_code: inviteCode });
     },
     leaveOrganization(orgId: string) {
-      return api.post<OrganizationMemberData>(`/api/organizations/${encodeURIComponent(orgId)}/leave`, {});
+      return api.post<OrganizationMemberData>(`/organizations/${encodeURIComponent(orgId)}/leave`, {});
     },
     addMember(orgId: string, request: AddOrganizationMemberRequest) {
-      return api.post<OrganizationMemberData>(`/api/organizations/${encodeURIComponent(orgId)}/members`, request);
+      return api.post<OrganizationMemberData>(`/organizations/${encodeURIComponent(orgId)}/members`, request);
     },
     removeMember(orgId: string, accountId: string) {
       return api.delete<OrganizationMemberData>(
-        `/api/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(accountId)}`,
+        `/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(accountId)}`,
       );
     },
     listMembers(orgId: string, options?: { limit?: number; offset?: number }) {
@@ -124,7 +124,7 @@ export function createOrganizationsApi(api: ApiClient = createApiClient()): Orga
       }
       const query = params.toString();
       return api.get<ListOrganizationMembersData>(
-        `/api/organizations/${encodeURIComponent(orgId)}/members${query ? `?${query}` : ''}`,
+        `/organizations/${encodeURIComponent(orgId)}/members${query ? `?${query}` : ''}`,
       );
     },
   };

@@ -48,13 +48,13 @@ export function toUserProfilePatch(input: Record<string, unknown>): UserProfileP
 export function createUserApi(api: ApiClient = createApiClient()): UserApi {
   return {
     getCurrentUser() {
-      return api.get<UserProfile>('/api/me');
+      return api.get<UserProfile>('/me');
     },
     patchCurrentUser(input) {
-      return api.patch<UserProfile>('/api/me', toUserProfilePatch(input as Record<string, unknown>));
+      return api.patch<UserProfile>('/me', toUserProfilePatch(input as Record<string, unknown>));
     },
     patchCurrentUserAvatar(mediaId) {
-      return api.patch<UserProfile>('/api/me/avatar', { mediaId });
+      return api.patch<UserProfile>('/me/avatar', { mediaId });
     },
     emailExists(email) {
       const params = new URLSearchParams({ email });

@@ -22,7 +22,7 @@ function fetchPath(input: RequestInfo | URL) {
 describe('feedback API adapter', () => {
   it('submits feedback through a non-SPA JSON API route', async () => {
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
-      expect(fetchPath(input)).toBe('/api/feedback');
+      expect(fetchPath(input)).toBe('/feedback');
       return jsonResponse({
         code: 'OK',
         message: 'ok',
