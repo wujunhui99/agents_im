@@ -220,24 +220,6 @@ routes:
     handler: user.get_me
 
   # Browser SPA 使用 /me；把客户端 API 移到 /api/me，避免与 SPA 深链冲突。
-  - id: user-get-me-api
-    method: GET
-    path: /api/me
-    kind: handler
-    handler: user.get_me
-
-  - id: user-update-me-api
-    method: PATCH
-    path: /api/me
-    kind: handler
-    handler: user.update_me
-
-  - id: user-update-me-avatar-api
-    method: PATCH
-    path: /api/me/avatar
-    kind: handler
-    handler: user.update_me_avatar
-
   - id: user-update-me
     method: PATCH
     path: /me
@@ -340,43 +322,43 @@ routes:
   # ---- moments（朋友动态）----
   - id: moments-list
     method: GET
-    path: /api/moments
+    path: /moments
     kind: handler
     handler: moments.list
 
   - id: moments-create
     method: POST
-    path: /api/moments
+    path: /moments
     kind: handler
     handler: moments.create
 
   - id: moments-get
     method: GET
-    path: /api/moments/:moment_id
+    path: /moments/:moment_id
     kind: handler
     handler: moments.get
 
   - id: moments-delete
     method: DELETE
-    path: /api/moments/:moment_id
+    path: /moments/:moment_id
     kind: handler
     handler: moments.delete
 
   - id: moments-like
     method: POST
-    path: /api/moments/:moment_id/likes
+    path: /moments/:moment_id/likes
     kind: handler
     handler: moments.like
 
   - id: moments-unlike
     method: DELETE
-    path: /api/moments/:moment_id/likes
+    path: /moments/:moment_id/likes
     kind: handler
     handler: moments.unlike
 
   - id: moments-comment
     method: POST
-    path: /api/moments/:moment_id/comments
+    path: /moments/:moment_id/comments
     kind: handler
     handler: moments.comment
 
@@ -432,55 +414,55 @@ routes:
   # ---- organizations（issue #704；组织可选，个人模式不经过这些路由）----
   - id: organizations-create
     method: POST
-    path: /api/organizations
+    path: /organizations
     kind: handler
     handler: organizations.create_organization
 
   - id: organizations-list
     method: GET
-    path: /api/organizations
+    path: /organizations
     kind: handler
     handler: organizations.list_organizations
 
   - id: organizations-join
     method: POST
-    path: /api/organizations/join
+    path: /organizations/join
     kind: handler
     handler: organizations.join_organization
 
   - id: organizations-get
     method: GET
-    path: /api/organizations/:org_id
+    path: /organizations/:org_id
     kind: handler
     handler: organizations.get_organization
 
   - id: organizations-update
     method: PATCH
-    path: /api/organizations/:org_id
+    path: /organizations/:org_id
     kind: handler
     handler: organizations.update_organization
 
   - id: organizations-add-member
     method: POST
-    path: /api/organizations/:org_id/members
+    path: /organizations/:org_id/members
     kind: handler
     handler: organizations.add_member
 
   - id: organizations-list-members
     method: GET
-    path: /api/organizations/:org_id/members
+    path: /organizations/:org_id/members
     kind: handler
     handler: organizations.list_members
 
   - id: organizations-remove-member
     method: DELETE
-    path: /api/organizations/:org_id/members/:account_id
+    path: /organizations/:org_id/members/:account_id
     kind: handler
     handler: organizations.remove_member
 
   - id: organizations-leave
     method: POST
-    path: /api/organizations/:org_id/leave
+    path: /organizations/:org_id/leave
     kind: handler
     handler: organizations.leave_organization
 
@@ -511,7 +493,7 @@ routes:
 
   - id: msg-create-feedback
     method: POST
-    path: /api/feedback
+    path: /feedback
     kind: handler
     handler: msg.create_feedback
 
@@ -586,19 +568,19 @@ routes:
 
   - id: admin-feedback-list
     method: GET
-    path: /api/admin/feedback
+    path: /admin/feedback
     kind: handler
     handler: admin.list_feedback
 
   - id: admin-feedback-get
     method: GET
-    path: /api/admin/feedback/:feedback_id
+    path: /admin/feedback/:feedback_id
     kind: handler
     handler: admin.get_feedback
 
   - id: admin-feedback-update
     method: PATCH
-    path: /api/admin/feedback/:feedback_id
+    path: /admin/feedback/:feedback_id
     kind: handler
     handler: admin.update_feedback
 
