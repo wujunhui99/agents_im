@@ -28,6 +28,13 @@ spec:
     - host: uat.agtim.xyz
       http:
         paths:
+          - path: /api/credit
+            pathType: Prefix
+            backend:
+              service:
+                name: credit-uat
+                port:
+                  number: 8092
           - path: /api
             pathType: Prefix
             backend:
@@ -69,6 +76,13 @@ spec:
                 name: oauth-uat
                 port:
                   number: 8089
+          - path: /credit
+            pathType: Prefix
+            backend:
+              service:
+                name: credit-uat
+                port:
+                  number: 8092
           - path: /
             pathType: Prefix
             backend:
