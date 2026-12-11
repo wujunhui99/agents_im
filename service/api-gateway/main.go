@@ -11,6 +11,8 @@
 // 让旧 token 的 HTTP 请求（本服务）与 WS 连接（msg-gateway）失效。
 package main
 
+// buildkit ci verification.
+
 // ci: verify UAT pipeline after runner checkout/image fixes.
 
 import (
