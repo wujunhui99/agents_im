@@ -16,7 +16,7 @@ describe('frontend real API integration adapters', () => {
   it('routes every service through the shared client with one bearer token source', async () => {
     const fetcher = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
-      if (url.endsWith('/api/me')) {
+      if (url.endsWith('/me')) {
         return jsonResponse({ user_id: '1001', email: 'alice@example.test', display_name: 'Alice' });
       }
       if (url.endsWith('/users/bob%40example.test')) {
@@ -43,7 +43,7 @@ describe('frontend real API integration adapters', () => {
     await createMessageApi(client).getConversationSeqs(['single:1001:2002']);
 
     expect(fetcher.mock.calls.map(([input]) => String(input))).toEqual([
-      '/api/me',
+      '/me',
       '/users/bob%40example.test',
       '/friends',
       '/groups/grp_000001',
