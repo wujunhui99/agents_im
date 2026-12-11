@@ -212,7 +212,7 @@ freeze/settle.
 ## 8. UAT deployment
 
 - Migration 041 applied to the `uat` schema only.
-- `cmd/agent-seed` created `helper@internal.local` / `agt_38OJVllDgu5zU3i9QOmjYO`.
+- `cmd/agent-seed -slug=helper -display-name=Echo` created `helper@internal.local` / `agt_38OJVllDgu5zU3i9QOmjYO` with the contact profile display name `Echo`.
 - Images built with BuildKit and pushed to the in-cluster Zot registry:
   `127.0.0.1:30500/agents-im/agent-runtime:uat-runtime6`（042 起记录 provider/cached_tokens） and
   `127.0.0.1:30500/agents-im/social-rpc:uat-ratelimit1` (the social image carries
@@ -236,7 +236,7 @@ per-user Agent and never opens a chat by itself.
   `AI_HELPER_PUBLIC_ID`; production sets neither, so the card is hidden.
 - UAT injects `AI_HELPER_ENABLED=true`,
   `AI_HELPER_PUBLIC_ID=agt_38OJVllDgu5zU3i9QOmjYO`, and
-  `AI_HELPER_NAME=AI 助手` into `api-gateway-uat` only.
+  `AI_HELPER_NAME=Echo` into `api-gateway-uat` only.
 - Web revalidates `/features` on mount (the 12h local cache is only a paint
   hint for Credit) and reads friend state through `GET /friends` and
   `GET /friends/requests`.

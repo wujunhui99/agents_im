@@ -15,6 +15,9 @@ type Props = {
 };
 
 type Helper = { id: string; name: string };
+
+/** Global helper identity; flags remain the source of truth. */
+const DEFAULT_HELPER_NAME = 'Echo';
 type Status = 'loading' | 'not_added' | 'pending' | 'friend' | 'error';
 
 const POLL_INTERVAL_MS = 2000;
@@ -288,7 +291,7 @@ export function AiHelperCard({ contactsApi, onOpenContacts }: Props) {
     return null;
   }
 
-  const displayName = helper.name || t('me.aiHelper.title');
+  const displayName = helper.name || DEFAULT_HELPER_NAME;
   const statusText =
     status === 'friend'
       ? t('me.aiHelper.status.friend')
@@ -338,14 +341,19 @@ export function AiHelperCard({ contactsApi, onOpenContacts }: Props) {
   }
 
   return (
-    <Card className="ai-helper-card" variant="elevated" ariaLabel={t('me.aiHelper.aria')}>
+    <Card
+      className="ai-helper-card"
+      variant="elevated"
+      ariaLabel={t('me.aiHelper.aria', { name: displayName })}
+    >
       <div className="ai-helper-row">
         <span className="ai-helper-icon" aria-hidden="true">
           <Bot size={22} />
         </span>
         <div className="ai-helper-copy">
           <h2>{displayName}</h2>
-          <p>{t('me.aiHelper.description')}</p>
+          <p className="ai-helper-role">{t('me.aiHelper.role')}</p>
+          <p className="ai-helper-description">{t('me.aiHelper.description')}</p>
           <p className="ai-helper-status" role="status">
             {statusText}
           </p>

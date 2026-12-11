@@ -430,7 +430,7 @@ spec:
         - name: AI_HELPER_PUBLIC_ID
           value: agt_38OJVllDgu5zU3i9QOmjYO
         - name: AI_HELPER_NAME
-          value: AI 助手
+          value: Echo
         envFrom:
         - configMapRef:
             name: agents-im-config
