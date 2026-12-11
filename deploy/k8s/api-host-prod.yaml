@@ -30,18 +30,27 @@ spec:
     - host: agtim.xyz
       http:
         paths:
+          - path: /api/credit
+            pathType: Prefix
+            backend: {service: {name: credit, port: {number: 8092}}}
           - path: /api
             pathType: Prefix
             backend: {service: {name: api-gateway, port: {number: 8080}}}
     - host: ms.agtim.xyz
       http:
         paths:
+          - path: /api/credit
+            pathType: Prefix
+            backend: {service: {name: credit, port: {number: 8092}}}
           - path: /api
             pathType: Prefix
             backend: {service: {name: api-gateway, port: {number: 8080}}}
     - host: admin.agtim.xyz
       http:
         paths:
+          - path: /api/credit
+            pathType: Prefix
+            backend: {service: {name: credit, port: {number: 8092}}}
           - path: /api
             pathType: Prefix
             backend: {service: {name: api-gateway, port: {number: 8080}}}
@@ -69,6 +78,9 @@ spec:
           - path: /.well-known/oauth-authorization-server
             pathType: Exact
             backend: {service: {name: oauth, port: {number: 8089}}}
+          - path: /credit
+            pathType: Prefix
+            backend: {service: {name: credit, port: {number: 8092}}}
           - path: /
             pathType: Prefix
             backend: {service: {name: api-gateway, port: {number: 8080}}}
