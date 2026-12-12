@@ -273,7 +273,7 @@ describe('AdminConsole', () => {
     render(<AdminConsole adminApi={createAdminApi()} adminEmail="admin@test.local" />);
 
     expect(screen.getByText('Loading admin dashboard')).toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: 'AgenticIM Management' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Agents IM Admin' })).toBeInTheDocument();
     expect(screen.getByText('admin@test.local')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Dashboard' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Conversation' })).toBeInTheDocument();
@@ -311,11 +311,11 @@ describe('AdminConsole', () => {
     const user = userEvent.setup();
     render(<AdminConsole adminApi={createAdminApi()} />);
 
-    await screen.findByRole('heading', { name: 'AgenticIM Management' });
-    expect(document.title).toBe('Dashboard · AgenticIM Management');
+    await screen.findByRole('heading', { name: 'Agents IM Admin' });
+    expect(document.title).toBe('Dashboard · Agents IM Admin');
 
     await user.click(screen.getByRole('button', { name: 'Config' }));
-    expect(document.title).toBe('Config · AgenticIM Management');
+    expect(document.title).toBe('Config · Agents IM Admin');
   });
 
   it('loads messages after entering a public conversation id and shows msg_ server ids', async () => {
@@ -503,7 +503,7 @@ describe('AdminConsole', () => {
   it('does not render user mutation or impersonated send controls', async () => {
     render(<AdminConsole adminApi={createAdminApi()} />);
 
-    await screen.findByRole('heading', { name: 'AgenticIM Management' });
+    await screen.findByRole('heading', { name: 'Agents IM Admin' });
     expect(screen.queryByRole('button', { name: /edit user/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /delete friend/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /send message/i })).not.toBeInTheDocument();

@@ -121,20 +121,6 @@ spec:
             name: api-gateway
             port:
               number: 8080
-      - path: /api/admin/feedback
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway
-            port:
-              number: 8080
-      - path: /api/feedback
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway
-            port:
-              number: 8080
       - path: /groups
         pathType: Prefix
         backend:

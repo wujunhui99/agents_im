@@ -35,7 +35,7 @@
   height: 44px;
   display: grid;
   place-items: center;
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   color: var(--md-sys-color-primary);
   background: color-mix(in srgb, var(--md-sys-color-primary-container), white 36%);
 }
@@ -47,7 +47,7 @@
 }
 
 .feedback-hero-copy strong {
-  font-size: 17px;
+  font-size: var(--md-type-size-16);
   line-height: 1.25;
 }
 
@@ -63,11 +63,11 @@
 
 .feedback-hero-action {
   padding: 7px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   color: var(--md-sys-color-on-primary);
   background: var(--md-sys-color-primary);
   font-size: var(--md-type-label-medium);
-  font-weight: 700;
+  font-weight: var(--md-type-weight-semibold);
 }
 
 .feedback-card {
@@ -88,13 +88,13 @@
 .feedback-kicker {
   color: var(--md-sys-color-primary);
   font-size: var(--md-type-label-medium);
-  font-weight: 700;
+  font-weight: var(--md-type-weight-semibold);
 }
 
 .feedback-form-head h2 {
   margin: 0;
   color: var(--md-sys-color-on-surface);
-  font-size: 19px;
+  font-size: var(--md-type-size-18);
   line-height: 1.25;
 }
 
@@ -141,7 +141,7 @@
   height: 34px;
   display: grid;
   place-items: center;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   color: var(--md-sys-color-primary);
   background: var(--md-sys-color-surface);
 }
@@ -166,7 +166,7 @@
 .feedback-field .md-text-field-label {
   color: var(--md-sys-color-on-surface);
   font-size: var(--md-type-label-large);
-  font-weight: 700;
+  font-weight: var(--md-type-weight-semibold);
 }
 
 .feedback-field .md-text-field-control,
@@ -220,7 +220,7 @@
 
 .feedback-attachment-list li {
   padding: 7px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   color: var(--md-sys-color-on-surface-variant);
   background: var(--md-sys-color-surface-container);
   font-size: var(--md-type-body-small);

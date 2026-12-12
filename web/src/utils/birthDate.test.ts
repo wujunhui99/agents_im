@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { formatBirthDateForDisplay, normalizeBirthDateText, validateBirthDate } from './birthDate';
+import {
+  formatBirthDateForDisplay,
+  formatBirthDateInput,
+  normalizeBirthDateText,
+  validateBirthDate,
+} from './birthDate';
 
 describe('validateBirthDate', () => {
   it('accepts slash and dash separators and normalizes to YYYY-MM-DD', () => {
@@ -64,5 +69,62 @@ describe('normalizeBirthDateText', () => {
   it('leaves invalid input untouched so the user can keep editing', () => {
     expect(normalizeBirthDateText('2020/02/30')).toBe('2020/02/30');
     expect(normalizeBirthDateText('20')).toBe('20');
+  });
+});
+
+describe('formatBirthDateInput', () => {
+  it('adds a slash automatically after a 4-digit year', () => {
+    expect(formatBirthDateInput('1999')).toEqual({ value: '1999/', caret: 5 });
+    expect(formatBirthDateInput('1999', { previousValue: '199', inputType: 'insertText' })).toEqual({
+      value: '1999/',
+      caret: 5,
+    });
+  });
+
+  it('adds a slash after a 2-digit month', () => {
+    expect(formatBirthDateInput('199911')).toEqual({ value: '1999/11/', caret: 8 });
+    expect(formatBirthDateInput('1999/11')).toEqual({ value: '1999/11/', caret: 8 });
+  });
+
+  it('keeps the day as 1 or 2 digits without a trailing slash', () => {
+    expect(formatBirthDateInput('1999112').value).toBe('1999/11/2');
+    expect(formatBirthDateInput('19991102').value).toBe('1999/11/02');
+  });
+
+  it('re-segments pasted dates in dash, slash and compact forms', () => {
+    expect(formatBirthDateInput('1999-11-2').value).toBe('1999/11/2');
+    expect(formatBirthDateInput('1999/11/02').value).toBe('1999/11/02');
+    expect(formatBirthDateInput('19991102').value).toBe('1999/11/02');
+  });
+
+  it('does not re-add a slash that the user just deleted', () => {
+    expect(
+      formatBirthDateInput('1999', { previousValue: '1999/', inputType: 'deleteContentBackward' }),
+    ).toEqual({ value: '1999', caret: 4 });
+    expect(
+      formatBirthDateInput('1999/11', { previousValue: '1999/11/', inputType: 'deleteContentBackward' }),
+    ).toEqual({ value: '1999/11', caret: 7 });
+  });
+
+  it('deletes digits normally instead of getting stuck', () => {
+    expect(
+      formatBirthDateInput('1999/1', { previousValue: '1999/11', inputType: 'deleteContentBackward' }).value,
+    ).toBe('1999/1');
+    expect(
+      formatBirthDateInput('199', { previousValue: '1999', inputType: 'deleteContentBackward' }).value,
+    ).toBe('199');
+  });
+
+  it('restores the caret when editing in the middle', () => {
+    const result = formatBirthDateInput('19991', { previousValue: '1999/', caret: 4 });
+    expect(result.value).toBe('1999/1');
+    expect(result.caret).toBe(4);
+  });
+
+  it('keeps the formatted value valid for the backend contract', () => {
+    expect(validateBirthDate(formatBirthDateInput('1999112').value)).toEqual({
+      ok: true,
+      value: '1999-11-02',
+    });
   });
 });

@@ -38,6 +38,16 @@ func (s *AuthServer) Login(ctx context.Context, in *auth.LoginRequest) (*auth.Au
 	return l.Login(in)
 }
 
+func (s *AuthServer) SendLoginEmailCode(ctx context.Context, in *auth.LoginEmailCodeRequest) (*auth.LoginEmailCodeResponse, error) {
+	l := logic.NewSendLoginEmailCodeLogic(ctx, s.svcCtx)
+	return l.SendLoginEmailCode(in)
+}
+
+func (s *AuthServer) LoginWithEmailCode(ctx context.Context, in *auth.LoginWithEmailCodeRequest) (*auth.AuthResponse, error) {
+	l := logic.NewLoginWithEmailCodeLogic(ctx, s.svcCtx)
+	return l.LoginWithEmailCode(in)
+}
+
 func (s *AuthServer) ValidateToken(ctx context.Context, in *auth.ValidateTokenRequest) (*auth.ValidateTokenResponse, error) {
 	l := logic.NewValidateTokenLogic(ctx, s.svcCtx)
 	return l.ValidateToken(in)
@@ -135,4 +145,10 @@ func (s *AuthServer) RenamePasskey(ctx context.Context, in *auth.RenamePasskeyRe
 func (s *AuthServer) RevokePasskey(ctx context.Context, in *auth.RevokePasskeyRequest) (*auth.RevokePasskeyResponse, error) {
 	l := logic.NewRevokePasskeyLogic(ctx, s.svcCtx)
 	return l.RevokePasskey(in)
+}
+
+// ChangePassword 更新已认证人类账号的密码（toC 忘记密码，v0.12.0）。
+func (s *AuthServer) ChangePassword(ctx context.Context, in *auth.ChangePasswordRequest) (*auth.ChangePasswordResponse, error) {
+	l := logic.NewChangePasswordLogic(ctx, s.svcCtx)
+	return l.ChangePassword(in)
 }

@@ -206,7 +206,7 @@ export type AdminApi = {
 };
 
 export function createAdminApi(api: ApiClient = createApiClient()): AdminApi {
-  const feedbackBasePath = '/api/admin/feedback';
+  const feedbackBasePath = '/admin/feedback';
 
   return {
     getDashboard() {

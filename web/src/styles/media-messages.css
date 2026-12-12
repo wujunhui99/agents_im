@@ -146,7 +146,7 @@
 .file-message-title {
   color: var(--md-sys-color-on-surface);
   font-size: var(--md-type-body-medium);
-  font-weight: 700;
+  font-weight: var(--md-type-weight-semibold);
 }
 
 .file-message-metadata {
@@ -201,7 +201,7 @@
 .image-preview-toolbar > span {
   overflow: hidden;
   font-size: var(--md-type-body-medium);
-  font-weight: 700;
+  font-weight: var(--md-type-weight-semibold);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

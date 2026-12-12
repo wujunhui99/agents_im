@@ -1,0 +1,351 @@
+/* ── Shared modal / toast / state / skeleton primitives ─────────────────── */
+
+.icon-touch-target {
+  min-width: var(--touch-target-min);
+  min-height: var(--touch-target-min);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--radius-full);
+  color: var(--md-sys-color-on-surface-variant);
+  background: transparent;
+  cursor: pointer;
+}
+
+.icon-touch-target:hover {
+  background: color-mix(in srgb, var(--md-sys-color-primary), transparent 92%);
+}
+
+.md-button-spinner {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: var(--radius-full);
+  animation: spin 720ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+  background: var(--md-sys-color-overlay);
+  backdrop-filter: blur(2px);
+  animation: modal-fade-in var(--motion-base) var(--motion-ease);
+}
+
+.modal-panel {
+  width: min(100%, 560px);
+  max-height: min(90dvh, 720px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  border-radius: var(--radius-lg);
+  background: var(--md-sys-color-surface);
+  box-shadow: var(--md-elevation-level3);
+  animation: modal-rise var(--motion-base) var(--motion-ease);
+}
+
+.modal-panel:focus {
+  outline: none;
+}
+
+.modal-panel:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.modal-header h2 {
+  margin: 0;
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-type-size-24);
+  font-weight: var(--md-type-weight-semibold);
+  line-height: var(--md-line-height-tight);
+}
+
+.modal-close {
+  flex: 0 0 auto;
+  margin: -8px -8px 0 0;
+}
+
+.modal-description {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-14);
+  line-height: var(--md-line-height-normal);
+}
+
+.modal-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.modal-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+@keyframes modal-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes modal-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.99);
+  }
+}
+
+.toast-region {
+  position: fixed;
+  top: max(16px, env(safe-area-inset-top));
+  left: 50%;
+  z-index: 120;
+  width: min(420px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch-target-min);
+  padding: 8px 8px 8px var(--space-4);
+  border-radius: var(--radius-md);
+  color: var(--md-sys-color-inverse-on-surface);
+  background: var(--md-sys-color-inverse-surface);
+  box-shadow: var(--md-elevation-level2);
+  font-size: var(--md-type-size-14);
+  pointer-events: auto;
+  animation: toast-in var(--motion-base) var(--motion-ease);
+}
+
+.toast > span {
+  flex: 1;
+}
+
+.toast-error {
+  background: var(--md-sys-color-error);
+  color: var(--md-sys-color-on-primary);
+}
+
+.toast-success {
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+}
+
+.toast-dismiss {
+  width: var(--touch-target-min);
+  height: var(--touch-target-min);
+  flex: 0 0 var(--touch-target-min);
+  border: 0;
+  border-radius: var(--radius-full);
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  font-size: var(--md-type-size-24);
+  line-height: 1;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+/* ── Error / empty states ───────────────────────────────────────────────── */
+
+.state-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-8) var(--space-4);
+  text-align: center;
+}
+
+.state-block-icon {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  margin-bottom: var(--space-1);
+  border-radius: var(--radius-full);
+  color: var(--md-sys-color-primary);
+  background: var(--md-sys-color-primary-container);
+}
+
+.state-block-icon-error {
+  color: var(--md-sys-color-error);
+  background: var(--md-sys-color-error-container);
+}
+
+.state-block-title {
+  display: block;
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-type-size-16);
+  font-weight: var(--md-type-weight-semibold);
+}
+
+.state-block-description {
+  max-width: 46ch;
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-14);
+  line-height: var(--md-line-height-normal);
+  overflow-wrap: anywhere;
+}
+
+.state-block-action {
+  margin-top: var(--space-2);
+}
+
+/* ── Skeletons ──────────────────────────────────────────────────────────── */
+
+.skeleton {
+  display: block;
+  max-width: 100%;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(
+    90deg,
+    var(--md-sys-color-surface-container-high) 25%,
+    var(--md-sys-color-surface-container-low) 37%,
+    var(--md-sys-color-surface-container-high) 63%
+  );
+  background-size: 400% 100%;
+  animation: skeleton-shimmer 1.4s ease infinite;
+}
+
+.skeleton-full {
+  border-radius: var(--radius-full);
+}
+
+.skeleton-md {
+  border-radius: var(--radius-md);
+}
+
+.skeleton-lg {
+  border-radius: var(--radius-lg);
+}
+
+@keyframes skeleton-shimmer {
+  from {
+    background-position: 100% 50%;
+  }
+  to {
+    background-position: 0 50%;
+  }
+}
+
+.skeleton-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) 0;
+}
+
+.skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 64px;
+  padding: var(--space-2) var(--space-3);
+}
+
+.skeleton-row-lines {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.skeleton-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--md-sys-color-surface);
+}
+
+.state-skeleton {
+  padding: var(--space-3);
+}
+
+/* ── Password visibility toggle ─────────────────────────────────────────── */
+
+.md-text-field-trailing {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+}
+
+.password-visibility-toggle {
+  margin: -8px -8px -8px 0;
+}
+
+.md-text-field-error {
+  margin: 0;
+  color: var(--md-sys-color-error);
+  font-size: var(--md-type-size-12);
+  font-weight: var(--md-type-weight-medium);
+}
+
+.md-text-field-invalid .md-text-field-control {
+  border-color: var(--md-sys-color-error);
+}
+
+/* ── Confirmation dialog ────────────────────────────────────────────────── */
+
+.confirm-dialog {
+  width: min(100%, 420px);
+}
+
+.destructive-button {
+  background: var(--md-sys-color-error);
+  color: var(--md-sys-color-on-primary);
+}
+
+.destructive-button:hover {
+  background: color-mix(in srgb, var(--md-sys-color-error), black 10%);
+}
+
+.route-fallback {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: var(--space-6);
+  color: var(--md-sys-color-on-surface-variant);
+  background: var(--md-sys-color-surface-container);
+  font-size: var(--md-type-size-14);
+}

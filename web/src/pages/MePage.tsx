@@ -1,5 +1,5 @@
-import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from 'react';
-import { MessageSquareWarning, Settings } from 'lucide-react';
+import { ChangeEvent, FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { KeyRound, Laptop, Mail, MessageSquareWarning, Settings, ShieldCheck } from 'lucide-react';
 import type { UserProfile, UserProfilePatch } from '../api/user';
 import { createApiClient } from '../api/client';
 import { createCreditApi, type CreditApi } from '../api/credit';
@@ -11,14 +11,16 @@ import { Avatar } from '../components/ui/Avatar';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { CreditTopUpCard } from '../components/CreditTopUpCard';
-import { PasskeySettings } from '../components/PasskeySettings';
+import { PasskeySecurityItem } from '../components/PasskeySecurityItem';
 import { ListCard } from '../components/ui/ListCard';
 import { RegionSelect } from '../components/RegionSelect';
 import { SelectField } from '../components/ui/SelectField';
 import { TextField } from '../components/ui/TextField';
 import { useI18n, type TranslationKey } from '../i18n';
+import { useMediaQuery } from '../utils/useMediaQuery';
 import {
   formatBirthDateForDisplay,
+  formatBirthDateInput,
   normalizeBirthDateText,
   validateBirthDate,
   type BirthDateErrorReason,
@@ -63,6 +65,8 @@ type MePageProps = {
   topUpError?: string;
   /** 退出登录按钮随页面一起滚动，避免固定在列表下方遮住「收藏/设置」。 */
   onLogout?: () => void;
+  /** 打开重置密码流程（由 App 统一处理登出与认证页路由）。 */
+  onOpenPasswordReset?: () => void;
 };
 
 export function MePage({
@@ -77,6 +81,7 @@ export function MePage({
   topUpBusy,
   topUpError,
   onLogout,
+  onOpenPasswordReset,
 }: MePageProps) {
   const { locale, t, translateError } = useI18n();
   const [isEditing, setIsEditing] = useState(false);
@@ -87,9 +92,13 @@ export function MePage({
   const [avatarStatus, setAvatarStatus] = useState('');
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [avatarURL, setAvatarURL] = useState(profile.avatar_url ?? '');
+  const [birthDateRevision, setBirthDateRevision] = useState(0);
+  const birthDateInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingBirthDateCaret = useRef<number | null>(null);
   // 「更多」默认展开，但标题与展开/收起按钮始终可见：
   // 桌面 577px 高时收藏/设置落在首屏外，也有明确的展开入口而不是凭空截断。
   const [moreOpen, setMoreOpen] = useState(true);
+  const useNativeDateInput = useMediaQuery('(max-width: 767px)');
   const visibleProfile = { ...profile, avatar_url: avatarURL };
   const fallbackCreditApi = useMemo(
     () => createCreditApi(createApiClient({ getToken: () => readStoredSession()?.token })),
@@ -165,6 +174,37 @@ export function MePage({
     setIsEditing(false);
   }
 
+  function handleBirthDateChange(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const rawValue = input.value;
+    const result = formatBirthDateInput(rawValue, {
+      previousValue: draft.birth_date,
+      inputType: (event.nativeEvent as InputEvent).inputType,
+      caret: input.selectionStart ?? rawValue.length,
+    });
+
+    setBirthDateError('');
+    pendingBirthDateCaret.current = result.caret;
+    setDraft((current) => ({ ...current, birth_date: result.value }));
+    // 输入被格式化但字符串恰好没变（例如多敲了一个 `/`）时 React 不会重渲染，
+    // 用 revision 强制跑一次光标修正，避免 DOM 里残留未规范化的值。
+    setBirthDateRevision((current) => current + 1);
+  }
+
+  // 受控 input 重渲染后浏览器会把光标放到末尾；按格式化结果恢复光标。
+  useLayoutEffect(() => {
+    const input = birthDateInputRef.current;
+    if (!input || pendingBirthDateCaret.current === null) {
+      return;
+    }
+    const caret = pendingBirthDateCaret.current;
+    pendingBirthDateCaret.current = null;
+    if (input.value !== draft.birth_date) {
+      input.value = draft.birth_date;
+    }
+    input.setSelectionRange(caret, caret);
+  }, [birthDateRevision, draft.birth_date]);
+
   function handleBirthDateBlur() {
     setDraft((current) => ({ ...current, birth_date: normalizeBirthDateText(current.birth_date) }));
   }
@@ -230,11 +270,53 @@ export function MePage({
         topUpError={topUpError}
       />
 
-      <PasskeySettings />
+      <Card className="account-security-card" variant="elevated">
+        <header className="account-security-header">
+          <span className="account-security-icon" aria-hidden="true">
+            <ShieldCheck size={20} />
+          </span>
+          <div>
+            <h2>{t('me.security.title')}</h2>
+            <p>{t('me.security.helper')}</p>
+          </div>
+        </header>
+        <ul className="account-security-list">
+          <li>
+            <span className="account-security-row-icon" aria-hidden="true"><KeyRound size={17} /></span>
+            <span className="account-security-copy">
+              <strong>{t('me.security.password')}</strong>
+              <span>{t('me.security.passwordValue')}</span>
+            </span>
+            {onOpenPasswordReset ? (
+              <Button variant="outlined" size="small" onClick={onOpenPasswordReset}>
+                {t('me.security.resetPassword')}
+              </Button>
+            ) : null}
+          </li>
+          <li>
+            <span className="account-security-row-icon" aria-hidden="true"><Mail size={17} /></span>
+            <span className="account-security-copy">
+              <strong>{t('me.security.email')}</strong>
+              <span>{profile.email ?? t('me.profile.unbound')}</span>
+            </span>
+          </li>
+          <PasskeySecurityItem />
+          <li>
+            <span className="account-security-row-icon" aria-hidden="true"><Laptop size={17} /></span>
+            <span className="account-security-copy">
+              <strong>{t('me.security.devices')}</strong>
+              <span>{t('me.security.devicesPlaceholder')}</span>
+            </span>
+            <Button variant="outlined" size="small" disabled title={t('me.security.unavailable')}>
+              {t('me.security.logoutAll')}
+            </Button>
+          </li>
+        </ul>
+      </Card>
 
       {isEditing ? (
         <ListCard ariaLabel={t('me.edit.aria')} className="profile-edit-card">
-          <form className="profile-edit-form" onSubmit={handleSubmit}>
+          <form className="profile-edit-form" onSubmit={handleSubmit} noValidate>
             <TextField
               label={t('me.field.displayName')}
               value={draft.display_name}
@@ -255,23 +337,36 @@ export function MePage({
                 </option>
               ))}
             </SelectField>
-            <TextField
-              label={t('me.field.birthDate')}
-              type="text"
-              inputMode="numeric"
-              maxLength={10}
-              autoComplete="off"
-              placeholder={t('me.birthDate.placeholder')}
-              value={draft.birth_date}
-              onChange={(event) => {
-                setBirthDateError('');
-                setDraft((current) => ({ ...current, birth_date: event.target.value }));
-              }}
-              onBlur={handleBirthDateBlur}
-              aria-invalid={birthDateError ? true : undefined}
-              aria-describedby={birthDateError ? BIRTH_DATE_ERROR_ID : undefined}
-              fieldClassName="profile-field"
-            />
+            {useNativeDateInput ? (
+              <TextField
+                label={t('me.field.birthDate')}
+                type="date"
+                autoComplete="bday"
+                value={draft.birth_date.replace(/\//g, '-')}
+                onChange={(event) => {
+                  setBirthDateError('');
+                  setDraft((current) => ({ ...current, birth_date: event.target.value }));
+                }}
+                error={birthDateError || undefined}
+                fieldClassName="profile-field"
+              />
+            ) : (
+              <TextField
+                label={t('me.field.birthDate')}
+                type="text"
+                inputMode="numeric"
+                maxLength={10}
+                autoComplete="off"
+                placeholder={t('me.birthDate.placeholder')}
+                inputRef={birthDateInputRef}
+                value={draft.birth_date}
+                onChange={handleBirthDateChange}
+                onBlur={handleBirthDateBlur}
+                aria-invalid={birthDateError ? true : undefined}
+                aria-describedby={birthDateError ? BIRTH_DATE_ERROR_ID : undefined}
+                fieldClassName="profile-field"
+              />
+            )}
             {birthDateError ? (
               <p id={BIRTH_DATE_ERROR_ID} className="form-error" role="alert">
                 {birthDateError}

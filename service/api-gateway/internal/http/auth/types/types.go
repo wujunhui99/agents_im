@@ -34,6 +34,27 @@ type LoginReq struct {
 	Device     string `json:"device,optional"`
 }
 
+type LoginEmailCodeReq struct {
+	Email string `json:"email"`
+}
+
+type LoginEmailCodeData struct {
+	Email         string `json:"email"`
+	ExpireMinutes int    `json:"expire_minutes"`
+}
+
+type LoginEmailCodeResp struct {
+	Code    string             `json:"code"`
+	Message string             `json:"message"`
+	Data    LoginEmailCodeData `json:"data"`
+}
+
+type LoginWithEmailCodeReq struct {
+	Email  string `json:"email"`
+	Code   string `json:"code"`
+	Device string `json:"device,optional"`
+}
+
 type RegisterReq struct {
 	Identifier            string `json:"identifier,optional"`
 	Email                 string `json:"email,optional"`
@@ -78,6 +99,24 @@ type ValidateTokenResp struct {
 	Code    string            `json:"code"`
 	Message string            `json:"message"`
 	Data    ValidateTokenData `json:"data"`
+}
+
+// ---- 忘记密码（已登录重置密码，v0.12.0）----
+
+// ChangePasswordReq 是 POST /auth/password 的 body。账号由 Bearer JWT 决定，
+// 客户端不得也不需要传 account_id/email。
+type ChangePasswordReq struct {
+	Password string `json:"password"`
+}
+
+type ChangePasswordData struct {
+	Changed bool `json:"changed"`
+}
+
+type ChangePasswordResp struct {
+	Code    string             `json:"code"`
+	Message string             `json:"message"`
+	Data    ChangePasswordData `json:"data"`
 }
 
 // ---- Agent auth (P0) ----

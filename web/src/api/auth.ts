@@ -30,10 +30,19 @@ export type RegistrationEmailCodeData = {
   expire_minutes: number;
 };
 
+export type LoginEmailCodeData = {
+  email: string;
+  expire_minutes: number;
+};
+
 export type AuthApi = {
   login(input: LoginRequest): Promise<AuthResponse>;
   register(input: RegisterRequest): Promise<AuthResponse>;
   requestRegistrationEmailCode(email: string): Promise<RegistrationEmailCodeData>;
+  sendLoginEmailCode(email: string): Promise<LoginEmailCodeData>;
+  loginWithEmailCode(email: string, code: string): Promise<AuthResponse>;
+  /** Set a new password with the Bearer token from a fresh email-code login. */
+  resetPassword(password: string, token: string): Promise<unknown>;
   exchangeGoogle(code: string): Promise<AuthResponse>;
   exchangeGitHub(code: string): Promise<AuthResponse>;
 };
@@ -61,6 +70,19 @@ export function createAuthApi(api: ApiClient = createApiClient()): AuthApi {
     },
     requestRegistrationEmailCode(email) {
       return api.post<RegistrationEmailCodeData>('/auth/register/email-code', { email }, { auth: false });
+    },
+    sendLoginEmailCode(email) {
+      return api.post<LoginEmailCodeData>('/auth/login/email-code', { email }, { auth: false });
+    },
+    loginWithEmailCode(email, code) {
+      return api.post<AuthResponse>(
+        '/auth/login/with-email-code',
+        { email, code },
+        { auth: false },
+      );
+    },
+    resetPassword(password, token) {
+      return api.post('/auth/password', { password }, { token });
     },
     exchangeGoogle(code) {
       return api.post<AuthResponse>('/auth/google/exchange', { code }, { auth: false });

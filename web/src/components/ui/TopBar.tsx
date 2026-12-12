@@ -1,4 +1,5 @@
 import { ArrowLeft, Plus, Search } from 'lucide-react';
+import { useI18n } from '../../i18n';
 import { Button } from './Button';
 import { TopAppBar } from './TopAppBar';
 
@@ -9,24 +10,25 @@ type TopBarProps = {
 };
 
 export function TopBar({ title, onAdd, onBack }: TopBarProps) {
+  const { t } = useI18n();
   return (
     <TopAppBar
       title={title}
       navigation={
         onBack ? (
-          <Button variant="icon" aria-label="返回" onClick={onBack}>
-            <ArrowLeft size={21} />
+          <Button variant="icon" aria-label={t('common.action.back')} onClick={onBack}>
+            <ArrowLeft size={21} aria-hidden="true" />
           </Button>
         ) : undefined
       }
       actions={
         onBack ? undefined : (
           <>
-            <Button variant="icon" aria-label="搜索">
-              <Search size={20} />
+            <Button variant="icon" aria-label={t('common.action.search')}>
+              <Search size={20} aria-hidden="true" />
             </Button>
-            <Button variant="icon" aria-label="新增" disabled={!onAdd} onClick={onAdd}>
-              <Plus size={21} />
+            <Button variant="icon" aria-label={t('common.action.add')} disabled={!onAdd} onClick={onAdd}>
+              <Plus size={21} aria-hidden="true" />
             </Button>
           </>
         )

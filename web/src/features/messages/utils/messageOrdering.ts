@@ -102,14 +102,30 @@ export function shouldRenderDateSeparator(message: ChatMessage, previousMessage:
   return !previousMessage || messageLocalDayKey(message.sendTime) !== messageLocalDayKey(previousMessage.sendTime);
 }
 
-export function formatMessageTime(timestamp: number) {
+export function formatMessageTime(timestamp: number, locale = 'zh-CN') {
   const date = new Date(timestamp);
-  return `${padTwoDigits(date.getHours())}:${padTwoDigits(date.getMinutes())}`;
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(date);
+  } catch {
+    return `${padTwoDigits(date.getHours())}:${padTwoDigits(date.getMinutes())}`;
+  }
 }
 
-export function formatMessageDate(timestamp: number) {
+export function formatMessageDate(timestamp: number, locale = 'zh-CN') {
   const date = new Date(timestamp);
-  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+    }).format(date);
+  } catch {
+    return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
+  }
 }
 
 function messageLocalDayKey(timestamp: number) {

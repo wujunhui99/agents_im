@@ -19,8 +19,15 @@ type ServiceContext struct {
 	Config       config.Config
 	AuthConn     *grpc.ClientConn
 	AuthRPC      authclient.Auth
+	LoginAuthRPC authclient.LoginAuth
 	AgentAuthRPC authclient.AgentAuth
 	PasskeyAuth  authclient.PasskeyAuth
+	PasswordAuth authclient.PasswordAuth
+
+	// PasswordChangeLimiter throttles POST /auth/password per authenticated
+	// account (10/minute by default). Always non-nil in production; tests that
+	// build a ServiceContext literal may leave it nil to skip throttling.
+	PasswordChangeLimiter PasswordChangeLimiter
 }
 
 func NewServiceContext(c config.Config) (*ServiceContext, error) {
@@ -32,11 +39,14 @@ func NewServiceContext(c config.Config) (*ServiceContext, error) {
 		return nil, err
 	}
 	return &ServiceContext{
-		AuthConn:     cli.Conn(),
-		Config:       c,
-		AuthRPC:      authclient.NewAuth(cli),
-		AgentAuthRPC: authclient.NewAgentAuth(cli),
-		PasskeyAuth:  authclient.NewPasskeyAuth(cli),
+		AuthConn:              cli.Conn(),
+		Config:                c,
+		AuthRPC:               authclient.NewAuth(cli),
+		LoginAuthRPC:          authclient.NewLoginAuth(cli),
+		AgentAuthRPC:          authclient.NewAgentAuth(cli),
+		PasskeyAuth:           authclient.NewPasskeyAuth(cli),
+		PasswordAuth:          authclient.NewPasswordAuth(cli),
+		PasswordChangeLimiter: NewFixedWindowPasswordChangeLimiter(PasswordChangeLimit, PasswordChangeWindow),
 	}, nil
 }
 

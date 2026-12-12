@@ -12,14 +12,26 @@ import (
 )
 
 // newGoogleHTTPClient returns an HTTP client that tunnels Google OIDC requests
-// (discovery, JWKS, token exchange) through the outbound fetch proxy. Mainland
-// egress cannot reach accounts.google.com directly; the proxy runs on a network
-// that can. No proxy configured means the default client (direct).
-func newGoogleHTTPClient() *http.Client {
+// (discovery, JWKS, token exchange) through the outbound fetch proxy when one is
+// configured. No proxy configured means the default client (direct), which is
+// what the Seoul cluster uses: it can reach accounts.google.com directly.
+//
+// A malformed GOOGLE_FETCH_PROXY is a startup error instead of silently falling
+// back to direct egress, so a half-configured proxy cannot go unnoticed. The
+// host must still resolve at request time; that (DNS) failure is logged by the
+// provider and surfaced as "google login provider is unavailable".
+func newGoogleHTTPClient() (*http.Client, error) {
 	proxy := strings.TrimSpace(os.Getenv("GOOGLE_FETCH_PROXY"))
 	secret := strings.TrimSpace(os.Getenv("GOOGLE_FETCH_SECRET"))
 	if proxy == "" {
-		return nil
+		return nil, nil
+	}
+	parsed, err := url.Parse(proxy)
+	if err != nil {
+		return nil, fmt.Errorf("GOOGLE_FETCH_PROXY is not a valid URL: %w", err)
+	}
+	if parsed.Scheme != "https" || parsed.Host == "" {
+		return nil, fmt.Errorf("GOOGLE_FETCH_PROXY must be an absolute https URL, got %q", proxy)
 	}
 	return &http.Client{
 		Timeout: 20 * time.Second,
@@ -28,7 +40,7 @@ func newGoogleHTTPClient() *http.Client {
 			secret: secret,
 			next:   http.DefaultTransport,
 		},
-	}
+	}, nil
 }
 
 // githubTokenHost is the only GitHub host tunnelled through the fetch proxy:

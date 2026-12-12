@@ -27,8 +27,8 @@
 .start-chat-heading h2 {
   margin: 0;
   color: #111827;
-  font-size: 17px;
-  font-weight: 700;
+  font-size: var(--md-type-size-16);
+  font-weight: var(--md-type-weight-semibold);
   letter-spacing: 0;
 }
 
@@ -124,8 +124,8 @@
 .group-detail h2 {
   margin: 0;
   color: var(--md-sys-color-on-surface);
-  font-size: 17px;
-  font-weight: 700;
+  font-size: var(--md-type-size-16);
+  font-weight: var(--md-type-weight-semibold);
   letter-spacing: 0;
 }
 
@@ -251,7 +251,7 @@
 
 .discover-header h1 {
   margin: 0;
-  font-size: 20px;
+  font-size: var(--md-type-size-18);
 }
 
 .discover-header p {

@@ -1,0 +1,86 @@
+# Browser same-origin API: https://agtim.xyz/api/* and admin hosts.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: strip-api
+  namespace: agents-im
+spec:
+  stripPrefix:
+    prefixes:
+      - /api
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: agents-im-browser-api
+  namespace: agents-im
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    traefik.ingress.kubernetes.io/router.middlewares: agents-im-strip-api@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [agtim.xyz]
+      secretName: agtim-xyz-tls
+    - hosts: [ms.agtim.xyz]
+      secretName: ms-agtim-xyz-tls
+    - hosts: [admin.agtim.xyz]
+      secretName: admin-agtim-xyz-tls
+  rules:
+    - host: agtim.xyz
+      http:
+        paths:
+          - path: /api/credit
+            pathType: Prefix
+            backend: {service: {name: credit, port: {number: 8092}}}
+          - path: /api
+            pathType: Prefix
+            backend: {service: {name: api-gateway, port: {number: 8080}}}
+    - host: ms.agtim.xyz
+      http:
+        paths:
+          - path: /api/credit
+            pathType: Prefix
+            backend: {service: {name: credit, port: {number: 8092}}}
+          - path: /api
+            pathType: Prefix
+            backend: {service: {name: api-gateway, port: {number: 8080}}}
+    - host: admin.agtim.xyz
+      http:
+        paths:
+          - path: /api/credit
+            pathType: Prefix
+            backend: {service: {name: credit, port: {number: 8092}}}
+          - path: /api
+            pathType: Prefix
+            backend: {service: {name: api-gateway, port: {number: 8080}}}
+---
+# Machine/public API: https://api.agtim.xyz/*
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: agents-im-machine-api
+  namespace: agents-im
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [api.agtim.xyz]
+      secretName: api-agtim-xyz-tls
+  rules:
+    - host: api.agtim.xyz
+      http:
+        paths:
+          - path: /ws
+            pathType: Prefix
+            backend: {service: {name: msg-gateway, port: {number: 8084}}}
+          - path: /.well-known/oauth-authorization-server
+            pathType: Exact
+            backend: {service: {name: oauth, port: {number: 8089}}}
+          - path: /credit
+            pathType: Prefix
+            backend: {service: {name: credit, port: {number: 8092}}}
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: api-gateway, port: {number: 8080}}}
