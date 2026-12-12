@@ -219,6 +219,7 @@ routes:
     kind: handler
     handler: user.get_me
 
+  # Browser SPA 使用 /me；把客户端 API 移到 /api/me，避免与 SPA 深链冲突。
   - id: user-update-me
     method: PATCH
     path: /me
@@ -492,7 +493,7 @@ routes:
 
   - id: msg-create-feedback
     method: POST
-    path: /api/feedback
+    path: /feedback
     kind: handler
     handler: msg.create_feedback
 
@@ -567,19 +568,19 @@ routes:
 
   - id: admin-feedback-list
     method: GET
-    path: /api/admin/feedback
+    path: /admin/feedback
     kind: handler
     handler: admin.list_feedback
 
   - id: admin-feedback-get
     method: GET
-    path: /api/admin/feedback/:feedback_id
+    path: /admin/feedback/:feedback_id
     kind: handler
     handler: admin.get_feedback
 
   - id: admin-feedback-update
     method: PATCH
-    path: /api/admin/feedback/:feedback_id
+    path: /admin/feedback/:feedback_id
     kind: handler
     handler: admin.update_feedback
 
