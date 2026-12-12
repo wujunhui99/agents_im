@@ -28,6 +28,51 @@ spec:
     - host: uat.agtim.xyz
       http:
         paths:
+          # Human OAuth exchange is served by oauth, not api-gateway. These
+          # exact paths beat the /api catch-all (longest match) and still pass
+          # through strip-api-uat, so oauth receives /auth/google/exchange.
+          - path: /api/auth/google/start
+            pathType: Exact
+            backend:
+              service:
+                name: oauth-uat
+                port:
+                  number: 8089
+          - path: /api/auth/google/callback
+            pathType: Exact
+            backend:
+              service:
+                name: oauth-uat
+                port:
+                  number: 8089
+          - path: /api/auth/google/exchange
+            pathType: Exact
+            backend:
+              service:
+                name: oauth-uat
+                port:
+                  number: 8089
+          - path: /api/auth/github/start
+            pathType: Exact
+            backend:
+              service:
+                name: oauth-uat
+                port:
+                  number: 8089
+          - path: /api/auth/github/callback
+            pathType: Exact
+            backend:
+              service:
+                name: oauth-uat
+                port:
+                  number: 8089
+          - path: /api/auth/github/exchange
+            pathType: Exact
+            backend:
+              service:
+                name: oauth-uat
+                port:
+                  number: 8089
           - path: /api/credit
             pathType: Prefix
             backend:
