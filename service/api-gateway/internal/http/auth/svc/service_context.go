@@ -6,6 +6,7 @@ package svc
 import (
 	"errors"
 
+	"github.com/wujunhui99/agents_im/pkg/middleware"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/auth/config"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/authclient"
 	"github.com/zeromicro/go-zero/zrpc"
@@ -28,6 +29,11 @@ type ServiceContext struct {
 	// account (10/minute by default). Always non-nil in production; tests that
 	// build a ServiceContext literal may leave it nil to skip throttling.
 	PasswordChangeLimiter PasswordChangeLimiter
+
+	// Sessions is the shared Redis login-session store (same instance the edge
+	// authenticator validates against). It backs the login-device list and the
+	// single/all revoke endpoints. Tests may inject a fake via SetSessions.
+	Sessions middleware.SessionStore
 }
 
 func NewServiceContext(c config.Config) (*ServiceContext, error) {
@@ -48,6 +54,13 @@ func NewServiceContext(c config.Config) (*ServiceContext, error) {
 		PasswordAuth:          authclient.NewPasswordAuth(cli),
 		PasswordChangeLimiter: NewFixedWindowPasswordChangeLimiter(PasswordChangeLimit, PasswordChangeWindow),
 	}, nil
+}
+
+// SetSessions injects the session store after construction. main wires the raw
+// (uncached) store so management reads/revocations never come from the edge
+// validation cache.
+func (s *ServiceContext) SetSessions(store middleware.SessionStore) {
+	s.Sessions = store
 }
 
 func hasRPCClientConfig(conf zrpc.RpcClientConf) bool {

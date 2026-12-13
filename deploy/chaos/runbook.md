@@ -101,7 +101,7 @@
 - `msg-rpc` 的群成员/好友缓存是 **fail-open**：Redis 错误当 miss，回源
   `social-rpc`，不会因为 Redis 拒绝消息。
 - `msg-gateway` 的 presence 写 Redis 会报错；已有 WS 连接不会因 Redis 断而断开。
-- 登录会写 `user_active_sessions`（Redis）；Redis 断时新登录失败。
+- 登录会写 `auth_sessions:{userID}`（per-jti 会话记录）并双写 `user_active_sessions:{userID}`（老 token / wsfanout 兼容）；Redis 断时新登录失败。
 
 ### 3.4 消息 / 未读一致性
 

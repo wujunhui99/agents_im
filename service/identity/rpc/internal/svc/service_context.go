@@ -27,11 +27,12 @@ func NewServiceContext(c config.Config) *ServiceContext {
 			ResourceRPC: c.ResourceRPC,
 		}),
 		Auth: authsvc.NewServiceContext(authconfig.Config{
-			TokenAuth:    c.TokenAuth,
-			DataSource:   c.DataSource,
-			SessionRedis: c.SessionRedis,
-			ResourceRPC:  c.ResourceRPC,
-			UserRPC:      c.UserRPC,
+			TokenAuth:         c.TokenAuth,
+			DataSource:        c.DataSource,
+			SessionMaxPerUser: c.SessionMaxPerUser,
+			SessionRedis:      c.SessionRedis,
+			ResourceRPC:       c.ResourceRPC,
+			UserRPC:           c.UserRPC,
 		}),
 	}
 }

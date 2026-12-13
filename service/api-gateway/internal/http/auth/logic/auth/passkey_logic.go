@@ -57,7 +57,7 @@ func (l *PasskeyLoginFinishLogic) PasskeyLoginFinish(req *types.PasskeyLoginFini
 	result, err := l.svcCtx.PasskeyAuth.PasskeyLoginFinish(l.ctx, &authpb.PasskeyLoginFinishRequest{
 		CeremonyId:     req.CeremonyID,
 		CredentialJson: req.CredentialJSON,
-		Device:         req.Device,
+		Device:         defaultDevice(req.Device, clientUserAgent(l.ctx)),
 		ClientIp:       clientIP(l.ctx),
 	})
 	if err != nil {

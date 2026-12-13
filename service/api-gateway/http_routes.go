@@ -116,6 +116,10 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 		{"auth.validate_token", auth.ValidateTokenHandler(authCtx)},
 		// 忘记密码第二步：已登录用户带 JWT 设置新密码。
 		{"auth.change_password", auth.ChangePasswordHandler(authCtx)},
+		// 登录设备管理：列表 / 单设备撤销 / 退出全部（认证由路由表 auth: required 保证）。
+		{"auth.list_devices", auth.ListDevicesHandler(authCtx)},
+		{"auth.revoke_device", auth.RevokeDeviceHandler(authCtx)},
+		{"auth.logout_all", auth.LogoutAllHandler(authCtx)},
 		// passkey: 登录 begin/finish 公开（服务端 ceremony/限流），管理接口需登录。
 		{"auth.passkey_login_begin", auth.PasskeyLoginBeginHandler(authCtx)},
 		{"auth.passkey_login_finish", auth.PasskeyLoginFinishHandler(authCtx)},

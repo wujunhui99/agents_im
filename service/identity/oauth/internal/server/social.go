@@ -12,7 +12,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/wujunhui99/agents_im/pkg/middleware"
 	sharemodel "github.com/wujunhui99/agents_im/pkg/model"
+	"github.com/wujunhui99/agents_im/pkg/useragent"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/store"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 )
@@ -204,9 +206,11 @@ func (s *Server) maybeSetSocialAvatar(ctx context.Context, accountID, picture st
 	}
 }
 
-// issueSocialLogin signs a normal human JWT (with auth_provider set), records
-// the active session, and serializes the /auth/login-compatible payload.
-func (s *Server) issueSocialLogin(ctx context.Context, accountID, authProvider, loginIP string) ([]byte, error) {
+// issueSocialLogin signs a normal human JWT (with auth_provider set), records an
+// independent login session, and serializes the /auth/login-compatible payload.
+// The device label/IP/User-Agent are display metadata for the account-security
+// device list; they never carry the token.
+func (s *Server) issueSocialLogin(ctx context.Context, accountID, authProvider, loginIP, userAgent string) ([]byte, error) {
 	user, err := s.loadHumanUser(ctx, accountID)
 	if err != nil {
 		return nil, err
@@ -215,14 +219,29 @@ func (s *Server) issueSocialLogin(ctx context.Context, accountID, authProvider, 
 	if !ok {
 		accountType = sharemodel.AccountTypeUser
 	}
+	// Each login picks its own platform token instead of the hardcoded "web",
+	// so sessions from different OS families stay distinguishable.
+	device := useragent.Platform(userAgent)
 	rawToken, tokenClaims, err := s.loginTokens.IssueForAccountWithProvider(
 		user.GetUserId(), user.GetPublicUserId(), user.GetEmail(),
-		string(sharemodel.AccountKindForType(accountType)), authProvider, "web", loginIP)
+		string(sharemodel.AccountKindForType(accountType)), authProvider, device, loginIP)
 	if err != nil {
 		return nil, err
 	}
 	ttl := tokenClaims.ExpiresAt.Sub(tokenClaims.IssuedAt)
-	if err := s.sessions.SetActive(ctx, tokenClaims.UserID, tokenClaims.Device, tokenClaims.JTI, ttl); err != nil {
+	session := middleware.Session{
+		UserID:       tokenClaims.UserID,
+		JTI:          tokenClaims.JTI,
+		Device:       tokenClaims.Device,
+		DeviceName:   useragent.Describe(userAgent),
+		UserAgent:    useragent.RawUserAgent(userAgent),
+		IP:           loginIP,
+		AuthProvider: authProvider,
+		CreatedAt:    tokenClaims.IssuedAt,
+		LastSeenAt:   tokenClaims.IssuedAt,
+		ExpiresAt:    tokenClaims.ExpiresAt,
+	}
+	if err := s.sessions.Create(ctx, session, ttl, s.cfg.SessionMaxPerUser); err != nil {
 		return nil, err
 	}
 	publicUserID := tokenClaims.PublicUserID

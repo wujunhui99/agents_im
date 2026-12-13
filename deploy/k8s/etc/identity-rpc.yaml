@@ -8,6 +8,9 @@ TokenAuth:
   AccessSecret: ${JWT_ACCESS_SECRET}
   AccessExpire: 86400
 
+# 每个账号保留的登录会话上限：超出后淘汰最旧的会话，绝不淘汰本次登录。
+SessionMaxPerUser: 20
+
 # 头像 media 校验经属主 resource-rpc。
 ResourceRPC:
   Endpoints:

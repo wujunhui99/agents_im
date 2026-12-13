@@ -20,7 +20,7 @@ func AgentLoginHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 			return
 		}
 
-		l := auth.NewAgentLoginLogic(r.Context(), svcCtx)
+		l := auth.NewAgentLoginLogic(auth.ClientMeta(r), svcCtx)
 		resp, err := l.AgentLogin(&req)
 		if err != nil {
 			httpx.ErrorCtx(r.Context(), w, err)

@@ -145,7 +145,7 @@ func (s *accountsGuardStub) FindAccountTypeByID(_ context.Context, accountID str
 func agentSvc(creds *agentCredentialsStub, users *stubUserRPC, agentCreds *agentCredentialStore) *svc.ServiceContext {
 	return &svc.ServiceContext{
 		Tokens:             token.NewHMACTokenManager("test-secret", time.Hour),
-		Sessions:           &testSessionStore{active: map[string]string{}},
+		Sessions:           newTestSessionStore(),
 		Users:              users,
 		Accounts:           &directoryStub{byEmail: map[string]*userclient.UserEntity{}},
 		Credentials:        creds,

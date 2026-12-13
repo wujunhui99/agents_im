@@ -14,7 +14,7 @@ import (
 
 func PasskeyLoginBeginHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ctx := auth.WithClientIP(r.Context(), auth.RequestClientIP(r))
+		ctx := auth.WithClientUserAgent(auth.WithClientIP(r.Context(), auth.RequestClientIP(r)), r.UserAgent())
 		resp, err := auth.NewPasskeyLoginBeginLogic(ctx, svcCtx).PasskeyLoginBegin()
 		if err != nil {
 			httpx.ErrorCtx(ctx, w, err)
@@ -31,7 +31,7 @@ func PasskeyLoginFinishHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 			httpx.ErrorCtx(r.Context(), w, err)
 			return
 		}
-		ctx := auth.WithClientIP(r.Context(), auth.RequestClientIP(r))
+		ctx := auth.WithClientUserAgent(auth.WithClientIP(r.Context(), auth.RequestClientIP(r)), r.UserAgent())
 		resp, err := auth.NewPasskeyLoginFinishLogic(ctx, svcCtx).PasskeyLoginFinish(&req)
 		if err != nil {
 			httpx.ErrorCtx(ctx, w, err)
@@ -46,7 +46,7 @@ func PasskeyLoginFinishHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 
 func PasskeyRegistrationBeginHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ctx := auth.WithClientIP(r.Context(), auth.RequestClientIP(r))
+		ctx := auth.WithClientUserAgent(auth.WithClientIP(r.Context(), auth.RequestClientIP(r)), r.UserAgent())
 		resp, err := auth.NewPasskeyRegistrationBeginLogic(ctx, svcCtx).PasskeyRegistrationBegin()
 		if err != nil {
 			httpx.ErrorCtx(ctx, w, err)
@@ -63,7 +63,7 @@ func PasskeyRegistrationFinishHandler(svcCtx *svc.ServiceContext) http.HandlerFu
 			httpx.ErrorCtx(r.Context(), w, err)
 			return
 		}
-		ctx := auth.WithClientIP(r.Context(), auth.RequestClientIP(r))
+		ctx := auth.WithClientUserAgent(auth.WithClientIP(r.Context(), auth.RequestClientIP(r)), r.UserAgent())
 		resp, err := auth.NewPasskeyRegistrationFinishLogic(ctx, svcCtx).PasskeyRegistrationFinish(&req)
 		if err != nil {
 			httpx.ErrorCtx(ctx, w, err)

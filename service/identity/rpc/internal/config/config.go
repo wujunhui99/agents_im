@@ -15,6 +15,9 @@ type Config struct {
 	DataSource string `json:",optional"`
 	// TokenAuth 用于 auth 域签发/校验 JWT。
 	TokenAuth commonconfig.JWTAuthConfig
+	// SessionMaxPerUser bounds how many login sessions an account keeps. It is
+	// read by the auth domain only; 0 falls back to the store default (20).
+	SessionMaxPerUser int `json:",default=20"`
 	// SessionRedis (not "Redis") avoids colliding with zrpc.RpcServerConf.Redis
 	// (redis.RedisKeyConf), which go-zero would otherwise populate from this block
 	// and reject for a missing required Host. Holds auth 域的活跃会话存储连接。

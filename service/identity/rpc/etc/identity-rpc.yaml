@@ -4,6 +4,9 @@ ListenOn: 0.0.0.0:9090
 TokenAuth:
   AccessSecret: dev-jwt-secret-change-me
   AccessExpire: 86400
+
+# 每个账号保留的登录会话上限：超出后淘汰最旧的会话，绝不淘汰本次登录。
+SessionMaxPerUser: 20
 DataSource: ${DATABASE_URL}
 # ResourceRPC：user 域头像 media 校验与 auth 域注册验证码邮件都经 resource-rpc。
 ResourceRPC:

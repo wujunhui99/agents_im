@@ -158,7 +158,7 @@ lookup 与验证之间邮箱被改掉时误标另一个地址。
 | 绑定到 Agent | 类型化 human 查询 + 账号 kind 二次校验；identity 表只写人类账号 |
 | token 泄漏 | access token 只在服务端内存中使用；JWT 不进入 URL/日志；login code 短 TTL 且一次性 |
 | 日志泄露 | 不打日志 access token / client secret / 授权码；provider 错误只带状态码与截断后的 GitHub error code |
-| 会话不一致 | GitHub 登录写与密码登录相同的 `user_active_sessions:{userID}`（device=web） |
+| 会话不一致 | GitHub 登录与密码登录走同一 store：`auth_sessions:{userID}` 写 per-jti 记录，并双写 `user_active_sessions:{userID}` 兼容老 token；device 由 UA 推导（macos/windows/…），不再固定 `web` |
 | 代理伪造 | fetch proxy 使用现有 `X-CIMD-Secret` 共享密钥；secret 为空时不带该头 |
 
 JWT 增加可选 `auth_provider` claim（`github`）；旧 token 与密码 token 无该 claim，

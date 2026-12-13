@@ -20,7 +20,7 @@ func RegisterHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 			return
 		}
 
-		l := auth.NewRegisterLogic(r.Context(), svcCtx)
+		l := auth.NewRegisterLogic(auth.ClientMeta(r), svcCtx)
 		resp, err := l.Register(&req)
 		if err != nil {
 			httpx.ErrorCtx(r.Context(), w, err)

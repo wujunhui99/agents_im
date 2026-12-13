@@ -187,7 +187,7 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	payload, err := s.issueSocialLogin(r.Context(), accountID, googleProvider, clientIP(r))
+	payload, err := s.issueSocialLogin(r.Context(), accountID, googleProvider, clientIP(r), r.UserAgent())
 	if err != nil {
 		s.logger.Printf("google oauth: issue login for %s: %v", accountID, err)
 		s.redirectGoogleError(w, r, "login_failed")

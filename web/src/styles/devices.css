@@ -1,0 +1,121 @@
+/* 登录设备 / 活跃会话（Me → 账号与安全 → 登录设备）。
+   只新增 device-* 类，复用 account-security-* 行布局与 passkey 卡片的视觉语言。 */
+
+.device-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.device-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--radius-md);
+  background: var(--md-sys-color-surface-container-low);
+  flex-wrap: wrap;
+}
+
+.device-item-main {
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.device-item-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.device-item-title strong {
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-type-size-14);
+  font-weight: var(--md-type-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.device-current-badge {
+  padding: 1px 8px;
+  border-radius: var(--md-shape-corner-full);
+  color: var(--md-sys-color-on-primary-container);
+  background: var(--md-sys-color-primary-container);
+  font-size: var(--md-type-size-12);
+  font-weight: var(--md-type-weight-semibold);
+  white-space: nowrap;
+}
+
+.device-meta {
+  margin: var(--space-1) 0 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-12);
+  overflow-wrap: anywhere;
+}
+
+.device-item-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-wrap: wrap;
+}
+
+.device-current-hint {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-12);
+}
+
+.device-revoke {
+  color: var(--md-sys-color-error);
+}
+
+.device-revoke-confirm {
+  color: var(--md-sys-color-on-primary);
+}
+
+.device-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.device-logout-all {
+  color: var(--md-sys-color-error);
+}
+
+.device-logout-all-confirm {
+  color: var(--md-sys-color-on-primary);
+}
+
+.device-empty {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-14);
+}
+
+.device-error-block {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.device-notice {
+  margin: var(--space-3) 0 0;
+  color: var(--md-sys-color-primary);
+  font-size: var(--md-type-size-12);
+}
+
+.device-notice-error {
+  color: var(--md-sys-color-error);
+}

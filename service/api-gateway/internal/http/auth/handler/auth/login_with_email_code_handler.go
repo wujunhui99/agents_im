@@ -21,7 +21,7 @@ func LoginWithEmailCodeHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 			return
 		}
 
-		l := auth.NewLoginWithEmailCodeLogic(r.Context(), svcCtx)
+		l := auth.NewLoginWithEmailCodeLogic(auth.ClientMeta(r), svcCtx)
 		resp, err := l.LoginWithEmailCode(&req)
 		if err != nil {
 			httpx.ErrorCtx(r.Context(), w, err)

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/wujunhui99/agents_im/pkg/auth/token"
+	"github.com/wujunhui99/agents_im/pkg/middleware"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/auth/model"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/auth/svc"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
@@ -102,25 +103,60 @@ func (s *stubUserRPC) GetUserByID(_ context.Context, _ *userclient.GetUserByIDRe
 }
 
 type testSessionStore struct {
-	active map[string]string
+	active map[string]middleware.Session
 }
 
-func (s *testSessionStore) SetActive(_ context.Context, userID, device, jti string, _ time.Duration) error {
-	s.active[userID+"\x00"+device] = jti
+func newTestSessionStore() *testSessionStore {
+	return &testSessionStore{active: map[string]middleware.Session{}}
+}
+
+func (s *testSessionStore) Create(_ context.Context, session middleware.Session, _ time.Duration, _ int) error {
+	s.active[session.UserID+"\x00"+session.JTI] = session
 	return nil
 }
 
 func (s *testSessionStore) Validate(_ context.Context, userID, device, jti string) error {
-	if s.active[userID+"\x00"+device] != jti {
+	if _, ok := s.active[userID+"\x00"+jti]; !ok {
 		return status.Error(codes.Unauthenticated, "token session is not active")
 	}
 	return nil
 }
 
+func (s *testSessionStore) List(_ context.Context, userID string) ([]middleware.Session, error) {
+	sessions := make([]middleware.Session, 0)
+	for _, session := range s.active {
+		if session.UserID == userID {
+			sessions = append(sessions, session)
+		}
+	}
+	return sessions, nil
+}
+
+func (s *testSessionStore) Revoke(_ context.Context, userID, jti string) error {
+	key := userID + "\x00" + jti
+	if _, ok := s.active[key]; !ok {
+		return middleware.ErrSessionNotFound
+	}
+	delete(s.active, key)
+	return nil
+}
+
+func (s *testSessionStore) RevokeAll(_ context.Context, userID, keepJTI string) (int, error) {
+	revoked := 0
+	for key, session := range s.active {
+		if session.UserID != userID || session.JTI == keepJTI {
+			continue
+		}
+		delete(s.active, key)
+		revoked++
+	}
+	return revoked, nil
+}
+
 func newFlowSvc(creds model.AuthCredentialsModel, evs model.AuthEmailVerificationTokensModel, users userclient.User) *svc.ServiceContext {
 	return &svc.ServiceContext{
 		Tokens:             token.NewHMACTokenManager("test-secret", time.Hour),
-		Sessions:           &testSessionStore{active: map[string]string{}},
+		Sessions:           newTestSessionStore(),
 		Users:              users,
 		Credentials:        creds,
 		EmailVerifications: evs,
@@ -194,7 +230,9 @@ func TestValidateTokenRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}
-	if err := svcCtx.Sessions.SetActive(context.Background(), claims.UserID, claims.Device, claims.JTI, time.Hour); err != nil {
+	if err := svcCtx.Sessions.Create(context.Background(), middleware.Session{
+		UserID: claims.UserID, JTI: claims.JTI, Device: claims.Device,
+	}, time.Hour, 0); err != nil {
 		t.Fatalf("set active: %v", err)
 	}
 
@@ -213,7 +251,7 @@ func TestValidateTokenRejectsInactiveSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}
-	// 未 SetActive → 会话校验失败。
+	// 未 Create → 会话校验失败。
 	if _, err := NewValidateTokenLogic(context.Background(), svcCtx).ValidateToken(&auth.ValidateTokenRequest{Token: raw}); err == nil {
 		t.Fatal("validate without active session should fail")
 	}

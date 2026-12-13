@@ -157,6 +157,31 @@ routes:
     handler: auth.change_password
     auth: required
 
+  # ---- 登录设备 / 活跃会话（需登录；只能看/撤销自己的会话）----
+  # 列表返回当前账号的活跃会话与总数；revoke 用会话 id（jti），他人会话返回
+  # 404，避免探测。logout-all 默认撤销全部（含当前设备），keep_current=true
+  # 保留当前会话。撤销在下一次请求生效（边缘校验缓存 ≤3s，见 SessionCache）。
+  - id: auth-list-devices
+    method: GET
+    path: /auth/devices
+    kind: handler
+    handler: auth.list_devices
+    auth: required
+
+  - id: auth-revoke-device
+    method: DELETE
+    path: /auth/devices/:id
+    kind: handler
+    handler: auth.revoke_device
+    auth: required
+
+  - id: auth-logout-all
+    method: POST
+    path: /auth/logout-all
+    kind: handler
+    handler: auth.logout_all
+    auth: required
+
   # ---- agent auth（公开：注册/登录/验证/重置；凭证接口需登录）----
   - id: agent-register
     method: POST

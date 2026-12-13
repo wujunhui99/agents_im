@@ -46,7 +46,7 @@ func (l *RegisterLogic) Register(req *types.RegisterReq) (resp *types.AuthResp, 
 		Gender:                req.Gender,
 		BirthDate:             req.BirthDate,
 		Region:                req.Region,
-		Device:                req.Device,
+		Device:                defaultDevice(req.Device, clientUserAgent(l.ctx)),
 		LoginIp:               clientIP(l.ctx),
 	})
 	if err != nil {

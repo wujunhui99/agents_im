@@ -1,5 +1,5 @@
 import { ChangeEvent, FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { KeyRound, Laptop, Mail, MessageSquareWarning, Settings, ShieldCheck } from 'lucide-react';
+import { KeyRound, Mail, MessageSquareWarning, Settings, ShieldCheck } from 'lucide-react';
 import type { UserProfile, UserProfilePatch } from '../api/user';
 import type { ContactsApi } from '../api/contacts';
 import { createApiClient } from '../api/client';
@@ -13,6 +13,7 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { CreditTopUpCard } from '../components/CreditTopUpCard';
 import { AiHelperCard } from '../components/AiHelperCard';
+import { DeviceSessionsItem } from '../components/DeviceSessions';
 import { PasskeySecurityItem } from '../components/PasskeySecurityItem';
 import { ListCard } from '../components/ui/ListCard';
 import { RegionSelect } from '../components/RegionSelect';
@@ -310,16 +311,7 @@ export function MePage({
             </span>
           </li>
           <PasskeySecurityItem />
-          <li>
-            <span className="account-security-row-icon" aria-hidden="true"><Laptop size={17} /></span>
-            <span className="account-security-copy">
-              <strong>{t('me.security.devices')}</strong>
-              <span>{t('me.security.devicesPlaceholder')}</span>
-            </span>
-            <Button variant="outlined" size="small" disabled title={t('me.security.unavailable')}>
-              {t('me.security.logoutAll')}
-            </Button>
-          </li>
+          <DeviceSessionsItem onSignedOut={onLogout} />
         </ul>
       </Card>
 

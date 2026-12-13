@@ -37,7 +37,7 @@ func (l *LoginWithEmailCodeLogic) LoginWithEmailCode(req *types.LoginWithEmailCo
 	result, err := l.svcCtx.LoginAuthRPC.LoginWithEmailCode(l.ctx, &authpb.LoginWithEmailCodeRequest{
 		Email:   email,
 		Code:    code,
-		Device:  req.Device,
+		Device:  defaultDevice(req.Device, clientUserAgent(l.ctx)),
 		LoginIp: clientIP(l.ctx),
 	})
 	if err != nil {

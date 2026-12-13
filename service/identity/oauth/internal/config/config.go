@@ -52,6 +52,10 @@ type Config struct {
 	// normal human JWT, so the gateway/msg-gateway session check must see it.
 	SessionRedis appconfig.RedisConfig `json:",optional"`
 
+	// SessionMaxPerUser bounds the retained login sessions per account. It must
+	// match identity-rpc so social and password logins trim identically.
+	SessionMaxPerUser int `json:",default=20"`
+
 	// UserRPC is the identity-rpc user.v1.User client used to find/create human
 	// accounts and load their profile for the login response. Only required when
 	// Google login is configured.
@@ -140,6 +144,9 @@ func (c Config) Normalize() Config {
 	}
 	if c.AuthCodeTTL <= 0 {
 		c.AuthCodeTTL = 300
+	}
+	if c.SessionMaxPerUser <= 0 {
+		c.SessionMaxPerUser = 20
 	}
 	c.Google = c.Google.normalize()
 	c.GitHub = c.GitHub.normalize()

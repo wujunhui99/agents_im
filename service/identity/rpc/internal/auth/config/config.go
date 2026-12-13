@@ -11,6 +11,10 @@ import (
 type Config struct {
 	// TokenAuth 用于签发/校验 JWT 与计算会话过期时间。
 	TokenAuth commonconfig.JWTAuthConfig
+	// SessionMaxPerUser bounds the retained login sessions per account. New
+	// logins evict the oldest session once the bound is exceeded; the session
+	// being created is never evicted. 0 falls back to the store default (20).
+	SessionMaxPerUser int `json:",default=20"`
 	// auth 域仅 Postgres 持久化（退役 internal/auth 后无 memory 路径）。
 	DataSource string
 	// SessionRedis (not "Redis") avoids colliding with zrpc.RpcServerConf.Redis

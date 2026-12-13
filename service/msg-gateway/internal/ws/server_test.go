@@ -18,6 +18,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/gateway"
 	gatewayauth "github.com/wujunhui99/agents_im/pkg/gateway/auth"
 	"github.com/wujunhui99/agents_im/pkg/gateway/delivery"
+	"github.com/wujunhui99/agents_im/pkg/middleware"
 	"github.com/wujunhui99/agents_im/pkg/presence"
 	gwconfig "github.com/wujunhui99/agents_im/service/msg-gateway/internal/config"
 )
@@ -123,7 +124,9 @@ func TestWebSocketHandshakeRejectsInactiveSessionToken(t *testing.T) {
 		t.Fatalf("issue active token: %v", err)
 	}
 	// Only the active token's jti is registered, so the inactive one must be rejected.
-	if err := sessionStore.SetActive(context.Background(), activeClaims.UserID, activeClaims.Device, activeClaims.JTI, time.Hour); err != nil {
+	if err := sessionStore.Create(context.Background(), middleware.Session{
+		UserID: activeClaims.UserID, JTI: activeClaims.JTI, Device: activeClaims.Device,
+	}, time.Hour, 0); err != nil {
 		t.Fatalf("store active session: %v", err)
 	}
 
@@ -425,23 +428,54 @@ func newCommandTestServer() (*Server, *recordingDeliveryDispatcher) {
 }
 
 type testSessionStore struct {
-	active map[string]string
+	active map[string]middleware.Session
 }
 
 func newTestSessionStore() *testSessionStore {
-	return &testSessionStore{active: map[string]string{}}
+	return &testSessionStore{active: map[string]middleware.Session{}}
 }
 
-func (s *testSessionStore) SetActive(_ context.Context, userID, device, jti string, _ time.Duration) error {
-	s.active[userID+"\x00"+device] = jti
+func (s *testSessionStore) Create(_ context.Context, session middleware.Session, _ time.Duration, _ int) error {
+	s.active[session.UserID+"\x00"+session.JTI] = session
 	return nil
 }
 
 func (s *testSessionStore) Validate(_ context.Context, userID, device, jti string) error {
-	if s.active[userID+"\x00"+device] != jti {
+	if _, ok := s.active[userID+"\x00"+jti]; !ok {
 		return apperror.Unauthenticated("token session is not active")
 	}
 	return nil
+}
+
+func (s *testSessionStore) List(_ context.Context, userID string) ([]middleware.Session, error) {
+	sessions := make([]middleware.Session, 0)
+	for _, session := range s.active {
+		if session.UserID == userID {
+			sessions = append(sessions, session)
+		}
+	}
+	return sessions, nil
+}
+
+func (s *testSessionStore) Revoke(_ context.Context, userID, jti string) error {
+	key := userID + "\x00" + jti
+	if _, ok := s.active[key]; !ok {
+		return middleware.ErrSessionNotFound
+	}
+	delete(s.active, key)
+	return nil
+}
+
+func (s *testSessionStore) RevokeAll(_ context.Context, userID, keepJTI string) (int, error) {
+	revoked := 0
+	for key, session := range s.active {
+		if session.UserID != userID || session.JTI == keepJTI {
+			continue
+		}
+		delete(s.active, key)
+		revoked++
+	}
+	return revoked, nil
 }
 
 func dispatchSendCommand(t *testing.T, server *Server, userID string, requestID string, payload map[string]interface{}) responseFrame {

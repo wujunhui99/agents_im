@@ -32,7 +32,7 @@ func (l *AgentLoginLogic) AgentLogin(req *types.LoginReq) (*types.AuthResp, erro
 	result, err := l.svcCtx.AgentAuthRPC.LoginAgent(l.ctx, &authpb.LoginRequest{
 		Email:    req.Email,
 		Password: req.Password,
-		Device:   req.Device,
+		Device:   defaultDevice(req.Device, clientUserAgent(l.ctx)),
 		LoginIp:  clientIP(l.ctx),
 	})
 	if err != nil {

@@ -2,8 +2,9 @@
 //
 // 拆分后两个进程仍保持同一套会话语义：同一份 JWT 配置（各服务顶层 Auth）、
 // 同一个 Redis 会话存储（pkg/middleware.SessionStore）、同一条
-// 「验签 → 校验 jti 活跃会话」路径。因此一次登录换 jti 会同时让旧 token 的
-// HTTP 请求（api-gateway）与 WS 连接（msg-gateway）失效。
+// 「验签 → 校验 jti 活跃会话」路径。每个 jti 是一条独立会话：新登录不会踢掉
+// 旧登录，只有撤销某条会话（单设备退出 / 退出全部）才会让对应 jti 的后续
+// REST 请求与 WS 握手被拒绝；已建立的 WS 连接不会被主动断开。
 //
 // 两个入口：
 //   - HTTPMiddleware：api-gateway 的 REST 中间件，替代原先 go-zero
