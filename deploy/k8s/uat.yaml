@@ -242,6 +242,14 @@ spec:
           value: https://uat.agtim.xyz/auth/github/callback
         - name: GITHUB_COMPLETE_URL
           value: https://uat.agtim.xyz/auth/github/complete
+        # 下行推送目标必须是 UAT 自己的 gateway。生产与 UAT 同 namespace，
+        # 共享的 msg-gateway-headless 只选中 app=msg-gateway（生产 Pod），
+        # 若继续沿用，UAT 的 message_received 会被广播到生产 gateway：
+        # 该 Pod 不持有 UAT 用户的 WS 连接，只返回 routed/offline，RPC 仍然
+        # 成功，于是消息已落库、API 可拉取，但浏览器永远收不到实时帧。
+        # 该 env 在 resolveGatewayTarget 中优先于 yaml（见 msg-rpc servicecontext）。
+        - name: MESSAGES_GATEWAY_TARGET
+          value: msg-gateway-uat-headless.agents-im.svc.cluster.local:9101
         envFrom:
         - configMapRef:
             name: agents-im-config
@@ -684,6 +692,27 @@ spec:
   - name: http
     port: 8084
     targetPort: 8084
+---
+# UAT 专属下行推送 headless Service（gateway.v1 BatchPushEvents，9101）。
+#
+# 不能复用生产的 msg-gateway-headless：它的 selector 是 app=msg-gateway，
+# 只解析到生产 gateway Pod。UAT 的 msg-rpc 必须广播到持有 UAT 用户 WS 连接的
+# msg-gateway-uat。缺了这个 Service，推送会静默落到生产 gateway（只有
+# routed/offline，没有错误），表现为「回复已落库但页面不刷新」。
+apiVersion: v1
+kind: Service
+metadata:
+  name: msg-gateway-uat-headless
+  namespace: agents-im
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: msg-gateway-uat
+  ports:
+  - name: grpc
+    port: 9101
+    targetPort: 9101
 ---
 apiVersion: v1
 kind: Service

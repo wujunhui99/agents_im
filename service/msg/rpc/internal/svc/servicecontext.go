@@ -652,10 +652,18 @@ func (p gatewayPusher) PushBatch(ctx context.Context, events []pipeline.Event) e
 	return err
 }
 
-// resolveGatewayTarget 读取 gateway 下行推送目标：yaml 优先，env MESSAGES_GATEWAY_TARGET 兜底。
-// 两者都空时返回空串，由调用方 fail-loud（禁止静默默认值）。
+// resolveGatewayTarget 读取 gateway 下行推送目标：env MESSAGES_GATEWAY_TARGET
+// 优先，yaml 兜底。两者都空时返回空串，由调用方 fail-loud（禁止静默默认值）。
+//
+// env 优先是刻意的：同一套 etc/*.yaml 既用于生产也用于 UAT，UAT 的 configmap
+// 是服务端按 *-uat 改名后的副本，像 Gateway.Target 这种 DNS 值很容易在复制时
+// 漏改，继续指向生产 gateway。UAT 的 msg-rpc 一旦把下行推送广播到生产
+// gateway，recipient 只会在生产 Pod 上得到 routed/offline（RPC 仍成功），
+// 用户的 WS 连接却在 msg-gateway-uat 上，于是消息已落库、页面却收不到实时帧。
+// 把 env 作为权威覆盖后，每个环境的 Deployment 清单（deploy/k8s/uat.yaml）
+// 才是该环境推送目标的唯一真源，configmap 副本再次漂移也不会静默丢推送。
 func resolveGatewayTarget(cfg config.GatewayConfig) string {
-	return firstNonEmpty(strings.TrimSpace(os.ExpandEnv(cfg.Target)), strings.TrimSpace(os.Getenv("MESSAGES_GATEWAY_TARGET")))
+	return firstNonEmpty(strings.TrimSpace(os.Getenv("MESSAGES_GATEWAY_TARGET")), strings.TrimSpace(os.ExpandEnv(cfg.Target)))
 }
 
 // resolvePipelineConfig 解析进程内管道参数，env MESSAGES_PIPELINE_BUFFER /

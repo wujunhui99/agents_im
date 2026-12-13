@@ -895,6 +895,44 @@ for name, deployment in sorted(uat_deployments.items()):
         if isinstance(target, str) and target not in numbers:
             fail(f"Service/{name} (UAT) targetPort {target!r} is not a named containerPort")
 
+# UAT downlink push must target the UAT gateway, never the shared production
+# headless Service. Production and UAT share the agents-im namespace, and
+# msg-gateway-headless selects app=msg-gateway (production only). When UAT
+# msg-rpc reused it, every message_received was broadcast to the production
+# gateway, which holds no UAT WebSocket connection: it answers routed/offline,
+# the RPC still succeeds, and the UAT browser never gets a frame (message is
+# persisted and pullable, so it only shows up after a refresh). Keep an explicit
+# UAT headless Service plus the deployment-level env override that wins over the
+# server-side agents-im-etc-uat ConfigMap copy.
+uat_headless = uat_services.get("msg-gateway-uat-headless")
+uat_headless_spec = (uat_headless or {}).get("spec") or {}
+if uat_headless is None or uat_headless_spec.get("clusterIP") != "None":
+    fail("uat.yaml must define a clusterIP: None msg-gateway-uat-headless Service")
+if uat_headless_spec.get("publishNotReadyAddresses") is not True:
+    fail("msg-gateway-uat-headless must publish not-ready addresses for push fanout")
+if (uat_headless_spec.get("selector") or {}).get("app") != "msg-gateway-uat":
+    fail("msg-gateway-uat-headless must select app: msg-gateway-uat")
+if not any(
+    port.get("port") == 9101 and port.get("targetPort") == 9101
+    for port in uat_headless_spec.get("ports") or []
+):
+    fail("msg-gateway-uat-headless must expose 9101 -> 9101")
+
+uat_msg_rpc = uat_deployments["msg-rpc-uat"]
+uat_msg_rpc_env = {
+    item.get("name"): item.get("value")
+    for item in ((pod_spec(uat_msg_rpc).get("containers") or [{}])[0].get("env") or [])
+}
+uat_gateway_target = uat_msg_rpc_env.get("MESSAGES_GATEWAY_TARGET", "")
+if uat_gateway_target != "msg-gateway-uat-headless.agents-im.svc.cluster.local:9101":
+    fail(
+        "Deployment/msg-rpc-uat must set MESSAGES_GATEWAY_TARGET to "
+        "msg-gateway-uat-headless.agents-im.svc.cluster.local:9101, "
+        f"got {uat_gateway_target!r}"
+    )
+if "msg-gateway-headless" in uat_gateway_target:
+    fail("Deployment/msg-rpc-uat must not broadcast downlink pushes to the production gateway")
+
 # --- release ordering: migrations before rollouts, one Deployment at a time ---
 with open("scripts/deploy-k3s.sh", encoding="utf-8") as f:
     deploy_script = f.read()

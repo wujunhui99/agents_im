@@ -57,6 +57,20 @@ Server-side resources (not stored in git):
 - configmap `agents-im-etc-uat` (copy of `agents-im-etc` with `*-uat` RPC service names)
 - Cloudflare Tunnel ingress rule for `uat.agtim.xyz`
 
+⚠️ `agents-im-etc-uat` is a manual copy, and the **gateway downlink target is
+easy to get wrong**: `msg-rpc.yaml` must not keep the production
+`Gateway.Target: msg-gateway-headless…`, because that Service selects
+`app: msg-gateway` (production pods only). UAT WebSocket clients connect to
+`msg-gateway-uat`, so a broadcast to the production gateway is silently
+`routed/offline` and no realtime frame ever reaches the browser. `uat.yaml`
+already pins `MESSAGES_GATEWAY_TARGET=msg-gateway-uat-headless.agents-im.svc.cluster.local:9101`
+on `Deployment/msg-rpc-uat` (the env override wins over the ConfigMap since the
+agent-reply realtime fix), and `Service/msg-gateway-uat-headless` provides the
+UAT-only fanout endpoint. When (re)creating the ConfigMap, set the same value in
+`msg-rpc.yaml` so a rollback to an older image still routes UAT pushes
+correctly. `scripts/verify/verify-deploy-static.sh` fails if the Service or the
+env override disappears.
+
 The tunnel rule is in `/etc/cloudflared/config.yml` on the server; `uat.agtim.xyz`
 routes to `http://127.0.0.1:80` (Traefik), while production hosts use HTTPS origin.
 
