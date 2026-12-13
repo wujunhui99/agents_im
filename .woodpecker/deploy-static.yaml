@@ -30,10 +30,15 @@ steps:
       - rm -rf "$CI_WORKSPACE"
       - git init -q "$CI_WORKSPACE"
       - git -C "$CI_WORKSPACE" remote add origin https://github.com/wujunhui99/agents_im.git
-      - git -C "$CI_WORKSPACE" fetch --depth=1 origin "$CI_COMMIT_SHA"
+      # verify-deploy-static.sh runs the migration-immutability gate, which
+      # needs a base ref. Fetch the parent too so HEAD~1 exists in the shallow
+      # CI checkout.
+      - git -C "$CI_WORKSPACE" fetch --depth=2 origin "$CI_COMMIT_SHA"
       - git -C "$CI_WORKSPACE" checkout --detach FETCH_HEAD
   - name: deploy-static
     image: docker.m.daocloud.io/library/alpine:3.22
+    environment:
+      MIGRATION_IMMUTABILITY_BASE_REF: HEAD~1
     commands:
       # The verifier needs bash, git, ripgrep and Python + PyYAML; install the
       # smallest set on a stock Alpine base instead of a bespoke CI image.

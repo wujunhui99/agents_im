@@ -19,8 +19,18 @@ RUN --mount=type=cache,id=gomod,target=/go/pkg/mod go mod download
 COPY . .
 # Keep the existing -p=1 / GOMAXPROCS=1 single-worker behavior; only the module
 # and build caches become persistent.
+#
+# BuildKit injects OTEL_TRACES_EXPORTER / OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+# into every build container when its own tracing is enabled. The observability
+# tests assert the "enabled without an endpoint" error, so strip those ambient
+# vars or the test sees BuildKit's trace socket as a configured endpoint.
 RUN --mount=type=cache,id=gomod,target=/go/pkg/mod \
     --mount=type=cache,id=gobuild,target=/root/.cache/go-build \
+    env -u OTEL_TRACES_EXPORTER \
+        -u OTEL_EXPORTER_OTLP_TRACES_ENDPOINT \
+        -u OTEL_EXPORTER_OTLP_TRACES_PROTOCOL \
+        -u OTEL_EXPORTER_OTLP_ENDPOINT \
+        -u AGENTS_IM_OTLP_ENDPOINT \
     go test -p=1 ./pkg/... \
     && touch /tmp/pkg-test-ok
 
