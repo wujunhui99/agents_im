@@ -285,6 +285,32 @@
   font-size: var(--md-type-body-small);
 }
 
+/* ── Me 页统一水平 gutter ────────────────────────────────────────────────
+   一级 Card 只占满内容宽度，水平内边距统一由页面容器提供。
+   之前 .profile-card / .list-card 自带 12px margin，而 .ai-helper-card /
+   .account-security-card 没有，导致卡片左右边缘错开。保留 12px 作为
+   移动端 gutter（与原资料卡/积分卡一致），并让安全区在横屏刘海屏生效；
+   桌面端仍由 .content-area 的 padding 和 page-stack 的 max-width 限宽。 */
+.me-page {
+  padding-left: max(var(--md-space-3), env(safe-area-inset-left));
+  padding-right: max(var(--md-space-3), env(safe-area-inset-right));
+}
+
+.me-page .md-card {
+  margin-left: 0;
+  margin-right: 0;
+}
+
+.me-page .me-section-header {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.me-page > .logout-button {
+  margin-left: 0;
+  margin-right: 0;
+}
+
 .me-more-section {
   display: flex;
   flex-direction: column;
