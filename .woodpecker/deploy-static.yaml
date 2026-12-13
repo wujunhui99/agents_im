@@ -8,13 +8,9 @@ when:
     path:
       include:
         - "deploy/**"
-        - "scripts/verify/**"
-        - "scripts/ci/**"
-        - "scripts/deploy-k3s.sh"
-        - "scripts/services.json"
-        - "scripts/test-deploy-k3s.sh"
-        - "scripts/test-no-latest-images.sh"
-        - "scripts/detect-deploy-changes.py"
+        # The verifier asserts scripts/ci, scripts/dev, bootstrap and migration
+        # helpers, so every script change belongs here rather than in `shared`.
+        - "scripts/**"
         - ".drone.yml"
         - "Dockerfile"
         - "docker-compose.yml"
