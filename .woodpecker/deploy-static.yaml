@@ -1,0 +1,51 @@
+# Deploy/CI/middleware static checks. Kept out of `shared` so a deploy-only
+# change no longer recompiles and tests ./pkg/....
+#
+# `.woodpecker/**` stays with ci-config.yaml (YAML validation), so the two
+# workflows do not overlap.
+when:
+  - event: push
+    path:
+      include:
+        - "deploy/**"
+        - "scripts/verify/**"
+        - "scripts/ci/**"
+        - "scripts/deploy-k3s.sh"
+        - "scripts/services.json"
+        - "scripts/test-deploy-k3s.sh"
+        - "scripts/test-no-latest-images.sh"
+        - "scripts/detect-deploy-changes.py"
+        - ".drone.yml"
+        - "Dockerfile"
+        - "docker-compose.yml"
+        - "etc/**"
+        - "web/nginx/default.conf"
+        - "service/msg-gateway/main.go"
+
+skip_clone: true
+steps:
+  - name: checkout
+    image: docker.m.daocloud.io/alpine/git:v2.47.2
+    commands:
+      - rm -rf "$CI_WORKSPACE"
+      - git init -q "$CI_WORKSPACE"
+      - git -C "$CI_WORKSPACE" remote add origin https://github.com/wujunhui99/agents_im.git
+      - git -C "$CI_WORKSPACE" fetch --depth=1 origin "$CI_COMMIT_SHA"
+      - git -C "$CI_WORKSPACE" checkout --detach FETCH_HEAD
+  - name: deploy-static
+    image: docker.m.daocloud.io/library/alpine:3.22
+    commands:
+      # The verifier needs bash, git, ripgrep and Python + PyYAML; install the
+      # smallest set on a stock Alpine base instead of a bespoke CI image.
+      - sed -i 's#dl-cdn.alpinelinux.org#mirrors.aliyun.com#g' /etc/apk/repositories
+      - apk add --no-cache bash coreutils git grep ripgrep python3 py3-yaml
+      - bash scripts/verify/verify-deploy-static.sh
+    backend_options:
+      kubernetes:
+        resources:
+          requests:
+            cpu: 200m
+            memory: 256Mi
+          limits:
+            cpu: 1000m
+            memory: 1Gi

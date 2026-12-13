@@ -1,13 +1,14 @@
 when:
+  # Only changes that can alter `go test ./pkg/...` results. Deploy-only,
+  # Docker-only and shell-only changes are handled by deploy-static.yaml.
+  # `ci/pkg-test.Dockerfile` is the test recipe itself, so it must be included.
   - event: push
     path:
       include:
         - "pkg/**"
         - "go.mod"
         - "go.sum"
-        - "Dockerfile"
-        - "deploy/k8s/**"
-        - "scripts/**"
+        - "ci/pkg-test.Dockerfile"
 
 skip_clone: true
 steps:
@@ -19,18 +20,29 @@ steps:
       - git -C "$CI_WORKSPACE" remote add origin https://github.com/wujunhui99/agents_im.git
       - git -C "$CI_WORKSPACE" fetch --depth=1 origin "$CI_COMMIT_SHA"
       - git -C "$CI_WORKSPACE" checkout --detach FETCH_HEAD
+  # Run the tests through the persistent buildkitd so the `gomod` / `gobuild`
+  # cache mounts (same IDs as the backend image Dockerfile) survive pipelines.
+  # The step itself is only a thin buildctl client; the build runs in buildkitd.
   - name: shared-go-check
-    image: docker.m.daocloud.io/library/golang:1.25-alpine
+    image: moby/buildkit:v0.24.0
     environment:
-      GOMAXPROCS: "1"
+      BUILDKIT_HOST: tcp://buildkitd.ci.svc:1234
     commands:
-      - go test -p=1 ./pkg/...
+      - |
+        buildctl --addr "$BUILDKIT_HOST" build \
+          --frontend dockerfile.v0 \
+          --local context="$CI_WORKSPACE" \
+          --local dockerfile="$CI_WORKSPACE/ci" \
+          --opt filename=pkg-test.Dockerfile \
+          --opt target=pkg-test-result \
+          --progress plain \
+          --output type=local,dest=/tmp/pkg-test-out
     backend_options:
       kubernetes:
         resources:
           requests:
-            cpu: 500m
-            memory: 512Mi
+            cpu: 100m
+            memory: 128Mi
           limits:
-            cpu: 1500m
-            memory: 1536Mi
+            cpu: 1000m
+            memory: 512Mi

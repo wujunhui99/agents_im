@@ -180,6 +180,44 @@ kubectl -n ci exec buildkitd-0 -- \
 - PVC 20Gi，节点可用约 34GB，留有余量。
 - 不要删除 PVC 来做日常清理；只有需要完全冷缓存基准时才重建 PVC。
 
+### 4.1 shared `pkg` 测试缓存
+
+`shared` workflow 不再在临时 golang 容器里直接 `go test`，而是用
+`ci/pkg-test.Dockerfile` 通过同一个 buildkitd 构建：
+
+- `RUN --mount=type=cache,id=gomod,target=/go/pkg/mod` 和
+  `id=gobuild,target=/root/.cache/go-build` 与根 `Dockerfile` 的 backend
+  构建共用同一组 cache ID。backend 镜像构建预热过的 module/build cache
+  会被 shared 测试直接复用，反之亦然。
+- 两个 cache 都落在 20Gi 的 `buildkitd-cache` PVC（`/var/lib/buildkit`），
+  因此跨 pipeline、StatefulSet 重启都保留，不是一次性镜像层。
+- 容量/生命周期：PVC 20Gi、`storageClassName: local-path`、
+  `ReadWriteOnce`；buildkitd GC `reservedSpace=2GB`、`maxUsedSpace=15GB`、
+  `minFreeSpace=3GB`。只有显式删除 PVC 才会清空缓存。
+- 并发：buildkitd 单副本、单 OCI worker、`max-parallelism=1`，Woodpecker
+  agent 也只有一个 workflow 在跑。cache mount 由 buildkitd 串行调度，
+  不存在多个 job 同时写 `/go/pkg/mod` 的争用。即使将来放开并发，
+  Go 的 module cache 和 build cache 本身也是并发安全的（原子 rename +
+  内容寻址），最坏情况是重复下载/编译，不会损坏缓存。
+- 回滚：把 `.woodpecker/shared.yaml` 的 `shared-go-check` 恢复为
+  `image: golang:1.25-alpine` + `go test -p=1 ./pkg/...`，并删除
+  `ci/pkg-test.Dockerfile`。缓存 PVC 不需要动；需要立即释放空间时执行
+  `buildctl prune --keep-storage 2GB`。
+
+#### 为什么没有直接用 Woodpecker 的 step `volumes`
+
+Woodpecker v3.21 的 Kubernetes backend 会把 step `volumes` 当作 PVC
+挂载，但：
+
+1. 只有 `trusted.volumes=true` 的仓库才能使用 `volumes`；当前仓库
+   `trusted.volumes=false`（只有 server admin 能改）。
+2. 即使开启，Kubernetes backend 只为 pipeline 创建一个 workspace PVC，
+   并在 `DestroyWorkflow` 里删除；step 级 `volumes` 引用的是外部预建
+   PVC，需要额外的手工 PVC 生命周期管理，且 K8s backend 不支持
+   hostPath。
+
+因此这里复用已经存在的 BuildKit PVC，避免新增 PVC 和修改仓库信任级别。
+
 ## 5. 基准（真实实测）
 
 ### 5.1 方法
