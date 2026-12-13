@@ -203,6 +203,9 @@ kubectl -n ci exec buildkitd-0 -- \
   `image: golang:1.25-alpine` + `go test -p=1 ./pkg/...`，并删除
   `ci/pkg-test.Dockerfile`。缓存 PVC 不需要动；需要立即释放空间时执行
   `buildctl prune --keep-storage 2GB`。
+- 实测（2026-12-13）：旧 `shared` 在 pipeline 89 用了 5:41（日志 106 次
+  `go: downloading`）；改后 pipeline 94 的 `shared-go-check` 25s
+  （0 次下载，测试结果命中 cache）。
 
 #### 为什么没有直接用 Woodpecker 的 step `volumes`
 
