@@ -18,7 +18,7 @@ import (
 func newEmailCodeLoginSvc(accounts *directoryStub, emailVerifications *stubEmailVerifications, mailer *mailerStub) *svc.ServiceContext {
 	return &svc.ServiceContext{
 		Tokens:             token.NewHMACTokenManager("test-secret", time.Hour),
-		Sessions:           &testSessionStore{active: map[string]string{}},
+		Sessions:           newTestSessionStore(),
 		Users:              &stubUserRPC{},
 		Accounts:           accounts,
 		Credentials:        newStubCredentials(),

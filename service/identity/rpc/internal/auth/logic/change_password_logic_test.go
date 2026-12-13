@@ -62,7 +62,7 @@ func newChangePasswordTestSvc(t *testing.T, creds *changePasswordCredentials, gu
 	t.Helper()
 	return &svc.ServiceContext{
 		Tokens:        token.NewHMACTokenManager("test-secret", time.Hour),
-		Sessions:      &testSessionStore{active: map[string]string{}},
+		Sessions:      newTestSessionStore(),
 		Users:         &stubUserRPC{byID: &userclient.UserResponse{User: &userclient.UserEntity{UserId: "acct-1", PublicUserId: "usr_public_1", Email: "alice@example.test", DisplayName: "Alice", AccountType: "user"}}},
 		Credentials:   creds,
 		AccountsGuard: guard,

@@ -157,7 +157,7 @@ lookup 与验证之间邮箱被改掉时误标另一个地址。
 | 未验证邮箱抢注 | 仅 `email_verified=true` 才建号/绑定；本地未验证邮箱可用 Google 已验证邮箱自动验证 |
 | 绑定到 Agent | 类型化 human 查询 + 账号 kind 二次校验；identity 表只写人类账号 |
 | token 泄漏 | JWT 不进入 URL/日志；login code 短 TTL 且一次性；日志不打印 token/secret |
-| 会话不一致 | Google 登录写与密码登录相同的 `user_active_sessions:{userID}`（device=web） |
+| 会话不一致 | Google 登录与密码登录走同一 store：`auth_sessions:{userID}` 写 per-jti 记录，并双写 `user_active_sessions:{userID}` 兼容老 token；device 由 UA 推导（macos/windows/…），不再固定 `web` |
 
 JWT 增加可选 `auth_provider` claim（`google`）；旧 token 与密码 token 无该 claim，按
 password 语义处理，网关鉴权不依赖它。

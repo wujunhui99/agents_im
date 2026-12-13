@@ -60,7 +60,7 @@ func TestLoginWithEmailAgainstPostgres(t *testing.T) {
 
 	svcCtx := &svc.ServiceContext{
 		Tokens:      token.NewHMACTokenManager("integration-secret", time.Hour),
-		Sessions:    &testSessionStore{active: map[string]string{}},
+		Sessions:    newTestSessionStore(),
 		Credentials: model.NewAuthCredentialsModel(postgres.New(dsn)),
 		Users: &stubUserRPC{byID: &userclient.UserResponse{User: &userclient.UserEntity{
 			UserId:      accountID,

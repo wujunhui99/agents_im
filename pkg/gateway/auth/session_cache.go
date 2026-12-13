@@ -71,7 +71,7 @@ func (a *Authenticator) WithSessionCache(opts SessionCacheOptions) *Authenticato
 	return &cached
 }
 
-// cachedSessionStore decorates a middleware.SessionStore. SetActive is passed
+// cachedSessionStore decorates a middleware.SessionStore. Create is passed
 // through unchanged (a login must keep its old semantics); Validate consults the
 // positive cache first and only stores a successful Redis answer.
 type cachedSessionStore struct {
@@ -79,8 +79,8 @@ type cachedSessionStore struct {
 	cache *sessionValidityCache
 }
 
-func (s *cachedSessionStore) SetActive(ctx context.Context, userID, device, jti string, ttl time.Duration) error {
-	return s.next.SetActive(ctx, userID, device, jti, ttl)
+func (s *cachedSessionStore) Create(ctx context.Context, session middleware.Session, ttl time.Duration, maxPerUser int) error {
+	return s.next.Create(ctx, session, ttl, maxPerUser)
 }
 
 func (s *cachedSessionStore) Validate(ctx context.Context, userID, device, jti string) error {
@@ -96,6 +96,19 @@ func (s *cachedSessionStore) Validate(ctx context.Context, userID, device, jti s
 	}
 	s.cache.put(key)
 	return nil
+}
+
+// List and Revoke are not cached: management reads/revocations always hit Redis.
+func (s *cachedSessionStore) List(ctx context.Context, userID string) ([]middleware.Session, error) {
+	return s.next.List(ctx, userID)
+}
+
+func (s *cachedSessionStore) Revoke(ctx context.Context, userID, jti string) error {
+	return s.next.Revoke(ctx, userID, jti)
+}
+
+func (s *cachedSessionStore) RevokeAll(ctx context.Context, userID, keepJTI string) (int, error) {
+	return s.next.RevokeAll(ctx, userID, keepJTI)
 }
 
 func sessionCacheKey(userID, device, jti string) string {

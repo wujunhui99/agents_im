@@ -41,7 +41,7 @@ func (l *LoginLogic) Login(req *types.LoginReq) (resp *types.AuthResp, err error
 	result, err := l.svcCtx.AuthRPC.Login(l.ctx, &authpb.LoginRequest{
 		Email:    email,
 		Password: req.Password,
-		Device:   req.Device,
+		Device:   defaultDevice(req.Device, clientUserAgent(l.ctx)),
 		LoginIp:  clientIP(l.ctx),
 	})
 	if err != nil {

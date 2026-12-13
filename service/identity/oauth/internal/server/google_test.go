@@ -24,6 +24,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/auth/token"
 	appconfig "github.com/wujunhui99/agents_im/pkg/config"
+	"github.com/wujunhui99/agents_im/pkg/middleware"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/config"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/google"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/google/oidctest"
@@ -170,28 +171,67 @@ func (f *fakeUsers) SetAccountEmailVerified(_ context.Context, in *userclient.Se
 }
 
 type recordingSessions struct {
-	mu     sync.Mutex
-	active map[string]string
+	mu      sync.Mutex
+	active  map[string]middleware.Session
+	records []middleware.Session
 }
 
 func newRecordingSessions() *recordingSessions {
-	return &recordingSessions{active: map[string]string{}}
+	return &recordingSessions{active: map[string]middleware.Session{}}
 }
 
-func (s *recordingSessions) SetActive(_ context.Context, userID, device, jti string, _ time.Duration) error {
+func (s *recordingSessions) Create(_ context.Context, session middleware.Session, _ time.Duration, _ int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.active[userID+"|"+device] = jti
+	s.active[session.UserID+"|"+session.JTI] = session
+	s.records = append(s.records, session)
 	return nil
 }
 
 func (s *recordingSessions) Validate(_ context.Context, userID, device, jti string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.active[userID+"|"+device] != jti {
+	if _, ok := s.active[userID+"|"+jti]; !ok {
 		return errors.New("session is not active")
 	}
 	return nil
+}
+
+func (s *recordingSessions) List(_ context.Context, userID string) ([]middleware.Session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sessions := make([]middleware.Session, 0)
+	for _, session := range s.active {
+		if session.UserID == userID {
+			sessions = append(sessions, session)
+		}
+	}
+	return sessions, nil
+}
+
+func (s *recordingSessions) Revoke(_ context.Context, userID, jti string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := userID + "|" + jti
+	if _, ok := s.active[key]; !ok {
+		return middleware.ErrSessionNotFound
+	}
+	delete(s.active, key)
+	return nil
+}
+
+func (s *recordingSessions) RevokeAll(_ context.Context, userID, keepJTI string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	revoked := 0
+	for key, session := range s.active {
+		if session.UserID != userID || session.JTI == keepJTI {
+			continue
+		}
+		delete(s.active, key)
+		revoked++
+	}
+	return revoked, nil
 }
 
 type googleEnv struct {

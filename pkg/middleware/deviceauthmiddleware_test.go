@@ -14,30 +14,62 @@ import (
 )
 
 type testSessionStore struct {
-	active map[string]string
+	active map[string]Session
 }
 
 func newTestSessionStore() *testSessionStore {
-	return &testSessionStore{active: map[string]string{}}
+	return &testSessionStore{active: map[string]Session{}}
 }
 
-func (s *testSessionStore) SetActive(_ context.Context, userID, device, jti string, _ time.Duration) error {
-	s.active[userID+"\x00"+device] = jti
+func (s *testSessionStore) Create(_ context.Context, session Session, _ time.Duration, _ int) error {
+	s.active[session.UserID+"\x00"+session.JTI] = session
 	return nil
 }
 
 func (s *testSessionStore) Validate(_ context.Context, userID, device, jti string) error {
-	if s.active[userID+"\x00"+device] != jti {
+	session, ok := s.active[userID+"\x00"+jti]
+	if !ok || session.Device != device {
 		return apperror.Unauthenticated("token session is not active")
 	}
 	return nil
+}
+
+func (s *testSessionStore) List(_ context.Context, userID string) ([]Session, error) {
+	sessions := make([]Session, 0)
+	for _, session := range s.active {
+		if session.UserID == userID {
+			sessions = append(sessions, session)
+		}
+	}
+	return sessions, nil
+}
+
+func (s *testSessionStore) Revoke(_ context.Context, userID, jti string) error {
+	key := userID + "\x00" + jti
+	if _, ok := s.active[key]; !ok {
+		return ErrSessionNotFound
+	}
+	delete(s.active, key)
+	return nil
+}
+
+func (s *testSessionStore) RevokeAll(_ context.Context, userID, keepJTI string) (int, error) {
+	revoked := 0
+	for key, session := range s.active {
+		if session.UserID != userID || session.JTI == keepJTI {
+			continue
+		}
+		delete(s.active, key)
+		revoked++
+	}
+	return revoked, nil
 }
 
 func TestDeviceAuthMiddleware(t *testing.T) {
 	httpx.SetErrorHandlerCtx(response.GoZeroErrorHandlerCtx)
 
 	store := newTestSessionStore()
-	if err := store.SetActive(context.Background(), "usr_1", "web", "jti-active", time.Hour); err != nil {
+	if err := store.Create(context.Background(), Session{UserID: "usr_1", Device: "web", JTI: "jti-active"}, time.Hour, 0); err != nil {
 		t.Fatalf("set active: %v", err)
 	}
 

@@ -127,6 +127,9 @@ func run(configFile string) {
 	if err != nil {
 		log.Fatalf("build auth api context: %v", err)
 	}
+	// Login-device management talks to the raw store: only token validation goes
+	// through the positive cache, so a revoke is never served from stale state.
+	authCtx.SetSessions(sessionStore)
 	friendsCtx, err := friendssvc.NewServiceContext(c.Friends, httpAuth)
 	if err != nil {
 		log.Fatalf("build friends api context: %v", err)

@@ -20,9 +20,10 @@ const (
 	claimDevice    = "device_type"
 )
 
-// DeviceAuthMiddleware rejects requests whose token jti is no longer the active
-// session for its (user, device) pair. It runs AFTER go-zero's jwt middleware,
-// reading the user_id/session_id/device_type claims it injected into the context.
+// DeviceAuthMiddleware rejects requests whose token jti is no longer an active
+// session of the user (legacy tokens are matched through their device alias).
+// It runs AFTER go-zero's jwt middleware, reading the
+// user_id/session_id/device_type claims it injected into the context.
 type DeviceAuthMiddleware struct {
 	store SessionStore
 }

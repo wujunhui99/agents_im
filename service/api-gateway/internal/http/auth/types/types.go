@@ -328,3 +328,66 @@ type PasskeyRevokeResp struct {
 	Message string            `json:"message"`
 	Data    PasskeyRevokeData `json:"data"`
 }
+
+// ---- Login devices / active sessions ----
+//
+// 只返回用户自己的会话元数据（设备名/IP/UA/时间）。绝不返回 token、refresh
+// token 或任何签名材料；id 即会话的 jti，仅作为撤销句柄。
+
+type DeviceSessionData struct {
+	ID string `json:"id"`
+	// Device 是 JWT `device_type` claim 的粗粒度平台 token（macos/windows/...），
+	// 仅用于兼容旧客户端；展示请用 device_name。
+	Device       string `json:"device,optional"`
+	DeviceName   string `json:"device_name"`
+	IP           string `json:"ip,optional"`
+	UserAgent    string `json:"user_agent,optional"`
+	AuthProvider string `json:"auth_provider,optional"`
+	Current      bool   `json:"current"`
+	// created_at/last_seen_at 是 RFC3339 UTC；旧 token 兼容条目缺 created_at 时为空。
+	CreatedAt  string `json:"created_at,optional"`
+	LastSeenAt string `json:"last_seen_at,optional"`
+}
+
+type DeviceListData struct {
+	Total   int                 `json:"total"`
+	Devices []DeviceSessionData `json:"devices"`
+}
+
+type DeviceListResp struct {
+	Code    string         `json:"code"`
+	Message string         `json:"message"`
+	Data    DeviceListData `json:"data"`
+}
+
+type DeviceRevokeReq struct {
+	DeviceID string `path:"id"`
+}
+
+type DeviceRevokeData struct {
+	ID      string `json:"id"`
+	Revoked bool   `json:"revoked"`
+}
+
+type DeviceRevokeResp struct {
+	Code    string           `json:"code"`
+	Message string           `json:"message"`
+	Data    DeviceRevokeData `json:"data"`
+}
+
+// LogoutAllReq 默认撤销全部会话（含当前设备）；keep_current=true 时保留当前
+// 会话，用于「退出其它设备」。
+type LogoutAllReq struct {
+	KeepCurrent bool `json:"keep_current,optional"`
+}
+
+type LogoutAllData struct {
+	RevokedCount int  `json:"revoked_count"`
+	KeptCurrent  bool `json:"kept_current"`
+}
+
+type LogoutAllResp struct {
+	Code    string        `json:"code"`
+	Message string        `json:"message"`
+	Data    LogoutAllData `json:"data"`
+}

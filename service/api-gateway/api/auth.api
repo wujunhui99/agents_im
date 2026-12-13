@@ -322,6 +322,63 @@ type PasskeyRevokeResp {
 	Data    PasskeyRevokeData `json:"data"`
 }
 
+// ---- 登录设备 / 活跃会话 ----
+// 只返回会话元数据；id 是会话 jti，仅作撤销句柄，绝不返回 token 或 secret。
+
+type DeviceSessionData {
+	ID           string `json:"id"`
+	Device       string `json:"device,optional"`
+	DeviceName   string `json:"device_name"`
+	IP           string `json:"ip,optional"`
+	UserAgent    string `json:"user_agent,optional"`
+	AuthProvider string `json:"auth_provider,optional"`
+	Current      bool   `json:"current"`
+	CreatedAt    string `json:"created_at,optional"`
+	LastSeenAt   string `json:"last_seen_at,optional"`
+}
+
+type DeviceListData {
+	Total   int                 `json:"total"`
+	Devices []DeviceSessionData `json:"devices"`
+}
+
+type DeviceListResp {
+	Code    string         `json:"code"`
+	Message string         `json:"message"`
+	Data    DeviceListData `json:"data"`
+}
+
+type DeviceRevokeReq {
+	DeviceID string `path:"id"`
+}
+
+type DeviceRevokeData {
+	ID      string `json:"id"`
+	Revoked bool   `json:"revoked"`
+}
+
+type DeviceRevokeResp {
+	Code    string           `json:"code"`
+	Message string           `json:"message"`
+	Data    DeviceRevokeData `json:"data"`
+}
+
+// LogoutAllReq 默认撤销全部会话（含当前设备）；keep_current=true 保留当前会话。
+type LogoutAllReq {
+	KeepCurrent bool `json:"keep_current,optional"`
+}
+
+type LogoutAllData {
+	RevokedCount int  `json:"revoked_count"`
+	KeptCurrent  bool `json:"kept_current"`
+}
+
+type LogoutAllResp {
+	Code    string        `json:"code"`
+	Message string        `json:"message"`
+	Data    LogoutAllData `json:"data"`
+}
+
 @server (
 	group: auth
 )
@@ -346,6 +403,16 @@ service auth-api {
 
 	@handler changePassword
 	post /auth/password (ChangePasswordReq) returns (ChangePasswordResp)
+
+	// 登录设备：列表 / 单设备撤销 / 退出全部（均需 JWT；只能操作自己的会话）。
+	@handler listDevices
+	get /auth/devices returns (DeviceListResp)
+
+	@handler revokeDevice
+	delete /auth/devices/:id (DeviceRevokeReq) returns (DeviceRevokeResp)
+
+	@handler logoutAll
+	post /auth/logout-all (LogoutAllReq) returns (LogoutAllResp)
 
 	@handler agentRegister
 	post /agent/auth/register (AgentRegisterReq) returns (AgentRegisterResp)

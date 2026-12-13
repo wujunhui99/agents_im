@@ -13,24 +13,60 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/auth/token"
 	"github.com/wujunhui99/agents_im/pkg/config"
 	"github.com/wujunhui99/agents_im/pkg/ctxuser"
+	"github.com/wujunhui99/agents_im/pkg/middleware"
 	"github.com/wujunhui99/agents_im/pkg/response"
 )
 
-// fakeSessionStore keeps the active jti per (user, device), like the Redis store.
+// fakeSessionStore keeps independent sessions per jti, like the Redis store.
 type fakeSessionStore struct {
-	active map[string]string
+	active map[string]middleware.Session
 }
 
-func (s *fakeSessionStore) SetActive(_ context.Context, userID, device, jti string, _ time.Duration) error {
-	s.active[userID+"\x00"+device] = jti
+func newFakeSessionStore() *fakeSessionStore {
+	return &fakeSessionStore{active: map[string]middleware.Session{}}
+}
+
+func (s *fakeSessionStore) Create(_ context.Context, session middleware.Session, _ time.Duration, _ int) error {
+	s.active[session.UserID+"\x00"+session.JTI] = session
 	return nil
 }
 
 func (s *fakeSessionStore) Validate(_ context.Context, userID, device, jti string) error {
-	if s.active[userID+"\x00"+device] != jti {
+	if _, ok := s.active[userID+"\x00"+jti]; !ok {
 		return apperror.Unauthenticated("token session is not active")
 	}
 	return nil
+}
+
+func (s *fakeSessionStore) List(_ context.Context, userID string) ([]middleware.Session, error) {
+	sessions := make([]middleware.Session, 0)
+	for _, session := range s.active {
+		if session.UserID == userID {
+			sessions = append(sessions, session)
+		}
+	}
+	return sessions, nil
+}
+
+func (s *fakeSessionStore) Revoke(_ context.Context, userID, jti string) error {
+	key := userID + "\x00" + jti
+	if _, ok := s.active[key]; !ok {
+		return middleware.ErrSessionNotFound
+	}
+	delete(s.active, key)
+	return nil
+}
+
+func (s *fakeSessionStore) RevokeAll(_ context.Context, userID, keepJTI string) (int, error) {
+	revoked := 0
+	for key, session := range s.active {
+		if session.UserID != userID || session.JTI == keepJTI {
+			continue
+		}
+		delete(s.active, key)
+		revoked++
+	}
+	return revoked, nil
 }
 
 func testAuthConfig() config.JWTAuthConfig {
@@ -49,7 +85,7 @@ func issueToken(t *testing.T, userID, device string) (string, token.Claims) {
 }
 
 func TestAuthenticateRejectsStaleSession(t *testing.T) {
-	store := &fakeSessionStore{active: map[string]string{}}
+	store := newFakeSessionStore()
 	authenticator := New(testAuthConfig(), store)
 
 	_, activeClaims := issueToken(t, "usr_auth_1", "web")
@@ -57,7 +93,9 @@ func TestAuthenticateRejectsStaleSession(t *testing.T) {
 		raw, _ := issueToken(t, "usr_auth_1", "web")
 		return raw
 	}()
-	if err := store.SetActive(context.Background(), activeClaims.UserID, activeClaims.Device, activeClaims.JTI, time.Hour); err != nil {
+	if err := store.Create(context.Background(), middleware.Session{
+		UserID: activeClaims.UserID, JTI: activeClaims.JTI, Device: activeClaims.Device,
+	}, time.Hour, 0); err != nil {
 		t.Fatalf("set active session: %v", err)
 	}
 
@@ -70,10 +108,12 @@ func TestAuthenticateRejectsStaleSession(t *testing.T) {
 }
 
 func TestAuthenticateRequestReadsQueryTokenOnlyWhenAllowed(t *testing.T) {
-	store := &fakeSessionStore{active: map[string]string{}}
+	store := newFakeSessionStore()
 	authenticator := New(testAuthConfig(), store)
 	raw, claims := issueToken(t, "usr_auth_2", "web")
-	if err := store.SetActive(context.Background(), claims.UserID, claims.Device, claims.JTI, time.Hour); err != nil {
+	if err := store.Create(context.Background(), middleware.Session{
+		UserID: claims.UserID, JTI: claims.JTI, Device: claims.Device,
+	}, time.Hour, 0); err != nil {
 		t.Fatalf("set active session: %v", err)
 	}
 
@@ -92,10 +132,12 @@ func TestAuthenticateRequestReadsQueryTokenOnlyWhenAllowed(t *testing.T) {
 
 func TestHTTPMiddlewareInjectsClaimsAndRejectsStaleSession(t *testing.T) {
 	httpx.SetErrorHandlerCtx(response.GoZeroErrorHandlerCtx)
-	store := &fakeSessionStore{active: map[string]string{}}
+	store := newFakeSessionStore()
 	authenticator := New(testAuthConfig(), store)
 	raw, claims := issueToken(t, "usr_auth_3", "ios")
-	if err := store.SetActive(context.Background(), claims.UserID, claims.Device, claims.JTI, time.Hour); err != nil {
+	if err := store.Create(context.Background(), middleware.Session{
+		UserID: claims.UserID, JTI: claims.JTI, Device: claims.Device,
+	}, time.Hour, 0); err != nil {
 		t.Fatalf("set active session: %v", err)
 	}
 	handler := authenticator.HTTPMiddleware()(func(w http.ResponseWriter, r *http.Request) {

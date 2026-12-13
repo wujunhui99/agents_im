@@ -8,25 +8,26 @@ import (
 	"time"
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
+	"github.com/wujunhui99/agents_im/pkg/middleware"
 )
 
 // countingSessionStore is the Redis stand-in: it records how often Validate
 // actually left the process.
 type countingSessionStore struct {
 	mu     sync.Mutex
-	active map[string]string
+	active map[string]middleware.Session
 	calls  int
 	delay  time.Duration
 }
 
 func newCountingSessionStore() *countingSessionStore {
-	return &countingSessionStore{active: map[string]string{}}
+	return &countingSessionStore{active: map[string]middleware.Session{}}
 }
 
-func (s *countingSessionStore) SetActive(_ context.Context, userID, device, jti string, _ time.Duration) error {
+func (s *countingSessionStore) Create(_ context.Context, session middleware.Session, _ time.Duration, _ int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.active[userID+"\x00"+device] = jti
+	s.active[session.UserID+"\x00"+session.JTI] = session
 	return nil
 }
 
@@ -34,15 +35,52 @@ func (s *countingSessionStore) Validate(_ context.Context, userID, device, jti s
 	s.mu.Lock()
 	s.calls++
 	delay := s.delay
-	active := s.active[userID+"\x00"+device]
+	_, active := s.active[userID+"\x00"+jti]
 	s.mu.Unlock()
 	if delay > 0 {
 		time.Sleep(delay)
 	}
-	if active != jti {
+	if !active {
 		return apperror.Unauthenticated("token session is not active")
 	}
 	return nil
+}
+
+func (s *countingSessionStore) List(_ context.Context, userID string) ([]middleware.Session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sessions := make([]middleware.Session, 0)
+	for _, session := range s.active {
+		if session.UserID == userID {
+			sessions = append(sessions, session)
+		}
+	}
+	return sessions, nil
+}
+
+func (s *countingSessionStore) Revoke(_ context.Context, userID, jti string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := userID + "\x00" + jti
+	if _, ok := s.active[key]; !ok {
+		return middleware.ErrSessionNotFound
+	}
+	delete(s.active, key)
+	return nil
+}
+
+func (s *countingSessionStore) RevokeAll(_ context.Context, userID, keepJTI string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	revoked := 0
+	for key, session := range s.active {
+		if session.UserID != userID || session.JTI == keepJTI {
+			continue
+		}
+		delete(s.active, key)
+		revoked++
+	}
+	return revoked, nil
 }
 
 func (s *countingSessionStore) callCount() int {
@@ -64,7 +102,7 @@ func newCachedAuthenticator(t *testing.T, store *countingSessionStore, opts Sess
 func TestSessionCacheHitSkipsRedis(t *testing.T) {
 	ctx := context.Background()
 	store := newCountingSessionStore()
-	if err := store.SetActive(ctx, "usr_cache_1", "web", "jti_1", time.Hour); err != nil {
+	if err := store.Create(ctx, middleware.Session{UserID: "usr_cache_1", Device: "web", JTI: "jti_1"}, time.Hour, 0); err != nil {
 		t.Fatalf("set active: %v", err)
 	}
 	authenticator, cached := newCachedAuthenticator(t, store, SessionCacheOptions{TTL: time.Minute})
@@ -88,7 +126,7 @@ func TestSessionCacheHitSkipsRedis(t *testing.T) {
 func TestSessionCacheExpiryFallsBackToRedis(t *testing.T) {
 	ctx := context.Background()
 	store := newCountingSessionStore()
-	if err := store.SetActive(ctx, "usr_cache_2", "ios", "jti_2", time.Hour); err != nil {
+	if err := store.Create(ctx, middleware.Session{UserID: "usr_cache_2", Device: "ios", JTI: "jti_2"}, time.Hour, 0); err != nil {
 		t.Fatalf("set active: %v", err)
 	}
 	authenticator, cached := newCachedAuthenticator(t, store, SessionCacheOptions{TTL: 30 * time.Millisecond})
@@ -140,7 +178,7 @@ func TestSessionCacheConcurrentValidation(t *testing.T) {
 	ctx := context.Background()
 	store := newCountingSessionStore()
 	store.delay = time.Millisecond // widen the miss window on purpose
-	if err := store.SetActive(ctx, "usr_cache_4", "web", "jti_4", time.Hour); err != nil {
+	if err := store.Create(ctx, middleware.Session{UserID: "usr_cache_4", Device: "web", JTI: "jti_4"}, time.Hour, 0); err != nil {
 		t.Fatalf("set active: %v", err)
 	}
 	authenticator, cached := newCachedAuthenticator(t, store, SessionCacheOptions{TTL: time.Minute})
@@ -180,7 +218,7 @@ func TestSessionCacheBoundedLRU(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		user := fmt.Sprintf("usr_cache_%d", i)
 		jti := fmt.Sprintf("jti_%d", i)
-		if err := store.SetActive(ctx, user, "web", jti, time.Hour); err != nil {
+		if err := store.Create(ctx, middleware.Session{UserID: user, Device: "web", JTI: jti}, time.Hour, 0); err != nil {
 			t.Fatalf("set active %s: %v", user, err)
 		}
 		if err := authenticator.ValidateSession(ctx, user, "web", jti); err != nil {
@@ -214,7 +252,7 @@ func TestSessionCacheTTLIsCapped(t *testing.T) {
 func TestSessionCacheDisabledWithZeroTTL(t *testing.T) {
 	ctx := context.Background()
 	store := newCountingSessionStore()
-	if err := store.SetActive(ctx, "usr_cache_5", "web", "jti_5", time.Hour); err != nil {
+	if err := store.Create(ctx, middleware.Session{UserID: "usr_cache_5", Device: "web", JTI: "jti_5"}, time.Hour, 0); err != nil {
 		t.Fatalf("set active: %v", err)
 	}
 	authenticator := New(testAuthConfig(), store).WithSessionCache(SessionCacheOptions{TTL: 0})

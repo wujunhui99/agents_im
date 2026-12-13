@@ -161,7 +161,7 @@ func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	payload, err := s.issueSocialLogin(r.Context(), accountID, githubProvider, clientIP(r))
+	payload, err := s.issueSocialLogin(r.Context(), accountID, githubProvider, clientIP(r), r.UserAgent())
 	if err != nil {
 		s.logGitHub(r.Context(), "issue login for %s: %v", accountID, err)
 		s.redirectGitHubError(w, r, "login_failed")

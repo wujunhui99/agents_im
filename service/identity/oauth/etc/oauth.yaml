@@ -20,6 +20,9 @@ TokenAuth:
   AccessSecret: dev-jwt-secret-change-me
   AccessExpire: 86400
 
+# 与 identity-rpc 保持一致：每个账号的登录会话上限。
+SessionMaxPerUser: 20
+
 # Google 登录的账号查询/创建与资料读取经 identity-rpc 的 user.v1.User。
 UserRPC:
   Endpoints:
