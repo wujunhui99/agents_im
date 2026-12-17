@@ -81,7 +81,7 @@ service/agent/runtime/
 ### Eino usage point
 
 `internal/engine/eino` is the only package importing CloudWeGo Eino. It pins the
-stable `github.com/cloudwego/eino v0.8.13` ADK (`adk.ChatModelAgent` +
+stable `github.com/cloudwego/eino v0.9.24` ADK (`adk.ChatModelAgent` +
 `adk.Runner`), no alpha module. A `chatModel` adapter implements
 `model.BaseChatModel` over `internal/llm.Router`; usage (including cached tokens)
 is carried through `schema.ResponseMeta.Usage`. A custom `GenModelInput`
