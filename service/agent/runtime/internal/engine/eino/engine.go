@@ -1,7 +1,7 @@
 // Package eino implements the engine.Engine boundary with CloudWeGo Eino ADK.
 //
 // It pins the stable ADK API (adk.ChatModelAgent + adk.Runner) from
-// github.com/cloudwego/eino v0.8.x — no alpha module is imported. Eino sees
+// github.com/cloudwego/eino v0.9.24 — no alpha module is imported. Eino sees
 // only schema.Message and a BaseChatModel adapter over internal/llm; business
 // code never imports this package's Eino types.
 package eino
