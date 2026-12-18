@@ -199,6 +199,8 @@ var expectedEndpoints = []string{
 	"POST /admin/llm/providers/models",
 	"PUT /admin/llm/providers/:id",
 	"GET /admin/llm/token-stats",
+	"GET /admin/payment/router",
+	"PUT /admin/payment/router",
 }
 
 func TestDefaultRouteTableCoversEveryExistingEndpoint(t *testing.T) {

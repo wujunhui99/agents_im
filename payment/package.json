@@ -7,7 +7,7 @@
     "dev": "tsx src/server.ts",
     "setup": "tsx src/setup.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/amount.test.ts",
+    "test": "tsx --test src/amount.test.ts src/app.test.ts src/providers/*.test.ts",
     "setup:webhook": "tsx src/register-webhook.ts"
   },
   "dependencies": {

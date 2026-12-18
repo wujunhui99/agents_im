@@ -5,6 +5,9 @@ COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
 ARG VITE_API_BASE_URL=/api
+# Production default stays the existing agtim.xyz BFF. The UAT Woodpecker build
+# overrides this with the same-origin /payment-api (uat.agtim.xyz) so UAT
+# traffic never reaches the production payment BFF.
 ARG VITE_PAYMENT_API_URL=https://agtim.xyz/payment-api
 ARG WEB_ASSET_BASE=/
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL} \

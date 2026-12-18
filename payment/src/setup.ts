@@ -1,5 +1,7 @@
 import { TaxCategory } from "@waffo/pancake-ts";
-import { client, storeId } from "./client.js";
+import { createWaffoClient } from "./client.js";
+
+const { client, storeId } = createWaffoClient();
 
 const result = await client.graphql.query<{
   stores: Array<{ id: string; name: string; status: string }>;

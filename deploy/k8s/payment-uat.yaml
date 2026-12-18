@@ -1,0 +1,196 @@
+# UAT-only payment BFF + static payment router.
+#
+# Production keeps its existing Waffo deployment in deploy/k8s/payment.yaml;
+# this file is applied only to UAT. Public base URL:
+#   https://uat.agtim.xyz/payment-api
+# Traefik strips /payment-api before the request reaches payment-bff-uat.
+#
+# The router ConfigMap is the runtime control surface. Admin Console's payment
+# routing page (PUT /admin/payment/router) updates its provider key; the BFF
+# reads the mounted file on every checkout, so no restart is required.
+# Re-applying this manifest resets provider to the UAT default (creem).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agents-im-payment-router-uat
+  namespace: agents-im
+data:
+  provider: creem
+  strategy: single
+---
+# topups.json/events.json are the idempotency ledger. Production uses emptyDir
+# (an existing limitation); UAT must not lose webhook dedupe across a restart.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: payment-bff-uat-data
+  namespace: agents-im
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment-bff-uat
+  namespace: agents-im
+  labels:
+    app: payment-bff-uat
+spec:
+  replicas: 1
+  # Recreate (not RollingUpdate): the JSON ledger is a single ReadWriteOnce
+  # volume and two pods must never replay/write the same events concurrently.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: payment-bff-uat
+  template:
+    metadata:
+      labels:
+        app: payment-bff-uat
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: payment-bff
+          # Placeholder: the payment-bff UAT CI step runs
+          #   kubectl set image deploy/payment-bff-uat payment-bff=...:$CI_COMMIT_SHA
+          # after the merge into the UAT integration branch.
+          image: ghcr.io/wujunhui99/agents_im/payment-bff:test3
+          imagePullPolicy: IfNotPresent
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          env:
+            - name: AGENTS_IM_ENV
+              value: uat
+            - name: PORT
+              value: "8788"
+            - name: CORS_ORIGIN
+              value: https://uat.agtim.xyz
+            - name: SUCCESS_URL_UAT
+              value: https://uat.agtim.xyz/me/credit
+            # Never fall back to the production success URL if an unexpected
+            # Origin header reaches this BFF.
+            - name: SUCCESS_URL_PROD
+              value: https://uat.agtim.xyz/me/credit
+            - name: CREDIT_ADMIN_URL
+              value: http://credit-uat.agents-im.svc.cluster.local:8092
+            - name: CREDIT_ADMIN_URL_UAT
+              value: http://credit-uat.agents-im.svc.cluster.local:8092
+            - name: WAFFO_WEBHOOK_ENV
+              value: test
+            - name: PAYMENT_ROUTER_CONFIG_DIR
+              value: /config/payment-router
+            # Test API only. The Creem provider refuses any other host.
+            - name: CREEM_API_BASE_URL
+              value: https://test-api.creem.io
+            # Sandbox test-store product IDs (not secrets). The top-up product
+            # is the one-time template; the charge uses custom_price.
+            - name: CREEM_PRODUCT_ID
+              value: prod_7kIqNNihtiCS4WetADziqC
+            - name: CREEM_SUBSCRIPTION_STARTER_ID
+              value: prod_6bYg81epK4CM5iUlDx6iaS
+            - name: CREEM_SUBSCRIPTION_PRO_ID
+              value: prod_6nhQUeXbyzcQS5oeSmeqii
+          envFrom:
+            - configMapRef:
+                name: agents-im-config
+            - secretRef:
+                name: creem-uat
+            - secretRef:
+                name: waffo-pancake
+            # Last source wins for duplicate keys: the UAT CREDIT_ADMIN_TOKEN
+            # overrides any production token that may live in waffo-pancake.
+            - secretRef:
+                name: agents-im-secrets-uat
+          ports:
+            - name: http
+              containerPort: 8788
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+            - name: payment-router
+              mountPath: /config/payment-router
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: payment-bff-uat-data
+        - name: payment-router
+          configMap:
+            name: agents-im-payment-router-uat
+            items:
+              - key: provider
+                path: provider
+              - key: strategy
+                path: strategy
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment-bff-uat
+  namespace: agents-im
+spec:
+  selector:
+    app: payment-bff-uat
+  ports:
+    - name: http
+      port: 8788
+      targetPort: http
+---
+# The production payment ingress (deploy/k8s/payment.yaml) stays untouched.
+# This separate UAT ingress only serves uat.agtim.xyz/payment-api.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: payment-uat-strip
+  namespace: agents-im
+spec:
+  stripPrefix:
+    prefixes:
+      - /payment-api
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: agents-im-uat-payment
+  namespace: agents-im
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: agents-im-payment-uat-strip@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: uat.agtim.xyz
+      http:
+        paths:
+          - path: /payment-api
+            pathType: Prefix
+            backend:
+              service:
+                name: payment-bff-uat
+                port:
+                  number: 8788

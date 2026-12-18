@@ -11,6 +11,8 @@ import {
   type AdminFeedback,
   type AdminLLMProvider,
   type AdminLLMProviderSaveResponse,
+  type AdminPaymentProvider,
+  type AdminPaymentRouterState,
   type AdminSecretDetail,
   type AdminSecretSummary,
   type AdminTestAccountCreateResponse,
@@ -28,7 +30,7 @@ import {
 } from '../api/media';
 import { getLocale, useI18n, type TFunction } from '../i18n';
 
-type AdminView = 'dashboard' | 'conversation' | 'users' | 'feedback' | 'config' | 'llm' | 'tokens';
+type AdminView = 'dashboard' | 'conversation' | 'users' | 'feedback' | 'config' | 'llm' | 'payment' | 'tokens';
 
 type FeedbackAttachment = {
   mediaId: string;
@@ -61,6 +63,7 @@ const navItems: Array<{ key: AdminView; labelKey: string }> = [
   { key: 'feedback', labelKey: 'admin.nav.feedback' },
   { key: 'config', labelKey: 'admin.nav.config' },
   { key: 'llm', labelKey: 'admin.nav.llm' },
+  { key: 'payment', labelKey: 'admin.nav.paymentRouter' },
   { key: 'tokens', labelKey: 'admin.nav.tokens' },
 ];
 
@@ -134,6 +137,13 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
   const [tokenStatsFrom, setTokenStatsFrom] = useState(() => dayString(new Date()));
   const [tokenStatsTo, setTokenStatsTo] = useState(() => dayString(new Date()));
   const [tokenStatsGroupBy, setTokenStatsGroupBy] = useState<AdminTokenStatsGroupBy>('provider');
+  const [paymentRouter, setPaymentRouter] = useState<AdminPaymentRouterState | null>(null);
+  const [paymentRouterSelection, setPaymentRouterSelection] = useState<AdminPaymentProvider | ''>('');
+  const [paymentRouterLoading, setPaymentRouterLoading] = useState(false);
+  const [paymentRouterLoaded, setPaymentRouterLoaded] = useState(false);
+  const [paymentRouterSaving, setPaymentRouterSaving] = useState(false);
+  const [paymentRouterError, setPaymentRouterError] = useState('');
+  const [paymentRouterNotice, setPaymentRouterNotice] = useState('');
 
   // 页面标题跟随当前管理页，便于浏览器多标签与自动化区分。
   useEffect(() => {
@@ -222,6 +232,9 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
     }
     if (activeView === 'llm' && !llmLoaded && !llmLoading) {
       void loadLLMProviders();
+    }
+    if (activeView === 'payment' && !paymentRouterLoaded && !paymentRouterLoading) {
+      void loadPaymentRouter();
     }
     if (activeView === 'tokens' && !tokenStatsLoaded && !tokenStatsLoading) {
       void loadTokenStats();
@@ -392,6 +405,9 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
     }
     if (view === 'llm' && !llmLoaded && !llmLoading) {
       void loadLLMProviders();
+    }
+    if (view === 'payment' && !paymentRouterLoaded && !paymentRouterLoading) {
+      void loadPaymentRouter();
     }
     if (view === 'tokens' && !tokenStatsLoaded && !tokenStatsLoading) {
       void loadTokenStats();
@@ -613,6 +629,45 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
     }
   }
 
+  async function loadPaymentRouter() {
+    setPaymentRouterLoading(true);
+    setPaymentRouterError('');
+    setPaymentRouterNotice('');
+    try {
+      const data = await api.getPaymentRouter();
+      setPaymentRouter(data);
+      setPaymentRouterSelection(
+        data.provider || data.availableProviders[0] || '',
+      );
+      setPaymentRouterLoaded(true);
+    } catch (error) {
+      setPaymentRouterError(errorMessage(error, t('admin.paymentRouter.error.load')));
+    } finally {
+      setPaymentRouterLoading(false);
+    }
+  }
+
+  async function savePaymentRouter(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!paymentRouterSelection) {
+      setPaymentRouterError(t('admin.paymentRouter.error.select'));
+      return;
+    }
+    setPaymentRouterSaving(true);
+    setPaymentRouterError('');
+    setPaymentRouterNotice('');
+    try {
+      const data = await api.updatePaymentRouter({ provider: paymentRouterSelection });
+      setPaymentRouter(data);
+      setPaymentRouterSelection(data.provider || paymentRouterSelection);
+      setPaymentRouterNotice(t('admin.paymentRouter.saved', { provider: data.provider }));
+    } catch (error) {
+      setPaymentRouterError(errorMessage(error, t('admin.paymentRouter.error.save')));
+    } finally {
+      setPaymentRouterSaving(false);
+    }
+  }
+
   function setTokenPreset(days: number) {
     const today = new Date();
     const from = new Date(today);
@@ -759,6 +814,19 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
               void loadTokenStats();
             },
           })}
+        {activeView === 'payment' &&
+          renderPaymentRouter({
+            t,
+            state: paymentRouter,
+            selection: paymentRouterSelection,
+            setSelection: setPaymentRouterSelection,
+            loading: paymentRouterLoading,
+            saving: paymentRouterSaving,
+            error: paymentRouterError,
+            notice: paymentRouterNotice,
+            onReload: loadPaymentRouter,
+            onSubmit: savePaymentRouter,
+          })}
         {activeView === 'feedback' &&
           renderFeedback({
             t,
@@ -795,6 +863,9 @@ function initialAdminViewFromPath(): AdminView {
   }
   if (pathname === '/admin/llm' || pathname.startsWith('/admin/llm/')) {
     return 'llm';
+  }
+  if (pathname === '/admin/payment' || pathname.startsWith('/admin/payment/')) {
+    return 'payment';
   }
   if (pathname === '/admin/tokens' || pathname.startsWith('/admin/tokens/')) {
     return 'tokens';
@@ -1948,6 +2019,111 @@ function renderLLM({
             </div>
           ))}
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+function renderPaymentRouter({
+  t,
+  state,
+  selection,
+  setSelection,
+  loading,
+  saving,
+  error,
+  notice,
+  onReload,
+  onSubmit,
+}: {
+  t: TFunction;
+  state: AdminPaymentRouterState | null;
+  selection: AdminPaymentProvider | '';
+  setSelection: (provider: AdminPaymentProvider) => void;
+  loading: boolean;
+  saving: boolean;
+  error: string;
+  notice: string;
+  onReload: () => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+}) {
+  const providers: AdminPaymentProvider[] =
+    state?.availableProviders?.length ? state.availableProviders : ['creem', 'waffo'];
+  return (
+    <div className="admin-page admin-payment-router-page">
+      <header className="admin-page-header">
+        <div>
+          <h2>{t('admin.paymentRouter.title')}</h2>
+          <p className="admin-page-copy">{t('admin.paymentRouter.description')}</p>
+        </div>
+        <button type="button" className="admin-secondary-button" onClick={onReload} disabled={loading || saving}>
+          <RefreshCw aria-hidden="true" size={16} />
+          {t('admin.paymentRouter.reload')}
+        </button>
+      </header>
+
+      {notice ? <p className="admin-status" role="status">{notice}</p> : null}
+      {error ? <p className="admin-error" role="alert">{error}</p> : null}
+      {loading ? <p className="admin-status">{t('admin.paymentRouter.loading')}</p> : null}
+
+      {state ? (
+        <>
+          <section className="admin-detail-panel" aria-label={t('admin.paymentRouter.currentAria')}>
+            <div className="admin-config-kv-list" role="table">
+              <div className="admin-config-kv-row" role="row">
+                <span role="cell">{t('admin.paymentRouter.current')}</span>
+                <code role="cell">{state.provider || '—'}</code>
+              </div>
+              <div className="admin-config-kv-row" role="row">
+                <span role="cell">{t('admin.paymentRouter.strategy')}</span>
+                <code role="cell">{state.strategy || '—'}</code>
+              </div>
+              <div className="admin-config-kv-row" role="row">
+                <span role="cell">{t('admin.paymentRouter.configMap')}</span>
+                <code role="cell">{state.configMap || '—'}</code>
+              </div>
+            </div>
+          </section>
+
+          <form className="admin-llm-form" onSubmit={onSubmit}>
+            <div role="radiogroup" aria-label={t('admin.paymentRouter.selectLabel')}>
+              <p className="admin-field-hint">{t('admin.paymentRouter.selectLabel')}</p>
+              {providers.map((provider) => (
+                <label className="admin-checkbox admin-payment-router-option" key={provider}>
+                  <input
+                    type="radio"
+                    name="payment-router-provider"
+                    value={provider}
+                    checked={selection === provider}
+                    onChange={() => setSelection(provider)}
+                    disabled={saving}
+                  />
+                  <span>
+                    {t(`admin.paymentRouter.provider.${provider}`)}
+                    <small className="admin-field-hint">
+                      {t(`admin.paymentRouter.provider.${provider}.detail`)}
+                    </small>
+                  </span>
+                </label>
+              ))}
+            </div>
+            <div className="admin-form-actions">
+              <button
+                type="submit"
+                className="admin-primary-button"
+                disabled={saving || !selection || selection === state.provider}
+              >
+                {saving ? t('admin.paymentRouter.saving') : t('admin.paymentRouter.save')}
+              </button>
+              <span className="admin-field-hint">{t('admin.paymentRouter.hotReloadHint')}</span>
+            </div>
+          </form>
+          <p className="admin-field-hint">{t('admin.paymentRouter.testOnlyNote')}</p>
+        </>
+      ) : null}
+
+      {!loading && !state && !error ? (
+        <p className="admin-status">{t('admin.paymentRouter.notConfigured')}</p>
       ) : null}
     </div>
   );

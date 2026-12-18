@@ -71,6 +71,10 @@ type ServiceContext struct {
 	LLMRuntimeDeployment string
 	LLMRuntimeContainer  string
 	LLMRuntimeConfigMap  string
+	// PaymentRouterConfigMap is the non-secret ConfigMap the Admin payment
+	// router control reads/updates. UAT defaults to agents-im-payment-router-uat;
+	// production defaults to agents-im-payment-router (not writable by RBAC).
+	PaymentRouterConfigMap string
 }
 
 func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceContext, error) {
@@ -134,6 +138,10 @@ func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceCon
 		LLMRuntimeDeployment: envOr("ADMIN_LLM_RUNTIME_DEPLOYMENT", defaultRuntimeName("agent-runtime")),
 		LLMRuntimeContainer:  envOr("ADMIN_LLM_RUNTIME_CONTAINER", "agent-runtime"),
 		LLMRuntimeConfigMap:  envOr("ADMIN_LLM_RUNTIME_CONFIGMAP", defaultRuntimeName("agent-runtime")),
+		PaymentRouterConfigMap: envOr(
+			"ADMIN_PAYMENT_ROUTER_CONFIGMAP",
+			defaultRuntimeName("agents-im-payment-router"),
+		),
 	}, nil
 }
 

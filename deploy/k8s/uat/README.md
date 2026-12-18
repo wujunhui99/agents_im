@@ -74,6 +74,71 @@ env override disappears.
 The tunnel rule is in `/etc/cloudflared/config.yml` on the server; `uat.agtim.xyz`
 routes to `http://127.0.0.1:80` (Traefik), while production hosts use HTTPS origin.
 
+## UAT payment BFF and static MoR router
+
+UAT has its own `payment-bff-uat` workload and endpoint
+`https://uat.agtim.xyz/payment-api` (Traefik strips `/payment-api`). Never
+point UAT browser traffic at the production BFF (`agtim.xyz/payment-api`).
+
+`deploy/k8s/payment-uat.yaml` owns:
+
+- `ConfigMap/agents-im-payment-router-uat` (`provider: creem`,
+  `strategy: single`);
+- `PersistentVolumeClaim/payment-bff-uat-data` (1 Gi, `local-path`) for
+  `topups.json` / `events.json` idempotency state;
+- `Deployment/payment-bff-uat` (Recreate, single writer), `Service` and the
+  `agents-im-uat-payment` Ingress + `payment-uat-strip` Middleware;
+- env wiring for both providers: `creem-uat` (CREEM_API_KEY,
+  CREEM_WEBHOOK_SECRET), `waffo-pancake`, `agents-im-secrets-uat`, and UAT
+  `CREDIT_ADMIN_URL` = `http://credit-uat.agents-im.svc.cluster.local:8092`.
+  Creem uses only `https://test-api.creem.io`; the provider refuses live URLs.
+
+Server-side UAT-only secret (never commit):
+
+```bash
+kubectl -n agents-im create secret generic creem-uat \
+  --from-literal=CREEM_API_KEY=creem_test_... \
+  --from-literal=CREEM_WEBHOOK_SECRET=whsec_...
+```
+
+Apply once with `kubectl apply -f deploy/k8s/payment-uat.yaml` (plus
+`deploy/k8s/rbac.yaml` and `deploy/k8s/ingress-uat.yaml`). Re-applying
+`payment-uat.yaml` resets the router ConfigMap default to `creem`; normal
+provider switches happen at runtime instead.
+
+Admin Console → 支付路由 (`/admin/payment`) calls
+`GET`/`PUT /admin/payment/router` on `api-gateway-uat`. The gateway merges
+`provider`/`strategy` into `agents-im-payment-router-uat`; RBAC only allows
+updating that UAT ConfigMap (production's `agents-im-payment-router` is not
+writable). The BFF reads the ConfigMap volume files on every checkout, so the
+next checkout uses the new provider without a restart. Webhooks stay
+provider-specific: `/api/payments/webhook` (Waffo) and
+`/api/payments/webhook/creem` (Creem), so checkouts started before a switch
+still complete via their original provider.
+
+The UAT web CI build passes `VITE_PAYMENT_API_URL=/payment-api` and the client
+calls `/api/payments/checkout` / `/api/payments/subscription` beneath it (the
+production build keeps its `https://agtim.xyz/payment-api` default;
+`deploy/k8s/payment.yaml` (production Waffo) was not changed).
+`.woodpecker/payment-bff.yaml` builds only
+on `feat/agent-runtime-llm-admin` and deploys only `payment-bff-uat` after
+merge; production `payment-bff` stays build-only.
+
+Creem sandbox/test-store objects registered for UAT (IDs are not secrets):
+store `sto_40KwtHXozQ5yA7FobAeuM9`, top-up `prod_7kIqNNihtiCS4WetADziqC`,
+starter `prod_6bYg81epK4CM5iUlDx6iaS`, pro `prod_6nhQUeXbyzcQS5oeSmeqii`,
+webhook `wh_test_5g2InW71uGm7h46QRFeCNr` → `checkout.completed` +
+`subscription.paid` at
+`https://uat.agtim.xyz/payment-api/api/payments/webhook/creem` (test mode).
+The sandbox is unclaimed and expires `2026-12-25T16:45:05Z`; the claim token is
+only in `~/.creem/sandbox.json` and must be claimed at
+<https://creem.io/claim> before then.
+
+Rollback: switch back to Waffo in Admin Console (or merge
+`{"data":{"provider":"waffo"}}` into the ConfigMap); the next checkout uses
+Waffo with no restart. A code rollback is `kubectl set image
+deploy/payment-bff-uat ...` to a previous tag.
+
 ## Rollout strategy
 
 Every `*-uat` Deployment is `RollingUpdate` with `maxUnavailable: 0`,
@@ -81,6 +146,9 @@ Every `*-uat` Deployment is `RollingUpdate` with `maxUnavailable: 0`,
 `preStop: sleep 5` hook, and none uses `hostNetwork`. A UAT release therefore
 starts the replacement pod, waits for `/readyz` (or the gRPC/TCP readiness
 probe) and only then removes the old pod; Service endpoints never reach zero.
+The new `payment-bff-uat` is the deliberate exception: it is `Recreate` because
+its JSON ledger is a single-writer `ReadWriteOnce` PVC (two pods must never
+write the same events file concurrently).
 
 Apply/roll one UAT workload at a time on the 2C4G node (a surge adds one pod):
 

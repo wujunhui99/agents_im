@@ -7,6 +7,7 @@ when:
       include:
         - "web/**"
         - "deploy/web/**"
+        - "deploy/k8s/ci/web.Dockerfile"
         - "deploy/k8s/web-uat.yaml"
         - "deploy/k8s/ingress-uat.yaml"
 
@@ -39,6 +40,7 @@ steps:
           --local context="$CI_WORKSPACE" \
           --local dockerfile="$CI_WORKSPACE/deploy/k8s/ci" \
           --opt filename=web.Dockerfile \
+          --opt build-arg:VITE_PAYMENT_API_URL=/payment-api \
           --output "type=image,name=$ZOT_REGISTRY/agents-im/web:$CI_COMMIT_SHA,push=true,registry.insecure=true,oci-mediatypes=true"
     backend_options:
       kubernetes:

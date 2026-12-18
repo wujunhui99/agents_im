@@ -172,4 +172,32 @@ describe('admin API adapter', () => {
     });
     await expect(api.getDashboard()).rejects.toBeInstanceOf(ApiError);
   });
+
+  it('reads and updates the payment router through admin routes', async () => {
+    const requested: string[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      requested.push(`${init?.method ?? 'GET'} ${fetchPath(input)}`);
+      return jsonResponse({
+        code: 'OK',
+        message: 'ok',
+        data: {
+          provider: 'creem',
+          strategy: 'single',
+          configMap: 'agents-im-payment-router-uat',
+          configured: true,
+          availableProviders: ['creem', 'waffo'],
+        },
+      });
+    });
+    const api = createAdminApi(createApiClient({ fetchImpl }));
+
+    await api.getPaymentRouter();
+    await api.updatePaymentRouter({ provider: 'waffo' });
+
+    expect(requested).toEqual([
+      'GET /admin/payment/router',
+      'PUT /admin/payment/router',
+    ]);
+    expect(JSON.parse(String(fetchImpl.mock.calls[1]?.[1]?.body))).toEqual({ provider: 'waffo' });
+  });
 });

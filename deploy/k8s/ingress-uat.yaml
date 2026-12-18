@@ -202,6 +202,22 @@ spec:
             name: web-uat
             port:
               number: 80
+      - path: /admin/payment/router
+        pathType: Prefix
+        backend:
+          service:
+            name: api-gateway-uat
+            port:
+              number: 8080
+      # Longest-prefix matching keeps /admin/payment/router on api-gateway while
+      # /admin/payment renders the Admin Console from web-uat.
+      - path: /admin/payment
+        pathType: Prefix
+        backend:
+          service:
+            name: web-uat
+            port:
+              number: 80
       - path: /groups
         pathType: Prefix
         backend:

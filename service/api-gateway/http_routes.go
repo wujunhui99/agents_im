@@ -206,6 +206,8 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 		{"admin.list_llm_models", admin.ListLLMModelsHandler(adminCtx)},
 		{"admin.update_llm_provider", admin.UpdateLLMProviderHandler(adminCtx)},
 		{"admin.llm_token_stats", admin.LLMTokenStatsHandler(adminCtx)},
+		{"admin.get_payment_router", admin.GetPaymentRouterHandler(adminCtx)},
+		{"admin.update_payment_router", admin.UpdatePaymentRouterHandler(adminCtx)},
 
 		// media domain: upload/download lifecycle (auth) + public avatar redirect.
 		{"media.create_upload_intent", mediahandler.CreateUploadIntentHandler(mediaCtx)},

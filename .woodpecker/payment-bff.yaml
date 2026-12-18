@@ -1,9 +1,16 @@
 when:
   - event: push
+    # UAT 集成分支才自动构建/部署；feature 分支 push 不触发共享单节点构建。
+    # 合并后由 deploy-uat 发布 payment-bff-uat，生产 payment-bff 不自动部署。
+    branch: feat/agent-runtime-llm-admin
     path:
       include:
         - "payment/**"
         - "deploy/k8s/payment.yaml"
+        - "deploy/k8s/payment-uat.yaml"
+        - "deploy/k8s/rbac.yaml"
+        - "deploy/k8s/ingress-uat.yaml"
+        - ".woodpecker/payment-bff.yaml"
 
 skip_clone: true
 steps:
@@ -46,4 +53,17 @@ steps:
           limits:
             cpu: 1000m
             memory: 512Mi
-  # No automatic deploy: payment-bff is shared with production and has no UAT workload.
+  # Production is still build-only: payment-bff (deploy/k8s/payment.yaml) is not
+  # deployed automatically. Only the separate UAT workload is rolled here.
+  - name: deploy-uat
+    image: docker.m.daocloud.io/alpine/k8s:1.31.4
+    environment:
+      KUBECONFIG_B64:
+        from_secret: kubeconfig
+    commands:
+      - printf '%s' "$KUBECONFIG_B64" | base64 -d > /tmp/kubeconfig
+      - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im set image deploy/payment-bff-uat payment-bff=127.0.0.1:30500/agents-im/payment-bff:$CI_COMMIT_SHA
+      - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im rollout status deploy/payment-bff-uat --timeout=180s
+    when:
+      - event: [push, manual]
+        branch: [main, feat/agent-runtime-llm-admin]

@@ -694,3 +694,22 @@ routes:
     auth:
       required: true
       roles: [admin]
+
+  # ---- admin payment router（静态 MoR 切换；仅写 UAT ConfigMap）----
+  - id: admin-payment-router-get
+    method: GET
+    path: /admin/payment/router
+    kind: handler
+    handler: admin.get_payment_router
+    auth:
+      required: true
+      roles: [admin]
+
+  - id: admin-payment-router-update
+    method: PUT
+    path: /admin/payment/router
+    kind: handler
+    handler: admin.update_payment_router
+    auth:
+      required: true
+      roles: [admin]

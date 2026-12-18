@@ -348,6 +348,20 @@ function createAdminApi(overrides?: Partial<AdminApi>): AdminApi {
       applyMessage: '已应用：agent-runtime-uat 正在滚动重启',
     })),
     getLLMTokenStats: vi.fn(async () => tokenStats),
+    getPaymentRouter: vi.fn(async () => ({
+      provider: 'creem' as const,
+      strategy: 'single',
+      configMap: 'agents-im-payment-router-uat',
+      configured: true,
+      availableProviders: ['creem', 'waffo'] as Array<'creem' | 'waffo'>,
+    })),
+    updatePaymentRouter: vi.fn(async (request) => ({
+      provider: request.provider,
+      strategy: 'single',
+      configMap: 'agents-im-payment-router-uat',
+      configured: true,
+      availableProviders: ['creem', 'waffo'] as Array<'creem' | 'waffo'>,
+    })),
     ...overrides,
   };
 }
@@ -866,5 +880,30 @@ describe('AdminConsole config viewer', () => {
     expect(await screen.findByRole('heading', { name: '配置' })).toBeInTheDocument();
     expect(await screen.findByRole('table', { name: 'ConfigMap list' })).toBeInTheDocument();
     window.history.pushState({}, '', '/');
+  });
+
+  it('switches the payment provider from the admin console', async () => {
+    const user = userEvent.setup();
+    const adminApi = createAdminApi();
+    const updatePaymentRouter = vi.fn(async (request: { provider: 'creem' | 'waffo' }) => ({
+      provider: request.provider,
+      strategy: 'single',
+      configMap: 'agents-im-payment-router-uat',
+      configured: true,
+      availableProviders: ['creem', 'waffo'] as Array<'creem' | 'waffo'>,
+    }));
+    adminApi.updatePaymentRouter = updatePaymentRouter;
+
+    render(<AdminConsole adminApi={adminApi} />);
+    await user.click(await screen.findByRole('button', { name: '支付路由' }));
+    expect(await screen.findByRole('heading', { name: '支付路由' })).toBeInTheDocument();
+    expect(await screen.findByText('agents-im-payment-router-uat')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('radio', { name: /Waffo/ }));
+    await user.click(screen.getByRole('button', { name: '保存切换' }));
+
+    expect(updatePaymentRouter).toHaveBeenCalledWith({ provider: 'waffo' });
+    expect(await screen.findByText(/已切换到 waffo/)).toBeInTheDocument();
+    expect(screen.queryByText(/creem_test_|webhook_secret/i)).not.toBeInTheDocument();
   });
 });

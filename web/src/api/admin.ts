@@ -270,6 +270,20 @@ export type AdminTokenStatsRequest = {
   agent?: string;
 };
 
+export type AdminPaymentProvider = 'creem' | 'waffo';
+
+export type AdminPaymentRouterState = {
+  provider: AdminPaymentProvider | '';
+  strategy: string;
+  configMap: string;
+  configured: boolean;
+  availableProviders: AdminPaymentProvider[];
+};
+
+export type AdminPaymentRouterUpdateRequest = {
+  provider: AdminPaymentProvider;
+};
+
 export type AdminApi = {
   getDashboard: () => Promise<AdminDashboard>;
   getConversationMessages: (conversationId: string) => Promise<AdminConversationMessagesResponse>;
@@ -290,6 +304,8 @@ export type AdminApi = {
   listLLMModels: (request: AdminLLMModelsRequest) => Promise<AdminLLMModelsResponse>;
   updateLLMProvider: (id: string, request: AdminLLMProviderSaveRequest) => Promise<AdminLLMProviderSaveResponse>;
   getLLMTokenStats: (request?: AdminTokenStatsRequest) => Promise<AdminTokenStatsResponse>;
+  getPaymentRouter: () => Promise<AdminPaymentRouterState>;
+  updatePaymentRouter: (request: AdminPaymentRouterUpdateRequest) => Promise<AdminPaymentRouterState>;
 };
 
 export function createAdminApi(api: ApiClient = createApiClient()): AdminApi {
@@ -369,6 +385,12 @@ export function createAdminApi(api: ApiClient = createApiClient()): AdminApi {
       if (request.agent) params.set('agent', request.agent);
       const query = params.toString();
       return api.get<AdminTokenStatsResponse>(`/admin/llm/token-stats${query ? `?${query}` : ''}`);
+    },
+    getPaymentRouter() {
+      return api.get<AdminPaymentRouterState>('/admin/payment/router');
+    },
+    updatePaymentRouter(request) {
+      return api.put<AdminPaymentRouterState>('/admin/payment/router', request);
     },
   };
 }
