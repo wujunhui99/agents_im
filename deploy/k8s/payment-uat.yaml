@@ -99,11 +99,11 @@ spec:
             # Sandbox test-store product IDs (not secrets). The top-up product
             # is the one-time template; the charge uses custom_price.
             - name: CREEM_PRODUCT_ID
-              value: prod_7kIqNNihtiCS4WetADziqC
+              value: prod_bY6W3UhutJP4snCmnDykA
             - name: CREEM_SUBSCRIPTION_STARTER_ID
-              value: prod_6bYg81epK4CM5iUlDx6iaS
+              value: prod_pZv83anCIZFl5UisTLd2C
             - name: CREEM_SUBSCRIPTION_PRO_ID
-              value: prod_6nhQUeXbyzcQS5oeSmeqii
+              value: prod_DTVDC1GuxVAFy7r0ieeDg
           envFrom:
             - configMapRef:
                 name: agents-im-config
