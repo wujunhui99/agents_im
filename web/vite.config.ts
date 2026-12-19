@@ -13,6 +13,11 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
+      '/api': {
+        target: httpTarget('GATEWAY_HTTP_PORT', 8080),
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api/, ''),
+      },
       // 单一 HTTP 入口：原 8 个 *-api 已合并进 apigateway（默认 8080）。
       // /ws 仍走独立的 msggateway（WebSocket 长连接）。
       '/admin/dashboard': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
@@ -21,8 +26,6 @@ export default defineConfig({
       '/admin/conversations': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
       '/admin/users': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
       '/admin/test-accounts': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
-      '/api/admin/feedback': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
-      '/api/feedback': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
       // Google 登录：start/callback/exchange 由 oauth 服务处理（本地 8089）；
       // complete 是 SPA 页面，HTML 导航交给 Vite 的 history fallback。
       '/auth/google/start': { target: httpTarget('OAUTH_HTTP_PORT', 8089), changeOrigin: true },

@@ -113,6 +113,7 @@ func run(configFile string) {
 	srv := gateway.New(gateway.Options{
 		Config:    c,
 		Backend:   rpcBackend,
+		Listeners: st,
 		Audit:     st,
 		Validator: validator,
 		Logger:    log.Default(),

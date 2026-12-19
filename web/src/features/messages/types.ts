@@ -4,7 +4,7 @@ import type { Group, GroupsApi } from '../../api/groups';
 import type { MediaApi } from '../../api/media';
 import type { WebSocketFactory } from '../../api/websocketClient';
 import type { UserApi, UserProfile } from '../../api/user';
-import type { MessageContentType, MessageStatus } from '../../models/messages';
+import type { MessageContentType } from '../../models/messages';
 
 export type MessagesPageProps = {
   currentUserId: string;
@@ -71,11 +71,6 @@ export const FILE_MAX_BYTES = 20 * 1024 * 1024;
 export const FALLBACK_CONTENT_TYPE = 'application/octet-stream';
 export const allowedImageMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 
-export const statusLabels: Record<Exclude<MessageStatus, 'sent'>, string> = {
-  sending: '发送中',
-  accepted: '已发送',
-  failed: '发送失败',
-};
 
 // Re-export API types used across sub-modules
 export type { Friendship, Group, UserProfile };

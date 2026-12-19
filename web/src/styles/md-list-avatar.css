@@ -78,14 +78,14 @@ button.md-list-item:hover,
   width: 48px;
   height: 48px;
   border-radius: var(--md-shape-corner-medium);
-  font-weight: 700;
+  font-weight: var(--md-type-weight-semibold);
 }
 
 .avatar-large {
   width: 64px;
   height: 64px;
   border-radius: var(--md-shape-corner-large);
-  font-size: 25px;
+  font-size: var(--md-type-size-24);
 }
 
 .avatar-image {
@@ -137,7 +137,7 @@ button.md-list-item:hover,
   border-radius: var(--md-shape-corner-full);
   padding: 0 7px;
   font-size: var(--md-type-label-medium);
-  font-weight: 700;
+  font-weight: var(--md-type-weight-semibold);
   line-height: 1;
   white-space: nowrap;
 }
@@ -183,7 +183,7 @@ button.md-list-item:hover,
 .section-label {
   margin: 8px 18px 4px;
   font-size: var(--md-type-label-medium);
-  font-weight: 650;
+  font-weight: var(--md-type-weight-semibold);
   color: var(--md-sys-color-on-surface-variant);
 }
 

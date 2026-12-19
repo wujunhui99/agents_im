@@ -1,3 +1,4 @@
+import { getLocale, translate } from '../../../i18n';
 import type { MessageApi, ServerMessage } from '../../../api/messages';
 import type { ChatMessage, Conversation } from '../../../models/messages';
 import type { PendingMessageInput } from '../types';
@@ -63,7 +64,8 @@ export function appendMessage(conversations: Conversation[], conversationId: str
       ...conversation,
       preview: conversationPreview(nextMessages, messageDisplayText(message)),
       previewOrigin: message.messageOrigin,
-      time: '刚刚',
+      time: '',
+      lastMessageAt: message.sendTime,
       unread: 0,
       maxSeq: nextConversationMaxSeq(conversation, message),
       messages: nextMessages,
@@ -78,7 +80,8 @@ export function updateMessage(conversations: Conversation[], conversationId: str
     return {
       ...conversation,
       preview: conversationPreview(nextMessages, messageDisplayText(nextMessage)),
-      time: '刚刚',
+      time: '',
+      lastMessageAt: nextMessage.sendTime,
       maxSeq: nextConversationMaxSeq(conversation, nextMessage),
       messages: nextMessages,
     };
@@ -107,7 +110,8 @@ export function upsertLiveServerMessage(conversations: Conversation[], message: 
       id: nextMessage.conversationId,
       preview: conversationPreview(nextMessages, messageDisplayText(nextMessage)),
       previewOrigin: nextMessage.messageOrigin,
-      time: '刚刚',
+      time: '',
+      lastMessageAt: nextMessage.sendTime,
       unread: nextMessage.direction === 'incoming' ? conversation.unread + 1 : conversation.unread,
       maxSeq: nextConversationMaxSeq(conversation, nextMessage),
       receiverId: liveMessagePeerTarget(nextMessage) ?? conversation.receiverId,
@@ -150,7 +154,8 @@ export function confirmSentMessage(conversations: Conversation[], conversationId
       id: nextMessage.conversationId,
       preview: previewMessage ? messageDisplayText(previewMessage) : conversation.preview,
       previewOrigin: previewMessage?.messageOrigin ?? conversation.previewOrigin,
-      time: '刚刚',
+      time: '',
+      lastMessageAt: previewMessage?.sendTime ?? conversation.lastMessageAt,
       unread: 0,
       maxSeq: nextConversationMaxSeq(conversation, nextMessage),
       hasReadSeq: conversation.hasReadSeq,
@@ -220,7 +225,7 @@ export function sendMessageWithApi(messageApi: MessageApi, message: ChatMessage)
 export function sendErrorMessage(error: unknown, chatType: Conversation['chatType']) {
   const message = error instanceof Error ? error.message : '';
   if (chatType === 'group' && /group member|群|forbidden|permission/i.test(message)) {
-    return '没有群聊权限，无法发送消息';
+    return translate(getLocale(), 'messages.error.noGroupPermission');
   }
-  return message || '发送消息失败';
+  return message || translate(getLocale(), 'messages.error.sendFailed');
 }

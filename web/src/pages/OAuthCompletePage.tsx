@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
-import { authErrorMessage } from '../auth/AuthContext';
 import { ApiError } from '../api/client';
 import { Avatar } from '../components/ui/Avatar';
+import { useI18n } from '../i18n';
 
 export type OAuthCompleteMessages = Record<string, string>;
 
@@ -14,7 +14,7 @@ export function oauthLoginErrorMessage(
   if (!code) {
     return '';
   }
-  return messages[code] ?? `${providerName} 登录失败，请重试`;
+  return messages[code] ?? messages.default ?? `${providerName} 登录失败，请重试`;
 }
 
 type OAuthCompletePageProps = {
@@ -24,10 +24,6 @@ type OAuthCompletePageProps = {
 };
 
 // The callback issues a 256-bit base64url login code (43 characters today).
-// Reject obviously malformed values locally so a truncated or hand-edited URL
-// shows a readable error instead of a pointless exchange request. The upper
-// bound mirrors the server's 512-byte limit; the lower bound is deliberately
-// loose so a future server-side length change does not break the page.
 const LOGIN_CODE_PATTERN = /^[A-Za-z0-9_-]{32,512}$/;
 
 function loginCodeFromLocation(): string {
@@ -40,6 +36,7 @@ function loginCodeFromLocation(): string {
  * normal session and then returns to the app.
  */
 export function OAuthCompletePage({ providerName, completeLogin, errorMessages }: OAuthCompletePageProps) {
+  const { t, translateError } = useI18n();
   const started = useRef(false);
   const [error, setError] = useState('');
 
@@ -59,11 +56,11 @@ export function OAuthCompletePage({ providerName, completeLogin, errorMessages }
     }
     const code = loginCodeFromLocation();
     if (!code) {
-      setError(`缺少登录凭证，请重新使用 ${providerName} 登录`);
+      setError(t('oauth.complete.missing', { provider: providerName }));
       return;
     }
     if (!LOGIN_CODE_PATTERN.test(code)) {
-      setError(`登录凭证无效，请重新使用 ${providerName} 登录`);
+      setError(t('oauth.complete.invalid', { provider: providerName }));
       return;
     }
 
@@ -73,21 +70,21 @@ export function OAuthCompletePage({ providerName, completeLogin, errorMessages }
       })
       .catch((caughtError) => {
         if (caughtError instanceof ApiError && caughtError.status === 401) {
-          setError(`登录凭证已过期，请重新使用 ${providerName} 登录`);
+          setError(t('oauth.complete.expired', { provider: providerName }));
           return;
         }
-        setError(authErrorMessage(caughtError));
+        setError(translateError(caughtError, 'auth.oauth.failed'));
       });
-  }, [completeLogin, errorMessages, providerName]);
+  }, [completeLogin, errorMessages, providerName, t]);
 
   return (
-    <main className="app-shell auth-app-shell" aria-label={`${providerName} 登录`}>
+    <main className="app-shell auth-app-shell" aria-label={t('oauth.complete.aria', { provider: providerName })}>
       <section className="phone-frame auth-frame">
         <div className="auth-hero">
           <Avatar label={<ShieldCheck size={30} />} color="green" size="large" />
           <div className="auth-hero-copy">
-            <p className="auth-kicker">Agents IM</p>
-            <h1>{providerName} 登录</h1>
+            <p className="auth-kicker">{t('common.app.name')}</p>
+            <h1>{t('oauth.complete.title', { provider: providerName })}</h1>
           </div>
         </div>
 
@@ -98,12 +95,12 @@ export function OAuthCompletePage({ providerName, completeLogin, errorMessages }
                 {error}
               </p>
               <a className="auth-oauth-button" href="/">
-                返回登录页
+                {t('oauth.complete.back')}
               </a>
             </>
           ) : (
             <p className="auth-hint" role="status">
-              正在完成 {providerName} 登录…
+              {t('oauth.complete.pending', { provider: providerName })}
             </p>
           )}
         </div>

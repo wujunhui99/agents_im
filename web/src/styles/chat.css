@@ -22,8 +22,8 @@
 }
 
 .chat-back-button {
-  width: 40px;
-  height: 40px;
+  width: var(--touch-target-min);
+  height: var(--touch-target-min);
 }
 
 .chat-header-title {
@@ -59,8 +59,8 @@
   margin: 0;
   overflow: hidden;
   color: var(--md-sys-color-on-surface);
-  font-size: 17px;
-  font-weight: 700;
+  font-size: var(--md-type-size-16);
+  font-weight: var(--md-type-weight-semibold);
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -98,8 +98,8 @@
   margin: 0;
   overflow: hidden;
   color: var(--md-sys-color-on-surface);
-  font-size: 18px;
-  font-weight: 700;
+  font-size: var(--md-type-size-18);
+  font-weight: var(--md-type-weight-semibold);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -178,7 +178,7 @@
   width: 34px;
   height: 34px;
   border-radius: var(--md-shape-corner-small);
-  font-size: 12px;
+  font-size: var(--md-type-size-12);
 }
 
 .group-member-name,
@@ -192,21 +192,21 @@
 
 .group-member-name {
   color: var(--md-sys-color-on-surface);
-  font-size: 12px;
-  font-weight: 650;
+  font-size: var(--md-type-size-12);
+  font-weight: var(--md-type-weight-semibold);
 }
 
 .group-member-role {
   color: var(--md-sys-color-on-surface-variant);
-  font-size: 11px;
+  font-size: var(--md-type-size-12);
 }
 
 .group-member-kick-button {
   position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 28px;
-  height: 28px;
+  top: 2px;
+  right: 2px;
+  width: var(--touch-target-min);
+  height: var(--touch-target-min);
   color: var(--md-sys-color-error);
   background: var(--md-sys-color-error-container);
 }

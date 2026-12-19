@@ -133,6 +133,24 @@ Content-Type: application/json
 }
 ```
 
+### Change Password (Forgot Password)
+
+The forgot-password flow reuses email-code login: send the login code with `POST /auth/login/email-code`, log in with `POST /auth/login/with-email-code`, then set the new password with the returned bearer token. The production web app does not render an email-code login tab; those two endpoints exist only for this reset flow.
+
+```http
+POST /auth/password
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+```json
+{
+  "password": "[REDACTED]"
+}
+```
+
+The account is taken from the JWT; the body must not carry `account_id` or `email`. Success returns `{"code":"OK","message":"ok","data":{"changed":true}}`. Only human accounts (`user`/`admin`/`test`) may change the password; agent tokens and unknown accounts both return `403`, validation failures return `400`, missing/invalid tokens return `401`, and the endpoint is limited to 10 attempts per account per minute (`429` beyond that). The current session stays valid after the change.
+
 ## Profile And Account Search
 
 ### Current User

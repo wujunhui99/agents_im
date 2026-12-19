@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -675,5 +676,109 @@ func TestGoogleRejectsReplayedAuthorizationCode(t *testing.T) {
 	replay := env.callback(t, second.state, env.fake.Code, second.cookie)
 	if _, errCode := callbackOutcome(t, replay); errCode != "google_unavailable" {
 		t.Fatalf("replayed code error = %q, want google_unavailable", errCode)
+	}
+}
+
+// failingStateStore fails every operation so the start handler can be tested
+// without a live Redis.
+type failingStateStore struct{ err error }
+
+func (f failingStateStore) PutState(context.Context, string, google.LoginState, time.Duration) error {
+	return f.err
+}
+
+func (f failingStateStore) ConsumeState(context.Context, string) (google.LoginState, bool, error) {
+	return google.LoginState{}, false, f.err
+}
+
+func (f failingStateStore) PutLoginCode(context.Context, string, []byte, time.Duration) error {
+	return f.err
+}
+
+func (f failingStateStore) ConsumeLoginCode(context.Context, string) ([]byte, bool, error) {
+	return nil, false, f.err
+}
+
+func decodeErrorEnvelope(t *testing.T, rec *httptest.ResponseRecorder) (code, message string) {
+	t.Helper()
+	var envelope struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &envelope); err != nil {
+		t.Fatalf("decode error envelope: %v body=%s", err, rec.Body.String())
+	}
+	return envelope.Code, envelope.Message
+}
+
+// A Redis failure must be reported as a state-store problem, not the catch-all
+// "temporarily unavailable", and the log must keep the underlying error for the
+// trace_id in the response.
+func TestGoogleStartStateStoreFailureIsDiagnosable(t *testing.T) {
+	env := newGoogleEnv(t)
+	var logs bytes.Buffer
+	env.server.logger = log.New(&logs, "", 0)
+	env.server.googleStates = failingStateStore{err: errors.New("dial tcp 10.43.0.10:53: no such host")}
+
+	rec := httptest.NewRecorder()
+	env.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/auth/google/start", nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	code, message := decodeErrorEnvelope(t, rec)
+	if code != "SERVICE_UNAVAILABLE" {
+		t.Fatalf("code = %q", code)
+	}
+	if message != "google login state store is unavailable" {
+		t.Fatalf("message = %q", message)
+	}
+	if !strings.Contains(logs.String(), "reason=state_store") {
+		t.Fatalf("log does not explain the reason: %q", logs.String())
+	}
+	if !strings.Contains(logs.String(), "no such host") {
+		t.Fatalf("log lost the underlying error: %q", logs.String())
+	}
+}
+
+// A failed OIDC discovery (the actual 2026-12 outage: a dead fetch-proxy host)
+// must be reported as a provider problem and logged with its discovery reason.
+func TestGoogleStartProviderDiscoveryFailureIsDiagnosable(t *testing.T) {
+	env := newGoogleEnv(t)
+	var logs bytes.Buffer
+	env.server.logger = log.New(&logs, "", 0)
+
+	issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "upstream down", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(issuer.Close)
+
+	provider, err := google.NewProvider(google.Config{
+		Issuer:       issuer.URL,
+		ClientID:     env.cfg.Google.ClientID,
+		ClientSecret: env.cfg.Google.ClientSecret,
+		RedirectURL:  env.cfg.Google.RedirectURL,
+	})
+	if err != nil {
+		t.Fatalf("NewProvider: %v", err)
+	}
+	env.server.google = provider
+
+	rec := httptest.NewRecorder()
+	env.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/auth/google/start", nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	_, message := decodeErrorEnvelope(t, rec)
+	if message != "google login provider is unavailable" {
+		t.Fatalf("message = %q", message)
+	}
+	if !strings.Contains(logs.String(), "reason=oidc_discovery") {
+		t.Fatalf("log does not explain the reason: %q", logs.String())
+	}
+	if !strings.Contains(logs.String(), "status 503") {
+		t.Fatalf("log lost the upstream status: %q", logs.String())
+	}
+	if strings.Contains(logs.String(), env.cfg.Google.ClientSecret) {
+		t.Fatal("log leaked the Google client secret")
 	}
 }

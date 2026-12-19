@@ -60,8 +60,13 @@ GOOGLE_REDIRECT_URL: https://uat.agtim.xyz/auth/google/callback
 GOOGLE_COMPLETE_URL: https://uat.agtim.xyz/auth/google/complete
 GITHUB_REDIRECT_URL: https://uat.agtim.xyz/auth/github/callback
 GITHUB_COMPLETE_URL: https://uat.agtim.xyz/auth/github/complete
-GOOGLE_FETCH_PROXY: https://cimd.agtim.xyz/fetch
+GOOGLE_FETCH_PROXY: ""
 ```
+
+Seoul 集群可直连 Google OIDC，`GOOGLE_FETCH_PROXY` 必须为空。旧的
+`cimd.agtim.xyz` 代理域名已无公网 DNS；配置后 `/auth/google/start` 会在
+discovery 阶段 503（日志 `reason=oidc_discovery`，错误为
+`lookup cimd.agtim.xyz ... no such host`）。
 
 登录 code 只写入 UAT 当前 origin 的 localStorage；后端 session 在 Redis DB 1，
 账号数据在 `uat` schema，不会写生产 session。

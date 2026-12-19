@@ -1,29 +1,57 @@
 import { useAuth } from '../auth/AuthContext';
+import { useI18n } from '../i18n';
+import { getLocale, translate, type TFunction } from '../i18n';
 import { OAuthCompletePage, oauthLoginErrorMessage } from './OAuthCompletePage';
 
-const googleErrorMessages: Record<string, string> = {
-  access_denied: '已取消 Google 授权',
-  invalid_request: '登录请求不完整，请重新使用 Google 登录',
-  invalid_state: '登录状态已过期或被重复使用，请重新登录',
-  google_unavailable: 'Google 登录暂时不可用，请稍后重试',
-  invalid_token: 'Google 返回的凭证无效，请重试',
-  email_unverified: '该 Google 邮箱未经验证，无法用于登录',
-  account_conflict: '该邮箱已绑定其他 Google 账号，请使用密码登录或联系管理员',
-  login_failed: '登录失败，请稍后重试',
-  server_error: '服务暂时不可用，请稍后重试',
+const GOOGLE = 'Google';
+
+type OAuthErrorKey =
+  | 'access_denied'
+  | 'invalid_request'
+  | 'invalid_state'
+  | 'unavailable'
+  | 'invalid_token'
+  | 'email_unverified'
+  | 'account_conflict'
+  | 'login_failed'
+  | 'server_error';
+
+const googleErrorKeyMap: Record<string, OAuthErrorKey> = {
+  access_denied: 'access_denied',
+  invalid_request: 'invalid_request',
+  invalid_state: 'invalid_state',
+  google_unavailable: 'unavailable',
+  invalid_token: 'invalid_token',
+  email_unverified: 'email_unverified',
+  account_conflict: 'account_conflict',
+  login_failed: 'login_failed',
+  server_error: 'server_error',
 };
 
+export function googleErrorMessages(t: TFunction): Record<string, string> {
+  return Object.fromEntries(
+    [
+      ['default', t('oauth.error.default', { provider: GOOGLE })],
+      ...Object.entries(googleErrorKeyMap).map(([code, key]) => [
+      code,
+      t(`oauth.error.${key}`, { provider: GOOGLE }),
+    ]),
+    ],
+  );
+}
+
 export function googleLoginErrorMessage(code: string | null | undefined): string {
-  return oauthLoginErrorMessage(code, googleErrorMessages, 'Google');
+  return oauthLoginErrorMessage(code, googleErrorMessages((key, vars) => translate(getLocale(), key, vars)), GOOGLE);
 }
 
 export function GoogleCompletePage() {
   const { completeGoogleLogin } = useAuth();
+  const { t } = useI18n();
   return (
     <OAuthCompletePage
-      providerName="Google"
+      providerName={GOOGLE}
       completeLogin={completeGoogleLogin}
-      errorMessages={googleErrorMessages}
+      errorMessages={googleErrorMessages(t)}
     />
   );
 }

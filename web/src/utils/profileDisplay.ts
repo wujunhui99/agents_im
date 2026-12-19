@@ -1,6 +1,7 @@
+import { getLocale, translate } from '../i18n';
 import type { UserProfile } from '../api/user';
 
-export const UNKNOWN_CONTACT_LABEL = '未知联系人';
+export const UNKNOWN_CONTACT_LABEL = translate(getLocale(), 'common.contact.unknown');
 
 export type ProfileGender = 'male' | 'female' | 'unknown';
 

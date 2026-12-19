@@ -44,6 +44,8 @@ type Server struct {
 	toolSpecs map[string]toolSpec
 
 	mcpServer *mcp.Server
+	listeners ListenerStore
+	hub       *InboxHub
 }
 
 // AuditRecorder persists one tools/call row. *store.Postgres implements it.
@@ -53,8 +55,10 @@ type AuditRecorder interface {
 
 // Options bundles the injected dependencies (tests pass fakes).
 type Options struct {
+	// Listeners persists per-session listen prefs; nil disables listen tools.
 	Config    config.Config
 	Backend   backend.Backend
+	Listeners ListenerStore
 	Audit     AuditRecorder
 	Validator *auth.Validator
 	Limiter   *ratelimit.Limiter
@@ -80,6 +84,7 @@ func New(opts Options) *Server {
 		auth:      opts.Validator,
 		logger:    logger,
 		toolSpecs: make(map[string]toolSpec),
+		listeners: opts.Listeners,
 	}
 	s.mcpServer = mcp.NewServer(
 		&mcp.Implementation{Name: "agents-im-mcp-gateway", Version: "1.0.0"},
@@ -92,15 +97,26 @@ func New(opts Options) *Server {
 			// New stateless revision plus the legacy initialize-handshake revisions
 			// still used by Codex, Claude Code and Trae.
 			SupportedProtocolVersions: []string{"2026-07-28", "2025-11-25", "2025-06-18"},
-			Capabilities:              &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
+			Capabilities: &mcp.ServerCapabilities{
+				Tools: &mcp.ToolCapabilities{},
+				Resources: &mcp.ResourceCapabilities{Subscribe: true},
+			},
 			Logger:                    slog.New(slog.NewTextHandler(logWriter{logger}, &slog.HandlerOptions{Level: slog.LevelWarn})),
 			// tools/list and server/discover are static for the lifetime of a
 			// deployment: let clients cache them for 5 minutes instead of the
 			// protocol default (ttlMs=0 = immediately stale).
 			SetCacheable: staticCacheable,
+			SubscribeHandler: func(ctx context.Context, req *mcp.SubscribeRequest) error {
+				return s.handleResourceSubscribe(ctx, req)
+			},
+			UnsubscribeHandler: func(ctx context.Context, req *mcp.UnsubscribeRequest) error {
+				return s.handleResourceUnsubscribe(ctx, req)
+			},
 		},
 	)
 	s.registerTools()
+	s.hub = newInboxHub(s.mcpServer, logger)
+	s.registerResources()
 	return s
 }
 

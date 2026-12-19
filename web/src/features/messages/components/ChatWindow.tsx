@@ -1,81 +1,28 @@
-import { ChevronLeft, FileText, Image as ImageIcon } from 'lucide-react';
-import { Fragment, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import { ArrowDown, ChevronLeft, FileText, Image as ImageIcon } from 'lucide-react';
+import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { MediaApi } from '../../../api/media';
 import { Avatar } from '../../../components/ui/Avatar';
 import { Button } from '../../../components/ui/Button';
 import { MessageBubble } from '../../../components/ui/MessageBubble';
+import { useI18n } from '../../../i18n';
 import type { ChatMessage, Conversation } from '../../../models/messages';
 import type { AttachmentKind, MediaDownloadHandler, MentionTarget } from '../types';
-import { authoritativeSeq, formatMessageDate, formatMessageTime, orderedChatMessages, shouldRenderDateSeparator } from '../utils/messageOrdering';
+import {
+  authoritativeSeq,
+  formatMessageDate,
+  formatMessageTime,
+  orderedChatMessages,
+  shouldRenderDateSeparator,
+} from '../utils/messageOrdering';
 import { messageDisplayText } from '../utils/mediaUtils';
 import { parseAtMessagePayload } from '../utils/atMessage';
 import { FileMessageBubble, ImageMessageBubble } from './MessageBubbles';
 import { SendMessageComposer } from './SendMessageComposer';
 
-const statusLabels: Record<string, string> = {
-  sending: '发送中',
-  failed: '发送失败',
-};
+const NEAR_BOTTOM_PX = 96;
 
-function renderMessageMetadata(message: ChatMessage, hasReadSeq: number | undefined): ReactNode {
-  return (
-    <span className="message-metadata">
-      <time className="message-time" dateTime={new Date(message.sendTime).toISOString()}>
-        {formatMessageTime(message.sendTime)}
-      </time>
-      {message.direction === 'outgoing' ? renderOutgoingMessageStatus(message, hasReadSeq) : null}
-    </span>
-  );
-}
-
-function renderOutgoingMessageStatus(message: ChatMessage, hasReadSeq: number | undefined): ReactNode {
-  if (message.status === 'sent') {
-    // 只有权威 seq 才参与已读比较；异步写 ACK 的 seq=0/缺失已在 parser 归一成
-    // undefined（issue #704），不会把占位误判成"对方已读"。
-    const seq = authoritativeSeq(message);
-    const read = seq !== undefined && seq <= (hasReadSeq ?? 0);
-    return (
-      <span
-        className={`message-status message-status-sent message-status-check${read ? ' message-status-read' : ''}`}
-        role="img"
-        aria-label={read ? '对方已读' : '发送成功'}
-      >
-        {read ? '✔✔' : '✔'}
-      </span>
-    );
-  }
-  if (message.status === 'accepted') {
-    // 服务端已受理、seq 还没回填：显示单勾但不等于"发送成功"（更不等于已读）。
-    return (
-      <span className="message-status message-status-accepted message-status-check" role="img" aria-label="已发送">
-        ✔
-      </span>
-    );
-  }
-  return <span className={`message-status message-status-${message.status}`}>{statusLabels[message.status]}</span>;
-}
-
-function renderMessageContent(message: ChatMessage): ReactNode {
-  if (message.contentType === 'image') {
-    return (
-      <span className="message-attachment message-attachment-image">
-        <ImageIcon size={16} />
-        <span>{messageDisplayText(message)}</span>
-      </span>
-    );
-  }
-  if (message.contentType === 'file') {
-    return (
-      <span className="message-attachment message-attachment-file">
-        <FileText size={16} />
-        <span>{messageDisplayText(message)}</span>
-      </span>
-    );
-  }
-  if (message.contentType === 'at') {
-    return renderAtMessageContent(message.content);
-  }
-  return message.content;
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 // renderAtMessageContent 解析 `at` content 并把展示文本里被 @ 的昵称高亮。解析失败回退原文。
@@ -86,7 +33,6 @@ function renderAtMessageContent(content: string): ReactNode {
     .map((info) => info.groupNickname?.trim())
     .filter((name): name is string => !!name);
   if (nicknames.length === 0) return payload.text;
-  // 按 @昵称 token 切分文本，命中的 token 包一层高亮 span。
   const pattern = new RegExp(`(@(?:${nicknames.map(escapeRegExp).join('|')}))`, 'g');
   const segments = payload.text.split(pattern);
   return (
@@ -104,25 +50,128 @@ function renderAtMessageContent(content: string): ReactNode {
   );
 }
 
-function escapeRegExp(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+type Translate = ReturnType<typeof useI18n>['t'];
+
+function renderMessageMetadata(
+  message: ChatMessage,
+  hasReadSeq: number | undefined,
+  t: Translate,
+  locale: string,
+  onRetry?: (message: ChatMessage) => void,
+): ReactNode {
+  return (
+    <span className="message-metadata">
+      <time className="message-time" dateTime={new Date(message.sendTime).toISOString()}>
+        {formatMessageTime(message.sendTime, locale)}
+      </time>
+      {message.direction === 'outgoing'
+        ? renderOutgoingMessageStatus(message, hasReadSeq, t, onRetry)
+        : null}
+    </span>
+  );
 }
 
-function messageAriaLabel(message: ChatMessage) {
+function renderOutgoingMessageStatus(
+  message: ChatMessage,
+  hasReadSeq: number | undefined,
+  t: Translate,
+  onRetry?: (message: ChatMessage) => void,
+): ReactNode {
+  if (message.status === 'sent') {
+    // 只有权威 seq 才参与已读比较；异步写 ACK 的 seq=0/缺失已在 parser 归一成
+    // undefined（issue #704），不会把占位误判成"对方已读"。
+    const seq = authoritativeSeq(message);
+    const read = seq !== undefined && seq <= (hasReadSeq ?? 0);
+    return (
+      <span className="message-metadata-group">
+        <span
+          className={`message-status message-status-sent message-status-check${read ? ' message-status-read' : ''}`}
+          role="img"
+          aria-label={read ? t('messages.chat.read') : t('messages.chat.sent')}
+        >
+          {read ? '✔✔' : '✔'}
+        </span>
+      </span>
+    );
+  }
+  if (message.status === 'accepted') {
+    return (
+      <span
+        className="message-status message-status-accepted message-status-check"
+        role="img"
+        aria-label={t('messages.chat.accepted')}
+      >
+        ✔
+      </span>
+    );
+  }
+  if (message.status === 'failed') {
+    return (
+      <span className="message-metadata-group">
+        <span className="message-status message-status-failed">
+          {t('messages.chat.failed')}
+        </span>
+        {onRetry ? (
+          <button type="button" className="message-retry-button" onClick={() => onRetry(message)}>
+            {t('messages.chat.retry')}
+          </button>
+        ) : null}
+      </span>
+    );
+  }
+  return (
+    <span className="message-status message-status-sending">
+      {t('messages.chat.sending')}
+    </span>
+  );
+}
+
+function renderMessageContent(message: ChatMessage): ReactNode {
+  if (message.contentType === 'image') {
+    return (
+      <span className="message-attachment message-attachment-image">
+        <ImageIcon size={16} aria-hidden="true" />
+        <span>{messageDisplayText(message)}</span>
+      </span>
+    );
+  }
+  if (message.contentType === 'file') {
+    return (
+      <span className="message-attachment message-attachment-file">
+        <FileText size={16} aria-hidden="true" />
+        <span>{messageDisplayText(message)}</span>
+      </span>
+    );
+  }
+  if (message.contentType === 'at') {
+    return renderAtMessageContent(message.content);
+  }
+  return message.content;
+}
+
+function messageAriaLabel(message: ChatMessage, t: Translate) {
   const label = messageDisplayText(message);
-  if (message.messageOrigin === 'ai') return `AI Agent 消息：${label}`;
-  if (message.messageOrigin === 'system') return `系统消息：${label}`;
-  return message.direction === 'outgoing' ? `我发送的消息：${label}` : `收到的消息：${label}`;
+  if (message.messageOrigin === 'ai') return t('messages.chat.originAi', { text: label });
+  if (message.messageOrigin === 'system') return t('messages.chat.originSystem', { text: label });
+  return message.direction === 'outgoing'
+    ? t('messages.chat.outgoing', { text: label })
+    : t('messages.chat.incoming', { text: label });
 }
 
 function MessageDateSeparator({ timestamp }: { timestamp: number }) {
-  const label = formatMessageDate(timestamp);
+  const { locale } = useI18n();
+  const label = formatMessageDate(timestamp, locale);
   return (
     <div className="message-date-separator" role="separator" aria-label={label}>
       <span>{label}</span>
     </div>
   );
 }
+
+export type DraftRestore = {
+  key: number;
+  text: string;
+};
 
 export function ChatWindow({
   conversation,
@@ -136,6 +185,8 @@ export function ChatWindow({
   status,
   sending,
   currentUserId,
+  onRetryMessage,
+  draftRestore,
 }: {
   conversation: Conversation;
   onBack: () => void;
@@ -148,7 +199,10 @@ export function ChatWindow({
   status: string;
   sending: boolean;
   currentUserId: string;
+  onRetryMessage?: (message: ChatMessage) => void;
+  draftRestore?: DraftRestore | null;
 }) {
+  const { t, locale } = useI18n();
   const sortedMessages = useMemo(() => orderedChatMessages(conversation.messages), [conversation.messages]);
   // 群聊 @ 候选：成员显示名（排除自己）；单聊为空 → 不启用 @ 选择。
   const mentionCandidates = useMemo(() => {
@@ -169,31 +223,82 @@ export function ChatWindow({
         latestMessage.status,
       ].join(':')
     : `${conversation.id}:empty`;
+  const previousKeyRef = useRef('');
+  const previousConversationRef = useRef('');
+  const nearBottomRef = useRef(true);
+  const [showJump, setShowJump] = useState(false);
 
+  const scrollToBottom = useCallback(() => {
+    const thread = messageThreadRef.current;
+    if (!thread) return;
+    thread.scrollTop = thread.scrollHeight;
+    nearBottomRef.current = true;
+    setShowJump(false);
+  }, []);
+
+  // Scroll policy: always land at the newest message when opening a thread,
+  // when the user was already near the bottom, or when they sent the message.
+  // Otherwise keep the reading position and offer an explicit jump control.
   useLayoutEffect(() => {
-    const messageThread = messageThreadRef.current;
-    if (!messageThread) return;
-    messageThread.scrollTop = messageThread.scrollHeight;
-  }, [latestMessageScrollKey]);
+    const thread = messageThreadRef.current;
+    if (!thread) return;
+    const conversationChanged = previousConversationRef.current !== conversation.id;
+    const previousKey = previousKeyRef.current;
+    previousConversationRef.current = conversation.id;
+    previousKeyRef.current = latestMessageScrollKey;
+
+    if (conversationChanged || previousKey === '') {
+      scrollToBottom();
+      return;
+    }
+    if (previousKey === latestMessageScrollKey) {
+      return;
+    }
+    const latest = sortedMessages[sortedMessages.length - 1];
+    if (latest?.direction === 'outgoing' || nearBottomRef.current) {
+      scrollToBottom();
+    } else {
+      setShowJump(true);
+    }
+  }, [conversation.id, latestMessageScrollKey, scrollToBottom, sortedMessages]);
+
+  function handleThreadScroll() {
+    const thread = messageThreadRef.current;
+    if (!thread) return;
+    const distance = thread.scrollHeight - thread.scrollTop - thread.clientHeight;
+    nearBottomRef.current = distance <= NEAR_BOTTOM_PX;
+    if (nearBottomRef.current && showJump) {
+      setShowJump(false);
+    }
+  }
 
   const headerTitleContent = (
     <>
-      <Avatar label={conversation.avatar} color={conversation.color} src={conversation.avatarUrl} alt={`${conversation.title} 头像`} />
+      <Avatar label={conversation.avatar} color={conversation.color} src={conversation.avatarUrl} alt={t('common.avatarAlt', { name: conversation.title })} />
       <h2>{conversation.title}</h2>
     </>
   );
 
   return (
-    <section className="chat-window" aria-label={`${conversation.title} 聊天窗口`}>
-      <header className="chat-header" role="banner" aria-label={`${conversation.title} 聊天头部`}>
-        <Button variant="icon" className="chat-back-button" aria-label="返回消息列表" onClick={onBack}>
-          <ChevronLeft size={24} />
+    <section className="chat-window" aria-label={t('messages.chat.aria', { title: conversation.title })}>
+      <header
+        className="chat-header"
+        role="banner"
+        aria-label={t('messages.chat.headerAria', { title: conversation.title })}
+      >
+        <Button
+          variant="icon"
+          className="chat-back-button"
+          aria-label={t('messages.chat.back')}
+          onClick={onBack}
+        >
+          <ChevronLeft size={24} aria-hidden="true" />
         </Button>
         {onOpenGroupManagement ? (
           <button
             className="chat-header-title chat-header-title-button"
             type="button"
-            aria-label={`打开群管理 ${conversation.title}`}
+            aria-label={t('messages.chat.openGroup', { title: conversation.title })}
             onClick={onOpenGroupManagement}
           >
             {headerTitleContent}
@@ -202,58 +307,93 @@ export function ChatWindow({
           <div className="chat-header-title">{headerTitleContent}</div>
         )}
       </header>
-      <p className="inline-status" role="status">{status}</p>
-      <div
-        className="message-thread"
-        role="log"
-        aria-label="聊天消息"
-        data-testid="message-thread-scroll-region"
-        ref={messageThreadRef}
-      >
-        {sortedMessages.map((message, index) => (
-          <Fragment key={message.id}>
-            {shouldRenderDateSeparator(message, sortedMessages[index - 1]) ? <MessageDateSeparator timestamp={message.sendTime} /> : null}
-            <article
-              className={`message-row message-${message.direction} message-origin-${message.messageOrigin}`}
-              aria-label={messageAriaLabel(message)}
-            >
-              <div className="message-body">
-                {conversation.chatType === 'group' && message.direction === 'incoming' ? (
-                  <span className="message-sender-name">{message.senderDisplayName ?? '群成员'}</span>
-                ) : null}
-                {message.messageOrigin === 'ai' ? <span className="message-origin-badge">AI Agent</span> : null}
-                {message.messageOrigin === 'system' ? <span className="message-origin-badge message-origin-system">系统</span> : null}
-                {message.contentType === 'image' ? (
-                  <ImageMessageBubble
-                    message={message}
-                    mediaApi={mediaApi}
-                    downloadMedia={downloadMedia}
-                    onStatus={onStatus}
-                    metadata={renderMessageMetadata(message, conversation.hasReadSeq)}
-                  />
-                ) : message.contentType === 'file' ? (
-                  <FileMessageBubble
-                    message={message}
-                    mediaApi={mediaApi}
-                    downloadMedia={downloadMedia}
-                    onStatus={onStatus}
-                    metadata={renderMessageMetadata(message, conversation.hasReadSeq)}
-                  />
-                ) : (
-                  <MessageBubble direction={message.direction} metadata={renderMessageMetadata(message, conversation.hasReadSeq)}>
-                    {renderMessageContent(message)}
-                  </MessageBubble>
-                )}
-              </div>
-            </article>
-          </Fragment>
-        ))}
+      {status ? (
+        <p className="inline-status transient-status" role="status">
+          {status}
+        </p>
+      ) : null}
+      <div className="message-thread-wrap">
+        <div
+          className="message-thread"
+          role="log"
+          aria-label={t('messages.chat.logAria')}
+          data-testid="message-thread-scroll-region"
+          ref={messageThreadRef}
+          onScroll={handleThreadScroll}
+        >
+          {sortedMessages.length === 0 ? (
+            <p className="message-thread-empty">{t('messages.chat.emptyThread')}</p>
+          ) : null}
+          {sortedMessages.map((message, index) => (
+            <Fragment key={message.id}>
+              {shouldRenderDateSeparator(message, sortedMessages[index - 1]) ? (
+                <MessageDateSeparator timestamp={message.sendTime} />
+              ) : null}
+              <article
+                className={`message-row message-${message.direction} message-origin-${message.messageOrigin}`}
+                aria-label={messageAriaLabel(message, t)}
+              >
+                <div className="message-body">
+                  {conversation.chatType === 'group' && message.direction === 'incoming' ? (
+                    <span className="message-sender-name">
+                      {message.senderDisplayName ?? t('messages.chat.senderFallback')}
+                    </span>
+                  ) : null}
+                  {message.messageOrigin === 'ai' ? (
+                    <span className="message-origin-badge">{t('messages.chat.aiBadge')}</span>
+                  ) : null}
+                  {message.messageOrigin === 'system' ? (
+                    <span className="message-origin-badge message-origin-system">
+                      {t('messages.chat.systemBadge')}
+                    </span>
+                  ) : null}
+                  {message.contentType === 'image' ? (
+                    <ImageMessageBubble
+                      message={message}
+                      mediaApi={mediaApi}
+                      downloadMedia={downloadMedia}
+                      onStatus={onStatus}
+                      metadata={renderMessageMetadata(message, conversation.hasReadSeq, t, locale, onRetryMessage)}
+                    />
+                  ) : message.contentType === 'file' ? (
+                    <FileMessageBubble
+                      message={message}
+                      mediaApi={mediaApi}
+                      downloadMedia={downloadMedia}
+                      onStatus={onStatus}
+                      metadata={renderMessageMetadata(message, conversation.hasReadSeq, t, locale, onRetryMessage)}
+                    />
+                  ) : (
+                    <MessageBubble
+                      direction={message.direction}
+                      metadata={renderMessageMetadata(message, conversation.hasReadSeq, t, locale, onRetryMessage)}
+                    >
+                      {renderMessageContent(message)}
+                    </MessageBubble>
+                  )}
+                </div>
+              </article>
+            </Fragment>
+          ))}
+        </div>
+        {showJump ? (
+          <button
+            type="button"
+            className="jump-to-latest"
+            aria-label={t('messages.jumpToLatest')}
+            onClick={scrollToBottom}
+          >
+            <ArrowDown size={16} aria-hidden="true" />
+            <span>{t('messages.newMessages')}</span>
+          </button>
+        ) : null}
       </div>
       <SendMessageComposer
         onSend={onSend}
         onSendAttachment={onSendAttachment}
         sending={sending}
         mentionCandidates={mentionCandidates}
+        draftRestore={draftRestore}
       />
     </section>
   );

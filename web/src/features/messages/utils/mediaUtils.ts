@@ -1,4 +1,5 @@
 import type { ImageMessagePayload, FileMessagePayload, ImageDimensions, AttachmentKind } from '../types';
+import { getLocale, translate } from '../../../i18n';
 import type { ChatMessage } from '../../../models/messages';
 import { isRecord } from './serverMessageParser';
 import { atMessageDisplayText } from './atMessage';
@@ -55,21 +56,25 @@ export function parseFileMessagePayload(content: string): FileMessagePayload {
 }
 
 export function imageMessageFilename(payload: ImageMessagePayload) {
-  return payload.filename?.trim() || '图片消息';
+  return payload.filename?.trim() || translate(getLocale(), 'messages.media.imageFallback');
 }
 
 export function imageDisplayLabel(payload: ImageMessagePayload) {
   const filename = payload.filename?.trim();
-  return filename ? `图片 ${filename}` : '图片消息';
+  return filename
+    ? translate(getLocale(), 'messages.media.imageLabel', { name: filename })
+    : translate(getLocale(), 'messages.media.imageFallback');
 }
 
 export function fileMessageFilename(payload: FileMessagePayload) {
-  return payload.filename?.trim() || '文件消息';
+  return payload.filename?.trim() || translate(getLocale(), 'messages.media.fileFallback');
 }
 
 export function fileDisplayLabel(payload: FileMessagePayload) {
   const filename = payload.filename?.trim();
-  return filename ? `文件 ${filename}` : '文件消息';
+  return filename
+    ? translate(getLocale(), 'messages.media.fileLabel', { name: filename })
+    : translate(getLocale(), 'messages.media.fileFallback');
 }
 
 export function fileMessageMetadata(payload: FileMessagePayload) {

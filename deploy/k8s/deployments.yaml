@@ -674,6 +674,13 @@ spec:
                 name: agents-im-config
             - secretRef:
                 name: agents-im-secrets
+          env:
+            # Seoul 集群可直连 Google OIDC。cimd.agtim.xyz 已无公网 DNS 记录
+            # (NXDOMAIN)，设置 GOOGLE_FETCH_PROXY 后 /auth/google/start 会在
+            # discovery 阶段返回 503（2026-12 生产/UAT 同时故障的根因）。
+            # 显式置空也覆盖上游 ConfigMap 的漂移值。
+            - name: GOOGLE_FETCH_PROXY
+              value: ""
           volumeMounts:
             - name: etc-config
               mountPath: /config

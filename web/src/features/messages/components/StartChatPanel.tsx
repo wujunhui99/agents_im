@@ -20,7 +20,7 @@ export function StartChatPanel({
   const { t } = useI18n();
   const [query, setQuery] = useState('');
   const [result, setResult] = useState<UserProfile | null>(null);
-  const [status, setStatus] = useState('输入邮箱搜索用户');
+  const [status, setStatus] = useState(() => t('messages.startChat.hint'));
   const [submitting, setSubmitting] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -28,44 +28,53 @@ export function StartChatPanel({
     const trimmed = query.trim();
     if (!trimmed) {
       setResult(null);
-      setStatus('请输入邮箱');
+      setStatus(t('messages.startChat.emailRequired'));
       return;
     }
     setSubmitting(true);
-    setStatus('正在搜索用户');
+    setStatus(t('messages.startChat.searching'));
     try {
       const profile = await userApi.getPublicProfileByEmail(trimmed);
       setResult(profile);
-      setStatus(`找到 ${profileDisplayName(profile)}`);
+      setStatus(t('messages.startChat.found', { name: profileDisplayName(profile) }));
     } catch (error) {
       setResult(null);
-      setStatus(error instanceof Error ? error.message : `未找到 ${trimmed}`);
+      setStatus(
+        error instanceof Error && error.message.trim()
+          ? error.message
+          : t('messages.startChat.notFound', { email: trimmed }),
+      );
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <section className="start-chat-card" aria-label="发起聊天">
+    <section className="start-chat-card" aria-label={t('messages.startChat.aria')}>
       <div className="start-chat-heading">
-        <h2>发起聊天</h2>
+        <h2>{t('messages.startChat.title')}</h2>
         <Button type="button" className="text-command" variant="text" onClick={onClose}>
-          关闭
+          {t('messages.startChat.close')}
         </Button>
       </div>
-      <form className="identifier-search-form" onSubmit={handleSubmit}>
+      <form className="identifier-search-form" onSubmit={handleSubmit} noValidate>
         <TextField
-          label="按邮箱搜索聊天对象"
+          label={t('messages.startChat.searchLabel')}
           hideLabel
-          placeholder="输入邮箱"
+          placeholder={t('messages.startChat.searchPlaceholder')}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           leadingIcon={<Search size={17} />}
           fieldClassName="search-box identifier-field"
         />
-        <Button className="compact-command" type="submit" aria-label="搜索聊天对象" disabled={submitting}>
-          <Search size={17} />
-          <span>搜索</span>
+        <Button
+          className="compact-command"
+          type="submit"
+          aria-label={t('messages.startChat.searchAction')}
+          disabled={submitting}
+        >
+          <Search size={17} aria-hidden="true" />
+          <span>{t('messages.startChat.search')}</span>
         </Button>
       </form>
       <p className="inline-status" role="status">
@@ -79,7 +88,7 @@ export function StartChatPanel({
               label={avatarText(profileDisplayName(result))}
               color="blue"
               src={result.avatar_url}
-              alt={`${profileDisplayName(result)} 头像`}
+              alt={t('common.avatarAlt', { name: profileDisplayName(result) })}
             />
           }
           headline={profileDisplayName(result)}
@@ -94,10 +103,10 @@ export function StartChatPanel({
               className="text-command"
               variant="tonal"
               size="small"
-              aria-label={`发起聊天 ${profileDisplayName(result)}`}
+              aria-label={t('messages.startChat.startAria', { name: profileDisplayName(result) })}
               onClick={() => onStartChat(result)}
             >
-              发起聊天
+              {t('messages.startChat.start')}
             </Button>
           }
         />

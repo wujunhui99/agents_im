@@ -41,7 +41,7 @@ async function postCheckout(path: string, body: unknown): Promise<CreditCheckout
 
 /** `amount_usd` is the amount to charge; the server derives the points. */
 export async function createCreditCheckout(request: CreditCheckoutRequest): Promise<CreditCheckoutResponse> {
-  return postCheckout('/api/payments/checkout', request);
+  return postCheckout('/payments/checkout', request);
 }
 
 /**
@@ -51,5 +51,5 @@ export async function createCreditCheckout(request: CreditCheckoutRequest): Prom
 export async function createSubscriptionCheckout(
   request: SubscriptionCheckoutRequest,
 ): Promise<CreditCheckoutResponse> {
-  return postCheckout('/api/payments/subscription', request);
+  return postCheckout('/payments/subscription', request);
 }

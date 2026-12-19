@@ -6,6 +6,7 @@ import { uploadFileToMedia } from '../utils/mediaTransfer';
 import { Button } from '../components/ui/Button';
 import { ListCard } from '../components/ui/ListCard';
 import { TextField } from '../components/ui/TextField';
+import { useI18n } from '../i18n';
 
 type FeedbackPageProps = {
   onSubmitFeedback?: (request: SubmitFeedbackRequest) => Promise<void>;
@@ -22,8 +23,8 @@ type FeedbackDraft = {
 
 type FeedbackCategoryOption = {
   value: string;
-  label: string;
-  helper: string;
+  labelKey: string;
+  helperKey: string;
   icon: LucideIcon;
 };
 
@@ -37,26 +38,26 @@ type UploadedFeedbackAttachment = {
 const feedbackCategories: FeedbackCategoryOption[] = [
   {
     value: 'bug',
-    label: '问题反馈',
-    helper: '功能异常、无法使用、报错',
+    labelKey: 'feedback.category.bug',
+    helperKey: 'feedback.category.bugHelper',
     icon: MessageSquareWarning,
   },
   {
     value: 'poor_experience',
-    label: '体验建议',
-    helper: '流程不顺、界面不清晰、操作不方便',
+    labelKey: 'feedback.category.experience',
+    helperKey: 'feedback.category.experienceHelper',
     icon: Sparkles,
   },
   {
     value: 'feature_request',
-    label: '功能建议',
-    helper: '希望增加新的能力或入口',
+    labelKey: 'feedback.category.feature',
+    helperKey: 'feedback.category.featureHelper',
     icon: Lightbulb,
   },
   {
     value: 'other',
-    label: '其他反馈',
-    helper: '其他想告诉我们的内容',
+    labelKey: 'feedback.category.other',
+    helperKey: 'feedback.category.otherHelper',
     icon: CircleHelp,
   },
 ];
@@ -66,6 +67,7 @@ function defaultFeedbackDraft(): FeedbackDraft {
 }
 
 export function FeedbackPage({ onSubmitFeedback, mediaApi = createMediaApi(), uploadFetch = fetch }: FeedbackPageProps) {
+  const { t } = useI18n();
   const [feedbackDraft, setFeedbackDraft] = useState<FeedbackDraft>(() => defaultFeedbackDraft());
   const [feedbackStatus, setFeedbackStatus] = useState('');
   const [feedbackError, setFeedbackError] = useState('');
@@ -105,7 +107,7 @@ export function FeedbackPage({ onSubmitFeedback, mediaApi = createMediaApi(), up
     setFeedbackStatus('');
     setFeedbackError('');
     if (!onSubmitFeedback) {
-      setFeedbackError('反馈功能暂不可用');
+      setFeedbackError(t('feedback.error.unavailable'));
       return;
     }
     setFeedbackSubmitting(true);
@@ -127,9 +129,9 @@ export function FeedbackPage({ onSubmitFeedback, mediaApi = createMediaApi(), up
       });
       setFeedbackDraft(defaultFeedbackDraft());
       setFeedbackAttachments([]);
-      setFeedbackStatus('反馈已提交，感谢你的帮助');
+      setFeedbackStatus(t('feedback.submit.success'));
     } catch {
-      setFeedbackError('反馈提交失败，请稍后重试');
+      setFeedbackError(t('feedback.submit.failed'));
     } finally {
       setFeedbackSubmitting(false);
     }
@@ -137,15 +139,15 @@ export function FeedbackPage({ onSubmitFeedback, mediaApi = createMediaApi(), up
 
   return (
     <div className="page-stack feedback-page">
-      <ListCard ariaLabel="意见反馈表单" className="feedback-card">
-        <form className="feedback-form" onSubmit={handleFeedbackSubmit}>
+      <ListCard ariaLabel={t('feedback.form.aria')} className="feedback-card">
+        <form className="feedback-form" onSubmit={handleFeedbackSubmit} noValidate>
           <div className="feedback-form-head">
-            <span className="feedback-kicker">意见反馈</span>
-            <h2>请选择反馈类型</h2>
-            <p>我们会把页面信息和设备信息随反馈一并记录，便于定位问题。</p>
+            <span className="feedback-kicker">{t('feedback.kicker')}</span>
+            <h2>{t('feedback.category.title')}</h2>
+            <p>{t('feedback.category.helper')}</p>
           </div>
 
-          <div className="feedback-category-grid" role="radiogroup" aria-label="反馈类型">
+          <div className="feedback-category-grid" role="radiogroup" aria-label={t('feedback.category.aria')}>
             {feedbackCategories.map((category) => {
               const Icon = category.icon;
               const selected = feedbackDraft.category === category.value;
@@ -162,8 +164,8 @@ export function FeedbackPage({ onSubmitFeedback, mediaApi = createMediaApi(), up
                     <Icon size={18} />
                   </span>
                   <span className="feedback-category-copy">
-                    <strong>{category.label}</strong>
-                    <small>{category.helper}</small>
+                    <strong>{t(category.labelKey)}</strong>
+                    <small>{t(category.helperKey)}</small>
                   </span>
                 </label>
               );
@@ -171,31 +173,31 @@ export function FeedbackPage({ onSubmitFeedback, mediaApi = createMediaApi(), up
           </div>
 
           <TextField
-            label="反馈标题"
+            label={t('feedback.title')}
             value={feedbackDraft.title}
             onChange={(event) => setFeedbackDraft((current) => ({ ...current, title: event.target.value }))}
             fieldClassName="feedback-field"
-            placeholder="一句话描述你遇到的问题或建议"
+            placeholder={t('feedback.title.placeholder')}
             required
           />
           <label className="feedback-field feedback-textarea-field">
-            <span>详细说明</span>
+            <span>{t('feedback.content')}</span>
             <textarea
-              aria-label="详细说明"
+              aria-label={t('feedback.content')}
               value={feedbackDraft.content}
               onChange={(event) => setFeedbackDraft((current) => ({ ...current, content: event.target.value }))}
-              placeholder="请补充发生场景、期望效果或复现步骤"
+              placeholder={t('feedback.content.placeholder')}
               rows={5}
               required
             />
-            <small>建议包含操作路径、出现时间和你期望的结果。</small>
+            <small>{t('feedback.content.helper')}</small>
           </label>
           <TextField
-            label="联系方式（选填）"
+            label={t('feedback.contact')}
             value={feedbackDraft.contact}
             onChange={(event) => setFeedbackDraft((current) => ({ ...current, contact: event.target.value }))}
             fieldClassName="feedback-field"
-            placeholder="邮箱、微信或其他便于联系的方式"
+            placeholder={t('feedback.contact.placeholder')}
           />
 
           <label className="feedback-attachment-picker">
@@ -203,21 +205,21 @@ export function FeedbackPage({ onSubmitFeedback, mediaApi = createMediaApi(), up
               <ImagePlus size={20} />
             </span>
             <span>
-              <strong>添加截图或图片</strong>
-              <small>最多 4 张，图片会随反馈上传并展示在后台</small>
+              <strong>{t('feedback.attach')}</strong>
+              <small>{t('feedback.attach.helper')}</small>
             </span>
             <input
               className="sr-only"
               type="file"
               accept="image/jpeg,image/png,image/webp"
               multiple
-              aria-label="添加截图或图片"
+              aria-label={t('feedback.attach')}
               onChange={handleFeedbackAttachmentChange}
             />
           </label>
 
           {feedbackAttachments.length > 0 ? (
-            <ul className="feedback-attachment-list" aria-label="已选择图片">
+            <ul className="feedback-attachment-list" aria-label={t('feedback.attachments.aria')}>
               {feedbackAttachments.map((file) => (
                 <li key={`${file.name}-${file.size}`}>{file.name}</li>
               ))}

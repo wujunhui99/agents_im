@@ -44,7 +44,7 @@ describe('payments API', () => {
     });
 
     expect(fetchMock).toHaveBeenCalledWith(
-      'http://localhost:8788/api/payments/checkout',
+      'http://localhost:8788/payments/checkout',
       expect.objectContaining({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -73,7 +73,7 @@ describe('payments API', () => {
     ).resolves.toEqual({ topup_id: 'sub_1', checkout_url: 'https://waffo.test/sub/1' });
 
     expect(fetchMock).toHaveBeenCalledWith(
-      'http://localhost:8788/api/payments/subscription',
+      'http://localhost:8788/payments/subscription',
       expect.objectContaining({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { createAuthApi, type AuthResponse, type RegistrationEmailCodeData } from '../api/auth';
+import { createAuthApi, type AuthResponse, type LoginEmailCodeData, type RegistrationEmailCodeData } from '../api/auth';
 import { createPasskeyApi } from '../api/passkey';
 import {
   createAgentAuthApi,
@@ -32,6 +32,14 @@ type AuthContextValue = {
   login(input: LoginInput): Promise<AuthSession>;
   register(input: RegisterInput): Promise<AuthSession>;
   requestRegistrationEmailCode(email: string): Promise<RegistrationEmailCodeData>;
+  sendLoginEmailCode(email: string): Promise<LoginEmailCodeData>;
+  loginWithEmailCode(email: string, code: string): Promise<AuthSession>;
+  /**
+   * Forgot-password contract: verify the email code by exchanging it for a
+   * token, then POST /auth/password with that Bearer token. The session is
+   * persisted only after the password call succeeds.
+   */
+  resetPasswordWithEmailCode(email: string, code: string, password: string): Promise<AuthSession>;
   completeGoogleLogin(code: string): Promise<AuthSession>;
   completeGitHubLogin(code: string): Promise<AuthSession>;
   /** Passkey/WebAuthn 登录；失败时保留密码/邮箱登录路径。 */
@@ -95,6 +103,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function requestRegistrationEmailCode(email: string) {
     return api.requestRegistrationEmailCode(email);
+  }
+
+  async function sendLoginEmailCode(email: string) {
+    return api.sendLoginEmailCode(email);
+  }
+
+  async function loginWithEmailCode(email: string, code: string) {
+    const response = await api.loginWithEmailCode(email, code);
+    return persistSession(toSession(response));
+  }
+
+  async function resetPasswordWithEmailCode(email: string, code: string, password: string) {
+    const response = await api.loginWithEmailCode(email, code);
+    await api.resetPassword(password, response.token);
+    return persistSession(toSession(response), { promptPasskey: false });
   }
 
   async function loginWithPasskey() {
@@ -175,10 +198,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
   }
 
-  function persistSession(nextSession: AuthSession) {
+  function persistSession(nextSession: AuthSession, options: { promptPasskey?: boolean } = {}) {
     // Only an actual sign-in should evaluate the post-login passkey prompt.
     // A refreshed/recovered session must not prompt again.
-    sessionStorage.setItem('agents-im.passkey.prompt.pending.v1', '1');
+    if (options.promptPasskey !== false) {
+      sessionStorage.setItem('agents-im.passkey.prompt.pending.v1', '1');
+    }
     writeStoredSession(nextSession);
     sessionRef.current = nextSession;
     setAuthPrompt('');
@@ -194,6 +219,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       register,
       loginWithPasskey,
       requestRegistrationEmailCode,
+      sendLoginEmailCode,
+      loginWithEmailCode,
+      resetPasswordWithEmailCode,
       completeGoogleLogin,
       completeGitHubLogin,
       loginAgent,
@@ -214,6 +242,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       register,
       loginWithPasskey,
       requestRegistrationEmailCode,
+      sendLoginEmailCode,
+      loginWithEmailCode,
+      resetPasswordWithEmailCode,
       completeGoogleLogin,
       completeGitHubLogin,
       loginAgent,

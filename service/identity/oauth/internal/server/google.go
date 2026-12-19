@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -10,9 +11,24 @@ import (
 	"time"
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
+	"github.com/wujunhui99/agents_im/pkg/observability"
 	"github.com/wujunhui99/agents_im/pkg/response"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/google"
+	oteltrace "go.opentelemetry.io/otel/trace"
 )
+
+// logGoogle logs a Google login failure with the request trace id so the
+// http_request line and the provider error can be correlated.
+func (s *Server) logGoogle(ctx context.Context, format string, args ...any) {
+	traceID := ""
+	if span := oteltrace.SpanContextFromContext(ctx); span.IsValid() {
+		traceID = span.TraceID().String()
+	}
+	if traceID == "" {
+		traceID = observability.TraceIDFromContext(ctx)
+	}
+	s.logger.Printf("google oauth trace_id=%s: "+format, append([]any{traceID}, args...)...)
+}
 
 // googleProvider is the provider key stored in account_identities.
 const googleProvider = "google"
@@ -73,14 +89,20 @@ func (s *Server) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
 		Nonce:        nonce,
 		CodeVerifier: verifier,
 	}, google.StateTTL); err != nil {
-		s.logger.Printf("google oauth: store state: %v", err)
-		s.writeGoogleError(w, apperror.ServiceUnavailable("google login is temporarily unavailable"))
+		// Keep the internal error in the log (trace_id ties it to the response)
+		// but classify the failure for the client. A Redis outage is a different
+		// problem from an unreachable OIDC provider.
+		s.logGoogle(r.Context(), "start: state store unavailable (reason=state_store): %v", err)
+		s.writeGoogleError(w, apperror.ServiceUnavailable("google login state store is unavailable"))
 		return
 	}
 	target, err := s.google.AuthorizationURL(r.Context(), state, nonce, challenge)
 	if err != nil {
-		s.logger.Printf("google oauth: build authorization url: %v", err)
-		s.writeGoogleError(w, apperror.ServiceUnavailable("google login is temporarily unavailable"))
+		// Discovery is the first outbound call of the flow, so this is usually
+		// DNS/egress/proxy trouble rather than a Google outage. Log the wrapped
+		// reason (discovery URL + network error) without the client secret.
+		s.logGoogle(r.Context(), "start: provider unavailable (reason=oidc_discovery): %v", err)
+		s.writeGoogleError(w, apperror.ServiceUnavailable("google login provider is unavailable"))
 		return
 	}
 	http.SetCookie(w, &http.Cookie{

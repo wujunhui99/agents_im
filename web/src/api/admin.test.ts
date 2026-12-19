@@ -23,7 +23,7 @@ function fetchPath(input: RequestInfo | URL) {
 describe('admin API adapter', () => {
   it('fetches feedback from the non-conflicting JSON API route', async () => {
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
-      expect(fetchPath(input)).toBe('/api/admin/feedback?status=new&limit=25');
+      expect(fetchPath(input)).toBe('/admin/feedback?status=new&limit=25');
       return jsonResponse({
         code: 'OK',
         message: 'ok',

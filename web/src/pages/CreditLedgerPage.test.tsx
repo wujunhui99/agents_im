@@ -133,7 +133,7 @@ describe('CreditLedgerPage', () => {
 
   it('shows an empty state when the ledger has no entries', async () => {
     renderPage(createApi([{ items: [], next_cursor: '' }]));
-    expect(await screen.findByText('暂无 Credit 记录')).toBeInTheDocument();
+    expect(await screen.findByText('暂无积分记录')).toBeInTheDocument();
   });
 
   it('shows load errors and retries from scratch', async () => {
@@ -147,7 +147,7 @@ describe('CreditLedgerPage', () => {
     renderPage(api);
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('无法加载 Credit 明细');
+    expect(alert).toHaveTextContent('无法加载积分明细');
 
     await user.click(screen.getByRole('button', { name: '重试' }));
     expect(await screen.findByText('+5000 积分')).toBeInTheDocument();

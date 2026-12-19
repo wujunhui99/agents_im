@@ -67,3 +67,29 @@
     width: 100%;
   }
 }
+
+/* Landscape phones / short windows: keep the composer and auth form usable. */
+@media (max-height: 560px) and (orientation: landscape) {
+  .auth-frame {
+    padding-top: var(--space-4);
+  }
+
+  .auth-hero {
+    margin-bottom: var(--space-3);
+  }
+
+  .chat-header {
+    min-height: 48px;
+  }
+
+  .message-composer {
+    min-height: 56px;
+  }
+}
+
+/* Keyboard-open phones: let the app shell shrink and the thread keep scrolling. */
+@supports (height: 100dvh) {
+  .phone-frame {
+    max-height: 100dvh;
+  }
+}

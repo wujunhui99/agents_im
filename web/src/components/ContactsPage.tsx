@@ -7,6 +7,8 @@ import { createGroupsApi } from '../api/groups';
 import type { UserApi, UserProfile } from '../api/user';
 import { createUserApi } from '../api/user';
 import { Avatar } from './ui/Avatar';
+import { ErrorState } from './ui/ErrorState';
+import { ContactListSkeleton } from './ui/Skeleton';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
 import { ListItem } from './ui/ListItem';
@@ -100,14 +102,17 @@ function ContactsPage({
   const groupsApi = useMemo(() => groupsApiProp ?? createGroupsApi(), [groupsApiProp]);
   const [friends, setFriends] = useState<Friend[]>([]);
   const [friendStatus, setFriendStatus] = useState(() => t('contacts.friends.loading'));
+  const [friendError, setFriendError] = useState('');
   const [openingFriendId, setOpeningFriendId] = useState<string | null>(null);
   const [incomingRequests, setIncomingRequests] = useState<Friendship[]>([]);
   const [outgoingRequests, setOutgoingRequests] = useState<Friendship[]>([]);
   const [requestStatus, setRequestStatus] = useState(() => t('contacts.requests.loading'));
+  const [requestError, setRequestError] = useState('');
   const [decidingRequestId, setDecidingRequestId] = useState<string | null>(null);
   const [showGroups, setShowGroups] = useState(false);
   const [groups, setGroups] = useState<Group[]>([]);
   const [groupStatus, setGroupStatus] = useState(() => t('contacts.groups.loading'));
+  const [groupError, setGroupError] = useState('');
   const [selectedGroupMemberIds, setSelectedGroupMemberIds] = useState<Set<string>>(() => new Set());
   const [groupName, setGroupName] = useState('');
   const [creatingGroup, setCreatingGroup] = useState(false);
@@ -127,6 +132,7 @@ function ContactsPage({
 
   async function loadFriends(options?: { cancelled?: () => boolean }) {
     setFriendStatus(t('contacts.friends.loading'));
+    setFriendError('');
     try {
       const response = await contactsApi.listFriends();
       if (options?.cancelled?.()) {
@@ -138,13 +144,15 @@ function ContactsPage({
       setFriendStatus(acceptedFriendships.length > 0 ? t('contacts.friends.loaded', { count: acceptedFriendships.length }) : t('contacts.friends.empty'));
     } catch (error) {
       if (!options?.cancelled?.()) {
-        setFriendStatus(translateError(error, 'contacts.friends.loadFailed'));
+        setFriendError(translateError(error, 'contacts.friends.loadFailed'));
+        setFriendStatus('');
       }
     }
   }
 
   async function loadFriendRequests(options?: { cancelled?: () => boolean }) {
     setRequestStatus(t('contacts.requests.loading'));
+    setRequestError('');
     try {
       const response = await contactsApi.listFriendRequests();
       if (options?.cancelled?.()) {
@@ -156,13 +164,15 @@ function ContactsPage({
       setRequestStatus(total > 0 ? t('contacts.requests.loaded', { count: total }) : t('contacts.requests.empty'));
     } catch (error) {
       if (!options?.cancelled?.()) {
-        setRequestStatus(translateError(error, 'contacts.requests.loadFailed'));
+        setRequestError(translateError(error, 'contacts.requests.loadFailed'));
+        setRequestStatus('');
       }
     }
   }
 
   async function loadGroups(options?: { cancelled?: () => boolean }) {
     setGroupStatus(t('contacts.groups.loading'));
+    setGroupError('');
     try {
       const response = await groupsApi.listGroups(orgId);
       if (options?.cancelled?.()) {
@@ -173,7 +183,8 @@ function ContactsPage({
       setGroupStatus(nextGroups.length > 0 ? t('contacts.groups.loaded', { count: nextGroups.length }) : t('contacts.groups.empty'));
     } catch (error) {
       if (!options?.cancelled?.()) {
-        setGroupStatus(translateError(error, 'contacts.groups.loadFailed'));
+        setGroupError(translateError(error, 'contacts.groups.loadFailed'));
+        setGroupStatus('');
       }
     }
   }
@@ -336,6 +347,8 @@ function ContactsPage({
           groupName={groupName}
           selectedMemberIds={selectedGroupMemberIds}
           status={groupStatus}
+          error={groupError}
+          onRetry={loadGroups}
           creating={creatingGroup}
           onGroupNameChange={setGroupName}
           onToggleMember={toggleSelectedGroupMember}
@@ -345,15 +358,24 @@ function ContactsPage({
           onOpenGroup={openGroup}
         />
       ) : null}
-      <FriendRequestsPanel
-        incomingRequests={incomingRequests}
-        outgoingRequests={outgoingRequests}
-        status={requestStatus}
-        decidingRequestId={decidingRequestId}
-        onRefresh={loadFriendRequests}
-        onAccept={acceptFriendRequest}
-        onReject={rejectFriendRequest}
-      />
+      {requestError ? (
+        <ErrorState
+          title={t('contacts.requests.errorTitle')}
+          description={requestError}
+          retryLabel={t('contacts.action.retry')}
+          onRetry={() => void loadFriendRequests()}
+        />
+      ) : (
+        <FriendRequestsPanel
+          incomingRequests={incomingRequests}
+          outgoingRequests={outgoingRequests}
+          status={requestStatus}
+          decidingRequestId={decidingRequestId}
+          onRefresh={loadFriendRequests}
+          onAccept={acceptFriendRequest}
+          onReject={rejectFriendRequest}
+        />
+      )}
       <section aria-label={t('contacts.friends.aria')}>
         <div className="panel-heading">
           <h2>{t('contacts.friends.title')}</h2>
@@ -361,10 +383,27 @@ function ContactsPage({
             {t('contacts.friends.refresh')}
           </Button>
         </div>
-        <p className="inline-status" role="status">
-          {friendStatus}
-        </p>
-        <FriendDirectory friends={friends} openingFriendId={openingFriendId} onOpenFriendChat={openFriendChat} />
+        {friendError ? (
+          <ErrorState
+            title={t('contacts.friends.errorTitle')}
+            description={friendError}
+            retryLabel={t('contacts.action.retry')}
+            onRetry={() => void loadFriends()}
+          />
+        ) : (
+          <>
+            {friendStatus === t('contacts.friends.loading') ? (
+              <ContactListSkeleton />
+            ) : (
+              <p className="inline-status" role="status">
+                {friendStatus}
+              </p>
+            )}
+            {friendStatus === t('contacts.friends.loading') ? null : (
+              <FriendDirectory friends={friends} openingFriendId={openingFriendId} onOpenFriendChat={openFriendChat} />
+            )}
+          </>
+        )}
       </section>
     </div>
   );
@@ -552,6 +591,8 @@ function GroupChatPanel({
   groupName,
   selectedMemberIds,
   status,
+  error = '',
+  onRetry,
   creating,
   onGroupNameChange,
   onToggleMember,
@@ -565,6 +606,8 @@ function GroupChatPanel({
   groupName: string;
   selectedMemberIds: Set<string>;
   status: string;
+  error?: string;
+  onRetry?: () => void;
   creating: boolean;
   onGroupNameChange: (value: string) => void;
   onToggleMember: (userId: string) => void;
@@ -582,9 +625,18 @@ function GroupChatPanel({
           {t('contacts.groups.refresh')}
         </Button>
       </div>
-      <p className="inline-status" role="status">
-        {status}
-      </p>
+      {error ? (
+        <ErrorState
+          title={t('contacts.groups.errorTitle')}
+          description={error}
+          retryLabel={t('contacts.action.retry')}
+          onRetry={onRetry}
+        />
+      ) : (
+        <p className="inline-status" role="status">
+          {status}
+        </p>
+      )}
       <section className="group-actions" aria-label={t('contacts.groups.createTitle')}>
         <div className="group-create-row">
           <TextField
@@ -618,7 +670,9 @@ function GroupChatPanel({
         </div>
       </section>
       <Card className="list-card" aria-label={t('contacts.groups.listAria')}>
-        {groups.length === 0 ? <p className="empty-state">{t('contacts.groups.empty')}</p> : null}
+        {groups.length === 0 && !error && status !== t('contacts.groups.loading') ? (
+          <p className="empty-state">{t('contacts.groups.empty')}</p>
+        ) : null}
         {groups.map((group) => (
           <ListItem
             className="group-row"

@@ -95,3 +95,97 @@ func listGroupMembersSchema() map[string]any {
 		"group_id": stringProperty("public group id: grp_ followed by 22 base62 characters"),
 	}, "group_id")
 }
+
+func addFriendSchema() map[string]any {
+	return objectSchema(map[string]any{
+		"user_id": stringProperty(accountIDDescription + "account to add as friend"),
+	}, "user_id")
+}
+
+func friendDecisionSchema() map[string]any {
+	return objectSchema(map[string]any{
+		"user_id": stringProperty(accountIDDescription + "the other party of the friend request"),
+	}, "user_id")
+}
+
+func createTempGroupSchema() map[string]any {
+	return objectSchema(map[string]any{
+		"name":        stringProperty("group display name"),
+		"description": stringProperty("optional group description"),
+		"member_user_ids": map[string]any{
+			"type":        "array",
+			"description": "optional hum_/agt_ members to add at creation",
+			"items":       map[string]any{"type": "string"},
+		},
+		"ttl_seconds": integerProperty("temporary group lifetime in seconds (default 86400, max 604800)", 1, 604800, 86400, true),
+		"listener_id": stringProperty("optional listener_id to bind as a group listener for the creator session"),
+	}, "name")
+}
+
+func createGroupInviteSchema() map[string]any {
+	return objectSchema(map[string]any{
+		"group_id":    stringProperty("grp_ public group id"),
+		"ttl_seconds": integerProperty("invite lifetime in seconds (default 3600, max 604800)", 1, 604800, 3600, true),
+		"max_uses":    integerProperty("max successful joins (0 = unlimited)", 0, 1000000, 0, true),
+	}, "group_id")
+}
+
+func joinGroupByInviteSchema() map[string]any {
+	return objectSchema(map[string]any{
+		"token":       stringProperty("invite token from create_group_invite"),
+		"listener_id": stringProperty("optional listener_id to bind after joining"),
+		"listen": map[string]any{
+			"type":        "boolean",
+			"description": "when listener_id is set, whether to enable group listen (default true)",
+			"default":     true,
+		},
+	}, "token")
+}
+
+func registerListenerSchema() map[string]any {
+	return objectSchema(map[string]any{
+		"listener_id": stringProperty("stable id for this host session (8-128 chars: letters, digits, _-.)"),
+	}, "listener_id")
+}
+
+func setPrivateListenSchema() map[string]any {
+	return objectSchema(map[string]any{
+		"listener_id": stringProperty("listener_id previously registered for this session"),
+		"listen": map[string]any{
+			"type":        "boolean",
+			"description": "true to make this listener the account's private-chat listener",
+		},
+	}, "listener_id", "listen")
+}
+
+func setGroupListenSchema() map[string]any {
+	return objectSchema(map[string]any{
+		"listener_id": stringProperty("listener_id for this session"),
+		"group_id":    stringProperty("grp_ public group id"),
+		"listen": map[string]any{
+			"type":        "boolean",
+			"description": "true to bind this listener to the group, false to unbind",
+		},
+	}, "listener_id", "group_id", "listen")
+}
+
+func getListenerSchema() map[string]any {
+	return objectSchema(map[string]any{
+		"listener_id": stringProperty("listener_id to inspect"),
+	}, "listener_id")
+}
+
+func awaitInboxSchema() map[string]any {
+	return objectSchema(map[string]any{
+		"listener_id":     stringProperty("listener_id that has private and/or group listen enabled"),
+		"timeout_seconds": integerProperty("how long to wait (default 25, max 55)", 1, 55, 25, true),
+		"cursors": map[string]any{
+			"type":        "array",
+			"description": "optional conversation cursors; when set, only these conversations are watched and a hit requires max_seq greater than the cursor",
+			"items": objectSchema(map[string]any{
+				"conversation_id": stringProperty(conversationIDDescription),
+				"max_seq":         integerProperty("last observed max_seq", 0, 1<<62, 0, true),
+			}, "conversation_id", "max_seq"),
+		},
+	}, "listener_id")
+}

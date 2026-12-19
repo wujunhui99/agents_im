@@ -1,18 +1,25 @@
 import type { Group, GroupMember } from '../../../api/groups';
 import type { ChatMessage } from '../../../models/messages';
 import { firstNonEmpty } from '../../../utils/profileDisplay';
+import { getLocale, translate, type TFunction } from '../../../i18n';
 
-export function groupMemberDisplayNameMap(members: GroupMember[]) {
+export function groupMemberDisplayNameMap(
+  members: GroupMember[],
+  fallback = translate(getLocale(), 'messages.chat.senderFallback'),
+) {
   return members.reduce<Record<string, string>>((names, member) => {
     if (member.user_id) {
-      names[member.user_id] = groupMemberDisplayName(member);
+      names[member.user_id] = groupMemberDisplayName(member, fallback);
     }
     return names;
   }, {});
 }
 
-export function groupMemberDisplayName(member: GroupMember) {
-  return firstNonEmpty(member.display_name, member.name) ?? '群成员';
+export function groupMemberDisplayName(
+  member: GroupMember,
+  fallback = translate(getLocale(), 'messages.chat.senderFallback'),
+) {
+  return firstNonEmpty(member.display_name, member.name) ?? fallback;
 }
 
 export function groupAnnouncement(group: Group | null | undefined) {
@@ -32,11 +39,12 @@ export function normalizeGroupRole(role: string | undefined) {
   return 'member';
 }
 
-export function groupRoleLabel(role: string | undefined) {
+export function groupRoleLabel(role: string | undefined, t?: TFunction) {
+  const translateRole = t ?? ((key: string) => translate(getLocale(), key));
   switch (normalizeGroupRole(role)) {
-    case 'owner': return '群主';
-    case 'admin': return '管理员';
-    default: return '成员';
+    case 'owner': return translateRole('messages.group.role.owner');
+    case 'admin': return translateRole('messages.group.role.admin');
+    default: return translateRole('messages.group.role.member');
   }
 }
 
@@ -52,6 +60,6 @@ export function attachGroupSenderDisplayName(message: ChatMessage, memberDisplay
   if (message.chatType !== 'group' || message.direction !== 'incoming') return message;
   return {
     ...message,
-    senderDisplayName: memberDisplayNames?.[message.senderId] ?? message.senderDisplayName ?? '群成员',
+    senderDisplayName: memberDisplayNames?.[message.senderId] ?? message.senderDisplayName ?? translate(getLocale(), 'messages.chat.senderFallback'),
   };
 }

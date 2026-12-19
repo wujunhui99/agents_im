@@ -25,11 +25,11 @@
 
 .message-date-separator span {
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   color: var(--md-sys-color-on-surface-variant);
   background: color-mix(in srgb, var(--md-sys-color-surface-container-high), transparent 8%);
   box-shadow: var(--md-elevation-level1);
-  font-size: 12px;
+  font-size: var(--md-type-size-12);
   font-weight: 600;
   line-height: 1.25;
   white-space: nowrap;
@@ -60,11 +60,11 @@
   display: inline-flex;
   align-items: center;
   padding: 2px 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: #0f766e;
   background: #dff7ef;
-  font-size: 11px;
-  font-weight: 700;
+  font-size: var(--md-type-size-12);
+  font-weight: var(--md-type-weight-semibold);
   line-height: 1.2;
 }
 
@@ -93,7 +93,7 @@
   color: var(--md-sys-color-on-surface);
   background: var(--md-sys-color-surface);
   box-shadow: var(--md-elevation-level1);
-  font-size: 15px;
+  font-size: var(--md-type-size-16);
   line-height: var(--md-line-height-normal);
   overflow-wrap: anywhere;
 }
@@ -120,7 +120,7 @@
 
 .message-status {
   color: var(--md-sys-color-on-surface-variant);
-  font-size: 11px;
+  font-size: var(--md-type-size-12);
   line-height: 1.2;
 }
 
@@ -133,15 +133,15 @@
 
 .message-time {
   color: var(--md-sys-color-on-surface-variant);
-  font-size: 11px;
+  font-size: var(--md-type-size-12);
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
 }
 
 .message-status-check {
-  color: rgba(65, 73, 68, 0.82);
-  font-size: 12px;
-  font-weight: 700;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-12);
+  font-weight: var(--md-type-weight-semibold);
   letter-spacing: 0;
   line-height: 1;
 }
@@ -156,7 +156,7 @@
 
 /* 异步写：服务端已受理但 seq 未回填（accepted），比"发送成功"更淡。 */
 .message-status-accepted {
-  color: rgba(65, 73, 68, 0.5);
+  color: var(--md-sys-color-on-surface-disabled);
 }
 
 .message-attachment {
@@ -227,7 +227,7 @@
   background: var(--md-sys-color-surface);
   border: 1px solid rgba(113, 122, 117, 0.24);
   border-radius: var(--md-shape-corner-medium, 12px);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+  box-shadow: var(--md-elevation-level2);
   z-index: 5;
 }
 
@@ -262,4 +262,158 @@
   min-width: 82px;
   height: 42px;
   padding: 0 14px;
+}
+
+/* ── Conversation list: toolbar, search, transient status, states ───────── */
+
+.conversation-list-page {
+  padding: var(--space-3) var(--space-3) calc(var(--space-8) + env(safe-area-inset-bottom));
+}
+
+.conversation-list-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.conversation-workspace {
+  min-width: 0;
+  flex: 1;
+}
+
+.moments-entry {
+  flex: 0 0 auto;
+}
+
+@media (min-width: 1024px) {
+  /* The rail already hosts the workspace switcher on desktop. */
+  .conversation-workspace {
+    display: none;
+  }
+}
+
+.search-clear {
+  margin: -8px -8px -8px 0;
+  width: var(--touch-target-min);
+  height: var(--touch-target-min);
+}
+
+.transient-status {
+  animation: status-in var(--motion-base) var(--motion-ease);
+}
+
+@keyframes status-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.conversation-origin-badge {
+  font-weight: var(--md-type-weight-semibold);
+}
+
+.message-time {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-12);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.message-thread-wrap {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.message-thread-empty {
+  margin: auto;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-14);
+  text-align: center;
+}
+
+.jump-to-latest {
+  position: absolute;
+  left: 50%;
+  bottom: var(--space-3);
+  transform: translateX(-50%);
+  min-height: var(--touch-target-min);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--radius-full);
+  color: var(--md-sys-color-on-surface);
+  background: var(--md-sys-color-surface);
+  box-shadow: var(--md-elevation-level2);
+  font-size: var(--md-type-size-14);
+  font-weight: var(--md-type-weight-medium);
+  cursor: pointer;
+}
+
+.jump-to-latest:hover {
+  background: var(--md-sys-color-surface-container-low);
+}
+
+.message-metadata-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.message-retry-button {
+  min-height: var(--touch-target-min);
+  margin: -10px 0;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--md-sys-color-primary);
+  background: transparent;
+  font-size: var(--md-type-size-12);
+  font-weight: var(--md-type-weight-semibold);
+  cursor: pointer;
+}
+
+.message-retry-button:hover {
+  background: color-mix(in srgb, var(--md-sys-color-primary), transparent 90%);
+}
+
+/* Composer: one bottom bar on phones, safe-area aware. */
+.message-composer {
+  padding-bottom: calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
+}
+
+.message-send-button {
+  min-height: var(--touch-target-min);
+}
+
+.message-attachment-button {
+  min-width: var(--touch-target-min);
+  min-height: var(--touch-target-min);
+}
+
+@media (max-width: 520px) {
+  .conversation-list-page {
+    padding-inline: var(--space-2);
+  }
+
+  .message-send-button {
+    min-width: 48px;
+    padding: 0 10px;
+  }
+
+  .message-send-button span {
+    /* Keep the label available to assistive tech but save horizontal space. */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
 }

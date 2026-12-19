@@ -106,3 +106,113 @@ export function normalizeBirthDateText(input: string): string {
   }
   return `${String(parts.year).padStart(4, '0')}/${pad2(parts.month)}/${pad2(parts.day)}`;
 }
+
+/** 生日输入最多 8 位数字：YYYYMMDD。 */
+const BIRTH_DATE_MAX_DIGITS = 8;
+
+export type BirthDateInputOptions = {
+  /** 上一次渲染的输入值；用于识别「只删掉了分隔符」的 Backspace/Delete。 */
+  previousValue?: string;
+  /** 原生 InputEvent.inputType（insertText / deleteContentBackward / …）。 */
+  inputType?: string;
+  /** 变更后的光标位置（selectionStart）。 */
+  caret?: number;
+};
+
+export type BirthDateInputResult = {
+  /** 自动补斜杠后的展示值。 */
+  value: string;
+  /** 格式化后的光标位置。 */
+  caret: number;
+};
+
+function digitsOnly(value: string): string {
+  return value.replace(/\D/g, '');
+}
+
+function countDigitsBefore(value: string, index: number): number {
+  let count = 0;
+  const end = Math.min(index, value.length);
+  for (let i = 0; i < end; i += 1) {
+    if (/\d/.test(value[i])) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function caretAfterDigits(value: string, digitCount: number): number {
+  if (digitCount <= 0) {
+    return 0;
+  }
+  let seen = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    if (!/\d/.test(value[i])) {
+      continue;
+    }
+    seen += 1;
+    if (seen === digitCount) {
+      return i + 1;
+    }
+  }
+  return value.length;
+}
+
+/**
+ * 按 8 位数字拼出 `yyyy/mm/dd`。
+ *
+ * - 正好 4 位年份且还在继续输入时补 `yyyy/`；
+ * - 正好 6 位（年份 + 两位月份）时补 `yyyy/mm/`；
+ * - 日为 1~2 位，不再补尾部分隔符。
+ */
+function formatBirthDateDigits(digits: string, autoAppendSeparator: boolean): string {
+  if (digits.length <= 4) {
+    return digits.length === 4 && autoAppendSeparator ? `${digits}/` : digits;
+  }
+  const year = digits.slice(0, 4);
+  const rest = digits.slice(4);
+  if (rest.length <= 2) {
+    return rest.length === 2 && autoAppendSeparator ? `${year}/${rest}/` : `${year}/${rest}`;
+  }
+  return `${year}/${rest.slice(0, 2)}/${rest.slice(2)}`;
+}
+
+/**
+ * 输入过程中的生日格式化：只保留数字，自动补 `/`，并保持光标位置。
+ *
+ * 关键点：Backspace/Delete 删掉的如果只是自动补出来的分隔符，就原样保留
+ * 删除后的值，不再立刻补回 `/`，否则用户会觉得输入框「卡住」。
+ * 粘贴 `1999-11-2` / `19991102` 时按数字重新分段。
+ */
+export function formatBirthDateInput(
+  rawValue: string,
+  options: BirthDateInputOptions = {},
+): BirthDateInputResult {
+  const previousValue = options.previousValue ?? '';
+  const inputType = options.inputType ?? '';
+  const caret = Math.min(Math.max(options.caret ?? rawValue.length, 0), rawValue.length);
+  const digits = digitsOnly(rawValue).slice(0, BIRTH_DATE_MAX_DIGITS);
+  const previousDigits = digitsOnly(previousValue);
+
+  const separatorDeleted =
+    previousValue !== '' &&
+    rawValue.length < previousValue.length &&
+    digits === previousDigits;
+
+  // 只删掉了分隔符：保留用户当前看到的值，避免自动补回的 `/` 让删除失效。
+  if (separatorDeleted) {
+    return { value: rawValue, caret };
+  }
+
+  // 输入框里把 `1999/` 的 `/` 删掉时上方分支已处理；其余删除不再补尾部分隔符。
+  const isDeletion =
+    inputType.startsWith('delete') || (inputType === '' && digits.length < previousDigits.length);
+  const value = formatBirthDateDigits(digits, !isDeletion);
+
+  // 在末尾输入时光标停在末尾；中间编辑时按「光标前有多少位数字」重新定位。
+  const nextCaret = caret >= rawValue.length
+    ? value.length
+    : caretAfterDigits(value, countDigitsBefore(rawValue, caret));
+
+  return { value, caret: nextCaret };
+}

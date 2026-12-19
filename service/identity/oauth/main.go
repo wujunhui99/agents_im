@@ -107,12 +107,21 @@ func run(configFile string) {
 		options = append(options, server.WithUsers(userclient.NewUser(userRPC), userclient.NewAccountDirectory(userRPC)))
 	}
 	if c.Google.Enabled() {
+		googleHTTPClient, err := newGoogleHTTPClient()
+		if err != nil {
+			log.Fatalf("google oauth egress: %v", err)
+		}
+		if googleHTTPClient == nil {
+			log.Printf("google oauth: OIDC egress direct (GOOGLE_FETCH_PROXY is empty)")
+		} else {
+			log.Printf("google oauth: OIDC egress through GOOGLE_FETCH_PROXY")
+		}
 		provider, err := google.NewProvider(google.Config{
 			Issuer:       c.Google.Issuer,
 			ClientID:     c.Google.ClientID,
 			ClientSecret: c.Google.ClientSecret,
 			RedirectURL:  c.Google.RedirectURL,
-			HTTPClient:   newGoogleHTTPClient(),
+			HTTPClient:   googleHTTPClient,
 		})
 		if err != nil {
 			log.Fatalf("google oidc config: %v", err)

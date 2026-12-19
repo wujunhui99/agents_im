@@ -144,14 +144,14 @@ uat_expected = {
     "GOOGLE_COMPLETE_URL": "https://uat.agtim.xyz/auth/google/complete",
     "GITHUB_REDIRECT_URL": "https://uat.agtim.xyz/auth/github/callback",
     "GITHUB_COMPLETE_URL": "https://uat.agtim.xyz/auth/github/complete",
-    "GOOGLE_FETCH_PROXY": "https://cimd.agtim.xyz/fetch",
+    # Seoul 集群直连 Google OIDC；cimd.agtim.xyz 已无公网 DNS 记录，配置
+    # fetch proxy 会让 /auth/google/start 在 discovery 阶段 503。
+    "GOOGLE_FETCH_PROXY": "",
 }
 for key, want in uat_expected.items():
     got = env.get(key)
     if got != want:
         fail(f"oauth-uat env {key} = {got!r}, want {want!r}")
-if not str(env.get("GOOGLE_FETCH_SECRET") or "").strip():
-    fail("oauth-uat env GOOGLE_FETCH_SECRET must be set")
 
 # The shared configmap still carries the production defaults; UAT must override
 # every OAuth URL above, and production must never point at UAT.
