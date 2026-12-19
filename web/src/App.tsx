@@ -20,6 +20,7 @@ import { fetchFeatureFlags } from './api/features';
 import { createApiClient } from './api/client';
 import { createContactsApi, type ContactsApi } from './api/contacts';
 import { createCreditApi } from './api/credit';
+import { SUBSCRIPTION_PLANS } from './features/credit/creditPlans';
 import { createFeedbackApi, type SubmitFeedbackRequest } from './api/feedback';
 import { createGroupsApi, type Group, type GroupsApi } from './api/groups';
 import { createMediaApi, type MediaApi } from './api/media';
@@ -1020,7 +1021,38 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
               <p className="auth-hint auth-hero-description">{t('auth.hero.description')}</p>
             )}
           </div>
+
+        {!adminMode ? (
+          <section className="auth-product" aria-labelledby="auth-product-title">
+            <h2 id="auth-product-title">{t('auth.product.title')}</h2>
+            <p>{t('auth.product.summary')}</p>
+            <ul className="auth-product-plans">
+              <li>
+                <strong>{t('auth.product.topupName')}</strong>
+                <span>{t('auth.product.topupPrice')}</span>
+              </li>
+              {SUBSCRIPTION_PLANS.map((plan) => (
+                <li key={plan.id}>
+                  <strong>{t(plan.id === 'starter' ? 'me.credit.plan.starterName' : 'me.credit.plan.proName')}</strong>
+                  <span>
+                    {t('me.credit.plan.pricePerMonth', {
+                      price: `$${plan.priceUsd.toFixed(plan.priceFractionDigits)}`,
+                    })}
+                    {' · '}
+                    {t('me.credit.plan.pointsPerMonth', { points: plan.points })}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="auth-product-note">{t('auth.product.note')}</p>
+            <p className="auth-product-links">
+              <a href="/terms.html">{t('auth.register.termsLabel')}</a>
+              <a href="/privacy.html">{t('auth.register.privacyLabel')}</a>
+            </p>
+          </section>
+        ) : null}
         </div>
+
 
         <form className="auth-form" onSubmit={handleSubmit} noValidate>
           {isReset ? (
@@ -1189,11 +1221,11 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
                 />
                 <span>
                   {t('auth.register.termsPrefix')}{' '}
-                  <a href="https://agenticim.xyz/terms" target="_blank" rel="noreferrer">
+                  <a href="/terms.html" target="_blank" rel="noreferrer">
                     {t('auth.register.termsLabel')}
                   </a>{' '}
                   {t('auth.register.and')}{' '}
-                  <a href="https://agenticim.xyz/privacy" target="_blank" rel="noreferrer">
+                  <a href="/privacy.html" target="_blank" rel="noreferrer">
                     {t('auth.register.privacyLabel')}
                   </a>
                 </span>
