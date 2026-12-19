@@ -10,16 +10,26 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log"
+	"net"
+	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/zeromicro/go-zero/core/conf"
 	"github.com/zeromicro/go-zero/rest"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/health"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
 	"github.com/wujunhui99/agents_im/pkg/observability"
 	"github.com/wujunhui99/agents_im/service/credit/internal/config"
+	creditgrpc "github.com/wujunhui99/agents_im/service/credit/internal/grpcserver"
 	"github.com/wujunhui99/agents_im/service/credit/internal/handler"
 	"github.com/wujunhui99/agents_im/service/credit/internal/svc"
+	creditv1 "github.com/wujunhui99/agents_im/service/credit/pb/creditv1"
 )
 
 func main() {
@@ -68,6 +78,31 @@ func run(configFile string) {
 	server := rest.MustNewServer(c.RestConf)
 	defer server.Stop()
 	handler.Register(server, serviceContext.Handler)
+
+	// Optional internal gRPC (CreditService.Grant). UAT sets GRPC_PORT; a
+	// production deployment without it keeps the exact previous surface.
+	if rawPort := strings.TrimSpace(os.Getenv("GRPC_PORT")); rawPort != "" {
+		port, err := strconv.Atoi(rawPort)
+		if err != nil || port <= 0 || port > 65535 {
+			log.Fatalf("credit: invalid GRPC_PORT %q", rawPort)
+		}
+		listener, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+		if err != nil {
+			log.Fatalf("credit: listen grpc: %v", err)
+		}
+		grpcServer := grpc.NewServer()
+		creditv1.RegisterCreditServer(grpcServer, creditgrpc.New(serviceContext.Service, c.Internal.Token))
+		healthServer := health.NewServer()
+		healthServer.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
+		healthpb.RegisterHealthServer(grpcServer, healthServer)
+		go func() {
+			if err := grpcServer.Serve(listener); err != nil {
+				log.Printf("credit: grpc server stopped: %v", err)
+			}
+		}()
+		defer grpcServer.GracefulStop()
+		log.Printf("credit: gRPC listening on :%d", port)
+	}
 
 	log.Printf("starting credit service at %s:%d", c.Host, c.Port)
 	server.Start()

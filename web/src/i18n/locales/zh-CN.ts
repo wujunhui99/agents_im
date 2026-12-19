@@ -843,6 +843,8 @@ export const zhCN = {
   'admin.paymentRouter.provider.creem.detail': 'Creem 测试环境（test-api.creem.io）',
   'admin.paymentRouter.provider.waffo': 'Waffo',
   'admin.paymentRouter.provider.waffo.detail': '现有 Waffo Pancake 流程',
+  'admin.paymentRouter.provider.alipay': 'Alipay',
+  'admin.paymentRouter.provider.alipay.detail': '支付宝沙箱网页支付（仅一次性充值，不支持周期订阅）',
   'admin.paymentRouter.save': '保存切换',
   'admin.paymentRouter.saving': '保存中…',
   'admin.paymentRouter.saved': '已切换到 {{provider}}。下一次结账将使用新 provider。',

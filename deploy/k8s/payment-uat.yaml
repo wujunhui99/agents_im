@@ -1,9 +1,12 @@
 # UAT-only payment BFF + static payment router.
+# The Go payment service is the active UAT frontend (payment-go-uat.yaml); the
+# original Node payment-bff-uat Deployment/PVC stay for comparison and rollback.
 #
 # Production keeps its existing Waffo deployment in deploy/k8s/payment.yaml;
 # this file is applied only to UAT. Public base URL:
 #   https://uat.agtim.xyz/payment-api
-# Traefik strips /payment-api before the request reaches payment-bff-uat.
+# Traefik strips /payment-api before the request reaches payment-go-uat
+# (or the retained Node payment-bff-uat after a rollback).
 #
 # The router ConfigMap is the runtime control surface. Admin Console's payment
 # routing page (PUT /admin/payment/router) updates its provider key; the BFF
@@ -15,8 +18,33 @@ metadata:
   name: agents-im-payment-router-uat
   namespace: agents-im
 data:
+  # --- routing (hot reloaded per checkout by the Go payment service) ---
   provider: creem
   strategy: single
+  # --- pricing: USD -> CNY rate and points ratio (ConfigMap, not hardcoded) ---
+  usd_to_cny: "6.70"
+  points_per_usd: "200"
+  max_topup_usd: "500"
+  checkout_expires_seconds: "7200"
+  # --- Creem test-mode IDs (non-secret) ---
+  creem_api_base_url: https://test-api.creem.io
+  creem_product_id: prod_bY6W3UhutJP4snCmnDykA
+  creem_subscription_starter_id: prod_pZv83anCIZFl5UisTLd2C
+  creem_subscription_pro_id: prod_DTVDC1GuxVAFy7r0ieeDg
+  # --- Waffo Pancake IDs (non-secret) ---
+  waffo_product_id: PROD_25HcDbzbecEpeF9vAC8aaU
+  waffo_subscription_starter_id: PROD_5suiuBQBrDV9c2GV2AkCAs
+  waffo_subscription_pro_id: PROD_3LC05KYOjPZfAf52av9Q0a
+  waffo_webhook_env: test
+  # --- Alipay sandbox webpay (one-time top-ups only) ---
+  # app_id / seller_id are non-secret identifiers but the sandbox app is not
+  # provisioned in this repo yet, so they are read from the optional
+  # alipay-uat Secret (ALIPAY_APP_ID / ALIPAY_SELLER_ID) when available.
+  alipay_gateway_url: https://openapi-sandbox.dl.alipaydev.com/gateway.do
+  alipay_notify_url: https://uat.agtim.xyz/payment-api/api/payments/webhook/alipay
+  alipay_return_url: https://uat.agtim.xyz/me/credit
+  alipay_subject: Agents IM credits
+  alipay_query_interval_seconds: "60"
 ---
 # topups.json/events.json are the idempotency ledger. Production uses emptyDir
 # (an existing limitation); UAT must not lose webhook dedupe across a restart.
@@ -190,7 +218,10 @@ spec:
           - path: /payment-api
             pathType: Prefix
             backend:
+              # UAT browser traffic goes to the Go payment service (defined in
+              # payment-go-uat.yaml). Rollback: point this back to
+              # payment-bff-uat:8788 (the Node Deployment is intentionally kept).
               service:
-                name: payment-bff-uat
+                name: payment-go-uat
                 port:
                   number: 8788

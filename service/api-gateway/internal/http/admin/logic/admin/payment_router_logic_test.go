@@ -188,3 +188,22 @@ func TestPaymentRouterConfigMapNameDefaultsByEnvironment(t *testing.T) {
 		t.Fatalf("production configmap = %q", got)
 	}
 }
+
+func TestPaymentRouterUpdateAcceptsAlipayAndListsAllProviders(t *testing.T) {
+	reader := &fakePaymentRouterReader{detail: paymentRouterDetail(map[string]string{
+		"provider": "creem", "strategy": "single",
+	})}
+	writer := &fakePaymentRouterWriter{}
+	logic := newPaymentRouterTestLogic(reader, writer)
+	resp, err := logic.Update(&types.AdminPaymentRouterUpdateReq{Provider: " Alipay "})
+	if err != nil {
+		t.Fatalf("Update(alipay): %v", err)
+	}
+	if writer.data["provider"] != "alipay" || resp.Data.Provider != "alipay" || !resp.Data.Configured {
+		t.Fatalf("alipay update = writer=%+v response=%+v", writer.data, resp.Data)
+	}
+	if len(resp.Data.AvailableProviders) != 3 || resp.Data.AvailableProviders[0] != "creem" ||
+		resp.Data.AvailableProviders[1] != "waffo" || resp.Data.AvailableProviders[2] != "alipay" {
+		t.Fatalf("available providers = %v", resp.Data.AvailableProviders)
+	}
+}

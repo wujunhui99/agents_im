@@ -7,8 +7,8 @@ package types
 // AdminPaymentRouterReq is the GET request (no parameters).
 type AdminPaymentRouterReq struct{}
 
-// AdminPaymentRouterUpdateReq is the PUT body. Only "creem" and "waffo" are
-// accepted; anything else fails validation without touching the ConfigMap.
+// AdminPaymentRouterUpdateReq is the PUT body. Only "creem", "waffo" and
+// "alipay" are accepted; anything else fails validation without touching the ConfigMap.
 type AdminPaymentRouterUpdateReq struct {
 	Provider string `json:"provider"`
 }

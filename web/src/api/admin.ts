@@ -270,7 +270,7 @@ export type AdminTokenStatsRequest = {
   agent?: string;
 };
 
-export type AdminPaymentProvider = 'creem' | 'waffo';
+export type AdminPaymentProvider = 'creem' | 'waffo' | 'alipay';
 
 export type AdminPaymentRouterState = {
   provider: AdminPaymentProvider | '';

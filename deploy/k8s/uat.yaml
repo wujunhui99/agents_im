@@ -834,6 +834,8 @@ spec:
         ports:
         - name: http
           containerPort: 8092
+        - name: grpc
+          containerPort: 9095
         livenessProbe:
           httpGet:
             path: /healthz
@@ -852,6 +854,10 @@ spec:
             secretKeyRef:
               name: agents-im-secrets-uat
               key: CREDIT_DATABASE_URL
+        # Internal gRPC (CreditService.Grant) is additive and UAT-only: a
+        # production credit Deployment without GRPC_PORT keeps the old surface.
+        - name: GRPC_PORT
+          value: "9095"
       volumes:
       - name: etc-config
         configMap:
@@ -869,3 +875,6 @@ spec:
   - name: http
     port: 8092
     targetPort: 8092
+  - name: grpc
+    port: 9095
+    targetPort: 9095

@@ -353,14 +353,14 @@ function createAdminApi(overrides?: Partial<AdminApi>): AdminApi {
       strategy: 'single',
       configMap: 'agents-im-payment-router-uat',
       configured: true,
-      availableProviders: ['creem', 'waffo'] as Array<'creem' | 'waffo'>,
+      availableProviders: ['creem', 'waffo'] as Array<'creem' | 'waffo' | 'alipay'>,
     })),
     updatePaymentRouter: vi.fn(async (request) => ({
       provider: request.provider,
       strategy: 'single',
       configMap: 'agents-im-payment-router-uat',
       configured: true,
-      availableProviders: ['creem', 'waffo'] as Array<'creem' | 'waffo'>,
+      availableProviders: ['creem', 'waffo'] as Array<'creem' | 'waffo' | 'alipay'>,
     })),
     ...overrides,
   };
@@ -885,12 +885,12 @@ describe('AdminConsole config viewer', () => {
   it('switches the payment provider from the admin console', async () => {
     const user = userEvent.setup();
     const adminApi = createAdminApi();
-    const updatePaymentRouter = vi.fn(async (request: { provider: 'creem' | 'waffo' }) => ({
+    const updatePaymentRouter = vi.fn(async (request: { provider: 'creem' | 'waffo' | 'alipay' }) => ({
       provider: request.provider,
       strategy: 'single',
       configMap: 'agents-im-payment-router-uat',
       configured: true,
-      availableProviders: ['creem', 'waffo'] as Array<'creem' | 'waffo'>,
+      availableProviders: ['creem', 'waffo'] as Array<'creem' | 'waffo' | 'alipay'>,
     }));
     adminApi.updatePaymentRouter = updatePaymentRouter;
 

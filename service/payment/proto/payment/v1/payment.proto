@@ -1,0 +1,98 @@
+// Private payment service contract (payment.v1).
+//
+// The browser talks to the HTTP edge only; internal callers use this gRPC
+// service. The protobuf package is intentionally repo-internal (like
+// moments.v1) until the contract is stable enough to move to
+// agents_im_protocol. Generate from the repo root with:
+//
+//   protoc -I service/payment/proto --go_out=. --go_opt=module=github.com/wujunhui99/agents_im \
+//     --go-grpc_out=. --go-grpc_opt=module=github.com/wujunhui99/agents_im payment/v1/payment.proto
+syntax = "proto3";
+
+package payment.v1;
+
+option go_package = "github.com/wujunhui99/agents_im/service/payment/pb/paymentv1;paymentv1";
+
+// Payment is the internal payment BFF API. CreateCheckout/CreateSubscription
+// use the same static provider router and pricing rules as the HTTP edge;
+// GetTopup is the read path used by callers that need to reconcile a top-up.
+service Payment {
+  rpc CreateCheckout(CreateCheckoutRequest) returns (CreateCheckoutResponse);
+  rpc CreateSubscription(CreateSubscriptionRequest) returns (CreateCheckoutResponse);
+  rpc GetTopup(GetTopupRequest) returns (Topup);
+  rpc GetPaymentConfig(GetPaymentConfigRequest) returns (PaymentConfig);
+}
+
+message CreateCheckoutRequest {
+  string buyer_identity = 1;
+  string buyer_email = 2;
+  // Canonical USD amount as a decimal string, e.g. "19.90". When empty the
+  // legacy credit_amount (points) field is used for old browser bundles.
+  string amount_usd = 3;
+  // Legacy field: points at the historical 100 points/USD ratio.
+  string credit_amount = 4;
+  string environment = 5; // uat | prod; anything else is treated as prod
+  string origin = 6;      // optional browser Origin, used for success URL
+}
+
+message CreateCheckoutResponse {
+  string topup_id = 1;
+  string checkout_url = 2;
+  string expires_at = 3;
+  string amount_usd = 4;
+  string amount_cny = 5;
+  string credit_amount = 6;
+  string currency = 7;
+  string provider = 8;
+}
+
+message CreateSubscriptionRequest {
+  string buyer_identity = 1;
+  string buyer_email = 2;
+  string plan = 3; // starter | pro
+  string environment = 4;
+  string origin = 5;
+}
+
+message GetTopupRequest {
+  string id = 1;
+}
+
+message Topup {
+  string id = 1;
+  string kind = 2; // topup | subscription
+  string plan = 3;
+  string buyer_identity = 4;
+  string buyer_email = 5;
+  string amount_usd = 6;
+  string amount_cny = 7;
+  string currency = 8;
+  string credit_amount = 9;
+  string environment = 10;
+  string status = 11; // pending | completed
+  string checkout_url = 12;
+  string expires_at = 13;
+  string order_id = 14;
+  string payment_id = 15;
+  string created_at = 16;
+  string completed_at = 17;
+  string provider = 18;
+  string provider_session_id = 19;
+  map<string, string> provider_metadata = 20;
+  string points_per_usd = 21;
+  string usd_to_cny = 22;
+}
+
+message GetPaymentConfigRequest {}
+
+message PaymentConfig {
+  string provider = 1;
+  string strategy = 2;
+  string config_source = 3;
+  bool provider_available = 4;
+  string usd_to_cny = 5;
+  string points_per_usd = 6;
+  repeated string available_providers = 7;
+  map<string, string> provider_currency = 8;
+  string error = 9;
+}

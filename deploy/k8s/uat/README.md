@@ -139,6 +139,32 @@ Rollback: switch back to Waffo in Admin Console (or merge
 Waffo with no restart. A code rollback is `kubectl set image
 deploy/payment-bff-uat ...` to a previous tag.
 
+### Go payment service (active UAT frontend)
+
+`deploy/k8s/payment-go-uat.yaml` adds `Deployment/Service payment-go-uat`
+(HTTP 8788 + internal gRPC 9095). The `/payment-api` Ingress backend now points
+at it; the old `payment-bff-uat` Deployment/PVC remain untouched for rollback.
+The Go service stores top-ups and webhook dedupe in PostgreSQL
+(`payment_topups`, `payment_events`, migration `044_payment_go.sql`, applied to
+the UAT schema via the existing `search_path=uat` role — never production).
+
+- Pricing/routing ConfigMap keys live in `agents-im-payment-router-uat`:
+  `provider`, `strategy`, `usd_to_cny` (6.70), `points_per_usd` (200), Creem and
+  Waffo product ids, Alipay sandbox URLs/query interval. Credentials stay in
+  `creem-uat` / `waffo-pancake` / `agents-im-secrets-uat` / optional `alipay-uat`.
+- Payment→credit is gRPC `CreditService.Grant` at `credit-uat:9095`; the
+  credit-uat UAT Deployment gets `GRPC_PORT=9095` and a grpc Service port from
+  `deploy/k8s/uat.yaml`. Production credit has no `GRPC_PORT` and is unchanged.
+- The old JSON PVC is mounted read-only at `/app/legacy` and imported once with
+  `ON CONFLICT DO NOTHING`; old Waffo/Creem dedupe keys are preserved.
+- Alipay is sandbox one-time webpay only (subscriptions rejected explicitly).
+  No Alipay sandbox credential file exists in the repo; provision the optional
+  `alipay-uat` Secret before expecting a checkout URL (otherwise switching to
+  alipay returns `503 payment_provider_unavailable`, never a fake success).
+- Rollback: point `Ingress/agents-im-uat-payment` backend back to
+  `payment-bff-uat:8788` and scale `payment-go-uat` to 0. Migration 044 is
+  additive and can stay; see `service/payment/README.md` for up/down.
+
 ## Rollout strategy
 
 Every `*-uat` Deployment is `RollingUpdate` with `maxUnavailable: 0`,

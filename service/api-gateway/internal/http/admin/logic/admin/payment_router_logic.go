@@ -15,6 +15,7 @@ import (
 const (
 	paymentProviderCreem        = "creem"
 	paymentProviderWaffo        = "waffo"
+	paymentProviderAlipay       = "alipay"
 	paymentRouterStrategySingle = "single"
 	paymentRouterConfigMapBase  = "agents-im-payment-router"
 )
@@ -79,10 +80,10 @@ func configMapValue(detail kube.ConfigMapDetail, key string) string {
 func normalizePaymentProvider(value string) (string, error) {
 	provider := strings.ToLower(strings.TrimSpace(value))
 	switch provider {
-	case paymentProviderCreem, paymentProviderWaffo:
+	case paymentProviderCreem, paymentProviderWaffo, paymentProviderAlipay:
 		return provider, nil
 	default:
-		return "", apperror.InvalidArgument(`provider must be "creem" or "waffo"`)
+		return "", apperror.InvalidArgument(`provider must be "creem", "waffo" or "alipay"`)
 	}
 }
 
@@ -95,7 +96,7 @@ func paymentRouterData(name, provider, strategy string) types.AdminPaymentRouter
 		Strategy:           strategy,
 		ConfigMap:          name,
 		Configured:         provider != "",
-		AvailableProviders: []string{paymentProviderCreem, paymentProviderWaffo},
+		AvailableProviders: []string{paymentProviderCreem, paymentProviderWaffo, paymentProviderAlipay},
 	}
 }
 

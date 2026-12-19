@@ -841,6 +841,8 @@ export const enUS = {
   'admin.paymentRouter.provider.creem.detail': 'Creem test environment (test-api.creem.io)',
   'admin.paymentRouter.provider.waffo': 'Waffo',
   'admin.paymentRouter.provider.waffo.detail': 'Existing Waffo Pancake flow',
+  'admin.paymentRouter.provider.alipay': 'Alipay',
+  'admin.paymentRouter.provider.alipay.detail': 'Alipay sandbox webpay (one-time top-ups only, no subscriptions)',
   'admin.paymentRouter.save': 'Save provider',
   'admin.paymentRouter.saving': 'Saving…',
   'admin.paymentRouter.saved': 'Switched to {{provider}}. The next checkout uses the new provider.',

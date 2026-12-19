@@ -1,0 +1,42 @@
+// Private credit service contract (credit.v1).
+//
+// payment-rpc uses Credit.Grant instead of the credit service's admin HTTP
+// endpoint. The RPC wraps the same validated GrantInput / Postgres transaction
+// as POST /admin/credit/grant; idempotency_key keeps webhook retries safe
+// across a rolling deploy of either side. Generate from the repo root with:
+//
+//   protoc -I service/credit/proto --go_out=. --go_opt=module=github.com/wujunhui99/agents_im \
+//     --go-grpc_out=. --go-grpc_opt=module=github.com/wujunhui99/agents_im credit/v1/credit.proto
+syntax = "proto3";
+
+package credit.v1;
+
+option go_package = "github.com/wujunhui99/agents_im/service/credit/pb/creditv1;creditv1";
+
+// Credit is the internal credit-service API. Grant is additive: the existing
+// REST admin API stays available and unchanged during the payment migration.
+service Credit {
+  rpc Grant(GrantRequest) returns (GrantResponse);
+}
+
+message GrantRequest {
+  string owner_type = 1;   // user | agent | org
+  string owner_id = 2;
+  string currency = 3;     // default USD
+  string amount = 4;       // decimal string
+  string grant_kind = 5;   // expiring | permanent
+  string expires_at = 6;   // RFC3339; optional, wins over expires_in_days
+  int32 expires_in_days = 7;
+  string reason = 8;
+  string idempotency_key = 9;
+  string operator_id = 10;
+}
+
+message GrantResponse {
+  string grant_id = 1;
+  string account_id = 2;
+  bool replayed = 3;
+  string amount = 4;
+  string grant_kind = 5;
+  string status = 6;
+}

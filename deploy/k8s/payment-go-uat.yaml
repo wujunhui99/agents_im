@@ -1,0 +1,173 @@
+# UAT-only Go payment BFF (replaces the Node payment-bff-uat as the UAT
+# frontend; the Node Deployment/PVC in payment-uat.yaml stay for rollback).
+#
+# - HTTP edge:   service payment-go-uat:8788, reached via the existing
+#                agents-im-uat-payment Ingress on uat.agtim.xyz/payment-api
+#                (Traefik strips the /payment-api prefix).
+# - gRPC server: service payment-go-uat:9095 (payment.v1.Payment, cluster-local
+#                only; never exposed by an Ingress). It calls
+#                credit-uat:9095 (credit.v1.Credit.Grant) for credit grants.
+# - Persistence: PostgreSQL tables from migration 044_payment_go.sql, via the
+#                same UAT DATABASE_URL (role search_path=uat) as credit-uat.
+#                There is no PVC/JSON/emptyDir mount.
+# - Config:      non-secret routing/pricing/IDs live in ConfigMap
+#                agents-im-payment-router-uat (deploy/k8s/payment-uat.yaml);
+#                credentials come from creem-uat / waffo-pancake /
+#                agents-im-secrets-uat (and optional alipay-uat).
+#
+# One-time ordering: apply migration 044 to UAT -> apply payment-uat.yaml
+# (ConfigMap + Ingress) -> apply this manifest -> deploy image. Rollback:
+# restore Ingress backend to payment-bff-uat:8788 and scale this Deployment to
+# zero; see service/payment/README.md. Production is never touched.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment-go-uat
+  namespace: agents-im
+  labels:
+    app: payment-go-uat
+spec:
+  replicas: 1
+  # Stateless: state lives in PostgreSQL, so a rolling update is safe.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  minReadySeconds: 5
+  selector:
+    matchLabels:
+      app: payment-go-uat
+  template:
+    metadata:
+      labels:
+        app: payment-go-uat
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: payment-go
+          # Placeholder; the payment-go UAT CI step runs
+          #   kubectl set image deploy/payment-go-uat payment-go=127.0.0.1:30500/agents-im/payment-go:$CI_COMMIT_SHA
+          image: ghcr.io/wujunhui99/agents_im/payment-go:uat1
+          imagePullPolicy: IfNotPresent
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          env:
+            - name: AGENTS_IM_ENV
+              value: uat
+            - name: PORT
+              value: "8788"
+            - name: GRPC_PORT
+              value: "9095"
+            - name: CORS_ORIGIN
+              value: https://uat.agtim.xyz
+            - name: SUCCESS_URL_UAT
+              value: https://uat.agtim.xyz/me/credit
+            # Never fall back to the production success URL if an unexpected
+            # Origin header reaches this BFF.
+            - name: SUCCESS_URL_PROD
+              value: https://uat.agtim.xyz/me/credit
+            - name: PAYMENT_ROUTER_CONFIG_DIR
+              value: /config/payment-router
+            - name: PAYMENT_PUBLIC_BASE_PATH
+              value: /payment-api
+            - name: PAYMENT_CREDIT_GRPC_TARGET
+              value: credit-uat.agents-im.svc.cluster.local:9095
+            # One-time read-only import of Node topups.json/events.json from
+            # the retained PVC (ON CONFLICT DO NOTHING, legacy dedupe keys
+            # preserved). The old Node pod/PVC stay untouched for rollback.
+            - name: PAYMENT_IMPORT_LEGACY_DIR
+              value: /app/legacy
+            # Use the same UAT-schema DSN as credit-uat (role search_path=uat).
+            # PAYMENT_DATABASE_URL is preferred by the Go service over any
+            # DATABASE_URL inherited from envFrom.
+            - name: PAYMENT_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: agents-im-secrets-uat
+                  key: CREDIT_DATABASE_URL
+            # Test API only. The Creem provider refuses any other host.
+            - name: CREEM_API_BASE_URL
+              value: https://test-api.creem.io
+            - name: WAFFO_WEBHOOK_ENV
+              value: test
+          envFrom:
+            - configMapRef:
+                name: agents-im-config
+            - secretRef:
+                name: creem-uat
+            - secretRef:
+                name: waffo-pancake
+            # Last source wins for duplicate keys: the UAT CREDIT_ADMIN_TOKEN
+            # overrides any production token that may live in waffo-pancake.
+            - secretRef:
+                name: agents-im-secrets-uat
+            # Optional: ALIPAY_APP_PRIVATE_KEY / ALIPAY_PUBLIC_KEY (and
+            # ALIPAY_APP_ID / ALIPAY_SELLER_ID) once the Alipay sandbox app is
+            # provisioned. Optional so the pod starts while Alipay is pending;
+            # switching to alipay before then returns an explicit 503.
+            - secretRef:
+                name: alipay-uat
+                optional: true
+          ports:
+            - name: http
+              containerPort: 8788
+            - name: grpc
+              containerPort: 9095
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          volumeMounts:
+            - name: payment-router
+              mountPath: /config/payment-router
+              readOnly: true
+            - name: legacy-data
+              mountPath: /app/legacy
+              readOnly: true
+      volumes:
+        - name: legacy-data
+          persistentVolumeClaim:
+            claimName: payment-bff-uat-data
+            readOnly: true
+        - name: payment-router
+          configMap:
+            # Whole ConfigMap so usd_to_cny / points_per_usd / product IDs are
+            # read as files (no restart for provider/strategy changes; the
+            # router reads provider/strategy on every checkout).
+            name: agents-im-payment-router-uat
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment-go-uat
+  namespace: agents-im
+  labels:
+    app: payment-go-uat
+spec:
+  selector:
+    app: payment-go-uat
+  ports:
+    - name: http
+      port: 8788
+      targetPort: http
+    - name: grpc
+      port: 9095
+      targetPort: grpc

@@ -1,0 +1,236 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/wujunhui99/agents_im/service/payment/internal/money"
+	"github.com/wujunhui99/agents_im/service/payment/internal/payment"
+	"github.com/wujunhui99/agents_im/service/payment/internal/provider"
+	"github.com/wujunhui99/agents_im/service/payment/internal/store"
+)
+
+type apiRepo struct {
+	topups map[string]*store.Topup
+	events map[string]string
+}
+
+func newAPIRepo() *apiRepo {
+	return &apiRepo{topups: map[string]*store.Topup{}, events: map[string]string{}}
+}
+
+func (m *apiRepo) InsertTopup(_ context.Context, t *store.Topup) error {
+	m.topups[t.ID] = t
+	return nil
+}
+func (m *apiRepo) GetTopup(_ context.Context, id string) (*store.Topup, error) {
+	t, ok := m.topups[id]
+	if !ok {
+		return nil, &store.ErrNotFound{ID: id}
+	}
+	cp := *t
+	return &cp, nil
+}
+func (m *apiRepo) ClaimEvent(_ context.Context, key, _, _, _ string, _ time.Time) (store.EventClaimState, error) {
+	if status, ok := m.events[key]; ok {
+		if status == "processed" {
+			return store.ClaimAlreadyProcessed, nil
+		}
+		return store.ClaimInProgress, nil
+	}
+	m.events[key] = "processing"
+	return store.ClaimAcquired, nil
+}
+func (m *apiRepo) MarkEventProcessed(_ context.Context, key string) error {
+	m.events[key] = "processed"
+	return nil
+}
+func (m *apiRepo) ReleaseEventClaim(_ context.Context, key string) error {
+	delete(m.events, key)
+	return nil
+}
+func (m *apiRepo) FinishEvent(_ context.Context, key string, final *store.FinalizeTopup) error {
+	if final != nil {
+		if t, ok := m.topups[final.TopupID]; ok {
+			t.Status = store.StatusCompleted
+			t.OrderID = final.OrderID
+			t.CompletedAt = &final.CompletedAt
+		}
+	}
+	m.events[key] = "processed"
+	return nil
+}
+func (m *apiRepo) ListPendingAlipayTopups(context.Context, int) ([]*store.Topup, error) {
+	return nil, nil
+}
+func (m *apiRepo) Ping(context.Context) error { return nil }
+func (m *apiRepo) Close()                     {}
+
+type apiProvider struct {
+	name     provider.Name
+	currency string
+	verify   func([]byte, http.Header) provider.WebhookResult
+}
+
+func (p *apiProvider) Name() provider.Name        { return p.name }
+func (p *apiProvider) Currency() string           { return p.currency }
+func (p *apiProvider) SupportsSubscription() bool { return p.name != provider.NameAlipay }
+func (p *apiProvider) CreateTopupCheckout(_ context.Context, in provider.CheckoutInput) (provider.CheckoutResult, error) {
+	return provider.CheckoutResult{CheckoutURL: "https://" + string(p.name) + ".test/pay/" + in.ID, ExpiresAt: "2026-12-19T12:00:00.000Z", SessionID: "sess_1"}, nil
+}
+func (p *apiProvider) CreateSubscriptionCheckout(_ context.Context, _ provider.CheckoutInput) (provider.CheckoutResult, error) {
+	return provider.CheckoutResult{CheckoutURL: "https://" + string(p.name) + ".test/sub"}, nil
+}
+func (p *apiProvider) VerifyAndParseWebhook(raw []byte, headers http.Header) provider.WebhookResult {
+	if p.verify != nil {
+		return p.verify(raw, headers)
+	}
+	return provider.WebhookResult{Status: 401, Error: "invalid_signature"}
+}
+
+type apiCredit struct{ calls int }
+
+func (c *apiCredit) Grant(context.Context, payment.CreditGrant) error { c.calls++; return nil }
+
+type apiHarness struct {
+	handler http.Handler
+	repo    *apiRepo
+	credit  *apiCredit
+	creem   *apiProvider
+	alipay  *apiProvider
+	now     time.Time
+}
+
+func newAPIHarness(t *testing.T) *apiHarness {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "provider"), []byte("creem"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "strategy"), []byte("single"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	creem := &apiProvider{name: provider.NameCreem, currency: "USD"}
+	alipay := &apiProvider{name: provider.NameAlipay, currency: "CNY"}
+	waffo := &apiProvider{name: provider.NameWaffo, currency: "USD"}
+	router := provider.NewRouter(map[provider.Name]provider.Provider{provider.NameCreem: creem, provider.NameWaffo: waffo, provider.NameAlipay: alipay}, dir, "", provider.NameWaffo)
+	rate, _ := money.ParseRate("6.70")
+	repo := newAPIRepo()
+	credit := &apiCredit{}
+	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	svc := payment.NewService(payment.Options{
+		Repo: repo, Router: router, Credit: credit, PointsPerUSD: 200, MaxTopupUSD: 500, USDToCNY: rate,
+		CheckoutExpiresSeconds: 7200, SuccessURLUAT: "https://uat.agtim.xyz/me/credit",
+		SuccessURLProd: "https://agtim.xyz/me/credit", Now: func() time.Time { return now },
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	api := New(svc, []string{"https://uat.agtim.xyz"}, "test", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return &apiHarness{handler: api.Handler(), repo: repo, credit: credit, creem: creem, alipay: alipay, now: now}
+}
+
+func (h *apiHarness) do(t *testing.T, method, path, contentType string, body []byte) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, bytes.NewReader(body))
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	rec := httptest.NewRecorder()
+	h.handler.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestHealthAndCheckoutCompatibilityPaths(t *testing.T) {
+	h := newAPIHarness(t)
+	rec := h.do(t, http.MethodGet, "/payment-api/healthz", "", nil)
+	if rec.Code != 200 {
+		t.Fatalf("health status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var health map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &health); err != nil {
+		t.Fatal(err)
+	}
+	if health["provider"] != "creem" || health["strategy"] != "single" || health["usd_to_cny"] != "6.70" ||
+		health["points_per_usd"].(float64) != 200 || health["currency"] != "USD" || health["provider_available"] != true {
+		t.Fatalf("health = %+v", health)
+	}
+	currencies, _ := health["provider_currency"].(map[string]any)
+	if currencies["creem"] != "USD" || currencies["waffo"] != "USD" || currencies["alipay"] != "CNY" {
+		t.Fatalf("provider_currency = %+v", currencies)
+	}
+
+	body := []byte(`{"buyer_identity":"hum_1","buyer_email":"b@example.test","amount_usd":"1.05","environment":"uat"}`)
+	rec = h.do(t, http.MethodPost, "/payment-api/api/payments/checkout", "application/json", body)
+	if rec.Code != 200 {
+		t.Fatalf("checkout status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var checkout map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &checkout)
+	if checkout["provider"] != "creem" || checkout["currency"] != "USD" || checkout["amount_usd"] != "1.05" ||
+		checkout["amount_cny"] != "7.04" || checkout["credit_amount"] != "210" {
+		t.Fatalf("checkout = %+v", checkout)
+	}
+	id := checkout["topup_id"].(string)
+	rec = h.do(t, http.MethodGet, "/payment-api/api/payments/topups/"+id, "", nil)
+	if rec.Code != 200 {
+		t.Fatalf("topup get status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var topup map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &topup)
+	if topup["id"] != id || topup["buyerIdentity"] != "hum_1" || topup["creditAmount"] != "210" ||
+		topup["status"] != "pending" || topup["provider"] != "creem" || topup["amountCny"] != "7.04" {
+		t.Fatalf("topup json = %+v", topup)
+	}
+	if rec := h.do(t, http.MethodPost, "/payment-api/api/payments/checkout", "application/json", []byte(`{"buyer_identity":"hum_1","amount_usd":"1.234"}`)); rec.Code != 400 || !bytes.Contains(rec.Body.Bytes(), []byte(`"reason":"precision"`)) || !bytes.Contains(rec.Body.Bytes(), []byte(`"min_usd":1`)) {
+		t.Fatalf("invalid amount = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestWebhookEndpointsAndAlipayPlainTextResponse(t *testing.T) {
+	h := newAPIHarness(t)
+	event := provider.WebhookEvent{Provider: provider.NameCreem, Type: provider.EventTopupCompleted, DedupeKey: "creem:evt_1", EventID: "evt_1", EventType: "checkout.completed", TopupID: "missing"}
+	h.creem.verify = func([]byte, http.Header) provider.WebhookResult {
+		return provider.WebhookResult{OK: true, Event: event}
+	}
+	rec := h.do(t, http.MethodPost, "/payment-api/api/payments/webhook/creem", "application/json", []byte(`{}`))
+	if rec.Code != 404 || !bytes.Contains(rec.Body.Bytes(), []byte(`topup_not_found`)) {
+		t.Fatalf("missing topup webhook = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Alipay must always answer with plain text success/fail (HTTP 200).
+	h.alipay.verify = func([]byte, http.Header) provider.WebhookResult {
+		return provider.WebhookResult{Status: 401, Error: "invalid_signature"}
+	}
+	rec = h.do(t, http.MethodPost, "/payment-api/api/payments/webhook/alipay", "application/x-www-form-urlencoded", []byte("a=b"))
+	if rec.Code != 200 || rec.Body.String() != "fail" || rec.Header().Get("Content-Type") == "" {
+		t.Fatalf("alipay invalid notify = %d %q %q", rec.Code, rec.Body.String(), rec.Header().Get("Content-Type"))
+	}
+
+	// CORS preflight for the UAT origin.
+	req := httptest.NewRequest(http.MethodOptions, "/payment-api/api/payments/checkout", nil)
+	req.Header.Set("Origin", "https://uat.agtim.xyz")
+	rec = httptest.NewRecorder()
+	h.handler.ServeHTTP(rec, req)
+	if rec.Code != 204 || rec.Header().Get("Access-Control-Allow-Origin") != "https://uat.agtim.xyz" {
+		t.Fatalf("cors preflight = %d headers=%v", rec.Code, rec.Header())
+	}
+}
+
+func TestTopupStoreFailureIsSurfaced(t *testing.T) {
+	h := newAPIHarness(t)
+	// Unknown topup id maps to 404 JSON not_found.
+	rec := h.do(t, http.MethodGet, "/payment-api/api/payments/topups/missing", "", nil)
+	if rec.Code != 404 || !bytes.Contains(rec.Body.Bytes(), []byte(`"error":"not_found"`)) {
+		t.Fatalf("not found = %d %s", rec.Code, rec.Body.String())
+	}
+	var _ = errors.New
+}

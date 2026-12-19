@@ -1,0 +1,72 @@
+when:
+  - event: push
+    # Only the UAT integration branch auto-deploys (same convention as
+    # credit.yaml / payment-bff.yaml). Feature-branch pushes do not deploy.
+    branch: feat/agent-runtime-llm-admin
+    path:
+      include:
+        - "service/payment/**"
+        - "service/credit/pb/**"
+        - "go.mod"
+        - "go.sum"
+        - "deploy/k8s/payment-go-uat.yaml"
+        - "deploy/k8s/payment-uat.yaml"
+        - "deploy/k8s/uat.yaml"
+        - ".woodpecker/payment-go.yaml"
+
+skip_clone: true
+steps:
+  - name: checkout
+    image: docker.m.daocloud.io/alpine/git:v2.47.2
+    commands:
+      - rm -rf "$CI_WORKSPACE"
+      - git init -q "$CI_WORKSPACE"
+      - git -C "$CI_WORKSPACE" remote add origin https://github.com/wujunhui99/agents_im.git
+      - git -C "$CI_WORKSPACE" fetch --depth=1 origin "$CI_COMMIT_SHA"
+      - git -C "$CI_WORKSPACE" checkout --detach FETCH_HEAD
+  - name: build-push
+    image: moby/buildkit:v0.24.0
+    environment:
+      BUILDKIT_HOST: tcp://buildkitd.ci.svc:1234
+      ZOT_REGISTRY: zot.ci.svc.cluster.local:5000
+      ZOT_USER:
+        from_secret: zot_username
+      ZOT_PASSWORD:
+        from_secret: zot_password
+    commands:
+      - mkdir -p /tmp/.docker
+      - AUTH=$(printf '%s:%s' "$ZOT_USER" "$ZOT_PASSWORD" | base64 -w0)
+      - printf '{"auths":{"%s":{"auth":"%s"}}}' "$ZOT_REGISTRY" "$AUTH" > /tmp/.docker/config.json
+      - |
+        DOCKER_CONFIG=/tmp/.docker buildctl --addr "$BUILDKIT_HOST" build \
+          --frontend dockerfile.v0 \
+          --local context="$CI_WORKSPACE" \
+          --local dockerfile="$CI_WORKSPACE/service/payment" \
+          --opt filename=Dockerfile \
+          --output "type=image,name=$ZOT_REGISTRY/agents-im/payment-go:$CI_COMMIT_SHA,push=true,registry.insecure=true,oci-mediatypes=true"
+    backend_options:
+      kubernetes:
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 1000m
+            memory: 512Mi
+  # UAT only. Production payment (deploy/k8s/payment.yaml, payment-bff) is
+  # intentionally never touched by this workflow. One-time prerequisites
+  # (migration 044 applied to UAT, updated ConfigMap/Ingress applied) are
+  # documented in service/payment/README.md.
+  - name: deploy-uat
+    image: docker.m.daocloud.io/alpine/k8s:1.31.4
+    environment:
+      KUBECONFIG_B64:
+        from_secret: kubeconfig
+    commands:
+      - printf '%s' "$KUBECONFIG_B64" | base64 -d > /tmp/kubeconfig
+      - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im apply -f deploy/k8s/payment-go-uat.yaml
+      - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im set image deploy/payment-go-uat payment-go=127.0.0.1:30500/agents-im/payment-go:$CI_COMMIT_SHA
+      - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im rollout status deploy/payment-go-uat --timeout=180s
+    when:
+      - event: [push, manual]
+        branch: [feat/agent-runtime-llm-admin]

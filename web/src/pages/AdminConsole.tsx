@@ -2048,7 +2048,7 @@ function renderPaymentRouter({
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   const providers: AdminPaymentProvider[] =
-    state?.availableProviders?.length ? state.availableProviders : ['creem', 'waffo'];
+    state?.availableProviders?.length ? state.availableProviders : ['creem', 'waffo', 'alipay'];
   return (
     <div className="admin-page admin-payment-router-page">
       <header className="admin-page-header">
