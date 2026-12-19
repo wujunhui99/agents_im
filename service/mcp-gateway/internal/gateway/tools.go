@@ -106,6 +106,10 @@ func (s *Server) registerTools() {
 		ReadOnly:    true,
 		Idempotent:  true,
 	}, s.listContacts)
+
+	s.registerFriendTools()
+	s.registerGroupWriteTools()
+	s.registerListenerTools()
 }
 
 type sendMessageInput struct {

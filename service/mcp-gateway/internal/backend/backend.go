@@ -104,6 +104,12 @@ type Backend interface {
 	ListGroups(ctx context.Context, userID string) ([]Group, error)
 	ListGroupMembers(ctx context.Context, userID, groupID string) ([]GroupMember, error)
 	ListContacts(ctx context.Context, userID string) ([]Contact, error)
+	AddFriend(ctx context.Context, userID, friendID string) (*FriendRequest, error)
+	ListFriendRequests(ctx context.Context, userID string) (incoming, outgoing []FriendRequest, err error)
+	AcceptFriendRequest(ctx context.Context, userID, friendID string) (*FriendRequest, error)
+	RejectFriendRequest(ctx context.Context, userID, friendID string) (*FriendRequest, error)
+	CreateGroup(ctx context.Context, in CreateGroupInput) (*Group, error)
+	JoinGroup(ctx context.Context, userID, groupID string) (*GroupMember, error)
 }
 
 // IsAccountPublicID reports whether value is a hum_/agt_ public id.
