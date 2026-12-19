@@ -468,7 +468,7 @@ func decodeAlipayError(raw json.RawMessage, method string) error {
 func alipayCanonicalString(params map[string]string) string {
 	keys := make([]string, 0, len(params))
 	for key := range params {
-		if key == "sign" || key == "sign_type" {
+		if key == "sign" {
 			continue
 		}
 		if params[key] == "" {
