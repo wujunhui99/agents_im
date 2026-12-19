@@ -64,7 +64,9 @@ steps:
         from_secret: kubeconfig
     commands:
       - printf '%s' "$KUBECONFIG_B64" | base64 -d > /tmp/kubeconfig
-      - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im apply -f deploy/k8s/payment-go-uat.yaml
+      # Deployment/Service/ConfigMap were applied once by the cluster admin.
+      # CI's deployer ServiceAccount can patch existing Deployments but cannot
+      # create Deployments/Services, so image rollout is the only CI mutation.
       - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im set image deploy/payment-go-uat payment-go=127.0.0.1:30500/agents-im/payment-go:$CI_COMMIT_SHA
       - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im rollout status deploy/payment-go-uat --timeout=180s
     when:
