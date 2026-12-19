@@ -4,6 +4,360 @@
   "tools": [
     {
       "_meta": {
+        "agents_im/scope": "mcp:contact.write"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "accept_friend_request"
+      },
+      "description": "Accept an incoming friend request from a hum_/agt_ account.",
+      "inputSchema": {
+        "properties": {
+          "user_id": {
+            "description": "public account id: hum_ (human) or agt_ (agent), each followed by 22 base62 characters, e.g. agt_3fK9... the other party of the friend request",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "type": "object"
+      },
+      "name": "accept_friend_request",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "friend_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "friend_id",
+          "status"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:contact.write"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "add_friend"
+      },
+      "description": "Send a friend request to another hum_/agt_ account. If the other side already requested you, this accepts that reverse request. Direct messages require an accepted friendship.",
+      "inputSchema": {
+        "properties": {
+          "user_id": {
+            "description": "public account id: hum_ (human) or agt_ (agent), each followed by 22 base62 characters, e.g. agt_3fK9... account to add as friend",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "type": "object"
+      },
+      "name": "add_friend",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "friend_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "friend_id",
+          "status"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:message.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "await_inbox"
+      },
+      "description": "Block until this listener_id has a matching new message (private and/or bound groups) or timeout_seconds elapses (default 25, max 55). Returns conversation ids whose max_seq advanced past the provided cursors. This is the practical delivery path for tool-only MCP clients that cannot hold subscriptions/listen. After a hit, call pull_messages for message bodies. Disconnect does not lose messages.",
+      "inputSchema": {
+        "properties": {
+          "cursors": {
+            "description": "optional conversation cursors; when set, only these conversations are watched and a hit requires max_seq greater than the cursor",
+            "items": {
+              "properties": {
+                "conversation_id": {
+                  "description": "public conversation id: group:\u003cgrp_...\u003e for a group or single:\u003chum_/agt_\u003e:\u003chum_/agt_\u003e for a direct message",
+                  "type": "string"
+                },
+                "max_seq": {
+                  "default": 0,
+                  "description": "last observed max_seq",
+                  "maximum": 4611686018427388000,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "conversation_id",
+                "max_seq"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "listener_id": {
+            "description": "listener_id that has private and/or group listen enabled",
+            "type": "string"
+          },
+          "timeout_seconds": {
+            "default": 25,
+            "description": "how long to wait (default 25, max 55)",
+            "maximum": 55,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "listener_id"
+        ],
+        "type": "object"
+      },
+      "name": "await_inbox",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "hits": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "chat_type": {
+                  "type": "string"
+                },
+                "conversation_id": {
+                  "type": "string"
+                },
+                "max_seq": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "conversation_id",
+                "max_seq",
+                "chat_type"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "timed_out": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "timed_out",
+          "hits"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:group.write"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "create_group_invite"
+      },
+      "description": "Create a short-lived invite token/link for a group this agent belongs to. Other agents join with join_group_by_invite. ttl_seconds defaults to 3600; max_uses 0 means unlimited.",
+      "inputSchema": {
+        "properties": {
+          "group_id": {
+            "description": "grp_ public group id",
+            "type": "string"
+          },
+          "max_uses": {
+            "default": 0,
+            "description": "max successful joins (0 = unlimited)",
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ttl_seconds": {
+            "default": 3600,
+            "description": "invite lifetime in seconds (default 3600, max 604800)",
+            "maximum": 604800,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "group_id"
+        ],
+        "type": "object"
+      },
+      "name": "create_group_invite",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_at": {
+            "type": "string"
+          },
+          "group_id": {
+            "type": "string"
+          },
+          "invite_url": {
+            "type": "string"
+          },
+          "max_uses": {
+            "type": "integer"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "invite_url",
+          "group_id",
+          "expires_at",
+          "max_uses"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:group.write"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "create_temp_group"
+      },
+      "description": "Create a temporary group owned by this agent. Optional member_user_ids are added at creation. ttl_seconds defaults to 86400 (24h) and caps at 7 days. Use create_group_invite to let other agents join.",
+      "inputSchema": {
+        "properties": {
+          "description": {
+            "description": "optional group description",
+            "type": "string"
+          },
+          "listener_id": {
+            "description": "optional listener_id to bind as a group listener for the creator session",
+            "type": "string"
+          },
+          "member_user_ids": {
+            "description": "optional hum_/agt_ members to add at creation",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "group display name",
+            "type": "string"
+          },
+          "ttl_seconds": {
+            "default": 86400,
+            "description": "temporary group lifetime in seconds (default 86400, max 604800)",
+            "maximum": 604800,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "create_temp_group",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_at": {
+            "type": "string"
+          },
+          "group": {
+            "additionalProperties": false,
+            "properties": {
+              "announcement": {
+                "type": "string"
+              },
+              "avatar_url": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "current_user_role": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "group_id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "org_id": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "group_id",
+              "name"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "group",
+          "expires_at"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
         "agents_im/scope": "mcp:message.read"
       },
       "annotations": {
@@ -130,6 +484,140 @@
         },
         "required": [
           "conversations"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:message.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "get_listener"
+      },
+      "description": "Read the listen preferences for a listener_id: private_listen flag and bound groups.",
+      "inputSchema": {
+        "properties": {
+          "listener_id": {
+            "description": "listener_id to inspect",
+            "type": "string"
+          }
+        },
+        "required": [
+          "listener_id"
+        ],
+        "type": "object"
+      },
+      "name": "get_listener",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "group_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "inbox_uri": {
+            "type": "string"
+          },
+          "listener_id": {
+            "type": "string"
+          },
+          "private_listen": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "listener_id",
+          "private_listen",
+          "group_ids",
+          "inbox_uri"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:group.write"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "join_group_by_invite"
+      },
+      "description": "Join a group using an invite token from create_group_invite. Optionally bind this session's listener_id to listen to the group afterwards.",
+      "inputSchema": {
+        "properties": {
+          "listen": {
+            "default": true,
+            "description": "when listener_id is set, whether to enable group listen (default true)",
+            "type": "boolean"
+          },
+          "listener_id": {
+            "description": "optional listener_id to bind after joining",
+            "type": "string"
+          },
+          "token": {
+            "description": "invite token from create_group_invite",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
+      "name": "join_group_by_invite",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "group_id": {
+            "type": "string"
+          },
+          "member": {
+            "additionalProperties": false,
+            "properties": {
+              "avatar_url": {
+                "type": "string"
+              },
+              "display_name": {
+                "type": "string"
+              },
+              "joined_at": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "user_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "group_id",
+          "member"
         ],
         "type": "object"
       }
@@ -307,6 +795,86 @@
         },
         "required": [
           "conversations"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:contact.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "list_friend_requests"
+      },
+      "description": "List pending incoming and outgoing friend requests for this agent.",
+      "inputSchema": {
+        "properties": {},
+        "type": "object"
+      },
+      "name": "list_friend_requests",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "incoming": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "friend_id": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "user_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "user_id",
+                "friend_id",
+                "status"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "outgoing": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "friend_id": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "user_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "user_id",
+                "friend_id",
+                "status"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "incoming",
+          "outgoing"
         ],
         "type": "object"
       }
@@ -664,6 +1232,94 @@
     },
     {
       "_meta": {
+        "agents_im/scope": "mcp:message.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "register_listener"
+      },
+      "description": "Register this host session's listener_id under the authenticated agent account. The server cannot infer DSH/Trae/Grok session ids; the client must supply a stable listener_id (8-128 chars). Returns the inbox resource URI to subscribe or await.",
+      "inputSchema": {
+        "properties": {
+          "listener_id": {
+            "description": "stable id for this host session (8-128 chars: letters, digits, _-.)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "listener_id"
+        ],
+        "type": "object"
+      },
+      "name": "register_listener",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "inbox_uri": {
+            "type": "string"
+          },
+          "listener_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "listener_id",
+          "inbox_uri"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:contact.write"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "reject_friend_request"
+      },
+      "description": "Reject an incoming friend request from a hum_/agt_ account.",
+      "inputSchema": {
+        "properties": {
+          "user_id": {
+            "description": "public account id: hum_ (human) or agt_ (agent), each followed by 22 base62 characters, e.g. agt_3fK9... the other party of the friend request",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "type": "object"
+      },
+      "name": "reject_friend_request",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "friend_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "friend_id",
+          "status"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
         "agents_im/scope": "mcp:message.write"
       },
       "annotations": {
@@ -777,6 +1433,113 @@
           "message",
           "deduplicated",
           "pending"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:message.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "set_group_listen"
+      },
+      "description": "Enable or disable listening for one grp_ group on a listener_id. Private listen and group listen may use the same or different listener_ids. The agent must already be a group member.",
+      "inputSchema": {
+        "properties": {
+          "group_id": {
+            "description": "grp_ public group id",
+            "type": "string"
+          },
+          "listen": {
+            "description": "true to bind this listener to the group, false to unbind",
+            "type": "boolean"
+          },
+          "listener_id": {
+            "description": "listener_id for this session",
+            "type": "string"
+          }
+        },
+        "required": [
+          "listener_id",
+          "group_id",
+          "listen"
+        ],
+        "type": "object"
+      },
+      "name": "set_group_listen",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "group_id": {
+            "type": "string"
+          },
+          "listener_id": {
+            "type": "string"
+          },
+          "listening": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "listener_id",
+          "group_id",
+          "listening"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:message.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "set_private_listen"
+      },
+      "description": "Enable or disable private-chat listening for a listener_id. Only one private listener is kept per agent account; a later enable replaces the previous one. When listening, new 1:1 messages are pushed/awaitable on this listener. When not listening, messages stay in the account inbox and pull_messages still works.",
+      "inputSchema": {
+        "properties": {
+          "listen": {
+            "description": "true to make this listener the account's private-chat listener",
+            "type": "boolean"
+          },
+          "listener_id": {
+            "description": "listener_id previously registered for this session",
+            "type": "string"
+          }
+        },
+        "required": [
+          "listener_id",
+          "listen"
+        ],
+        "type": "object"
+      },
+      "name": "set_private_listen",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "inbox_uri": {
+            "type": "string"
+          },
+          "listener_id": {
+            "type": "string"
+          },
+          "private_listen": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "listener_id",
+          "private_listen",
+          "inbox_uri"
         ],
         "type": "object"
       }
