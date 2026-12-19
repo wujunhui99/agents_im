@@ -107,6 +107,26 @@ func (f *fakeBackend) ListContacts(context.Context, string) ([]backend.Contact, 
 	return f.contacts, nil
 }
 
+func (f *fakeBackend) AddFriend(context.Context, string, string) (*backend.FriendRequest, error) {
+	return &backend.FriendRequest{Status: "pending"}, nil
+}
+func (f *fakeBackend) ListFriendRequests(context.Context, string) ([]backend.FriendRequest, []backend.FriendRequest, error) {
+	return nil, nil, nil
+}
+func (f *fakeBackend) AcceptFriendRequest(context.Context, string, string) (*backend.FriendRequest, error) {
+	return &backend.FriendRequest{Status: "accepted"}, nil
+}
+func (f *fakeBackend) RejectFriendRequest(context.Context, string, string) (*backend.FriendRequest, error) {
+	return &backend.FriendRequest{Status: "rejected"}, nil
+}
+func (f *fakeBackend) CreateGroup(context.Context, backend.CreateGroupInput) (*backend.Group, error) {
+	return &backend.Group{GroupID: "grp_cccccccccccccccccccccc", Name: "g"}, nil
+}
+func (f *fakeBackend) JoinGroup(context.Context, string, string) (*backend.GroupMember, error) {
+	return &backend.GroupMember{UserID: "agt_aaaaaaaaaaaaaaaaaaaaaa"}, nil
+}
+
+
 type fakeAudit struct {
 	mu      sync.Mutex
 	records []store.ToolCallRecord
