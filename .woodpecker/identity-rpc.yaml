@@ -2,7 +2,7 @@ when:
   - event: push
     # 只允许从 UAT 集成分支发布；feature 分支的 push 不再自动部署（共享单节点，
     # 并发构建会挤占生产资源，UAT 发布走合入后的集成分支）。
-    branch: feat/agent-runtime-llm-admin
+    branch: uat
     path:
       include:
         - "service/identity/rpc/**"
@@ -60,3 +60,12 @@ steps:
       - printf '%s' "$KUBECONFIG_B64" | base64 -d > /tmp/kubeconfig
       - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im set image deploy/identity-rpc-uat identity-rpc=127.0.0.1:30500/agents-im/identity-rpc:$CI_COMMIT_SHA
       - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im rollout status deploy/identity-rpc-uat --timeout=180s
+
+depends_on:
+  - name: shared
+    optional: true
+  - name: migration
+    optional: true
+concurrency:
+  limit: 1
+  group: deploy-${CI_COMMIT_BRANCH}

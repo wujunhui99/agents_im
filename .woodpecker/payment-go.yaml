@@ -2,7 +2,7 @@ when:
   - event: push
     # Only the UAT integration branch auto-deploys (same convention as
     # credit.yaml / payment-bff.yaml). Feature-branch pushes do not deploy.
-    branch: feat/agent-runtime-llm-admin
+    branch: uat
     path:
       include:
         - "service/payment/**"
@@ -71,4 +71,13 @@ steps:
       - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im rollout status deploy/payment-go-uat --timeout=180s
     when:
       - event: [push, manual]
-        branch: [feat/agent-runtime-llm-admin]
+        branch: [uat]
+
+depends_on:
+  - name: shared
+    optional: true
+  - name: migration
+    optional: true
+concurrency:
+  limit: 1
+  group: deploy-${CI_COMMIT_BRANCH}

@@ -121,7 +121,7 @@ calls `/api/payments/checkout` / `/api/payments/subscription` beneath it (the
 production build keeps its `https://agtim.xyz/payment-api` default;
 `deploy/k8s/payment.yaml` (production Waffo) was not changed).
 `.woodpecker/payment-bff.yaml` builds only
-on `feat/agent-runtime-llm-admin` and deploys only `payment-bff-uat` after
+on `uat` and deploys only `payment-bff-uat` after
 merge; production `payment-bff` stays build-only.
 
 Creem sandbox/test-store objects registered for UAT (IDs are not secrets):

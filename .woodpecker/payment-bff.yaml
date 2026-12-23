@@ -2,7 +2,7 @@ when:
   - event: push
     # UAT 集成分支才自动构建/部署；feature 分支 push 不触发共享单节点构建。
     # 合并后由 deploy-uat 发布 payment-bff-uat，生产 payment-bff 不自动部署。
-    branch: feat/agent-runtime-llm-admin
+    branch: uat
     path:
       include:
         - "payment/**"
@@ -66,4 +66,13 @@ steps:
       - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im rollout status deploy/payment-bff-uat --timeout=180s
     when:
       - event: [push, manual]
-        branch: [main, feat/agent-runtime-llm-admin]
+        branch: [uat]
+
+depends_on:
+  - name: shared
+    optional: true
+  - name: migration
+    optional: true
+concurrency:
+  limit: 1
+  group: deploy-${CI_COMMIT_BRANCH}
