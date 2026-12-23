@@ -14,3 +14,5 @@
 - Prefer additive, expand/contract changes that are compatible with the
   previous application version. Backfills, drops, and other destructive
   changes need an explicit maintenance plan and backup.
+
+Retry note: UAT migration needs the owner role with `search_path=uat`; the app role is not allowed to create migration tables.

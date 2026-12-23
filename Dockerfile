@@ -61,3 +61,5 @@ FROM nginx:1.29-alpine AS web
 COPY web/nginx/default.conf /etc/nginx/conf.d/default.conf
 COPY --from=web-builder /src/web/dist /usr/share/nginx/html
 EXPOSE 80
+
+<!-- retrigger: migrate with pinned UAT search_path and cached postgres image -->
