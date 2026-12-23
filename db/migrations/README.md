@@ -14,3 +14,12 @@
 - Prefer additive, expand/contract changes that are compatible with the
   previous application version. Backfills, drops, and other destructive
   changes need an explicit maintenance plan and backup.
+
+## UAT baseline (2026-12-23)
+
+UAT `uat` schema has no `schema_migrations` ledger and has schema drift from the
+current migration chain (for example `mcp_listeners` is missing while older
+`moments` tables remain). Automatic UAT migration is therefore disabled until
+the UAT baseline is repaired. Do not run the full migration chain blindly against
+`uat`; it fails on existing-table/column drift. Production (`main`) migration is
+enabled with `database_url_prod`.

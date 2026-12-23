@@ -1,12 +1,8 @@
 when:
-  - event: push
-    # UAT migration 只在 uat 分支执行；feature 分支不得重放迁移。
-    # 使用 UAT schema 的专用 DSN（search_path=uat），与生产凭据分开。
-    branch: uat
-    path:
-      include:
-        - "db/migrations/**"
-        - "scripts/migrate-postgres.sh"
+  # UAT schema 的 schema_migrations ledger 缺失且表结构与当前 migration 链有漂移。
+  # 在修复 UAT baseline 前禁用 push 自动迁移，避免 uat 合并流水线因历史漂移失败；
+  # 修复后把这里改回 event: push + branch: uat 即可。
+  - event: manual
 
 skip_clone: true
 steps:
