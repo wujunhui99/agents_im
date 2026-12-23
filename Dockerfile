@@ -63,3 +63,5 @@ COPY --from=web-builder /src/web/dist /usr/share/nginx/html
 EXPOSE 80
 
 <!-- retrigger: migrate with pinned UAT search_path and cached postgres image -->
+
+# rerun after shared test cache fix
