@@ -250,3 +250,5 @@ RUN_LIVE_DEEPSEEK_TESTS=1 PATH=/tmp/go/bin:$HOME/go/bin:$PATH go test ./service/
 - 设计文档索引：[`docs/design-docs/index.md`](./docs/design-docs/index.md)
 - Git 工作流：[`docs/GIT_WORKFLOW.md`](./docs/GIT_WORKFLOW.md)
 - 部署说明：[`deploy/README.md`](./deploy/README.md)
+
+<!-- PR gate verification -->
