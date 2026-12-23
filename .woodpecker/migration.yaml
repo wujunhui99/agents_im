@@ -1,7 +1,7 @@
 when:
   - event: push
-    # 迁移只在主干合入后执行；feature/UAT/release 分支的 push 不得重放迁移到生产库
-    # （数据库地址来自 repo secret，且 UAT 与生产共用一个实例）。
+    # Production migration 只在 main 分支执行；feature/uat 分支不得重放。
+    # 使用生产 schema 的专用 DSN（public），与 UAT 凭据分开。
     branch: main
     path:
       include:
@@ -22,6 +22,10 @@ steps:
     image: docker.m.daocloud.io/library/postgres:16
     environment:
       DATABASE_URL:
-        from_secret: database_url
+        from_secret: database_url_prod
     commands:
       - bash scripts/migrate-postgres.sh --host-psql
+
+concurrency:
+  limit: 1
+  group: migrations-${CI_COMMIT_BRANCH}
