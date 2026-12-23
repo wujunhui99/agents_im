@@ -16,3 +16,5 @@
   changes need an explicit maintenance plan and backup.
 
 Retry note: UAT migration needs the owner role with `search_path=uat`; the app role is not allowed to create migration tables.
+
+Production migration ledger baseline verified on 2026-12-23; new migrations are tracked from this point.
