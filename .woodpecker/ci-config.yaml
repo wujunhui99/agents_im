@@ -4,6 +4,9 @@ when:
     path:
       include:
         - ".woodpecker/**"
+  # PR gate: always report one Woodpecker context for branch protection.
+  - event: pull_request
+    branch: main
 
 skip_clone: true
 steps:

@@ -1,3 +1,4 @@
+# Production CI trigger: main deploy workflow.
 # syntax=docker/dockerfile:1.7
 FROM golang:1.25-alpine AS backend-builder
 WORKDIR /src
