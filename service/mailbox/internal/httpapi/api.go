@@ -1,0 +1,388 @@
+// Package httpapi is the thin HTTP adapter for the mailbox service. It handles
+// routing, request size limits, authentication, JSON envelopes and status-code
+// mapping; validation and delivery rules stay in package service.
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/wujunhui99/agents_im/pkg/health"
+	"github.com/wujunhui99/agents_im/service/mailbox/internal/service"
+)
+
+const (
+	maxJSONBodyBytes       = 1 << 20
+	defaultMaxRawBytes     = int64(10 << 20)
+	readinessPingTimeout   = 2 * time.Second
+	internalServiceName    = "mailbox"
+	unsupportedSendCode    = "NOT_IMPLEMENTED"
+	unsupportedSendMessage = "sending mail is not supported by this service"
+)
+
+// Application is the use-case surface consumed by the HTTP adapter.
+type Application interface {
+	Claim(ctx context.Context, agentID, rawPrefix string) (service.Mailbox, error)
+	GetMailbox(ctx context.Context, agentID string) (service.Mailbox, error)
+	ListInbox(ctx context.Context, agentID string, query service.InboxQuery) (service.InboxPage, error)
+	GetMessage(ctx context.Context, agentID, rawID string) (service.Message, error)
+	Inbound(ctx context.Context, raw []byte) (service.InboundResult, error)
+}
+
+var _ Application = (*service.Service)(nil)
+
+// Options configures authentication, limits and test seams for the adapter.
+type Options struct {
+	InternalToken string
+	InboundSecret string
+	MaxRawBytes   int64
+	Now           func() time.Time
+	Logger        *log.Logger
+}
+
+// API owns the HTTP handler tree and its dependencies.
+type API struct {
+	app           Application
+	ping          func(context.Context) error
+	internalToken string
+	inboundSecret []byte
+	maxRawBytes   int64
+	now           func() time.Time
+	logger        *log.Logger
+}
+
+// New builds the adapter. A non-positive raw limit falls back to 10 MiB; the
+// config package already rejects such values at startup.
+func New(app Application, ping func(context.Context) error, opts Options) *API {
+	maxRawBytes := opts.MaxRawBytes
+	if maxRawBytes <= 0 {
+		maxRawBytes = defaultMaxRawBytes
+	}
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
+	logger := opts.Logger
+	if logger == nil {
+		logger = log.Default()
+	}
+	return &API{
+		app:           app,
+		ping:          ping,
+		internalToken: opts.InternalToken,
+		inboundSecret: []byte(opts.InboundSecret),
+		maxRawBytes:   maxRawBytes,
+		now:           now,
+		logger:        logger,
+	}
+}
+
+// Handler returns the complete HTTP handler, including health, auth and panic
+// recovery. Internal routes other than the signed inbound webhook require both
+// the shared bearer token and a valid X-Agent-ID.
+func (a *API) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", health.LivenessHandler(internalServiceName))
+	mux.HandleFunc("GET /readyz", a.handleReady)
+	mux.HandleFunc("POST /internal/mailboxes/claim", a.handleClaim)
+	mux.HandleFunc("GET /internal/mailbox", a.handleGetMailbox)
+	mux.HandleFunc("GET /internal/inbox", a.handleInbox)
+	mux.HandleFunc("GET /internal/messages/{id}", a.handleGetMessage)
+	mux.HandleFunc("POST /internal/messages/send", a.handleSendUnsupported)
+	mux.HandleFunc("POST /internal/inbound", a.handleInbound)
+	mux.HandleFunc("/", a.handleNotFound)
+	return a.withRecovery(a.withInternalAuth(mux))
+}
+
+func (a *API) handleReady(w http.ResponseWriter, r *http.Request) {
+	health.ReadinessHandler(internalServiceName, func(r *http.Request) []health.Check {
+		ctx, cancel := context.WithTimeout(r.Context(), readinessPingTimeout)
+		defer cancel()
+		err := errors.New("database ping is not configured")
+		if a.ping != nil {
+			err = a.ping(ctx)
+		}
+		message := "ping ok"
+		if err != nil {
+			message = "ping failed"
+		}
+		return []health.Check{health.ComponentCheck("postgres", err == nil, message)}
+	}).ServeHTTP(w, r)
+}
+
+func (a *API) handleClaim(w http.ResponseWriter, r *http.Request) {
+	agentID, ok := agentIDFromContext(r.Context())
+	if !ok {
+		writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "missing authenticated agent", "")
+		return
+	}
+	var request struct {
+		Prefix string `json:"prefix"`
+	}
+	if !a.decodeJSON(w, r, &request) {
+		return
+	}
+	mailbox, err := a.app.Claim(r.Context(), agentID, request.Prefix)
+	if err != nil {
+		a.writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"mailbox": mailboxResponse{
+			Address:   mailbox.Address,
+			Prefix:    mailbox.Prefix,
+			Domain:    mailbox.Domain,
+			CreatedAt: formatTime(mailbox.CreatedAt),
+		},
+	})
+}
+
+func (a *API) handleGetMailbox(w http.ResponseWriter, r *http.Request) {
+	agentID, ok := agentIDFromContext(r.Context())
+	if !ok {
+		writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "missing authenticated agent", "")
+		return
+	}
+	mailbox, err := a.app.GetMailbox(r.Context(), agentID)
+	if err != nil {
+		a.writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"mailbox": mailboxResponse{
+			Address:   mailbox.Address,
+			Prefix:    mailbox.Prefix,
+			Domain:    mailbox.Domain,
+			CreatedAt: formatTime(mailbox.CreatedAt),
+		},
+	})
+}
+
+func (a *API) handleInbox(w http.ResponseWriter, r *http.Request) {
+	agentID, ok := agentIDFromContext(r.Context())
+	if !ok {
+		writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "missing authenticated agent", "")
+		return
+	}
+	query := r.URL.Query()
+	page, err := a.app.ListInbox(r.Context(), agentID, service.InboxQuery{
+		Limit:      query.Get("limit"),
+		Cursor:     query.Get("cursor"),
+		UnreadOnly: query.Get("unread_only"),
+	})
+	if err != nil {
+		a.writeServiceError(w, err)
+		return
+	}
+	messages := make([]inboxMessageResponse, 0, len(page.Messages))
+	for _, message := range page.Messages {
+		messages = append(messages, inboxMessageResponse{
+			ID:             service.ExternalMessageID(message.ID),
+			From:           message.FromAddress,
+			FromName:       message.FromName,
+			To:             nonNilStrings(message.To),
+			Subject:        message.Subject,
+			Snippet:        message.Snippet,
+			ReceivedAt:     formatTime(message.ReceivedAt),
+			IsRead:         message.ReadAt != nil,
+			HasAttachments: message.HasAttachments,
+		})
+	}
+	writeJSON(w, http.StatusOK, inboxResponse{
+		Messages:   messages,
+		NextCursor: page.NextCursor,
+	})
+}
+
+func (a *API) handleGetMessage(w http.ResponseWriter, r *http.Request) {
+	agentID, ok := agentIDFromContext(r.Context())
+	if !ok {
+		writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "missing authenticated agent", "")
+		return
+	}
+	message, err := a.app.GetMessage(r.Context(), agentID, r.PathValue("id"))
+	if err != nil {
+		a.writeServiceError(w, err)
+		return
+	}
+	attachments := message.Attachments
+	if attachments == nil {
+		attachments = []service.Attachment{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"message": messageResponse{
+			ID:          service.ExternalMessageID(message.ID),
+			From:        message.FromAddress,
+			FromName:    message.FromName,
+			To:          nonNilStrings(message.To),
+			Cc:          nonNilStrings(message.Cc),
+			Subject:     message.Subject,
+			TextBody:    message.TextBody,
+			HTMLBody:    message.HTMLBody,
+			ReceivedAt:  formatTime(message.ReceivedAt),
+			IsRead:      message.ReadAt != nil,
+			Attachments: attachments,
+		},
+	})
+}
+
+func (a *API) handleSendUnsupported(w http.ResponseWriter, _ *http.Request) {
+	writeAPIError(w, http.StatusNotImplemented, unsupportedSendCode, unsupportedSendMessage, "")
+}
+
+func (a *API) handleNotFound(w http.ResponseWriter, _ *http.Request) {
+	writeAPIError(w, http.StatusNotFound, string(service.CodeNotFound), "not found", "")
+}
+
+func (a *API) decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	limited := http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
+	decoder := json.NewDecoder(limited)
+	if err := decoder.Decode(dst); err != nil {
+		a.writeDecodeError(w, err)
+		return false
+	}
+	// Exactly one JSON value is allowed. Trailing whitespace ends in io.EOF.
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		a.writeDecodeError(w, err)
+		return false
+	}
+	return true
+}
+
+func (a *API) writeDecodeError(w http.ResponseWriter, err error) {
+	var maxErr *http.MaxBytesError
+	if errors.As(err, &maxErr) {
+		writeAPIError(w, http.StatusRequestEntityTooLarge, string(service.CodeInvalidArgument), "request body too large", "")
+		return
+	}
+	writeAPIError(w, http.StatusBadRequest, string(service.CodeInvalidArgument), "invalid JSON body", "")
+}
+
+func (a *API) writeServiceError(w http.ResponseWriter, err error) {
+	var domainErr *service.Error
+	if errors.As(err, &domainErr) {
+		status := statusForCode(domainErr.Code)
+		if domainErr.Code == service.CodeInternal || status == http.StatusInternalServerError {
+			a.logger.Printf("mailbox: internal error: %v", err)
+			writeAPIError(w, http.StatusInternalServerError, string(service.CodeInternal), "internal error", "")
+			return
+		}
+		writeAPIError(w, status, string(domainErr.Code), domainErr.Message, domainErr.Field)
+		return
+	}
+	a.logger.Printf("mailbox: internal error: %v", err)
+	writeAPIError(w, http.StatusInternalServerError, string(service.CodeInternal), "internal error", "")
+}
+
+func statusForCode(code service.Code) int {
+	switch code {
+	case service.CodeInvalidArgument:
+		return http.StatusBadRequest
+	case service.CodeUnauthenticated:
+		return http.StatusUnauthorized
+	case service.CodeNotFound:
+		return http.StatusNotFound
+	case service.CodeAlreadyExists:
+		return http.StatusConflict
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
+func (a *API) withInternalAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isInternalPath(r.URL.Path) && r.URL.Path != "/internal/inbound" {
+			token := bearerToken(r.Header.Get("Authorization"))
+			if a.internalToken == "" || token == "" || !secureEqualString(token, a.internalToken) {
+				writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "missing or invalid internal token", "")
+				return
+			}
+			agentID := strings.TrimSpace(r.Header.Get("X-Agent-ID"))
+			if !service.ValidAgentID(agentID) {
+				writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "invalid or missing X-Agent-ID", "")
+				return
+			}
+			r = r.WithContext(context.WithValue(r.Context(), agentIDKey, agentID))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (a *API) withRecovery(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				a.logger.Printf("mailbox: panic serving %s %s", r.Method, r.URL.Path)
+				writeAPIError(w, http.StatusInternalServerError, string(service.CodeInternal), "internal error", "")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+func isInternalPath(path string) bool {
+	return path == "/internal" || strings.HasPrefix(path, "/internal/")
+}
+
+func bearerToken(header string) string {
+	scheme, token, ok := strings.Cut(strings.TrimSpace(header), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return ""
+	}
+	return strings.TrimSpace(token)
+}
+
+func formatTime(value time.Time) string {
+	return value.UTC().Format(time.RFC3339Nano)
+}
+
+func nonNilStrings(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return values
+}
+
+type mailboxResponse struct {
+	Address   string `json:"address"`
+	Prefix    string `json:"prefix"`
+	Domain    string `json:"domain"`
+	CreatedAt string `json:"created_at"`
+}
+
+type inboxMessageResponse struct {
+	ID             string   `json:"id"`
+	From           string   `json:"from"`
+	FromName       string   `json:"from_name"`
+	To             []string `json:"to"`
+	Subject        string   `json:"subject"`
+	Snippet        string   `json:"snippet"`
+	ReceivedAt     string   `json:"received_at"`
+	IsRead         bool     `json:"is_read"`
+	HasAttachments bool     `json:"has_attachments"`
+}
+
+type inboxResponse struct {
+	Messages   []inboxMessageResponse `json:"messages"`
+	NextCursor string                 `json:"next_cursor"`
+}
+
+type messageResponse struct {
+	ID          string               `json:"id"`
+	From        string               `json:"from"`
+	FromName    string               `json:"from_name"`
+	To          []string             `json:"to"`
+	Cc          []string             `json:"cc"`
+	Subject     string               `json:"subject"`
+	TextBody    string               `json:"text_body"`
+	HTMLBody    string               `json:"html_body"`
+	ReceivedAt  string               `json:"received_at"`
+	IsRead      bool                 `json:"is_read"`
+	Attachments []service.Attachment `json:"attachments"`
+}
