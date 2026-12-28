@@ -4,7 +4,7 @@ compatibility_date = "2026-12-28"
 workers_dev = false
 
 [vars]
-MAILBOX_INBOUND_URL = "https://mcp.agtim.xyz/internal/mail/inbound"
+MAILBOX_INBOUND_URL = "https://mcp.agtim.xyz/internal/inbound"
 
 # MAILBOX_INBOUND_SECRET is a Worker secret (wrangler secret put), never a var:
 #   npx wrangler secret put MAILBOX_INBOUND_SECRET --config deploy/cloudflare/mail-inbound-worker/wrangler.toml
