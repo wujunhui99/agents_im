@@ -84,6 +84,70 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
+  name: mailbox
+  namespace: agents-im
+spec:
+  # 无状态（邮箱、邮件与原始 MIME 都在 PostgreSQL），可安全滚动。
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  minReadySeconds: 10
+  selector:
+    matchLabels:
+      app: mailbox
+  template:
+    metadata:
+      labels:
+        app: mailbox
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: mailbox
+          image: ghcr.io/wujunhui99/agents_im/mailbox:__IMAGE_TAG_REQUIRED__
+          imagePullPolicy: IfNotPresent
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              cpu: 300m
+              memory: 384Mi
+          env:
+            - name: MAILBOX_ADDR
+              value: ":8091"
+            - name: MAILBOX_DOMAIN
+              value: "agtim.xyz"
+          envFrom:
+            - configMapRef:
+                name: agents-im-config
+            - secretRef:
+                name: agents-im-secrets
+          ports:
+            - name: http
+              containerPort: 8091
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
   name: social-rpc
   namespace: agents-im
 spec:

@@ -32,3 +32,6 @@ __pycache__/
 
 # Rust build artifacts (wsfanout prototype)
 rust/wsfanout/target/
+
+# Wrangler local state produced by `wrangler deploy/dev` from the repo root.
+.wrangler/

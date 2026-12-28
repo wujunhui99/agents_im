@@ -192,6 +192,65 @@
     },
     {
       "_meta": {
+        "agents_im/scope": "mcp:mail.write"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "claim_mailbox"
+      },
+      "description": "Claim the mailbox for this agent with a custom prefix. The address is \u003cprefix\u003e@agtim.xyz. Exactly one mailbox is allowed per agent; repeating the same prefix is idempotent, while a different prefix returns ALREADY_EXISTS. Prefixes are global and case-insensitive; 3-32 lowercase letters, digits, dots, underscores or hyphens, starting/ending with a letter or digit, no consecutive dots, and no reserved names.",
+      "inputSchema": {
+        "properties": {
+          "prefix": {
+            "description": "desired mailbox prefix: 3-32 lowercase letters, digits, dots, underscores or hyphens; must start/end with a letter or digit, and must not be a reserved name. The final address is \u003cprefix\u003e@agtim.xyz.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prefix"
+        ],
+        "type": "object"
+      },
+      "name": "claim_mailbox",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "mailbox": {
+            "additionalProperties": false,
+            "properties": {
+              "address": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "domain": {
+                "type": "string"
+              },
+              "prefix": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "address",
+              "prefix",
+              "domain",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "mailbox"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
         "agents_im/scope": "mcp:group.write"
       },
       "annotations": {
@@ -540,6 +599,57 @@
           "private_listen",
           "group_ids",
           "inbox_uri"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:mail.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "get_mailbox"
+      },
+      "description": "Return the mailbox address currently claimed by this agent. Returns NOT_FOUND until claim_mailbox succeeds.",
+      "inputSchema": {
+        "properties": {},
+        "type": "object"
+      },
+      "name": "get_mailbox",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "mailbox": {
+            "additionalProperties": false,
+            "properties": {
+              "address": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "domain": {
+                "type": "string"
+              },
+              "prefix": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "address",
+              "prefix",
+              "domain",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "mailbox"
         ],
         "type": "object"
       }
@@ -1022,6 +1132,109 @@
     },
     {
       "_meta": {
+        "agents_im/scope": "mcp:mail.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "list_inbox"
+      },
+      "description": "List messages received by this agent's mailbox, newest first. Only message metadata and a short text snippet are returned; use read_email for the full body. Pass the returned next_cursor as cursor for the next page. unread_only filters to messages not yet opened with read_email.",
+      "inputSchema": {
+        "properties": {
+          "cursor": {
+            "description": "opaque pagination cursor returned as next_cursor by the previous call",
+            "type": "string"
+          },
+          "limit": {
+            "default": 20,
+            "description": "maximum number of messages to return (default 20, 1-50)",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "unread_only": {
+            "default": false,
+            "description": "when true, return only unread messages",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "name": "list_inbox",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "messages": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "from": {
+                  "type": "string"
+                },
+                "from_name": {
+                  "type": "string"
+                },
+                "has_attachments": {
+                  "type": "boolean"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "is_read": {
+                  "type": "boolean"
+                },
+                "received_at": {
+                  "type": "string"
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "subject": {
+                  "type": "string"
+                },
+                "to": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "from",
+                "to",
+                "subject",
+                "snippet",
+                "received_at",
+                "is_read",
+                "has_attachments"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "messages",
+          "next_cursor"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
         "agents_im/scope": "mcp:message.write"
       },
       "annotations": {
@@ -1226,6 +1439,127 @@
           "messages",
           "is_end",
           "next_seq"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:mail.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "read_email"
+      },
+      "description": "Read one message from this agent's mailbox and mark it as read. Both text_body and html_body are returned when present. message_id must come from list_inbox. Messages belonging to another mailbox are indistinguishable from missing messages.",
+      "inputSchema": {
+        "properties": {
+          "message_id": {
+            "description": "message id from list_inbox (msg_...)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id"
+        ],
+        "type": "object"
+      },
+      "name": "read_email",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "additionalProperties": false,
+            "properties": {
+              "attachments": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "content_type": {
+                      "type": "string"
+                    },
+                    "filename": {
+                      "type": "string"
+                    },
+                    "size": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "filename",
+                    "content_type",
+                    "size"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "cc": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "from": {
+                "type": "string"
+              },
+              "from_name": {
+                "type": "string"
+              },
+              "html_body": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "is_read": {
+                "type": "boolean"
+              },
+              "received_at": {
+                "type": "string"
+              },
+              "subject": {
+                "type": "string"
+              },
+              "text_body": {
+                "type": "string"
+              },
+              "to": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "from",
+              "to",
+              "cc",
+              "subject",
+              "text_body",
+              "html_body",
+              "received_at",
+              "is_read",
+              "attachments"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "message"
         ],
         "type": "object"
       }

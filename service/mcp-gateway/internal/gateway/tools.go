@@ -110,6 +110,7 @@ func (s *Server) registerTools() {
 	s.registerFriendTools()
 	s.registerGroupWriteTools()
 	s.registerListenerTools()
+	s.registerMailTools()
 }
 
 type sendMessageInput struct {

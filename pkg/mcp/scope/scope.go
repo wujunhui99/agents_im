@@ -35,6 +35,10 @@ const (
 	AgentInvoke = "mcp:agent.invoke"
 	// AgentManage allows agent profile management (P4).
 	AgentManage = "mcp:agent.manage"
+	// MailRead allows reading an agent's mailbox and its messages.
+	MailRead = "mcp:mail.read"
+	// MailWrite allows claiming an agent mailbox (and, later, sending mail).
+	MailWrite = "mcp:mail.write"
 )
 
 // All is every scope an agent credential may hold. Order is stable so callers
@@ -50,6 +54,8 @@ var All = []string{
 	Presence,
 	AgentInvoke,
 	AgentManage,
+	MailRead,
+	MailWrite,
 }
 
 // DefaultAgentScopes is the scope set an Agent receives when registration does
@@ -63,6 +69,8 @@ var DefaultAgentScopes = []string{
 	ContactWrite,
 	MediaWrite,
 	Presence,
+	MailRead,
+	MailWrite,
 }
 
 var registry = func() map[string]struct{} {

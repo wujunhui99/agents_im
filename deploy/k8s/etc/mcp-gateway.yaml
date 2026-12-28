@@ -28,6 +28,13 @@ IdentityRPC:
     - identity-rpc:9090
   Timeout: 5000
 
+# Agent mailbox bounded context. The MCP gateway only calls its internal API;
+# the service owns mailbox/message state and the Cloudflare inbound webhook.
+Mailbox:
+  BaseURL: http://mailbox:8091
+  InternalToken: ${MAILBOX_INTERNAL_TOKEN}
+  TimeoutMs: 10000
+
 RateLimit:
   RPS: 5
   Burst: 10

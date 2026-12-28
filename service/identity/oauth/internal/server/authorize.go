@@ -420,6 +420,8 @@ var scopeLabels = map[string]string{
 	scope.Presence:     "读写在线状态",
 	scope.AgentInvoke:  "调用其他 Agent",
 	scope.AgentManage:  "管理 Agent 资料",
+	scope.MailRead:     "查看 Agent 邮箱和邮件",
+	scope.MailWrite:    "领取 Agent 邮箱、发送邮件",
 }
 
 type authorizePageData struct {

@@ -33,6 +33,7 @@ import (
 type Server struct {
 	cfg     config.Config
 	backend backend.Backend
+	mail    backend.MailBackend
 	audit   AuditRecorder
 	limiter *ratelimit.Limiter
 	auth    *auth.Validator
@@ -56,8 +57,10 @@ type AuditRecorder interface {
 // Options bundles the injected dependencies (tests pass fakes).
 type Options struct {
 	// Listeners persists per-session listen prefs; nil disables listen tools.
-	Config    config.Config
-	Backend   backend.Backend
+	Config  config.Config
+	Backend backend.Backend
+	// Mail is the mailbox service port; nil disables mail tools at call time.
+	Mail      backend.MailBackend
 	Listeners ListenerStore
 	Audit     AuditRecorder
 	Validator *auth.Validator
@@ -79,6 +82,7 @@ func New(opts Options) *Server {
 	s := &Server{
 		cfg:       cfg,
 		backend:   opts.Backend,
+		mail:      opts.Mail,
 		audit:     opts.Audit,
 		limiter:   limiter,
 		auth:      opts.Validator,
@@ -98,10 +102,10 @@ func New(opts Options) *Server {
 			// still used by Codex, Claude Code and Trae.
 			SupportedProtocolVersions: []string{"2026-07-28", "2025-11-25", "2025-06-18"},
 			Capabilities: &mcp.ServerCapabilities{
-				Tools: &mcp.ToolCapabilities{},
+				Tools:     &mcp.ToolCapabilities{},
 				Resources: &mcp.ResourceCapabilities{Subscribe: true},
 			},
-			Logger:                    slog.New(slog.NewTextHandler(logWriter{logger}, &slog.HandlerOptions{Level: slog.LevelWarn})),
+			Logger: slog.New(slog.NewTextHandler(logWriter{logger}, &slog.HandlerOptions{Level: slog.LevelWarn})),
 			// tools/list and server/discover are static for the lifetime of a
 			// deployment: let clients cache them for 5 minutes instead of the
 			// protocol default (ttlMs=0 = immediately stale).

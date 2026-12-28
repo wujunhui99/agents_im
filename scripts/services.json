@@ -45,6 +45,10 @@
     {
       "name": "credit",
       "package": "./service/credit"
+    },
+    {
+      "name": "mailbox",
+      "package": "./service/mailbox"
     }
   ]
 }

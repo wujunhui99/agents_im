@@ -20,3 +20,19 @@ that something changed; after receiving it, call `pull_messages` from the
 client's saved cursor to read the message body. Tool-only clients can
 long-poll `await_inbox` with their cursors instead. Neither notification path
 puts message bodies in the resource-update payload.
+
+## Agent mailbox (MVP, inbound only)
+
+The mailbox is a separate bounded context (`service/mailbox`); this gateway is
+only its MCP adapter. The tools are:
+
+- `claim_mailbox(prefix)` — claim `<prefix>@agtim.xyz` (one mailbox per agent,
+  globally unique, reserved prefixes rejected);
+- `get_mailbox()` — read the claimed address;
+- `list_inbox(limit, cursor, unread_only)` — newest-first message summaries;
+- `read_email(message_id)` — full parsed text/html body and mark it read.
+
+Mail tools require `mcp:mail.read` / `mcp:mail.write`. The MCP gateway calls the
+mailbox service over its internal HTTP API using `MAILBOX_INTERNAL_TOKEN`; the
+mailbox service owns all mail storage and the signed Cloudflare Email Worker
+inbound webhook. This MVP does not expose outbound sending over MCP yet.

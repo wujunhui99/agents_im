@@ -5,6 +5,7 @@ import (
 
 	appconfig "github.com/wujunhui99/agents_im/pkg/config"
 	"github.com/zeromicro/go-zero/core/conf"
+	"github.com/zeromicro/go-zero/zrpc"
 )
 
 func TestLoadShippedConfig(t *testing.T) {
@@ -65,5 +66,33 @@ func TestTokenCacheDefaultsAndValidation(t *testing.T) {
 	disabled := Config{TokenCache: TokenCacheConfig{Disabled: true}}.Normalize()
 	if !disabled.TokenCache.Disabled || disabled.TokenCache.TTLMillis != 30000 {
 		t.Fatalf("disabled config = %+v", disabled.TokenCache)
+	}
+}
+
+func TestMailboxConfigIsOptionalButTokenRequiredWhenConfigured(t *testing.T) {
+	base := Config{
+		PublicURL: "https://mcp.example", IssuerURL: "https://issuer.example",
+		DataSource:  "postgres://test",
+		TokenAuth:   appconfig.JWTAuthConfig{AccessSecret: "secret"},
+		MsgRPC:      zrpc.RpcClientConf{Endpoints: []string{"127.0.0.1:1"}},
+		SocialRPC:   zrpc.RpcClientConf{Endpoints: []string{"127.0.0.1:2"}},
+		IdentityRPC: zrpc.RpcClientConf{Endpoints: []string{"127.0.0.1:3"}},
+	}
+	if err := base.Normalize().Validate(); err != nil {
+		t.Fatalf("mailbox must be optional: %v", err)
+	}
+
+	withMail := base.Normalize()
+	withMail.Mailbox.BaseURL = "http://mailbox:8091/"
+	if err := withMail.Validate(); err == nil {
+		t.Fatal("mailbox base URL without internal token must be rejected")
+	}
+	withMail.Mailbox.InternalToken = "test-token"
+	withMail = withMail.Normalize()
+	if err := withMail.Validate(); err != nil {
+		t.Fatalf("configured mailbox rejected: %v", err)
+	}
+	if withMail.Mailbox.BaseURL != "http://mailbox:8091" || withMail.Mailbox.TimeoutMs != 10000 {
+		t.Fatalf("mailbox normalized = %+v", withMail.Mailbox)
 	}
 }

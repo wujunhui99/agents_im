@@ -93,6 +93,14 @@ func run(configFile string) {
 		friendsclient.NewFriends(socialConn),
 		userclient.NewUser(identityConn),
 	)
+	var mailBackend backend.MailBackend
+	if c.Mailbox.BaseURL != "" {
+		mailBackend = backend.NewMailHTTPBackend(
+			c.Mailbox.BaseURL,
+			c.Mailbox.InternalToken,
+			time.Duration(c.Mailbox.TimeoutMs)*time.Millisecond,
+		)
+	}
 
 	tokens := token.NewHMACTokenManager(c.TokenAuth.AccessSecret, time.Hour)
 	// The revocation lookup is cached for TokenCache.TTLMillis (default 30s) so
@@ -113,6 +121,7 @@ func run(configFile string) {
 	srv := gateway.New(gateway.Options{
 		Config:    c,
 		Backend:   rpcBackend,
+		Mail:      mailBackend,
 		Listeners: st,
 		Audit:     st,
 		Validator: validator,

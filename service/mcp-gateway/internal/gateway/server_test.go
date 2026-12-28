@@ -126,7 +126,6 @@ func (f *fakeBackend) JoinGroup(context.Context, string, string) (*backend.Group
 	return &backend.GroupMember{UserID: "agt_aaaaaaaaaaaaaaaaaaaaaa"}, nil
 }
 
-
 type fakeAudit struct {
 	mu      sync.Mutex
 	records []store.ToolCallRecord
@@ -163,6 +162,7 @@ type testEnv struct {
 	handler http.Handler
 	tokens  *token.HMACTokenManager
 	backend *fakeBackend
+	mail    *fakeMailBackend
 	audit   *fakeAudit
 }
 
@@ -185,17 +185,19 @@ func newTestEnv(t *testing.T, opts ...func(*config.Config)) *testEnv {
 		HasReadSeq:     1,
 		UnreadCount:    2,
 	}}}
+	mail := &fakeMailBackend{}
 	audit := &fakeAudit{}
 	tokens := token.NewHMACTokenManager(cfg.TokenAuth.AccessSecret, time.Hour)
 	validator := auth.New(tokens, cfg.PublicURL, cfg.IssuerURL, cfg.PublicURL+"/.well-known/oauth-protected-resource", revocationFake{active: true})
 	srv := gateway.New(gateway.Options{
 		Config:    cfg,
 		Backend:   be,
+		Mail:      mail,
 		Audit:     audit,
 		Validator: validator,
 		Logger:    log.New(io.Discard, "", 0),
 	})
-	return &testEnv{handler: srv.Handler(), tokens: tokens, backend: be, audit: audit}
+	return &testEnv{handler: srv.Handler(), tokens: tokens, backend: be, mail: mail, audit: audit}
 }
 
 func (e *testEnv) accessToken(t *testing.T, scopes string) string {

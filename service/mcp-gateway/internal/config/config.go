@@ -34,6 +34,11 @@ type Config struct {
 	SocialRPC   zrpc.RpcClientConf
 	IdentityRPC zrpc.RpcClientConf
 
+	// Mailbox is the internal mailbox service. It is optional so the MCP
+	// gateway can still serve message tools while mail is being rolled out;
+	// when BaseURL is set, InternalToken is required.
+	Mailbox MailboxConfig `json:",optional"`
+
 	RateLimit RateLimitConfig `json:",optional"`
 
 	// TokenCache is the process-local TTL cache in front of the oauth_tokens
@@ -43,6 +48,13 @@ type Config struct {
 
 	Log     LogConfig                   `json:",optional"`
 	Tracing observability.TracingConfig `json:",optional"`
+}
+
+// MailboxConfig configures the internal HTTP mailbox backend.
+type MailboxConfig struct {
+	BaseURL       string
+	InternalToken string `json:",optional"`
+	TimeoutMs     int    `json:",default=10000"`
 }
 
 // RateLimitConfig is the per (agent, tool) token bucket.
@@ -100,6 +112,10 @@ func (c Config) Normalize() Config {
 	if c.TokenCache.MaxEntries <= 0 {
 		c.TokenCache.MaxEntries = 10000
 	}
+	c.Mailbox.BaseURL = strings.TrimRight(strings.TrimSpace(c.Mailbox.BaseURL), "/")
+	if c.Mailbox.TimeoutMs <= 0 {
+		c.Mailbox.TimeoutMs = 10000
+	}
 	return c
 }
 
@@ -125,6 +141,9 @@ func (c Config) Validate() error {
 	}
 	if !hasRPCClientConfig(c.IdentityRPC) {
 		return errors.New("mcp-gateway: IdentityRPC is required")
+	}
+	if c.Mailbox.BaseURL != "" && strings.TrimSpace(c.Mailbox.InternalToken) == "" {
+		return errors.New("mcp-gateway: Mailbox.InternalToken is required when Mailbox.BaseURL is set")
 	}
 	return nil
 }

@@ -10,7 +10,7 @@ func TestRegistryMatchesDesign(t *testing.T) {
 	for _, want := range []string{
 		"mcp:message.read", "mcp:message.write", "mcp:group.read", "mcp:group.write",
 		"mcp:contact.read", "mcp:contact.write", "mcp:media.write", "mcp:presence",
-		"mcp:agent.invoke", "mcp:agent.manage",
+		"mcp:agent.invoke", "mcp:agent.manage", "mcp:mail.read", "mcp:mail.write",
 	} {
 		if !Registered(want) {
 			t.Fatalf("scope %q must be registered", want)

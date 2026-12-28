@@ -43,7 +43,7 @@ RUN sed -i 's#dl-cdn.alpinelinux.org#mirrors.aliyun.com#g' /etc/apk/repositories
 WORKDIR /app
 COPY --from=backend-builder /out/service /app/service
 COPY etc /app/etc
-EXPOSE 8080 8081 8082 8083 8084 8085 8086 8088 8089 8090 8092 9090 9091 9092 9093 9094 9095 9097 9098 9099 9100
+EXPOSE 8080 8081 8082 8083 8084 8085 8086 8088 8089 8090 8091 8092 9090 9091 9092 9093 9094 9095 9097 9098 9099 9100
 ENTRYPOINT ["/app/service"]
 
 FROM node:22-alpine AS web-builder
@@ -61,5 +61,4 @@ FROM nginx:1.29-alpine AS web
 COPY web/nginx/default.conf /etc/nginx/conf.d/default.conf
 COPY --from=web-builder /src/web/dist /usr/share/nginx/html
 EXPOSE 80
-
 
