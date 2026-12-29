@@ -144,6 +144,7 @@ func (s *Server) Handler() *http.ServeMux {
 	// 403/429 status codes instead of a 200-wrapped tool error.
 	mux.Handle("POST /mcp", s.withAuth(s.guardToolCall(streamable)))
 	mux.HandleFunc("GET /.well-known/oauth-protected-resource", s.handleProtectedResourceMetadata)
+	s.registerMailREST(mux)
 	return mux
 }
 

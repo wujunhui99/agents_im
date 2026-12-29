@@ -14,9 +14,10 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 )
 
-// MailHTTPBackend is the adapter from the MCP gateway's MailBackend port to the
+// MailHTTPBackend is the adapter from the gateway's MailBackend port to the
 // internal HTTP API of service/mailbox. The mailbox service owns all mail
-// state and rules; this adapter only transports the authenticated agent id.
+// state and rules; this adapter only transports the authenticated agent id and
+// the optional mailbox id.
 type MailHTTPBackend struct {
 	baseURL string
 	token   string
@@ -36,20 +37,40 @@ func NewMailHTTPBackend(baseURL, token string, timeout time.Duration) *MailHTTPB
 	}
 }
 
-func (b *MailHTTPBackend) ClaimMailbox(ctx context.Context, agentID, prefix string) (*Mailbox, error) {
-	var response struct {
-		Mailbox Mailbox `json:"mailbox"`
+func (b *MailHTTPBackend) ClaimMailbox(ctx context.Context, agentID string, in ClaimMailboxInput) (*ClaimMailboxResult, error) {
+	body := map[string]string{"prefix": in.Prefix}
+	if in.Domain != "" {
+		body["domain"] = in.Domain
 	}
-	err := b.do(ctx, http.MethodPost, "/internal/mailboxes/claim", nil, agentID, map[string]string{"prefix": prefix}, &response)
-	if err != nil {
+	var response ClaimMailboxResult
+	if err := b.do(ctx, http.MethodPost, "/internal/mailboxes/claim", nil, agentID, body, &response); err != nil {
 		return nil, err
 	}
-	return &response.Mailbox, nil
+	response.Quota = normalizeMailQuota(response.Quota)
+	return &response, nil
 }
 
-func (b *MailHTTPBackend) GetMailbox(ctx context.Context, agentID string) (*Mailbox, error) {
+func (b *MailHTTPBackend) GetMailbox(ctx context.Context, agentID, mailboxID string) (*Mailbox, error) {
+	if strings.TrimSpace(mailboxID) != "" {
+		// The internal API exposes one primary mailbox and the full list, not a
+		// by-id lookup. Selecting from the agent-scoped list keeps ownership
+		// enforcement in the mailbox service and returns 404 when the id is
+		// unknown or belongs to another agent.
+		list, err := b.ListMailboxes(ctx, agentID)
+		if err != nil {
+			return nil, err
+		}
+		for i := range list.Mailboxes {
+			if list.Mailboxes[i].ID == mailboxID {
+				mailbox := list.Mailboxes[i]
+				return &mailbox, nil
+			}
+		}
+		return nil, apperror.NotFound("mailbox not found").WithField("mailbox_id")
+	}
 	var response struct {
-		Mailbox Mailbox `json:"mailbox"`
+		Mailbox Mailbox   `json:"mailbox"`
+		Quota   MailQuota `json:"quota"`
 	}
 	if err := b.do(ctx, http.MethodGet, "/internal/mailbox", nil, agentID, nil, &response); err != nil {
 		return nil, err
@@ -57,8 +78,34 @@ func (b *MailHTTPBackend) GetMailbox(ctx context.Context, agentID string) (*Mail
 	return &response.Mailbox, nil
 }
 
-func (b *MailHTTPBackend) ListInbox(ctx context.Context, agentID string, limit int, cursor string, unreadOnly bool) (*MailInboxPage, error) {
+func (b *MailHTTPBackend) ListMailboxes(ctx context.Context, agentID string) (*MailboxList, error) {
+	var response MailboxList
+	if err := b.do(ctx, http.MethodGet, "/internal/mailboxes", nil, agentID, nil, &response); err != nil {
+		return nil, err
+	}
+	if response.Mailboxes == nil {
+		response.Mailboxes = []Mailbox{}
+	}
+	response.Quota = normalizeMailQuota(response.Quota)
+	return &response, nil
+}
+
+func (b *MailHTTPBackend) GetQuota(ctx context.Context, agentID string) (*MailQuota, error) {
+	var response struct {
+		Quota MailQuota `json:"quota"`
+	}
+	if err := b.do(ctx, http.MethodGet, "/internal/quota", nil, agentID, nil, &response); err != nil {
+		return nil, err
+	}
+	quota := normalizeMailQuota(response.Quota)
+	return &quota, nil
+}
+
+func (b *MailHTTPBackend) ListInbox(ctx context.Context, agentID, mailboxID string, limit int, cursor string, unreadOnly bool) (*MailInboxPage, error) {
 	query := url.Values{}
+	if mailboxID != "" {
+		query.Set("mailbox_id", mailboxID)
+	}
 	query.Set("limit", strconv.Itoa(limit))
 	if cursor != "" {
 		query.Set("cursor", cursor)
@@ -81,12 +128,16 @@ func (b *MailHTTPBackend) ListInbox(ctx context.Context, agentID string, limit i
 	return &page, nil
 }
 
-func (b *MailHTTPBackend) ReadEmail(ctx context.Context, agentID, messageID string) (*MailMessage, error) {
+func (b *MailHTTPBackend) ReadEmail(ctx context.Context, agentID, mailboxID, messageID string) (*MailMessage, error) {
+	query := url.Values{}
+	if mailboxID != "" {
+		query.Set("mailbox_id", mailboxID)
+	}
 	var response struct {
 		Message MailMessage `json:"message"`
 	}
 	path := "/internal/messages/" + url.PathEscape(messageID)
-	if err := b.do(ctx, http.MethodGet, path, nil, agentID, nil, &response); err != nil {
+	if err := b.do(ctx, http.MethodGet, path, query, agentID, nil, &response); err != nil {
 		return nil, err
 	}
 	if response.Message.To == nil {
@@ -99,6 +150,13 @@ func (b *MailHTTPBackend) ReadEmail(ctx context.Context, agentID, messageID stri
 		response.Message.Attachments = []MailAttachment{}
 	}
 	return &response.Message, nil
+}
+
+func normalizeMailQuota(quota MailQuota) MailQuota {
+	if quota.Grants == nil {
+		quota.Grants = []MailGrant{}
+	}
+	return quota
 }
 
 func (b *MailHTTPBackend) do(ctx context.Context, method, path string, query url.Values, agentID string, input, output any) error {
@@ -167,17 +225,20 @@ func mailboxHTTPError(status int, raw []byte) error {
 	}
 	_ = json.Unmarshal(raw, &envelope)
 	message := strings.TrimSpace(envelope.Error.Message)
+	quotaExceeded := strings.EqualFold(strings.TrimSpace(envelope.Error.Code), string(CodeQuotaExceeded))
 	if message == "" {
-		switch status {
-		case http.StatusBadRequest:
+		switch {
+		case quotaExceeded:
+			message = "mailbox quota exceeded"
+		case status == http.StatusBadRequest:
 			message = "invalid mailbox request"
-		case http.StatusUnauthorized:
+		case status == http.StatusUnauthorized:
 			message = "mailbox authentication failed"
-		case http.StatusNotFound:
+		case status == http.StatusNotFound:
 			message = "mailbox resource not found"
-		case http.StatusConflict:
+		case status == http.StatusConflict:
 			message = "mailbox conflict"
-		case http.StatusServiceUnavailable:
+		case status == http.StatusServiceUnavailable:
 			message = "mailbox service unavailable"
 		default:
 			message = "mailbox service error"
@@ -185,32 +246,37 @@ func mailboxHTTPError(status int, raw []byte) error {
 	}
 
 	// Only map the closed set the mailbox API contract uses. Unknown codes are
-	// not forwarded blindly to MCP clients.
+	// not forwarded blindly to MCP clients (QUOTA_EXCEEDED is the one extra
+	// domain code the mailbox service emits).
 	var code apperror.Code
-	switch status {
-	case http.StatusBadRequest:
-		code = apperror.CodeInvalidArgument
-	case http.StatusUnauthorized:
-		code = apperror.CodeUnauthenticated
-	case http.StatusNotFound:
-		code = apperror.CodeNotFound
-	case http.StatusConflict:
-		code = apperror.CodeAlreadyExists
-	case http.StatusServiceUnavailable:
-		code = apperror.CodeServiceUnavailable
-	default:
-		code = apperror.CodeInternal
-	}
-	switch envelope.Error.Code {
-	case string(apperror.CodeInvalidArgument), string(apperror.CodeUnauthenticated),
-		string(apperror.CodeForbidden), string(apperror.CodeNotFound),
-		string(apperror.CodeAlreadyExists), string(apperror.CodeRateLimited),
-		string(apperror.CodeServiceUnavailable), string(apperror.CodeInternal):
-		code = apperror.Code(envelope.Error.Code)
+	if quotaExceeded {
+		code = CodeQuotaExceeded
+	} else {
+		switch status {
+		case http.StatusBadRequest:
+			code = apperror.CodeInvalidArgument
+		case http.StatusUnauthorized:
+			code = apperror.CodeUnauthenticated
+		case http.StatusNotFound:
+			code = apperror.CodeNotFound
+		case http.StatusConflict:
+			code = apperror.CodeAlreadyExists
+		case http.StatusServiceUnavailable:
+			code = apperror.CodeServiceUnavailable
+		default:
+			code = apperror.CodeInternal
+		}
+		switch envelope.Error.Code {
+		case string(apperror.CodeInvalidArgument), string(apperror.CodeUnauthenticated),
+			string(apperror.CodeForbidden), string(apperror.CodeNotFound),
+			string(apperror.CodeAlreadyExists), string(apperror.CodeRateLimited),
+			string(apperror.CodeServiceUnavailable), string(apperror.CodeInternal):
+			code = apperror.Code(envelope.Error.Code)
+		}
 	}
 	appErr := apperror.New(code, message)
-	if strings.TrimSpace(envelope.Error.Field) != "" {
-		appErr.WithField(strings.TrimSpace(envelope.Error.Field))
+	if field := strings.TrimSpace(envelope.Error.Field); field != "" {
+		appErr.WithField(field)
 	}
 	return appErr
 }

@@ -21,18 +21,88 @@ client's saved cursor to read the message body. Tool-only clients can
 long-poll `await_inbox` with their cursors instead. Neither notification path
 puts message bodies in the resource-update payload.
 
-## Agent mailbox (MVP, inbound only)
+## Agent mailbox (inbound only)
 
 The mailbox is a separate bounded context (`service/mailbox`); this gateway is
-only its MCP adapter. The tools are:
+only its MCP and REST adapter. Each Agent starts with capacity for 2 mailboxes
+(`quota.base_quantity`) and may be granted more time-bounded capacity. Mailbox
+addresses use the mailbox service's default domain unless a claim passes
+`domain`. The Agent is always derived from the OAuth access token; no mail tool
+or REST request accepts an `agent_id`.
 
-- `claim_mailbox(prefix)` — claim `<prefix>@agtim.xyz` (one mailbox per agent,
-  globally unique, reserved prefixes rejected);
-- `get_mailbox()` — read the claimed address;
-- `list_inbox(limit, cursor, unread_only)` — newest-first message summaries;
-- `read_email(message_id)` — full parsed text/html body and mark it read.
+### MCP tools
 
-Mail tools require `mcp:mail.read` / `mcp:mail.write`. The MCP gateway calls the
-mailbox service over its internal HTTP API using `MAILBOX_INTERNAL_TOKEN`; the
-mailbox service owns all mail storage and the signed Cloudflare Email Worker
-inbound webhook. This MVP does not expose outbound sending over MCP yet.
+- `claim_mailbox(prefix, domain?)` — claim a new mailbox; `domain` is optional
+  and the mailbox service chooses its default when omitted. Returns
+  `{"mailbox":{...},"quota":{...}}` with the actual address. Repeating the same
+  claim returns the existing mailbox; a taken prefix is `ALREADY_EXISTS`
+  (`field=prefix`); exhausted capacity is `QUOTA_EXCEEDED`.
+- `get_mailbox(mailbox_id?)` — one mailbox as `{"mailbox":{...}}`. Omit
+  `mailbox_id` for the primary mailbox; unknown or foreign ids are `NOT_FOUND`.
+- `list_mailboxes()` — every mailbox plus quota:
+  `{"mailboxes":[...],"quota":{...}}`.
+- `get_mailbox_quota()` — mailbox capacity as `{"quota":{...}}` (base,
+  purchased, used and available quantities, claim/service capacity, over_quota
+  and active grants).
+- `list_inbox(mailbox_id?, limit, cursor, unread_only)` — newest-first message
+  summaries from one mailbox (primary when `mailbox_id` is omitted), returned as
+  `{"messages":[...],"next_cursor":"..."}`.
+- `read_email(message_id, mailbox_id?)` — full parsed text/html body of one
+  message (primary mailbox when `mailbox_id` is omitted) and mark it read as
+  `{"message":{...}}`.
+
+Read tools require `mcp:mail.read`; `claim_mailbox` requires
+`mcp:mail.write`. The gateway calls the mailbox service over its internal HTTP
+API (`/internal/mailboxes/claim`, `/internal/mailboxes`, `/internal/mailbox`,
+`/internal/quota`, `/internal/inbox`, `/internal/messages/{id}`) using
+`MAILBOX_INTERNAL_TOKEN` and `X-Agent-ID`. The mailbox service owns all mail
+storage and the signed Cloudflare Email Worker inbound webhook. Outbound sending
+is not exposed over MCP or REST yet.
+
+### Agent REST API
+
+The same gateway process also serves a JSON REST API at `/api/mail/v1` for
+Agents holding the existing Agent OAuth access token. Authentication reuses the
+MCP `auth.Validator`: Bearer token signature, audience (the MCP resource
+origin, e.g. `https://mcp.agtim.xyz`), issuer, `typ=access_token`,
+`agt_` subject, non-empty MCP scope and `oauth_tokens` revocation. No new token
+type or audience is introduced.
+
+| Method | Path | Scope | Request | Response |
+| --- | --- | --- | --- | --- |
+| `GET` | `/api/mail/v1/mailboxes` | `mcp:mail.read` | — | `{"mailboxes":[...],"quota":{...}}` |
+| `POST` | `/api/mail/v1/mailboxes` | `mcp:mail.write` | JSON `{"prefix":"...","domain":"..."}` (`domain` optional) | `{"mailbox":{...},"quota":{...}}` |
+| `GET` | `/api/mail/v1/mailboxes/{mailbox_id}/messages` | `mcp:mail.read` | query `limit`, `cursor`, `unread_only` | `{"messages":[...],"next_cursor":"..."}` |
+| `GET` | `/api/mail/v1/mailboxes/{mailbox_id}/messages/{message_id}` | `mcp:mail.read` | — | `{"message":{...}}` (marks the message read) |
+| `GET` | `/api/mail/v1/quota` | `mcp:mail.read` | — | `{"quota":{...}}` |
+
+`limit` defaults to 20 and must be 1–50; `cursor` is the opaque `next_cursor`
+from the previous page; `unread_only` is a boolean. Validation, pagination and
+read state follow the MCP tools.
+
+Responses are direct JSON. Errors use
+`{"error":{"code":"...","message":"...","field":"..."}}` with the HTTP status
+from `apperror.HTTPStatus` (plus `QUOTA_EXCEEDED` → 409). Missing/invalid
+tokens return 401 with `WWW-Authenticate: Bearer
+resource_metadata="<gateway>/.well-known/oauth-protected-resource"`; a valid
+token without the required scope returns 403 with
+`WWW-Authenticate: Bearer error="insufficient_scope", scope="<scope>",
+resource_metadata="..."`. Unknown or foreign mailboxes/messages return the same
+404 body. REST calls are covered by the in-process per-Agent limiter
+(`rest:mail`) and do not write `mcp_tool_calls`; message bodies are never
+logged.
+
+Example (placeholder token):
+
+```sh
+curl -sS '<gateway-origin>/api/mail/v1/mailboxes' \
+  -H 'Authorization: Bearer <AGENT_OAUTH_ACCESS_TOKEN>'
+
+curl -sS -X POST '<gateway-origin>/api/mail/v1/mailboxes' \
+  -H 'Authorization: Bearer <AGENT_OAUTH_ACCESS_TOKEN>' \
+  -H 'Content-Type: application/json' \
+  -d '{"prefix":"my-agent"}'
+
+curl -sS '<gateway-origin>/api/mail/v1/mailboxes/<mailbox_id>/messages?limit=20&unread_only=true' \
+  -H 'Authorization: Bearer <AGENT_OAUTH_ACCESS_TOKEN>'
+```

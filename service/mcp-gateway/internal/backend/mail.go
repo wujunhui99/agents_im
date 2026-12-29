@@ -1,13 +1,48 @@
 package backend
 
-import "context"
+import (
+	"context"
 
-// Mailbox is the public projection of the mailbox owned by an agent.
+	"github.com/wujunhui99/agents_im/pkg/apperror"
+)
+
+// CodeQuotaExceeded reports that the agent has no mailbox capacity left. The
+// mailbox service returns QUOTA_EXCEEDED (409) and this gateway forwards it as
+// a distinct code so callers can tell it apart from an address conflict.
+const CodeQuotaExceeded apperror.Code = "QUOTA_EXCEEDED"
+
+// Mailbox is the public projection of one mailbox owned by an agent.
 type Mailbox struct {
+	ID        string `json:"id"`
 	Address   string `json:"address"`
 	Prefix    string `json:"prefix"`
 	Domain    string `json:"domain"`
+	IsPrimary bool   `json:"is_primary"`
+	Status    string `json:"status"`
 	CreatedAt string `json:"created_at"`
+}
+
+// MailGrant is one time-bounded extra mailbox capacity grant.
+type MailGrant struct {
+	GrantID   string `json:"grant_id"`
+	Quantity  int    `json:"quantity"`
+	StartsAt  string `json:"starts_at"`
+	ExpiresAt string `json:"expires_at"`
+	Status    string `json:"status"`
+}
+
+// MailQuota is the agent's mailbox capacity view returned by the mailbox
+// service. base_quantity is the default allowance (currently 2), and grants
+// are time-bounded additions on top of it.
+type MailQuota struct {
+	BaseQuantity      int         `json:"base_quantity"`
+	PurchasedQuantity int         `json:"purchased_quantity"`
+	UsedQuantity      int         `json:"used_quantity"`
+	AvailableQuantity int         `json:"available_quantity"`
+	ClaimCapacity     int         `json:"claim_capacity"`
+	ServiceCapacity   int         `json:"service_capacity"`
+	OverQuota         int         `json:"over_quota"`
+	Grants            []MailGrant `json:"grants"`
 }
 
 // MailSummary is one inbox row. Message bodies stay out of list responses.
@@ -45,17 +80,42 @@ type MailMessage struct {
 	Attachments []MailAttachment `json:"attachments"`
 }
 
-// MailInboxPage is one newest-first page of an agent's inbox.
+// MailInboxPage is one newest-first page of a mailbox's inbox.
 type MailInboxPage struct {
 	Messages   []MailSummary `json:"messages"`
 	NextCursor string        `json:"next_cursor"`
 }
 
-// MailBackend is the narrow port used by the mail MCP tools. Mailbox state
-// belongs to the mailbox service, not to the MCP adapter.
+// ClaimMailboxInput is the normalized claim_mailbox request. Domain may be
+// empty: the mailbox service then chooses its default domain.
+type ClaimMailboxInput struct {
+	Prefix string
+	Domain string
+}
+
+// ClaimMailboxResult is the response of claiming a mailbox: the created
+// mailbox (with its actual address) plus the agent's updated quota.
+type ClaimMailboxResult struct {
+	Mailbox Mailbox   `json:"mailbox"`
+	Quota   MailQuota `json:"quota"`
+}
+
+// MailboxList is every mailbox owned by an agent plus its quota.
+type MailboxList struct {
+	Mailboxes []Mailbox `json:"mailboxes"`
+	Quota     MailQuota `json:"quota"`
+}
+
+// MailBackend is the narrow port used by the mail MCP tools and the Agent mail
+// REST API. Mailbox state belongs to the mailbox service, not to the MCP
+// adapter. A mailboxID of "" means the agent's primary mailbox; every lookup is
+// scoped by agentID so another agent's mailbox is indistinguishable from a
+// missing one.
 type MailBackend interface {
-	ClaimMailbox(ctx context.Context, agentID, prefix string) (*Mailbox, error)
-	GetMailbox(ctx context.Context, agentID string) (*Mailbox, error)
-	ListInbox(ctx context.Context, agentID string, limit int, cursor string, unreadOnly bool) (*MailInboxPage, error)
-	ReadEmail(ctx context.Context, agentID, messageID string) (*MailMessage, error)
+	ClaimMailbox(ctx context.Context, agentID string, in ClaimMailboxInput) (*ClaimMailboxResult, error)
+	GetMailbox(ctx context.Context, agentID, mailboxID string) (*Mailbox, error)
+	ListMailboxes(ctx context.Context, agentID string) (*MailboxList, error)
+	GetQuota(ctx context.Context, agentID string) (*MailQuota, error)
+	ListInbox(ctx context.Context, agentID, mailboxID string, limit int, cursor string, unreadOnly bool) (*MailInboxPage, error)
+	ReadEmail(ctx context.Context, agentID, mailboxID, messageID string) (*MailMessage, error)
 }

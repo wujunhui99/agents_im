@@ -301,6 +301,7 @@ func newTestEnvWithRevocation(t *testing.T, revocation revocationFake) *testEnv 
 	t.Helper()
 	// Rebuild the environment with a custom revocation checker.
 	be := &fakeBackend{}
+	mail := &fakeMailBackend{}
 	audit := &fakeAudit{}
 	tokens := token.NewHMACTokenManager("test-secret", time.Hour)
 	validator := auth.New(tokens, testPublic, testIssuer, testPublic+"/.well-known/oauth-protected-resource", revocation)
@@ -310,8 +311,8 @@ func newTestEnvWithRevocation(t *testing.T, revocation revocationFake) *testEnv 
 		TokenAuth:  appconfig.JWTAuthConfig{AccessSecret: "test-secret", AccessExpire: 3600},
 		RateLimit:  config.RateLimitConfig{RPS: 1000, Burst: 1000, MaxBuckets: 1000},
 	}
-	srv := gateway.New(gateway.Options{Config: base, Backend: be, Audit: audit, Validator: validator, Logger: log.New(io.Discard, "", 0)})
-	return &testEnv{handler: srv.Handler(), tokens: tokens, backend: be, audit: audit}
+	srv := gateway.New(gateway.Options{Config: base, Backend: be, Mail: mail, Audit: audit, Validator: validator, Logger: log.New(io.Discard, "", 0)})
+	return &testEnv{handler: srv.Handler(), tokens: tokens, backend: be, mail: mail, audit: audit}
 }
 
 func TestServerDiscoverAdvertisesOnly20260728(t *testing.T) {

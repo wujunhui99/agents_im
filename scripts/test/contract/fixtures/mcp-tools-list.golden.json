@@ -201,11 +201,15 @@
         "readOnlyHint": false,
         "title": "claim_mailbox"
       },
-      "description": "Claim the mailbox for this agent with a custom prefix. The address is \u003cprefix\u003e@agtim.xyz. Exactly one mailbox is allowed per agent; repeating the same prefix is idempotent, while a different prefix returns ALREADY_EXISTS. Prefixes are global and case-insensitive; 3-32 lowercase letters, digits, dots, underscores or hyphens, starting/ending with a letter or digit, no consecutive dots, and no reserved names.",
+      "description": "Claim a new mailbox for this agent with a custom prefix. Each agent starts with capacity for 2 mailboxes and may be granted more; use list_mailboxes or get_mailbox_quota to inspect capacity. The address is \u003cprefix\u003e@\u003cdomain\u003e; when domain is omitted the mailbox service chooses its default domain. Returns the created mailbox with its actual address and the updated quota. Prefixes are global and case-insensitive; 3-32 lowercase letters, digits, dots, underscores or hyphens, starting/ending with a letter or digit, no consecutive dots, and no reserved names. Repeating the same claim returns the existing mailbox, a taken prefix returns ALREADY_EXISTS, and exhausted capacity returns QUOTA_EXCEEDED.",
       "inputSchema": {
         "properties": {
+          "domain": {
+            "description": "optional mailbox domain; omit to let the mailbox service choose its default domain",
+            "type": "string"
+          },
           "prefix": {
-            "description": "desired mailbox prefix: 3-32 lowercase letters, digits, dots, underscores or hyphens; must start/end with a letter or digit, and must not be a reserved name. The final address is \u003cprefix\u003e@agtim.xyz.",
+            "description": "desired mailbox prefix: 3-32 lowercase letters, digits, dots, underscores or hyphens; must start/end with a letter or digit, and must not be a reserved name. The final address is \u003cprefix\u003e@\u003cdomain\u003e.",
             "type": "string"
           }
         },
@@ -230,21 +234,105 @@
               "domain": {
                 "type": "string"
               },
+              "id": {
+                "type": "string"
+              },
+              "is_primary": {
+                "type": "boolean"
+              },
               "prefix": {
+                "type": "string"
+              },
+              "status": {
                 "type": "string"
               }
             },
             "required": [
+              "id",
               "address",
               "prefix",
               "domain",
+              "is_primary",
+              "status",
               "created_at"
+            ],
+            "type": "object"
+          },
+          "quota": {
+            "additionalProperties": false,
+            "properties": {
+              "available_quantity": {
+                "type": "integer"
+              },
+              "base_quantity": {
+                "type": "integer"
+              },
+              "claim_capacity": {
+                "type": "integer"
+              },
+              "grants": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "expires_at": {
+                      "type": "string"
+                    },
+                    "grant_id": {
+                      "type": "string"
+                    },
+                    "quantity": {
+                      "type": "integer"
+                    },
+                    "starts_at": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "grant_id",
+                    "quantity",
+                    "starts_at",
+                    "expires_at",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "over_quota": {
+                "type": "integer"
+              },
+              "purchased_quantity": {
+                "type": "integer"
+              },
+              "service_capacity": {
+                "type": "integer"
+              },
+              "used_quantity": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "base_quantity",
+              "purchased_quantity",
+              "used_quantity",
+              "available_quantity",
+              "claim_capacity",
+              "service_capacity",
+              "over_quota",
+              "grants"
             ],
             "type": "object"
           }
         },
         "required": [
-          "mailbox"
+          "mailbox",
+          "quota"
         ],
         "type": "object"
       }
@@ -614,9 +702,14 @@
         "readOnlyHint": true,
         "title": "get_mailbox"
       },
-      "description": "Return the mailbox address currently claimed by this agent. Returns NOT_FOUND until claim_mailbox succeeds.",
+      "description": "Return one mailbox owned by this agent. Omit mailbox_id to read the primary mailbox; pass an id from list_mailboxes to select another. Returns NOT_FOUND when the agent has no mailbox or the mailbox_id is not one of its mailboxes.",
       "inputSchema": {
-        "properties": {},
+        "properties": {
+          "mailbox_id": {
+            "description": "optional mailbox id returned by list_mailboxes; omit to use this agent's primary mailbox",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "name": "get_mailbox",
@@ -635,14 +728,26 @@
               "domain": {
                 "type": "string"
               },
+              "id": {
+                "type": "string"
+              },
+              "is_primary": {
+                "type": "boolean"
+              },
               "prefix": {
+                "type": "string"
+              },
+              "status": {
                 "type": "string"
               }
             },
             "required": [
+              "id",
               "address",
               "prefix",
               "domain",
+              "is_primary",
+              "status",
               "created_at"
             ],
             "type": "object"
@@ -650,6 +755,104 @@
         },
         "required": [
           "mailbox"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:mail.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "get_mailbox_quota"
+      },
+      "description": "Return this agent's mailbox quota: base/purchased/used/available mailbox quantities, claim and service capacity, over_quota and active capacity grants.",
+      "inputSchema": {
+        "properties": {},
+        "type": "object"
+      },
+      "name": "get_mailbox_quota",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "quota": {
+            "additionalProperties": false,
+            "properties": {
+              "available_quantity": {
+                "type": "integer"
+              },
+              "base_quantity": {
+                "type": "integer"
+              },
+              "claim_capacity": {
+                "type": "integer"
+              },
+              "grants": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "expires_at": {
+                      "type": "string"
+                    },
+                    "grant_id": {
+                      "type": "string"
+                    },
+                    "quantity": {
+                      "type": "integer"
+                    },
+                    "starts_at": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "grant_id",
+                    "quantity",
+                    "starts_at",
+                    "expires_at",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "over_quota": {
+                "type": "integer"
+              },
+              "purchased_quantity": {
+                "type": "integer"
+              },
+              "service_capacity": {
+                "type": "integer"
+              },
+              "used_quantity": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "base_quantity",
+              "purchased_quantity",
+              "used_quantity",
+              "available_quantity",
+              "claim_capacity",
+              "service_capacity",
+              "over_quota",
+              "grants"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "quota"
         ],
         "type": "object"
       }
@@ -1141,7 +1344,7 @@
         "readOnlyHint": true,
         "title": "list_inbox"
       },
-      "description": "List messages received by this agent's mailbox, newest first. Only message metadata and a short text snippet are returned; use read_email for the full body. Pass the returned next_cursor as cursor for the next page. unread_only filters to messages not yet opened with read_email.",
+      "description": "List messages received by one of this agent's mailboxes, newest first. Omit mailbox_id to use the primary mailbox, or pass an id from list_mailboxes. Only message metadata and a short text snippet are returned; use read_email for the full body. Pass the returned next_cursor as cursor for the next page. unread_only filters to messages not yet opened with read_email.",
       "inputSchema": {
         "properties": {
           "cursor": {
@@ -1154,6 +1357,10 @@
             "maximum": 50,
             "minimum": 1,
             "type": "integer"
+          },
+          "mailbox_id": {
+            "description": "optional mailbox id returned by list_mailboxes; omit to use this agent's primary mailbox",
+            "type": "string"
           },
           "unread_only": {
             "default": false,
@@ -1229,6 +1436,147 @@
         "required": [
           "messages",
           "next_cursor"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:mail.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "list_mailboxes"
+      },
+      "description": "List every mailbox owned by this agent together with the current mailbox quota (base/purchased/used/available quantities, claim and service capacity, over_quota and active grants).",
+      "inputSchema": {
+        "properties": {},
+        "type": "object"
+      },
+      "name": "list_mailboxes",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "mailboxes": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "address": {
+                  "type": "string"
+                },
+                "created_at": {
+                  "type": "string"
+                },
+                "domain": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "is_primary": {
+                  "type": "boolean"
+                },
+                "prefix": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "address",
+                "prefix",
+                "domain",
+                "is_primary",
+                "status",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "quota": {
+            "additionalProperties": false,
+            "properties": {
+              "available_quantity": {
+                "type": "integer"
+              },
+              "base_quantity": {
+                "type": "integer"
+              },
+              "claim_capacity": {
+                "type": "integer"
+              },
+              "grants": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "expires_at": {
+                      "type": "string"
+                    },
+                    "grant_id": {
+                      "type": "string"
+                    },
+                    "quantity": {
+                      "type": "integer"
+                    },
+                    "starts_at": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "grant_id",
+                    "quantity",
+                    "starts_at",
+                    "expires_at",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "over_quota": {
+                "type": "integer"
+              },
+              "purchased_quantity": {
+                "type": "integer"
+              },
+              "service_capacity": {
+                "type": "integer"
+              },
+              "used_quantity": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "base_quantity",
+              "purchased_quantity",
+              "used_quantity",
+              "available_quantity",
+              "claim_capacity",
+              "service_capacity",
+              "over_quota",
+              "grants"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "mailboxes",
+          "quota"
         ],
         "type": "object"
       }
@@ -1454,9 +1802,13 @@
         "readOnlyHint": false,
         "title": "read_email"
       },
-      "description": "Read one message from this agent's mailbox and mark it as read. Both text_body and html_body are returned when present. message_id must come from list_inbox. Messages belonging to another mailbox are indistinguishable from missing messages.",
+      "description": "Read one message from one of this agent's mailboxes and mark it as read. Omit mailbox_id to use the primary mailbox, or pass an id from list_mailboxes. Both text_body and html_body are returned when present. message_id must come from list_inbox. Messages belonging to another mailbox are indistinguishable from missing messages.",
       "inputSchema": {
         "properties": {
+          "mailbox_id": {
+            "description": "optional mailbox id returned by list_mailboxes; omit to use this agent's primary mailbox",
+            "type": "string"
+          },
           "message_id": {
             "description": "message id from list_inbox (msg_...)",
             "type": "string"
