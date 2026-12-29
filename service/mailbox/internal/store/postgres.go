@@ -78,7 +78,14 @@ func (s *PostgresStore) Ping(ctx context.Context) error {
 	return s.pool.Ping(ctx)
 }
 
-const mailboxColumns = `id, agent_id, address, prefix, domain, created_at`
+const mailboxColumns = `id, agent_id, address, prefix, domain, is_primary, created_at`
+
+// querier is satisfied by both pgxpool.Pool and pgx.Tx so the same scoped
+// queries can run inside and outside a transaction.
+type querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
 
 func scanMailbox(row pgx.Row) (service.Mailbox, error) {
 	var mailbox service.Mailbox
@@ -88,35 +95,70 @@ func scanMailbox(row pgx.Row) (service.Mailbox, error) {
 		&mailbox.Address,
 		&mailbox.Prefix,
 		&mailbox.Domain,
+		&mailbox.IsPrimary,
 		&mailbox.CreatedAt,
 	)
 	return mailbox, err
 }
 
-// GetMailboxByAgent returns the single mailbox owned by agentID.
-func (s *PostgresStore) GetMailboxByAgent(ctx context.Context, agentID string) (service.Mailbox, bool, error) {
-	mailbox, err := scanMailbox(s.pool.QueryRow(ctx, `
+func queryMailboxesByAgent(ctx context.Context, q querier, agentID string) ([]service.Mailbox, error) {
+	rows, err := q.Query(ctx, `
 select `+mailboxColumns+`
 from mail.mailboxes
-where agent_id = $1`, agentID))
+where agent_id = $1
+order by is_primary desc, created_at asc, id asc`, agentID)
+	if err != nil {
+		return nil, fmt.Errorf("query mailboxes by agent: %w", err)
+	}
+	defer rows.Close()
+	mailboxes := make([]service.Mailbox, 0)
+	for rows.Next() {
+		mailbox, err := scanMailbox(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan mailbox by agent: %w", err)
+		}
+		mailboxes = append(mailboxes, mailbox)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate mailboxes by agent: %w", err)
+	}
+	return mailboxes, nil
+}
+
+func queryMailboxByAgentAndAddress(ctx context.Context, q querier, agentID, address string) (service.Mailbox, bool, error) {
+	mailbox, err := scanMailbox(q.QueryRow(ctx, `
+select `+mailboxColumns+`
+from mail.mailboxes
+where agent_id = $1 and address = $2`, agentID, address))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return service.Mailbox{}, false, nil
 	}
 	if err != nil {
-		return service.Mailbox{}, false, fmt.Errorf("query mailbox by agent: %w", err)
+		return service.Mailbox{}, false, fmt.Errorf("query mailbox by agent and address: %w", err)
 	}
 	return mailbox, true, nil
 }
 
-// InsertMailbox inserts a new mailbox. inserted=false means one of the unique
-// constraints (agent_id or address) rejected the insert; the service resolves
-// that race by reading the Agent's mailbox again.
-func (s *PostgresStore) InsertMailbox(ctx context.Context, mailbox service.Mailbox) (service.Mailbox, bool, error) {
-	created, err := scanMailbox(s.pool.QueryRow(ctx, `
-insert into mail.mailboxes (agent_id, address, prefix, domain)
-values ($1, $2, $3, $4)
+func queryMailboxByAddress(ctx context.Context, q querier, address string) (service.Mailbox, bool, error) {
+	mailbox, err := scanMailbox(q.QueryRow(ctx, `
+select `+mailboxColumns+`
+from mail.mailboxes
+where address = $1`, address))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return service.Mailbox{}, false, nil
+	}
+	if err != nil {
+		return service.Mailbox{}, false, fmt.Errorf("query mailbox by address: %w", err)
+	}
+	return mailbox, true, nil
+}
+
+func insertMailbox(ctx context.Context, q querier, mailbox service.Mailbox) (service.Mailbox, bool, error) {
+	created, err := scanMailbox(q.QueryRow(ctx, `
+insert into mail.mailboxes (agent_id, address, prefix, domain, is_primary)
+values ($1, $2, $3, $4, $5)
 on conflict do nothing
-returning `+mailboxColumns, mailbox.AgentID, mailbox.Address, mailbox.Prefix, mailbox.Domain))
+returning `+mailboxColumns, mailbox.AgentID, mailbox.Address, mailbox.Prefix, mailbox.Domain, mailbox.IsPrimary))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return service.Mailbox{}, false, nil
 	}
@@ -126,8 +168,45 @@ returning `+mailboxColumns, mailbox.AgentID, mailbox.Address, mailbox.Prefix, ma
 	return created, true, nil
 }
 
+// GetMailboxByAgent returns the Agent's primary mailbox.
+func (s *PostgresStore) GetMailboxByAgent(ctx context.Context, agentID string) (service.Mailbox, bool, error) {
+	mailbox, err := scanMailbox(s.pool.QueryRow(ctx, `
+select `+mailboxColumns+`
+from mail.mailboxes
+where agent_id = $1 and is_primary`, agentID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return service.Mailbox{}, false, nil
+	}
+	if err != nil {
+		return service.Mailbox{}, false, fmt.Errorf("query primary mailbox by agent: %w", err)
+	}
+	return mailbox, true, nil
+}
+
+// ListMailboxesByAgent returns all of the Agent's mailboxes in retention
+// order: primary first, then created_at, id ascending.
+func (s *PostgresStore) ListMailboxesByAgent(ctx context.Context, agentID string) ([]service.Mailbox, error) {
+	return queryMailboxesByAgent(ctx, s.pool, agentID)
+}
+
+// GetMailboxByID returns one mailbox only when it belongs to agentID.
+func (s *PostgresStore) GetMailboxByID(ctx context.Context, agentID string, mailboxID uuid.UUID) (service.Mailbox, bool, error) {
+	mailbox, err := scanMailbox(s.pool.QueryRow(ctx, `
+select `+mailboxColumns+`
+from mail.mailboxes
+where agent_id = $1 and id = $2`, agentID, mailboxID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return service.Mailbox{}, false, nil
+	}
+	if err != nil {
+		return service.Mailbox{}, false, fmt.Errorf("query mailbox by id: %w", err)
+	}
+	return mailbox, true, nil
+}
+
 // MailboxesByAddresses resolves already-normalized addresses to claimed
-// mailboxes. Missing addresses are simply absent from the result map.
+// mailboxes, regardless of the current allowed-domain configuration. Missing
+// addresses are simply absent from the result map.
 func (s *PostgresStore) MailboxesByAddresses(ctx context.Context, addresses []string) (map[string]service.Mailbox, error) {
 	result := make(map[string]service.Mailbox, len(addresses))
 	if len(addresses) == 0 {
@@ -152,6 +231,251 @@ where address = any($1::text[])`, addresses)
 		return nil, fmt.Errorf("iterate mailboxes by address: %w", err)
 	}
 	return result, nil
+}
+
+// quotaTx adapts a pgx transaction to service.QuotaTx.
+type quotaTx struct {
+	tx pgx.Tx
+}
+
+var _ service.QuotaTx = (*quotaTx)(nil)
+
+func (q *quotaTx) ListMailboxesByAgent(ctx context.Context, agentID string) ([]service.Mailbox, error) {
+	return queryMailboxesByAgent(ctx, q.tx, agentID)
+}
+
+func (q *quotaTx) GetMailboxByAgentAndAddress(ctx context.Context, agentID, address string) (service.Mailbox, bool, error) {
+	return queryMailboxByAgentAndAddress(ctx, q.tx, agentID, address)
+}
+
+func (q *quotaTx) GetMailboxByAddress(ctx context.Context, address string) (service.Mailbox, bool, error) {
+	return queryMailboxByAddress(ctx, q.tx, address)
+}
+
+func (q *quotaTx) ListQuotaGrants(ctx context.Context, agentID string) ([]service.QuotaGrant, error) {
+	return queryQuotaGrants(ctx, q.tx, agentID)
+}
+
+func (q *quotaTx) InsertMailbox(ctx context.Context, mailbox service.Mailbox) (service.Mailbox, bool, error) {
+	return insertMailbox(ctx, q.tx, mailbox)
+}
+
+// ClaimMailbox runs fn in one transaction after lazily creating and locking the
+// Agent's quota_subjects row with SELECT ... FOR UPDATE. That row is the
+// per-Agent serialization point for claims, so used counts and capacity are
+// stable while fn decides whether to insert. The address unique constraint
+// remains the final arbiter across Agents. Any fn error rolls everything back.
+func (s *PostgresStore) ClaimMailbox(ctx context.Context, agentID string, baseQuantity int, fn func(ctx context.Context, tx service.QuotaTx, subject service.QuotaSubject) error) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin claim transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := tx.Exec(ctx, `
+insert into mail.quota_subjects (agent_id, base_quantity)
+values ($1, $2)
+on conflict (agent_id) do nothing`, agentID, baseQuantity); err != nil {
+		return fmt.Errorf("ensure quota subject: %w", err)
+	}
+	subject, err := scanQuotaSubject(tx.QueryRow(ctx, `
+select agent_id, base_quantity, created_at, updated_at
+from mail.quota_subjects
+where agent_id = $1
+for update`, agentID))
+	if err != nil {
+		return fmt.Errorf("lock quota subject: %w", err)
+	}
+	if err := fn(ctx, &quotaTx{tx: tx}, subject); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit claim transaction: %w", err)
+	}
+	return nil
+}
+
+// GetQuotaSubject reads the persisted free-capacity row without creating it.
+func (s *PostgresStore) GetQuotaSubject(ctx context.Context, agentID string) (service.QuotaSubject, bool, error) {
+	subject, err := scanQuotaSubject(s.pool.QueryRow(ctx, `
+select agent_id, base_quantity, created_at, updated_at
+from mail.quota_subjects
+where agent_id = $1`, agentID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return service.QuotaSubject{}, false, nil
+	}
+	if err != nil {
+		return service.QuotaSubject{}, false, fmt.Errorf("query quota subject: %w", err)
+	}
+	return subject, true, nil
+}
+
+// EnsureQuotaSubject lazily creates the Agent's row with baseQuantity when it
+// does not exist yet, then returns the persisted row. An existing row keeps its
+// original base_quantity.
+func (s *PostgresStore) EnsureQuotaSubject(ctx context.Context, agentID string, baseQuantity int) (service.QuotaSubject, error) {
+	if _, err := s.pool.Exec(ctx, `
+insert into mail.quota_subjects (agent_id, base_quantity)
+values ($1, $2)
+on conflict (agent_id) do nothing`, agentID, baseQuantity); err != nil {
+		return service.QuotaSubject{}, fmt.Errorf("ensure quota subject: %w", err)
+	}
+	subject, found, err := s.GetQuotaSubject(ctx, agentID)
+	if err != nil {
+		return service.QuotaSubject{}, err
+	}
+	if !found {
+		return service.QuotaSubject{}, errors.New("quota subject missing after ensure")
+	}
+	return subject, nil
+}
+
+func scanQuotaSubject(row pgx.Row) (service.QuotaSubject, error) {
+	var subject service.QuotaSubject
+	err := row.Scan(&subject.AgentID, &subject.BaseQuantity, &subject.CreatedAt, &subject.UpdatedAt)
+	return subject, err
+}
+
+const grantColumns = `grant_id, agent_id, quantity, source, order_id, order_line_id,
+buyer_account_id, starts_at, expires_at, revoked_at, reason, idempotency_key, created_at`
+
+func scanQuotaGrant(row pgx.Row) (service.QuotaGrant, error) {
+	var grant service.QuotaGrant
+	var buyerAccountID, reason *string
+	err := row.Scan(
+		&grant.GrantID,
+		&grant.AgentID,
+		&grant.Quantity,
+		&grant.Source,
+		&grant.OrderID,
+		&grant.OrderLineID,
+		&buyerAccountID,
+		&grant.StartsAt,
+		&grant.ExpiresAt,
+		&grant.RevokedAt,
+		&reason,
+		&grant.IdempotencyKey,
+		&grant.CreatedAt,
+	)
+	if buyerAccountID != nil {
+		grant.BuyerAccountID = *buyerAccountID
+	}
+	if reason != nil {
+		grant.Reason = *reason
+	}
+	return grant, err
+}
+
+func queryQuotaGrants(ctx context.Context, q querier, agentID string) ([]service.QuotaGrant, error) {
+	rows, err := q.Query(ctx, `
+select `+grantColumns+`
+from mail.quota_grants
+where agent_id = $1
+order by created_at asc, grant_id asc`, agentID)
+	if err != nil {
+		return nil, fmt.Errorf("query quota grants: %w", err)
+	}
+	defer rows.Close()
+	grants := make([]service.QuotaGrant, 0)
+	for rows.Next() {
+		grant, err := scanQuotaGrant(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan quota grant: %w", err)
+		}
+		grants = append(grants, grant)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate quota grants: %w", err)
+	}
+	return grants, nil
+}
+
+// ListQuotaGrants returns all grants (active, expired and revoked) for an
+// Agent in creation order.
+func (s *PostgresStore) ListQuotaGrants(ctx context.Context, agentID string) ([]service.QuotaGrant, error) {
+	return queryQuotaGrants(ctx, s.pool, agentID)
+}
+
+// GetQuotaGrantByIdempotencyKey resolves an idempotent grant retry or conflict.
+func (s *PostgresStore) GetQuotaGrantByIdempotencyKey(ctx context.Context, key string) (service.QuotaGrant, bool, error) {
+	grant, err := scanQuotaGrant(s.pool.QueryRow(ctx, `
+select `+grantColumns+`
+from mail.quota_grants
+where idempotency_key = $1`, key))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return service.QuotaGrant{}, false, nil
+	}
+	if err != nil {
+		return service.QuotaGrant{}, false, fmt.Errorf("query quota grant by idempotency key: %w", err)
+	}
+	return grant, true, nil
+}
+
+// GetQuotaGrantByOrderLine resolves a conflict on (source, order_id,
+// order_line_id), the second unique key on quota_grants.
+func (s *PostgresStore) GetQuotaGrantByOrderLine(ctx context.Context, source, orderID, orderLineID string) (service.QuotaGrant, bool, error) {
+	grant, err := scanQuotaGrant(s.pool.QueryRow(ctx, `
+select `+grantColumns+`
+from mail.quota_grants
+where source = $1 and order_id = $2 and order_line_id = $3`, source, orderID, orderLineID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return service.QuotaGrant{}, false, nil
+	}
+	if err != nil {
+		return service.QuotaGrant{}, false, fmt.Errorf("query quota grant by order line: %w", err)
+	}
+	return grant, true, nil
+}
+
+// InsertQuotaGrant inserts a grant. inserted=false means one of the unique
+// constraints (idempotency_key or source/order_id/order_line_id) rejected it;
+// the service resolves that by reading the existing grant.
+func (s *PostgresStore) InsertQuotaGrant(ctx context.Context, grant service.QuotaGrant) (service.QuotaGrant, bool, error) {
+	created, err := scanQuotaGrant(s.pool.QueryRow(ctx, `
+insert into mail.quota_grants (
+  grant_id, agent_id, quantity, source, order_id, order_line_id,
+  buyer_account_id, starts_at, expires_at, idempotency_key, reason
+)
+values (
+  $1, $2, $3, $4, $5, $6,
+  nullif($7, ''), $8, $9, $10, nullif($11, '')
+)
+on conflict do nothing
+returning `+grantColumns,
+		grant.GrantID,
+		grant.AgentID,
+		grant.Quantity,
+		grant.Source,
+		grant.OrderID,
+		grant.OrderLineID,
+		grant.BuyerAccountID,
+		grant.StartsAt,
+		grant.ExpiresAt,
+		grant.IdempotencyKey,
+		grant.Reason,
+	))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return service.QuotaGrant{}, false, nil
+	}
+	if err != nil {
+		return service.QuotaGrant{}, false, fmt.Errorf("insert quota grant: %w", err)
+	}
+	return created, true, nil
+}
+
+// MessageSeqExists reports whether seq identifies a message in mailboxID. It is
+// used to bind a cursor (seq:<mail_seq>) to the mailbox it was issued for; a
+// cursor from another mailbox is rejected as invalid.
+func (s *PostgresStore) MessageSeqExists(ctx context.Context, mailboxID uuid.UUID, seq int64) (bool, error) {
+	var exists bool
+	if err := s.pool.QueryRow(ctx, `
+select exists (
+  select 1 from mail.mail_messages
+  where mailbox_id = $1 and mail_seq = $2
+)`, mailboxID, seq).Scan(&exists); err != nil {
+		return false, fmt.Errorf("check message cursor sequence: %w", err)
+	}
+	return exists, nil
 }
 
 // InsertInboundMessages stores the same raw MIME message once per mailbox in a

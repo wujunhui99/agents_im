@@ -29,40 +29,63 @@ type fakeListCall struct {
 
 type fakeStore struct {
 	now        time.Time
-	mailboxes  map[string]Mailbox
-	byID       map[uuid.UUID]Mailbox
-	byAddress  map[string]string // address -> agent id
+	mailboxes  []Mailbox
+	subjects   map[string]QuotaSubject
+	grants     []QuotaGrant
 	messages   map[uuid.UUID][]*fakeStoredMessage
 	nextSeq    int64
 	deliveries []fakeDelivery
 
 	pingErr                 error
 	getMailboxErr           error
-	insertMailboxErr        error
+	listMailboxesErr        error
 	mailboxesByAddressesErr error
 	insertMessagesErr       error
 	listErr                 error
 	markReadErr             error
+	getSubjectErr           error
+	listGrantsErr           error
+	insertGrantErr          error
+	getGrantErr             error
+	ensureSubjectErr        error
+	claimErr                error
+	seqExistsErr            error
 
-	getMailboxFn    func(ctx context.Context, agentID string) (Mailbox, bool, error)
-	insertMailboxFn func(ctx context.Context, mailbox Mailbox) (Mailbox, bool, error)
-	listCalls       []fakeListCall
-	lookupCalls     [][]string
-	markReadCalls   []uuid.UUID
+	getMailboxFn       func(ctx context.Context, agentID string) (Mailbox, bool, error)
+	insertMailboxFn    func(ctx context.Context, mailbox Mailbox) (Mailbox, bool, error)
+	claimHook          func(ctx context.Context, agentID string, subject QuotaSubject) error
+	listCalls          []fakeListCall
+	lookupCalls        [][]string
+	markReadCalls      []uuid.UUID
+	seqExistsCalls     []int64
+	claimCalls         int
+	ensureSubjectCalls int
+	insertGrantCalls   int
+	getSubjectCalls    int
+	listMailboxesCalls int
 }
 
 func newFakeStore(now time.Time) *fakeStore {
 	return &fakeStore{
-		now:       now,
-		mailboxes: map[string]Mailbox{},
-		byID:      map[uuid.UUID]Mailbox{},
-		byAddress: map[string]string{},
-		messages:  map[uuid.UUID][]*fakeStoredMessage{},
+		now:      now,
+		subjects: map[string]QuotaSubject{},
+		messages: map[uuid.UUID][]*fakeStoredMessage{},
 	}
 }
 
 func (f *fakeStore) Ping(context.Context) error {
 	return f.pingErr
+}
+
+func (f *fakeStore) sortedMailboxes(agentID string) []Mailbox {
+	result := make([]Mailbox, 0)
+	for _, mailbox := range f.mailboxes {
+		if mailbox.AgentID == agentID {
+			result = append(result, mailbox)
+		}
+	}
+	sortMailboxes(result)
+	return result
 }
 
 func (f *fakeStore) GetMailboxByAgent(ctx context.Context, agentID string) (Mailbox, bool, error) {
@@ -72,22 +95,129 @@ func (f *fakeStore) GetMailboxByAgent(ctx context.Context, agentID string) (Mail
 	if f.getMailboxErr != nil {
 		return Mailbox{}, false, f.getMailboxErr
 	}
-	mailbox, ok := f.mailboxes[agentID]
+	for _, mailbox := range f.mailboxes {
+		if mailbox.AgentID == agentID && mailbox.IsPrimary {
+			return mailbox, true, nil
+		}
+	}
+	return Mailbox{}, false, nil
+}
+
+func (f *fakeStore) ListMailboxesByAgent(_ context.Context, agentID string) ([]Mailbox, error) {
+	f.listMailboxesCalls++
+	if f.listMailboxesErr != nil {
+		return nil, f.listMailboxesErr
+	}
+	return f.sortedMailboxes(agentID), nil
+}
+
+func (f *fakeStore) GetMailboxByID(_ context.Context, agentID string, mailboxID uuid.UUID) (Mailbox, bool, error) {
+	for _, mailbox := range f.mailboxes {
+		if mailbox.AgentID == agentID && mailbox.ID == mailboxID {
+			return mailbox, true, nil
+		}
+	}
+	return Mailbox{}, false, nil
+}
+
+func (f *fakeStore) getMailboxByAgentAndAddress(agentID, address string) (Mailbox, bool) {
+	for _, mailbox := range f.mailboxes {
+		if mailbox.AgentID == agentID && mailbox.Address == address {
+			return mailbox, true
+		}
+	}
+	return Mailbox{}, false
+}
+
+func (f *fakeStore) getMailboxByAddress(address string) (Mailbox, bool) {
+	for _, mailbox := range f.mailboxes {
+		if mailbox.Address == address {
+			return mailbox, true
+		}
+	}
+	return Mailbox{}, false
+}
+
+func (f *fakeStore) ClaimMailbox(_ context.Context, agentID string, baseQuantity int, fn func(ctx context.Context, tx QuotaTx, subject QuotaSubject) error) error {
+	f.claimCalls++
+	if f.claimErr != nil {
+		return f.claimErr
+	}
+	// Snapshot state so an error from fn rolls back the fake transaction.
+	savedMailboxes := append([]Mailbox(nil), f.mailboxes...)
+	savedSubjects := make(map[string]QuotaSubject, len(f.subjects))
+	for key, value := range f.subjects {
+		savedSubjects[key] = value
+	}
+	subject, ok := f.subjects[agentID]
+	if !ok {
+		subject = QuotaSubject{AgentID: agentID, BaseQuantity: baseQuantity, CreatedAt: f.now, UpdatedAt: f.now}
+		f.subjects[agentID] = subject
+	}
+	if f.claimHook != nil {
+		if err := f.claimHook(context.Background(), agentID, subject); err != nil {
+			f.mailboxes = savedMailboxes
+			f.subjects = savedSubjects
+			return err
+		}
+	}
+	tx := &fakeQuotaTx{store: f}
+	err := fn(context.Background(), tx, subject)
+	if err != nil {
+		f.mailboxes = savedMailboxes
+		f.subjects = savedSubjects
+		return err
+	}
+	return nil
+}
+
+// fakeQuotaTx mutates the fake store directly; rollback is handled by
+// ClaimMailbox snapshotting state around fn.
+type fakeQuotaTx struct {
+	store *fakeStore
+}
+
+func (tx *fakeQuotaTx) ListMailboxesByAgent(_ context.Context, agentID string) ([]Mailbox, error) {
+	if tx.store.listMailboxesErr != nil {
+		return nil, tx.store.listMailboxesErr
+	}
+	return tx.store.sortedMailboxes(agentID), nil
+}
+
+func (tx *fakeQuotaTx) GetMailboxByAgentAndAddress(_ context.Context, agentID, address string) (Mailbox, bool, error) {
+	mailbox, ok := tx.store.getMailboxByAgentAndAddress(agentID, address)
 	return mailbox, ok, nil
 }
 
-func (f *fakeStore) InsertMailbox(ctx context.Context, mailbox Mailbox) (Mailbox, bool, error) {
+func (tx *fakeQuotaTx) GetMailboxByAddress(_ context.Context, address string) (Mailbox, bool, error) {
+	mailbox, ok := tx.store.getMailboxByAddress(address)
+	return mailbox, ok, nil
+}
+
+func (tx *fakeQuotaTx) ListQuotaGrants(_ context.Context, agentID string) ([]QuotaGrant, error) {
+	if tx.store.listGrantsErr != nil {
+		return nil, tx.store.listGrantsErr
+	}
+	return tx.store.listGrants(agentID), nil
+}
+
+func (tx *fakeQuotaTx) InsertMailbox(ctx context.Context, mailbox Mailbox) (Mailbox, bool, error) {
+	return tx.store.insertMailbox(ctx, mailbox)
+}
+
+func (f *fakeStore) insertMailbox(_ context.Context, mailbox Mailbox) (Mailbox, bool, error) {
 	if f.insertMailboxFn != nil {
-		return f.insertMailboxFn(ctx, mailbox)
+		return f.insertMailboxFn(context.Background(), mailbox)
 	}
-	if f.insertMailboxErr != nil {
-		return Mailbox{}, false, f.insertMailboxErr
-	}
-	if _, exists := f.mailboxes[mailbox.AgentID]; exists {
+	if _, exists := f.getMailboxByAddress(mailbox.Address); exists {
 		return Mailbox{}, false, nil
 	}
-	if _, exists := f.byAddress[mailbox.Address]; exists {
-		return Mailbox{}, false, nil
+	if mailbox.IsPrimary {
+		for _, existing := range f.mailboxes {
+			if existing.AgentID == mailbox.AgentID && existing.IsPrimary {
+				return Mailbox{}, false, nil
+			}
+		}
 	}
 	if mailbox.ID == uuid.Nil {
 		mailbox.ID = uuid.New()
@@ -95,10 +225,100 @@ func (f *fakeStore) InsertMailbox(ctx context.Context, mailbox Mailbox) (Mailbox
 	if mailbox.CreatedAt.IsZero() {
 		mailbox.CreatedAt = f.now
 	}
-	f.mailboxes[mailbox.AgentID] = mailbox
-	f.byID[mailbox.ID] = mailbox
-	f.byAddress[mailbox.Address] = mailbox.AgentID
+	f.mailboxes = append(f.mailboxes, mailbox)
 	return mailbox, true, nil
+}
+
+func (f *fakeStore) GetQuotaSubject(_ context.Context, agentID string) (QuotaSubject, bool, error) {
+	f.getSubjectCalls++
+	if f.getSubjectErr != nil {
+		return QuotaSubject{}, false, f.getSubjectErr
+	}
+	subject, ok := f.subjects[agentID]
+	return subject, ok, nil
+}
+
+func (f *fakeStore) EnsureQuotaSubject(_ context.Context, agentID string, baseQuantity int) (QuotaSubject, error) {
+	f.ensureSubjectCalls++
+	if f.ensureSubjectErr != nil {
+		return QuotaSubject{}, f.ensureSubjectErr
+	}
+	if subject, ok := f.subjects[agentID]; ok {
+		return subject, nil
+	}
+	subject := QuotaSubject{AgentID: agentID, BaseQuantity: baseQuantity, CreatedAt: f.now, UpdatedAt: f.now}
+	f.subjects[agentID] = subject
+	return subject, nil
+}
+
+func (f *fakeStore) listGrants(agentID string) []QuotaGrant {
+	result := make([]QuotaGrant, 0)
+	for _, grant := range f.grants {
+		if grant.AgentID == agentID {
+			result = append(result, grant)
+		}
+	}
+	sort.SliceStable(result, func(i, j int) bool {
+		if !result[i].CreatedAt.Equal(result[j].CreatedAt) {
+			return result[i].CreatedAt.Before(result[j].CreatedAt)
+		}
+		return result[i].GrantID.String() < result[j].GrantID.String()
+	})
+	return result
+}
+
+func (f *fakeStore) ListQuotaGrants(_ context.Context, agentID string) ([]QuotaGrant, error) {
+	if f.listGrantsErr != nil {
+		return nil, f.listGrantsErr
+	}
+	return f.listGrants(agentID), nil
+}
+
+func (f *fakeStore) GetQuotaGrantByIdempotencyKey(_ context.Context, key string) (QuotaGrant, bool, error) {
+	if f.getGrantErr != nil {
+		return QuotaGrant{}, false, f.getGrantErr
+	}
+	for _, grant := range f.grants {
+		if grant.IdempotencyKey == key {
+			return grant, true, nil
+		}
+	}
+	return QuotaGrant{}, false, nil
+}
+
+func (f *fakeStore) GetQuotaGrantByOrderLine(_ context.Context, source, orderID, orderLineID string) (QuotaGrant, bool, error) {
+	if f.getGrantErr != nil {
+		return QuotaGrant{}, false, f.getGrantErr
+	}
+	for _, grant := range f.grants {
+		if grant.Source == source && grant.OrderID == orderID && grant.OrderLineID == orderLineID {
+			return grant, true, nil
+		}
+	}
+	return QuotaGrant{}, false, nil
+}
+
+func (f *fakeStore) InsertQuotaGrant(_ context.Context, grant QuotaGrant) (QuotaGrant, bool, error) {
+	f.insertGrantCalls++
+	if f.insertGrantErr != nil {
+		return QuotaGrant{}, false, f.insertGrantErr
+	}
+	for _, existing := range f.grants {
+		if existing.IdempotencyKey == grant.IdempotencyKey {
+			return QuotaGrant{}, false, nil
+		}
+		if existing.Source == grant.Source && existing.OrderID == grant.OrderID && existing.OrderLineID == grant.OrderLineID {
+			return QuotaGrant{}, false, nil
+		}
+	}
+	if grant.GrantID == uuid.Nil {
+		grant.GrantID = uuid.New()
+	}
+	if grant.CreatedAt.IsZero() {
+		grant.CreatedAt = f.now
+	}
+	f.grants = append(f.grants, grant)
+	return grant, true, nil
 }
 
 func (f *fakeStore) MailboxesByAddresses(_ context.Context, addresses []string) (map[string]Mailbox, error) {
@@ -108,11 +328,20 @@ func (f *fakeStore) MailboxesByAddresses(_ context.Context, addresses []string) 
 	}
 	result := make(map[string]Mailbox, len(addresses))
 	for _, address := range addresses {
-		if agentID, ok := f.byAddress[address]; ok {
-			result[address] = f.mailboxes[agentID]
+		if mailbox, ok := f.getMailboxByAddress(address); ok {
+			result[address] = mailbox
 		}
 	}
 	return result, nil
+}
+
+func (f *fakeStore) mailboxByID(id uuid.UUID) (Mailbox, bool) {
+	for _, mailbox := range f.mailboxes {
+		if mailbox.ID == id {
+			return mailbox, true
+		}
+	}
+	return Mailbox{}, false
 }
 
 func (f *fakeStore) InsertInboundMessages(_ context.Context, mailboxIDs []uuid.UUID, message InboundMessage) error {
@@ -124,7 +353,7 @@ func (f *fakeStore) InsertInboundMessages(_ context.Context, mailboxIDs []uuid.U
 		message:    cloneInboundMessage(message),
 	})
 	for _, mailboxID := range mailboxIDs {
-		if _, ok := f.byID[mailboxID]; !ok {
+		if _, ok := f.mailboxByID(mailboxID); !ok {
 			return errors.New("fake store: mailbox not found")
 		}
 		f.nextSeq++
@@ -193,6 +422,19 @@ func (f *fakeStore) ListMessages(_ context.Context, mailboxID uuid.UUID, beforeS
 	return items, more, nil
 }
 
+func (f *fakeStore) MessageSeqExists(_ context.Context, mailboxID uuid.UUID, seq int64) (bool, error) {
+	f.seqExistsCalls = append(f.seqExistsCalls, seq)
+	if f.seqExistsErr != nil {
+		return false, f.seqExistsErr
+	}
+	for _, item := range f.messages[mailboxID] {
+		if item.seq == seq {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (f *fakeStore) MarkReadAndGet(_ context.Context, mailboxID, messageID uuid.UUID) (Message, bool, error) {
 	f.markReadCalls = append(f.markReadCalls, messageID)
 	if f.markReadErr != nil {
@@ -211,19 +453,54 @@ func (f *fakeStore) MarkReadAndGet(_ context.Context, mailboxID, messageID uuid.
 	return Message{}, false, nil
 }
 
+// seedMailbox creates a primary mailbox in the legacy domain, matching the
+// pre-multi-mailbox tests. Use addMailbox for additional mailboxes.
 func (f *fakeStore) seedMailbox(agentID, prefix string) Mailbox {
+	return f.addMailbox(agentID, prefix, "agtim.xyz", true, f.now)
+}
+
+func (f *fakeStore) addMailbox(agentID, prefix, domain string, isPrimary bool, createdAt time.Time) Mailbox {
 	mailbox := Mailbox{
 		ID:        uuid.New(),
 		AgentID:   agentID,
-		Address:   prefix + "@agtim.xyz",
+		Address:   prefix + "@" + domain,
 		Prefix:    prefix,
-		Domain:    "agtim.xyz",
-		CreatedAt: f.now,
+		Domain:    domain,
+		IsPrimary: isPrimary,
+		CreatedAt: createdAt,
 	}
-	f.mailboxes[agentID] = mailbox
-	f.byID[mailbox.ID] = mailbox
-	f.byAddress[mailbox.Address] = agentID
+	f.mailboxes = append(f.mailboxes, mailbox)
 	return mailbox
+}
+
+func (f *fakeStore) seedQuotaSubject(agentID string, baseQuantity int) {
+	f.subjects[agentID] = QuotaSubject{
+		AgentID:      agentID,
+		BaseQuantity: baseQuantity,
+		CreatedAt:    f.now,
+		UpdatedAt:    f.now,
+	}
+}
+
+func (f *fakeStore) seedGrant(grant QuotaGrant) QuotaGrant {
+	if grant.GrantID == uuid.Nil {
+		grant.GrantID = uuid.New()
+	}
+	if grant.CreatedAt.IsZero() {
+		grant.CreatedAt = f.now
+	}
+	f.grants = append(f.grants, grant)
+	return grant
+}
+
+func (f *fakeStore) countMailboxes(agentID string) int {
+	count := 0
+	for _, mailbox := range f.mailboxes {
+		if mailbox.AgentID == agentID {
+			count++
+		}
+	}
+	return count
 }
 
 func (f *fakeStore) seedMessage(mailboxID uuid.UUID, message Message) Message {

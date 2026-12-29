@@ -1,13 +1,16 @@
-// Package service contains mailbox use cases: prefix/Agent validation, mailbox
-// claiming, inbound delivery routing, inbox listing and read-message access.
-// It depends only on the Store interface; PostgreSQL and HTTP live in adapters.
+// Package service contains mailbox use cases: prefix/Agent/domain validation,
+// multi-mailbox claiming, quota derivation, grant intake, inbound delivery
+// routing, inbox listing and read-message access. It depends only on the Store
+// interface; PostgreSQL and HTTP live in adapters.
 package service
 
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -18,125 +21,365 @@ const (
 	defaultInboxLimit = 20
 	maxInboxLimit     = 50
 	defaultDomain     = "agtim.xyz"
+	defaultFreeQuota  = 2
 )
 
+// QuotaTx is the transactional view used by Claim while the Agent's
+// quota_subjects row is locked (SELECT ... FOR UPDATE). The store implementation
+// commits only when the callback returns nil.
+type QuotaTx interface {
+	ListMailboxesByAgent(ctx context.Context, agentID string) ([]Mailbox, error)
+	GetMailboxByAgentAndAddress(ctx context.Context, agentID, address string) (Mailbox, bool, error)
+	GetMailboxByAddress(ctx context.Context, address string) (Mailbox, bool, error)
+	ListQuotaGrants(ctx context.Context, agentID string) ([]QuotaGrant, error)
+	InsertMailbox(ctx context.Context, mailbox Mailbox) (Mailbox, bool, error)
+}
+
 // Store is the persistence port used by the use-case layer. Every message
-// query is scoped by mailbox_id; callers resolve the mailbox from the
-// authenticated Agent first.
+// query is scoped by mailbox_id, and every mailbox lookup is scoped by the
+// authenticated Agent except the global address lookup used for claims and
+// inbound delivery.
 type Store interface {
 	Ping(ctx context.Context) error
 	GetMailboxByAgent(ctx context.Context, agentID string) (Mailbox, bool, error)
-	InsertMailbox(ctx context.Context, mailbox Mailbox) (Mailbox, bool, error)
+	ListMailboxesByAgent(ctx context.Context, agentID string) ([]Mailbox, error)
+	GetMailboxByID(ctx context.Context, agentID string, mailboxID uuid.UUID) (Mailbox, bool, error)
 	MailboxesByAddresses(ctx context.Context, addresses []string) (map[string]Mailbox, error)
+	ClaimMailbox(ctx context.Context, agentID string, baseQuantity int, fn func(ctx context.Context, tx QuotaTx, subject QuotaSubject) error) error
+	GetQuotaSubject(ctx context.Context, agentID string) (QuotaSubject, bool, error)
+	EnsureQuotaSubject(ctx context.Context, agentID string, baseQuantity int) (QuotaSubject, error)
+	ListQuotaGrants(ctx context.Context, agentID string) ([]QuotaGrant, error)
+	GetQuotaGrantByIdempotencyKey(ctx context.Context, key string) (QuotaGrant, bool, error)
+	GetQuotaGrantByOrderLine(ctx context.Context, source, orderID, orderLineID string) (QuotaGrant, bool, error)
+	InsertQuotaGrant(ctx context.Context, grant QuotaGrant) (QuotaGrant, bool, error)
 	InsertInboundMessages(ctx context.Context, mailboxIDs []uuid.UUID, message InboundMessage) error
 	ListMessages(ctx context.Context, mailboxID uuid.UUID, beforeSeq int64, limit int, unreadOnly bool) ([]InboxMessage, bool, error)
+	MessageSeqExists(ctx context.Context, mailboxID uuid.UUID, seq int64) (bool, error)
 	MarkReadAndGet(ctx context.Context, mailboxID, messageID uuid.UUID) (Message, bool, error)
 }
 
-// Options configures the domain service.
+// Options configures the domain service. Domain is the legacy/default mailbox
+// domain; AllowedDomains restricts new claims (empty means just Domain);
+// DefaultDomain is used when a claim omits a domain (empty means Domain).
 type Options struct {
-	Domain string
+	Domain         string
+	AllowedDomains []string
+	DefaultDomain  string
+	FreeQuota      int
+	Now            func() time.Time
 }
 
 // Service implements the mailbox use cases.
 type Service struct {
-	store  Store
-	domain string
+	store          Store
+	domain         string
+	allowedDomains map[string]struct{}
+	defaultDomain  string
+	freeQuota      int
+	now            func() time.Time
 }
 
-// New constructs the service. Domain is normalized to lowercase and any
-// trailing root dot is removed.
+// New constructs the service. Domains are normalized to lowercase with one
+// trailing root dot removed. An empty allowed list means only Domain is
+// allowed. FreeQuota defaults to 2 when non-positive.
 func New(store Store, opts Options) *Service {
-	domain := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(opts.Domain)), ".")
+	domain := NormalizeDomain(opts.Domain)
 	if domain == "" {
 		domain = defaultDomain
 	}
-	return &Service{store: store, domain: domain}
+	allowed := make(map[string]struct{})
+	for _, raw := range opts.AllowedDomains {
+		candidate := NormalizeDomain(raw)
+		if candidate == "" {
+			continue
+		}
+		allowed[candidate] = struct{}{}
+	}
+	if len(allowed) == 0 {
+		allowed[domain] = struct{}{}
+	}
+	defaultClaimDomain := NormalizeDomain(opts.DefaultDomain)
+	if defaultClaimDomain == "" {
+		defaultClaimDomain = domain
+	}
+	if _, ok := allowed[defaultClaimDomain]; !ok {
+		// Config.Load rejects this combination at startup. For direct
+		// construction, fall back to a deterministic allowed domain.
+		if _, ok := allowed[domain]; ok {
+			defaultClaimDomain = domain
+		} else {
+			for candidate := range allowed {
+				defaultClaimDomain = candidate
+				break
+			}
+		}
+	}
+	freeQuota := opts.FreeQuota
+	if freeQuota <= 0 {
+		freeQuota = defaultFreeQuota
+	}
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
+	return &Service{
+		store:          store,
+		domain:         domain,
+		allowedDomains: allowed,
+		defaultDomain:  defaultClaimDomain,
+		freeQuota:      freeQuota,
+		now:            now,
+	}
 }
 
-// Domain returns the configured mailbox domain.
+// Domain returns the configured legacy mailbox domain.
 func (s *Service) Domain() string {
 	return s.domain
 }
 
-// Claim validates a prefix and claims the single mailbox allowed for agentID.
-// Re-claiming the same prefix is idempotent. A different prefix or an address
-// owned by another Agent is ALREADY_EXISTS.
-func (s *Service) Claim(ctx context.Context, agentID, rawPrefix string) (Mailbox, error) {
+// resolveClaimDomain returns the normalized claim domain and validates its
+// syntax. The allowed-list check is applied inside the claim transaction only
+// when a new address is actually created, so re-claiming an existing address
+// (same Agent, idempotent) keeps working after its domain is disabled.
+func (s *Service) resolveClaimDomain(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return s.defaultDomain, nil
+	}
+	domain := NormalizeDomain(raw)
+	if !ValidDomainShape(domain) {
+		return "", invalidArgument("domain", "invalid domain")
+	}
+	return domain, nil
+}
+
+func (s *Service) domainAllowed(domain string) bool {
+	_, ok := s.allowedDomains[domain]
+	return ok
+}
+
+// Claim validates a prefix/domain and claims an additional mailbox for agentID.
+// Claiming the same full address again is idempotent and does not consume
+// capacity. An address owned by another Agent is ALREADY_EXISTS. A new address
+// requires current claim capacity (base + active grants), otherwise
+// QUOTA_EXCEEDED. The quota_subject row is locked for the duration so
+// concurrent claims cannot exceed capacity; the address unique constraint is
+// the final arbiter.
+func (s *Service) Claim(ctx context.Context, agentID, rawPrefix, rawDomain string) (ClaimResult, error) {
 	agentID = strings.TrimSpace(agentID)
 	if !ValidAgentID(agentID) {
-		return Mailbox{}, invalidArgument("agent_id", "invalid agent id")
+		return ClaimResult{}, invalidArgument("agent_id", "invalid agent id")
 	}
 	prefix, err := NormalizePrefix(rawPrefix)
 	if err != nil {
-		return Mailbox{}, err
+		return ClaimResult{}, err
 	}
-
-	existing, found, err := s.store.GetMailboxByAgent(ctx, agentID)
+	domain, err := s.resolveClaimDomain(rawDomain)
 	if err != nil {
-		return Mailbox{}, fmt.Errorf("mailbox: load mailbox by agent: %w", err)
+		return ClaimResult{}, err
 	}
-	if found {
-		if existing.Prefix == prefix {
-			return existing, nil
+	address := prefix + "@" + domain
+	now := s.now()
+
+	var result ClaimResult
+	err = s.store.ClaimMailbox(ctx, agentID, s.freeQuota, func(ctx context.Context, tx QuotaTx, subject QuotaSubject) error {
+		existing, found, err := tx.GetMailboxByAgentAndAddress(ctx, agentID, address)
+		if err != nil {
+			return fmt.Errorf("mailbox: load mailbox by address: %w", err)
 		}
-		return Mailbox{}, alreadyExists(
-			"prefix",
-			"agent already has a mailbox with a different prefix; each agent may claim only one mailbox",
-		)
-	}
-
-	candidate := Mailbox{
-		AgentID: agentID,
-		Address: prefix + "@" + s.domain,
-		Prefix:  prefix,
-		Domain:  s.domain,
-	}
-	created, inserted, err := s.store.InsertMailbox(ctx, candidate)
-	if err != nil {
-		return Mailbox{}, fmt.Errorf("mailbox: insert mailbox: %w", err)
-	}
-	if inserted {
-		return created, nil
-	}
-
-	// The insert lost a race on one of the two unique constraints. Re-read the
-	// Agent's mailbox: the conflict might be an idempotent re-claim, a second
-	// prefix for the same Agent, or an address owned by another Agent.
-	existing, found, err = s.store.GetMailboxByAgent(ctx, agentID)
-	if err != nil {
-		return Mailbox{}, fmt.Errorf("mailbox: reload mailbox by agent: %w", err)
-	}
-	if found {
-		if existing.Prefix == prefix {
-			return existing, nil
+		if found {
+			mailboxes, err := tx.ListMailboxesByAgent(ctx, agentID)
+			if err != nil {
+				return fmt.Errorf("mailbox: list agent mailboxes: %w", err)
+			}
+			grants, err := tx.ListQuotaGrants(ctx, agentID)
+			if err != nil {
+				return fmt.Errorf("mailbox: list quota grants: %w", err)
+			}
+			sortMailboxes(mailboxes)
+			quota := buildQuota(subject.BaseQuantity, grants, len(mailboxes), now)
+			assignMailboxStatuses(mailboxes, quota.ServiceCapacity)
+			for i := range mailboxes {
+				if mailboxes[i].ID == existing.ID {
+					existing = mailboxes[i]
+					break
+				}
+			}
+			result = ClaimResult{Mailbox: existing, Quota: quota}
+			return nil
 		}
-		return Mailbox{}, alreadyExists(
-			"prefix",
-			"agent already has a mailbox with a different prefix; each agent may claim only one mailbox",
-		)
+
+		// The full address belongs to another Agent: report the address
+		// conflict before checking this Agent's capacity.
+		if other, taken, err := tx.GetMailboxByAddress(ctx, address); err != nil {
+			return fmt.Errorf("mailbox: resolve address owner: %w", err)
+		} else if taken && other.AgentID != agentID {
+			return alreadyExists("prefix", "mailbox address is already claimed; choose a different prefix")
+		}
+		if !s.domainAllowed(domain) {
+			return invalidArgument("domain", "domain is not allowed for new mailboxes")
+		}
+
+		mailboxes, err := tx.ListMailboxesByAgent(ctx, agentID)
+		if err != nil {
+			return fmt.Errorf("mailbox: list agent mailboxes: %w", err)
+		}
+		grants, err := tx.ListQuotaGrants(ctx, agentID)
+		if err != nil {
+			return fmt.Errorf("mailbox: list quota grants: %w", err)
+		}
+		sortMailboxes(mailboxes)
+		quota := buildQuota(subject.BaseQuantity, grants, len(mailboxes), now)
+		if len(mailboxes) >= quota.ClaimCapacity {
+			return quotaExceeded("prefix", "mailbox quota exceeded; purchase additional mailbox capacity or use an existing mailbox")
+		}
+
+		candidate := Mailbox{
+			AgentID:   agentID,
+			Address:   address,
+			Prefix:    prefix,
+			Domain:    domain,
+			IsPrimary: len(mailboxes) == 0,
+		}
+		created, inserted, err := tx.InsertMailbox(ctx, candidate)
+		if err != nil {
+			return fmt.Errorf("mailbox: insert mailbox: %w", err)
+		}
+		if !inserted {
+			// The address unique constraint rejected the insert: another Agent
+			// won the race for this full address. Nothing is written.
+			return alreadyExists("prefix", "mailbox address is already claimed; choose a different prefix")
+		}
+		mailboxes = append(mailboxes, created)
+		sortMailboxes(mailboxes)
+		quota = buildQuota(subject.BaseQuantity, grants, len(mailboxes), now)
+		assignMailboxStatuses(mailboxes, quota.ServiceCapacity)
+		for i := range mailboxes {
+			if mailboxes[i].ID == created.ID {
+				created = mailboxes[i]
+				break
+			}
+		}
+		result = ClaimResult{Mailbox: created, Quota: quota}
+		return nil
+	})
+	if err != nil {
+		return ClaimResult{}, err
 	}
-	return Mailbox{}, alreadyExists("prefix", "mailbox address is already claimed; choose a different prefix")
+	return result, nil
 }
 
-// GetMailbox returns the calling Agent's claimed mailbox.
-func (s *Service) GetMailbox(ctx context.Context, agentID string) (Mailbox, error) {
+// snapshot loads the derived quota and the Agent's ordered mailboxes with
+// statuses assigned. It never creates a quota_subject row.
+func (s *Service) snapshot(ctx context.Context, agentID string) (Quota, []Mailbox, error) {
+	subject, found, err := s.store.GetQuotaSubject(ctx, agentID)
+	if err != nil {
+		return Quota{}, nil, fmt.Errorf("mailbox: load quota subject: %w", err)
+	}
+	base := s.freeQuota
+	if found {
+		base = subject.BaseQuantity
+	}
+	grants, err := s.store.ListQuotaGrants(ctx, agentID)
+	if err != nil {
+		return Quota{}, nil, fmt.Errorf("mailbox: list quota grants: %w", err)
+	}
+	mailboxes, err := s.store.ListMailboxesByAgent(ctx, agentID)
+	if err != nil {
+		return Quota{}, nil, fmt.Errorf("mailbox: list agent mailboxes: %w", err)
+	}
+	sortMailboxes(mailboxes)
+	quota := buildQuota(base, grants, len(mailboxes), s.now())
+	assignMailboxStatuses(mailboxes, quota.ServiceCapacity)
+	return quota, mailboxes, nil
+}
+
+// GetMailbox returns the calling Agent's primary mailbox and quota.
+func (s *Service) GetMailbox(ctx context.Context, agentID string) (ClaimResult, error) {
 	agentID = strings.TrimSpace(agentID)
 	if !ValidAgentID(agentID) {
-		return Mailbox{}, invalidArgument("agent_id", "invalid agent id")
+		return ClaimResult{}, invalidArgument("agent_id", "invalid agent id")
 	}
-	mailbox, found, err := s.store.GetMailboxByAgent(ctx, agentID)
+	quota, mailboxes, err := s.snapshot(ctx, agentID)
 	if err != nil {
-		return Mailbox{}, fmt.Errorf("mailbox: load mailbox by agent: %w", err)
+		return ClaimResult{}, err
+	}
+	for _, mailbox := range mailboxes {
+		if mailbox.IsPrimary {
+			return ClaimResult{Mailbox: mailbox, Quota: quota}, nil
+		}
+	}
+	return ClaimResult{}, notFound("mailbox not claimed")
+}
+
+// ListMailboxes returns all of the Agent's mailboxes ordered primary first
+// then created_at, id, together with the derived quota.
+func (s *Service) ListMailboxes(ctx context.Context, agentID string) (MailboxList, error) {
+	agentID = strings.TrimSpace(agentID)
+	if !ValidAgentID(agentID) {
+		return MailboxList{}, invalidArgument("agent_id", "invalid agent id")
+	}
+	quota, mailboxes, err := s.snapshot(ctx, agentID)
+	if err != nil {
+		return MailboxList{}, err
+	}
+	if mailboxes == nil {
+		mailboxes = []Mailbox{}
+	}
+	return MailboxList{Mailboxes: mailboxes, Quota: quota}, nil
+}
+
+// GetQuota returns the derived quota for the Agent.
+func (s *Service) GetQuota(ctx context.Context, agentID string) (Quota, error) {
+	agentID = strings.TrimSpace(agentID)
+	if !ValidAgentID(agentID) {
+		return Quota{}, invalidArgument("agent_id", "invalid agent id")
+	}
+	quota, _, err := s.snapshot(ctx, agentID)
+	if err != nil {
+		return Quota{}, err
+	}
+	return quota, nil
+}
+
+// resolveAgentMailbox resolves an optional mailbox id to a mailbox owned by
+// agentID. When rawMailboxID is empty it returns the primary mailbox. The
+// notFoundMessage is used for every failure so foreign mailbox ids cannot be
+// probed. When byID is true (message reads) malformed ids are also 404;
+// otherwise (inbox listing) they are INVALID_ARGUMENT.
+func (s *Service) resolveAgentMailbox(ctx context.Context, agentID, rawMailboxID string, byID bool, notFoundMessage string) (Mailbox, error) {
+	rawMailboxID = strings.TrimSpace(rawMailboxID)
+	if rawMailboxID == "" {
+		mailbox, found, err := s.store.GetMailboxByAgent(ctx, agentID)
+		if err != nil {
+			return Mailbox{}, fmt.Errorf("mailbox: load primary mailbox: %w", err)
+		}
+		if !found {
+			return Mailbox{}, notFound(notFoundMessage)
+		}
+		return mailbox, nil
+	}
+	mailboxID, err := uuid.Parse(rawMailboxID)
+	if err != nil {
+		if byID {
+			return Mailbox{}, notFound(notFoundMessage)
+		}
+		return Mailbox{}, invalidArgument("mailbox_id", "invalid mailbox_id")
+	}
+	mailbox, found, err := s.store.GetMailboxByID(ctx, agentID, mailboxID)
+	if err != nil {
+		return Mailbox{}, fmt.Errorf("mailbox: load mailbox: %w", err)
 	}
 	if !found {
-		return Mailbox{}, notFound("mailbox not claimed")
+		return Mailbox{}, notFound(notFoundMessage)
 	}
 	return mailbox, nil
 }
 
 // ListInbox validates list options and returns the newest-first page for the
-// calling Agent's mailbox. next_cursor is set only when an older page may exist.
+// selected mailbox (default: primary). Cursors encode seq:<mail_seq> and are
+// bound to the selected mailbox: a cursor whose sequence does not belong to
+// that mailbox is INVALID_ARGUMENT.
 func (s *Service) ListInbox(ctx context.Context, agentID string, query InboxQuery) (InboxPage, error) {
 	agentID = strings.TrimSpace(agentID)
 	if !ValidAgentID(agentID) {
@@ -173,12 +416,23 @@ func (s *Service) ListInbox(ctx context.Context, agentID string, query InboxQuer
 		beforeSeq = seq
 	}
 
-	mailbox, found, err := s.store.GetMailboxByAgent(ctx, agentID)
-	if err != nil {
-		return InboxPage{}, fmt.Errorf("mailbox: load mailbox by agent: %w", err)
+	notFoundMessage := "mailbox not claimed"
+	if strings.TrimSpace(query.MailboxID) != "" {
+		notFoundMessage = "mailbox not found"
 	}
-	if !found {
-		return InboxPage{}, notFound("mailbox not claimed")
+	mailbox, err := s.resolveAgentMailbox(ctx, agentID, query.MailboxID, false, notFoundMessage)
+	if err != nil {
+		return InboxPage{}, err
+	}
+
+	if beforeSeq > 0 {
+		exists, err := s.store.MessageSeqExists(ctx, mailbox.ID, beforeSeq)
+		if err != nil {
+			return InboxPage{}, fmt.Errorf("mailbox: validate cursor: %w", err)
+		}
+		if !exists {
+			return InboxPage{}, invalidArgument("cursor", "invalid cursor")
+		}
 	}
 
 	messages, hasMore, err := s.store.ListMessages(ctx, mailbox.ID, beforeSeq, limit, unreadOnly)
@@ -195,10 +449,10 @@ func (s *Service) ListInbox(ctx context.Context, agentID string, query InboxQuer
 	return page, nil
 }
 
-// GetMessage reads one message belonging to the calling Agent's mailbox and
-// marks it read atomically. Unknown, malformed and foreign IDs all return the
-// same NOT_FOUND error so message IDs cannot be probed across mailboxes.
-func (s *Service) GetMessage(ctx context.Context, agentID, rawID string) (Message, error) {
+// GetMessage reads one message belonging to the selected mailbox (default:
+// primary) and marks it read atomically. Unknown, malformed, foreign mailbox
+// and other-mailbox message ids all return the same NOT_FOUND error.
+func (s *Service) GetMessage(ctx context.Context, agentID, rawID, rawMailboxID string) (Message, error) {
 	agentID = strings.TrimSpace(agentID)
 	if !ValidAgentID(agentID) {
 		return Message{}, invalidArgument("agent_id", "invalid agent id")
@@ -207,12 +461,9 @@ func (s *Service) GetMessage(ctx context.Context, agentID, rawID string) (Messag
 	if !ok {
 		return Message{}, notFound("message not found")
 	}
-	mailbox, found, err := s.store.GetMailboxByAgent(ctx, agentID)
+	mailbox, err := s.resolveAgentMailbox(ctx, agentID, rawMailboxID, true, "message not found")
 	if err != nil {
-		return Message{}, fmt.Errorf("mailbox: load mailbox by agent: %w", err)
-	}
-	if !found {
-		return Message{}, notFound("message not found")
+		return Message{}, err
 	}
 	message, found, err := s.store.MarkReadAndGet(ctx, mailbox.ID, messageID)
 	if err != nil {
@@ -229,9 +480,11 @@ func (s *Service) GetMessage(ctx context.Context, agentID, rawID string) (Messag
 	return message, nil
 }
 
-// Inbound parses raw RFC 822 bytes and delivers them to every claimed mailbox
-// in the configured domain named by To/Cc. Unknown and external addresses are
-// counted as ignored and are never echoed back to the caller.
+// Inbound parses raw RFC 822 bytes and delivers them to every mailbox whose
+// full address appears in To/Cc and which is currently active. Addresses are
+// resolved from the database regardless of the current allowed-domain list so
+// disabling a claim domain never drops mail for existing addresses. Unknown,
+// external and read-only addresses are counted as ignored and never echoed.
 func (s *Service) Inbound(ctx context.Context, raw []byte) (InboundResult, error) {
 	parsed, err := mailmessage.Parse(raw)
 	if err != nil {
@@ -239,7 +492,7 @@ func (s *Service) Inbound(ctx context.Context, raw []byte) (InboundResult, error
 	}
 
 	seen := make(map[string]struct{}, len(parsed.To)+len(parsed.Cc))
-	var inDomain []string
+	var addresses []string
 	ignored := 0
 	for _, list := range [][]string{parsed.To, parsed.Cc} {
 		for _, address := range list {
@@ -253,27 +506,43 @@ func (s *Service) Inbound(ctx context.Context, raw []byte) (InboundResult, error
 				continue
 			}
 			seen[normalized] = struct{}{}
-			if strings.ToLower(domain) != s.domain {
-				ignored++
-				continue
-			}
-			inDomain = append(inDomain, normalized)
+			addresses = append(addresses, normalized)
 		}
 	}
 
 	result := InboundResult{Ignored: ignored}
-	if len(inDomain) == 0 {
+	if len(addresses) == 0 {
 		return result, nil
 	}
-	found, err := s.store.MailboxesByAddresses(ctx, inDomain)
+	found, err := s.store.MailboxesByAddresses(ctx, addresses)
 	if err != nil {
 		return InboundResult{}, fmt.Errorf("mailbox: resolve recipient mailboxes: %w", err)
 	}
-	mailboxIDs := make([]uuid.UUID, 0, len(inDomain))
-	delivered := make(map[uuid.UUID]struct{}, len(inDomain))
-	for _, address := range inDomain {
+
+	// Derived status is per Agent: load each Agent's mailboxes, grants and base
+	// quota once, then decide which of the found addresses are active.
+	statusByAgent := make(map[string]map[uuid.UUID]string)
+	mailboxIDs := make([]uuid.UUID, 0, len(addresses))
+	delivered := make(map[uuid.UUID]struct{}, len(addresses))
+	for _, address := range addresses {
 		mailbox, ok := found[address]
 		if !ok {
+			result.Ignored++
+			continue
+		}
+		statuses, loaded := statusByAgent[mailbox.AgentID]
+		if !loaded {
+			_, mailboxes, err := s.snapshot(ctx, mailbox.AgentID)
+			if err != nil {
+				return InboundResult{}, err
+			}
+			statuses = make(map[uuid.UUID]string, len(mailboxes))
+			for _, candidate := range mailboxes {
+				statuses[candidate.ID] = candidate.Status
+			}
+			statusByAgent[mailbox.AgentID] = statuses
+		}
+		if statuses[mailbox.ID] != MailboxStatusActive {
 			result.Ignored++
 			continue
 		}
@@ -333,4 +602,18 @@ func nonNilStrings(values []string) []string {
 		return []string{}
 	}
 	return values
+}
+
+// sortMailboxes orders mailboxes by retention/listing order: primary first,
+// then created_at ascending, then id ascending.
+func sortMailboxes(mailboxes []Mailbox) {
+	sort.SliceStable(mailboxes, func(i, j int) bool {
+		if mailboxes[i].IsPrimary != mailboxes[j].IsPrimary {
+			return mailboxes[i].IsPrimary
+		}
+		if !mailboxes[i].CreatedAt.Equal(mailboxes[j].CreatedAt) {
+			return mailboxes[i].CreatedAt.Before(mailboxes[j].CreatedAt)
+		}
+		return mailboxes[i].ID.String() < mailboxes[j].ID.String()
+	})
 }

@@ -22,8 +22,8 @@ import (
 // TestPostgresStoreEndToEnd is the opt-in PostgreSQL integration test. It is
 // excluded from the default test build by the integration build tag and skips
 // unless MAILBOX_TEST_DATABASE_URL points at a disposable database that already
-// has migration 044_mailbox.sql applied. It never reads DATABASE_URL, so a
-// normal service environment cannot be used accidentally.
+// has migrations 044_mailbox.sql and 045_mailboxes_quota.sql applied. It never
+// reads DATABASE_URL, so a// normal service environment cannot be used accidentally.
 func TestPostgresStoreEndToEnd(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("MAILBOX_TEST_DATABASE_URL"))
 	if dsn == "" {
@@ -44,37 +44,79 @@ func TestPostgresStoreEndToEnd(t *testing.T) {
 	agentB := "agt_it_b_" + nonce
 	agentC := "agt_it_c_" + nonce
 	prefixA := "ita-" + nonce
+	prefixA2 := "itb-" + nonce
 	prefixB := "itb-" + nonce
+	prefixA3 := "itc-" + nonce
+	prefixA4 := "itd-" + nonce
+	const secondDomain = "mailbox-it2.test"
 	t.Cleanup(func() {
 		cleanupCtx, cancelCleanup := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancelCleanup()
+		agents := []string{agentA, agentB, agentC}
 		if _, err := postgres.pool.Exec(cleanupCtx,
-			`delete from mail.mailboxes where agent_id = any($1::text[])`,
-			[]string{agentA, agentB, agentC},
+			`delete from mail.mailboxes where agent_id = any($1::text[])`, agents,
 		); err != nil {
 			t.Logf("cleanup integration mailboxes: %v", err)
 		}
+		if _, err := postgres.pool.Exec(cleanupCtx,
+			`delete from mail.quota_grants where agent_id = any($1::text[])`, agents,
+		); err != nil {
+			t.Logf("cleanup integration grants: %v", err)
+		}
+		if _, err := postgres.pool.Exec(cleanupCtx,
+			`delete from mail.quota_subjects where agent_id = any($1::text[])`, agents,
+		); err != nil {
+			t.Logf("cleanup integration quota subjects: %v", err)
+		}
 	})
 
-	svc := service.New(postgres, service.Options{Domain: domain})
-	mailboxA, err := svc.Claim(ctx, agentA, prefixA)
+	current := time.Now().UTC()
+	svc := service.New(postgres, service.Options{
+		Domain:         domain,
+		AllowedDomains: []string{domain, secondDomain},
+		DefaultDomain:  domain,
+		FreeQuota:      2,
+		Now:            func() time.Time { return current },
+	})
+	claimA, err := svc.Claim(ctx, agentA, prefixA, "")
 	if err != nil {
 		t.Fatalf("Claim A: %v", err)
 	}
+	mailboxA := claimA.Mailbox
 	if mailboxA.ID == uuid.Nil || mailboxA.Address != prefixA+"@"+domain || mailboxA.CreatedAt.IsZero() {
 		t.Fatalf("unexpected mailbox A: %#v", mailboxA)
 	}
-	if again, err := svc.Claim(ctx, agentA, prefixA); err != nil || again.ID != mailboxA.ID {
+	if !mailboxA.IsPrimary || mailboxA.Status != service.MailboxStatusActive ||
+		claimA.Quota.BaseQuantity != 2 || claimA.Quota.UsedQuantity != 1 || claimA.Quota.AvailableQuantity != 1 {
+		t.Fatalf("first claim A = %#v", claimA)
+	}
+	if again, err := svc.Claim(ctx, agentA, prefixA, domain); err != nil || again.Mailbox.ID != mailboxA.ID || again.Quota.UsedQuantity != 1 {
 		t.Fatalf("idempotent claim = %#v, %v; want id %v", again, err, mailboxA.ID)
 	}
-	if _, err := svc.Claim(ctx, agentA, prefixB); !integrationError(err, service.CodeAlreadyExists, "prefix") {
-		t.Fatalf("same-agent different-prefix error = %v", err)
+	// A second mailbox on an allowed non-default domain consumes the second
+	// free slot; the free quota is now exhausted.
+	claimA2, err := svc.Claim(ctx, agentA, prefixA2, secondDomain)
+	if err != nil {
+		t.Fatalf("Claim A second mailbox: %v", err)
 	}
-	mailboxB, err := svc.Claim(ctx, agentB, prefixB)
+	if claimA2.Mailbox.IsPrimary || claimA2.Mailbox.Domain != secondDomain ||
+		claimA2.Mailbox.Status != service.MailboxStatusActive ||
+		claimA2.Quota.UsedQuantity != 2 || claimA2.Quota.AvailableQuantity != 0 {
+		t.Fatalf("second claim A = %#v", claimA2)
+	}
+	if _, err := svc.Claim(ctx, agentA, prefixA3, ""); !integrationError(err, service.CodeQuotaExceeded, "prefix") {
+		t.Fatalf("over-quota claim error = %v", err)
+	}
+	// A domain outside the allow-list is rejected for new claims.
+	if _, err := svc.Claim(ctx, agentB, prefixB, "not-allowed.example"); !integrationError(err, service.CodeInvalidArgument, "domain") {
+		t.Fatalf("disallowed domain claim error = %v", err)
+	}
+	claimB, err := svc.Claim(ctx, agentB, prefixB, "")
 	if err != nil {
 		t.Fatalf("Claim B: %v", err)
 	}
-	if _, err := svc.Claim(ctx, agentC, prefixA); !integrationError(err, service.CodeAlreadyExists, "prefix") {
+	mailboxB := claimB.Mailbox
+	if _, err := svc.Claim(ctx, agentC, prefixA, ""); !integrationError(err, service.CodeAlreadyExists, "prefix") {
 		t.Fatalf("cross-agent address conflict error = %v", err)
 	}
 
@@ -218,7 +260,7 @@ where mailbox_id = $1`, mailboxA.ID).Scan(
 	initialB := pageB.Messages[0]
 
 	// A cannot read B's message id, and that probe must not mark B's copy.
-	if _, err := svc.GetMessage(ctx, agentA, service.ExternalMessageID(initialB.ID)); !integrationError(err, service.CodeNotFound, "") {
+	if _, err := svc.GetMessage(ctx, agentA, service.ExternalMessageID(initialB.ID), ""); !integrationError(err, service.CodeNotFound, "") {
 		t.Fatalf("cross-mailbox read error = %v", err)
 	}
 	if pageB, err := svc.ListInbox(ctx, agentB, service.InboxQuery{Limit: "50", UnreadOnly: "true"}); err != nil {
@@ -227,7 +269,7 @@ where mailbox_id = $1`, mailboxA.ID).Scan(
 		t.Fatalf("B copy was marked read by A's probe: %#v", pageB.Messages)
 	}
 
-	readA, err := svc.GetMessage(ctx, agentA, service.ExternalMessageID(initialA.ID))
+	readA, err := svc.GetMessage(ctx, agentA, service.ExternalMessageID(initialA.ID), "")
 	if err != nil {
 		t.Fatalf("GetMessage A: %v", err)
 	}
@@ -239,7 +281,7 @@ where mailbox_id = $1`, mailboxA.ID).Scan(
 	if len(readA.Attachments) != 1 || readA.Attachments[0].Filename != "report.pdf" {
 		t.Fatalf("read attachments = %#v", readA.Attachments)
 	}
-	readAgain, err := svc.GetMessage(ctx, agentA, service.ExternalMessageID(initialA.ID))
+	readAgain, err := svc.GetMessage(ctx, agentA, service.ExternalMessageID(initialA.ID), "")
 	if err != nil {
 		t.Fatalf("second GetMessage A: %v", err)
 	}
@@ -258,7 +300,7 @@ where mailbox_id = $1`, mailboxA.ID).Scan(
 			t.Fatal("read message still appears under unread_only")
 		}
 	}
-	readB, err := svc.GetMessage(ctx, agentB, service.ExternalMessageID(initialB.ID))
+	readB, err := svc.GetMessage(ctx, agentB, service.ExternalMessageID(initialB.ID), "")
 	if err != nil || readB.ReadAt == nil {
 		t.Fatalf("GetMessage B = %#v, %v", readB, err)
 	}
@@ -274,6 +316,152 @@ where mailbox_id = $1`, mailboxA.ID).Scan(
 	}
 	if len(allA.Messages) != 5 {
 		t.Fatalf("A message count after retry = %d, want 5", len(allA.Messages))
+	}
+
+	// Paid grant: active capacity counts, retries are idempotent, conflicting
+	// payloads never stack, and expired grants stop counting.
+	grantRequest := service.GrantRequest{
+		AgentID:        agentA,
+		Quantity:       1,
+		Source:         "mailpay",
+		OrderID:        "mord_" + nonce,
+		OrderLineID:    "line_1",
+		BuyerAccountID: "hum_integration_buyer",
+		StartsAt:       current.Add(-time.Hour).Format(time.RFC3339),
+		ExpiresAt:      current.Add(time.Hour).Format(time.RFC3339),
+		IdempotencyKey: "it:grant:" + nonce,
+	}
+	granted, err := svc.CreateGrant(ctx, grantRequest)
+	if err != nil {
+		t.Fatalf("CreateGrant: %v", err)
+	}
+	if granted.Grant.GrantID == uuid.Nil || granted.Grant.Status != service.GrantStatusActive ||
+		granted.Quota.BaseQuantity != 2 || granted.Quota.PurchasedQuantity != 1 ||
+		granted.Quota.ServiceCapacity != 3 || granted.Quota.UsedQuantity != 2 || granted.Quota.AvailableQuantity != 1 {
+		t.Fatalf("grant result = %#v", granted)
+	}
+	retried, err := svc.CreateGrant(ctx, grantRequest)
+	if err != nil || retried.Grant.GrantID != granted.Grant.GrantID || retried.Quota.PurchasedQuantity != 1 {
+		t.Fatalf("idempotent grant retry = %#v, %v", retried, err)
+	}
+	conflict := grantRequest
+	conflict.Quantity = 2
+	if _, err := svc.CreateGrant(ctx, conflict); !integrationError(err, service.CodeAlreadyExists, "idempotency_key") {
+		t.Fatalf("conflicting grant error = %v", err)
+	}
+	expiredGrant := service.GrantRequest{
+		AgentID:        agentA,
+		Quantity:       5,
+		Source:         "mailpay",
+		OrderID:        "mord_expired_" + nonce,
+		OrderLineID:    "line_expired",
+		BuyerAccountID: "hum_integration_buyer",
+		StartsAt:       current.Add(-2 * time.Hour).Format(time.RFC3339),
+		ExpiresAt:      current.Add(-time.Hour).Format(time.RFC3339),
+		IdempotencyKey: "it:grant_expired:" + nonce,
+	}
+	if _, err := svc.CreateGrant(ctx, expiredGrant); err != nil {
+		t.Fatalf("CreateGrant expired: %v", err)
+	}
+	// The active grant allows a third mailbox; the expired grant does not.
+	claimA3, err := svc.Claim(ctx, agentA, prefixA3, "")
+	if err != nil {
+		t.Fatalf("Claim with active grant: %v", err)
+	}
+	if claimA3.Quota.UsedQuantity != 3 || claimA3.Quota.PurchasedQuantity != 1 ||
+		claimA3.Quota.ServiceCapacity != 3 || claimA3.Quota.AvailableQuantity != 0 {
+		t.Fatalf("quota after active grant claim = %#v", claimA3.Quota)
+	}
+	if _, err := svc.Claim(ctx, agentA, prefixA4, ""); !integrationError(err, service.CodeQuotaExceeded, "prefix") {
+		t.Fatalf("over-capacity claim error = %v", err)
+	}
+
+	// Expire the active grant: capacity falls to the free base of 2 and the
+	// newest mailbox becomes read-only while still counting as used.
+	current = current.Add(2 * time.Hour)
+	quota, err := svc.GetQuota(ctx, agentA)
+	if err != nil {
+		t.Fatalf("GetQuota after expiry: %v", err)
+	}
+	if quota.BaseQuantity != 2 || quota.PurchasedQuantity != 0 || quota.ServiceCapacity != 2 ||
+		quota.ClaimCapacity != 2 || quota.UsedQuantity != 3 || quota.AvailableQuantity != 0 ||
+		quota.OverQuota != 1 || len(quota.Grants) != 2 ||
+		quota.Grants[0].Status != service.GrantStatusExpired || quota.Grants[1].Status != service.GrantStatusExpired {
+		t.Fatalf("quota after expiry = %#v", quota)
+	}
+	list, err := svc.ListMailboxes(ctx, agentA)
+	if err != nil {
+		t.Fatalf("ListMailboxes after expiry: %v", err)
+	}
+	if len(list.Mailboxes) != 3 || !list.Mailboxes[0].IsPrimary ||
+		list.Mailboxes[0].ID != mailboxA.ID ||
+		list.Mailboxes[0].Status != service.MailboxStatusActive ||
+		list.Mailboxes[1].Status != service.MailboxStatusActive ||
+		list.Mailboxes[2].Status != service.MailboxStatusReadOnly {
+		t.Fatalf("mailboxes after expiry = %#v", list.Mailboxes)
+	}
+	readOnly := list.Mailboxes[2]
+	readOnlyRaw := []byte(fmt.Sprintf(
+		"From: sender@example.com\r\nTo: %s\r\nSubject: readonly %s\r\n\r\nbody",
+		readOnly.Address, nonce,
+	))
+	result, err = svc.Inbound(ctx, readOnlyRaw)
+	if err != nil {
+		t.Fatalf("Inbound read-only: %v", err)
+	}
+	if result.Delivered != 0 || result.Ignored != 1 {
+		t.Fatalf("read-only inbound result = %+v", result)
+	}
+	readOnlyPage, err := svc.ListInbox(ctx, agentA, service.InboxQuery{Limit: "50", MailboxID: readOnly.ID.String()})
+	if err != nil || len(readOnlyPage.Messages) != 0 {
+		t.Fatalf("read-only mailbox inbox = %#v, %v", readOnlyPage, err)
+	}
+	// The primary mailbox still receives mail.
+	primaryRaw := []byte(fmt.Sprintf(
+		"From: sender@example.com\r\nTo: %s\r\nSubject: active %s\r\n\r\nbody",
+		mailboxA.Address, nonce,
+	))
+	result, err = svc.Inbound(ctx, primaryRaw)
+	if err != nil || result.Delivered != 1 || result.Ignored != 0 {
+		t.Fatalf("active inbound result = %+v, %v", result, err)
+	}
+	// A new grant restores capacity and makes the retained mailbox active again.
+	current = current.Add(time.Minute)
+	recovery := service.GrantRequest{
+		AgentID:        agentA,
+		Quantity:       1,
+		Source:         "mailpay",
+		OrderID:        "mord_recovery_" + nonce,
+		OrderLineID:    "line_1",
+		BuyerAccountID: "hum_integration_buyer",
+		StartsAt:       current.Add(-time.Minute).Format(time.RFC3339),
+		ExpiresAt:      current.Add(24 * time.Hour).Format(time.RFC3339),
+		IdempotencyKey: "it:grant_recovery:" + nonce,
+	}
+	recovered, err := svc.CreateGrant(ctx, recovery)
+	if err != nil {
+		t.Fatalf("CreateGrant recovery: %v", err)
+	}
+	if recovered.Quota.ServiceCapacity != 3 || recovered.Quota.OverQuota != 0 || recovered.Quota.PurchasedQuantity != 1 {
+		t.Fatalf("quota after recovery = %#v", recovered.Quota)
+	}
+	recoverList, err := svc.ListMailboxes(ctx, agentA)
+	if err != nil || len(recoverList.Mailboxes) != 3 {
+		t.Fatalf("ListMailboxes after recovery = %#v, %v", list, err)
+	}
+	for _, mailbox := range recoverList.Mailboxes {
+		if mailbox.Status != service.MailboxStatusActive {
+			t.Fatalf("mailbox %s status after recovery = %q", mailbox.Address, mailbox.Status)
+		}
+	}
+	// Message reads remain mailbox-scoped: another mailbox of the same Agent
+	// cannot read the primary's messages via the default or explicit id.
+	primaryPage, err := svc.ListInbox(ctx, agentA, service.InboxQuery{Limit: "1"})
+	if err != nil || len(primaryPage.Messages) != 1 {
+		t.Fatalf("primary inbox page = %#v, %v", primaryPage, err)
+	}
+	if _, err := svc.GetMessage(ctx, agentA, service.ExternalMessageID(primaryPage.Messages[0].ID), readOnly.ID.String()); !integrationError(err, service.CodeNotFound, "") {
+		t.Fatalf("cross-mailbox message read error = %v", err)
 	}
 }
 

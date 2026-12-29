@@ -44,10 +44,16 @@ func run() error {
 	}
 	defer postgres.Close()
 
-	mailboxes := service.New(postgres, service.Options{Domain: cfg.Domain})
+	mailboxes := service.New(postgres, service.Options{
+		Domain:         cfg.Domain,
+		AllowedDomains: cfg.AllowedDomains,
+		DefaultDomain:  cfg.DefaultDomain,
+		FreeQuota:      cfg.FreeQuota,
+	})
 	api := httpapi.New(mailboxes, postgres.Ping, httpapi.Options{
 		InternalToken: cfg.InternalToken,
 		InboundSecret: cfg.InboundSecret,
+		GrantToken:    cfg.GrantToken,
 		MaxRawBytes:   cfg.MaxRawBytes,
 	})
 
@@ -62,7 +68,7 @@ func run() error {
 
 	serverErr := make(chan error, 1)
 	go func() {
-		log.Printf("mailbox listening on %s (domain=%s)", cfg.Addr, cfg.Domain)
+		log.Printf("mailbox listening on %s (domain=%s default_domain=%s free_quota=%d)", cfg.Addr, cfg.Domain, cfg.DefaultDomain, cfg.FreeQuota)
 		serverErr <- server.ListenAndServe()
 	}()
 

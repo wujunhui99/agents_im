@@ -7,13 +7,115 @@ import (
 )
 
 // Mailbox is a claimed address. ID and AgentID stay internal to the service.
+// IsPrimary is persisted; Status is derived at read time ("active" or
+// "read_only") from the Agent's service capacity and retention order and is
+// never stored.
 type Mailbox struct {
 	ID        uuid.UUID
 	AgentID   string
 	Address   string
 	Prefix    string
 	Domain    string
+	IsPrimary bool
+	Status    string
 	CreatedAt time.Time
+}
+
+// Mailbox statuses. They are derived, not persisted.
+const (
+	MailboxStatusActive   = "active"
+	MailboxStatusReadOnly = "read_only"
+)
+
+// QuotaSubject is the persisted free-capacity row for an Agent. It is created
+// lazily on the first claim or grant; GET endpoints never create it.
+type QuotaSubject struct {
+	AgentID      string
+	BaseQuantity int
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+// QuotaGrant is one paid capacity grant. Capacity only counts while the grant
+// is not revoked and starts_at <= now < expires_at. There is no renewal.
+type QuotaGrant struct {
+	GrantID        uuid.UUID
+	AgentID        string
+	Quantity       int
+	Source         string
+	OrderID        string
+	OrderLineID    string
+	BuyerAccountID string
+	StartsAt       time.Time
+	ExpiresAt      time.Time
+	RevokedAt      *time.Time
+	Reason         string
+	IdempotencyKey string
+	Status         string
+	CreatedAt      time.Time
+}
+
+// Grant statuses reported in API responses.
+const (
+	GrantStatusActive  = "active"
+	GrantStatusExpired = "expired"
+	GrantStatusRevoked = "revoked"
+)
+
+// QuotaGrantView is the quota projection of one grant.
+type QuotaGrantView struct {
+	GrantID   uuid.UUID
+	Quantity  int
+	StartsAt  time.Time
+	ExpiresAt time.Time
+	Status    string
+}
+
+// Quota is the derived capacity for an Agent. UsedQuantity counts every
+// mailbox (including read-only ones); purchased_quantity counts only active,
+// non-revoked grants; available_quantity = max(0, claim_capacity - used).
+type Quota struct {
+	BaseQuantity      int
+	PurchasedQuantity int
+	UsedQuantity      int
+	AvailableQuantity int
+	ClaimCapacity     int
+	ServiceCapacity   int
+	OverQuota         int
+	Grants            []QuotaGrantView
+}
+
+// ClaimResult is returned by claim and the primary-mailbox lookup.
+type ClaimResult struct {
+	Mailbox Mailbox
+	Quota   Quota
+}
+
+// MailboxList is the ordered mailbox list plus the current quota.
+type MailboxList struct {
+	Mailboxes []Mailbox
+	Quota     Quota
+}
+
+// GrantRequest is the raw JSON body for POST /internal/grants. Validation lives
+// in the service; times are RFC 3339 strings.
+type GrantRequest struct {
+	AgentID        string `json:"agent_id"`
+	Quantity       int    `json:"quantity"`
+	Source         string `json:"source"`
+	OrderID        string `json:"order_id"`
+	OrderLineID    string `json:"order_line_id"`
+	BuyerAccountID string `json:"buyer_account_id"`
+	StartsAt       string `json:"starts_at"`
+	ExpiresAt      string `json:"expires_at"`
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
+// GrantResult is returned by grant creation; Status is the grant status at
+// creation/read time.
+type GrantResult struct {
+	Grant QuotaGrant
+	Quota Quota
 }
 
 // Attachment is metadata only. Binary attachment bytes are never persisted
@@ -71,10 +173,13 @@ type InboundMessage struct {
 }
 
 // InboxQuery carries the raw query values so validation stays in the service.
+// MailboxID optionally selects one of the Agent's mailboxes; empty means the
+// primary mailbox.
 type InboxQuery struct {
 	Limit      string
 	Cursor     string
 	UnreadOnly string
+	MailboxID  string
 }
 
 // InboxPage is one newest-first page and an opaque cursor for the older page.

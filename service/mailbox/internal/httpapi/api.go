@@ -28,10 +28,13 @@ const (
 
 // Application is the use-case surface consumed by the HTTP adapter.
 type Application interface {
-	Claim(ctx context.Context, agentID, rawPrefix string) (service.Mailbox, error)
-	GetMailbox(ctx context.Context, agentID string) (service.Mailbox, error)
+	Claim(ctx context.Context, agentID, rawPrefix, rawDomain string) (service.ClaimResult, error)
+	GetMailbox(ctx context.Context, agentID string) (service.ClaimResult, error)
+	ListMailboxes(ctx context.Context, agentID string) (service.MailboxList, error)
+	GetQuota(ctx context.Context, agentID string) (service.Quota, error)
 	ListInbox(ctx context.Context, agentID string, query service.InboxQuery) (service.InboxPage, error)
-	GetMessage(ctx context.Context, agentID, rawID string) (service.Message, error)
+	GetMessage(ctx context.Context, agentID, rawID, rawMailboxID string) (service.Message, error)
+	CreateGrant(ctx context.Context, req service.GrantRequest) (service.GrantResult, error)
 	Inbound(ctx context.Context, raw []byte) (service.InboundResult, error)
 }
 
@@ -41,6 +44,7 @@ var _ Application = (*service.Service)(nil)
 type Options struct {
 	InternalToken string
 	InboundSecret string
+	GrantToken    string
 	MaxRawBytes   int64
 	Now           func() time.Time
 	Logger        *log.Logger
@@ -51,6 +55,7 @@ type API struct {
 	app           Application
 	ping          func(context.Context) error
 	internalToken string
+	grantToken    string
 	inboundSecret []byte
 	maxRawBytes   int64
 	now           func() time.Time
@@ -76,6 +81,7 @@ func New(app Application, ping func(context.Context) error, opts Options) *API {
 		app:           app,
 		ping:          ping,
 		internalToken: opts.InternalToken,
+		grantToken:    opts.GrantToken,
 		inboundSecret: []byte(opts.InboundSecret),
 		maxRawBytes:   maxRawBytes,
 		now:           now,
@@ -85,15 +91,20 @@ func New(app Application, ping func(context.Context) error, opts Options) *API {
 
 // Handler returns the complete HTTP handler, including health, auth and panic
 // recovery. Internal routes other than the signed inbound webhook require both
-// the shared bearer token and a valid X-Agent-ID.
+// the shared bearer token and a valid X-Agent-ID. POST /internal/grants is the
+// exception: it accepts only MAILBOX_GRANT_TOKEN and never uses X-Agent-ID as
+// authorization.
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", health.LivenessHandler(internalServiceName))
 	mux.HandleFunc("GET /readyz", a.handleReady)
 	mux.HandleFunc("POST /internal/mailboxes/claim", a.handleClaim)
 	mux.HandleFunc("GET /internal/mailbox", a.handleGetMailbox)
+	mux.HandleFunc("GET /internal/mailboxes", a.handleListMailboxes)
+	mux.HandleFunc("GET /internal/quota", a.handleGetQuota)
 	mux.HandleFunc("GET /internal/inbox", a.handleInbox)
 	mux.HandleFunc("GET /internal/messages/{id}", a.handleGetMessage)
+	mux.HandleFunc("POST /internal/grants", a.handleCreateGrant)
 	mux.HandleFunc("POST /internal/messages/send", a.handleSendUnsupported)
 	mux.HandleFunc("POST /internal/inbound", a.handleInbound)
 	mux.HandleFunc("/", a.handleNotFound)
@@ -124,22 +135,19 @@ func (a *API) handleClaim(w http.ResponseWriter, r *http.Request) {
 	}
 	var request struct {
 		Prefix string `json:"prefix"`
+		Domain string `json:"domain"`
 	}
 	if !a.decodeJSON(w, r, &request) {
 		return
 	}
-	mailbox, err := a.app.Claim(r.Context(), agentID, request.Prefix)
+	result, err := a.app.Claim(r.Context(), agentID, request.Prefix, request.Domain)
 	if err != nil {
 		a.writeServiceError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"mailbox": mailboxResponse{
-			Address:   mailbox.Address,
-			Prefix:    mailbox.Prefix,
-			Domain:    mailbox.Domain,
-			CreatedAt: formatTime(mailbox.CreatedAt),
-		},
+		"mailbox": mailboxResponseFrom(result.Mailbox),
+		"quota":   quotaResponseFrom(result.Quota),
 	})
 }
 
@@ -149,19 +157,50 @@ func (a *API) handleGetMailbox(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "missing authenticated agent", "")
 		return
 	}
-	mailbox, err := a.app.GetMailbox(r.Context(), agentID)
+	result, err := a.app.GetMailbox(r.Context(), agentID)
 	if err != nil {
 		a.writeServiceError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"mailbox": mailboxResponse{
-			Address:   mailbox.Address,
-			Prefix:    mailbox.Prefix,
-			Domain:    mailbox.Domain,
-			CreatedAt: formatTime(mailbox.CreatedAt),
-		},
+		"mailbox": mailboxResponseFrom(result.Mailbox),
+		"quota":   quotaResponseFrom(result.Quota),
 	})
+}
+
+func (a *API) handleListMailboxes(w http.ResponseWriter, r *http.Request) {
+	agentID, ok := agentIDFromContext(r.Context())
+	if !ok {
+		writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "missing authenticated agent", "")
+		return
+	}
+	result, err := a.app.ListMailboxes(r.Context(), agentID)
+	if err != nil {
+		a.writeServiceError(w, err)
+		return
+	}
+	mailboxes := make([]mailboxResponse, 0, len(result.Mailboxes))
+	for _, mailbox := range result.Mailboxes {
+		mailboxes = append(mailboxes, mailboxResponseFrom(mailbox))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"mailboxes": mailboxes,
+		"quota":     quotaResponseFrom(result.Quota),
+	})
+}
+
+func (a *API) handleGetQuota(w http.ResponseWriter, r *http.Request) {
+	agentID, ok := agentIDFromContext(r.Context())
+	if !ok {
+		writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "missing authenticated agent", "")
+		return
+	}
+	quota, err := a.app.GetQuota(r.Context(), agentID)
+	if err != nil {
+		a.writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"quota": quotaResponseFrom(quota)})
 }
 
 func (a *API) handleInbox(w http.ResponseWriter, r *http.Request) {
@@ -175,6 +214,7 @@ func (a *API) handleInbox(w http.ResponseWriter, r *http.Request) {
 		Limit:      query.Get("limit"),
 		Cursor:     query.Get("cursor"),
 		UnreadOnly: query.Get("unread_only"),
+		MailboxID:  query.Get("mailbox_id"),
 	})
 	if err != nil {
 		a.writeServiceError(w, err)
@@ -206,7 +246,7 @@ func (a *API) handleGetMessage(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "missing authenticated agent", "")
 		return
 	}
-	message, err := a.app.GetMessage(r.Context(), agentID, r.PathValue("id"))
+	message, err := a.app.GetMessage(r.Context(), agentID, r.PathValue("id"), r.URL.Query().Get("mailbox_id"))
 	if err != nil {
 		a.writeServiceError(w, err)
 		return
@@ -229,6 +269,22 @@ func (a *API) handleGetMessage(w http.ResponseWriter, r *http.Request) {
 			IsRead:      message.ReadAt != nil,
 			Attachments: attachments,
 		},
+	})
+}
+
+func (a *API) handleCreateGrant(w http.ResponseWriter, r *http.Request) {
+	var request service.GrantRequest
+	if !a.decodeJSON(w, r, &request) {
+		return
+	}
+	result, err := a.app.CreateGrant(r.Context(), request)
+	if err != nil {
+		a.writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"grant": grantResponseFrom(result.Grant),
+		"quota": quotaResponseFrom(result.Quota),
 	})
 }
 
@@ -288,7 +344,7 @@ func statusForCode(code service.Code) int {
 		return http.StatusUnauthorized
 	case service.CodeNotFound:
 		return http.StatusNotFound
-	case service.CodeAlreadyExists:
+	case service.CodeAlreadyExists, service.CodeQuotaExceeded:
 		return http.StatusConflict
 	default:
 		return http.StatusInternalServerError
@@ -298,6 +354,17 @@ func statusForCode(code service.Code) int {
 func (a *API) withInternalAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if isInternalPath(r.URL.Path) && r.URL.Path != "/internal/inbound" {
+			if r.URL.Path == "/internal/grants" {
+				token := bearerToken(r.Header.Get("Authorization"))
+				if a.grantToken == "" || token == "" || !secureEqualString(token, a.grantToken) {
+					writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "missing or invalid grant token", "")
+					return
+				}
+				// Grant routes never trust X-Agent-ID; the Agent id comes
+				// from the validated JSON body.
+				next.ServeHTTP(w, r)
+				return
+			}
 			token := bearerToken(r.Header.Get("Authorization"))
 			if a.internalToken == "" || token == "" || !secureEqualString(token, a.internalToken) {
 				writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "missing or invalid internal token", "")
@@ -349,11 +416,102 @@ func nonNilStrings(values []string) []string {
 	return values
 }
 
+func mailboxResponseFrom(mailbox service.Mailbox) mailboxResponse {
+	return mailboxResponse{
+		ID:        mailbox.ID.String(),
+		Address:   mailbox.Address,
+		Prefix:    mailbox.Prefix,
+		Domain:    mailbox.Domain,
+		IsPrimary: mailbox.IsPrimary,
+		Status:    mailbox.Status,
+		CreatedAt: formatTime(mailbox.CreatedAt),
+	}
+}
+
+func quotaResponseFrom(quota service.Quota) quotaResponse {
+	grants := make([]quotaGrantResponse, 0, len(quota.Grants))
+	for _, grant := range quota.Grants {
+		grants = append(grants, quotaGrantResponse{
+			GrantID:   grant.GrantID.String(),
+			Quantity:  grant.Quantity,
+			StartsAt:  formatTime(grant.StartsAt),
+			ExpiresAt: formatTime(grant.ExpiresAt),
+			Status:    grant.Status,
+		})
+	}
+	return quotaResponse{
+		BaseQuantity:      quota.BaseQuantity,
+		PurchasedQuantity: quota.PurchasedQuantity,
+		UsedQuantity:      quota.UsedQuantity,
+		AvailableQuantity: quota.AvailableQuantity,
+		ClaimCapacity:     quota.ClaimCapacity,
+		ServiceCapacity:   quota.ServiceCapacity,
+		OverQuota:         quota.OverQuota,
+		Grants:            grants,
+	}
+}
+
+func grantResponseFrom(grant service.QuotaGrant) grantResponse {
+	return grantResponse{
+		GrantID:        grant.GrantID.String(),
+		AgentID:        grant.AgentID,
+		Quantity:       grant.Quantity,
+		Source:         grant.Source,
+		OrderID:        grant.OrderID,
+		OrderLineID:    grant.OrderLineID,
+		BuyerAccountID: grant.BuyerAccountID,
+		StartsAt:       formatTime(grant.StartsAt),
+		ExpiresAt:      formatTime(grant.ExpiresAt),
+		Status:         grant.Status,
+		Reason:         grant.Reason,
+		IdempotencyKey: grant.IdempotencyKey,
+		CreatedAt:      formatTime(grant.CreatedAt),
+	}
+}
+
 type mailboxResponse struct {
+	ID        string `json:"id"`
 	Address   string `json:"address"`
 	Prefix    string `json:"prefix"`
 	Domain    string `json:"domain"`
+	IsPrimary bool   `json:"is_primary"`
+	Status    string `json:"status"`
 	CreatedAt string `json:"created_at"`
+}
+
+type quotaGrantResponse struct {
+	GrantID   string `json:"grant_id"`
+	Quantity  int    `json:"quantity"`
+	StartsAt  string `json:"starts_at"`
+	ExpiresAt string `json:"expires_at"`
+	Status    string `json:"status"`
+}
+
+type quotaResponse struct {
+	BaseQuantity      int                  `json:"base_quantity"`
+	PurchasedQuantity int                  `json:"purchased_quantity"`
+	UsedQuantity      int                  `json:"used_quantity"`
+	AvailableQuantity int                  `json:"available_quantity"`
+	ClaimCapacity     int                  `json:"claim_capacity"`
+	ServiceCapacity   int                  `json:"service_capacity"`
+	OverQuota         int                  `json:"over_quota"`
+	Grants            []quotaGrantResponse `json:"grants"`
+}
+
+type grantResponse struct {
+	GrantID        string `json:"grant_id"`
+	AgentID        string `json:"agent_id"`
+	Quantity       int    `json:"quantity"`
+	Source         string `json:"source"`
+	OrderID        string `json:"order_id"`
+	OrderLineID    string `json:"order_line_id"`
+	BuyerAccountID string `json:"buyer_account_id,omitempty"`
+	StartsAt       string `json:"starts_at"`
+	ExpiresAt      string `json:"expires_at"`
+	Status         string `json:"status"`
+	Reason         string `json:"reason,omitempty"`
+	IdempotencyKey string `json:"idempotency_key"`
+	CreatedAt      string `json:"created_at"`
 }
 
 type inboxMessageResponse struct {

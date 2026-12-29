@@ -15,23 +15,32 @@ const (
 	EnvAddr            = "MAILBOX_ADDR"
 	EnvDatabaseURL     = "DATABASE_URL"
 	EnvDomain          = "MAILBOX_DOMAIN"
+	EnvAllowedDomains  = "MAILBOX_ALLOWED_DOMAINS"
+	EnvDefaultDomain   = "MAILBOX_DEFAULT_DOMAIN"
+	EnvFreeQuota       = "MAILBOX_FREE_QUOTA"
 	EnvInternalToken   = "MAILBOX_INTERNAL_TOKEN"
 	EnvInboundSecret   = "MAILBOX_INBOUND_SECRET"
+	EnvGrantToken      = "MAILBOX_GRANT_TOKEN"
 	EnvMaxRawBytes     = "MAILBOX_MAX_RAW_BYTES"
 	DefaultAddr        = ":8091"
 	DefaultDomain      = "agtim.xyz"
+	DefaultFreeQuota   = 2
 	DefaultMaxRawBytes = int64(10 << 20) // 10 MiB
 )
 
 // Config is the complete runtime configuration. Secret values are intentionally
 // never rendered by Error or logged by this package.
 type Config struct {
-	Addr          string
-	DatabaseURL   string
-	Domain        string
-	InternalToken string
-	InboundSecret string
-	MaxRawBytes   int64
+	Addr           string
+	DatabaseURL    string
+	Domain         string
+	AllowedDomains []string
+	DefaultDomain  string
+	FreeQuota      int
+	InternalToken  string
+	InboundSecret  string
+	GrantToken     string
+	MaxRawBytes    int64
 }
 
 // Load reads configuration from getenv. Empty optional values receive their
@@ -51,6 +60,7 @@ func Load(getenv func(string) string) (Config, error) {
 		Domain:        get(EnvDomain),
 		InternalToken: get(EnvInternalToken),
 		InboundSecret: get(EnvInboundSecret),
+		GrantToken:    get(EnvGrantToken),
 	}
 	if c.Addr == "" {
 		c.Addr = DefaultAddr
@@ -70,8 +80,66 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.InboundSecret == "" {
 		return Config{}, fmt.Errorf("%s is required", EnvInboundSecret)
 	}
+	if c.GrantToken == "" {
+		return Config{}, fmt.Errorf("%s is required", EnvGrantToken)
+	}
+	if c.GrantToken == c.InternalToken {
+		return Config{}, fmt.Errorf("%s must be a distinct secret from %s", EnvGrantToken, EnvInternalToken)
+	}
 	if err := validateDomain(c.Domain); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", EnvDomain, err)
+	}
+
+	// Allowed claim domains. When unset, only the legacy MAILBOX_DOMAIN is
+	// allowed. Domains are lowercased, trimmed of one trailing root dot and
+	// validated; duplicates are removed while preserving order.
+	allowedRaw := get(EnvAllowedDomains)
+	if allowedRaw == "" {
+		c.AllowedDomains = []string{c.Domain}
+	} else {
+		seen := make(map[string]struct{})
+		for _, raw := range strings.Split(allowedRaw, ",") {
+			domain := normalizeDomain(raw)
+			if domain == "" {
+				// Tolerate trailing commas and empty CSV segments.
+				continue
+			}
+			if err := validateDomain(domain); err != nil {
+				return Config{}, fmt.Errorf("%s: %w", EnvAllowedDomains, err)
+			}
+			if _, duplicate := seen[domain]; duplicate {
+				continue
+			}
+			seen[domain] = struct{}{}
+			c.AllowedDomains = append(c.AllowedDomains, domain)
+		}
+		if len(c.AllowedDomains) == 0 {
+			return Config{}, fmt.Errorf("%s must contain at least one domain", EnvAllowedDomains)
+		}
+	}
+
+	// Default claim domain: MAILBOX_DEFAULT_DOMAIN when set, otherwise the
+	// legacy MAILBOX_DOMAIN. It must be one of the allowed claim domains.
+	c.DefaultDomain = c.Domain
+	if defaultRaw := get(EnvDefaultDomain); defaultRaw != "" {
+		c.DefaultDomain = normalizeDomain(defaultRaw)
+		if err := validateDomain(c.DefaultDomain); err != nil {
+			return Config{}, fmt.Errorf("%s: %w", EnvDefaultDomain, err)
+		}
+	}
+	if !containsDomain(c.AllowedDomains, c.DefaultDomain) {
+		return Config{}, fmt.Errorf("%s must be one of %s", EnvDefaultDomain, EnvAllowedDomains)
+	}
+
+	freeQuotaRaw := get(EnvFreeQuota)
+	if freeQuotaRaw == "" {
+		c.FreeQuota = DefaultFreeQuota
+	} else {
+		n, err := strconv.Atoi(freeQuotaRaw)
+		if err != nil || n <= 0 || n > math.MaxInt32 {
+			return Config{}, fmt.Errorf("%s must be a positive integer", EnvFreeQuota)
+		}
+		c.FreeQuota = n
 	}
 
 	rawMax := get(EnvMaxRawBytes)
@@ -96,6 +164,15 @@ func NormalizeDomain(domain string) string {
 
 func normalizeDomain(domain string) string {
 	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(domain)), ".")
+}
+
+func containsDomain(domains []string, want string) bool {
+	for _, domain := range domains {
+		if domain == want {
+			return true
+		}
+	}
+	return false
 }
 
 func validateDomain(domain string) error {

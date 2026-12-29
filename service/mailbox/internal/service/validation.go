@@ -11,7 +11,9 @@ const (
 	maxPrefixLen = 32
 
 	agentIDPrefix    = "agt_"
+	humanIDPrefix    = "hum_"
 	maxAgentIDLength = 4 + 64 // "agt_" plus at most 64 characters
+	maxDomainLength  = 253
 )
 
 // Reserved prefixes cannot be claimed. They are compared after the prefix has
@@ -74,6 +76,61 @@ func ValidAgentID(id string) bool {
 	for i := 0; i < len(body); i++ {
 		ch := body[i]
 		if !isAlphaNumeric(ch) && ch != '_' && ch != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidHumanAccountID reports whether id has the public human-account shape
+// (hum_ followed by 1-64 letters, digits, '_' or '-'). The value is opaque; no
+// identity-owned table is consulted.
+func ValidHumanAccountID(id string) bool {
+	return validPublicID(id, humanIDPrefix)
+}
+
+func validPublicID(id, prefix string) bool {
+	if !strings.HasPrefix(id, prefix) {
+		return false
+	}
+	body := id[len(prefix):]
+	if len(body) < 1 || len(body) > 64 {
+		return false
+	}
+	for i := 0; i < len(body); i++ {
+		ch := body[i]
+		if !isAlphaNumeric(ch) && ch != '_' && ch != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+// NormalizeDomain canonicalises a mailbox domain the same way the config
+// package does: trim surrounding whitespace, lowercase and remove one trailing
+// root dot.
+func NormalizeDomain(domain string) string {
+	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(domain)), ".")
+}
+
+// ValidDomainShape checks the domain syntax accepted by configuration: no
+// empty labels, lowercase letters/digits/hyphen labels of at most 63 chars that
+// never start or end with a hyphen, and at most 253 characters overall.
+func ValidDomainShape(domain string) bool {
+	if domain == "" || len(domain) > maxDomainLength {
+		return false
+	}
+	for _, label := range strings.Split(domain, ".") {
+		if label == "" || len(label) > 63 {
+			return false
+		}
+		for i := 0; i < len(label); i++ {
+			ch := label[i]
+			if (ch < 'a' || ch > 'z') && (ch < '0' || ch > '9') && ch != '-' {
+				return false
+			}
+		}
+		if label[0] == '-' || label[len(label)-1] == '-' {
 			return false
 		}
 	}

@@ -10,6 +10,7 @@ const (
 	CodeUnauthenticated Code = "UNAUTHENTICATED"
 	CodeNotFound        Code = "NOT_FOUND"
 	CodeAlreadyExists   Code = "ALREADY_EXISTS"
+	CodeQuotaExceeded   Code = "QUOTA_EXCEEDED"
 	CodeInternal        Code = "INTERNAL"
 )
 
@@ -41,4 +42,8 @@ func notFound(message string) error {
 
 func alreadyExists(field, message string) error {
 	return &Error{Code: CodeAlreadyExists, Message: message, Field: field}
+}
+
+func quotaExceeded(field, message string) error {
+	return &Error{Code: CodeQuotaExceeded, Message: message, Field: field}
 }
