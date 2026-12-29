@@ -31,9 +31,18 @@ npm run build      # 产物在 dist/，入口 index.html
 | `/integrations` | MCP / REST API 接入说明 |
 | `/billing` | 购买额外邮箱额度（数量 + 支付渠道 + 实时总价） |
 | `/billing/success?order=<id>` | 支付结果轮询页 |
+| `/pricing.html` | 公开定价（静态 HTML，无需登录） |
+| `/privacy.html` | 隐私政策（静态 HTML，无需登录） |
+| `/terms.html` | 服务条款（静态 HTML，无需登录） |
 
 未登录时任何路径都渲染登录/注册画面；登录成功后回到 `/`。使用真实 history 路由，
 部署时需将未知路径回退到 `index.html`（SPA fallback）。
+
+`public/pricing.html`、`public/privacy.html`、`public/terms.html` 会被 Vite 原样复制到
+`dist/` 根目录，样式在 `public/legal.css`（系统字体、无远程资源）。这三个页面必须在 SPA
+fallback 之前命中静态文件，例如 nginx 使用 `try_files $uri $uri/ /index.html;`，不能把
+`/privacy.html` 等路径也重写到 `index.html`。登录页与登录后的页脚都展示客服邮箱
+`support@agtim.io`、定价与法律链接。
 
 ## 认证与安全
 
@@ -58,6 +67,9 @@ src/
   test/         测试 fixture 与 fetch mock 辅助
 ```
 
+`public/` 存放静态公开页 `pricing.html`、`privacy.html`、`terms.html` 及共享样式
+`legal.css`，不依赖登录态、脚本或外部资源。
+
 ## 测试覆盖
 
 Vitest + jsdom（全部通过 `fetch` mock，不依赖真实网络）：
@@ -71,6 +83,8 @@ Vitest + jsdom（全部通过 `fetch` mock，不依赖真实网络）：
 - Billing success 的 granted / paid / failed / pending 轮询 / 缺少订单号
 - Inbox 列表、加载更多、read 调用后清除未读、空收件箱、错误重试
 - 邮件 HTML 沙箱渲染（`sandbox=""`、CSP、无脚本注入、链接 `rel="noopener noreferrer"`）
+- 未登录 AuthPage 展示公开定价、`support@agtim.io` 与法律链接；登录后 dashboard 页脚同样可见
+- 公开法律/定价静态页的内容断言：更新日期、客服邮箱、关键条款、定价示例，且无脚本或远程资源
 
 ## 已知边界
 

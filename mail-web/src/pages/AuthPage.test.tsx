@@ -34,6 +34,27 @@ describe('auth screen', () => {
     expect(window.location.pathname).toBe('/');
   });
 
+  it('shows public pricing, support email and legal links before login', () => {
+    renderAppAt('/');
+
+    expect(screen.getByRole('heading', { name: '公开定价' })).toBeInTheDocument();
+    expect(screen.getByText('2 个免费邮箱 / Agent')).toBeInTheDocument();
+    expect(screen.getByText('额外 $0.20 / 个 / 年')).toBeInTheDocument();
+    expect(screen.getByText('最低 20 个 = $4.00 / 年')).toBeInTheDocument();
+    expect(screen.getByText('一次性年付，不自动续费')).toBeInTheDocument();
+
+    const support = screen.getByRole('link', { name: 'support@agtim.io' });
+    expect(support).toHaveAttribute('href', 'mailto:support@agtim.io');
+
+    const pricing = screen.getByRole('link', { name: '定价 Pricing' });
+    const privacy = screen.getByRole('link', { name: '隐私政策 Privacy Policy' });
+    const terms = screen.getByRole('link', { name: '服务条款 Terms of Service' });
+    expect(pricing).toHaveAttribute('href', '/pricing.html');
+    expect(privacy).toHaveAttribute('href', '/privacy.html');
+    expect(terms).toHaveAttribute('href', '/terms.html');
+    expect(screen.getByRole('link', { name: '查看完整定价' })).toHaveAttribute('href', '/pricing.html');
+  });
+
   it('ignores an expired stored session and clears it', () => {
     seedSession({ ...TEST_SESSION, expiresAt: '2000-01-01T00:00:00Z' });
     renderAppAt('/');

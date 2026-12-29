@@ -14,6 +14,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import { Brand } from '../components/Brand';
 import { Field, TextInput } from '../components/Field';
+import { SiteLegal } from '../components/SiteLegal';
 import { Link, useLocation, useNavigate } from '../router';
 import { describeAuthError } from '../utils/errors';
 import { isValidEmail } from '../utils/validation';
@@ -248,7 +249,7 @@ export function AuthPage() {
                 <span className="auth__feature-no mono">03</span>
                 <span>
                   <strong>按需扩容</strong>
-                  <small>每 Agent 免费 2 个，额外额度按年一次性购买。</small>
+                  <small>每 Agent 免费 2 个；额外 $0.20 / 个 / 年，一次性年付。</small>
                 </span>
               </li>
             </ul>
@@ -280,6 +281,19 @@ export function AuthPage() {
                   : '用邮箱注册，随后即可管理 Agent 邮箱。'}
               </p>
             </div>
+
+            <section className="auth__pricing" aria-labelledby="auth-pricing-title">
+              <div className="auth__pricing-head">
+                <h3 id="auth-pricing-title">公开定价</h3>
+                <a href="/pricing.html">查看完整定价</a>
+              </div>
+              <ul className="auth__pricing-list">
+                <li>2 个免费邮箱 / Agent</li>
+                <li>额外 $0.20 / 个 / 年</li>
+                <li>最低 20 个 = $4.00 / 年</li>
+                <li>一次性年付，不自动续费</li>
+              </ul>
+            </section>
 
             <nav className="segmented" aria-label="登录或注册">
               <Link
@@ -492,10 +506,13 @@ export function AuthPage() {
             </p>
           </div>
 
-          <p className="auth__legal">
-            <ShieldCheck size={14} aria-hidden="true" />
-            <span>仅支持人类邮箱账号登录 · 登录态只保存在此浏览器的独立存储中</span>
-          </p>
+          <footer className="auth__footer">
+            <p className="auth__legal">
+              <ShieldCheck size={14} aria-hidden="true" />
+              <span>仅支持人类邮箱账号登录 · 登录态只保存在此浏览器的独立存储中</span>
+            </p>
+            <SiteLegal />
+          </footer>
         </section>
       </div>
     </div>

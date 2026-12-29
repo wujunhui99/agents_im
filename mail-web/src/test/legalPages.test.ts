@@ -1,0 +1,141 @@
+import { describe, expect, it } from 'vitest';
+import privacyHtml from '../../public/privacy.html?raw';
+import pricingHtml from '../../public/pricing.html?raw';
+import termsHtml from '../../public/terms.html?raw';
+
+const LEGAL_PAGES = ['privacy.html', 'terms.html', 'pricing.html'] as const;
+
+const PUBLIC_PAGES: Record<(typeof LEGAL_PAGES)[number], string> = {
+  'privacy.html': privacyHtml,
+  'terms.html': termsHtml,
+  'pricing.html': pricingHtml,
+};
+
+function readPublicPage(name: (typeof LEGAL_PAGES)[number]): string {
+  return PUBLIC_PAGES[name];
+}
+
+describe('public legal and pricing pages', () => {
+  it.each(LEGAL_PAGES)(
+    '%s is a login-free standalone page with support and legal navigation',
+    (name) => {
+      const html = readPublicPage(name);
+      expect(html).toMatch(/^<!doctype html>/i);
+      expect(html).toContain('lang="zh-CN"');
+      expect(html).toContain(
+        '<meta name="viewport" content="width=device-width, initial-scale=1" />',
+      );
+      expect(html).toContain('Last updated: 2026-12-29');
+      expect(html).toContain('mailto:support@agtim.io');
+      expect(html).toContain('https://mail.agtim.io/');
+      expect(html).toContain('href="/legal.css"');
+
+      // Self-contained pages: no scripts, iframes, remote images or remote styles.
+      expect(html).not.toMatch(/<script\b/i);
+      expect(html).not.toMatch(/<iframe\b/i);
+      expect(html).not.toMatch(/<img\b/i);
+      expect(html).not.toMatch(/@import/i);
+      expect(html).not.toMatch(/url\(\s*['"]?https?:/i);
+      expect(html).not.toMatch(/<(?:link|script)\b[^>]*(?:href|src)=["']https?:/i);
+
+      // Every page links to all three public pages and back to the app.
+      for (const page of LEGAL_PAGES) {
+        expect(html).toContain(`href="/${page}"`);
+      }
+
+      // Payment copy must not advertise Alipay.
+      expect(html.toLowerCase()).not.toContain('alipay');
+      expect(html).not.toContain('支付宝');
+    },
+  );
+
+  it('privacy policy names the collected data, purposes, payment and processors', () => {
+    const html = readPublicPage('privacy.html');
+    const required = [
+      '隐私政策',
+      'Agent Mail 团队',
+      'localStorage',
+      'Agent ID',
+      '邮箱地址',
+      '收发件人',
+      '主题',
+      '正文',
+      '附件元数据',
+      '配额',
+      '订单',
+      'Creem',
+      'Waffo',
+      '支付卡信息',
+      '不经过也不存储在本服务',
+      '云托管与 Kubernetes',
+      'PostgreSQL',
+      'Cloudflare Email Routing / Worker',
+      '数据保留与删除',
+      '你的权利',
+      '信息安全',
+      '儿童',
+      '跨境传输',
+      '第三方链接',
+      '政策更新',
+      'support@agtim.io',
+    ];
+    for (const phrase of required) {
+      expect(html).toContain(phrase);
+    }
+  });
+
+  it('terms of service covers pricing, expiry, acceptable use, refunds, liability and governing law', () => {
+    const html = readPublicPage('terms.html');
+    const required = [
+      '服务条款',
+      '2 个邮箱',
+      'USD $0.20 / 邮箱 / 年',
+      '最低 20 个邮箱',
+      'USD $4.00 / 年',
+      '一次性预付 12 个月',
+      '不自动续费',
+      '只读',
+      '不删除历史邮件',
+      '邮箱地址继续保留',
+      '垃圾邮件',
+      '钓鱼',
+      '可接受使用',
+      '即时开通',
+      '计费错误',
+      '不予退还',
+      '第三方支付服务商',
+      '免责声明（DISCLAIMER）',
+      '责任限制',
+      '知识产权',
+      '终止与暂停',
+      '条款变更',
+      '中华人民共和国法律',
+      'support@agtim.io',
+    ];
+    for (const phrase of required) {
+      expect(html).toContain(phrase);
+    }
+  });
+
+  it('pricing page publishes the free allowance, price floor and examples', () => {
+    const html = readPublicPage('pricing.html');
+    const required = [
+      '2 个免费邮箱 / Agent',
+      '额外 $0.20 / 个 / 年',
+      '最低 20 个 = $4.00 / 年',
+      '一次性年付，不自动续费',
+      '20 个',
+      '$4.00 / 年',
+      '100 个',
+      '$20.00 / 年',
+      'FAQ',
+      'Creem',
+      'href="/terms.html"',
+      'href="/privacy.html"',
+      'mailto:support@agtim.io',
+    ];
+    for (const phrase of required) {
+      expect(html).toContain(phrase);
+    }
+  });
+});

@@ -126,8 +126,9 @@
     padding: 0;
   }
 
-  .auth__legal {
+  .auth__footer {
     margin-top: 22px;
+    padding-top: 0;
   }
 }
 
@@ -356,6 +357,10 @@
 
   .auth__heading h2 {
     font-size: 24px;
+  }
+
+  .auth__pricing {
+    padding: 10px 12px;
   }
 
   .auth__code-btn {

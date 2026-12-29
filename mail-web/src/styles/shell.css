@@ -348,6 +348,19 @@
   padding: clamp(20px, 3vw, 36px) clamp(16px, 3vw, 36px) 64px;
 }
 
+.site-footer {
+  width: 100%;
+  max-width: calc(var(--mail-content-max) + 72px);
+  margin: auto auto 0;
+  padding: 0 clamp(16px, 3vw, 36px) 28px;
+}
+
+.site-footer .site-legal {
+  margin-top: 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--mail-line);
+}
+
 /* ---------- Page head ---------- */
 .page-head {
   display: flex;

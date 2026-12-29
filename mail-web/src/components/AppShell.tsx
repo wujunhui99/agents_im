@@ -15,6 +15,7 @@ import { useMailData } from '../auth/MailDataContext';
 import { Link, useLocation, useNavigate } from '../router';
 import { initials, shortId } from '../utils/format';
 import { Brand } from './Brand';
+import { SiteLegal } from './SiteLegal';
 
 type NavItem = {
   to: string;
@@ -144,6 +145,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main className="content" key={normalized}>
           {children}
         </main>
+        <footer className="site-footer">
+          <SiteLegal />
+        </footer>
         {session ? <span className="sr-only">已登录：{session.user.email}</span> : null}
       </div>
     </div>

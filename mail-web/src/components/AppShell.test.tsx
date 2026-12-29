@@ -1,0 +1,37 @@
+import { screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { EMPTY_AGENT_COPY } from './EmptyAgentState';
+import { installFetch, ok, renderAppAt, resetTestEnvironment, routes, seedSession } from '../test/utils';
+
+beforeEach(resetTestEnvironment);
+
+describe('dashboard footer', () => {
+  it('shows the support email and public legal links after login', async () => {
+    seedSession();
+    installFetch(
+      routes({
+        'GET /api/mail/agents': ok({ agents: [] }),
+      }),
+    );
+
+    renderAppAt('/');
+    expect(await screen.findByText(EMPTY_AGENT_COPY)).toBeInTheDocument();
+
+    const footer = within(screen.getByRole('contentinfo'));
+    const support = footer.getByRole('link', { name: 'support@agtim.io' });
+    expect(support).toHaveAttribute('href', 'mailto:support@agtim.io');
+
+    expect(footer.getByRole('link', { name: '定价 Pricing' })).toHaveAttribute(
+      'href',
+      '/pricing.html',
+    );
+    expect(footer.getByRole('link', { name: '隐私政策 Privacy Policy' })).toHaveAttribute(
+      'href',
+      '/privacy.html',
+    );
+    expect(footer.getByRole('link', { name: '服务条款 Terms of Service' })).toHaveAttribute(
+      'href',
+      '/terms.html',
+    );
+  });
+});

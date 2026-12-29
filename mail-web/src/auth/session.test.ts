@@ -84,20 +84,17 @@ describe('mail auth session', () => {
   });
 
   it('clears explicitly on logout and detects expiry with an injectable clock', () => {
+    const expiresAt = Date.parse('2099-01-01T00:00:00Z');
     writeStoredSession(
       {
         token: 'tok_1',
-        expiresAt: '2026-12-29T12:00:00Z',
+        expiresAt: new Date(expiresAt).toISOString(),
         user: { userId: 'usr_1', email: 'owner@example.com', displayName: 'Owner' },
       },
       window.localStorage,
     );
-    expect(isSessionExpired(readStoredSession(window.localStorage)!, Date.parse('2026-12-29T11:59:59Z'))).toBe(
-      false,
-    );
-    expect(isSessionExpired(readStoredSession(window.localStorage)!, Date.parse('2026-12-29T12:00:00Z'))).toBe(
-      true,
-    );
+    expect(isSessionExpired(readStoredSession(window.localStorage)!, expiresAt - 1000)).toBe(false);
+    expect(isSessionExpired(readStoredSession(window.localStorage)!, expiresAt)).toBe(true);
     clearStoredSession(window.localStorage);
     expect(readStoredSession(window.localStorage)).toBeNull();
   });
