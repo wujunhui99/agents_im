@@ -1,0 +1,41 @@
+import { Bot, RefreshCw } from 'lucide-react';
+
+export const EMPTY_AGENT_COPY =
+  '还没有关联的 Agent。请先在 Agents IM 中连接一次 MCP，系统会为该账号创建/配对 Agent，然后回来刷新。';
+
+export function EmptyAgentState({
+  onRefresh,
+  refreshing = false,
+}: {
+  onRefresh: () => void;
+  refreshing?: boolean;
+}) {
+  return (
+    <section className="empty-agent" aria-labelledby="empty-agent-title">
+      <div className="empty-agent__art" aria-hidden="true">
+        <span className="empty-agent__ring empty-agent__ring--outer" />
+        <span className="empty-agent__ring empty-agent__ring--inner" />
+        <span className="empty-agent__icon">
+          <Bot size={28} />
+        </span>
+      </div>
+      <p className="eyebrow">NO AGENT PAIRED</p>
+      <h2 id="empty-agent-title">尚未配对 Agent</h2>
+      <p className="empty-agent__copy">{EMPTY_AGENT_COPY}</p>
+      <button
+        type="button"
+        className="btn btn--primary"
+        onClick={onRefresh}
+        disabled={refreshing}
+      >
+        {refreshing ? (
+          <span className="spinner" aria-hidden="true" />
+        ) : (
+          <RefreshCw size={15} aria-hidden="true" />
+        )}
+        {refreshing ? '正在刷新…' : '刷新'}
+      </button>
+      <p className="empty-agent__foot">配对完成后回到这里点击刷新即可。</p>
+    </section>
+  );
+}

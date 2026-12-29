@@ -1,0 +1,85 @@
+/*
+ * Agent Mail design tokens.
+ * Palette intentionally reuses the Agents IM tokens (primary #0b6b4f,
+ * paper #f7fbf7, ink #181d1a, neutral scale) so the two products feel
+ * related while mail has its own type, radii and shadows.
+ */
+:root {
+  color-scheme: light;
+
+  /* Brand / primary scale (from web/src/styles/tokens.css) */
+  --mail-primary: #0b6b4f;
+  --mail-primary-strong: #084d39;
+  --mail-primary-deep: #063d2d;
+  --mail-primary-bright: #14805f;
+  --mail-primary-soft: #b6f1d9;
+  --mail-primary-tint: #e7f4ee;
+  --mail-primary-wash: #f1f8f4;
+  --mail-secondary: #47645b;
+
+  /* Surfaces */
+  --mail-paper: #f7fbf7;
+  --mail-surface: #fbfefb;
+  --mail-card: #ffffff;
+  --mail-card-translucent: rgba(255, 255, 255, 0.72);
+
+  /* Ink / neutrals */
+  --mail-ink: #181d1a;
+  --mail-ink-soft: #414944;
+  --mail-muted: #6a736e;
+  --mail-faint: #98a39c;
+  --mail-line: #e3ebe5;
+  --mail-line-strong: #c9d4cc;
+
+  /* Accents */
+  --mail-gold: #d8b36a;
+  --mail-gold-strong: #9a7431;
+  --mail-gold-soft: #f5e9cd;
+  --mail-danger: #ba1a1a;
+  --mail-danger-ink: #7c1414;
+  --mail-danger-tint: #fdeceb;
+  --mail-danger-line: #f3c9c6;
+  --mail-warning: #8a4b00;
+  --mail-warning-tint: #fff3dd;
+  --mail-warning-line: #f0d9b3;
+  --mail-success: #146c2e;
+  --mail-success-tint: #e9f5ec;
+  --mail-success-line: #c7e4cf;
+  --mail-info: #395d85;
+  --mail-info-tint: #eaf1f9;
+  --mail-info-line: #cadcee;
+
+  /* Typography: system stack + monospace for addresses and code */
+  --mail-font-sans:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', Roboto, 'Helvetica Neue',
+    Arial, sans-serif;
+  --mail-font-mono:
+    ui-monospace, 'SF Mono', SFMono-Regular, 'JetBrains Mono', Menlo, Consolas,
+    'Liberation Mono', monospace;
+
+  /* Radii: pill / 8 / 12 / 18 / 26 */
+  --mail-radius-pill: 999px;
+  --mail-radius-xs: 8px;
+  --mail-radius-sm: 12px;
+  --mail-radius-md: 18px;
+  --mail-radius-lg: 26px;
+
+  /* Restrained shadows */
+  --mail-shadow-xs: 0 1px 2px rgba(24, 29, 26, 0.05);
+  --mail-shadow-sm: 0 1px 2px rgba(24, 29, 26, 0.04), 0 8px 24px rgba(24, 29, 26, 0.05);
+  --mail-shadow-md: 0 2px 4px rgba(24, 29, 26, 0.04), 0 20px 50px rgba(24, 29, 26, 0.09);
+  --mail-shadow-dark: 0 28px 70px rgba(6, 61, 45, 0.26);
+  --mail-shadow-panel: -28px 0 70px rgba(6, 30, 20, 0.2);
+
+  /* Motion */
+  --mail-ease: cubic-bezier(0.2, 0.65, 0.25, 1);
+  --mail-fast: 130ms;
+  --mail-base: 200ms;
+  --mail-slow: 320ms;
+
+  /* Layout */
+  --mail-sidebar-width: 252px;
+  --mail-content-max: 1180px;
+  --mail-topbar-height: 64px;
+}

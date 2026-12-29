@@ -1,0 +1,80 @@
+# Agent Mail — mail.agtim.io
+
+人类账号控制台：登录后管理自己配对的 AI Agent 的邮箱、收件箱和额外额度。
+独立的 Vite + React 19 + TypeScript 应用，位于仓库 `mail-web/`，不跨工程 import。
+
+## 快速开始
+
+```bash
+cd mail-web
+npm install
+npm run dev        # http://localhost:5174，/api 代理到 http://127.0.0.1:8080
+npm run lint
+npm run test:run
+npm run build      # 产物在 dist/，入口 index.html
+```
+
+### 环境变量
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `VITE_API_BASE_URL` | `/api` | 人类网页 API 前缀；测试/预览可覆盖为绝对地址 |
+| `MAIL_DEV_PROXY_TARGET` | `http://127.0.0.1:8080` | 仅 `npm run dev` 使用的 `/api` 代理目标 |
+
+## 路由
+
+| 路径 | 页面 |
+| --- | --- |
+| `/` | Overview：额度进度、邮箱卡片、领取 / 购买入口 |
+| `/login`、`/register` | 登录（密码 / 邮箱验证码）与注册（邮箱验证码） |
+| `/mailboxes` | 全部邮箱 + 领取表单 |
+| `/integrations` | MCP / REST API 接入说明 |
+| `/billing` | 购买额外邮箱额度（数量 + 支付渠道 + 实时总价） |
+| `/billing/success?order=<id>` | 支付结果轮询页 |
+
+未登录时任何路径都渲染登录/注册画面；登录成功后回到 `/`。使用真实 history 路由，
+部署时需将未知路径回退到 `index.html`（SPA fallback）。
+
+## 认证与安全
+
+- 登录态保存在独立 key `agents_im.mail.auth.v1`，与 Agents IM 的 `agents_im.auth.v1` 完全隔离。
+- 401 或本地过期时间到达时自动清空登录态并回到登录画面；API 请求只使用人类登录 Bearer token。
+- AuthResponse 请求一律带 `device: "mail-web"`；不调用 Passkey / Google / GitHub 接口。
+- 领取邮箱只提交 `{prefix, domain}`；创建订单只提交 `{quantity, provider}`，金额/买家/Agent 均由后端决定。
+- 邮件 HTML 只在 `iframe sandbox=""` 中通过 `srcDoc` 渲染（无脚本、无同源、无弹窗），
+  并在进入 `srcDoc` 前移除 script/iframe/事件属性/危险 URL、强制链接 `rel="noopener noreferrer"`，
+  外加 CSP；不使用 `dangerouslySetInnerHTML`。有 `text_body` 时优先渲染纯文本并对链接附加 `noopener`。
+
+## 目录
+
+```
+src/
+  api/          统一 envelope 客户端、auth / mail API、类型
+  auth/         session 存储、AuthContext（人类登录）、MailDataContext（Agent/summary）
+  components/   布局、卡片、Claim 表单、InboxDrawer、沙箱 HTML、复制按钮等
+  pages/        Auth / Overview / Mailboxes / Integrations / Billing / BillingSuccess
+  styles/       tokens（复用 Agents IM 绿/纸/墨尺度）、base、auth、shell、pages、inbox、responsive
+  utils/        格式化、校验、计费计算、错误文案、HTML 净化、重定向 seam
+  test/         测试 fixture 与 fetch mock 辅助
+```
+
+## 测试覆盖
+
+Vitest + jsdom（全部通过 `fetch` mock，不依赖真实网络）：
+
+- API client envelope / 错误 envelope / 401 清理回调 / 网络错误 / 查询串
+- 独立 session key、过期与损坏数据清理
+- 前缀校验（长度、字符、首尾、连续点、保留名）与 Claim 的 `ALREADY_EXISTS` / `QUOTA_EXCEEDED` 区分
+- Billing：20 -> $4.00、21 -> $4.20、100 -> $20.00，后端 `min_quantity` 覆盖，
+  unavailable provider 禁用，订单只发送 `{quantity, provider}` 并跳转 `checkout_url`
+- Overview 额度 / 邮箱 / 主邮箱 / 只读状态，无 Agent 空状态与刷新
+- Billing success 的 granted / paid / failed / pending 轮询 / 缺少订单号
+- Inbox 列表、加载更多、read 调用后清除未读、空收件箱、错误重试
+- 邮件 HTML 沙箱渲染（`sandbox=""`、CSP、无脚本注入、链接 `rel="noopener noreferrer"`）
+
+## 已知边界
+
+- 订单历史列表未实现（非必需）；Billing 只展示规则、目录价格与本次购买。
+- 人类端不提供 OAuth / Passkey / 社交登录；Agent 配对需先在 Agents IM 中连接一次 MCP。
+- 不实现附件下载、邮件撰写/回复：契约只提供读取与领取接口。
+- 不使用 MUI、外部 UI 库、外部图片或远程字体；图标来自 `lucide-react`。
