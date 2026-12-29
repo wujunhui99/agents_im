@@ -84,6 +84,87 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
+  name: mailpay
+  namespace: agents-im
+spec:
+  # 无状态（订单、支付事件、幂等都在 PostgreSQL 的 mailpay schema）。
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  minReadySeconds: 10
+  selector:
+    matchLabels:
+      app: mailpay
+  template:
+    metadata:
+      labels:
+        app: mailpay
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: mailpay
+          image: ghcr.io/wujunhui99/agents_im/mailpay:__IMAGE_TAG_REQUIRED__
+          imagePullPolicy: IfNotPresent
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          env:
+            - name: MAILPAY_ADDR
+              value: ":8790"
+            - name: MAILBOX_URL
+              value: "http://mailbox:8091"
+            - name: MAILPAY_PUBLIC_BASE_URL
+              value: "https://mail.agtim.io"
+            - name: MAILPAY_SUCCESS_URL_TEMPLATE
+              value: "https://mail.agtim.io/billing/success?order={order_id}"
+            - name: MAILPAY_UNIT_PRICE_CENTS
+              value: "20"
+            - name: MAILPAY_MIN_QUANTITY
+              value: "20"
+            - name: MAILPAY_MAX_QUANTITY
+              value: "10000"
+            - name: MAILPAY_TERM_MONTHS
+              value: "12"
+            - name: MAILPAY_CURRENCY
+              value: "USD"
+          envFrom:
+            - configMapRef:
+                name: agents-im-config
+            - secretRef:
+                name: agents-im-secrets
+            - secretRef:
+                name: mailpay-prod
+                optional: true
+          ports:
+            - name: http
+              containerPort: 8790
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
   name: mailbox
   namespace: agents-im
 spec:
@@ -124,6 +205,12 @@ spec:
               value: ":8091"
             - name: MAILBOX_DOMAIN
               value: "agtim.xyz"
+            - name: MAILBOX_ALLOWED_DOMAINS
+              value: "agtim.io,agtim.xyz"
+            - name: MAILBOX_DEFAULT_DOMAIN
+              value: "agtim.io"
+            - name: MAILBOX_FREE_QUOTA
+              value: "2"
           envFrom:
             - configMapRef:
                 name: agents-im-config
@@ -577,6 +664,10 @@ spec:
               value: "100"
             - name: GATEWAY_WS_COMMAND_RATE_LIMIT_BURST
               value: "200"
+            - name: MAILBOX_URL
+              value: "http://mailbox:8091"
+            - name: MAILPAY_URL
+              value: "http://mailpay:8790"
           envFrom:
             - configMapRef:
                 name: agents-im-config

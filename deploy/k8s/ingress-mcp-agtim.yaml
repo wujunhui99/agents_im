@@ -29,6 +29,15 @@ spec:
                 name: mcp-gateway
                 port:
                   number: 8090
+          # Agent REST surface for mailboxes. It uses the same Agent OAuth
+          # audience/scopes as MCP; /mcp remains the MCP protocol endpoint.
+          - path: /api/mail/v1
+            pathType: Prefix
+            backend:
+              service:
+                name: mcp-gateway
+                port:
+                  number: 8090
           # RFC 9728 protected-resource metadata 由 mcp-gateway 自己提供，
           # MCP 客户端在授权前会拉取。
           - path: /.well-known/oauth-protected-resource

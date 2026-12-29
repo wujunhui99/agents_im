@@ -1,0 +1,46 @@
+# Agent Mail production UI and APIs.
+#
+# mail.agtim.io serves the standalone mail-web SPA. Same-origin `/api` keeps the
+# browser on this origin (no CORS): Traefik strips `/api` for the existing
+# api-gateway BFF, while the longer `/api/mailpay` prefix reaches the dedicated
+# mailpay service after the same prefix strip (its public webhook paths are
+# therefore `/mailpay/webhook/{waffo,creem}` inside the process).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: agents-im-mail
+  namespace: agents-im
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    traefik.ingress.kubernetes.io/router.middlewares: agents-im-public-web-chain@kubernetescrd,agents-im-strip-api@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - mail.agtim.io
+      secretName: mail-agtim-io-tls
+  rules:
+    - host: mail.agtim.io
+      http:
+        paths:
+          - path: /api/mailpay
+            pathType: Prefix
+            backend:
+              service:
+                name: mailpay
+                port:
+                  number: 8790
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  number: 8080
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 80

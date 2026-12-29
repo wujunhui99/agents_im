@@ -49,6 +49,10 @@
     {
       "name": "mailbox",
       "package": "./service/mailbox"
+    },
+    {
+      "name": "mailpay",
+      "package": "./service/mailpay"
     }
   ]
 }

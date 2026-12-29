@@ -9,6 +9,7 @@ when:
         - "Dockerfile"
         - "deploy/k8s/deployments.yaml"
         - "deploy/k8s/uat.yaml"
+        - "deploy/k8s/ingress-mcp-agtim.yaml"
         - "deploy/k8s/etc/**"
         - "scripts/services.json"
 
