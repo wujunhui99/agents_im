@@ -25,13 +25,15 @@ const STATUS_LABELS: Record<MailOrderStatus, string> = {
   paid: '已支付',
   granted: '已到账',
   failed: '已失败',
+  expired: '已过期',
+  refunded: '已退款',
 };
 
 function OrderStatusBadge({ status }: { status: MailOrderStatus }) {
   const tone =
     status === 'granted' || status === 'paid'
       ? 'badge--success'
-      : status === 'failed'
+      : status === 'failed' || status === 'expired' || status === 'refunded'
         ? 'badge--danger'
         : 'badge--warning';
   return <span className={`badge ${tone}`}>{STATUS_LABELS[status] ?? status}</span>;
@@ -104,6 +106,17 @@ export function BillingSuccessPage() {
         return;
       }
       if (order) {
+        if (order.status === 'expired' || order.status === 'refunded') {
+          setResult({
+            phase: 'failed',
+            order,
+            message:
+              order.status === 'expired'
+                ? '订单已过期，请重新下单。'
+                : '订单已退款，额外邮箱额度未发放。',
+          });
+          return;
+        }
         if (order.status === 'granted' || order.status === 'paid' || order.status === 'failed') {
           setResult({ phase: order.status, order, message: null });
           if (order.status === 'granted' || order.status === 'paid') {

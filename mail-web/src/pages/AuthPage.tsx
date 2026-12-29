@@ -253,12 +253,15 @@ export function AuthPage() {
               </li>
             </ul>
           </div>
-          <div className="auth__stamp" aria-hidden="true">
-            <span>AGTIM</span>
-            <span>MAIL</span>
-            <span>★ ★ ★</span>
-            <span>MAIL.AGTIM.IO</span>
-          </div>
+          <figure className="auth__postcard" aria-hidden="true">
+            <img
+              src="/agent-mail-hero.webp"
+              alt=""
+              width={1024}
+              height={1024}
+              decoding="async"
+            />
+          </figure>
         </section>
 
         <section className="auth__panel">

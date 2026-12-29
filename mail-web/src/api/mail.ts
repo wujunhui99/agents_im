@@ -27,7 +27,8 @@ export type MailQuota = {
   available_quantity: number;
   claim_capacity: number;
   service_capacity: number;
-  over_quota: boolean;
+  /** mailbox 服务返回超过容量的邮箱数量（0 表示未超额）；旧版/测试可能给布尔值。 */
+  over_quota: number | boolean;
   grants?: QuotaGrant[];
 };
 
@@ -94,7 +95,7 @@ export type MailPlans = {
   default_provider?: string;
 };
 
-export type MailOrderStatus = 'pending' | 'paid' | 'granted' | 'failed';
+export type MailOrderStatus = 'pending' | 'paid' | 'granted' | 'failed' | 'expired' | 'refunded';
 
 export type MailOrder = {
   id: string;
