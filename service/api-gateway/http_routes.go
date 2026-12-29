@@ -12,6 +12,7 @@ import (
 	friendssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/friends/svc"
 	groups "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/groups/handler/groups"
 	groupssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/groups/svc"
+	mailbff "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/mail"
 	mediahandler "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/media/handler"
 	mediasvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/media/svc"
 	msg "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/handler/msg"
@@ -33,6 +34,7 @@ type httpDomainContexts struct {
 	Msg           *msgsvc.ServiceContext
 	Admin         *adminsvc.ServiceContext
 	Media         *mediasvc.ServiceContext
+	Mail          *mailbff.ServiceContext
 }
 
 // buildUpstreamCatalog exposes the existing zrpc connections to the config-driven
@@ -87,6 +89,7 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 	msgCtx := contexts.Msg
 	adminCtx := contexts.Admin
 	mediaCtx := contexts.Media
+	mailCtx := contexts.Mail
 
 	entries := []struct {
 		name    string
@@ -190,6 +193,17 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 		{"media.complete_upload", mediahandler.CompleteUploadHandler(mediaCtx)},
 		{"media.get_download_url", mediahandler.GetDownloadURLHandler(mediaCtx)},
 		{"media.get_avatar", mediahandler.GetAvatarHandler(mediaCtx)},
+
+		// mail domain: human-authenticated BFF for mail.agtim.io. Only the plans
+		// catalog is public; every other route requires a human login.
+		{"mail.list_agents", mailbff.AgentsHandler(mailCtx)},
+		{"mail.get_agent_summary", mailbff.AgentSummaryHandler(mailCtx)},
+		{"mail.claim_mailbox", mailbff.ClaimMailboxHandler(mailCtx)},
+		{"mail.list_messages", mailbff.ListMessagesHandler(mailCtx)},
+		{"mail.get_message", mailbff.GetMessageHandler(mailCtx)},
+		{"mail.get_plans", mailbff.PlansHandler(mailCtx)},
+		{"mail.create_order", mailbff.CreateOrderHandler(mailCtx)},
+		{"mail.get_order", mailbff.GetOrderHandler(mailCtx)},
 	}
 	for _, entry := range entries {
 		if err := registry.Register(entry.name, entry.handler); err != nil {

@@ -17,10 +17,11 @@ import (
 var ErrUserRPCConfigRequired = errors.New("user rpc client config is required")
 
 type ServiceContext struct {
-	Config     config.Config
-	UserConn   *grpc.ClientConn
-	UserRPC    userclient.User
-	DeviceAuth rest.Middleware
+	Config           config.Config
+	UserConn         *grpc.ClientConn
+	UserRPC          userclient.User
+	AccountDirectory userclient.AccountDirectory
+	DeviceAuth       rest.Middleware
 }
 
 func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceContext, error) {
@@ -32,10 +33,11 @@ func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceCon
 		return nil, err
 	}
 	return &ServiceContext{
-		UserConn:   cli.Conn(),
-		Config:     c,
-		UserRPC:    userclient.NewUser(cli),
-		DeviceAuth: deviceAuth,
+		UserConn:         cli.Conn(),
+		Config:           c,
+		UserRPC:          userclient.NewUser(cli),
+		AccountDirectory: userclient.NewAccountDirectory(cli),
+		DeviceAuth:       deviceAuth,
 	}, nil
 }
 

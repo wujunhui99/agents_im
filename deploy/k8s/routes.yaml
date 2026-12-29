@@ -479,6 +479,64 @@ routes:
     handler: media.get_avatar
     auth: public
 
+  # ---- mail（mail.agtim.io 人类登录态 BFF；仅套餐目录公开）----
+  # 除 /mail/plans 外均要求登录，handler 内再用 human 身份校验 Agent 归属。
+  - id: mail-agents-list
+    method: GET
+    path: /mail/agents
+    kind: handler
+    handler: mail.list_agents
+
+  - id: mail-agent-summary
+    method: GET
+    path: /mail/agents/:agent_id/summary
+    kind: handler
+    handler: mail.get_agent_summary
+    timeout: 10s
+
+  - id: mail-agent-mailboxes-create
+    method: POST
+    path: /mail/agents/:agent_id/mailboxes
+    kind: handler
+    handler: mail.claim_mailbox
+    timeout: 10s
+
+  - id: mail-agent-messages-list
+    method: GET
+    path: /mail/agents/:agent_id/mailboxes/:mailbox_id/messages
+    kind: handler
+    handler: mail.list_messages
+    timeout: 10s
+
+  - id: mail-agent-message-get
+    method: GET
+    path: /mail/agents/:agent_id/mailboxes/:mailbox_id/messages/:message_id
+    kind: handler
+    handler: mail.get_message
+    timeout: 10s
+
+  - id: mail-plans
+    method: GET
+    path: /mail/plans
+    kind: handler
+    handler: mail.get_plans
+    auth: public
+    timeout: 10s
+
+  - id: mail-agent-orders-create
+    method: POST
+    path: /mail/agents/:agent_id/orders
+    kind: handler
+    handler: mail.create_order
+    timeout: 20s
+
+  - id: mail-order-get
+    method: GET
+    path: /mail/orders/:order_id
+    kind: handler
+    handler: mail.get_order
+    timeout: 10s
+
   # ---- admin（auth 由表下发；admin 账号闸仍在 handler 链里，避免重复 RPC）----
   - id: admin-dashboard
     method: GET

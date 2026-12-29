@@ -18,6 +18,7 @@ import (
 	authsvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/auth/svc"
 	friendssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/friends/svc"
 	groupssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/groups/svc"
+	mailbff "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/mail"
 	mediasvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/media/svc"
 	msgsvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/svc"
 	organizationssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/organizations/svc"
@@ -53,6 +54,7 @@ func testContexts() httpDomainContexts {
 		Msg:           &msgsvc.ServiceContext{},
 		Admin:         &adminsvc.ServiceContext{},
 		Media:         &mediasvc.ServiceContext{},
+		Mail:          &mailbff.ServiceContext{},
 	}
 }
 
@@ -165,11 +167,19 @@ var expectedEndpoints = []string{
 	"GET /conversations/:conversation_id/messages",
 	"GET /conversations/seqs",
 	"POST /conversations/:conversation_id/read",
-	"POST /api/feedback",
+	"POST /feedback",
 	"POST /media/uploads",
 	"POST /media/uploads/:media_id/complete",
 	"GET /media/:media_id/download-url",
 	"GET /media/avatars/:media_id",
+	"GET /mail/agents",
+	"GET /mail/agents/:agent_id/summary",
+	"POST /mail/agents/:agent_id/mailboxes",
+	"GET /mail/agents/:agent_id/mailboxes/:mailbox_id/messages",
+	"GET /mail/agents/:agent_id/mailboxes/:mailbox_id/messages/:message_id",
+	"GET /mail/plans",
+	"POST /mail/agents/:agent_id/orders",
+	"GET /mail/orders/:order_id",
 	"GET /admin/dashboard",
 	"GET /admin/conversations/:conversation_id/messages",
 	"GET /admin/users",
@@ -177,9 +187,9 @@ var expectedEndpoints = []string{
 	"GET /admin/users/:account_id/friends",
 	"POST /admin/test-accounts",
 	"GET /admin/users/:account_id/conversations",
-	"GET /api/admin/feedback",
-	"GET /api/admin/feedback/:feedback_id",
-	"PATCH /api/admin/feedback/:feedback_id",
+	"GET /admin/feedback",
+	"GET /admin/feedback/:feedback_id",
+	"PATCH /admin/feedback/:feedback_id",
 	"GET /admin/config/configmaps",
 	"GET /admin/config/configmaps/:name",
 	"GET /admin/config/secrets",
@@ -301,6 +311,7 @@ func TestDefaultRouteTableKeepsPublicAllowlist(t *testing.T) {
 		"agent-verify-email",
 		"features",
 		"healthz",
+		"mail-plans",
 		"media-avatar",
 		"metrics",
 		"readyz",
