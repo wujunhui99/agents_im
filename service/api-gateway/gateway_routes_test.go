@@ -175,6 +175,7 @@ var expectedEndpoints = []string{
 	"GET /mail/agents",
 	"GET /mail/agents/:agent_id/summary",
 	"POST /mail/agents/:agent_id/mailboxes",
+	"GET /mail/agents/:agent_id/domains",
 	"GET /mail/agents/:agent_id/mailboxes/:mailbox_id/messages",
 	"GET /mail/agents/:agent_id/mailboxes/:mailbox_id/messages/:message_id",
 	"GET /mail/plans",
