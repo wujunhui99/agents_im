@@ -6,8 +6,10 @@ import {
   Plus,
   RefreshCw,
   UserPlus,
+  X,
 } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { isAuthFailureError } from '../api/client';
 import type { Mailbox, Organization } from '../api/mail';
 import { useAuth } from '../auth/AuthContext';
@@ -41,6 +43,11 @@ export function OrganizationPage() {
   const [orgsLoading, setOrgsLoading] = useState(true);
   const [orgsError, setOrgsError] = useState('');
   const [selectedOrgId, setSelectedOrgId] = useState<string | null>(null);
+  const [actionMenuOpen, setActionMenuOpen] = useState(false);
+  const [activeDialog, setActiveDialog] = useState<'create' | 'join' | null>(null);
+  const actionMenuRef = useRef<HTMLDivElement | null>(null);
+  const actionTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const firstMenuItemRef = useRef<HTMLButtonElement | null>(null);
 
   const [newName, setNewName] = useState('');
   const [newDescription, setNewDescription] = useState('');
@@ -129,6 +136,72 @@ export function OrganizationPage() {
 
   const selectedOrg = organizations.find((org) => org.org_id === selectedOrgId) ?? null;
 
+  useEffect(() => {
+    if (!actionMenuOpen) {
+      return;
+    }
+    firstMenuItemRef.current?.focus();
+    const handlePointerDown = (event: Event) => {
+      if (actionMenuRef.current && !actionMenuRef.current.contains(event.target as Node)) {
+        setActionMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setActionMenuOpen(false);
+        actionTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [actionMenuOpen]);
+
+  useEffect(() => {
+    if (!activeDialog) {
+      return;
+    }
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const inputId = activeDialog === 'create' ? 'org-name' : 'org-invite-code';
+    document.getElementById(inputId)?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setActiveDialog(null);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', handleKeyDown);
+      if (previousFocus && previousFocus !== document.body && previousFocus.isConnected) {
+        previousFocus.focus();
+      } else {
+        actionTriggerRef.current?.focus();
+      }
+    };
+  }, [activeDialog]);
+
+  const openDialog = (dialog: 'create' | 'join') => {
+    setActionMenuOpen(false);
+    if (dialog === 'create') {
+      setCreateError('');
+      setCreateSuccess('');
+    } else {
+      setJoinError('');
+      setJoinSuccess('');
+    }
+    setActiveDialog(dialog);
+  };
+
   const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (creating) {
@@ -151,6 +224,7 @@ export function OrganizationPage() {
       setNewName('');
       setNewDescription('');
       setCreateSuccess(`已创建组织「${created.name}」。`);
+      setActiveDialog(null);
       await loadOrganizations(created.org_id);
     } catch (error) {
       if (isAuthFailureError(error)) {
@@ -182,6 +256,7 @@ export function OrganizationPage() {
       setJoinSuccess(
         result.already_member ? '你已经在这个组织中，已切换到该组织。' : '已加入组织。',
       );
+      setActiveDialog(null);
       await loadOrganizations(result.member.org_id);
     } catch (error) {
       if (isAuthFailureError(error)) {
@@ -228,104 +303,81 @@ export function OrganizationPage() {
         eyebrow="ORGANIZATIONS"
         title="组织"
         description="创建或加入组织，把 Agent 邮箱共享给组织成员只读查看。"
-      />
-
-      <div className="org-layout">
-        <section className="org-actions" aria-label="创建或加入组织">
-          <form className="org-form" onSubmit={(event) => void handleCreate(event)} noValidate aria-labelledby="create-org-title">
-            <p className="eyebrow">CREATE</p>
-            <h2 id="create-org-title">创建组织</h2>
-            <p className="org-form__desc">创建后你将成为组织所有者，可以用邀请码邀请其他成员加入。</p>
-            {createError ? (
-              <div className="alert alert--error" role="alert">
-                <CircleAlert size={16} aria-hidden="true" />
-                <span>{createError}</span>
-              </div>
-            ) : null}
-            {createSuccess ? (
-              <div className="alert alert--success" role="status">
-                <CircleCheck size={16} aria-hidden="true" />
-                <span>{createSuccess}</span>
-              </div>
-            ) : null}
-            <Field id="org-name" label="组织名称">
-              <TextInput
-                id="org-name"
-                value={newName}
-                onChange={(event) => setNewName(event.target.value)}
-                placeholder="例如：研究团队"
-                maxLength={64}
-                disabled={creating}
-              />
-            </Field>
-            <Field id="org-description" label="组织描述（可选）">
-              <TextInput
-                id="org-description"
-                value={newDescription}
-                onChange={(event) => setNewDescription(event.target.value)}
-                placeholder="这个组织的主要用途"
-                maxLength={256}
-                disabled={creating}
-              />
-            </Field>
-            <button type="submit" className="btn btn--primary" disabled={creating}>
-              {creating ? (
-                <>
-                  <span className="spinner" aria-hidden="true" />
-                  正在创建…
-                </>
-              ) : (
-                <>
+        actions={
+          <div className="org-action-anchor" ref={actionMenuRef}>
+            <button
+              ref={actionTriggerRef}
+              type="button"
+              className="icon-btn org-action-trigger"
+              aria-label="创建或加入组织"
+              title="创建或加入组织"
+              aria-haspopup="menu"
+              aria-expanded={actionMenuOpen}
+              aria-controls="org-action-menu"
+              onClick={() => setActionMenuOpen((open) => !open)}
+            >
+              <Plus size={18} aria-hidden="true" />
+            </button>
+            {actionMenuOpen ? (
+              <div
+                id="org-action-menu"
+                className="org-action-menu"
+                role="menu"
+                aria-label="组织操作"
+                onKeyDown={(event) => {
+                  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    const items =
+                      actionMenuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]');
+                    if (!items || items.length === 0) {
+                      return;
+                    }
+                    const list = Array.from(items);
+                    const current = list.findIndex((item) => item === document.activeElement);
+                    const next = (current + (event.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length;
+                    list[next]?.focus();
+                  }
+                }}
+              >
+                <button
+                  ref={firstMenuItemRef}
+                  type="button"
+                  role="menuitem"
+                  className="org-action-menu__item"
+                  onClick={() => openDialog('create')}
+                >
                   <Plus size={15} aria-hidden="true" />
                   创建组织
-                </>
-              )}
-            </button>
-          </form>
-
-          <form className="org-form" onSubmit={(event) => void handleJoin(event)} noValidate aria-labelledby="join-org-title">
-            <p className="eyebrow">JOIN</p>
-            <h2 id="join-org-title">通过邀请码加入</h2>
-            <p className="org-form__desc">向组织成员索取 16 位邀请码，加入后即可查看该组织共享的邮箱。</p>
-            {joinError ? (
-              <div className="alert alert--error" role="alert">
-                <CircleAlert size={16} aria-hidden="true" />
-                <span>{joinError}</span>
-              </div>
-            ) : null}
-            {joinSuccess ? (
-              <div className="alert alert--success" role="status">
-                <CircleCheck size={16} aria-hidden="true" />
-                <span>{joinSuccess}</span>
-              </div>
-            ) : null}
-            <Field id="org-invite-code" label="邀请码">
-              <TextInput
-                id="org-invite-code"
-                value={inviteCode}
-                onChange={(event) => setInviteCode(event.target.value)}
-                placeholder="16 位邀请码"
-                maxLength={32}
-                disabled={joining}
-              />
-            </Field>
-            <button type="submit" className="btn btn--secondary" disabled={joining}>
-              {joining ? (
-                <>
-                  <span className="spinner" aria-hidden="true" />
-                  正在加入…
-                </>
-              ) : (
-                <>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="org-action-menu__item"
+                  onClick={() => openDialog('join')}
+                >
                   <UserPlus size={15} aria-hidden="true" />
                   加入组织
-                </>
-              )}
-            </button>
-          </form>
-        </section>
+                </button>
+              </div>
+            ) : null}
+          </div>
+        }
+      />
 
-        <section aria-labelledby="my-organizations-title">
+      {createSuccess ? (
+        <div className="alert alert--success page-alert" role="status">
+          <CircleCheck size={16} aria-hidden="true" />
+          <span>{createSuccess}</span>
+        </div>
+      ) : null}
+      {joinSuccess ? (
+        <div className="alert alert--success page-alert" role="status">
+          <CircleCheck size={16} aria-hidden="true" />
+          <span>{joinSuccess}</span>
+        </div>
+      ) : null}
+
+      <section aria-labelledby="my-organizations-title">
           <div className="section-head section-head--tight">
             <div>
               <p className="eyebrow">MY ORGANIZATIONS</p>
@@ -420,8 +472,7 @@ export function OrganizationPage() {
               })}
             </div>
           ) : null}
-        </section>
-      </div>
+      </section>
 
       {selectedOrg ? (
         <section className="org-section" aria-labelledby="org-mailboxes-title">
@@ -577,6 +628,171 @@ export function OrganizationPage() {
           </ul>
         )}
       </section>
+
+      {activeDialog
+        ? createPortal(
+            <div
+              className="org-dialog-backdrop"
+              data-testid="org-dialog-backdrop"
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget) {
+                  setActiveDialog(null);
+                }
+              }}
+            >
+              <div
+                className="org-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby={activeDialog === 'create' ? 'create-org-title' : 'join-org-title'}
+              >
+                {activeDialog === 'create' ? (
+                  <>
+                    <header className="org-dialog__head">
+                      <div>
+                        <p className="eyebrow">CREATE</p>
+                        <h2 id="create-org-title">创建组织</h2>
+                      </div>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label="关闭对话框"
+                        onClick={() => setActiveDialog(null)}
+                      >
+                        <X size={18} aria-hidden="true" />
+                      </button>
+                    </header>
+                    <form
+                      className="org-dialog__form"
+                      onSubmit={(event) => void handleCreate(event)}
+                      noValidate
+                    >
+                      <p className="org-form__desc">
+                        创建后你将成为组织所有者，可以用邀请码邀请其他成员加入。
+                      </p>
+                      {createError ? (
+                        <div className="alert alert--error" role="alert">
+                          <CircleAlert size={16} aria-hidden="true" />
+                          <span>{createError}</span>
+                        </div>
+                      ) : null}
+                      <Field id="org-name" label="组织名称">
+                        <TextInput
+                          id="org-name"
+                          value={newName}
+                          onChange={(event) => setNewName(event.target.value)}
+                          placeholder="例如：研究团队"
+                          maxLength={64}
+                          disabled={creating}
+                        />
+                      </Field>
+                      <Field id="org-description" label="组织描述（可选）">
+                        <TextInput
+                          id="org-description"
+                          value={newDescription}
+                          onChange={(event) => setNewDescription(event.target.value)}
+                          placeholder="这个组织的主要用途"
+                          maxLength={256}
+                          disabled={creating}
+                        />
+                      </Field>
+                      <div className="org-form__actions">
+                        <button
+                          type="button"
+                          className="btn btn--ghost"
+                          onClick={() => setActiveDialog(null)}
+                        >
+                          取消
+                        </button>
+                        <button type="submit" className="btn btn--primary" disabled={creating}>
+                          {creating ? (
+                            <>
+                              <span className="spinner" aria-hidden="true" />
+                              正在创建…
+                            </>
+                          ) : (
+                            <>
+                              <Plus size={15} aria-hidden="true" />
+                              创建组织
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </form>
+                  </>
+                ) : (
+                  <>
+                    <header className="org-dialog__head">
+                      <div>
+                        <p className="eyebrow">JOIN</p>
+                        <h2 id="join-org-title">通过邀请码加入</h2>
+                      </div>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label="关闭对话框"
+                        onClick={() => setActiveDialog(null)}
+                      >
+                        <X size={18} aria-hidden="true" />
+                      </button>
+                    </header>
+                    <form
+                      className="org-dialog__form"
+                      onSubmit={(event) => void handleJoin(event)}
+                      noValidate
+                    >
+                      <p className="org-form__desc">
+                        {'向组织成员索取 8 位邀请码（包含字母、数字和符号），加入后即可查看该组织共享的邮箱。旧版 16 位邀请码仍可使用。'}
+                      </p>
+                      {joinError ? (
+                        <div className="alert alert--error" role="alert">
+                          <CircleAlert size={16} aria-hidden="true" />
+                          <span>{joinError}</span>
+                        </div>
+                      ) : null}
+                      <Field id="org-invite-code" label="邀请码">
+                        <TextInput
+                          id="org-invite-code"
+                          value={inviteCode}
+                          onChange={(event) => setInviteCode(event.target.value)}
+                          placeholder="8 位邀请码"
+                          maxLength={32}
+                          disabled={joining}
+                          autoComplete="off"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                        />
+                      </Field>
+                      <div className="org-form__actions">
+                        <button
+                          type="button"
+                          className="btn btn--ghost"
+                          onClick={() => setActiveDialog(null)}
+                        >
+                          取消
+                        </button>
+                        <button type="submit" className="btn btn--secondary" disabled={joining}>
+                          {joining ? (
+                            <>
+                              <span className="spinner" aria-hidden="true" />
+                              正在加入…
+                            </>
+                          ) : (
+                            <>
+                              <UserPlus size={15} aria-hidden="true" />
+                              加入组织
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </form>
+                  </>
+                )}
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
 
       {inboxMailbox && selectedOrg ? (
         <InboxDrawer

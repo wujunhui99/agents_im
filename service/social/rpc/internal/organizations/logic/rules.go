@@ -16,16 +16,30 @@ import (
 const (
 	maxOrganizationNameRunes        = 64
 	maxOrganizationDescriptionRunes = 256
-	maxInviteCodeLen                = 32
-	inviteCodeLen                   = 16
+	// maxInviteCodeLen 是输入校验上限：兼容存量 16 位邀请码与新 8 位邀请码。
+	maxInviteCodeLen = 32
+	// inviteCodeLen 是新生成邀请码的固定长度（Issue #722）。
+	inviteCodeLen = 8
 
 	defaultMemberPageLimit = 20
 	maxMemberPageLimit     = 100
 )
 
-// inviteAlphabet 与 pkg/publicid 的 base62 字母表一致；邀请码不是 public id，
-// 但同样要求大小写敏感、无歧义（0-9A-Za-z）。
-const inviteAlphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+// 邀请码字符集（Issue #722）：
+//   - 字母：ASCII 大小写字母（A-Za-z）
+//   - 数字：0-9
+//   - 安全符号：!@#$%^&*_-+=?（不含空白、引号、斜杠/反斜杠和尖括号）
+//
+// 新生成的邀请码固定 8 位，且必须同时包含字母、数字和安全符号各至少一个，
+// 随机数全部来自 crypto/rand。校验只做 TrimSpace、非空和长度 <= 32 的检查，
+// 不限制字符集，因此存量 16 位 base62（0-9A-Za-z）邀请码仍可加入；
+// 不迁移、不重发存量邀请码。
+const (
+	inviteLetters  = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+	inviteDigits   = "0123456789"
+	inviteSpecials = "!@#$%^&*_-+=?"
+	inviteAlphabet = inviteLetters + inviteDigits + inviteSpecials
+)
 
 // --- role / status 字符串映射 ---
 
@@ -126,6 +140,8 @@ func validateAddedRole(raw string) (int64, string, error) {
 	}
 }
 
+// validateInviteCode 去除首尾空白后只检查非空与长度上限。
+// 不裁剪或改写内部字符，保留安全符号等合法字符，同时兼容存量 16 位邀请码。
 func validateInviteCode(value string) (string, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -183,20 +199,45 @@ func memberLimitReached(maxMembers int64) error {
 	return apperror.OrgMemberLimitReached(fmt.Sprintf("organization member limit reached (%d)", maxMembers))
 }
 
-// newInviteCode 生成 16 位 base62 邀请码。使用 crypto/rand；唯一性由
-// organizations_invite_code_uidx 兜底，冲突时创建逻辑重试。
+// randomInviteByte 使用 crypto/rand 从给定字符集中均匀采样一个字符。
+func randomInviteByte(alphabet string) (byte, error) {
+	n, err := rand.Int(rand.Reader, big.NewInt(int64(len(alphabet))))
+	if err != nil {
+		return 0, err
+	}
+	return alphabet[n.Int64()], nil
+}
+
+// newInviteCode 生成 8 位邀请码（字母 + 数字 + 安全符号）：
+// 先分别从字母、数字、安全符号集合各取一个字符保证三类齐全，
+// 再从完整字符集补齐其余位，最后用 crypto/rand 做 Fisher-Yates 洗牌，
+// 避免各类别位置固定。唯一性由 organizations_invite_code_uidx 兜底，
+// 冲突时由创建逻辑重试。
 func newInviteCode() (string, error) {
-	base := big.NewInt(int64(len(inviteAlphabet)))
-	var code strings.Builder
-	code.Grow(inviteCodeLen)
-	for i := 0; i < inviteCodeLen; i++ {
-		n, err := rand.Int(rand.Reader, base)
+	code := make([]byte, 0, inviteCodeLen)
+	for _, alphabet := range []string{inviteLetters, inviteDigits, inviteSpecials} {
+		ch, err := randomInviteByte(alphabet)
 		if err != nil {
 			return "", err
 		}
-		code.WriteByte(inviteAlphabet[n.Int64()])
+		code = append(code, ch)
 	}
-	return code.String(), nil
+	for len(code) < inviteCodeLen {
+		ch, err := randomInviteByte(inviteAlphabet)
+		if err != nil {
+			return "", err
+		}
+		code = append(code, ch)
+	}
+	for i := len(code) - 1; i > 0; i-- {
+		n, err := rand.Int(rand.Reader, big.NewInt(int64(i+1)))
+		if err != nil {
+			return "", err
+		}
+		j := int(n.Int64())
+		code[i], code[j] = code[j], code[i]
+	}
+	return string(code), nil
 }
 
 func formatTime(t time.Time) string {

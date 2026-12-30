@@ -29,13 +29,24 @@
 | `description` | `text` not null default '' | 描述（≤256 runes） |
 | `avatar_media_id` | `bigint` not null default 0 | 复用 `media_objects.media_id`；0 = 无头像 |
 | `max_members` | `integer` not null default 200 | 成员上限，**owner 计入** |
-| `invite_code` | `varchar(32)` unique not null | 16 位 base62 邀请码 |
+| `invite_code` | `varchar(32)` unique not null | 新生成 8 位混合邀请码（ASCII 字母 + 数字 + 安全符号 `!@#$%^&*_-+=?`，三类齐全）；兼容存量 16 位 base62 邀请码 |
 | `status` | `smallint` not null default 1 | 1=active，2=dissolved |
 | `created_by` | `text` not null FK → `accounts` | 创建者（人类或 Agent） |
 | `created_at` / `updated_at` | `timestamptz` | 时间戳 |
 
 索引：`organizations_public_id_uidx`、`organizations_invite_code_uidx`、
 `organizations_created_by_idx`。
+
+邀请码规则（Issue #722）：
+
+- 新生成的邀请码固定 **8 位**，字符集为 ASCII 大小写字母（`A-Za-z`）、数字
+  （`0-9`）和安全符号 `!@#$%^&*_-+=?`（不含空白、引号、斜杠/反斜杠和尖括号）。
+  每个码至少包含字母、数字、安全符号各一个，全部由 `crypto/rand` 采样并做
+  Fisher-Yates 洗牌；唯一性由 `organizations_invite_code_uidx` 兜底。
+- 列类型保持 `varchar(32)`；输入校验只做 `TrimSpace`、非空和长度 `<= 32`
+  检查，不限制字符集，内部特殊字符原样保留。
+- **向后兼容**：存量 16 位 base62（`0-9A-Za-z`）邀请码继续可直接加入，
+  不做迁移或重发。
 
 ### 1.2 organization_members
 
@@ -188,7 +199,7 @@ RPC 契约（`org.v1.Organizations`）：`CreateOrganization`、`ListOrganizatio
 | --- | --- |
 | 迁移静态契约 | `db/schema_contract_test.go`：表/索引/约束/默认 200/groups.org_id |
 | 迁移集成 | `db/migrations_integration_test.go`：重复执行、默认值、成员唯一、邀请码唯一、群 FK set null |
-| 逻辑单测 | `organizations_logic_test.go`：创建自动 owner、默认 200、硬顶、邀请/加入、并发上限、人类+Agent 混合、退出/移除/owner 规则、public/numeric 入站 |
+| 逻辑单测 | `organizations_logic_test.go`：创建自动 owner、默认 200、硬顶、邀请/加入、并发上限、人类+Agent 混合、退出/移除/owner 规则、public/numeric 入站、8 位混合邀请码格式/字符集/唯一性与存量 16 位码兼容 |
 | 并发（真实 DB） | `organizations_integration_test.go`：40 goroutine 抢 max=5，最终恰好 5 |
 | 组织群权限 | `groups_logic_test.go`：非组织成员创建/加入组织群被拒绝 |
 | Web | `organizations.test.ts`、`OrganizationsPage.test.tsx`：接口/组织页/切换/创建/加入 |
