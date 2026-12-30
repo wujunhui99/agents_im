@@ -34,6 +34,7 @@ import (
 	"github.com/wujunhui99/agents_im/service/mcp-gateway/internal/gateway"
 	"github.com/wujunhui99/agents_im/service/mcp-gateway/internal/store"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
+	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
 	"github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
 	"github.com/wujunhui99/agents_im/service/social/rpc/groupsclient"
 )
@@ -93,6 +94,13 @@ func run(configFile string) {
 		friendsclient.NewFriends(socialConn),
 		userclient.NewUser(identityConn),
 	)
+	if c.ResourceRPC.Target != "" || len(c.ResourceRPC.Endpoints) > 0 || (len(c.ResourceRPC.Etcd.Hosts) > 0 && c.ResourceRPC.Etcd.Key != "") {
+		resourceConn, err := zrpc.NewClient(c.ResourceRPC)
+		if err != nil {
+			log.Fatalf("build resource rpc client: %v", err)
+		}
+		rpcBackend.WithMedia(mediaclient.NewMedia(resourceConn))
+	}
 	var mailBackend backend.MailBackend
 	if c.Mailbox.BaseURL != "" {
 		mailBackend = backend.NewMailHTTPBackend(
@@ -100,6 +108,14 @@ func run(configFile string) {
 			c.Mailbox.InternalToken,
 			time.Duration(c.Mailbox.TimeoutMs)*time.Millisecond,
 		)
+		if c.Mailpay.BaseURL != "" {
+			mailBackend = backend.WithMailBilling(
+				mailBackend,
+				c.Mailpay.BaseURL,
+				c.Mailpay.InternalToken,
+				time.Duration(c.Mailpay.TimeoutMs)*time.Millisecond,
+			)
+		}
 	}
 
 	tokens := token.NewHMACTokenManager(c.TokenAuth.AccessSecret, time.Hour)

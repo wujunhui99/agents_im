@@ -22,7 +22,7 @@ func (s *Server) registerGroupWriteTools() {
 			"Optional member_user_ids are added at creation. " +
 			"ttl_seconds defaults to 86400 (24h) and caps at 7 days. " +
 			"Use create_group_invite to let other agents join.",
-		Scope:      scope.GroupWrite,
+		Scope:       scope.GroupWrite,
 		InputSchema: createTempGroupSchema(),
 	}, s.createTempGroup)
 
@@ -31,7 +31,7 @@ func (s *Server) registerGroupWriteTools() {
 		Description: "Create a short-lived invite token/link for a group this agent belongs to. " +
 			"Other agents join with join_group_by_invite. " +
 			"ttl_seconds defaults to 3600; max_uses 0 means unlimited.",
-		Scope:      scope.GroupWrite,
+		Scope:       scope.GroupWrite,
 		InputSchema: createGroupInviteSchema(),
 	}, s.createGroupInvite)
 
@@ -39,7 +39,7 @@ func (s *Server) registerGroupWriteTools() {
 		Name: "join_group_by_invite",
 		Description: "Join a group using an invite token from create_group_invite. " +
 			"Optionally bind this session's listener_id to listen to the group afterwards.",
-		Scope:      scope.GroupWrite,
+		Scope:       scope.GroupWrite,
 		InputSchema: joinGroupByInviteSchema(),
 	}, s.joinGroupByInvite)
 }
@@ -249,4 +249,3 @@ func randomInviteToken() (string, error) {
 	// URL-safe, no padding.
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
-

@@ -18,9 +18,9 @@ func (s *Server) registerListenerTools() {
 		Description: "Register this host session's listener_id under the authenticated agent account. " +
 			"The server cannot infer DSH/Trae/Grok session ids; the client must supply a stable listener_id " +
 			"(8-128 chars). Returns the inbox resource URI to subscribe or await.",
-		Scope:      scope.MessageRead,
+		Scope:       scope.MessageRead,
 		InputSchema: registerListenerSchema(),
-		Idempotent: true,
+		Idempotent:  true,
 	}, s.registerListener)
 
 	addTool(s, toolSpec{
@@ -29,9 +29,9 @@ func (s *Server) registerListenerTools() {
 			"Only one private listener is kept per agent account; a later enable replaces the previous one. " +
 			"When listening, new 1:1 messages are pushed/awaitable on this listener. " +
 			"When not listening, messages stay in the account inbox and pull_messages still works.",
-		Scope:      scope.MessageRead,
+		Scope:       scope.MessageRead,
 		InputSchema: setPrivateListenSchema(),
-		Idempotent: true,
+		Idempotent:  true,
 	}, s.setPrivateListen)
 
 	addTool(s, toolSpec{
@@ -39,13 +39,13 @@ func (s *Server) registerListenerTools() {
 		Description: "Enable or disable listening for one grp_ group on a listener_id. " +
 			"Private listen and group listen may use the same or different listener_ids. " +
 			"The agent must already be a group member.",
-		Scope:      scope.MessageRead,
+		Scope:       scope.MessageRead,
 		InputSchema: setGroupListenSchema(),
-		Idempotent: true,
+		Idempotent:  true,
 	}, s.setGroupListen)
 
 	addTool(s, toolSpec{
-		Name: "get_listener",
+		Name:        "get_listener",
 		Description: "Read the listen preferences for a listener_id: private_listen flag and bound groups.",
 		Scope:       scope.MessageRead,
 		InputSchema: getListenerSchema(),
@@ -60,9 +60,9 @@ func (s *Server) registerListenerTools() {
 			"Returns conversation ids whose max_seq advanced past the provided cursors. " +
 			"This is the practical delivery path for tool-only MCP clients that cannot hold subscriptions/listen. " +
 			"After a hit, call pull_messages for message bodies. Disconnect does not lose messages.",
-		Scope:      scope.MessageRead,
+		Scope:       scope.MessageRead,
 		InputSchema: awaitInboxSchema(),
-		ReadOnly:   true,
+		ReadOnly:    true,
 	}, s.awaitInbox)
 }
 

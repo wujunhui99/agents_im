@@ -68,6 +68,9 @@ var DefaultAgentScopes = []string{
 	ContactRead,
 	ContactWrite,
 	MediaWrite,
+	// Profile self-management (get_my_profile/update_my_profile/update_my_avatar)
+	// is part of the default user-capability set since issue #715.
+	AgentManage,
 	Presence,
 	MailRead,
 	MailWrite,

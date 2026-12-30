@@ -84,8 +84,11 @@ func resolveOwnerUserID(ctx context.Context, svcCtx *svc.ServiceContext, ref str
 		// 旧数字 id（以及历史调用方传的任意文本）保持原样，交给既有 ownership 比较。
 		return ref, nil
 	}
-	if kind != publicid.KindHum {
-		return "", apperror.InvalidArgument("owner_user_id must be a hum_ public id")
+	// Agents own media too (issue #715): both account kinds live in the
+	// accounts directory, so hum_ and agt_ public ids are accepted here and
+	// resolved to the internal account id used for ownership checks.
+	if kind != publicid.KindHum && kind != publicid.KindAgt {
+		return "", apperror.InvalidArgument("owner_user_id must be a hum_ or agt_ public id")
 	}
 	dir := directoryOf(svcCtx)
 	if dir == nil {

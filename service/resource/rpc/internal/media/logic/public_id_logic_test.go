@@ -33,6 +33,7 @@ const (
 	testInternalOwner            = "323130844539310080"
 	testMediaPublic              = "med_0123456789abcdefghijkl" // 22 base62 chars
 	testOwnerPublic              = "hum_0123456789ABCDEFGHIJKL" // 22 base62 chars
+	testAgentPublic              = "agt_0123456789ABCDEFGHIJKL" // 22 base62 chars
 	testUnknownMediaPublic       = "med_zzzzzzzzzzzzzzzzzzzzzz"
 	testUnknownOwnerPublic       = "hum_zzzzzzzzzzzzzzzzzzzzzz"
 )
@@ -55,6 +56,7 @@ func newFakePublicIDDirectory() *fakePublicIDDirectory {
 		},
 		accounts: map[string]publicidpg.Resolved{
 			testOwnerPublic: {Internal: testInternalOwner, Public: testOwnerPublic},
+			testAgentPublic: {Internal: testInternalOwner, Public: testAgentPublic},
 		},
 		mediaPublic:   map[string]string{internalMedia: testMediaPublic},
 		accountPublic: map[string]string{testInternalOwner: testOwnerPublic},
@@ -142,6 +144,13 @@ func TestResolveOwnerUserIDAcceptsPublicAndLegacy(t *testing.T) {
 	got, err := resolveOwnerUserID(ctx, &svc.ServiceContext{Directory: dir}, testOwnerPublic)
 	if err != nil || got != testInternalOwner {
 		t.Fatalf("resolve hum_ ref: got %q, %v; want %q", got, err, testInternalOwner)
+	}
+
+	// Agent-owned media (issue #715): agt_ public ids resolve through the same
+	// accounts directory and land on the internal account id used for ownership.
+	got, err = resolveOwnerUserID(ctx, &svc.ServiceContext{Directory: dir}, testAgentPublic)
+	if err != nil || got != testInternalOwner {
+		t.Fatalf("resolve agt_ ref: got %q, %v; want %q", got, err, testInternalOwner)
 	}
 
 	// 旧数字 account_id 原样返回，不要求 Directory 已接线。

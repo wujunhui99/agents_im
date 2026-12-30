@@ -8,6 +8,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
+	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
 	"github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
 	"github.com/wujunhui99/agents_im/service/social/rpc/groupsclient"
 	msgpb "github.com/wujunhui99/agents_im_protocol/msg/v1"
@@ -20,11 +21,20 @@ type RPCBackend struct {
 	groups  groupsclient.Groups
 	friends friendsclient.Friends
 	users   userclient.User
+	media   mediaclient.Media
 }
 
 // NewRPCBackend wires the existing generated clients.
 func NewRPCBackend(msg msgclient.Msg, groups groupsclient.Groups, friends friendsclient.Friends, users userclient.User) *RPCBackend {
 	return &RPCBackend{msg: msg, groups: groups, friends: friends, users: users}
+}
+
+// WithMedia attaches the media (resource) RPC client used by the media upload
+// and download tools. It returns the receiver so main can chain it onto
+// NewRPCBackend without changing the existing constructor contract.
+func (b *RPCBackend) WithMedia(media mediaclient.Media) *RPCBackend {
+	b.media = media
+	return b
 }
 
 // SendMessage calls msg.v1.Msg.SendMessage with sender_id forced to the token
@@ -242,19 +252,21 @@ func messageFromPB(item *msgpb.Message) (*Message, bool) {
 		return nil, false
 	}
 	return &Message{
-		ServerMessageID: serverID,
-		ClientMessageID: item.GetClientMsgId(),
-		ConversationID:  conversationID,
-		Seq:             item.GetSeq(),
-		SenderID:        senderID,
-		ReceiverID:      accountPublicOrEmpty(item.GetPublicReceiverId()),
-		GroupID:         groupPublicOrEmpty(item.GetPublicGroupId()),
-		ChatType:        item.GetChatType(),
-		ContentType:     item.GetContentType(),
-		Content:         item.GetContent(),
-		MessageOrigin:   item.GetMessageOrigin(),
-		SendTime:        item.GetSendTime(),
-		CreatedAt:       item.GetCreatedAt(),
+		ServerMessageID:   serverID,
+		ClientMessageID:   item.GetClientMsgId(),
+		ConversationID:    conversationID,
+		Seq:               item.GetSeq(),
+		SenderID:          senderID,
+		ReceiverID:        accountPublicOrEmpty(item.GetPublicReceiverId()),
+		GroupID:           groupPublicOrEmpty(item.GetPublicGroupId()),
+		ChatType:          item.GetChatType(),
+		ContentType:       item.GetContentType(),
+		Content:           item.GetContent(),
+		MessageOrigin:     item.GetMessageOrigin(),
+		MediaURL:          item.GetMediaUrl(),
+		MediaURLExpiresAt: item.GetMediaUrlExpiresAt(),
+		SendTime:          item.GetSendTime(),
+		CreatedAt:         item.GetCreatedAt(),
 	}, true
 }
 
