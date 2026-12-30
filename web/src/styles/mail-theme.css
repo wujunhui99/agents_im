@@ -1,0 +1,1164 @@
+/*
+ * mail.agtim.io visual theme for the Agents IM web app.
+ *
+ * Layered on top of the existing structural styles so layout invariants
+ * (viewport sizing, tab panels, auth two-column rules, responsive breakpoints)
+ * stay intact while the surface matches Agent Mail: paper background, white
+ * cards with 1px hairlines, green primary actions, pill controls, line icons
+ * and restrained shadows.
+ */
+
+body,
+#root {
+  background: var(--mail-paper);
+  color: var(--mail-ink);
+  font-family: var(--mail-font-sans);
+}
+
+::selection {
+  background: var(--mail-primary-soft);
+  color: var(--mail-primary-deep);
+}
+
+/* ── App shell / surface ─────────────────────────────────────────────────── */
+
+.app-shell {
+  background:
+    radial-gradient(900px 520px at 100% 0%, rgba(182, 241, 217, 0.22), transparent 60%),
+    var(--mail-paper);
+  color: var(--mail-ink);
+  font-family: var(--mail-font-sans);
+}
+
+.content-area {
+  background:
+    radial-gradient(900px 520px at 100% 0%, rgba(182, 241, 217, 0.2), transparent 60%),
+    var(--mail-paper);
+}
+
+.phone-frame {
+  border-color: var(--mail-line);
+  background: var(--mail-paper);
+  box-shadow: var(--mail-shadow-md);
+}
+
+.full-page-content {
+  background: var(--mail-paper);
+}
+
+.route-fallback {
+  background: var(--mail-paper);
+  color: var(--mail-muted);
+}
+
+/* ── Desktop rail (mail sidebar) ─────────────────────────────────────────── */
+
+.desktop-rail {
+  gap: 12px;
+  padding: 22px 16px 18px;
+  border-right: 1px solid var(--mail-line);
+  background: linear-gradient(180deg, #fbfefb 0%, #f5faf6 100%);
+}
+
+.rail-brand {
+  gap: 11px;
+  padding: 2px 6px 18px;
+}
+
+.rail-logo {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  color: #fff;
+  background: linear-gradient(145deg, var(--mail-primary) 0%, var(--mail-primary-strong) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 6px 14px rgba(8, 77, 57, 0.22);
+}
+
+.rail-brand-copy strong {
+  color: var(--mail-ink);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.rail-brand-copy span {
+  color: var(--mail-muted);
+  font-size: 10.5px;
+  line-height: 1.3;
+}
+
+.rail-nav {
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.rail-nav-heading {
+  margin: 0 0 6px;
+  padding: 0 12px;
+  color: var(--mail-faint);
+  font-family: var(--mail-font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.rail-nav-item {
+  min-height: 48px;
+  gap: 11px;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  color: var(--mail-ink-soft);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  transition:
+    background var(--mail-fast) var(--mail-ease),
+    border-color var(--mail-fast) var(--mail-ease),
+    color var(--mail-fast) var(--mail-ease);
+}
+
+.rail-nav-item:hover {
+  background: var(--mail-primary-wash);
+  color: var(--mail-primary-strong);
+}
+
+.rail-nav-item.active {
+  border-color: rgba(11, 107, 79, 0.1);
+  background: var(--mail-primary-tint);
+  color: var(--mail-primary-strong);
+  font-weight: 600;
+}
+
+.rail-nav-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: var(--mail-muted);
+  transition:
+    background var(--mail-fast) var(--mail-ease),
+    color var(--mail-fast) var(--mail-ease);
+}
+
+.rail-nav-item:hover .rail-nav-icon {
+  color: var(--mail-primary-strong);
+}
+
+.rail-nav-item.active .rail-nav-icon {
+  color: #fff;
+  background: var(--mail-primary);
+  box-shadow: 0 6px 14px rgba(11, 107, 79, 0.24);
+}
+
+.rail-section {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--mail-line-strong);
+}
+
+.rail-user {
+  gap: 9px;
+  padding: 8px 10px;
+  border: 1px solid var(--mail-line);
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: var(--mail-shadow-xs);
+}
+
+.rail-user:hover {
+  border-color: var(--mail-line-strong);
+  background: var(--mail-primary-wash);
+}
+
+.rail-user-copy strong {
+  color: var(--mail-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.rail-user-copy span {
+  color: var(--mail-muted);
+  font-size: 10px;
+}
+
+/* ── Workspace switcher ──────────────────────────────────────────────────── */
+
+.workspace-trigger {
+  padding: 8px;
+  border: 1px solid var(--mail-line);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: var(--mail-shadow-xs);
+  transition:
+    border-color var(--mail-fast) var(--mail-ease),
+    background var(--mail-fast) var(--mail-ease);
+}
+
+.workspace-trigger:hover {
+  border-color: var(--mail-primary);
+  background: var(--mail-primary-wash);
+}
+
+.workspace-trigger-icon {
+  border-radius: 10px;
+  color: var(--mail-primary);
+  background: var(--mail-primary-tint);
+}
+
+.workspace-trigger-kicker {
+  font-family: var(--mail-font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--mail-faint);
+}
+
+.workspace-trigger-copy strong {
+  color: var(--mail-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.workspace-option {
+  border-radius: 14px;
+}
+
+.workspace-option:hover {
+  background: var(--mail-primary-wash);
+}
+
+.workspace-option[aria-pressed='true'] {
+  border-color: rgba(11, 107, 79, 0.24);
+  background: var(--mail-primary-tint);
+}
+
+.workspace-option-icon {
+  border-radius: 10px;
+  color: var(--mail-primary);
+  background: #fff;
+  border: 1px solid var(--mail-line);
+}
+
+/* ── Cards ───────────────────────────────────────────────────────────────── */
+
+.md-card {
+  border: 1px solid var(--mail-line);
+  border-radius: var(--mail-radius-md);
+  background: #fff;
+  box-shadow: var(--mail-shadow-xs);
+}
+
+.md-card-filled {
+  background: var(--mail-primary-wash);
+}
+
+.md-card-elevated {
+  box-shadow: var(--mail-shadow-sm);
+}
+
+.list-card {
+  overflow: hidden;
+}
+
+.profile-card,
+.profile-detail-card,
+.profile-edit-card,
+.org-card,
+.org-context-card,
+.org-detail,
+.feedback-card,
+.credit-ledger-card,
+.me-language-card,
+.start-chat-card,
+.identifier-search-card {
+  border: 1px solid var(--mail-line);
+  border-radius: var(--mail-radius-md);
+  background: #fff;
+  box-shadow: var(--mail-shadow-xs);
+}
+
+.profile-card {
+  background:
+    radial-gradient(420px 180px at 100% 0%, rgba(182, 241, 217, 0.34), transparent 68%),
+    #fff;
+}
+
+.me-credit-card {
+  border: 1px solid var(--mail-line);
+  border-radius: var(--mail-radius-md);
+  background: #fff;
+  box-shadow: var(--mail-shadow-xs);
+}
+
+.passkey-card {
+  border: 1px solid var(--mail-line);
+  border-radius: var(--mail-radius-md);
+  background: var(--mail-primary-wash);
+  box-shadow: none;
+}
+
+.feedback-hero-card {
+  border: 1px solid rgba(11, 107, 79, 0.14);
+  border-radius: var(--mail-radius-md);
+  background:
+    radial-gradient(circle at top right, rgba(182, 241, 217, 0.42), transparent 48%),
+    linear-gradient(135deg, var(--mail-primary-tint), #fff);
+}
+
+.feedback-hero-card:hover {
+  background:
+    radial-gradient(circle at top right, rgba(182, 241, 217, 0.55), transparent 48%),
+    linear-gradient(135deg, var(--mail-primary-tint), var(--mail-primary-wash));
+}
+
+/* ── Buttons ─────────────────────────────────────────────────────────────── */
+
+.md-button {
+  gap: 8px;
+  border-radius: var(--mail-radius-pill);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  transition:
+    background-color var(--mail-fast) var(--mail-ease),
+    border-color var(--mail-fast) var(--mail-ease),
+    color var(--mail-fast) var(--mail-ease),
+    box-shadow var(--mail-fast) var(--mail-ease),
+    transform var(--mail-fast) var(--mail-ease);
+}
+
+.md-button-filled {
+  color: #fff;
+  background: linear-gradient(180deg, #0e7757 0%, var(--mail-primary) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 6px 16px rgba(11, 107, 79, 0.22);
+}
+
+.md-button-filled:hover {
+  background: linear-gradient(180deg, var(--mail-primary) 0%, var(--mail-primary-strong) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 8px 20px rgba(11, 107, 79, 0.26);
+}
+
+.md-button-tonal {
+  color: var(--mail-primary-strong);
+  background: #fff;
+  border: 1px solid var(--mail-line-strong);
+  box-shadow: var(--mail-shadow-xs);
+}
+
+.md-button-tonal:hover {
+  border-color: var(--mail-primary);
+  background: var(--mail-primary-wash);
+}
+
+.md-button-outlined {
+  color: var(--mail-ink-soft);
+  border: 1px solid var(--mail-line-strong);
+  background: #fff;
+}
+
+.md-button-outlined:hover {
+  border-color: var(--mail-primary);
+  color: var(--mail-primary-strong);
+  background: var(--mail-primary-wash);
+}
+
+.md-button-text {
+  color: var(--mail-primary);
+}
+
+.md-button-text:hover,
+.md-button-icon:hover {
+  color: var(--mail-primary-strong);
+  background: var(--mail-primary-wash);
+}
+
+.md-button-icon {
+  color: var(--mail-ink-soft);
+}
+
+.md-button:disabled {
+  color: #7b857f;
+  background: #eef3ef;
+  border-color: var(--mail-line);
+  box-shadow: none;
+}
+
+.destructive-button {
+  background: var(--mail-danger);
+  color: #fff;
+}
+
+.login .auth-oauth-button,
+.auth-oauth-button {
+  border-color: var(--mail-line-strong);
+  border-radius: var(--mail-radius-pill);
+  background: #fff;
+}
+
+.auth-oauth-button:hover {
+  border-color: var(--mail-primary);
+  background: var(--mail-primary-wash);
+}
+
+/* ── Text fields ─────────────────────────────────────────────────────────── */
+
+.md-text-field-label {
+  color: var(--mail-ink-soft);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.md-text-field-control {
+  border: 1px solid var(--mail-line-strong);
+  border-radius: var(--mail-radius-sm);
+  background: #fff;
+  color: var(--mail-ink);
+  transition:
+    border-color var(--mail-fast) var(--mail-ease),
+    box-shadow var(--mail-fast) var(--mail-ease);
+}
+
+.md-text-field-control:hover {
+  border-color: #afbfb4;
+}
+
+.md-text-field-control:focus-within {
+  border-color: var(--mail-primary);
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(11, 107, 79, 0.13);
+}
+
+.md-text-field input::placeholder,
+.md-text-field textarea::placeholder {
+  color: var(--mail-faint);
+}
+
+textarea {
+  color: var(--mail-ink);
+}
+
+/* ── Top bar & bottom navigation ─────────────────────────────────────────── */
+
+.md-top-app-bar {
+  padding: 16px 18px 12px 22px;
+  border-bottom: 1px solid var(--mail-line);
+  background: rgba(247, 251, 247, 0.88);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+.md-top-app-bar h1 {
+  color: var(--mail-ink);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+}
+
+.md-navigation-bar {
+  border-top: 1px solid var(--mail-line);
+  background: rgba(251, 254, 251, 0.94);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+.md-navigation-item {
+  color: var(--mail-muted);
+  border-radius: 16px;
+}
+
+.md-navigation-indicator {
+  min-width: 52px;
+  height: 30px;
+  border-radius: var(--mail-radius-pill);
+}
+
+.md-navigation-label {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.md-navigation-item:hover .md-navigation-indicator {
+  background: var(--mail-primary-wash);
+}
+
+.md-navigation-item.active {
+  color: var(--mail-primary-strong);
+}
+
+.md-navigation-item.active .md-navigation-indicator {
+  color: var(--mail-primary);
+  background: var(--mail-primary-tint);
+}
+
+/* ── Lists, avatars, badges, empty states ────────────────────────────────── */
+
+.md-list-item {
+  min-height: 68px;
+  gap: 12px;
+  padding: 12px 16px;
+}
+
+button.md-list-item:hover,
+.row-button:hover,
+.conversation-button:hover {
+  background: var(--mail-primary-wash);
+}
+
+.md-list-item + .md-list-item,
+.conversation-list-item + .conversation-list-item .conversation-row,
+.conversation-row + .conversation-row,
+.friend-row + .friend-row,
+.action-row + .action-row,
+.group-row + .group-row,
+.member-row + .member-row {
+  border-top: 1px solid var(--mail-line);
+}
+
+.md-avatar,
+.avatar,
+.action-icon {
+  border-radius: 14px;
+  font-weight: 600;
+}
+
+.avatar-green,
+.action-green {
+  color: var(--mail-primary-strong);
+  background: var(--mail-primary-tint);
+}
+
+.avatar-blue,
+.action-blue {
+  color: #1d3c5c;
+  background: var(--mail-info-tint);
+}
+
+.avatar-purple,
+.action-purple {
+  color: #3a2460;
+  background: #f0e7fb;
+}
+
+.avatar-orange,
+.action-orange {
+  color: #6b3c00;
+  background: var(--mail-warning-tint);
+}
+
+.avatar-gray,
+.action-gray {
+  color: #37454f;
+  background: #edf1f4;
+}
+
+.md-badge,
+.row-badge,
+.unread-badge {
+  border-radius: var(--mail-radius-pill);
+}
+
+.md-badge-primary {
+  color: var(--mail-primary-strong);
+  background: var(--mail-primary-tint);
+}
+
+.md-badge-neutral,
+.row-badge {
+  color: var(--mail-ink-soft);
+  background: var(--mail-primary-wash);
+}
+
+.unread-badge {
+  color: #fff;
+  background: var(--mail-primary);
+}
+
+.inline-status,
+.helper-line {
+  color: var(--mail-muted);
+}
+
+.section-label {
+  color: var(--mail-muted);
+  font-family: var(--mail-font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.search-box .md-text-field-control {
+  border: 1px solid var(--mail-line-strong);
+  border-radius: var(--mail-radius-pill);
+  background: #fff;
+  box-shadow: var(--mail-shadow-xs);
+}
+
+.empty-state,
+.state-block {
+  color: var(--mail-muted);
+}
+
+.empty-state {
+  border: 1px dashed var(--mail-line-strong);
+  border-radius: var(--mail-radius-md);
+  background: rgba(255, 255, 255, 0.62);
+}
+
+.state-block-icon {
+  color: var(--mail-primary);
+  background: var(--mail-primary-tint);
+}
+
+.state-block-icon-error {
+  color: var(--mail-danger);
+  background: var(--mail-danger-tint);
+}
+
+.state-block-title {
+  color: var(--mail-ink);
+}
+
+.state-block-description {
+  color: var(--mail-muted);
+}
+
+.modal-panel {
+  border: 1px solid var(--mail-line);
+  border-radius: var(--mail-radius-md);
+  background: var(--mail-surface);
+  box-shadow: var(--mail-shadow-md);
+}
+
+.modal-header h2 {
+  color: var(--mail-ink);
+}
+
+.modal-description {
+  color: var(--mail-muted);
+}
+
+.toast {
+  border-radius: 14px;
+  background: var(--md-sys-color-inverse-surface);
+}
+
+.toast-success {
+  background: var(--mail-primary);
+}
+
+.toast-error {
+  background: var(--mail-danger);
+}
+
+.skeleton {
+  background: linear-gradient(100deg, #eaf1ec 20%, #f5f9f6 40%, #eaf1ec 60%);
+  background-size: 220% 100%;
+}
+
+/* ── Page stacks & headings ──────────────────────────────────────────────── */
+
+.page-stack {
+  gap: var(--space-4);
+}
+
+.page-stack h1,
+.page-stack h2,
+.page-stack h3 {
+  color: var(--mail-ink);
+  letter-spacing: -0.015em;
+}
+
+.org-kicker,
+.feedback-kicker,
+.eyebrow {
+  font-family: var(--mail-font-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--mail-primary);
+}
+
+.profile-detail-list div,
+.account-security-row,
+.org-member,
+.credit-ledger-row,
+.passkey-item {
+  border-color: var(--mail-line);
+}
+
+.credit-balance-card {
+  border: 1px solid rgba(11, 107, 79, 0.14);
+  border-radius: var(--mail-radius-md);
+  background:
+    radial-gradient(360px 180px at 100% 0%, rgba(182, 241, 217, 0.42), transparent 68%),
+    #fff;
+}
+
+/* ── Messages: list, mode switch, chat ───────────────────────────────────── */
+
+.messages-shell {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--mail-paper);
+}
+
+.messages-shell > .messages-layout {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+}
+
+.messages-mode-bar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--mail-line);
+  background: rgba(251, 254, 251, 0.92);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+.chat-mode-switch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--mail-line);
+  border-radius: var(--mail-radius-pill);
+  background: #fff;
+  box-shadow: var(--mail-shadow-xs);
+}
+
+.chat-mode-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: var(--mail-radius-pill);
+  background: transparent;
+  color: var(--mail-ink-soft);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background var(--mail-fast) var(--mail-ease),
+    color var(--mail-fast) var(--mail-ease),
+    box-shadow var(--mail-fast) var(--mail-ease);
+}
+
+.chat-mode-option:hover {
+  background: var(--mail-primary-wash);
+  color: var(--mail-primary-strong);
+}
+
+.chat-mode-option.active {
+  color: #fff;
+  background: var(--mail-primary);
+  box-shadow: 0 4px 10px rgba(11, 107, 79, 0.22);
+}
+
+.messages-mode-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: min(320px, 100%);
+  padding: 5px 11px;
+  border: 1px solid var(--mail-line);
+  border-radius: var(--mail-radius-pill);
+  background: #fff;
+  color: var(--mail-ink-soft);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: var(--mail-shadow-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.messages-mode-agent > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.messages-mode-agent-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #1f9d6a;
+  box-shadow: 0 0 0 3px rgba(31, 157, 106, 0.14);
+}
+
+.messages-mode-note {
+  color: var(--mail-warning);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.messages-mode-refresh {
+  margin-left: auto;
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--mail-line);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--mail-ink-soft);
+  cursor: pointer;
+  transition:
+    background var(--mail-fast) var(--mail-ease),
+    border-color var(--mail-fast) var(--mail-ease),
+    color var(--mail-fast) var(--mail-ease);
+}
+
+.messages-mode-refresh:hover {
+  border-color: var(--mail-primary);
+  background: var(--mail-primary-wash);
+  color: var(--mail-primary-strong);
+}
+
+.agent-pairing-state {
+  overflow-y: auto;
+}
+
+.conversation-list-page {
+  padding: 12px 12px calc(28px + env(safe-area-inset-bottom));
+}
+
+.conversation-list-toolbar {
+  min-height: 0;
+}
+
+.messages-list-pane {
+  border-color: var(--mail-line);
+  background: var(--mail-paper);
+}
+
+.messages-detail-empty {
+  background: var(--mail-paper);
+}
+
+.chat-window {
+  background: var(--mail-paper);
+}
+
+.chat-header {
+  border-bottom: 1px solid var(--mail-line);
+  background: rgba(251, 254, 251, 0.92);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+.chat-header-title-button:hover {
+  background: var(--mail-primary-wash);
+}
+
+.chat-header h2 {
+  color: var(--mail-ink);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.group-management {
+  background: var(--mail-paper);
+}
+
+.group-management-summary,
+.group-management-form,
+.group-management-readonly {
+  border-color: var(--mail-line);
+  background: #fff;
+}
+
+.group-member-card {
+  border-color: var(--mail-line);
+  border-radius: 14px;
+  background: #fff;
+}
+
+.message-thread {
+  gap: 14px;
+  padding: 18px 18px 22px;
+}
+
+.message-thread-empty {
+  color: var(--mail-muted);
+}
+
+.message-date-separator span {
+  border: 1px solid var(--mail-line);
+  background: #fff;
+  box-shadow: none;
+  color: var(--mail-muted);
+}
+
+.message-sender-name {
+  color: var(--mail-muted);
+}
+
+.message-origin-badge,
+.conversation-origin-badge {
+  padding: 2px 8px;
+  border-radius: var(--mail-radius-pill);
+  color: var(--mail-primary-strong);
+  background: var(--mail-primary-tint);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+}
+
+.conversation-origin-badge {
+  margin-right: 6px;
+  vertical-align: 1px;
+}
+
+.message-origin-badge.message-origin-system,
+.conversation-origin-badge.conversation-origin-system {
+  color: #47524c;
+  background: #eef1ef;
+}
+
+.message-origin-badge.message-origin-human,
+.conversation-origin-badge.conversation-origin-human {
+  color: var(--mail-gold-strong);
+  background: var(--mail-gold-soft);
+  border: 1px solid #ecd9a8;
+}
+
+.md-message-bubble p {
+  padding: 10px 14px;
+  border: 1px solid var(--mail-line);
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: var(--mail-shadow-xs);
+  color: var(--mail-ink);
+  font-size: 15px;
+}
+
+.md-message-bubble-outgoing p {
+  border-color: rgba(11, 107, 79, 0.16);
+  background: var(--mail-primary-tint);
+  color: var(--mail-primary-deep);
+  box-shadow: none;
+}
+
+.message-origin-ai .md-message-bubble p {
+  border-color: rgba(11, 107, 79, 0.2);
+}
+
+.message-time,
+.message-status {
+  color: var(--mail-muted);
+}
+
+.message-status-read {
+  color: var(--mail-info);
+}
+
+.message-status-failed {
+  color: var(--mail-danger);
+}
+
+.message-status-accepted {
+  color: var(--md-sys-color-on-surface-disabled);
+}
+
+.message-composer {
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--mail-line);
+  background: rgba(251, 254, 251, 0.94);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+.message-attachment-button:hover {
+  background: var(--mail-primary-wash);
+  color: var(--mail-primary-strong);
+}
+
+.message-composer-field .md-text-field-control {
+  border: 1px solid var(--mail-line-strong);
+  border-radius: var(--mail-radius-pill);
+  background: #fff;
+}
+
+.mention-picker {
+  border-color: var(--mail-line);
+  background: #fff;
+  box-shadow: var(--mail-shadow-sm);
+}
+
+.mention-picker-option:hover {
+  background: var(--mail-primary-wash);
+}
+
+.jump-to-latest {
+  border-color: var(--mail-line-strong);
+  background: #fff;
+  box-shadow: var(--mail-shadow-sm);
+  color: var(--mail-ink);
+}
+
+.jump-to-latest:hover {
+  background: var(--mail-primary-wash);
+}
+
+.image-message-card,
+.file-message-card {
+  border-color: var(--mail-line);
+  background: #fff;
+}
+
+/* ── Auth pages ──────────────────────────────────────────────────────────── */
+
+.auth-app-shell {
+  background:
+    radial-gradient(900px 520px at 100% 0%, rgba(182, 241, 217, 0.28), transparent 60%),
+    var(--mail-paper);
+}
+
+.auth-app-shell > .auth-frame {
+  background:
+    radial-gradient(760px 420px at 100% 0%, rgba(182, 241, 217, 0.34), transparent 60%),
+    var(--mail-paper);
+}
+
+.auth-hero h1 {
+  color: var(--mail-ink);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.12;
+}
+
+.auth-kicker {
+  color: var(--mail-primary);
+  font-family: var(--mail-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.auth-hero-description,
+.auth-hint {
+  color: var(--mail-muted);
+}
+
+.auth-field .md-text-field-control {
+  background: #fff;
+  box-shadow: var(--mail-shadow-xs);
+}
+
+.auth-method-switch .md-button {
+  border-radius: var(--mail-radius-pill);
+}
+
+.auth-submit {
+  min-height: 48px;
+}
+
+.auth-error {
+  color: var(--mail-danger);
+}
+
+.auth-success {
+  color: var(--mail-success);
+}
+
+.auth-kicked {
+  border-color: var(--mail-line-strong);
+  background: var(--mail-warning-tint);
+}
+
+.logo,
+.admin-shell {
+  color: var(--mail-ink);
+}
+
+/* ── Admin console readability ───────────────────────────────────────────── */
+
+.admin-shell {
+  background: var(--mail-paper);
+}
+
+.admin-sidebar {
+  border-right: 1px solid var(--mail-line);
+  background: linear-gradient(180deg, #fbfefb 0%, #f5faf6 100%);
+}
+
+.admin-nav-button {
+  border-radius: 12px;
+}
+
+.admin-nav-button.active,
+.admin-nav-button[aria-current='page'] {
+  background: var(--mail-primary-tint);
+  color: var(--mail-primary-strong);
+}
+
+.admin-stat-card,
+.admin-detail-panel,
+.admin-row,
+.admin-feedback-detail,
+.admin-config-kv-list {
+  border-color: var(--mail-line);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: var(--mail-shadow-xs);
+}
+
+/* ── Responsive refinements ──────────────────────────────────────────────── */
+
+@media (min-width: 768px) {
+  .messages-list-pane {
+    border-right: 1px solid var(--mail-line);
+  }
+
+  .conversation-list-page {
+    padding: 14px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .app-frame .content-area > .tab-panel-contacts,
+  .app-frame .content-area > .tab-panel-me {
+    padding: 32px clamp(24px, 4vw, 48px);
+  }
+
+  .messages-mode-bar {
+    padding: 12px 18px;
+  }
+}
+
+@media (max-width: 520px) {
+  .messages-mode-bar {
+    padding: 8px 10px;
+  }
+
+  .messages-mode-agent {
+    max-width: 100%;
+  }
+}

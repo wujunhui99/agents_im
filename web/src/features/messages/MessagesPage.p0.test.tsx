@@ -168,7 +168,6 @@ describe('MessagesPage conversation URL contract', () => {
     renderPage(createMessageApi(), {
       conversationId: bobId,
       onConversationSelect,
-      onOpenMoments: () => undefined,
     });
 
     const log = await screen.findByRole('log', { name: '聊天消息' });

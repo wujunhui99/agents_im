@@ -16,6 +16,7 @@ import { PasskeyLoginPrompt } from './components/PasskeyLoginPrompt';
 import { navigateBackAfterLogin } from './auth/returnTo';
 import type { AuthUser } from './auth/session';
 import { createAdminApi } from './api/admin';
+import { createAgentMessageApi, createMailApi } from './api/agents';
 import { fetchFeatureFlags } from './api/features';
 import { createApiClient } from './api/client';
 import { createContactsApi, type ContactsApi } from './api/contacts';
@@ -222,6 +223,8 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
     [handleAuthFailure, session?.token],
   );
   const messageApi = useMemo(() => createMessageApi(authedApiClient), [authedApiClient]);
+  const mailApi = useMemo(() => createMailApi(authedApiClient), [authedApiClient]);
+  const agentMessageApi = useMemo(() => createAgentMessageApi(authedApiClient), [authedApiClient]);
   const feedbackApi = useMemo(() => createFeedbackApi(authedApiClient), [authedApiClient]);
   const mediaApi = useMemo(() => createMediaApi(authedApiClient), [authedApiClient]);
   const contactsApi = useMemo(() => createContactsApi(authedApiClient), [authedApiClient]);
@@ -298,12 +301,6 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
       webMcpStateRef.current = { ...webMcpStateRef.current, tab };
       if (tab === 'organizations') {
         navigate({ name: 'organizations' });
-        return;
-      }
-      if (tab === 'discover') {
-        // Discover/Moments are not part of the production product. Keep the
-        // automation tab contract valid by landing on a real page.
-        navigate({ name: 'me' });
         return;
       }
       navigate({ name: tab });
@@ -522,6 +519,8 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
                     contactsApi,
                     groupsApi,
                     messageApi,
+                    mailApi,
+                    agentMessageApi,
                     mediaApi,
                     uploadAvatar,
                     feedbackApi,
@@ -1305,6 +1304,8 @@ type RenderPageArgs = {
   contactsApi: ContactsApi;
   groupsApi: GroupsApi;
   messageApi: MessageApi;
+  mailApi: ReturnType<typeof createMailApi>;
+  agentMessageApi: MessageApi;
   mediaApi: MediaApi;
   uploadAvatar: (file: File) => Promise<UserProfile>;
   feedbackApi: ReturnType<typeof createFeedbackApi>;
@@ -1340,6 +1341,8 @@ function renderPage(args: RenderPageArgs) {
         currentUserId={args.currentUser.user_id}
         userApi={args.userApi}
         messageApi={args.messageApi}
+        mailApi={args.mailApi}
+        agentMessageApi={args.agentMessageApi}
         mediaApi={args.mediaApi}
         contactsApi={args.contactsApi}
         groupsApi={args.groupsApi}

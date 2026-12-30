@@ -1,4 +1,5 @@
 import type { MessageApi } from '../../api/messages';
+import type { MailApi } from '../../api/agents';
 import type { ContactsApi, Friendship } from '../../api/contacts';
 import type { Group, GroupsApi } from '../../api/groups';
 import type { MediaApi } from '../../api/media';
@@ -9,6 +10,9 @@ import type { MessageContentType } from '../../models/messages';
 export type MessagesPageProps = {
   currentUserId: string;
   messageApi?: MessageApi;
+  /** Paired-Agent lookup and Agent-mode message surface (GET /mail/agents, /agent/...). */
+  mailApi?: MailApi;
+  agentMessageApi?: MessageApi;
   mediaApi?: MediaApi;
   downloadMedia?: MediaDownloadHandler;
   contactsApi?: ContactsApi;

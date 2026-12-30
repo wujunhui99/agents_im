@@ -17,6 +17,8 @@ export type MessageStatus = 'sending' | 'accepted' | 'sent' | 'failed';
 export type MessageDirection = 'incoming' | 'outgoing';
 export type ConversationAccent = 'green' | 'blue' | 'purple' | 'orange' | 'gray';
 export type MessageOrigin = 'human' | 'ai' | 'system';
+/** Server messages without an explicit origin must not be treated as human. */
+export type ChatMessageOrigin = MessageOrigin | 'unknown';
 
 export type ChatMessage = {
   id: string;
@@ -31,7 +33,7 @@ export type ChatMessage = {
   chatType: ChatType;
   contentType: MessageContentType;
   content: string;
-  messageOrigin: MessageOrigin;
+  messageOrigin: ChatMessageOrigin;
   agentAccountId?: string;
   triggerServerMsgId?: string;
   agentRunId?: string;
@@ -50,7 +52,7 @@ export type Conversation = {
   avatar: string;
   avatarUrl?: string;
   preview: string;
-  previewOrigin?: MessageOrigin;
+  previewOrigin?: ChatMessageOrigin;
   time: string;
   /** Timestamp used to render the locale-aware relative time. */
   lastMessageAt?: number;

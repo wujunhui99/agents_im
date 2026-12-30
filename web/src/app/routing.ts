@@ -75,8 +75,7 @@ export function parseRoute(pathname: string = window.location.pathname): AppRout
     return { name: 'feedback' };
   }
   // Unknown in-app paths fall back to the messages tab instead of a blank
-  // screen. Production has no Moments page, so `/moments`, `/discover` and
-  // `/discover/moments` land here rather than rendering a dead route.
+  // screen (retired deep links land on a real page rather than a dead route).
   return { name: 'messages', conversationId: null };
 }
 

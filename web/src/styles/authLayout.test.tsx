@@ -84,7 +84,7 @@ describe('auth shell fills the viewport instead of using the phone card', () => 
       expect(screen.getByRole('heading', { name: '登录 Agents IM' }).closest('.auth-frame')).toBe(frame);
       // The method tabs are the first thing in the form: they must sit inside
       // the frame and never be pushed above the scroll origin.
-      expect(frame).toContainElement(screen.getByRole('group', { name: '登录方式' }));
+      expect(frame).toContainElement(screen.getByLabelText('密码'));
       expect(frame).toContainElement(screen.getByRole('button', { name: '登录' }));
 
       unmount();

@@ -31,6 +31,7 @@ export function ConversationList({
   retrying = false,
   onRetry,
   workspaceSwitcher,
+  agentMode = false,
 }: {
   conversations: Conversation[];
   status: string;
@@ -49,6 +50,8 @@ export function ConversationList({
   retrying?: boolean;
   onRetry?: () => void;
   workspaceSwitcher?: ReactNode;
+  /** Agent mode labels human-authored messages and omits human-only chat starters. */
+  agentMode?: boolean;
 }) {
   const { t, locale, formatDate } = useI18n();
   const hasQuery = query.trim() !== '';
@@ -72,7 +75,7 @@ export function ConversationList({
         onChange={onQueryChange}
         clearLabel={t('messages.search.clear')}
       />
-      {showStartChat ? <StartChatPanel userApi={userApi} onStartChat={onStartChat} onClose={onCloseStartChat} /> : null}
+      {showStartChat && !agentMode ? <StartChatPanel userApi={userApi} onStartChat={onStartChat} onClose={onCloseStartChat} /> : null}
       {showStatus ? (
         <p className="inline-status transient-status" role="status">
           {status}
@@ -101,10 +104,12 @@ export function ConversationList({
           title={t('messages.list.empty')}
           description={t('messages.list.emptyHint')}
           action={
-            <Button className="compact-command" type="button" onClick={onOpenStartChat}>
-              <MessageCircle size={17} aria-hidden="true" />
-              <span>{t('messages.action.startChat')}</span>
-            </Button>
+            agentMode ? undefined : (
+              <Button className="compact-command" type="button" onClick={onOpenStartChat}>
+                <MessageCircle size={17} aria-hidden="true" />
+                <span>{t('messages.action.startChat')}</span>
+              </Button>
+            )
           }
         />
       ) : null}
@@ -157,6 +162,11 @@ export function ConversationList({
                     <>
                       {item.previewOrigin === 'ai' ? (
                         <span className="conversation-origin-badge">AI Agent</span>
+                      ) : null}
+                      {agentMode && item.previewOrigin === 'human' ? (
+                        <span className="conversation-origin-badge conversation-origin-human" data-origin="human">
+                          {t('messages.chat.humanBadge')}
+                        </span>
                       ) : null}
                       {item.previewOrigin === 'system' ? (
                         <span className="conversation-origin-badge conversation-origin-system">

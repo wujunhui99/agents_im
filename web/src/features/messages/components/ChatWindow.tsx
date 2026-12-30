@@ -149,8 +149,9 @@ function renderMessageContent(message: ChatMessage): ReactNode {
   return message.content;
 }
 
-function messageAriaLabel(message: ChatMessage, t: Translate) {
+function messageAriaLabel(message: ChatMessage, t: Translate, agentMode = false) {
   const label = messageDisplayText(message);
+  if (agentMode && message.messageOrigin === 'human') return t('messages.chat.originHuman', { text: label });
   if (message.messageOrigin === 'ai') return t('messages.chat.originAi', { text: label });
   if (message.messageOrigin === 'system') return t('messages.chat.originSystem', { text: label });
   return message.direction === 'outgoing'
@@ -187,6 +188,7 @@ export function ChatWindow({
   currentUserId,
   onRetryMessage,
   draftRestore,
+  agentMode = false,
 }: {
   conversation: Conversation;
   onBack: () => void;
@@ -201,6 +203,8 @@ export function ChatWindow({
   currentUserId: string;
   onRetryMessage?: (message: ChatMessage) => void;
   draftRestore?: DraftRestore | null;
+  /** Show an explicit Human badge for messageOrigin === 'human' (Agent mode). */
+  agentMode?: boolean;
 }) {
   const { t, locale } = useI18n();
   const sortedMessages = useMemo(() => orderedChatMessages(conversation.messages), [conversation.messages]);
@@ -331,7 +335,7 @@ export function ChatWindow({
               ) : null}
               <article
                 className={`message-row message-${message.direction} message-origin-${message.messageOrigin}`}
-                aria-label={messageAriaLabel(message, t)}
+                aria-label={messageAriaLabel(message, t, agentMode)}
               >
                 <div className="message-body">
                   {conversation.chatType === 'group' && message.direction === 'incoming' ? (
@@ -341,6 +345,11 @@ export function ChatWindow({
                   ) : null}
                   {message.messageOrigin === 'ai' ? (
                     <span className="message-origin-badge">{t('messages.chat.aiBadge')}</span>
+                  ) : null}
+                  {agentMode && message.messageOrigin === 'human' ? (
+                    <span className="message-origin-badge message-origin-human" data-origin="human">
+                      {t('messages.chat.humanBadge')}
+                    </span>
                   ) : null}
                   {message.messageOrigin === 'system' ? (
                     <span className="message-origin-badge message-origin-system">

@@ -18,7 +18,7 @@ import type {
  * - Schemas are plain JSON Schema objects (Chrome validates them).
  */
 
-export const WEBMCP_TABS = ['messages', 'contacts', 'organizations', 'discover', 'me'] as const;
+export const WEBMCP_TABS = ['messages', 'contacts', 'organizations', 'me'] as const;
 export type WebMcpTab = (typeof WEBMCP_TABS)[number];
 
 export type WebMcpAppState = {
@@ -169,7 +169,7 @@ export function createWebMcpTools(context: WebMcpToolContext): WebMcpToolDefinit
       name: 'app.switch_tab',
       title: 'Switch primary tab',
       description:
-        'Navigate to one of the five primary tabs (messages, contacts, organizations, discover, me). ' +
+        'Navigate to one of the four primary tabs (messages, contacts, organizations, me). ' +
         'Read-only with respect to server data: it only changes client-side navigation.',
       inputSchema: SWITCH_TAB_SCHEMA,
       annotations: READ_ONLY_ANNOTATIONS,
