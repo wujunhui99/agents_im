@@ -142,4 +142,3 @@ See the issue #715 handoff for exact commands. Focused packages:
 - `go test ./pkg/mcp/...`
 - `UPDATE_GOLDEN=1 go test ./service/mcp-gateway/internal/gateway -run '^TestToolsListGolden$'`
 - `go build ./service/mcp-gateway ./service/resource/rpc`
-
