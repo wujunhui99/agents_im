@@ -73,7 +73,7 @@ EXTERNAL_MIDDLEWARE=1 ADMIN_BOOTSTRAP_PASSWORD='[REDACTED]' ./scripts/bootstrap-
 
 生产入口：
 
-- User Web / Browser API / OAuth：`https://agtim.io/`（旧 `agtim.xyz`、`agenticim.xyz` 永久 301 到 `https://agtim.io`）
+- User Web / Browser API / OAuth：`https://agtim.io/`（旧 `agtim.xyz`、`www.agtim.xyz`、`agenticim.xyz`、`www.agenticim.xyz` 永久 301 到 `https://agtim.io`）
 - Agent Mail：`https://mail.agtim.io/`（独立 mail-web SPA + 同源 `/api`，保持不变）
 - MCP：`https://agtim.io/mcp`（Streamable HTTP）
 - Agent Mail REST：`https://agtim.io/api/mail/v1`
@@ -93,7 +93,7 @@ Ingress 路由要点（issue #719）：
 - `agtim.io`：`/` -> `web`；`/ws` -> `msg-gateway`；`/mcp`、`/api/mail/v1`、`/.well-known/oauth-protected-resource` -> `mcp-gateway`；`/internal/inbound` -> `mailbox`；`/oauth`、`/.well-known/oauth-authorization-server`、`/auth/{google,github}/*` -> `oauth`；其余 `/auth`、`/me`、`/users`、`/friends`、`/groups`、`/messages`、`/conversations`、`/organizations`、`/media`、`/admin/*`、`/healthz`、`/readyz`、`/features` -> `api-gateway`；`/credit` -> `credit`。
 - `agtim.io/api`（`strip-api` 中间件）-> `api-gateway`；`/api/credit` -> `credit`；`/payment-api` -> `payment-bff`。
 - `mail.agtim.io`：`/` -> `web`（mail SPA）、`/api` -> `api-gateway`、`/api/mailpay` -> `mailpay`（保留不变）。
-- 旧 web host `agtim.xyz` / `agenticim.xyz`：ingress 全部落到 `web`，由 nginx Host 分支返回 `301 https://agtim.io$request_uri`；TLS 证书继续由 cert-manager 维护。
+- 旧 web host `agtim.xyz` / `www.agtim.xyz` / `agenticim.xyz` / `www.agenticim.xyz`：ingress 全部落到 `web`，由 nginx Host 分支返回 `301 https://agtim.io$request_uri`；TLS 证书继续由 cert-manager 维护。
 - 管理/旧 admin host（`ms.agtim.xyz`、`ms.agenticim.xyz`、`admin.agtim.xyz`、`admin.agenticim.xyz`、`api.agtim.xyz`、`uat.agtim.xyz`）保持原有入口。
 
 Observability：

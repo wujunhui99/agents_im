@@ -1,6 +1,7 @@
 # Shared middlewares + management/legacy admin hosts. The main public web host
-# is agtim.io (ingress-agtim.yaml); legacy apex hosts agtim.xyz / agenticim.xyz
-# redirect to agtim.io through ingress-legacy-redirect.yaml (issue #719).
+# is agtim.io (ingress-agtim.yaml); legacy apex/www hosts agtim.xyz /
+# www.agtim.xyz / agenticim.xyz / www.agenticim.xyz redirect to agtim.io through
+# ingress-legacy-redirect.yaml (issue #719).
 # ms.agenticim.xyz / admin.agenticim.xyz remain as management and legacy admin
 # hosts; admin.agenticim.xyz still redirects to ms.agenticim.xyz.
 apiVersion: traefik.io/v1alpha1

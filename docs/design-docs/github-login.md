@@ -195,7 +195,7 @@ GitHub:
 configmap（公开值）：`GITHUB_CLIENT_ID`、`GITHUB_REDIRECT_URL`、`GITHUB_COMPLETE_URL`；
 secret：`GITHUB_CLIENT_SECRET`。
 
-Ingress（`agtim.io` 主 host 提供；旧 `agtim.xyz` / `agenticim.xyz` 只做 301 跳转到 `agtim.io`）：
+Ingress（`agtim.io` 主 host 提供；旧 `agtim.xyz` / `www.agtim.xyz` / `agenticim.xyz` / `www.agenticim.xyz` 只做 301 跳转到 `agtim.io`）：
 
 - `/auth/github/start`、`/auth/github/callback`、`/auth/github/exchange`（Exact）→ `oauth:8089`
 - `/auth/github/complete`（Prefix）→ `web:80`
@@ -284,7 +284,7 @@ complete 页成功/失败/缺 code 与错误文案。
 - **state 存储**：每条 `/auth/github/start` 写一条 10 分钟 TTL 的 Redis key；
   恶意刷接口可占用 Redis 内存，生产依赖边缘/WAF 限流。
 - **多域名**：`GITHUB_REDIRECT_URL` 只能指向一个主域名 `https://agtim.io`；
-  旧 `agtim.xyz` / `agenticim.xyz` 只做 301 跳转。上线时需在 GitHub OAuth App
+  旧 `agtim.xyz` / `www.agtim.xyz` / `agenticim.xyz` / `www.agenticim.xyz` 只做 301 跳转。上线时需在 GitHub OAuth App
   把 Authorization callback URL 更新为 `https://agtim.io/auth/github/callback`
   （Homepage URL 同步为 `https://agtim.io`）。
 - **GitHub Enterprise**：provider 的 `AuthorizeURL` / `TokenURL` / `APIBaseURL`

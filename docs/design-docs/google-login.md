@@ -200,7 +200,7 @@ Google:
   CompleteURL: ${GOOGLE_COMPLETE_URL}
 ```
 
-Ingress（`agtim.io` 主 host 提供；旧 `agtim.xyz` / `agenticim.xyz` 只做 301 跳转到 `agtim.io`）：
+Ingress（`agtim.io` 主 host 提供；旧 `agtim.xyz` / `www.agtim.xyz` / `agenticim.xyz` / `www.agenticim.xyz` 只做 301 跳转到 `agtim.io`）：
 
 - `/auth/google/start`、`/auth/google/callback`、`/auth/google/exchange`（Exact）→ `oauth:8089`
 - `/auth/google/complete`（Prefix）→ `web:80`
@@ -271,7 +271,7 @@ JWKS / token endpoint），覆盖新邮箱建号、已有人类绑定、未验�
 - **登录固定（login CSRF）**：state cookie 把回调绑定到发起浏览器；若未来改成
   纯服务端 state（无 cookie），需重新评估该风险。
 - **多域名**：`GOOGLE_REDIRECT_URL` 只能指向一个主域名 `https://agtim.io`；
-  旧 `agtim.xyz` / `agenticim.xyz` 只做 301 跳转。上线时需在 Google Cloud
+  旧 `agtim.xyz` / `www.agtim.xyz` / `agenticim.xyz` / `www.agenticim.xyz` 只做 301 跳转。上线时需在 Google Cloud
   Console 的 OAuth client 把 Authorized redirect URI 更新为
   `https://agtim.io/auth/google/callback`（JavaScript origin 同步为 `https://agtim.io`）。
 - **JWKS 缓存**：key rotation 依赖未知 `kid` 触发刷新；Google 同时保留旧 key，

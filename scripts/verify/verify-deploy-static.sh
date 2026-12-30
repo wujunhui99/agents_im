@@ -347,7 +347,7 @@ with open("deploy/k8s/ingress.yaml", encoding="utf-8") as f:
 #   ingress-agtim.yaml           main web/OAuth/API/WebSocket host
 #   ingress-mcp-agtim.yaml       MCP + Agent REST + RFC 9728 metadata + inbound
 #   api-host-prod.yaml           browser /api with strip-api + api.agtim.xyz
-#   ingress-legacy-redirect.yaml old apex hosts -> web (301 to agtim.io)
+#   ingress-legacy-redirect.yaml old apex+www hosts -> web (301 to agtim.io)
 #   ingress-mail-agtim-io.yaml   unchanged mail.agtim.io host
 #   payment.yaml                 /payment-api on agtim.io
 for _ingress_file in (
@@ -509,7 +509,7 @@ for host, expectations in edge_expectations.items():
 
 # The old public web hosts must only redirect to agtim.io (nginx Host-based 301,
 # routed to the shared web Service). No backend split rules may remain on them.
-for legacy_host in ("agtim.xyz", "agenticim.xyz"):
+for legacy_host in ("agtim.xyz", "www.agtim.xyz", "agenticim.xyz", "www.agenticim.xyz"):
     _, service_name, service_port = backend_for_host_path(legacy_host, "/")
     if (service_name, service_port) != ("web", 80):
         print(
@@ -551,7 +551,9 @@ for doc in docs:
 for host, secret in (
     ("agtim.io", "agtim-io-tls"),
     ("agtim.xyz", "agtim-xyz-tls"),
+    ("www.agtim.xyz", "agtim-xyz-tls"),
     ("agenticim.xyz", "agenticim-xyz-tls"),
+    ("www.agenticim.xyz", "agenticim-xyz-tls"),
     ("mail.agtim.io", "mail-agtim-io-tls"),
 ):
     if tls_hosts.get(host) != secret:
@@ -692,13 +694,13 @@ PY
 
 # --- host-based web routing (issue #719) ---
 # nginx selects the SPA by Host: agtim.io serves the main app, mail.agtim.io
-# keeps the standalone mail SPA, and the legacy apex hosts redirect to agtim.io.
+# keeps the standalone mail SPA, and the legacy apex/www hosts redirect to agtim.io.
 assert_present "-qF" deploy/web/nginx.conf -- \
   "server_name agtim.io _;" "server_name mail.agtim.io;" "root /usr/share/nginx/mail;" \
-  "server_name agtim.xyz agenticim.xyz;" "return 301 https://agtim.io\$request_uri;"
+  "server_name agtim.xyz www.agtim.xyz agenticim.xyz www.agenticim.xyz;" "return 301 https://agtim.io\$request_uri;"
 assert_present "-qF" web/nginx/default.conf -- \
   "server_name agtim.io _;" "server_name mail.agtim.io;" "root /usr/share/nginx/mail;" \
-  "server_name agtim.xyz agenticim.xyz;" "return 301 https://agtim.io\$request_uri;"
+  "server_name agtim.xyz www.agtim.xyz agenticim.xyz www.agenticim.xyz;" "return 301 https://agtim.io\$request_uri;"
 if grep -q 'server_name.*mcp\.agtim\.xyz' deploy/web/nginx.conf; then
   echo "deploy/web/nginx.conf: retired mcp.agtim.xyz must not remain" >&2
   exit 1

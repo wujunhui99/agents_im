@@ -1,8 +1,9 @@
-# Legacy public web hosts (issue #719): both apex hosts permanently redirect
-# to https://agtim.io. The shared web nginx selects its redirect server block by
-# Host and returns 301 preserving the request URI/query string.
+# Legacy public web hosts (issue #719): both apex hosts and their www variants
+# permanently redirect to https://agtim.io. The shared web nginx selects its
+# redirect server block by Host and returns 301 preserving the request URI/query
+# string.
 #
-# TLS stays configured for both legacy hosts so existing links and
+# TLS stays configured for all legacy hosts so existing links and
 # cert-manager renewals keep working while clients move to agtim.io.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -17,9 +18,11 @@ spec:
   tls:
     - hosts:
         - agtim.xyz
+        - www.agtim.xyz
       secretName: agtim-xyz-tls
     - hosts:
         - agenticim.xyz
+        - www.agenticim.xyz
       secretName: agenticim-xyz-tls
   rules:
     - host: agtim.xyz
@@ -32,7 +35,27 @@ spec:
                 name: web
                 port:
                   number: 80
+    - host: www.agtim.xyz
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 80
     - host: agenticim.xyz
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 80
+    - host: www.agenticim.xyz
       http:
         paths:
           - path: /
