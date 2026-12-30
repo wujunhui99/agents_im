@@ -14,9 +14,9 @@ func oauthParams() OAuthAccessTokenParams {
 	return OAuthAccessTokenParams{
 		Subject:  "agt_AAAAAAAAAAAAAAAAAAAAAA",
 		ClientID: "agt_AAAAAAAAAAAAAAAAAAAAAA",
-		Audience: "https://mcp.agtim.xyz",
+		Audience: "https://agtim.io",
 		Scope:    "mcp:message.read mcp:message.write",
-		Issuer:   "https://agtim.xyz",
+		Issuer:   "https://agtim.io",
 		Email:    "agent@example.test",
 		TTL:      time.Hour,
 	}
@@ -31,10 +31,10 @@ func TestIssueOAuthAccessTokenCarriesAgentClaims(t *testing.T) {
 	if claims.UserID != "agt_AAAAAAAAAAAAAAAAAAAAAA" || claims.Kind() != "agent" {
 		t.Fatalf("claims = %+v", claims)
 	}
-	if claims.ClientID != claims.UserID || claims.Audience != "https://mcp.agtim.xyz" {
+	if claims.ClientID != claims.UserID || claims.Audience != "https://agtim.io" {
 		t.Fatalf("client/audience claims = %+v", claims)
 	}
-	if claims.Scope != "mcp:message.read mcp:message.write" || claims.Issuer != "https://agtim.xyz" {
+	if claims.Scope != "mcp:message.read mcp:message.write" || claims.Issuer != "https://agtim.io" {
 		t.Fatalf("scope/issuer claims = %+v", claims)
 	}
 	if got := claims.ExpiresAt.Sub(claims.IssuedAt); got != time.Hour {
@@ -57,9 +57,9 @@ func TestIssueOAuthAccessTokenCarriesAgentClaims(t *testing.T) {
 		"sub":       "agt_AAAAAAAAAAAAAAAAAAAAAA",
 		"typ":       "agent",
 		"client_id": "agt_AAAAAAAAAAAAAAAAAAAAAA",
-		"aud":       "https://mcp.agtim.xyz",
+		"aud":       "https://agtim.io",
 		"scope":     "mcp:message.read mcp:message.write",
-		"iss":       "https://agtim.xyz",
+		"iss":       "https://agtim.io",
 	} {
 		if payload[key] != want {
 			t.Fatalf("claim %s = %v, want %v", key, payload[key], want)

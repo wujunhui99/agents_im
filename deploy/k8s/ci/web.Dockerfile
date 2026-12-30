@@ -4,7 +4,7 @@ WORKDIR /app
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
-ARG VITE_PAYMENT_API_URL=https://agtim.xyz/payment-api
+ARG VITE_PAYMENT_API_URL=https://agtim.io/payment-api
 ARG WEB_ASSET_BASE=/
 ENV VITE_PAYMENT_API_URL=${VITE_PAYMENT_API_URL} \
     WEB_ASSET_BASE=${WEB_ASSET_BASE}

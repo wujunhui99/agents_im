@@ -10,7 +10,7 @@ import (
 // (/auth/login) and the OAuth authorization server (/oauth/authorize).
 //
 // It is deliberately a host-only cookie (no Domain attribute) on the canonical
-// web origin (agtim.xyz), where both the api-gateway /auth routes and the oauth
+// web origin (agtim.io), where both the api-gateway /auth routes and the oauth
 // /oauth routes are served. Google login and any future browser login surface
 // must set the same cookie through SetSessionToken so /oauth/authorize can read
 // it without a second login.
@@ -24,7 +24,8 @@ const HumanSessionCookieName = "agents_im_session"
 //   - SameSite=Lax: top-level GET navigation to /oauth/authorize carries it,
 //     cross-site subrequests/POSTs do not;
 //   - Path=/ and no Domain: host-only, shared by /auth and /oauth on the same
-//     canonical origin, never sent to mcp.agtim.xyz.
+//     canonical origin (issue #719 moved MCP/OAuth onto https://agtim.io;
+//     mcp-gateway only accepts Bearer tokens and ignores this browser cookie).
 //
 // expiresAt is the JWT expiry. A zero value falls back to a browser-session
 // cookie (the token itself still expires server-side).

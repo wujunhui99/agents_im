@@ -6,15 +6,16 @@ Port: 8089
 # accounts/auth_credentials/agent_credentials 只读或经 user.v1.User 写入。
 DataSource: ${DATABASE_URL}
 
-# RFC 8414 issuer / RFC 9728 resource。ingress 需把
-#   agtim.xyz/.well-known/oauth-authorization-server 与 agtim.xyz/oauth/*
-# 指到 oauth:8089，把 mcp.agtim.xyz/* 指到 mcp-gateway:8090；
+# RFC 8414 issuer / RFC 9728 resource。ingress 把
+#   agtim.io/.well-known/oauth-authorization-server 与 agtim.io/oauth/*
+# 指到 oauth:8089；/mcp、/api/mail/v1 与
+#   agtim.io/.well-known/oauth-protected-resource 由 mcp-gateway:8090 提供。
 # /auth/google/{start,callback,exchange} 与 /auth/github/{start,callback,exchange}
-# 也指到本服务。
-IssuerURL: https://agtim.xyz
-ResourceURL: https://mcp.agtim.xyz
+# 也指到本服务；旧的 mcp.agtim.xyz 已退役。
+IssuerURL: https://agtim.io
+ResourceURL: https://agtim.io
 # 人类登录页与 /auth、/oauth 同源（host-only Cookie 依赖同源）。
-WebBaseURL: https://agtim.xyz
+WebBaseURL: https://agtim.io
 
 AccessTokenTTL: 3600
 RefreshTokenTTL: 2592000
@@ -41,7 +42,7 @@ SessionRedis:
 # Google OIDC。ClientID/ClientSecret 未配置时 /auth/google/* 返回 503，
 # 现有密码登录不受影响。RedirectURL 必须与 Google Console 的
 # Authorized redirect URI 逐字节一致；空值默认
-# https://agtim.xyz/auth/google/callback。
+# https://agtim.io/auth/google/callback。
 Google:
   ClientID: ${GOOGLE_CLIENT_ID}
   ClientSecret: ${GOOGLE_CLIENT_SECRET}
@@ -52,7 +53,7 @@ Google:
 # GitHub OAuth 2.0。ClientID/ClientSecret 未配置时 /auth/github/* 返回 503，
 # 密码 / Google 登录不受影响。RedirectURL 必须与 GitHub OAuth App 的
 # Authorization callback URL 逐字节一致；空值默认
-# https://agtim.xyz/auth/github/callback。出口网络访问不了 github.com 时，
+# https://agtim.io/auth/github/callback。出口网络访问不了 github.com 时，
 # 用 GITHUB_FETCH_PROXY/GITHUB_FETCH_SECRET 把 token 端点（github.com）走
 # fetch proxy；api.github.com 仍直连，因为该代理不透传 Authorization 头。
 GitHub:

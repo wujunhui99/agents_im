@@ -156,9 +156,9 @@ for key, want in uat_expected.items():
 # The shared configmap still carries the production defaults; UAT must override
 # every OAuth URL above, and production must never point at UAT.
 configmap = (load_all("deploy/k8s/configmap.yaml")[0].get("data") or {})
-if configmap.get("GOOGLE_REDIRECT_URL") != "https://agtim.xyz/auth/google/callback":
+if configmap.get("GOOGLE_REDIRECT_URL") != "https://agtim.io/auth/google/callback":
     fail("production configmap GOOGLE_REDIRECT_URL changed")
-if configmap.get("GOOGLE_COMPLETE_URL") != "https://agtim.xyz/auth/google/complete":
+if configmap.get("GOOGLE_COMPLETE_URL") != "https://agtim.io/auth/google/complete":
     fail("production configmap GOOGLE_COMPLETE_URL changed")
 for key, value in configmap.items():
     if isinstance(value, str) and "uat.agtim.xyz" in value:

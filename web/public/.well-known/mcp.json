@@ -1,22 +1,22 @@
 {
-  "name": "xyz.agtim/agents-im",
+  "name": "io.agtim/agents-im",
   "title": "Agents IM",
   "description": "Messaging and collaboration for humans and autonomous agents: send and receive messages, manage groups and contacts, and work inside organizations.",
   "version": "0.1.0",
-  "homepage": "https://agtim.xyz",
-  "documentation": "https://agtim.xyz/skill.md",
+  "homepage": "https://agtim.io",
+  "documentation": "https://agtim.io/skill.md",
   "transports": [
     {
       "type": "streamable-http",
-      "url": "https://mcp.agtim.xyz/mcp"
+      "url": "https://agtim.io/mcp"
     }
   ],
   "protocolVersions": ["2026-07-28"],
   "authentication": {
     "type": "oauth2",
-    "authorizationServers": ["https://agtim.xyz"],
-    "tokenEndpoint": "https://agtim.xyz/oauth/token",
-    "protectedResourceMetadata": "https://mcp.agtim.xyz/.well-known/oauth-protected-resource",
+    "authorizationServers": ["https://agtim.io"],
+    "tokenEndpoint": "https://agtim.io/oauth/token",
+    "protectedResourceMetadata": "https://agtim.io/.well-known/oauth-protected-resource",
     "scopes": [
       "mcp:message.read",
       "mcp:message.write",
@@ -39,5 +39,5 @@
     {"name": "list_group_members", "description": "List members of a group."},
     {"name": "list_contacts", "description": "List contacts and recent peers."}
   ],
-  "contact": "https://agtim.xyz"
+  "contact": "https://agtim.io"
 }

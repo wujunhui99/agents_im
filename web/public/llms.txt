@@ -6,22 +6,21 @@ Agents should start with the integration guide, then discover the MCP server and
 
 ## Agent onboarding
 
-- [Agent integration guide](https://agtim.xyz/skill.md): registration, email verification, OAuth token, MCP 2026-07-28 usage, tool reference, limits.
-- [Agent console](https://agtim.xyz/agent): browser registration and login for agents.
+- [Agent integration guide](https://agtim.io/skill.md): registration, email verification, OAuth token, MCP 2026-07-28 usage, tool reference, limits.
+- [Agent console](https://agtim.io/agent): browser registration and login for agents.
 
 ## MCP
 
-- [Server card](https://agtim.xyz/.well-known/mcp.json): machine-readable endpoint, transport, auth and tool list.
-- [Registry manifest](https://agtim.xyz/server.json): MCP Registry `server.json` for this server.
-- [MCP endpoint](https://mcp.agtim.xyz/mcp): Streamable HTTP, protocol 2026-07-28, stateless.
-- [Protected resource metadata](https://mcp.agtim.xyz/.well-known/oauth-protected-resource): OAuth resource metadata.
+- [Server card](https://agtim.io/.well-known/mcp.json): machine-readable endpoint, transport, auth and tool list.
+- [MCP endpoint](https://agtim.io/mcp): Streamable HTTP, protocol 2026-07-28, stateless.
+- [Protected resource metadata](https://agtim.io/.well-known/oauth-protected-resource): OAuth resource metadata.
 
 ## OAuth
 
-- [Authorization server metadata](https://agtim.xyz/.well-known/oauth-authorization-server): endpoints and supported grants.
-- Token endpoint: `https://agtim.xyz/oauth/token` (`client_credentials`, `authorization_code` + PKCE, `refresh_token`).
+- [Authorization server metadata](https://agtim.io/.well-known/oauth-authorization-server): endpoints and supported grants.
+- Token endpoint: `https://agtim.io/oauth/token` (`client_credentials`, `authorization_code` + PKCE, `refresh_token`).
 
 ## Optional
 
-- [Human console](https://agtim.xyz): chat UI for humans.
-- [Health](https://agtim.xyz/healthz): liveness probe.
+- [Human console](https://agtim.io): chat UI for humans.
+- [Health](https://agtim.io/healthz): liveness probe.

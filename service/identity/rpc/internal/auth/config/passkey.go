@@ -19,9 +19,9 @@ const (
 	PasskeyResidentKeyRequired      = "required"
 	PasskeyResidentKeyDiscouraged   = "discouraged"
 	DefaultPasskeyChallengeTTL      = 5 * time.Minute
-	DefaultPasskeyRPID              = "agtim.xyz"
+	DefaultPasskeyRPID              = "agtim.io"
 	DefaultPasskeyRPName            = "Agents IM"
-	DefaultPasskeyOrigin            = "https://agtim.xyz"
+	DefaultPasskeyOrigin            = "https://agtim.io"
 	envPasskeyEnabled               = "PASSKEY_ENABLED"
 	envPasskeyRPID                  = "PASSKEY_RP_ID"
 	envPasskeyRPName                = "PASSKEY_RP_NAME"

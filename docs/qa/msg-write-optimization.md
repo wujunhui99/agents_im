@@ -41,18 +41,18 @@ k3s       : v1.37.2+k3s1，单节点 control-plane
 ```bash
 # 1) 走业务接口：A 发起请求，B 回加即自动双向 accepted（friends.add_friend 里
 #    检测到反向 pending 会同时把两边置 accepted），或 B 直接 accept。
-curl -s -X POST https://agenticim.xyz/friends \
+curl -s -X POST https://agtim.io/friends \
   -H "Authorization: Bearer $TOKEN_A" -H 'Content-Type: application/json' \
   -d '{"friend_id":"<USER_B>"}'
-curl -s -X POST https://agenticim.xyz/friends \
+curl -s -X POST https://agtim.io/friends \
   -H "Authorization: Bearer $TOKEN_B" -H 'Content-Type: application/json' \
   -d '{"friend_id":"<USER_A>"}'
 # 或者（路径参数版）
-curl -s -X POST https://agenticim.xyz/friends/requests/<USER_A>/accept \
+curl -s -X POST https://agtim.io/friends/requests/<USER_A>/accept \
   -H "Authorization: Bearer $TOKEN_B"
 
 # 2) 校验生效：GET /friends/<对方id> 应返回 is_friend=true
-curl -s https://agenticim.xyz/friends/<USER_B> -H "Authorization: Bearer $TOKEN_A"
+curl -s https://agtim.io/friends/<USER_B> -H "Authorization: Bearer $TOKEN_A"
 
 # 3) 或直接用 friends.v1 EnsureFriendship（幂等，一步建立双向 accepted，仅内部/运维用）
 ```
@@ -664,7 +664,7 @@ insert into messages (...) values (...),(...) returning ...              -- 一�
 
 ```bash
 # 1) 压测（新增脚本，仅标准库）：场景/参数与 §7.1 对齐
-MSGLOAD_BASE_URL=https://agenticim.xyz MSGLOAD_TOKEN=$TOKEN_A \
+MSGLOAD_BASE_URL=https://agtim.io MSGLOAD_TOKEN=$TOKEN_A \
 MSGLOAD_GROUP_ID=$GROUP_ID MSGLOAD_CONCURRENCY=10 MSGLOAD_DURATION=10 \
 python3 scripts/load/msg_send_load.py
 
@@ -2481,7 +2481,7 @@ DATABASE_URL='postgres://agents_im:agents_im@127.0.0.1:55432/agents_im?sslmode=d
 修复：给媒体桶配置 CORS：
 
 ```
-AllowedOrigin: https://agtim.xyz, https://www.agtim.xyz, https://agenticim.xyz, http://localhost:5173, http://127.0.0.1:5173
+AllowedOrigin: https://agtim.io, https://agtim.io, https://agtim.io, http://localhost:5173, http://127.0.0.1:5173
 AllowedMethod: PUT, GET, HEAD, POST
 AllowedHeader: *
 ExposeHeader: ETag, x-cos-request-id
@@ -2490,7 +2490,7 @@ MaxAgeSeconds: 600
 
 验证（服务端 curl）：
 
-- OPTIONS 预检返回 `Access-Control-Allow-Origin: https://agtim.xyz`、`Allow-Methods: PUT,...`；
+- OPTIONS 预检返回 `Access-Control-Allow-Origin: https://agtim.io`、`Allow-Methods: PUT,...`；
 - 带 `x-amz-checksum-sha256` 的 PUT → 200；
 - `POST /media/uploads/{id}/complete` → 200。
 
@@ -2547,7 +2547,7 @@ MaxAgeSeconds: 600
 - MCP gateway（mcp-gateway:8090）：go-sdk v1.9.0、`Stateless: true`、仅 2026-07-28；8 个 tools；
 - 迁移 034（oauth_* + mcp_tool_calls，无 mcp_sessions）；
 - 组织（迁移 033）：organizations / organization_members / groups.org_id，默认上限 200，人类+Agent 同权；
-- ingress：`mcp.agtim.xyz` → mcp-gateway，`agtim.xyz/.well-known/oauth-*` 与 `/oauth` → oauth，`/organizations` → api-gateway；
+- ingress（issue #719 起）：`agtim.io/mcp` 与 `agtim.io/api/mail/v1` → mcp-gateway，`agtim.io/.well-known/oauth-protected-resource` → mcp-gateway，`agtim.io/.well-known/oauth-authorization-server` 与 `/oauth` → oauth，`/organizations` → api-gateway；旧 `mcp.agtim.xyz` 已退役；
 - Cloudflare：mcp host 加 tunnel 规则；HTTP-01 期间临时把 tunnel origin 切到 80，证书签发后切回 443；
 - 冒烟：OAuth client_credentials 换 token、server/discover、tools/list、tools/call（list_groups/list_contacts 返回 structuredContent）；组织创建/详情/列表正常。
 

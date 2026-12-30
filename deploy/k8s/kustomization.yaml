@@ -18,8 +18,11 @@ resources:
   - ingress.yaml
   - ingress-agtim.yaml
   - ingress-agtim-admin.yaml
+  - ingress-legacy-redirect.yaml
   - ingress-mcp-agtim.yaml
   - ingress-mail-agtim-io.yaml
+  # Browser same-origin /api (strip-api middleware) and api.agtim.xyz.
+  - api-host-prod.yaml
   - cert-manager-issuers.yaml
 configMapGenerator:
   - name: agents-im-etc

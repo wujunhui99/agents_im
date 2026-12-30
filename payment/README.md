@@ -119,7 +119,7 @@ amounts (see `docs/qa/credit-points-ui.md`).
 ## Kubernetes test deployment
 
 - `deploy/k8s/payment.yaml`: Deployment/Service/Ingress for `payment-bff`.
-- Public base URL: `https://agtim.xyz/payment-api` (Traefik strips `/payment-api`).
-- Webhook: `https://agtim.xyz/payment-api/api/payments/webhook`.
+- Public base URL: `https://agtim.io/payment-api` (Traefik strips `/payment-api`).
+- Webhook: `https://agtim.io/payment-api/api/payments/webhook`.
 - Secret: `waffo-pancake` in namespace `agents-im`.
 - Image: `ghcr.io/wujunhui99/agents_im/payment-bff:test1`.

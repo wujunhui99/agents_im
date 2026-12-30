@@ -114,8 +114,9 @@ pod becomes Ready.
 Root cause:
 
 - `Deployment/web` ran `replicas: 1` with `strategy: Recreate`.
-- `Service/web:80` is the `/` backend of **both** `agtim.xyz` (production) and
-  `uat.agtim.xyz` (UAT ingress), and also serves `/auth/{google,github}/complete`.
+- `Service/web:80` is the `/` backend of `agtim.io` (production, plus the old
+  `agtim.xyz` / `www.agtim.xyz` / `agenticim.xyz` / `www.agenticim.xyz` redirect hosts) and `uat.agtim.xyz` (UAT ingress),
+  and also serves `/auth/{google,github}/complete`.
 - On `kubectl set image deploy/web ...`, a template change or a config-only
   restart, `Recreate` deletes the only pod **before** the replacement is pulled,
   started and Ready. During that window the Service has no endpoints, so Traefik
@@ -180,7 +181,7 @@ one terminates.
 
 Shared-environment note: UAT and production share the same `web` Deployment and
 the same `web` image. A web release therefore changes the SPA at
-`https://agtim.xyz` and `https://uat.agtim.xyz` at the same time. The rolling
+`https://agtim.io` and `https://uat.agtim.xyz` at the same time. The rolling
 update removes the availability gap; it does not separate the two environments.
 
 Residual risks:
@@ -297,7 +298,7 @@ pod therefore never starts against a half-migrated schema.
 kubectl -n agents-im get endpoints <service> -w    # never 0 ready addresses
 kubectl -n agents-im rollout status deploy/<service> --timeout=180s
 kubectl -n agents-im get pods -l app=<service> -w    # 2 pods briefly, then 1
-while true; do curl -sS -o /dev/null -w '%{http_code}\n' https://agtim.xyz/healthz; sleep 1; done
+while true; do curl -sS -o /dev/null -w '%{http_code}\n' https://agtim.io/healthz; sleep 1; done
 ```
 
 ### Rollback

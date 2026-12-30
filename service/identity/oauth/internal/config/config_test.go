@@ -35,7 +35,7 @@ func TestNormalizeAndValidate(t *testing.T) {
 	if c.Port != 8089 || c.AccessTokenTTL != 3600 || c.Host != "0.0.0.0" {
 		t.Fatalf("defaults = %+v", c)
 	}
-	if c.WebBaseURL != "https://agtim.xyz" {
+	if c.WebBaseURL != "https://agtim.io" {
 		t.Fatalf("default WebBaseURL = %q", c.WebBaseURL)
 	}
 	if err := c.Validate(); err == nil {
@@ -68,7 +68,7 @@ func TestGoogleDefaultsAndDisabledByDefault(t *testing.T) {
 	if c.Google.Issuer != "https://accounts.google.com" {
 		t.Fatalf("Issuer = %q", c.Google.Issuer)
 	}
-	if c.Google.CompleteURL != "https://agtim.xyz/auth/google/complete" {
+	if c.Google.CompleteURL != "https://agtim.io/auth/google/complete" {
 		t.Fatalf("CompleteURL = %q", c.Google.CompleteURL)
 	}
 	if err := c.Validate(); err != nil {
@@ -108,8 +108,8 @@ func TestLoadProductionConfigEnablesGoogleFromEnv(t *testing.T) {
 		"REDIS_DB":             "0",
 		"GOOGLE_CLIENT_ID":     "google-client-id",
 		"GOOGLE_CLIENT_SECRET": "google-client-secret",
-		"GOOGLE_REDIRECT_URL":  "https://agtim.xyz/auth/google/callback",
-		"GOOGLE_COMPLETE_URL":  "https://agtim.xyz/auth/google/complete",
+		"GOOGLE_REDIRECT_URL":  "https://agtim.io/auth/google/callback",
+		"GOOGLE_COMPLETE_URL":  "https://agtim.io/auth/google/complete",
 	} {
 		t.Setenv(key, value)
 	}
@@ -125,10 +125,10 @@ func TestLoadProductionConfigEnablesGoogleFromEnv(t *testing.T) {
 	if !c.Google.Enabled() {
 		t.Fatal("Google login should be enabled when both credentials are set")
 	}
-	if c.Google.RedirectURL != "https://agtim.xyz/auth/google/callback" {
+	if c.Google.RedirectURL != "https://agtim.io/auth/google/callback" {
 		t.Fatalf("RedirectURL = %q", c.Google.RedirectURL)
 	}
-	if c.Google.CompleteURL != "https://agtim.xyz/auth/google/complete" {
+	if c.Google.CompleteURL != "https://agtim.io/auth/google/complete" {
 		t.Fatalf("CompleteURL = %q", c.Google.CompleteURL)
 	}
 	if len(c.UserRPC.Endpoints) != 1 || c.UserRPC.Endpoints[0] != "identity-rpc:9090" {
@@ -150,7 +150,7 @@ func TestGitHubDefaultsAndDisabledByDefault(t *testing.T) {
 	if c.GitHub.RedirectURL != DefaultGitHubRedirectURL {
 		t.Fatalf("RedirectURL = %q, want %q", c.GitHub.RedirectURL, DefaultGitHubRedirectURL)
 	}
-	if c.GitHub.CompleteURL != "https://agtim.xyz/auth/github/complete" {
+	if c.GitHub.CompleteURL != "https://agtim.io/auth/github/complete" {
 		t.Fatalf("CompleteURL = %q", c.GitHub.CompleteURL)
 	}
 	if err := c.Validate(); err != nil {
@@ -195,12 +195,12 @@ func TestLoadProductionConfigEnablesBothSocialLoginsFromEnv(t *testing.T) {
 		"REDIS_DB":             "0",
 		"GOOGLE_CLIENT_ID":     "google-client-id",
 		"GOOGLE_CLIENT_SECRET": "google-client-secret",
-		"GOOGLE_REDIRECT_URL":  "https://agtim.xyz/auth/google/callback",
-		"GOOGLE_COMPLETE_URL":  "https://agtim.xyz/auth/google/complete",
+		"GOOGLE_REDIRECT_URL":  "https://agtim.io/auth/google/callback",
+		"GOOGLE_COMPLETE_URL":  "https://agtim.io/auth/google/complete",
 		"GITHUB_CLIENT_ID":     "github-client-id",
 		"GITHUB_CLIENT_SECRET": "github-client-secret",
-		"GITHUB_REDIRECT_URL":  "https://agtim.xyz/auth/github/callback",
-		"GITHUB_COMPLETE_URL":  "https://agtim.xyz/auth/github/complete",
+		"GITHUB_REDIRECT_URL":  "https://agtim.io/auth/github/callback",
+		"GITHUB_COMPLETE_URL":  "https://agtim.io/auth/github/complete",
 	} {
 		t.Setenv(key, value)
 	}
@@ -216,10 +216,10 @@ func TestLoadProductionConfigEnablesBothSocialLoginsFromEnv(t *testing.T) {
 	if !c.Google.Enabled() || !c.GitHub.Enabled() {
 		t.Fatalf("both social logins should be enabled: google=%v github=%v", c.Google.Enabled(), c.GitHub.Enabled())
 	}
-	if c.GitHub.RedirectURL != "https://agtim.xyz/auth/github/callback" {
+	if c.GitHub.RedirectURL != "https://agtim.io/auth/github/callback" {
 		t.Fatalf("GitHub RedirectURL = %q", c.GitHub.RedirectURL)
 	}
-	if c.GitHub.CompleteURL != "https://agtim.xyz/auth/github/complete" {
+	if c.GitHub.CompleteURL != "https://agtim.io/auth/github/complete" {
 		t.Fatalf("GitHub CompleteURL = %q", c.GitHub.CompleteURL)
 	}
 }

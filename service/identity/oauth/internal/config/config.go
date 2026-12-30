@@ -13,11 +13,11 @@ import (
 )
 
 // DefaultGoogleRedirectURL is the browser callback registered in Google Console.
-const DefaultGoogleRedirectURL = "https://agtim.xyz/auth/google/callback"
+const DefaultGoogleRedirectURL = "https://agtim.io/auth/google/callback"
 
 // DefaultGitHubRedirectURL is the browser callback registered in the GitHub
 // OAuth App.
-const DefaultGitHubRedirectURL = "https://agtim.xyz/auth/github/callback"
+const DefaultGitHubRedirectURL = "https://agtim.io/auth/github/callback"
 
 // Config is the YAML config of the oauth service (service/identity/oauth).
 type Config struct {
@@ -76,7 +76,7 @@ type GoogleOIDCConfig struct {
 	ClientID     string `json:",optional"`
 	ClientSecret string `json:",optional"`
 	// RedirectURL must exactly match an Authorized redirect URI in Google
-	// Console (https://agtim.xyz/auth/google/callback by default).
+	// Console (https://agtim.io/auth/google/callback by default).
 	RedirectURL string `json:",optional"`
 	// Issuer is the OIDC discovery base; testing points this at httptest.
 	Issuer string `json:",optional"`
@@ -97,7 +97,7 @@ type GitHubOAuthConfig struct {
 	ClientID     string `json:",optional"`
 	ClientSecret string `json:",optional"`
 	// RedirectURL must exactly match the callback URL registered in the GitHub
-	// OAuth App (https://agtim.xyz/auth/github/callback by default).
+	// OAuth App (https://agtim.io/auth/github/callback by default).
 	RedirectURL string `json:",optional"`
 	// CompleteURL is the SPA page the callback redirects to. Empty derives
 	// <redirect-origin>/auth/github/complete.
@@ -129,7 +129,7 @@ func (c Config) Normalize() Config {
 	c.IssuerURL = strings.TrimRight(strings.TrimSpace(c.IssuerURL), "/")
 	c.ResourceURL = strings.TrimRight(strings.TrimSpace(c.ResourceURL), "/")
 	if strings.TrimSpace(c.WebBaseURL) == "" {
-		c.WebBaseURL = "https://agtim.xyz"
+		c.WebBaseURL = "https://agtim.io"
 	}
 	c.WebBaseURL = strings.TrimRight(strings.TrimSpace(c.WebBaseURL), "/")
 	if c.AccessTokenTTL <= 0 {

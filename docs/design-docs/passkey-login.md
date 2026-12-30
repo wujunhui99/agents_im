@@ -130,16 +130,16 @@ ConfigMap `agents-im-config` / 环境变量（默认关闭）：
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
 | `PASSKEY_ENABLED` | `false` | 未验证环境不得默认开启 |
-| `PASSKEY_RP_ID` | `agtim.xyz` | 裸域名，不含 scheme/port/path |
+| `PASSKEY_RP_ID` | `agtim.io` | 裸域名，不含 scheme/port/path |
 | `PASSKEY_RP_NAME` | `Agents IM` | 认证器展示名 |
-| `PASSKEY_ORIGINS` | `https://agtim.xyz` | 逗号分隔，必须 https（localhost 例外）且匹配 RP ID |
+| `PASSKEY_ORIGINS` | `https://agtim.io` | 逗号分隔，必须 https（localhost 例外）且匹配 RP ID |
 | `PASSKEY_CHALLENGE_TTL` | `5m` | 限制在 30s–15m |
 | `PASSKEY_REQUIRE_USER_VERIFICATION` | `preferred` | `preferred`/`required`/`discouraged` |
 | `PASSKEY_RESIDENT_KEY` | `preferred` | `preferred`/`required`/`discouraged` |
 
 环境矩阵：
 
-- production：ConfigMap 默认值，`PASSKEY_ENABLED=false`，RP `agtim.xyz`。
+- production：ConfigMap 设置 `PASSKEY_RP_ID=agtim.io`、`PASSKEY_ORIGINS=https://agtim.io`，RP `agtim.io`。
 - UAT：`deploy/k8s/uat.yaml` 的 `identity-rpc-uat` 覆盖
   `PASSKEY_RP_ID=uat.agtim.xyz`、`PASSKEY_ORIGINS=https://uat.agtim.xyz`，
   `PASSKEY_ENABLED=false`；`api-gateway-uat` 同样保持 false。

@@ -15,7 +15,7 @@
 生产环境测试地址：
 
 ```text
-https://agenticim.xyz/
+https://agtim.io/
 ```
 
 > 注意：所有测试账号密码、JWT token、服务器连接信息、数据库连接信息均不得写入本文档；如需记录统一使用 `[REDACTED]`。
@@ -52,7 +52,7 @@ WebSocket:
 目前优先怀疑链路：
 
 ```text
-browser wss://agenticim.xyz/ws
+browser wss://agtim.io/ws
   -> ingress / reverse proxy WebSocket Upgrade
   -> gateway-ws service / pod
   -> gateway connection registry
@@ -111,7 +111,7 @@ http://127.0.0.1:5173/
 1. 打开生产环境：
 
    ```text
-   https://agenticim.xyz/
+   https://agtim.io/
    ```
 
 2. 准备两个相互可发送单聊消息的测试用户：
@@ -134,7 +134,7 @@ http://127.0.0.1:5173/
 3. 确认 B 页面尝试连接：
 
    ```text
-   wss://agenticim.xyz/ws?token=[REDACTED]
+   wss://agtim.io/ws?token=[REDACTED]
    ```
 
    或等价的生产 WebSocket 地址。
@@ -221,7 +221,7 @@ docs/qa/evidence/ws-live-push-<timestamp>/
 该脚本只用于说明检查点；执行时不得把 token 输出到日志。
 
 ```js
-// 在 https://agenticim.xyz/ 页面同源上下文执行。
+// 在 https://agtim.io/ 页面同源上下文执行。
 // 账号密码/token 必须脱敏，不得写入文档。
 
 const ws = new WebSocket(`wss://${location.host}/ws?token=${encodeURIComponent(B_TOKEN)}`);
@@ -259,7 +259,7 @@ await fetch('/conversations/seqs?conversationIds=', {
 
 ### A. WebSocket 连接
 
-- [ ] 生产页面从 HTTPS 下连接的是 `wss://agenticim.xyz/ws?...`，不是 `ws://`。
+- [ ] 生产页面从 HTTPS 下连接的是 `wss://agtim.io/ws?...`，不是 `ws://`。
 - [ ] 浏览器 Network 中 `/ws` 状态为 101 Switching Protocols 或等价成功 WS 连接。
 - [ ] B 端 WebSocket 不再出现 close code `1006`。
 - [ ] B 端连接后能收到 `connected` 或等价握手事件。
@@ -300,7 +300,7 @@ await fetch('/conversations/seqs?conversationIds=', {
 - [ ] B WebSocket 仍 close `1006`。
 - [ ] B WebSocket 只收到 `connected`，收不到 `message_received`。
 - [ ] HTTP 历史能看到消息，但实时 UI 不更新。
-- [ ] 修复只在本地可用，生产 `https://agenticim.xyz/` 不可用。
+- [ ] 修复只在本地可用，生产 `https://agtim.io/` 不可用。
 
 ## 排查优先级
 

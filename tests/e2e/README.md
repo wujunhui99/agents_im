@@ -32,7 +32,7 @@ Production:
 
 ```bash
 AGENTS_IM_E2E_TARGET=production \
-AGENTS_IM_E2E_BASE_URL=https://agenticim.xyz \
+AGENTS_IM_E2E_BASE_URL=https://agtim.io \
 NODE_PATH=/tmp/ws-e2e-run/node_modules \
 node tests/e2e/ws_live_push_regression.mjs
 ```
@@ -50,7 +50,7 @@ Evidence mode allows known live-push regression classifications to exit zero whi
 
 ```bash
 AGENTS_IM_E2E_TARGET=production \
-AGENTS_IM_E2E_BASE_URL=https://agenticim.xyz \
+AGENTS_IM_E2E_BASE_URL=https://agtim.io \
 AGENTS_IM_E2E_ALLOW_REPRO_FAILURE=1 \
 NODE_PATH=/tmp/ws-e2e-run/node_modules \
 node tests/e2e/ws_live_push_regression.mjs
@@ -68,7 +68,7 @@ Production:
 
 ```bash
 AGENTS_IM_E2E_TARGET=production \
-AGENTS_IM_E2E_BASE_URL=https://agenticim.xyz \
+AGENTS_IM_E2E_BASE_URL=https://agtim.io \
 NODE_PATH=/tmp/ws-e2e-run/node_modules \
 node tests/e2e/ws_bidirectional_send_regression.mjs
 ```
@@ -99,7 +99,7 @@ Production:
 
 ```bash
 AGENTS_IM_E2E_TARGET=production \
-AGENTS_IM_E2E_BASE_URL=https://agenticim.xyz \
+AGENTS_IM_E2E_BASE_URL=https://agtim.io \
 NODE_PATH=/tmp/ws-e2e-run/node_modules \
 node tests/e2e/image_message_regression.mjs
 ```
@@ -130,7 +130,7 @@ Production:
 
 ```bash
 AGENTS_IM_E2E_TARGET=production \
-AGENTS_IM_E2E_BASE_URL=https://agenticim.xyz \
+AGENTS_IM_E2E_BASE_URL=https://agtim.io \
 node tests/e2e/group_chat_regression.mjs
 ```
 
@@ -160,7 +160,7 @@ Production:
 
 ```bash
 AGENTS_IM_E2E_TARGET=production \
-AGENTS_IM_E2E_BASE_URL=https://agenticim.xyz \
+AGENTS_IM_E2E_BASE_URL=https://agtim.io \
 node tests/e2e/auth_register_login_regression.mjs
 ```
 
@@ -176,7 +176,7 @@ Evidence mode allows the known `login-invalid-after-register` classification to 
 
 ```bash
 AGENTS_IM_E2E_TARGET=production \
-AGENTS_IM_E2E_BASE_URL=https://agenticim.xyz \
+AGENTS_IM_E2E_BASE_URL=https://agtim.io \
 AGENTS_IM_E2E_ALLOW_REPRO_FAILURE=1 \
 node tests/e2e/auth_register_login_regression.mjs
 ```
@@ -200,7 +200,7 @@ Production:
 
 ```bash
 AGENTS_IM_E2E_TARGET=production \
-AGENTS_IM_E2E_BASE_URL=https://agenticim.xyz \
+AGENTS_IM_E2E_BASE_URL=https://agtim.io \
 node tests/e2e/avatar_upload_visibility_regression.mjs
 ```
 

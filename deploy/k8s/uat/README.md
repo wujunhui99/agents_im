@@ -70,7 +70,7 @@ changed workload when possible.
 
 UAT does **not** have its own frontend workload. `uat.agtim.xyz/` (and
 `/auth/{google,github}/complete`) is served by the same `Deployment/web` and the
-same `web` image as production `agtim.xyz`.
+same `web` image as production `agtim.io`.
 
 Consequences:
 
@@ -160,7 +160,7 @@ kubectl -n agents-im set env deploy/oauth-uat GOOGLE_FETCH_PROXY- GOOGLE_FETCH_S
 
 Production uses its own OAuth client
 (`771247481758-l3p445ff8pb0o9vmqn9ngpbra3vth4tu.apps.googleusercontent.com`) with
-redirect URI `https://agtim.xyz/auth/google/callback`. Both redirect URIs must
+redirect URI `https://agtim.io/auth/google/callback`. Both redirect URIs must
 exist in the corresponding Google Cloud Console client. If Google shows
 `redirect_uri_mismatch`, add the exact URI there; this repository cannot change
 Google Console.
@@ -169,7 +169,7 @@ Verify after rollout (expect `302` and a `Location` on `accounts.google.com`):
 
 ```bash
 curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' https://uat.agtim.xyz/auth/google/start
-curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' https://agtim.xyz/auth/google/start
+curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' https://agtim.io/auth/google/start
 ```
 
 The oauth service logs the real provider error, keyed by the response

@@ -5,7 +5,7 @@ import path from 'node:path';
 import process from 'node:process';
 
 const DEFAULT_OUTPUT_ROOT = '/tmp/agents-im-avatar-upload-e2e';
-const DEFAULT_PRODUCTION_BASE_URL = 'https://agenticim.xyz';
+const DEFAULT_PRODUCTION_BASE_URL = 'https://agtim.io';
 const DEFAULT_LOCAL_BASE_URL = 'http://127.0.0.1:5173';
 const PNG_1X1 = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=',

@@ -395,7 +395,7 @@ spec:
   #
   # `Recreate` here used to delete the only pod before the replacement could
   # pull, start and pass readiness. Service/web then had zero endpoints and
-  # Traefik answered `no available server` for uat.agtim.xyz and agtim.xyz
+  # Traefik answered `no available server` for uat.agtim.xyz and agtim.io
   # until the new pod became Ready. Both hosts share this single Deployment.
   #
   # replicas stays 1 (small single node); maxSurge only runs a second pod for

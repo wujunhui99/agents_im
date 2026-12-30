@@ -3,9 +3,9 @@ Host: 0.0.0.0
 Port: 8090
 
 # MCP 资源 origin：RFC 9728 `resource` 与 access token 的 aud。
-PublicURL: https://mcp.agtim.xyz
+PublicURL: https://agtim.io
 # 授权服务器：access token 的 iss，与 deploy/k8s/etc/oauth.yaml 的 IssuerURL 一致。
-IssuerURL: https://agtim.xyz
+IssuerURL: https://agtim.io
 
 # 只用于 tools/call 审计（mcp_tool_calls）与 access token 撤销查询（oauth_tokens）。
 DataSource: ${DATABASE_URL}

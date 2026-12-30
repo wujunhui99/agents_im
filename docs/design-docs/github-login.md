@@ -24,9 +24,9 @@
 ## 2. GitHub OAuth App 配置（需要 lead 操作）
 
 1. GitHub → Settings → Developer settings → **OAuth Apps** → New OAuth App；
-   - Homepage URL：`https://agtim.xyz`
+   - Homepage URL：`https://agtim.io`
    - Authorization callback URL（逐字节匹配）：
-     - 生产：`https://agtim.xyz/auth/github/callback`
+     - 生产：`https://agtim.io/auth/github/callback`
      - 本地：`http://localhost:5173/auth/github/callback`
        （Vite 把 `/auth/github/*` 代理到 oauth:8089）
 2. 生成 Client secret。
@@ -35,8 +35,8 @@
    - `GITHUB_CLIENT_SECRET` → `agents-im-secrets`
      （示例键见 `deploy/k8s/secrets.example.yaml`）；
    - `GITHUB_REDIRECT_URL` → configmap，默认
-     `https://agtim.xyz/auth/github/callback`；
-   - `GITHUB_COMPLETE_URL` 可选，默认 `https://agtim.xyz/auth/github/complete`。
+     `https://agtim.io/auth/github/callback`；
+   - `GITHUB_COMPLETE_URL` 可选，默认 `https://agtim.io/auth/github/complete`。
    `deploy/k8s/etc/oauth.yaml` 只负责把这些 env 映射到 `GitHub:` 配置节。
 
 未配置 `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` 时，三个 `/auth/github/*`
@@ -195,7 +195,7 @@ GitHub:
 configmap（公开值）：`GITHUB_CLIENT_ID`、`GITHUB_REDIRECT_URL`、`GITHUB_COMPLETE_URL`；
 secret：`GITHUB_CLIENT_SECRET`。
 
-Ingress（`agtim.xyz`、`agenticim.xyz` 两个 web host 都要）：
+Ingress（`agtim.io` 主 host 提供；旧 `agtim.xyz` / `www.agtim.xyz` / `agenticim.xyz` / `www.agenticim.xyz` 只做 301 跳转到 `agtim.io`）：
 
 - `/auth/github/start`、`/auth/github/callback`、`/auth/github/exchange`（Exact）→ `oauth:8089`
 - `/auth/github/complete`（Prefix）→ `web:80`
@@ -283,8 +283,9 @@ complete 页成功/失败/缺 code 与错误文案。
   “看起来权限更小”而省略，否则拿不到私有 primary email。
 - **state 存储**：每条 `/auth/github/start` 写一条 10 分钟 TTL 的 Redis key；
   恶意刷接口可占用 Redis 内存，生产依赖边缘/WAF 限流。
-- **多域名**：`GITHUB_REDIRECT_URL` 只能指向一个主域名；从 `agenticim.xyz` 发起会
-  落到 `agtim.xyz` 完成登录，需要在 GitHub OAuth App 中把两个域名都加入
-  callback 白名单（或统一跳转主域名）。
+- **多域名**：`GITHUB_REDIRECT_URL` 只能指向一个主域名 `https://agtim.io`；
+  旧 `agtim.xyz` / `www.agtim.xyz` / `agenticim.xyz` / `www.agenticim.xyz` 只做 301 跳转。上线时需在 GitHub OAuth App
+  把 Authorization callback URL 更新为 `https://agtim.io/auth/github/callback`
+  （Homepage URL 同步为 `https://agtim.io`）。
 - **GitHub Enterprise**：provider 的 `AuthorizeURL` / `TokenURL` / `APIBaseURL`
   可覆盖；当前未从环境变量暴露，如需支持再补配置。

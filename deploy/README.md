@@ -73,28 +73,28 @@ EXTERNAL_MIDDLEWARE=1 ADMIN_BOOTSTRAP_PASSWORD='[REDACTED]' ./scripts/bootstrap-
 
 生产入口：
 
-- User Web：`https://agenticim.xyz/`
+- User Web / Browser API / OAuth：`https://agtim.io/`（旧 `agtim.xyz`、`www.agtim.xyz`、`agenticim.xyz`、`www.agenticim.xyz` 永久 301 到 `https://agtim.io`）
+- Agent Mail：`https://mail.agtim.io/`（独立 mail-web SPA + 同源 `/api`，保持不变）
+- MCP：`https://agtim.io/mcp`（Streamable HTTP）
+- Agent Mail REST：`https://agtim.io/api/mail/v1`
+- OAuth issuer：`https://agtim.io`；protected resource metadata：`https://agtim.io/.well-known/oauth-protected-resource`
+- 旧 MCP host `mcp.agtim.xyz` 已退役（不再配置 TLS/路由）
 - Management System：`https://ms.agenticim.xyz/`
 - Grafana：`https://grafana.agenticim.xyz/`（仅 Loki 日志查询）
 - 日志入口：`https://ms.agenticim.xyz/observability/logs`（302 到 Grafana Explore）
 - RustFS Console：`https://rustfs.agenticim.xyz/rustfs/console/`（集群内 RustFS 保留时；迁 COS 后该入口可删除）
 
-Ingress 路由要点：
+Ingress 路由要点（issue #719）：
 
-路由事实源是 `deploy/k8s/ingress.yaml`；下列内容只作排查入口概览。
+路由事实源是 `deploy/k8s/ingress.yaml`、`ingress-agtim.yaml`、`ingress-mcp-agtim.yaml`、
+`api-host-prod.yaml`、`ingress-legacy-redirect.yaml` 与 `ingress-mail-agtim-io.yaml`；下列内容只作排查入口概览。
 
-- `agenticim.xyz` / `ms.agenticim.xyz` 的 HTTP 入口必须永久跳转到 HTTPS，并对浏览器响应 HSTS。浏览器 WebSocket 使用 query token，禁止让用户页面停留在 `http://agenticim.xyz` 后生成明文 `ws://agenticim.xyz/ws?token=[REDACTED]`。
-- `/auth` -> `auth-api`
-- `/me`、`/users`、`/accounts` -> `user-api`
-- `/friends` -> `friends-api`
-- `/groups` -> `groups-api`
-- `/messages`、`/conversations`、`/api/feedback` -> `msg-api`
-- `/ws` -> `msg-gateway`；其余 API 路径 -> `api-gateway`
-- `/media` -> `media-api`
-- `/agents-im-media` -> `agents-im-oss`（S3-compatible object API，RustFS）
-- `rustfs.agenticim.xyz/` -> `oss:9001`（RustFS Console）
-- `/admin/*`、`/api/admin/*`、`/api/feedback` -> `admin-api`
-- `/` -> `web`
+- 所有公网 HTTP 入口必须永久跳转到 HTTPS，并对浏览器响应 HSTS。浏览器 WebSocket 使用 query token，禁止让用户页面停留在 `http://agtim.io` 后生成明文 `ws://agtim.io/ws?token=[REDACTED]`。
+- `agtim.io`：`/` -> `web`；`/ws` -> `msg-gateway`；`/mcp`、`/api/mail/v1`、`/.well-known/oauth-protected-resource` -> `mcp-gateway`；`/internal/inbound` -> `mailbox`；`/oauth`、`/.well-known/oauth-authorization-server`、`/auth/{google,github}/*` -> `oauth`；其余 `/auth`、`/me`、`/users`、`/friends`、`/groups`、`/messages`、`/conversations`、`/organizations`、`/media`、`/admin/*`、`/healthz`、`/readyz`、`/features` -> `api-gateway`；`/credit` -> `credit`。
+- `agtim.io/api`（`strip-api` 中间件）-> `api-gateway`；`/api/credit` -> `credit`；`/payment-api` -> `payment-bff`。
+- `mail.agtim.io`：`/` -> `web`（mail SPA）、`/api` -> `api-gateway`、`/api/mailpay` -> `mailpay`（保留不变）。
+- 旧 web host `agtim.xyz` / `www.agtim.xyz` / `agenticim.xyz` / `www.agenticim.xyz`：ingress 全部落到 `web`，由 nginx Host 分支返回 `301 https://agtim.io$request_uri`；TLS 证书继续由 cert-manager 维护。
+- 管理/旧 admin host（`ms.agtim.xyz`、`ms.agenticim.xyz`、`admin.agtim.xyz`、`admin.agenticim.xyz`、`api.agtim.xyz`、`uat.agtim.xyz`）保持原有入口。
 
 Observability：
 
