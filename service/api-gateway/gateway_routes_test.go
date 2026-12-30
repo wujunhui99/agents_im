@@ -168,6 +168,10 @@ var expectedEndpoints = []string{
 	"GET /conversations/seqs",
 	"POST /conversations/:conversation_id/read",
 	"POST /feedback",
+	"GET /agent/conversations/seqs",
+	"GET /agent/conversations/:conversation_id/messages",
+	"POST /agent/messages",
+	"POST /agent/conversations/:conversation_id/read",
 	"POST /media/uploads",
 	"POST /media/uploads/:media_id/complete",
 	"GET /media/:media_id/download-url",
@@ -369,6 +373,35 @@ func TestAdminConfigRoutesAreReadOnlyAndAdminOnly(t *testing.T) {
 		}
 		if !route.Auth.Required || len(route.Auth.Roles) != 1 || route.Auth.Roles[0] != "admin" {
 			t.Fatalf("route %s auth = %+v, want required admin", id, route.Auth)
+		}
+	}
+}
+
+func TestAgentChatRoutesRequireAuthAndUseRegisteredHandlers(t *testing.T) {
+	table := loadDefaultTable(t)
+	want := map[string]struct {
+		method  string
+		path    string
+		handler string
+	}{
+		"agent-conversation-seqs":     {http.MethodGet, "/agent/conversations/seqs", "msg.agent_get_conversation_seqs"},
+		"agent-conversation-messages": {http.MethodGet, "/agent/conversations/:conversation_id/messages", "msg.agent_pull_messages"},
+		"agent-send-message":          {http.MethodPost, "/agent/messages", "msg.agent_send_message"},
+		"agent-conversation-read":     {http.MethodPost, "/agent/conversations/:conversation_id/read", "msg.agent_mark_conversation_as_read"},
+	}
+	for id, expected := range want {
+		route, ok := table.Route(id)
+		if !ok {
+			t.Fatalf("route %s missing", id)
+		}
+		if route.Method != expected.method || route.Path != expected.path {
+			t.Fatalf("route %s = %s %s, want %s %s", id, route.Method, route.Path, expected.method, expected.path)
+		}
+		if route.Kind != routes.KindHandler || route.Handler != expected.handler {
+			t.Fatalf("route %s kind/handler = %s/%s, want handler/%s", id, route.Kind, route.Handler, expected.handler)
+		}
+		if !route.Auth.Required || len(route.Auth.Roles) != 0 {
+			t.Fatalf("route %s auth = %+v, want authenticated without role restriction", id, route.Auth)
 		}
 	}
 }

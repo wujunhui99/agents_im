@@ -526,9 +526,41 @@ Response:
   "hasReadSeq": 10,
   "maxSeq": 10,
   "unreadCount": 0,
-  "updated": true
+"updated": true
 }
 ```
+
+### Paired-Agent chat API (issue #720)
+
+The human BFF exposes the paired Agent's conversations for the web app's Agent mode.
+All four routes require a human bearer token (Agent tokens are rejected with 403
+`FORBIDDEN` / `human account required`) and resolve the paired Agent server-side from
+the authenticated human's account email through identity-rpc, using the same same-email
+pairing rule as the mail BFF. A client-supplied Agent id is never trusted, and a human
+with no paired Agent gets an explicit 403 `FORBIDDEN` (`no paired agent found for this
+human account`) instead of an empty fake result.
+
+```text
+GET  /agent/conversations/seqs
+GET  /agent/conversations/:conversation_id/messages
+POST /agent/messages
+POST /agent/conversations/:conversation_id/read
+```
+
+- Query, request and response shapes are identical to the corresponding human route
+  (`GET /conversations/seqs`, `GET /conversations/:conversation_id/messages`,
+  `POST /messages`, `POST /conversations/:conversation_id/read`).
+- Every read/seq-state/read-mark call is performed with the resolved paired Agent as the
+  msg-rpc user. Conversation ids must be explicit `single:<a>:<b>` or `group:<id>`; opaque
+  or malformed ids are rejected (400), a single-chat id must include the paired Agent
+  (403 `FORBIDDEN` when foreign), and group membership is enforced by msg-rpc's
+  conversation access checker through groups-rpc with the paired Agent as requester.
+- `POST /agent/messages` persists the sender as the paired Agent's internal account id
+  and sets `message_origin=human` because the human is operating as the paired Agent in
+  the Agent's original conversation. The body's optional `senderId` may only be the paired
+  Agent's internal or public id; `messageOrigin` and all agent metadata fields remain
+  rejected by the HTTP entry, so a client cannot override the origin. Existing human sends
+  and Agent/MCP sends are unchanged (Agent/MCP sends remain `message_origin=ai`).
 
 ## Event contract for future parallel work
 

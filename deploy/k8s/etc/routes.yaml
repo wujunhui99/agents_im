@@ -453,6 +453,32 @@ routes:
     kind: handler
     handler: msg.create_feedback
 
+  # ---- paired-Agent chat (issue #720) ----
+  # Human token only; paired Agent is resolved server-side from the human.
+  - id: agent-conversation-seqs
+    method: GET
+    path: /agent/conversations/seqs
+    kind: handler
+    handler: msg.agent_get_conversation_seqs
+
+  - id: agent-conversation-messages
+    method: GET
+    path: /agent/conversations/:conversation_id/messages
+    kind: handler
+    handler: msg.agent_pull_messages
+
+  - id: agent-send-message
+    method: POST
+    path: /agent/messages
+    kind: handler
+    handler: msg.agent_send_message
+
+  - id: agent-conversation-read
+    method: POST
+    path: /agent/conversations/:conversation_id/read
+    kind: handler
+    handler: msg.agent_mark_conversation_as_read
+
   # ---- media ----
   - id: media-create-upload
     method: POST
