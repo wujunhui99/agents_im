@@ -6,12 +6,9 @@ package msg
 import (
 	"context"
 
-	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/ctxuser"
-	"github.com/wujunhui99/agents_im/pkg/rpcerror"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/svc"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/types"
-	msgpb "github.com/wujunhui99/agents_im_protocol/msg/v1"
 
 	"github.com/zeromicro/go-zero/core/logx"
 )
@@ -35,24 +32,5 @@ func (l *MarkConversationAsReadLogic) MarkConversationAsRead(req *types.MarkConv
 	if err != nil {
 		return nil, err
 	}
-
-	result, err := l.svcCtx.MsgRPC.MarkConversationAsRead(l.ctx, &msgpb.MarkConversationAsReadRequest{
-		UserId:         userID,
-		ConversationId: req.ConversationID,
-		HasReadSeq:     req.HasReadSeq,
-	})
-	if err != nil {
-		return nil, rpcerror.FromStatus(err)
-	}
-	return &types.MarkConversationAsReadResp{
-		Code:    string(apperror.CodeOK),
-		Message: "ok",
-		Data: types.MarkConversationAsReadData{
-			ConversationID: result.GetConversationId(),
-			HasReadSeq:     result.GetHasReadSeq(),
-			MaxSeq:         result.GetMaxSeq(),
-			UnreadCount:    result.GetUnreadCount(),
-			Updated:        result.GetUpdated(),
-		},
-	}, nil
+	return markConversationAsReadForUser(l.ctx, l.svcCtx, userID, req)
 }

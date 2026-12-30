@@ -170,6 +170,12 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 		{"msg.get_conversation_seqs", msg.GetConversationSeqsHandler(msgCtx)},
 		{"msg.mark_conversation_as_read", msg.MarkConversationAsReadHandler(msgCtx)},
 		{"msg.create_feedback", msg.CreateFeedbackHandler(msgCtx)},
+		// paired-Agent chat (issue #720): human token only, paired Agent resolved
+		// server-side; sends persist sender=paired Agent with message_origin=human.
+		{"msg.agent_get_conversation_seqs", msg.AgentGetConversationSeqsHandler(msgCtx)},
+		{"msg.agent_pull_messages", msg.AgentPullMessagesHandler(msgCtx)},
+		{"msg.agent_send_message", msg.AgentSendMessageHandler(msgCtx)},
+		{"msg.agent_mark_conversation_as_read", msg.AgentMarkConversationAsReadHandler(msgCtx)},
 
 		// admin domain (the handler chain enforces the admin account gate).
 		{"admin.dashboard", admin.DashboardHandler(adminCtx)},

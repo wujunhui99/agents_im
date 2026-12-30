@@ -114,6 +114,10 @@ func run(configFile string) {
 	if err != nil {
 		log.Fatalf("build msg api context: %v", err)
 	}
+	// Agent-scoped chat resolves the human's paired Agent through identity-rpc
+	// (same-email pairing); reuse the already-built identity clients.
+	msgCtx.Users = userCtx.UserRPC
+	msgCtx.Accounts = userCtx.AccountDirectory
 	adminCtx, err := adminsvc.NewServiceContext(c.Admin, httpAuth)
 	if err != nil {
 		log.Fatalf("build admin api context: %v", err)
