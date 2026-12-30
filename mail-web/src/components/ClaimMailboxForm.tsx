@@ -24,68 +24,68 @@ export function ClaimMailboxForm({
   const [prefix, setPrefix] = useState('');
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-	const [success, setSuccess] = useState<string | null>(null);
-	const [pending, setPending] = useState(false);
-	const [domains, setDomains] = useState<string[]>([]);
-	const [domain, setDomain] = useState('');
-	const [domainsLoading, setDomainsLoading] = useState(true);
-	const [domainsError, setDomainsError] = useState<string | null>(null);
-	const [domainsAttempt, setDomainsAttempt] = useState(0);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const [domains, setDomains] = useState<string[]>([]);
+  const [domain, setDomain] = useState('');
+  const [domainsLoading, setDomainsLoading] = useState(true);
+  const [domainsError, setDomainsError] = useState<string | null>(null);
+  const [domainsAttempt, setDomainsAttempt] = useState(0);
 
-	useEffect(() => {
-		let cancelled = false;
-		setDomainsLoading(true);
-		setDomainsError(null);
-		api
-			.getDomains(agent.agent_id)
-			.then((result) => {
-				if (cancelled) {
-					return;
-				}
-				const available = (result?.domains ?? []).filter(
-					(item) => typeof item === 'string' && item.trim() !== '',
-				);
-				if (available.length === 0) {
-					throw new Error('服务未返回可用的邮箱后缀，请稍后重试。');
-				}
-				setDomains(available);
-				setDomain((previous) => {
-					if (previous && available.includes(previous)) {
-						return previous;
-					}
-					const preferred = result.default_domain?.trim();
-					return preferred && available.includes(preferred) ? preferred : available[0];
-				});
-			})
-			.catch((error: unknown) => {
-				if (cancelled || isAuthFailureError(error)) {
-					return;
-				}
-				setDomains([]);
-				setDomainsError(describeGenericError(error, '无法加载可用的邮箱后缀，请稍后重试。'));
-			})
-			.finally(() => {
-				if (!cancelled) {
-					setDomainsLoading(false);
-				}
-			});
-		return () => {
-			cancelled = true;
-		};
-	}, [api, agent.agent_id, domainsAttempt]);
+  useEffect(() => {
+    let cancelled = false;
+    setDomainsLoading(true);
+    setDomainsError(null);
+    api
+      .getDomains(agent.agent_id)
+      .then((result) => {
+        if (cancelled) {
+          return;
+        }
+        const available = (result?.domains ?? []).filter(
+          (item) => typeof item === 'string' && item.trim() !== '',
+        );
+        if (available.length === 0) {
+          throw new Error('服务未返回可用的邮箱后缀，请稍后重试。');
+        }
+        setDomains(available);
+        setDomain((previous) => {
+          if (previous && available.includes(previous)) {
+            return previous;
+          }
+          const preferred = result.default_domain?.trim();
+          return preferred && available.includes(preferred) ? preferred : available[0];
+        });
+      })
+      .catch((error: unknown) => {
+        if (cancelled || isAuthFailureError(error)) {
+          return;
+        }
+        setDomains([]);
+        setDomainsError(describeGenericError(error, '无法加载可用的邮箱后缀，请稍后重试。'));
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setDomainsLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, agent.agent_id, domainsAttempt]);
 
   const outOfQuota = quota !== null && quota.available_quantity <= 0;
   const totalQuota = quota ? quota.base_quantity + quota.purchased_quantity : null;
 
-	const submit = async (event: FormEvent<HTMLFormElement>) => {
-		event.preventDefault();
-		if (pending) {
-			return;
-		}
-		if (domainsLoading || !domain) {
-			setFormError(domainsError ?? '邮箱后缀还在加载中，请稍后再试。');
-			return;
-		}
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (pending) {
+      return;
+    }
+    if (domainsLoading || !domain) {
+      setFormError(domainsError ?? '邮箱后缀还在加载中，请稍后再试。');
+      return;
+    }
     const candidate = prefix.trim().toLowerCase();
     const validation = validateMailboxPrefix(candidate);
     if (validation) {
@@ -98,7 +98,7 @@ export function ClaimMailboxForm({
     setSuccess(null);
     setPending(true);
     try {
-			const result = await api.claimMailbox(agent.agent_id, { prefix: candidate, domain });
+      const result = await api.claimMailbox(agent.agent_id, { prefix: candidate, domain });
       if (!result?.mailbox?.address) {
         throw new Error('服务返回的邮箱信息不完整，请刷新后查看列表。');
       }
@@ -129,27 +129,27 @@ export function ClaimMailboxForm({
   return (
     <form className="claim-card" onSubmit={(event) => void submit(event)} noValidate aria-labelledby="claim-title">
       <p className="eyebrow">CLAIM MAILBOX</p>
-		<h2 id="claim-title">领取新邮箱</h2>
-		<p className="claim-card__desc">
-			输入前缀并选择邮箱后缀。新地址会立即出现在邮箱列表中。
-		</p>
+    <h2 id="claim-title">领取新邮箱</h2>
+    <p className="claim-card__desc">
+      输入前缀并选择邮箱后缀。新地址会立即出现在邮箱列表中。
+    </p>
 
-		{domainsError ? (
-			<div className="alert alert--error" role="alert">
-				<CircleAlert size={16} aria-hidden="true" />
-				<span>
-					{domainsError}{' '}
-					<button
-						type="button"
-						className="text-link text-link--inline"
-						onClick={() => setDomainsAttempt((attempt) => attempt + 1)}
-					>
-						重试
-					</button>
-				</span>
-			</div>
-		) : null}
-		{formError ? (
+    {domainsError ? (
+      <div className="alert alert--error" role="alert">
+        <CircleAlert size={16} aria-hidden="true" />
+        <span>
+          {domainsError}{' '}
+          <button
+            type="button"
+            className="text-link text-link--inline"
+            onClick={() => setDomainsAttempt((attempt) => attempt + 1)}
+          >
+            重试
+          </button>
+        </span>
+      </div>
+    ) : null}
+    {formError ? (
         <div className="alert alert--error" role="alert">
           <CircleAlert size={16} aria-hidden="true" />
           <span>
@@ -209,30 +209,30 @@ export function ClaimMailboxForm({
             aria-invalid={fieldError ? true : undefined}
             aria-describedby={fieldError ? 'mailbox-prefix-error' : 'mailbox-prefix-hint'}
           />
-			<select
-				id="mailbox-domain"
-				name="mailbox-domain"
-				className="claim-input-group__domain mono"
-				value={domain}
-				onChange={(event) => {
-					setDomain(event.target.value);
-					if (fieldError) {
-						setFieldError(null);
-					}
-				}}
-				disabled={domainsLoading || domains.length === 0}
-				aria-label="邮箱后缀"
-			>
-				{domains.length === 0 ? (
-					<option value="">{domainsLoading ? '加载中…' : '不可用'}</option>
-				) : (
-					domains.map((item) => (
-						<option key={item} value={item}>
-							@{item}
-						</option>
-					))
-				)}
-			</select>
+      <select
+        id="mailbox-domain"
+        name="mailbox-domain"
+        className="claim-input-group__domain mono"
+        value={domain}
+        onChange={(event) => {
+          setDomain(event.target.value);
+          if (fieldError) {
+            setFieldError(null);
+          }
+        }}
+        disabled={domainsLoading || domains.length === 0}
+        aria-label="邮箱后缀"
+      >
+        {domains.length === 0 ? (
+          <option value="">{domainsLoading ? '加载中…' : '不可用'}</option>
+        ) : (
+          domains.map((item) => (
+            <option key={item} value={item}>
+              @{item}
+            </option>
+          ))
+        )}
+      </select>
         </div>
         {fieldError ? (
           <p className="field__error" id="mailbox-prefix-error" role="alert">
@@ -245,11 +245,11 @@ export function ClaimMailboxForm({
         )}
       </div>
 
-		<button
-			type="submit"
-			className="btn btn--primary btn--lg btn--block"
-			disabled={pending || domainsLoading || !domain}
-		>
+    <button
+      type="submit"
+      className="btn btn--primary btn--lg btn--block"
+      disabled={pending || domainsLoading || !domain}
+    >
         {pending ? (
           <>
             <span className="spinner" aria-hidden="true" />

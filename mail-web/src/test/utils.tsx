@@ -229,6 +229,6 @@ export const agentOrdersKey = `POST /api/mail/agents/${TEST_AGENT.agent_id}/orde
 export const agentMessagesKey = `GET /api/mail/agents/${TEST_AGENT.agent_id}/mailboxes/${PRIMARY_MAILBOX.id}/messages?limit=20`;
 
 export const TEST_DOMAINS = {
-	domains: ['agtim.io', 'agenticim.xyz', 'agtrsi.xyz'],
-	default_domain: 'agtim.io',
+  domains: ['agtim.io', 'agenticim.xyz', 'agtrsi.xyz'],
+  default_domain: 'agtim.io',
 };
