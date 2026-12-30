@@ -118,6 +118,11 @@ export type ClaimMailboxInput = {
   domain?: string;
 };
 
+export type MailDomains = {
+  domains: string[];
+  default_domain: string;
+};
+
 export type CreateOrderInput = {
   quantity: number;
   provider: string;
@@ -141,12 +146,15 @@ export function createMailApi(client: ApiClient) {
     getSummary(agentId: string): Promise<MailSummary> {
       return client.get<MailSummary>(`${agentPath(agentId)}/summary`);
     },
-    claimMailbox(agentId: string, input: ClaimMailboxInput): Promise<{ mailbox: Mailbox; quota: MailQuota }> {
-      return client.post<{ mailbox: Mailbox; quota: MailQuota }>(
-        `${agentPath(agentId)}/mailboxes`,
-        input,
-      );
-    },
+  claimMailbox(agentId: string, input: ClaimMailboxInput): Promise<{ mailbox: Mailbox; quota: MailQuota }> {
+    return client.post<{ mailbox: Mailbox; quota: MailQuota }>(
+      `${agentPath(agentId)}/mailboxes`,
+      input,
+    );
+  },
+  getDomains(agentId: string): Promise<MailDomains> {
+    return client.get<MailDomains>(`${agentPath(agentId)}/domains`);
+  },
     listMessages(
       agentId: string,
       mailboxId: string,

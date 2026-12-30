@@ -32,7 +32,8 @@ npx wrangler secret put MAILBOX_INBOUND_SECRET \
 
 The same secret must be stored in the Kubernetes `agents-im-secrets` Secret as
 `MAILBOX_INBOUND_SECRET`. After the worker exists, enable Email Routing for
-every mailbox domain (`agtim.io` for new addresses and the legacy `agtim.xyz`)
-and point each zone's catch-all rule at `agents-im-mail-inbound`. The worker is
-domain-agnostic: it forwards the original envelope and raw RFC 822 bytes, and
-the mailbox service resolves the exact `prefix@domain` address in PostgreSQL.
+every mailbox domain (currently `agtim.io`, `agenticim.xyz` and `agtrsi.xyz`,
+plus the legacy `agtim.xyz` zone) and point each zone's catch-all rule at
+`agents-im-mail-inbound`. The worker is domain-agnostic: it forwards the
+original envelope and raw RFC 822 bytes, and the mailbox service resolves the
+exact `prefix@domain` address in PostgreSQL.

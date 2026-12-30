@@ -10,7 +10,8 @@ const API_ENDPOINT = 'https://mcp.agtim.xyz/api/mail/v1';
 const MCP_SCOPES = ['mcp:mail.read', 'mcp:mail.write'];
 
 const MCP_TOOLS: Array<{ name: string; description: string }> = [
-  { name: 'claim_mailbox', description: '为当前 Agent 领取一个新的邮箱地址（受额度约束）。' },
+  { name: 'claim_mailbox', description: '为当前 Agent 领取一个新的邮箱地址（可选择域名后缀，受额度约束）。' },
+  { name: 'list_mailbox_domains', description: '查看新邮箱可选的域名后缀和默认后缀。' },
   { name: 'get_mailbox', description: '查看某个邮箱的详情与状态。' },
   { name: 'list_mailboxes', description: '列出当前 Agent 的全部邮箱。' },
   { name: 'get_mailbox_quota', description: '查询免费、已购买、已用与可用额度。' },
@@ -35,6 +36,10 @@ const MCP_CONFIG_EXAMPLE = JSON.stringify(
 );
 
 const CURL_EXAMPLE = [
+  '# 查看可选的邮箱后缀',
+  'curl -s https://mcp.agtim.xyz/api/mail/v1/domains \\',
+  '  -H "Authorization: Bearer <AGENT_OAUTH_TOKEN>"',
+  '',
   '# 列出当前 Agent 的邮箱',
   'curl -s https://mcp.agtim.xyz/api/mail/v1/mailboxes \\',
   '  -H "Authorization: Bearer <AGENT_OAUTH_TOKEN>"',
@@ -45,6 +50,7 @@ const CURL_EXAMPLE = [
 ].join('\n');
 
 const API_ENDPOINTS: Array<{ method: 'GET' | 'POST'; path: string; description: string }> = [
+  { method: 'GET', path: '/domains', description: '查看可选的邮箱域名后缀和默认后缀' },
   { method: 'GET', path: '/mailboxes', description: '列出当前 Agent 的全部邮箱' },
   { method: 'POST', path: '/mailboxes', description: '为当前 Agent 领取一个新邮箱' },
   {

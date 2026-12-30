@@ -492,6 +492,24 @@
   white-space: nowrap;
 }
 
+.claim-input-group__domain {
+  min-width: 0;
+  max-width: 62%;
+  padding: 0 10px;
+  border: 0;
+  border-left: 1px solid var(--mail-line);
+  background: var(--mail-primary-wash);
+  color: var(--mail-ink-soft);
+  font-size: 13px;
+  cursor: pointer;
+  outline: 0;
+}
+
+.claim-input-group__domain:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
 .claim-card__quota {
   display: flex;
   flex-wrap: wrap;

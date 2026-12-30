@@ -501,6 +501,13 @@ routes:
     handler: mail.claim_mailbox
     timeout: 10s
 
+  - id: mail-agent-domains
+    method: GET
+    path: /mail/agents/:agent_id/domains
+    kind: handler
+    handler: mail.list_domains
+    timeout: 10s
+
   - id: mail-agent-messages-list
     method: GET
     path: /mail/agents/:agent_id/mailboxes/:mailbox_id/messages

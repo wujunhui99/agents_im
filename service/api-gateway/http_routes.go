@@ -199,6 +199,7 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 		{"mail.list_agents", mailbff.AgentsHandler(mailCtx)},
 		{"mail.get_agent_summary", mailbff.AgentSummaryHandler(mailCtx)},
 		{"mail.claim_mailbox", mailbff.ClaimMailboxHandler(mailCtx)},
+		{"mail.list_domains", mailbff.DomainsHandler(mailCtx)},
 		{"mail.list_messages", mailbff.ListMessagesHandler(mailCtx)},
 		{"mail.get_message", mailbff.GetMessageHandler(mailCtx)},
 		{"mail.get_plans", mailbff.PlansHandler(mailCtx)},

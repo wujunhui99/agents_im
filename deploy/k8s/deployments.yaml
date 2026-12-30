@@ -206,7 +206,7 @@ spec:
             - name: MAILBOX_DOMAIN
               value: "agtim.xyz"
             - name: MAILBOX_ALLOWED_DOMAINS
-              value: "agtim.io,agtim.xyz"
+              value: "agtim.io,agenticim.xyz,agtrsi.xyz"
             - name: MAILBOX_DEFAULT_DOMAIN
               value: "agtim.io"
             - name: MAILBOX_FREE_QUOTA

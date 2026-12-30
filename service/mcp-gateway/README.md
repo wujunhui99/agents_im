@@ -27,16 +27,20 @@ The mailbox is a separate bounded context (`service/mailbox`); this gateway is
 only its MCP and REST adapter. Each Agent starts with capacity for 2 mailboxes
 (`quota.base_quantity`) and may be granted more time-bounded capacity. Mailbox
 addresses use the mailbox service's default domain unless a claim passes
-`domain`. The Agent is always derived from the OAuth access token; no mail tool
-or REST request accepts an `agent_id`.
+`domain`. `list_mailbox_domains` returns the claimable suffixes and the default
+domain. The Agent is always derived from the OAuth access token; no mail tool or
+REST request accepts an `agent_id`.
 
 ### MCP tools
 
 - `claim_mailbox(prefix, domain?)` — claim a new mailbox; `domain` is optional
-  and the mailbox service chooses its default when omitted. Returns
+  (choose one from `list_mailbox_domains`) and the mailbox service chooses its
+  default when omitted. Returns
   `{"mailbox":{...},"quota":{...}}` with the actual address. Repeating the same
   claim returns the existing mailbox; a taken prefix is `ALREADY_EXISTS`
   (`field=prefix`); exhausted capacity is `QUOTA_EXCEEDED`.
+- `list_mailbox_domains()` — claimable mailbox suffixes in configured order plus
+  the default, as `{"domains":[...],"default_domain":"..."}`.
 - `get_mailbox(mailbox_id?)` — one mailbox as `{"mailbox":{...}}`. Omit
   `mailbox_id` for the primary mailbox; unknown or foreign ids are `NOT_FOUND`.
 - `list_mailboxes()` — every mailbox plus quota:
@@ -54,7 +58,8 @@ or REST request accepts an `agent_id`.
 Read tools require `mcp:mail.read`; `claim_mailbox` requires
 `mcp:mail.write`. The gateway calls the mailbox service over its internal HTTP
 API (`/internal/mailboxes/claim`, `/internal/mailboxes`, `/internal/mailbox`,
-`/internal/quota`, `/internal/inbox`, `/internal/messages/{id}`) using
+`/internal/quota`, `/internal/domains`, `/internal/inbox`,
+`/internal/messages/{id}`) using
 `MAILBOX_INTERNAL_TOKEN` and `X-Agent-ID`. The mailbox service owns all mail
 storage and the signed Cloudflare Email Worker inbound webhook. Outbound sending
 is not exposed over MCP or REST yet.
@@ -71,6 +76,7 @@ type or audience is introduced.
 | Method | Path | Scope | Request | Response |
 | --- | --- | --- | --- | --- |
 | `GET` | `/api/mail/v1/mailboxes` | `mcp:mail.read` | — | `{"mailboxes":[...],"quota":{...}}` |
+| `GET` | `/api/mail/v1/domains` | `mcp:mail.read` | — | `{"domains":[...],"default_domain":"..."}` |
 | `POST` | `/api/mail/v1/mailboxes` | `mcp:mail.write` | JSON `{"prefix":"...","domain":"..."}` (`domain` optional) | `{"mailbox":{...},"quota":{...}}` |
 | `GET` | `/api/mail/v1/mailboxes/{mailbox_id}/messages` | `mcp:mail.read` | query `limit`, `cursor`, `unread_only` | `{"messages":[...],"next_cursor":"..."}` |
 | `GET` | `/api/mail/v1/mailboxes/{mailbox_id}/messages/{message_id}` | `mcp:mail.read` | — | `{"message":{...}}` (marks the message read) |

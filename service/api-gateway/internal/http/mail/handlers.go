@@ -128,6 +128,30 @@ func ClaimMailboxHandler(svcCtx *ServiceContext) http.HandlerFunc {
 	}
 }
 
+// DomainsHandler proxies GET /internal/domains for the verified Agent so the
+// browser can render the domain options configured on the mailbox service.
+func DomainsHandler(svcCtx *ServiceContext) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		human, err := svcCtx.currentHuman(ctx)
+		if err != nil {
+			writeHandlerError(w, r, err)
+			return
+		}
+		agent, err := svcCtx.requireOwnedAgent(ctx, human, pathvar.Vars(r)["agent_id"])
+		if err != nil {
+			writeHandlerError(w, r, err)
+			return
+		}
+		data, err := svcCtx.Mailbox.ListDomains(ctx, agent.AgentID)
+		if err != nil {
+			writeHandlerError(w, r, err)
+			return
+		}
+		response.WriteOK(w, data)
+	}
+}
+
 // ListMessagesHandler proxies one inbox page. mailbox_id is always required and
 // forwarded in the query string.
 func ListMessagesHandler(svcCtx *ServiceContext) http.HandlerFunc {

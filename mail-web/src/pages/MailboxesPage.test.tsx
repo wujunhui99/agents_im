@@ -6,6 +6,8 @@ import {
   PRIMARY_MAILBOX,
   QUOTA_FREE,
   TEST_AGENT,
+  TEST_DOMAINS,
+  agentDomainsKey,
   agentMailboxesKey,
   agentSummaryKey,
   fail,
@@ -27,6 +29,12 @@ const NEW_MAILBOX: Mailbox = {
   created_at: '2026-12-29T11:00:00Z',
 };
 
+const NEW_AGENTICIM_MAILBOX: Mailbox = {
+  ...NEW_MAILBOX,
+  address: 'new-team@agenticim.xyz',
+  domain: 'agenticim.xyz',
+};
+
 const QUOTA_AFTER_CLAIM: MailQuota = {
   ...QUOTA_FREE,
   used_quantity: 2,
@@ -38,20 +46,34 @@ function summaryRoutes(overrides: Record<string, ReturnType<typeof ok>> = {}) {
   return routes({
     'GET /api/mail/agents': ok({ agents: [TEST_AGENT] }),
     [agentSummaryKey]: ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE }),
+    [agentDomainsKey]: ok(TEST_DOMAINS),
     ...overrides,
+  });
+}
+
+async function waitForClaimForm() {
+  expect(await screen.findByRole('heading', { name: '领取新邮箱' })).toBeInTheDocument();
+  await waitFor(() => {
+    expect(screen.getByLabelText('邮箱后缀')).toHaveValue('agtim.io');
   });
 }
 
 beforeEach(resetTestEnvironment);
 
 describe('mailboxes page', () => {
-  it('renders all mailboxes and the fixed @agtim.io suffix', async () => {
+  it('renders all mailboxes and the configured domain options', async () => {
     seedSession();
     installFetch(summaryRoutes());
     renderAppAt('/mailboxes');
 
-    expect(await screen.findByRole('heading', { name: '领取新邮箱' })).toBeInTheDocument();
-    expect(screen.getAllByText('@agtim.io').length).toBeGreaterThan(0);
+    await waitForClaimForm();
+    const domainSelect = screen.getByLabelText('邮箱后缀');
+    expect(domainSelect).toHaveValue('agtim.io');
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      '@agtim.io',
+      '@agenticim.xyz',
+      '@agtrsi.xyz',
+    ]);
     expect(screen.getByText('research@agtim.io')).toBeInTheDocument();
     expect(screen.getByText('全部邮箱')).toBeInTheDocument();
     expect(screen.getByTestId('claim-available')).toHaveTextContent('1');
@@ -62,7 +84,7 @@ describe('mailboxes page', () => {
     seedSession();
     const fetchMock = installFetch(summaryRoutes());
     renderAppAt('/mailboxes');
-    await screen.findByRole('heading', { name: '领取新邮箱' });
+    await waitForClaimForm();
 
     const input = screen.getByLabelText('邮箱前缀');
     await user.type(input, 'ab');
@@ -99,7 +121,7 @@ describe('mailboxes page', () => {
       }),
     );
     renderAppAt('/mailboxes');
-    await screen.findByRole('heading', { name: '领取新邮箱' });
+    await waitForClaimForm();
     await user.type(screen.getByLabelText('邮箱前缀'), 'research');
     await user.click(screen.getByRole('button', { name: '领取邮箱' }));
     expect(
@@ -117,7 +139,7 @@ describe('mailboxes page', () => {
       }),
     );
     renderAppAt('/mailboxes');
-    await screen.findByRole('heading', { name: '领取新邮箱' });
+    await waitForClaimForm();
     await user.type(screen.getByLabelText('邮箱前缀'), 'new-team');
     await user.click(screen.getByRole('button', { name: '领取邮箱' }));
 
@@ -146,11 +168,12 @@ describe('mailboxes page', () => {
               : { mailboxes: [PRIMARY_MAILBOX, NEW_MAILBOX], quota: QUOTA_AFTER_CLAIM },
           );
         },
+        [agentDomainsKey]: ok(TEST_DOMAINS),
         [agentMailboxesKey]: ok({ mailbox: NEW_MAILBOX, quota: QUOTA_AFTER_CLAIM }),
       }),
     );
     renderAppAt('/mailboxes');
-    await screen.findByRole('heading', { name: '领取新邮箱' });
+    await waitForClaimForm();
 
     await user.type(screen.getByLabelText('邮箱前缀'), 'new-team');
     await user.click(screen.getByRole('button', { name: '领取邮箱' }));
@@ -171,5 +194,58 @@ describe('mailboxes page', () => {
       prefix: 'new-team',
       domain: 'agtim.io',
     });
+  });
+
+  it('claims a mailbox on a selected domain suffix', async () => {
+    const user = userEvent.setup();
+    let summaryCalls = 0;
+    seedSession();
+    const fetchMock = installFetch(
+      routes({
+        'GET /api/mail/agents': ok({ agents: [TEST_AGENT] }),
+        [agentSummaryKey]: () => {
+          summaryCalls += 1;
+          return ok(
+            summaryCalls === 1
+              ? { mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE }
+              : { mailboxes: [PRIMARY_MAILBOX, NEW_AGENTICIM_MAILBOX], quota: QUOTA_AFTER_CLAIM },
+          );
+        },
+        [agentDomainsKey]: ok(TEST_DOMAINS),
+        [agentMailboxesKey]: ok({ mailbox: NEW_AGENTICIM_MAILBOX, quota: QUOTA_AFTER_CLAIM }),
+      }),
+    );
+    renderAppAt('/mailboxes');
+    await waitForClaimForm();
+
+    await user.selectOptions(screen.getByLabelText('邮箱后缀'), 'agenticim.xyz');
+    await user.type(screen.getByLabelText('邮箱前缀'), 'new-team');
+    await user.click(screen.getByRole('button', { name: '领取邮箱' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('已领取 new-team@agenticim.xyz');
+    expect(await screen.findByTestId('mailbox-new-team@agenticim.xyz')).toBeInTheDocument();
+    const claimCall = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        String(url) === '/api/mail/agents/' + TEST_AGENT.agent_id + '/mailboxes' && init?.method === 'POST',
+    );
+    expect(JSON.parse(String(claimCall?.[1]?.body))).toEqual({
+      prefix: 'new-team',
+      domain: 'agenticim.xyz',
+    });
+  });
+
+  it('shows an error and disables claiming when domains fail to load', async () => {
+    seedSession();
+    installFetch(
+      summaryRoutes({
+        [agentDomainsKey]: fail(500, 'INTERNAL', 'domain service unavailable'),
+      }),
+    );
+    renderAppAt('/mailboxes');
+
+    expect(await screen.findByRole('heading', { name: '领取新邮箱' })).toBeInTheDocument();
+    expect(await screen.findByText('domain service unavailable')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '领取邮箱' })).toBeDisabled();
+    expect(screen.getByLabelText('邮箱后缀')).toBeDisabled();
   });
 });

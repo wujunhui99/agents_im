@@ -47,6 +47,12 @@ type ClaimMailboxData struct {
 	Quota   json.RawMessage `json:"quota"`
 }
 
+// MailDomainsData lists the claimable mailbox domains and the default domain.
+type MailDomainsData struct {
+	Domains       []string `json:"domains"`
+	DefaultDomain string   `json:"default_domain"`
+}
+
 // InboxData is one page of message summaries.
 type InboxData struct {
 	Messages   json.RawMessage `json:"messages"`
@@ -79,6 +85,20 @@ func (c *MailboxClient) ClaimMailbox(ctx context.Context, agentID string, req Cl
 	var out ClaimMailboxData
 	if err := c.upstream.do(ctx, http.MethodPost, "/internal/mailboxes/claim", nil, agentID, req, &out, mailboxRequestTimeout); err != nil {
 		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *MailboxClient) ListDomains(ctx context.Context, agentID string) (*MailDomainsData, error) {
+	if c == nil {
+		return nil, newUpstreamUnavailable("mailbox service is not configured")
+	}
+	var out MailDomainsData
+	if err := c.upstream.do(ctx, http.MethodGet, "/internal/domains", nil, agentID, nil, &out, mailboxRequestTimeout); err != nil {
+		return nil, err
+	}
+	if out.Domains == nil {
+		out.Domains = []string{}
 	}
 	return &out, nil
 }

@@ -50,6 +50,17 @@ func (b *MailHTTPBackend) ClaimMailbox(ctx context.Context, agentID string, in C
 	return &response, nil
 }
 
+func (b *MailHTTPBackend) ListDomains(ctx context.Context, agentID string) (*MailDomains, error) {
+	var response MailDomains
+	if err := b.do(ctx, http.MethodGet, "/internal/domains", nil, agentID, nil, &response); err != nil {
+		return nil, err
+	}
+	if response.Domains == nil {
+		response.Domains = []string{}
+	}
+	return &response, nil
+}
+
 func (b *MailHTTPBackend) GetMailbox(ctx context.Context, agentID, mailboxID string) (*Mailbox, error) {
 	if strings.TrimSpace(mailboxID) != "" {
 		// The internal API exposes one primary mailbox and the full list, not a

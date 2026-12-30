@@ -45,8 +45,10 @@ type fakeMailBackend struct {
 	page        *backend.MailInboxPage
 	message     *backend.MailMessage
 	claimResult *backend.ClaimMailboxResult
+	domains     *backend.MailDomains
 
 	claimErr         error
+	domainsErr       error
 	getErr           error
 	listMailboxesErr error
 	quotaErr         error
@@ -98,6 +100,23 @@ func (f *fakeMailBackend) ClaimMailbox(_ context.Context, agentID string, in bac
 		mailbox.Address = in.Prefix + "@" + domain
 	}
 	return &backend.ClaimMailboxResult{Mailbox: mailbox, Quota: f.quotaLocked()}, nil
+}
+
+func (f *fakeMailBackend) ListDomains(_ context.Context, agentID string) (*backend.MailDomains, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastAgentID = agentID
+	if f.domainsErr != nil {
+		return nil, f.domainsErr
+	}
+	if f.domains != nil {
+		result := *f.domains
+		return &result, nil
+	}
+	return &backend.MailDomains{
+		Domains:       []string{"agtim.io", "agenticim.xyz", "agtrsi.xyz"},
+		DefaultDomain: "agtim.io",
+	}, nil
 }
 
 func (f *fakeMailBackend) GetMailbox(_ context.Context, agentID, mailboxID string) (*backend.Mailbox, error) {
@@ -205,6 +224,21 @@ func TestMailToolContract(t *testing.T) {
 	}
 	if strings.Contains(claim.Description, "@agtim.xyz") || strings.Contains(strings.ToLower(claim.Description), "exactly one mailbox") {
 		t.Fatalf("claim_mailbox description must not hardcode the old single-mailbox domain: %q", claim.Description)
+	}
+	if !strings.Contains(claim.Description, "list_mailbox_domains") {
+		t.Fatalf("claim_mailbox description must point at list_mailbox_domains: %q", claim.Description)
+	}
+
+	domainsTool := findTool(t, tools, "list_mailbox_domains")
+	if domainsTool.Meta["agents_im/scope"] != "mcp:mail.read" || !domainsTool.Annotations.ReadOnlyHint ||
+		!domainsTool.Annotations.IdempotentHint {
+		t.Fatalf("list_mailbox_domains = %+v", domainsTool)
+	}
+	if len(requiredFields(t, domainsTool)) != 0 {
+		t.Fatalf("list_mailbox_domains required = %v", requiredFields(t, domainsTool))
+	}
+	if props, _ := domainsTool.InputSchema["properties"].(map[string]any); len(props) != 0 {
+		t.Fatalf("list_mailbox_domains must take no arguments, got %v", props)
 	}
 
 	get := findTool(t, tools, "get_mailbox")
@@ -318,6 +352,23 @@ func TestMailToolsUseAuthenticatedAgent(t *testing.T) {
 	}
 	if env.mail.lastDomain != "agtim.io" {
 		t.Fatalf("claim domain = %q", env.mail.lastDomain)
+	}
+
+	env.mail.domains = &backend.MailDomains{
+		Domains:       []string{"agtim.io", "agenticim.xyz", "agtrsi.xyz"},
+		DefaultDomain: "agtim.io",
+	}
+	result = env.callTool(t, "mcp:mail.read", "list_mailbox_domains", map[string]any{})
+	if result.IsError {
+		t.Fatalf("list_mailbox_domains failed: %s", result.text())
+	}
+	if env.mail.lastAgentID != testAgentID {
+		t.Fatalf("list_mailbox_domains agent = %q", env.mail.lastAgentID)
+	}
+	domains, _ := result.StructuredContent["domains"].([]any)
+	if len(domains) != 3 || domains[0] != "agtim.io" || domains[1] != "agenticim.xyz" || domains[2] != "agtrsi.xyz" ||
+		result.StructuredContent["default_domain"] != "agtim.io" {
+		t.Fatalf("list_mailbox_domains output = %v", result.StructuredContent)
 	}
 
 	result = env.callTool(t, "mcp:mail.read", "get_mailbox", map[string]any{})
