@@ -100,6 +100,13 @@ type ClaimMailboxResult struct {
 	Quota   MailQuota `json:"quota"`
 }
 
+// MailDomains is the list of claimable mailbox suffix domains and the default
+// domain used when a claim omits domain.
+type MailDomains struct {
+	Domains       []string `json:"domains"`
+	DefaultDomain string   `json:"default_domain"`
+}
+
 // MailboxList is every mailbox owned by an agent plus its quota.
 type MailboxList struct {
 	Mailboxes []Mailbox `json:"mailboxes"`
@@ -113,6 +120,7 @@ type MailboxList struct {
 // missing one.
 type MailBackend interface {
 	ClaimMailbox(ctx context.Context, agentID string, in ClaimMailboxInput) (*ClaimMailboxResult, error)
+	ListDomains(ctx context.Context, agentID string) (*MailDomains, error)
 	GetMailbox(ctx context.Context, agentID, mailboxID string) (*Mailbox, error)
 	ListMailboxes(ctx context.Context, agentID string) (*MailboxList, error)
 	GetQuota(ctx context.Context, agentID string) (*MailQuota, error)

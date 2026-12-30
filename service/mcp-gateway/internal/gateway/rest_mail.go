@@ -23,6 +23,7 @@ func (s *Server) registerMailREST(mux *http.ServeMux) {
 	const base = "/api/mail/v1"
 	mux.Handle("GET "+base+"/mailboxes", s.mailREST(scope.MailRead, s.restListMailboxes))
 	mux.Handle("POST "+base+"/mailboxes", s.mailREST(scope.MailWrite, s.restClaimMailbox))
+	mux.Handle("GET "+base+"/domains", s.mailREST(scope.MailRead, s.restListDomains))
 	mux.Handle("GET "+base+"/mailboxes/{mailbox_id}/messages", s.mailREST(scope.MailRead, s.restListInbox))
 	mux.Handle("GET "+base+"/mailboxes/{mailbox_id}/messages/{message_id}", s.mailREST(scope.MailRead, s.restReadEmail))
 	mux.Handle("GET "+base+"/quota", s.mailREST(scope.MailRead, s.restGetQuota))
@@ -96,6 +97,15 @@ func (s *Server) restClaimMailbox(w http.ResponseWriter, r *http.Request, sessio
 		return
 	}
 	out, err := s.claimMailbox(r.Context(), claimMailboxInput{Prefix: in.Prefix, Domain: in.Domain}, session)
+	if err != nil {
+		writeRESTError(w, err)
+		return
+	}
+	writeRESTJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) restListDomains(w http.ResponseWriter, r *http.Request, session auth.Session) {
+	out, err := s.listMailboxDomains(r.Context(), emptyInput{}, session)
 	if err != nil {
 		writeRESTError(w, err)
 		return

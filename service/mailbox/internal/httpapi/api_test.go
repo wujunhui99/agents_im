@@ -35,6 +35,7 @@ type stubApp struct {
 	getMailboxFn    func(ctx context.Context, agentID string) (service.ClaimResult, error)
 	listMailboxesFn func(ctx context.Context, agentID string) (service.MailboxList, error)
 	getQuotaFn      func(ctx context.Context, agentID string) (service.Quota, error)
+	domainsResult   service.MailboxDomains
 	listInboxFn     func(ctx context.Context, agentID string, query service.InboxQuery) (service.InboxPage, error)
 	getMessageFn    func(ctx context.Context, agentID, rawID, rawMailboxID string) (service.Message, error)
 	createGrantFn   func(ctx context.Context, req service.GrantRequest) (service.GrantResult, error)
@@ -44,6 +45,7 @@ type stubApp struct {
 	getMailboxCalls    int
 	listMailboxesCalls int
 	getQuotaCalls      int
+	domainsCalls       int
 	listInboxCalls     int
 	getMessageCalls    int
 	createGrantCalls   int
@@ -95,6 +97,43 @@ func (s *stubApp) GetQuota(ctx context.Context, agentID string) (service.Quota, 
 		return s.getQuotaFn(ctx, agentID)
 	}
 	return service.Quota{}, nil
+}
+
+func (s *stubApp) Domains() service.MailboxDomains {
+	s.domainsCalls++
+	return s.domainsResult
+}
+
+func TestInternalDomainsEndpoint(t *testing.T) {
+	app := &stubApp{domainsResult: service.MailboxDomains{
+		Domains:       []string{"agtim.io", "agenticim.xyz", "agtrsi.xyz"},
+		DefaultDomain: "agtim.io",
+	}}
+	handler := newTestAPI(app, nil, nil).Handler()
+
+	unauth := perform(handler, httptest.NewRequest(http.MethodGet, "/internal/domains", nil))
+	if unauth.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated GET /internal/domains = %d", unauth.Code)
+	}
+	if app.domainsCalls != 0 {
+		t.Fatalf("unauthenticated request reached the application %d time(s)", app.domainsCalls)
+	}
+
+	recorder := perform(handler, authedRequest(http.MethodGet, "/internal/domains", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("GET /internal/domains = %d %s", recorder.Code, recorder.Body.String())
+	}
+	var body service.MailboxDomains
+	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode domains response: %v", err)
+	}
+	if len(body.Domains) != 3 || body.Domains[0] != "agtim.io" || body.Domains[1] != "agenticim.xyz" ||
+		body.Domains[2] != "agtrsi.xyz" || body.DefaultDomain != "agtim.io" {
+		t.Fatalf("domains response = %#v", body)
+	}
+	if app.domainsCalls != 1 {
+		t.Fatalf("Domains call = %d", app.domainsCalls)
+	}
 }
 
 func (s *stubApp) ListInbox(ctx context.Context, agentID string, query service.InboxQuery) (service.InboxPage, error) {

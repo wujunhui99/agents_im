@@ -5,7 +5,7 @@ const mailboxIDDescription = "optional mailbox id returned by list_mailboxes; om
 func claimMailboxSchema() map[string]any {
 	return objectSchema(map[string]any{
 		"prefix": stringProperty("desired mailbox prefix: 3-32 lowercase letters, digits, dots, underscores or hyphens; must start/end with a letter or digit, and must not be a reserved name. The final address is <prefix>@<domain>."),
-		"domain": stringProperty("optional mailbox domain; omit to let the mailbox service choose its default domain"),
+		"domain": stringProperty("optional mailbox domain suffix returned by list_mailbox_domains; omit to let the mailbox service choose its default domain"),
 	}, "prefix")
 }
 

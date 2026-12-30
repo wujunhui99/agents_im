@@ -102,7 +102,7 @@ func TestMailRESTAuthenticationAndScopes(t *testing.T) {
 	}
 
 	writeToken := env.accessToken(t, "mcp:mail.write")
-	for _, path := range []string{"/api/mail/v1/mailboxes", "/api/mail/v1/quota", "/api/mail/v1/mailboxes/mbx_1/messages", "/api/mail/v1/mailboxes/mbx_1/messages/msg_1"} {
+	for _, path := range []string{"/api/mail/v1/mailboxes", "/api/mail/v1/domains", "/api/mail/v1/quota", "/api/mail/v1/mailboxes/mbx_1/messages", "/api/mail/v1/mailboxes/mbx_1/messages/msg_1"} {
 		rec = env.restCall(t, http.MethodGet, path, writeToken, "")
 		if rec.Code != http.StatusForbidden {
 			t.Fatalf("GET %s with write-only scope = %d %s", path, rec.Code, rec.Body.String())
@@ -157,6 +157,21 @@ func TestMailRESTListsMailboxesAndQuota(t *testing.T) {
 	}
 	if env.mail.lastAgentID != testAgentID {
 		t.Fatalf("list mailboxes agent = %q", env.mail.lastAgentID)
+	}
+
+	rec = env.restCall(t, http.MethodGet, "/api/mail/v1/domains", tokenValue, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("domains = %d %s", rec.Code, rec.Body.String())
+	}
+	var domains struct {
+		Domains       []string `json:"domains"`
+		DefaultDomain string   `json:"default_domain"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &domains); err != nil {
+		t.Fatalf("decode domains: %v", err)
+	}
+	if len(domains.Domains) != 3 || domains.Domains[1] != "agenticim.xyz" || domains.Domains[2] != "agtrsi.xyz" || domains.DefaultDomain != "agtim.io" {
+		t.Fatalf("domains = %+v", domains)
 	}
 
 	rec = env.restCall(t, http.MethodGet, "/api/mail/v1/quota", tokenValue, "")

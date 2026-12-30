@@ -1,5 +1,3 @@
-export const MAIL_DOMAIN = 'agtim.io';
-
 export const RESERVED_MAILBOX_PREFIXES: ReadonlySet<string> = new Set([
   'postmaster',
   'hostmaster',

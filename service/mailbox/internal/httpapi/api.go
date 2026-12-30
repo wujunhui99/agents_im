@@ -32,6 +32,7 @@ type Application interface {
 	GetMailbox(ctx context.Context, agentID string) (service.ClaimResult, error)
 	ListMailboxes(ctx context.Context, agentID string) (service.MailboxList, error)
 	GetQuota(ctx context.Context, agentID string) (service.Quota, error)
+	Domains() service.MailboxDomains
 	ListInbox(ctx context.Context, agentID string, query service.InboxQuery) (service.InboxPage, error)
 	GetMessage(ctx context.Context, agentID, rawID, rawMailboxID string) (service.Message, error)
 	CreateGrant(ctx context.Context, req service.GrantRequest) (service.GrantResult, error)
@@ -102,6 +103,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /internal/mailbox", a.handleGetMailbox)
 	mux.HandleFunc("GET /internal/mailboxes", a.handleListMailboxes)
 	mux.HandleFunc("GET /internal/quota", a.handleGetQuota)
+	mux.HandleFunc("GET /internal/domains", a.handleDomains)
 	mux.HandleFunc("GET /internal/inbox", a.handleInbox)
 	mux.HandleFunc("GET /internal/messages/{id}", a.handleGetMessage)
 	mux.HandleFunc("POST /internal/grants", a.handleCreateGrant)
@@ -201,6 +203,10 @@ func (a *API) handleGetQuota(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"quota": quotaResponseFrom(quota)})
+}
+
+func (a *API) handleDomains(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, a.app.Domains())
 }
 
 func (a *API) handleInbox(w http.ResponseWriter, r *http.Request) {

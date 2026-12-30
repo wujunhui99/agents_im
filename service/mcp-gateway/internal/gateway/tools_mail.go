@@ -21,7 +21,8 @@ func (s *Server) registerMailTools() {
 		Description: "Claim a new mailbox for this agent with a custom prefix. Each agent starts " +
 			"with capacity for 2 mailboxes and may be granted more; use list_mailboxes or " +
 			"get_mailbox_quota to inspect capacity. The address is <prefix>@<domain>; when domain " +
-			"is omitted the mailbox service chooses its default domain. Returns the created mailbox " +
+			"is omitted the mailbox service chooses its default domain. Use list_mailbox_domains to " +
+			"discover the allowed domain suffixes. Returns the created mailbox " +
 			"with its actual address and the updated quota. Prefixes are global and case-insensitive; " +
 			"3-32 lowercase letters, digits, dots, underscores or hyphens, starting/ending with a letter " +
 			"or digit, no consecutive dots, and no reserved names. Repeating the same claim returns the " +
@@ -31,6 +32,17 @@ func (s *Server) registerMailTools() {
 		InputSchema: claimMailboxSchema(),
 		Idempotent:  true,
 	}, s.claimMailbox)
+
+	addTool(s, toolSpec{
+		Name: "list_mailbox_domains",
+		Description: "List the mailbox domain suffixes available for new claims, together with the " +
+			"default domain used when claim_mailbox omits domain. Pass one of these domains as the " +
+			"domain argument to claim_mailbox to choose the suffix.",
+		Scope:       scope.MailRead,
+		InputSchema: emptySchema(),
+		ReadOnly:    true,
+		Idempotent:  true,
+	}, s.listMailboxDomains)
 
 	addTool(s, toolSpec{
 		Name: "get_mailbox",
@@ -158,6 +170,23 @@ func (s *Server) claimMailbox(ctx context.Context, in claimMailboxInput, session
 		Mailbox: claimed.Mailbox,
 		Quota:   normalizeMailQuota(claimed.Quota),
 	}, nil
+}
+
+func (s *Server) listMailboxDomains(ctx context.Context, _ emptyInput, session auth.Session) (backend.MailDomains, error) {
+	if s.mail == nil {
+		return backend.MailDomains{}, apperror.Internal("mailbox backend is not configured")
+	}
+	domains, err := s.mail.ListDomains(ctx, session.AgentID)
+	if err != nil {
+		return backend.MailDomains{}, err
+	}
+	if domains == nil {
+		return backend.MailDomains{}, apperror.Internal("mailbox service returned an empty domain list")
+	}
+	if domains.Domains == nil {
+		domains.Domains = []string{}
+	}
+	return *domains, nil
 }
 
 func (s *Server) getMailbox(ctx context.Context, in getMailboxInput, session auth.Session) (mailboxOutput, error) {

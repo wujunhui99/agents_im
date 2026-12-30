@@ -69,11 +69,18 @@ type Options struct {
 	Now            func() time.Time
 }
 
+// MailboxDomains is the browser/agent-safe list of claimable mailbox domains.
+type MailboxDomains struct {
+	Domains       []string `json:"domains"`
+	DefaultDomain string   `json:"default_domain"`
+}
+
 // Service implements the mailbox use cases.
 type Service struct {
 	store          Store
 	domain         string
 	allowedDomains map[string]struct{}
+	domainList     []string
 	defaultDomain  string
 	freeQuota      int
 	now            func() time.Time
@@ -88,15 +95,21 @@ func New(store Store, opts Options) *Service {
 		domain = defaultDomain
 	}
 	allowed := make(map[string]struct{})
+	domainList := make([]string, 0, len(opts.AllowedDomains))
 	for _, raw := range opts.AllowedDomains {
 		candidate := NormalizeDomain(raw)
 		if candidate == "" {
 			continue
 		}
+		if _, duplicate := allowed[candidate]; duplicate {
+			continue
+		}
 		allowed[candidate] = struct{}{}
+		domainList = append(domainList, candidate)
 	}
 	if len(allowed) == 0 {
 		allowed[domain] = struct{}{}
+		domainList = []string{domain}
 	}
 	defaultClaimDomain := NormalizeDomain(opts.DefaultDomain)
 	if defaultClaimDomain == "" {
@@ -108,10 +121,7 @@ func New(store Store, opts Options) *Service {
 		if _, ok := allowed[domain]; ok {
 			defaultClaimDomain = domain
 		} else {
-			for candidate := range allowed {
-				defaultClaimDomain = candidate
-				break
-			}
+			defaultClaimDomain = domainList[0]
 		}
 	}
 	freeQuota := opts.FreeQuota
@@ -126,6 +136,7 @@ func New(store Store, opts Options) *Service {
 		store:          store,
 		domain:         domain,
 		allowedDomains: allowed,
+		domainList:     domainList,
 		defaultDomain:  defaultClaimDomain,
 		freeQuota:      freeQuota,
 		now:            now,
@@ -135,6 +146,15 @@ func New(store Store, opts Options) *Service {
 // Domain returns the configured legacy mailbox domain.
 func (s *Service) Domain() string {
 	return s.domain
+}
+
+// Domains returns the claimable domains in configuration order and the
+// default domain used when a claim omits domain. The returned slice is a copy.
+func (s *Service) Domains() MailboxDomains {
+	return MailboxDomains{
+		Domains:       append([]string(nil), s.domainList...),
+		DefaultDomain: s.defaultDomain,
+	}
 }
 
 // resolveClaimDomain returns the normalized claim domain and validates its

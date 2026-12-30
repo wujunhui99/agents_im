@@ -54,6 +54,8 @@ func TestMailHTTPBackendClaimAndMailboxEndpoints(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(response)
 		case "/internal/mailboxes":
 			_, _ = w.Write([]byte(`{"mailboxes":[{"id":"mbx_1","address":"clink-test@agtim.io","prefix":"clink-test","domain":"agtim.io","is_primary":true,"status":"active","created_at":"2026-12-28T19:00:00Z"},{"id":"mbx_2","address":"clink-ops@agtim.io","prefix":"clink-ops","domain":"agtim.io","is_primary":false,"status":"read_only","created_at":"2026-12-29T10:00:00Z"}],"quota":{"base_quantity":3,"purchased_quantity":20,"used_quantity":2,"available_quantity":21,"claim_capacity":3,"service_capacity":23,"over_quota":0,"grants":null}}`))
+		case "/internal/domains":
+			_, _ = w.Write([]byte(`{"domains":["agtim.io","agenticim.xyz","agtrsi.xyz"],"default_domain":"agtim.io"}`))
 		case "/internal/mailbox":
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"error":{"code":"NOT_FOUND","message":"mailbox not claimed"}}`))
@@ -122,6 +124,15 @@ func TestMailHTTPBackendClaimAndMailboxEndpoints(t *testing.T) {
 	}
 	if list.Quota.BaseQuantity != 3 || list.Quota.ServiceCapacity != 23 || list.Quota.Grants == nil {
 		t.Fatalf("list quota = %+v", list.Quota)
+	}
+
+	domains, err := client.ListDomains(ctx, testMailAgentID)
+	if err != nil {
+		t.Fatalf("list domains: %v", err)
+	}
+	if len(domains.Domains) != 3 || domains.Domains[1] != "agenticim.xyz" || domains.Domains[2] != "agtrsi.xyz" ||
+		domains.DefaultDomain != "agtim.io" {
+		t.Fatalf("domains = %+v", domains)
 	}
 }
 

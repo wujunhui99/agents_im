@@ -218,6 +218,30 @@ func TestClaimFallsBackToLegacyDefaultDomainWhenUnset(t *testing.T) {
 	requireServiceError(t, err, CodeInvalidArgument, "domain")
 }
 
+func TestDomainsReturnsConfiguredOrderAndDefault(t *testing.T) {
+	store := newFakeStore(testNow)
+	svc := New(store, Options{
+		Domain:         "agtim.xyz",
+		AllowedDomains: []string{" AGTIM.IO ", "agenticim.xyz", "agtim.io", "", "agtrsi.xyz."},
+		DefaultDomain:  "agtim.io",
+		Now:            func() time.Time { return testNow },
+	})
+
+	domains := svc.Domains()
+	if len(domains.Domains) != 3 || domains.Domains[0] != "agtim.io" ||
+		domains.Domains[1] != "agenticim.xyz" || domains.Domains[2] != "agtrsi.xyz" {
+		t.Fatalf("Domains() = %#v", domains)
+	}
+	if domains.DefaultDomain != "agtim.io" {
+		t.Fatalf("DefaultDomain = %q", domains.DefaultDomain)
+	}
+	// The response owns its slice: callers must not be able to mutate service state.
+	domains.Domains[0] = "mutated.example"
+	if got := svc.Domains().Domains[0]; got != "agtim.io" {
+		t.Fatalf("Domains() leaked internal slice: %q", got)
+	}
+}
+
 func TestClaimExistingAddressRemainsIdempotentAfterDomainDisabled(t *testing.T) {
 	store := newFakeStore(testNow)
 	store.seedMailbox(testAgentA, "legacy")

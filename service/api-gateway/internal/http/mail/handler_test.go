@@ -571,6 +571,41 @@ func TestClaimMailboxRejectsOversizedBody(t *testing.T) {
 	}
 }
 
+func TestMailDomainsProxiesVerifiedAgent(t *testing.T) {
+	env := newTestEnv(t, jsonHandler(http.StatusOK,
+		`{"domains":["agtim.io","agenticim.xyz","agtrsi.xyz"],"default_domain":"agtim.io"}`), nil)
+	req := humanRequest(http.MethodGet, "/mail/agents/"+testAgentPublicID+"/domains", "", varsAgent)
+	req.Header.Set("X-Agent-ID", "agt_client_override")
+	recorder := perform(DomainsHandler(env.svc), req)
+
+	envelope := requireOK(t, recorder)
+	if !strings.Contains(string(envelope.Data), `"agenticim.xyz"`) ||
+		!strings.Contains(string(envelope.Data), `"default_domain":"agtim.io"`) {
+		t.Fatalf("domains data = %s", string(envelope.Data))
+	}
+	call := env.mailbox.LastCall(t)
+	if call.method != http.MethodGet || call.path != "/internal/domains" {
+		t.Fatalf("mailbox call = %s %s", call.method, call.path)
+	}
+	if call.authorization != "Bearer "+testMailboxToken || call.agentID != testAgentPublicID {
+		t.Fatalf("mailbox auth/agent = %q/%q", call.authorization, call.agentID)
+	}
+}
+
+func TestMailDomainsRejectsForeignAgent(t *testing.T) {
+	env := newTestEnv(t, jsonHandler(http.StatusOK, `{"domains":[]}`), nil)
+	recorder := perform(DomainsHandler(env.svc), humanRequest(
+		http.MethodGet,
+		"/mail/agents/agt_other/domains",
+		"",
+		map[string]string{"agent_id": "agt_other"},
+	))
+	requireError(t, recorder, http.StatusNotFound, "NOT_FOUND")
+	if len(env.mailbox.Calls()) != 0 {
+		t.Fatalf("foreign agent must not reach mailbox")
+	}
+}
+
 func TestInboxProxiesQueryAndMessages(t *testing.T) {
 	env := newTestEnv(t, jsonHandler(http.StatusOK,
 		`{"messages":[{"id":"msg_1","subject":"Hello","is_read":false}],"next_cursor":"next_page"}`), nil)

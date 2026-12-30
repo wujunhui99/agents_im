@@ -52,15 +52,16 @@ Example production-style domain configuration:
 
 ```sh
 MAILBOX_DOMAIN=agtim.xyz
-MAILBOX_ALLOWED_DOMAINS=agtim.io,agtim.xyz
+MAILBOX_ALLOWED_DOMAINS=agtim.io,agenticim.xyz,agtrsi.xyz
 MAILBOX_DEFAULT_DOMAIN=agtim.io
 MAILBOX_FREE_QUOTA=2
 ```
 
-Existing `@agtim.xyz` mailboxes remain claimable/deliverable when that domain is
-still in the allowed list; inbound delivery never checks the allowed list (it
-resolves the exact full address in the database), so removing a domain from the
-allowed list stops new claims without dropping mail for existing addresses.
+Legacy `@agtim.xyz` addresses remain deliverable, and an existing same-Agent
+address stays idempotently re-claimable even after the domain is removed from
+the allowed list. Inbound delivery never checks the allowed list (it resolves
+the exact full address in the database), so removing a domain from the allowed
+list stops new claims without dropping mail for existing addresses.
 
 ## Business rules
 
@@ -226,6 +227,18 @@ mailboxes returns `{"mailboxes":[],"quota":{...}}`.
 
 Returns `{"quota":<quota>}`. GET endpoints never create a `quota_subjects` row;
 for a new Agent the quota reports the current `MAILBOX_FREE_QUOTA` as its base.
+
+### `GET /internal/domains`
+
+Returns the claimable domains in `MAILBOX_ALLOWED_DOMAINS` order and the default
+claim domain:
+
+```json
+{"domains":["agtim.io","agenticim.xyz","agtrsi.xyz"],"default_domain":"agtim.io"}
+```
+
+The list is configuration-driven; the BFF and MCP/REST adapters read it from the
+mailbox service instead of hard-coding suffixes.
 
 ### `GET /internal/inbox`
 
