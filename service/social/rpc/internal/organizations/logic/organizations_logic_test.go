@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -406,8 +407,8 @@ func TestCreateOrganizationGivesCreatorOwnerAndDefaultLimit(t *testing.T) {
 	if got.GetCurrentUserRole() != "owner" {
 		t.Fatalf("current role = %q, want owner", got.GetCurrentUserRole())
 	}
-	if got.GetInviteCode() == "" || len(got.GetInviteCode()) != 16 {
-		t.Fatalf("invite_code = %q, want 16 chars", got.GetInviteCode())
+	if got.GetInviteCode() == "" || len(got.GetInviteCode()) != 8 {
+		t.Fatalf("invite_code = %q, want 8 chars", got.GetInviteCode())
 	}
 	if !isPublicRef(got.GetPublicOrgId(), publicid.KindOrg) {
 		t.Fatalf("public_org_id = %q, want org_ prefix", got.GetPublicOrgId())
@@ -439,6 +440,130 @@ func TestCreateOrganizationRejectsOverHardCap(t *testing.T) {
 	code, _ := grpcMessage(err)
 	if code != codes.InvalidArgument {
 		t.Fatalf("code = %v, want InvalidArgument", code)
+	}
+}
+
+func TestNewInviteCodeFormatAndUniqueness(t *testing.T) {
+	if inviteSpecials != "!@#$%^&*_-+=?" {
+		t.Fatalf("inviteSpecials = %q, want the documented safe special set", inviteSpecials)
+	}
+	if inviteCodeLen != 8 {
+		t.Fatalf("inviteCodeLen = %d, want 8", inviteCodeLen)
+	}
+	const samples = 500
+	seen := make(map[string]struct{}, samples)
+	for i := 0; i < samples; i++ {
+		code, err := newInviteCode()
+		if err != nil {
+			t.Fatalf("newInviteCode: %v", err)
+		}
+		if len(code) != 8 {
+			t.Fatalf("invite code %q length = %d, want 8", code, len(code))
+		}
+		var hasLetter, hasDigit, hasSpecial bool
+		for j := 0; j < len(code); j++ {
+			ch := code[j]
+			switch {
+			case strings.IndexByte(inviteLetters, ch) >= 0:
+				hasLetter = true
+			case strings.IndexByte(inviteDigits, ch) >= 0:
+				hasDigit = true
+			case strings.IndexByte(inviteSpecials, ch) >= 0:
+				hasSpecial = true
+			default:
+				t.Fatalf("invite code %q contains disallowed character %q", code, ch)
+			}
+		}
+		if !hasLetter || !hasDigit || !hasSpecial {
+			t.Fatalf("invite code %q missing category: letter=%v digit=%v special=%v", code, hasLetter, hasDigit, hasSpecial)
+		}
+		if _, dup := seen[code]; dup {
+			t.Fatalf("duplicate invite code generated: %q", code)
+		}
+		seen[code] = struct{}{}
+	}
+}
+
+func TestValidateInviteCodeAcceptsNewAndLegacyCodes(t *testing.T) {
+	valid := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{name: "new mixed code trimmed", input: "  A1b2!@#? \t", want: "A1b2!@#?"},
+		{name: "all safe specials preserved", input: "x9!@#$%^&*_-+=?", want: "x9!@#$%^&*_-+=?"},
+		{name: "legacy 16-char base62", input: "INVITE1234567890", want: "INVITE1234567890"},
+		{name: "legacy 16-char base62 trimmed", input: "\n LegacyCode123456 ", want: "LegacyCode123456"},
+		{name: "max length 32 accepted", input: strings.Repeat("A1!", 10) + "A1", want: strings.Repeat("A1!", 10) + "A1"},
+	}
+	for _, tc := range valid {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := validateInviteCode(tc.input)
+			if err != nil {
+				t.Fatalf("validateInviteCode(%q) error: %v", tc.input, err)
+			}
+			if got != tc.want {
+				t.Fatalf("validateInviteCode(%q) = %q, want %q", tc.input, got, tc.want)
+			}
+		})
+	}
+
+	for _, input := range []string{"", "   \t\n", strings.Repeat("A1!", 11)} {
+		if got, err := validateInviteCode(input); err == nil {
+			t.Fatalf("validateInviteCode(%q) = %q, want error", input, got)
+		}
+	}
+}
+
+func TestJoinAcceptsLegacy16CharInviteCode(t *testing.T) {
+	svcCtx, db, directory := newTestContext(t)
+	_, ownerPublic := seedAccount(t, directory, "owner", "human")
+	_, memberPublic := seedAccount(t, directory, "member", "human")
+	org := createOrg(t, svcCtx, ownerPublic, 10)
+
+	var orgID int64
+	if _, err := fmt.Sscan(org.GetOrgId(), &orgID); err != nil {
+		t.Fatalf("parse org id: %v", err)
+	}
+	const legacyCode = "LegacyInvite1234"
+	if len(legacyCode) != 16 {
+		t.Fatalf("legacy test code length = %d, want 16", len(legacyCode))
+	}
+	db.orgs[orgID].InviteCode = legacyCode
+
+	if _, err := NewJoinOrganizationLogic(context.Background(), svcCtx).JoinOrganization(&orgpb.JoinOrganizationRequest{
+		AccountId:  memberPublic,
+		InviteCode: "  " + legacyCode + "\t",
+	}); err != nil {
+		t.Fatalf("join with legacy 16-char invite code: %v", err)
+	}
+	if got := db.activeCountLocked(orgID); got != 2 {
+		t.Fatalf("active members = %d, want 2 after legacy-code join", got)
+	}
+}
+
+func TestJoinAcceptsNewMixedInviteCodeWithSpecialChars(t *testing.T) {
+	svcCtx, db, directory := newTestContext(t)
+	_, ownerPublic := seedAccount(t, directory, "owner", "human")
+	_, memberPublic := seedAccount(t, directory, "member", "human")
+	org := createOrg(t, svcCtx, ownerPublic, 10)
+	code := org.GetInviteCode()
+	if len(code) != 8 {
+		t.Fatalf("generated invite_code = %q, want 8 chars", code)
+	}
+
+	if _, err := NewJoinOrganizationLogic(context.Background(), svcCtx).JoinOrganization(&orgpb.JoinOrganizationRequest{
+		AccountId:  memberPublic,
+		InviteCode: "  " + code + "  ",
+	}); err != nil {
+		t.Fatalf("join with generated mixed invite code %q: %v", code, err)
+	}
+	var orgID int64
+	if _, err := fmt.Sscan(org.GetOrgId(), &orgID); err != nil {
+		t.Fatalf("parse org id: %v", err)
+	}
+	if got := db.activeCountLocked(orgID); got != 2 {
+		t.Fatalf("active members = %d, want 2 after mixed-code join", got)
 	}
 }
 

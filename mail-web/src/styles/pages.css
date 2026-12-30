@@ -1447,42 +1447,120 @@
 }
 
 /* ================= Organizations ================= */
-.org-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 380px) minmax(0, 1fr);
-  gap: 18px;
-  align-items: start;
-  margin-bottom: 22px;
+.org-action-anchor {
+  position: relative;
 }
 
-.org-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+.org-action-trigger {
+  border-color: var(--mail-line-strong);
+  background: var(--mail-card);
+  box-shadow: var(--mail-shadow-xs);
 }
 
-.org-form {
+.org-action-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: clamp(18px, 2vw, 22px);
+  gap: 2px;
+  min-width: 168px;
+  padding: 6px;
   border: 1px solid var(--mail-line);
   border-radius: var(--mail-radius-md);
   background: #fff;
-  box-shadow: var(--mail-shadow-sm);
+  box-shadow: var(--mail-shadow-panel);
 }
 
-.org-form h2 {
-  margin-top: -6px;
+.org-action-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--mail-ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  transition:
+    background var(--mail-fast) var(--mail-ease),
+    color var(--mail-fast) var(--mail-ease);
+}
+
+.org-action-menu__item:hover,
+.org-action-menu__item:focus-visible {
+  background: var(--mail-primary-wash);
+  color: var(--mail-primary-strong);
+}
+
+.org-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(10, 20, 15, 0.44);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  animation: org-dialog-fade 160ms var(--mail-ease);
+}
+
+.org-dialog {
+  width: min(440px, 100%);
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  padding: clamp(18px, 2vw, 22px);
+  border: 1px solid var(--mail-line);
+  border-radius: var(--mail-radius-lg);
+  background: #fff;
+  box-shadow: var(--mail-shadow-panel);
+  animation: org-dialog-in 180ms var(--mail-ease);
+}
+
+.org-dialog__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.org-dialog__head h2 {
+  margin-top: 4px;
   font-size: 19px;
   font-weight: 700;
   letter-spacing: -0.02em;
+}
+
+.org-dialog__form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .org-form__desc {
   color: var(--mail-muted);
   font-size: 12.5px;
   line-height: 1.6;
+}
+
+.org-form__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.org-form__actions .btn {
+  min-height: 40px;
 }
 
 .org-card {
@@ -1631,13 +1709,26 @@
   flex: none;
 }
 
-@media (max-width: 980px) {
-  .org-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 @media (max-width: 640px) {
+  .org-dialog-backdrop {
+    align-items: end;
+    padding: 12px;
+  }
+
+  .org-dialog {
+    width: 100%;
+    max-height: calc(100dvh - 24px);
+  }
+
+  .org-form__actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .org-form__actions .btn {
+    width: 100%;
+  }
+
   .org-share-row {
     align-items: flex-start;
     flex-direction: column;
@@ -1645,5 +1736,25 @@
 
   .org-share-row .btn {
     width: 100%;
+  }
+}
+
+@keyframes org-dialog-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes org-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
