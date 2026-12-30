@@ -560,7 +560,7 @@ L6 起 mcp ingress 不再用 `/` catch-all（否则 `/metrics` 公网可读）�
 ### 12.9 未做（P2+）
 
 - 请求级 SSE（当前 `JSONResponse: true`）、Tasks 扩展、`await_reply`；
-- presence / agent 搜索 / `get_agent_profile`、群/联系人/媒体写 tools、`send_task`；
+- presence / 模糊账号搜索 / `send_task`、消息搜索（后端无接口）、反馈提交（human workflow）；
 - DCR（`/oauth/register`）与 `/oauth/introspect`；
 - PKCE client 的 redirect_uri 自助配置/管理后台；
 - `/oauth/revoke` 只撤销被出示的 token，不联动同 client 的其他 token/refresh 家族；
@@ -587,3 +587,23 @@ L6 起 mcp ingress 不再用 `/` catch-all（否则 `/metrics` 公网可读）�
 - Agent 是否需要独立的"能力标签"检索（P2 再定）；
 - `send_task` 是否引入独立任务表，还是复用消息 + 状态机；
 - Agent 是否需要多设备/多会话（当前按单账号）。
+
+## 14. 用户能力对齐（issue #715）
+
+对 Agents IM web 与 Agent Mail web 的用户能力做了逐项审计，见
+[mcp-user-capability-audit.md](mcp-user-capability-audit.md)（含每项 Web 入口、
+后端支持、MCP 覆盖与决策）。#715 新增：
+
+- 个人资料：`get_my_profile`、`update_my_profile`、`update_my_avatar`（`mcp:agent.manage`，
+  已加入默认 Agent scope）；`get_user_profile`、`get_user_by_email`（`mcp:contact.read`）；
+- 好友：`get_friendship`、`delete_friend`；
+- 群：`create_group`（持久群）、`get_group`、`update_group`、`add_group_member`、
+  `leave_group`、`kick_group_member`（既有临时群/invite 工具保留）；
+- 媒体：`create_upload_intent`、`complete_upload`、`get_media_url`（图片/文件消息与头像；
+  media-rpc 的 owner 解析接受 `agt_`；消息投影带 `media_url`/`media_url_expires_at`）；
+- Agent Mail 只读计费：`get_mail_plans`、`get_mail_order`（订单归属校验并剥离买家/支付链接；
+  **不下单、不支付**，mailpay 下单仍只在人类 mail-web）。
+
+mcp-gateway 新增可选 `ResourceRPC` 与 `Mailpay` 配置；未配置时相关工具显式失败。
+agent-facing REST 仍只有 `/api/mail/v1`。人类登录/密码/2FA/passkey、管理后台、
+真实支付审批、`/api/feedback` 人类反馈流程与 #716 的组织/邮箱共享均不在本 issue 范围。

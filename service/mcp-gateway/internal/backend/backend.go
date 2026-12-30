@@ -15,19 +15,21 @@ import (
 
 // Message is the public projection of a chat message.
 type Message struct {
-	ServerMessageID string `json:"server_msg_id"`
-	ClientMessageID string `json:"client_msg_id,omitempty"`
-	ConversationID  string `json:"conversation_id"`
-	Seq             int64  `json:"seq"`
-	SenderID        string `json:"sender_id"`
-	ReceiverID      string `json:"receiver_id,omitempty"`
-	GroupID         string `json:"group_id,omitempty"`
-	ChatType        string `json:"chat_type"`
-	ContentType     string `json:"content_type"`
-	Content         string `json:"content"`
-	MessageOrigin   string `json:"message_origin,omitempty"`
-	SendTime        int64  `json:"send_time"`
-	CreatedAt       int64  `json:"created_at"`
+	ServerMessageID   string `json:"server_msg_id"`
+	ClientMessageID   string `json:"client_msg_id,omitempty"`
+	ConversationID    string `json:"conversation_id"`
+	Seq               int64  `json:"seq"`
+	SenderID          string `json:"sender_id"`
+	ReceiverID        string `json:"receiver_id,omitempty"`
+	GroupID           string `json:"group_id,omitempty"`
+	ChatType          string `json:"chat_type"`
+	ContentType       string `json:"content_type"`
+	Content           string `json:"content"`
+	MessageOrigin     string `json:"message_origin,omitempty"`
+	MediaURL          string `json:"media_url,omitempty"`
+	MediaURLExpiresAt int64  `json:"media_url_expires_at,omitempty"`
+	SendTime          int64  `json:"send_time"`
+	CreatedAt         int64  `json:"created_at"`
 }
 
 // ConversationState is the seq view of one conversation for the authenticated agent.

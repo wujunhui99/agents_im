@@ -25,7 +25,7 @@ func (s *Server) registerTools() {
 			"(direct message) or a grp_ group id. `client_msg_id` is REQUIRED and makes retries " +
 			"idempotent: a retry returns the original message with deduplicated=true. " +
 			"contents: text (default), at (JSON with text+atUserList), image/file (JSON media ref; " +
-			"no media upload tool is exposed yet). A fresh send on the async write path ACKs with " +
+			"upload the media first with create_upload_intent + complete_upload and reference its media_id). A fresh send on the async write path ACKs with " +
 			"seq=0 and pending=true: the message is durably queued and the real seq is assigned " +
 			"asynchronously -- read it later with pull_messages or get_conversation_seqs. A retried " +
 			"send with the same client_msg_id is deduplicated=true and NEVER pending=true: the " +
@@ -111,6 +111,8 @@ func (s *Server) registerTools() {
 	s.registerGroupWriteTools()
 	s.registerListenerTools()
 	s.registerMailTools()
+	s.registerUserCapabilityTools()
+	s.registerMailBillingTools()
 }
 
 type sendMessageInput struct {

@@ -38,7 +38,6 @@ func (s *Server) handleResourceSubscribe(ctx context.Context, req *mcp.Subscribe
 	return nil
 }
 
-
 func (s *Server) handleResourceUnsubscribe(ctx context.Context, req *mcp.UnsubscribeRequest) error {
 	// Stateless gateway: subscription state lives in the SDK session for the
 	// duration of subscriptions/listen. Nothing durable to clear here.

@@ -33,11 +33,18 @@ type Config struct {
 	MsgRPC      zrpc.RpcClientConf
 	SocialRPC   zrpc.RpcClientConf
 	IdentityRPC zrpc.RpcClientConf
+	// ResourceRPC is the media owner (resource-rpc). Optional so the gateway
+	// can still serve non-media tools when it is not configured; media tools
+	// fail closed with an explicit "media backend is not configured" error.
+	ResourceRPC zrpc.RpcClientConf `json:",optional"`
 
 	// Mailbox is the internal mailbox service. It is optional so the MCP
 	// gateway can still serve message tools while mail is being rolled out;
 	// when BaseURL is set, InternalToken is required.
 	Mailbox MailboxConfig `json:",optional"`
+	// Mailpay is the internal mailpay HTTP API used only for the safe read-only
+	// plans/order-status tools. Optional; when unset those tools fail closed.
+	Mailpay MailpayConfig `json:",optional"`
 
 	RateLimit RateLimitConfig `json:",optional"`
 
@@ -52,6 +59,13 @@ type Config struct {
 
 // MailboxConfig configures the internal HTTP mailbox backend.
 type MailboxConfig struct {
+	BaseURL       string
+	InternalToken string `json:",optional"`
+	TimeoutMs     int    `json:",default=10000"`
+}
+
+// MailpayConfig configures the internal mailpay billing adapter.
+type MailpayConfig struct {
 	BaseURL       string
 	InternalToken string `json:",optional"`
 	TimeoutMs     int    `json:",default=10000"`
@@ -116,6 +130,10 @@ func (c Config) Normalize() Config {
 	if c.Mailbox.TimeoutMs <= 0 {
 		c.Mailbox.TimeoutMs = 10000
 	}
+	c.Mailpay.BaseURL = strings.TrimRight(strings.TrimSpace(c.Mailpay.BaseURL), "/")
+	if c.Mailpay.TimeoutMs <= 0 {
+		c.Mailpay.TimeoutMs = 10000
+	}
 	return c
 }
 
@@ -144,6 +162,9 @@ func (c Config) Validate() error {
 	}
 	if c.Mailbox.BaseURL != "" && strings.TrimSpace(c.Mailbox.InternalToken) == "" {
 		return errors.New("mcp-gateway: Mailbox.InternalToken is required when Mailbox.BaseURL is set")
+	}
+	if c.Mailpay.BaseURL != "" && strings.TrimSpace(c.Mailpay.InternalToken) == "" {
+		return errors.New("mcp-gateway: Mailpay.InternalToken is required when Mailpay.BaseURL is set")
 	}
 	return nil
 }

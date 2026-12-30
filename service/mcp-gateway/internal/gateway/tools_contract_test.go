@@ -213,8 +213,8 @@ func TestToolsExposeSchemaAnnotationsAndScope(t *testing.T) {
 	if !strings.Contains(contentText, "atUserList") {
 		t.Fatalf("content description must document the at shape: %q", contentText)
 	}
-	if !strings.Contains(strings.ToLower(contentText), "no media upload tool") {
-		t.Fatalf("content description must state image/file have no upload tool: %q", contentText)
+	if !strings.Contains(strings.ToLower(contentText), "create_upload_intent") {
+		t.Fatalf("content description must point image/file callers at create_upload_intent: %q", contentText)
 	}
 	if send.Annotations == nil || send.Annotations.ReadOnlyHint || !send.Annotations.IdempotentHint {
 		t.Fatalf("send_message annotations = %+v, want readOnly=false idempotent=true", send.Annotations)

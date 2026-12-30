@@ -314,7 +314,7 @@ GitHub Actions 备注（未来迁移时）：用 `strategy.matrix.layer: [l0, l1
 已覆盖：
 
 - L0：全部 Go 单测 + 全部 web vitest 测试文件，一条命令；
-- L1：8 个 MCP 工具的 tools/list 完整 golden、11 个错误码、迁移 schema 单测、迁移不可变性、API/proto/schema markers；
+- L1：全量 MCP 工具的 tools/list 完整 golden、11 个错误码、迁移 schema 单测、迁移不可变性、API/proto/schema markers；
 - L2：脚手架完成（DB + 迁移 + 可选 Redis/Kafka 包），与 Drone postgres-integration 对齐；
 - L3：REST 探针/鉴权包封、MCP 未鉴权 401/tools/list 契约/只读 tools/call、OAuth 两个 discovery 文档、WS heartbeat；
 - 报告、SKIP 语义、Makefile、文档、静态门禁接入。

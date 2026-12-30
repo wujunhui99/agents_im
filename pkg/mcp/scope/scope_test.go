@@ -63,6 +63,9 @@ func TestNormalizeRequestedRejectsUnknownAndDefaults(t *testing.T) {
 	if !Contains(raw, MessageWrite) {
 		t.Fatalf("defaults missing write scope: %q", raw)
 	}
+	if !Contains(raw, AgentManage) {
+		t.Fatalf("defaults missing agent profile management scope: %q", raw)
+	}
 	if _, err := NormalizeRequested([]string{"mcp:message.write", "mcp:wat"}, DefaultAgentScopes); err == nil {
 		t.Fatal("unknown scope must be rejected")
 	} else if appErr := apperror.From(err); appErr.Code != apperror.CodeInvalidArgument {

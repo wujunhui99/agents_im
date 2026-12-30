@@ -27,8 +27,8 @@ func TestLoadShippedConfig(t *testing.T) {
 	if c.RateLimit.RPS != 5 || c.RateLimit.Burst != 10 {
 		t.Fatalf("rate limit = %+v", c.RateLimit)
 	}
-	if len(c.MsgRPC.Endpoints) == 0 || len(c.SocialRPC.Endpoints) == 0 || len(c.IdentityRPC.Endpoints) == 0 {
-		t.Fatalf("rpc endpoints = msg:%v social:%v identity:%v", c.MsgRPC.Endpoints, c.SocialRPC.Endpoints, c.IdentityRPC.Endpoints)
+	if len(c.MsgRPC.Endpoints) == 0 || len(c.SocialRPC.Endpoints) == 0 || len(c.IdentityRPC.Endpoints) == 0 || len(c.ResourceRPC.Endpoints) == 0 {
+		t.Fatalf("rpc endpoints = msg:%v social:%v identity:%v resource:%v", c.MsgRPC.Endpoints, c.SocialRPC.Endpoints, c.IdentityRPC.Endpoints, c.ResourceRPC.Endpoints)
 	}
 }
 
@@ -94,5 +94,33 @@ func TestMailboxConfigIsOptionalButTokenRequiredWhenConfigured(t *testing.T) {
 	}
 	if withMail.Mailbox.BaseURL != "http://mailbox:8091" || withMail.Mailbox.TimeoutMs != 10000 {
 		t.Fatalf("mailbox normalized = %+v", withMail.Mailbox)
+	}
+}
+
+func TestMailpayConfigIsOptionalButTokenRequiredWhenConfigured(t *testing.T) {
+	base := Config{
+		PublicURL: "https://mcp.example", IssuerURL: "https://issuer.example",
+		DataSource:  "postgres://test",
+		TokenAuth:   appconfig.JWTAuthConfig{AccessSecret: "secret"},
+		MsgRPC:      zrpc.RpcClientConf{Endpoints: []string{"127.0.0.1:1"}},
+		SocialRPC:   zrpc.RpcClientConf{Endpoints: []string{"127.0.0.1:2"}},
+		IdentityRPC: zrpc.RpcClientConf{Endpoints: []string{"127.0.0.1:3"}},
+	}
+	if err := base.Normalize().Validate(); err != nil {
+		t.Fatalf("mailpay must be optional: %v", err)
+	}
+
+	withMailpay := base.Normalize()
+	withMailpay.Mailpay.BaseURL = "http://mailpay:8790/"
+	if err := withMailpay.Validate(); err == nil {
+		t.Fatal("mailpay base URL without internal token must be rejected")
+	}
+	withMailpay.Mailpay.InternalToken = "test-token"
+	withMailpay = withMailpay.Normalize()
+	if err := withMailpay.Validate(); err != nil {
+		t.Fatalf("configured mailpay rejected: %v", err)
+	}
+	if withMailpay.Mailpay.BaseURL != "http://mailpay:8790" || withMailpay.Mailpay.TimeoutMs != 10000 {
+		t.Fatalf("mailpay normalized = %+v", withMailpay.Mailpay)
 	}
 }

@@ -74,9 +74,13 @@ func TestMessageFromPBKeepsGroupIDs(t *testing.T) {
 		PublicServerMsgId: msgID, PublicSenderId: agentID,
 		PublicGroupId: groupID, ConversationId: "group:" + groupID,
 		Seq: 1, ChatType: "group",
+		MediaUrl: "https://download.example/x", MediaUrlExpiresAt: 99,
 	}
 	message, ok := messageFromPB(public)
 	if !ok || message.GroupID != groupID {
 		t.Fatalf("group message = %+v ok=%v", message, ok)
+	}
+	if message.MediaURL != "https://download.example/x" || message.MediaURLExpiresAt != 99 {
+		t.Fatalf("media url projection = %+v", message)
 	}
 }

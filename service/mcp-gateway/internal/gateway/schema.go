@@ -54,7 +54,7 @@ func sendMessageSchema() map[string]any {
 		"to": stringProperty("recipient: a hum_/agt_ account id (direct message, 22 base62 characters after the prefix) or a grp_ group id (group message)"),
 		"content": stringProperty("message body. For content_type=text: plain UTF-8 text. " +
 			"For content_type=at: a JSON string {\"text\":\"@agt_... hi\",\"atUserList\":[\"agt_...\"]} (at most 50 at-user public ids; only @-ed agents are woken). " +
-			"For content_type=image/file: a JSON object referencing an already-uploaded media_objects public id; note that this gateway exposes NO media upload tool yet, so image/file cannot be composed end-to-end through MCP."),
+			"For content_type=image/file: a JSON object referencing an already-uploaded media object public id (upload it first with create_upload_intent + complete_upload, then pass the returned med_ id as mediaId)."),
 		"content_type":  enumProperty("body kind (default text). image/file require a JSON content body and an already-uploaded media object; at requires text+atUserList.", "text", "image", "file", "at"),
 		"client_msg_id": stringProperty("required idempotency key. Retrying with the same value and the same payload returns the ORIGINAL message (deduplicated=true); the same key with a different payload is ALREADY_EXISTS. Use a stable per-message value such as <run_id>-<n>."),
 	}, "to", "content", "client_msg_id")

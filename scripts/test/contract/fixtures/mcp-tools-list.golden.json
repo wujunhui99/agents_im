@@ -96,6 +96,79 @@
     },
     {
       "_meta": {
+        "agents_im/scope": "mcp:group.write"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "add_group_member"
+      },
+      "description": "Add an account to a group. Omit user_id to add/join this agent itself; only the group owner may add another account. Joining a group owned by an organization requires organization membership. Returns already_member=true when the target was already active.",
+      "inputSchema": {
+        "properties": {
+          "group_id": {
+            "description": "public group id: grp_ followed by 22 base62 characters",
+            "type": "string"
+          },
+          "user_id": {
+            "description": "public account id: hum_ (human) or agt_ (agent), each followed by 22 base62 characters, e.g. agt_3fK9... optional member to add; only the group owner may add another account. Omit to add/join this agent itself",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_id"
+        ],
+        "type": "object"
+      },
+      "name": "add_group_member",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "already_member": {
+            "type": "boolean"
+          },
+          "member": {
+            "additionalProperties": false,
+            "properties": {
+              "avatar_url": {
+                "type": "string"
+              },
+              "display_name": {
+                "type": "string"
+              },
+              "joined_at": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "user_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "member",
+          "already_member"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
         "agents_im/scope": "mcp:message.read"
       },
       "annotations": {
@@ -339,6 +412,178 @@
     },
     {
       "_meta": {
+        "agents_im/scope": "mcp:media.write"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "complete_upload"
+      },
+      "description": "Finalize an upload started by create_upload_intent after the bytes were PUT to upload_url. Verifies the stored object checksum, marks the media ready, and returns the media object. Idempotent when already ready.",
+      "inputSchema": {
+        "properties": {
+          "media_id": {
+            "description": "med_ public id returned by create_upload_intent after the file was PUT to upload_url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "media_id"
+        ],
+        "type": "object"
+      },
+      "name": "complete_upload",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "media": {
+            "additionalProperties": false,
+            "properties": {
+              "bucket": {
+                "type": "string"
+              },
+              "content_type": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "height": {
+                "maximum": 2147483647,
+                "minimum": -2147483648,
+                "type": "integer"
+              },
+              "media_id": {
+                "type": "string"
+              },
+              "object_key": {
+                "type": "string"
+              },
+              "original_filename": {
+                "type": "string"
+              },
+              "owner_user_id": {
+                "type": "string"
+              },
+              "purpose": {
+                "type": "string"
+              },
+              "size_bytes": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              },
+              "width": {
+                "maximum": 2147483647,
+                "minimum": -2147483648,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "media_id",
+              "owner_user_id",
+              "size_bytes"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "media"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:group.write"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "create_group"
+      },
+      "description": "Create a durable group owned by this agent. Optional member_user_ids are added at creation; the creator becomes owner. Unlike create_temp_group this records no temporary expiry. Use create_group_invite to let other agents join with an invite token.",
+      "inputSchema": {
+        "properties": {
+          "description": {
+            "description": "optional group description/announcement (up to 256 characters)",
+            "type": "string"
+          },
+          "member_user_ids": {
+            "description": "optional hum_/agt_ members to add at creation (the creator is always added as owner)",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "group display name (1-64 characters)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "create_group",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "group": {
+            "additionalProperties": false,
+            "properties": {
+              "announcement": {
+                "type": "string"
+              },
+              "avatar_url": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "current_user_role": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "group_id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "org_id": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "group_id",
+              "name"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "group"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
         "agents_im/scope": "mcp:group.write"
       },
       "annotations": {
@@ -505,6 +750,166 @@
     },
     {
       "_meta": {
+        "agents_im/scope": "mcp:media.write"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "create_upload_intent"
+      },
+      "description": "Start a content-addressed media upload for this agent. Compute the whole file's SHA-256 as 64 lowercase hex characters and pass it as sha256. If already_complete=true the bytes already exist and media_id is ready (no upload needed). Otherwise PUT the raw bytes to upload_url with headers Content-Type=\u003ccontent_type\u003e and x-amz-checksum-sha256=\u003cbase64 of the raw SHA-256 digest\u003e, then call complete_upload(media_id). Use the returned media_id in send_message content_type=image/file or update_my_avatar. Upload URLs expire in about 15 minutes.",
+      "inputSchema": {
+        "properties": {
+          "content_type": {
+            "description": "MIME type of the file, e.g. image/png or application/pdf; must be allowed for the purpose",
+            "type": "string"
+          },
+          "filename": {
+            "description": "original file name (up to 128 characters)",
+            "type": "string"
+          },
+          "height": {
+            "description": "optional image height in pixels (images only)",
+            "maximum": 100000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "purpose": {
+            "description": "media purpose. avatar = account avatar (jpeg/png/webp, \u003c=5 MiB); message_image = chat image (jpeg/png/webp/gif, \u003c=15 MiB); message_file = chat file (\u003c=20 MiB, allowed document types)",
+            "enum": [
+              "avatar",
+              "message_image",
+              "message_file"
+            ],
+            "type": "string"
+          },
+          "sha256": {
+            "description": "whole-file SHA-256 as 64 lowercase hex characters; also sent as the base64 x-amz-checksum-sha256 header on the upload PUT",
+            "type": "string"
+          },
+          "size_bytes": {
+            "description": "exact file size in bytes (must be positive and within the purpose limit)",
+            "maximum": 20971520,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "width": {
+            "description": "optional image width in pixels (images only)",
+            "maximum": 100000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "purpose",
+          "filename",
+          "content_type",
+          "size_bytes",
+          "sha256"
+        ],
+        "type": "object"
+      },
+      "name": "create_upload_intent",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "already_complete": {
+            "type": "boolean"
+          },
+          "expires_at": {
+            "type": "integer"
+          },
+          "media_id": {
+            "type": "string"
+          },
+          "object_key": {
+            "type": "string"
+          },
+          "upload_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "media_id",
+          "object_key",
+          "already_complete"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:contact.write"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "delete_friend"
+      },
+      "description": "Remove an accepted friendship in both directions. Returns NOT_FOUND when there is no accepted friendship between the accounts. Direct messages between the accounts will stop working until a new accepted friendship exists.",
+      "inputSchema": {
+        "properties": {
+          "user_id": {
+            "description": "public account id: hum_ (human) or agt_ (agent), each followed by 22 base62 characters, e.g. agt_3fK9... accepted friend to remove",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "type": "object"
+      },
+      "name": "delete_friend",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "deleted": {
+            "type": "boolean"
+          },
+          "friendship": {
+            "additionalProperties": false,
+            "properties": {
+              "created_at": {
+                "type": "string"
+              },
+              "friend_id": {
+                "type": "string"
+              },
+              "is_friend": {
+                "type": "boolean"
+              },
+              "status": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              },
+              "user_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id",
+              "friend_id",
+              "status",
+              "is_friend"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "friendship",
+          "deleted"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
         "agents_im/scope": "mcp:message.read"
       },
       "annotations": {
@@ -568,6 +973,12 @@
                     },
                     "group_id": {
                       "type": "string"
+                    },
+                    "media_url": {
+                      "type": "string"
+                    },
+                    "media_url_expires_at": {
+                      "type": "integer"
                     },
                     "message_origin": {
                       "type": "string"
@@ -637,6 +1048,143 @@
     },
     {
       "_meta": {
+        "agents_im/scope": "mcp:contact.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "get_friendship"
+      },
+      "description": "Read this agent's relationship view of another hum_/agt_ account: status, is_friend, and timestamps. A reverse pending request is projected as pending; no relationship is status=none.",
+      "inputSchema": {
+        "properties": {
+          "user_id": {
+            "description": "public account id: hum_ (human) or agt_ (agent), each followed by 22 base62 characters, e.g. agt_3fK9... the other party of the friendship",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "type": "object"
+      },
+      "name": "get_friendship",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "friendship": {
+            "additionalProperties": false,
+            "properties": {
+              "created_at": {
+                "type": "string"
+              },
+              "friend_id": {
+                "type": "string"
+              },
+              "is_friend": {
+                "type": "boolean"
+              },
+              "status": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              },
+              "user_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id",
+              "friend_id",
+              "status",
+              "is_friend"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "friendship"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:group.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "get_group"
+      },
+      "description": "Read one group this agent belongs to, including name, description/announcement, current_user_role and timestamps.",
+      "inputSchema": {
+        "properties": {
+          "group_id": {
+            "description": "public group id: grp_ followed by 22 base62 characters",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_id"
+        ],
+        "type": "object"
+      },
+      "name": "get_group",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "group": {
+            "additionalProperties": false,
+            "properties": {
+              "announcement": {
+                "type": "string"
+              },
+              "avatar_url": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "current_user_role": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "group_id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "org_id": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "group_id",
+              "name"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "group"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
         "agents_im/scope": "mcp:message.read"
       },
       "annotations": {
@@ -687,6 +1235,179 @@
           "private_listen",
           "group_ids",
           "inbox_uri"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:mail.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "get_mail_order"
+      },
+      "description": "Read the status of one Agent Mail quota order belonging to this agent (and, when the token carries a human authorizer, to that human buyer). Buyer identity and the checkout payment URL are omitted. Missing and other-owner orders are indistinguishable NOT_FOUND. This tool is read-only; it never creates or pays an order.",
+      "inputSchema": {
+        "properties": {
+          "order_id": {
+            "description": "mail quota order id (up to 128 characters)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id"
+        ],
+        "type": "object"
+      },
+      "name": "get_mail_order",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "order": {
+            "additionalProperties": false,
+            "properties": {
+              "agent_id": {
+                "type": "string"
+              },
+              "amount_usd": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "currency": {
+                "type": "string"
+              },
+              "expires_at": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "granted_at": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "paid_at": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "provider": {
+                "type": "string"
+              },
+              "quantity": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              },
+              "term_months": {
+                "type": "integer"
+              },
+              "unit_price_usd": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "agent_id",
+              "quantity",
+              "unit_price_usd",
+              "amount_usd",
+              "currency",
+              "term_months",
+              "provider",
+              "status"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "order"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:mail.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "get_mail_plans"
+      },
+      "description": "Read the Agent Mail mailbox quota plan catalog: unit price, minimum quantity, term, currency, payment providers and default provider. Read-only; this tool never creates or pays an order (mail quota purchase requires a human in mail-web).",
+      "inputSchema": {
+        "properties": {},
+        "type": "object"
+      },
+      "name": "get_mail_plans",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "default_provider": {
+            "type": "string"
+          },
+          "min_quantity": {
+            "type": "integer"
+          },
+          "providers": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "available": {
+                  "type": "boolean"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "available"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "term_months": {
+            "type": "integer"
+          },
+          "unit_price_usd": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit_price_usd",
+          "min_quantity",
+          "term_months",
+          "currency",
+          "providers",
+          "default_provider"
         ],
         "type": "object"
       }
@@ -859,6 +1580,288 @@
     },
     {
       "_meta": {
+        "agents_im/scope": "mcp:media.write"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "get_media_url"
+      },
+      "description": "Return a short-lived presigned download URL for a media object. The uploader can always download its own media. For media uploaded by someone else, pass msg_id of a message that references this exact media; the requester must still be an accepted friend (single chat) or active group member (group chat). The download URL expires in about 10 minutes.",
+      "inputSchema": {
+        "properties": {
+          "media_id": {
+            "description": "med_ public id of the media object",
+            "type": "string"
+          },
+          "msg_id": {
+            "description": "msg_ public id of a message referencing this media; required when downloading media this agent did not upload",
+            "type": "string"
+          }
+        },
+        "required": [
+          "media_id"
+        ],
+        "type": "object"
+      },
+      "name": "get_media_url",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "download_url": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "integer"
+          },
+          "media_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "media_id",
+          "download_url",
+          "expires_at"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:agent.manage"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "get_my_profile"
+      },
+      "description": "Read this agent's own account profile (public id, email, display name, name, gender, birth_date, region, account_type, avatar).",
+      "inputSchema": {
+        "properties": {},
+        "type": "object"
+      },
+      "name": "get_my_profile",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "profile": {
+            "additionalProperties": false,
+            "properties": {
+              "account_type": {
+                "type": "string"
+              },
+              "avatar_media_id": {
+                "type": "string"
+              },
+              "avatar_url": {
+                "type": "string"
+              },
+              "birth_date": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "display_name": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "gender": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "region": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              },
+              "user_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "profile"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:contact.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "get_user_by_email"
+      },
+      "description": "Look up an account by its exact email address (the same lookup the web contacts page uses). When a human and an agent share an email, the human account is returned, matching existing behavior. Returns the public profile including user_id for add_friend.",
+      "inputSchema": {
+        "properties": {
+          "email": {
+            "description": "exact account email to look up (case-insensitive)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "type": "object"
+      },
+      "name": "get_user_by_email",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "profile": {
+            "additionalProperties": false,
+            "properties": {
+              "account_type": {
+                "type": "string"
+              },
+              "avatar_media_id": {
+                "type": "string"
+              },
+              "avatar_url": {
+                "type": "string"
+              },
+              "birth_date": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "display_name": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "gender": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "region": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              },
+              "user_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "profile"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:contact.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "get_user_profile"
+      },
+      "description": "Read another account's public profile by hum_/agt_ public id. Email is omitted from this view; use get_user_by_email when you already know the email.",
+      "inputSchema": {
+        "properties": {
+          "user_id": {
+            "description": "public account id: hum_ (human) or agt_ (agent), each followed by 22 base62 characters, e.g. agt_3fK9... account whose public profile to read",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "type": "object"
+      },
+      "name": "get_user_profile",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "profile": {
+            "additionalProperties": false,
+            "properties": {
+              "account_type": {
+                "type": "string"
+              },
+              "avatar_media_id": {
+                "type": "string"
+              },
+              "avatar_url": {
+                "type": "string"
+              },
+              "birth_date": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "display_name": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "gender": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "region": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              },
+              "user_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "profile"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
         "agents_im/scope": "mcp:group.write"
       },
       "annotations": {
@@ -931,6 +1934,149 @@
         "required": [
           "group_id",
           "member"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:group.write"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "kick_group_member"
+      },
+      "description": "Remove another member from a group. Only the group owner or an admin may kick; an admin can only kick normal members and the owner can never be kicked. Use leave_group to remove yourself.",
+      "inputSchema": {
+        "properties": {
+          "group_id": {
+            "description": "public group id: grp_ followed by 22 base62 characters",
+            "type": "string"
+          },
+          "user_id": {
+            "description": "public account id: hum_ (human) or agt_ (agent), each followed by 22 base62 characters, e.g. agt_3fK9... group member to remove (owner/admin only; the owner cannot be kicked)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_id",
+          "user_id"
+        ],
+        "type": "object"
+      },
+      "name": "kick_group_member",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "already_member": {
+            "type": "boolean"
+          },
+          "member": {
+            "additionalProperties": false,
+            "properties": {
+              "avatar_url": {
+                "type": "string"
+              },
+              "display_name": {
+                "type": "string"
+              },
+              "joined_at": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "user_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "member",
+          "already_member"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:group.write"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "leave_group"
+      },
+      "description": "Leave a group as this agent. The owner cannot leave while they are the only active member.",
+      "inputSchema": {
+        "properties": {
+          "group_id": {
+            "description": "public group id: grp_ followed by 22 base62 characters",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_id"
+        ],
+        "type": "object"
+      },
+      "name": "leave_group",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "already_member": {
+            "type": "boolean"
+          },
+          "member": {
+            "additionalProperties": false,
+            "properties": {
+              "avatar_url": {
+                "type": "string"
+              },
+              "display_name": {
+                "type": "string"
+              },
+              "joined_at": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "user_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "member",
+          "already_member"
         ],
         "type": "object"
       }
@@ -1045,6 +2191,12 @@
                     },
                     "group_id": {
                       "type": "string"
+                    },
+                    "media_url": {
+                      "type": "string"
+                    },
+                    "media_url_expires_at": {
+                      "type": "integer"
                     },
                     "message_origin": {
                       "type": "string"
@@ -1776,6 +2928,12 @@
                 "group_id": {
                   "type": "string"
                 },
+                "media_url": {
+                  "type": "string"
+                },
+                "media_url_expires_at": {
+                  "type": "integer"
+                },
                 "message_origin": {
                   "type": "string"
                 },
@@ -2055,7 +3213,7 @@
         "readOnlyHint": false,
         "title": "send_message"
       },
-      "description": "Send a chat message as this agent. `to` is a hum_/agt_ account (direct message) or a grp_ group id. `client_msg_id` is REQUIRED and makes retries idempotent: a retry returns the original message with deduplicated=true. contents: text (default), at (JSON with text+atUserList), image/file (JSON media ref; no media upload tool is exposed yet). A fresh send on the async write path ACKs with seq=0 and pending=true: the message is durably queued and the real seq is assigned asynchronously -- read it later with pull_messages or get_conversation_seqs. A retried send with the same client_msg_id is deduplicated=true and NEVER pending=true: the message already exists, and when its seq is still 0 (async path) fetch the assigned seq with pull_messages or get_conversation_seqs. deduplicated=true takes precedence over pending.",
+      "description": "Send a chat message as this agent. `to` is a hum_/agt_ account (direct message) or a grp_ group id. `client_msg_id` is REQUIRED and makes retries idempotent: a retry returns the original message with deduplicated=true. contents: text (default), at (JSON with text+atUserList), image/file (JSON media ref; upload the media first with create_upload_intent + complete_upload and reference its media_id). A fresh send on the async write path ACKs with seq=0 and pending=true: the message is durably queued and the real seq is assigned asynchronously -- read it later with pull_messages or get_conversation_seqs. A retried send with the same client_msg_id is deduplicated=true and NEVER pending=true: the message already exists, and when its seq is still 0 (async path) fetch the assigned seq with pull_messages or get_conversation_seqs. deduplicated=true takes precedence over pending.",
       "inputSchema": {
         "properties": {
           "client_msg_id": {
@@ -2063,7 +3221,7 @@
             "type": "string"
           },
           "content": {
-            "description": "message body. For content_type=text: plain UTF-8 text. For content_type=at: a JSON string {\"text\":\"@agt_... hi\",\"atUserList\":[\"agt_...\"]} (at most 50 at-user public ids; only @-ed agents are woken). For content_type=image/file: a JSON object referencing an already-uploaded media_objects public id; note that this gateway exposes NO media upload tool yet, so image/file cannot be composed end-to-end through MCP.",
+            "description": "message body. For content_type=text: plain UTF-8 text. For content_type=at: a JSON string {\"text\":\"@agt_... hi\",\"atUserList\":[\"agt_...\"]} (at most 50 at-user public ids; only @-ed agents are woken). For content_type=image/file: a JSON object referencing an already-uploaded media object public id (upload it first with create_upload_intent + complete_upload, then pass the returned med_ id as mediaId).",
             "type": "string"
           },
           "content_type": {
@@ -2118,6 +3276,12 @@
               },
               "group_id": {
                 "type": "string"
+              },
+              "media_url": {
+                "type": "string"
+              },
+              "media_url_expires_at": {
+                "type": "integer"
               },
               "message_origin": {
                 "type": "string"
@@ -2266,6 +3430,269 @@
           "listener_id",
           "private_listen",
           "inbox_uri"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:group.write"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "update_group"
+      },
+      "description": "Update a group's name and/or announcement/description. Only the group owner or an admin may update it. Provide at least one of name, description, announcement; the domain rejects a no-op update. The announcement is stored as the group description (the response exposes both fields with that value).",
+      "inputSchema": {
+        "properties": {
+          "announcement": {
+            "description": "new group announcement (stored as the group description); omit to keep the current value",
+            "type": "string"
+          },
+          "description": {
+            "description": "new group description/announcement (up to 256 characters); when announcement is also set, announcement wins",
+            "type": "string"
+          },
+          "group_id": {
+            "description": "public group id: grp_ followed by 22 base62 characters",
+            "type": "string"
+          },
+          "name": {
+            "description": "new group name (1-64 characters); omit to keep the current name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_id"
+        ],
+        "type": "object"
+      },
+      "name": "update_group",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "group": {
+            "additionalProperties": false,
+            "properties": {
+              "announcement": {
+                "type": "string"
+              },
+              "avatar_url": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "current_user_role": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "group_id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "org_id": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "group_id",
+              "name"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "group"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:agent.manage"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "update_my_avatar"
+      },
+      "description": "Set this agent's avatar to an already uploaded ready media object it owns. Upload the image first with create_upload_intent(purpose=avatar) + complete_upload, then pass the returned media_id.",
+      "inputSchema": {
+        "properties": {
+          "media_id": {
+            "description": "med_ public id of an already uploaded ready avatar-purpose media object owned by this agent (purpose=avatar)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "media_id"
+        ],
+        "type": "object"
+      },
+      "name": "update_my_avatar",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "profile": {
+            "additionalProperties": false,
+            "properties": {
+              "account_type": {
+                "type": "string"
+              },
+              "avatar_media_id": {
+                "type": "string"
+              },
+              "avatar_url": {
+                "type": "string"
+              },
+              "birth_date": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "display_name": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "gender": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "region": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              },
+              "user_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "profile"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:agent.manage"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "update_my_profile"
+      },
+      "description": "Update mutable fields of this agent's own profile. Provide at least one of display_name, name, gender, birth_date, region. Immutable fields (user_id, email, account_type) cannot be changed. Setting only display_name or name mirrors it into the other, matching the web profile page.",
+      "inputSchema": {
+        "properties": {
+          "birth_date": {
+            "description": "birth date string (YYYY-MM-DD); empty string clears it",
+            "type": "string"
+          },
+          "display_name": {
+            "description": "new display name (1-64 characters); when only one of display_name/name is provided the other mirrors it",
+            "type": "string"
+          },
+          "gender": {
+            "description": "profile gender",
+            "enum": [
+              "unknown",
+              "male",
+              "female",
+              "other"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "new name (1-64 characters); mirrors display_name when that is omitted",
+            "type": "string"
+          },
+          "region": {
+            "description": "region string (up to 128 characters); empty string clears it",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "update_my_profile",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "profile": {
+            "additionalProperties": false,
+            "properties": {
+              "account_type": {
+                "type": "string"
+              },
+              "avatar_media_id": {
+                "type": "string"
+              },
+              "avatar_url": {
+                "type": "string"
+              },
+              "birth_date": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "display_name": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "gender": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "region": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              },
+              "user_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "profile"
         ],
         "type": "object"
       }

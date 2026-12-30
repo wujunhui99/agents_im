@@ -29,6 +29,12 @@ IdentityRPC:
     - 127.0.0.1:9090
   Timeout: 5000
 
+# Media owner (resource-rpc): media upload intents, completion and download URLs.
+ResourceRPC:
+  Endpoints:
+    - 127.0.0.1:9096
+  Timeout: 5000
+
 RateLimit:
   RPS: 5
   Burst: 10
