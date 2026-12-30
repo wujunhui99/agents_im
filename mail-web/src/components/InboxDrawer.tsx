@@ -10,7 +10,14 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { isAuthFailureError } from '../api/client';
-import type { MailAgent, MailApi, Mailbox, MailMessage, MailMessageSummary } from '../api/mail';
+import type {
+  ListMessagesParams,
+  MailAgent,
+  MailApi,
+  Mailbox,
+  MailMessage,
+  MailMessageSummary,
+} from '../api/mail';
 import { describeGenericError } from '../utils/errors';
 import { formatBytes, formatDateTime, formatMailListTime, initials } from '../utils/format';
 import { LinkifiedText } from './LinkifiedText';
@@ -25,13 +32,17 @@ type DetailState =
   | { status: 'error'; error: string };
 
 type InboxDrawerProps = {
-  agent: MailAgent;
   mailbox: Mailbox;
   api: MailApi;
   onClose: () => void;
-};
+} & (
+  | { agent: MailAgent; organizationId?: undefined }
+  | { organizationId: string; agent?: undefined }
+);
 
-export function InboxDrawer({ agent, mailbox, api, onClose }: InboxDrawerProps) {
+export function InboxDrawer({ agent, organizationId, mailbox, api, onClose }: InboxDrawerProps) {
+  const shared = typeof organizationId === 'string' && organizationId !== '';
+  const agentID = agent?.agent_id ?? '';
   const [messages, setMessages] = useState<MailMessageSummary[]>([]);
   const [nextCursor, setNextCursor] = useState('');
   const [listState, setListState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -45,6 +56,16 @@ export function InboxDrawer({ agent, mailbox, api, onClose }: InboxDrawerProps) 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
+  const listPage = useCallback(
+    (params: ListMessagesParams) => {
+      if (shared) {
+        return api.listOrganizationMessages(organizationId, mailbox.id, params);
+      }
+      return api.listMessages(agentID, mailbox.id, params);
+    },
+    [api, agentID, mailbox.id, organizationId, shared],
+  );
+
   const loadFirstPage = useCallback(async () => {
     const requestId = ++listRequest.current;
     setListState('loading');
@@ -52,7 +73,7 @@ export function InboxDrawer({ agent, mailbox, api, onClose }: InboxDrawerProps) 
     setMessages([]);
     setNextCursor('');
     try {
-      const page = await api.listMessages(agent.agent_id, mailbox.id, { limit: PAGE_SIZE });
+      const page = await listPage({ limit: PAGE_SIZE });
       if (requestId !== listRequest.current) {
         return;
       }
@@ -66,7 +87,7 @@ export function InboxDrawer({ agent, mailbox, api, onClose }: InboxDrawerProps) 
       setListError(describeGenericError(error, '邮件列表加载失败，请稍后重试。'));
       setListState('error');
     }
-  }, [api, agent.agent_id, mailbox.id]);
+  }, [listPage]);
 
   useEffect(() => {
     setSelectedId(null);
@@ -107,7 +128,7 @@ export function InboxDrawer({ agent, mailbox, api, onClose }: InboxDrawerProps) 
     setLoadingMore(true);
     setListError('');
     try {
-      const page = await api.listMessages(agent.agent_id, mailbox.id, {
+      const page = await listPage({
         limit: PAGE_SIZE,
         cursor: nextCursor,
       });
@@ -137,16 +158,20 @@ export function InboxDrawer({ agent, mailbox, api, onClose }: InboxDrawerProps) 
       const requestId = ++detailRequest.current;
       setDetail({ status: 'loading' });
       try {
-        const result = await api.readMessage(agent.agent_id, mailbox.id, summary.id);
+        const result = shared
+          ? await api.readOrganizationMessage(organizationId, mailbox.id, summary.id)
+          : await api.readMessage(agentID, mailbox.id, summary.id);
         if (requestId !== detailRequest.current) {
           return;
         }
         setDetail({ status: 'ready', message: result.message });
-        // Reading the message via the read API updates its unread state; mirror
-        // that in the list immediately (no fake local mutation of read state).
-        setMessages((previous) =>
-          previous.map((item) => (item.id === summary.id ? { ...item, is_read: true } : item)),
-        );
+        // Owner reads mark the message read; shared organization reads are
+        // read-only and must not fake a local read-state change.
+        if (!shared) {
+          setMessages((previous) =>
+            previous.map((item) => (item.id === summary.id ? { ...item, is_read: true } : item)),
+          );
+        }
       } catch (error) {
         if (requestId !== detailRequest.current || isAuthFailureError(error)) {
           return;
@@ -157,7 +182,7 @@ export function InboxDrawer({ agent, mailbox, api, onClose }: InboxDrawerProps) 
         });
       }
     },
-    [api, agent.agent_id, mailbox.id],
+    [api, agentID, mailbox.id, organizationId, shared],
   );
 
   const backToList = () => {
@@ -197,7 +222,7 @@ export function InboxDrawer({ agent, mailbox, api, onClose }: InboxDrawerProps) 
               {mailbox.address}
             </h2>
             <p>
-              Inbox · <span className="mono">{mailbox.domain}</span>
+              {shared ? '组织共享 · 只读' : 'Inbox'} · <span className="mono">{mailbox.domain}</span>
               {mailbox.status === 'read_only' ? ' · 只读' : ''}
             </p>
           </div>

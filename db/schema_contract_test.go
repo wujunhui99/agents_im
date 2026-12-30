@@ -82,6 +82,28 @@ func readMigration(t *testing.T, name string) string {
 	return string(content)
 }
 
+// 047 adds the optional single owning organization to mail.mailboxes. It must
+// stay additive/idempotent (nullable add column, guarded shape constraint,
+// partial index) and must not backfill existing owner-only mailboxes.
+func TestMailboxOrganizationMigrationAddsOptionalSingleOrgAssociation(t *testing.T) {
+	migration := readMigration(t, "047_mailbox_organizations.sql")
+
+	addColumn := regexp.MustCompile("(?is)alter\\s+table\\s+mail\\.mailboxes\\s+add\\s+column\\s+if\\s+not\\s+exists\\s+org_id\\s+varchar\\(32\\)")
+	if !addColumn.MatchString(migration) {
+		t.Fatal("migration 047 must add nullable mail.mailboxes.org_id varchar(32) idempotently")
+	}
+	if regexp.MustCompile("(?is)update\\s+mail\\.mailboxes\\s+set\\s+org_id").MatchString(migration) {
+		t.Fatal("migration 047 must not backfill existing mailboxes into an organization")
+	}
+	if !regexp.MustCompile("(?is)check\\s*\\(org_id\\s+is\\s+null\\s+or\\s+org_id\\s+~\\s+'\\^org_\\[0-9A-Za-z\\]\\{22\\}\\$'\\)").MatchString(migration) {
+		t.Fatal("migration 047 must constrain org_id to null or an org_ public id")
+	}
+	partialIndex := regexp.MustCompile("(?is)create\\s+index\\s+if\\s+not\\s+exists\\s+mailboxes_org_id_idx\\s+on\\s+mail\\.mailboxes\\s*\\(org_id,\\s*created_at,\\s*id\\)\\s+where\\s+org_id\\s+is\\s+not\\s+null")
+	if !partialIndex.MatchString(migration) {
+		t.Fatal("migration 047 must create the partial mailboxes_org_id_idx for org listings")
+	}
+}
+
 func altersColumnToBigint(migration, table, column string) bool {
 	pattern := regexp.MustCompile(`(?is)alter\s+table\s+if\s+exists\s+` + regexp.QuoteMeta(table) + `\s+alter\s+column\s+` + regexp.QuoteMeta(column) + `\s+type\s+bigint\b`)
 	return pattern.MatchString(migration)

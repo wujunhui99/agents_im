@@ -20,6 +20,7 @@ export function MailboxCard({
         </span>
         <span className="mailbox-card__badges">
           {mailbox.is_primary ? <span className="badge badge--gold">主邮箱</span> : null}
+          {mailbox.org_id ? <span className="badge badge--muted">组织共享</span> : null}
           <span className={`badge ${readOnly ? 'badge--warning' : 'badge--success'}`}>
             {readOnly ? '只读' : '可用'}
           </span>

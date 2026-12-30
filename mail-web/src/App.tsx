@@ -7,6 +7,7 @@ import { BillingPage } from './pages/BillingPage';
 import { BillingSuccessPage } from './pages/BillingSuccessPage';
 import { IntegrationsPage } from './pages/IntegrationsPage';
 import { MailboxesPage } from './pages/MailboxesPage';
+import { OrganizationPage } from './pages/OrganizationPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { RouterProvider, useLocation, useNavigate } from './router';
 
@@ -38,6 +39,8 @@ function AppRoutes() {
     page = <OverviewPage />;
   } else if (path === '/mailboxes') {
     page = <MailboxesPage />;
+  } else if (path === '/organizations') {
+    page = <OrganizationPage />;
   } else if (path === '/integrations') {
     page = <IntegrationsPage />;
   } else if (path === '/billing') {

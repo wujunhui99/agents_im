@@ -163,6 +163,7 @@ type testEnv struct {
 	tokens  *token.HMACTokenManager
 	backend *fakeBackend
 	mail    *fakeMailBackend
+	orgs    *fakeOrgBackend
 	audit   *fakeAudit
 }
 
@@ -186,6 +187,7 @@ func newTestEnv(t *testing.T, opts ...func(*config.Config)) *testEnv {
 		UnreadCount:    2,
 	}}}
 	mail := &fakeMailBackend{}
+	orgs := &fakeOrgBackend{}
 	audit := &fakeAudit{}
 	tokens := token.NewHMACTokenManager(cfg.TokenAuth.AccessSecret, time.Hour)
 	validator := auth.New(tokens, cfg.PublicURL, cfg.IssuerURL, cfg.PublicURL+"/.well-known/oauth-protected-resource", revocationFake{active: true})
@@ -193,11 +195,12 @@ func newTestEnv(t *testing.T, opts ...func(*config.Config)) *testEnv {
 		Config:    cfg,
 		Backend:   be,
 		Mail:      mail,
+		MailOrgs:  orgs,
 		Audit:     audit,
 		Validator: validator,
 		Logger:    log.New(io.Discard, "", 0),
 	})
-	return &testEnv{handler: srv.Handler(), tokens: tokens, backend: be, mail: mail, audit: audit}
+	return &testEnv{handler: srv.Handler(), tokens: tokens, backend: be, mail: mail, orgs: orgs, audit: audit}
 }
 
 func (e *testEnv) accessToken(t *testing.T, scopes string) string {

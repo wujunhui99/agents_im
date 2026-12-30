@@ -27,6 +27,14 @@ func (s *Server) registerMailREST(mux *http.ServeMux) {
 	mux.Handle("GET "+base+"/mailboxes/{mailbox_id}/messages", s.mailREST(scope.MailRead, s.restListInbox))
 	mux.Handle("GET "+base+"/mailboxes/{mailbox_id}/messages/{message_id}", s.mailREST(scope.MailRead, s.restReadEmail))
 	mux.Handle("GET "+base+"/quota", s.mailREST(scope.MailRead, s.restGetQuota))
+	mux.Handle("GET "+base+"/organizations", s.mailREST(scope.MailRead, s.restListOrganizations))
+	mux.Handle("POST "+base+"/organizations", s.mailREST(scope.MailWrite, s.restCreateOrganization))
+	mux.Handle("POST "+base+"/organizations/join", s.mailREST(scope.MailWrite, s.restJoinOrganization))
+	mux.Handle("PUT "+base+"/mailboxes/{mailbox_id}/organization", s.mailREST(scope.MailWrite, s.restAssignMailboxOrganization))
+	mux.Handle("DELETE "+base+"/mailboxes/{mailbox_id}/organization", s.mailREST(scope.MailWrite, s.restRemoveMailboxOrganization))
+	mux.Handle("GET "+base+"/organizations/{org_id}/mailboxes", s.mailREST(scope.MailRead, s.restListOrganizationMailboxes))
+	mux.Handle("GET "+base+"/organizations/{org_id}/mailboxes/{mailbox_id}/messages", s.mailREST(scope.MailRead, s.restListOrganizationInbox))
+	mux.Handle("GET "+base+"/organizations/{org_id}/mailboxes/{mailbox_id}/messages/{message_id}", s.mailREST(scope.MailRead, s.restReadOrganizationEmail))
 }
 
 type mailRESTHandler func(http.ResponseWriter, *http.Request, auth.Session)
@@ -159,6 +167,150 @@ func (s *Server) restReadEmail(w http.ResponseWriter, r *http.Request, session a
 
 func (s *Server) restGetQuota(w http.ResponseWriter, r *http.Request, session auth.Session) {
 	out, err := s.getMailboxQuota(r.Context(), emptyInput{}, session)
+	if err != nil {
+		writeRESTError(w, err)
+		return
+	}
+	writeRESTJSON(w, http.StatusOK, out)
+}
+
+type restCreateOrganizationInput struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	MaxMembers  *int32 `json:"max_members"`
+}
+
+type restJoinOrganizationInput struct {
+	InviteCode string `json:"invite_code"`
+}
+
+type restAssignMailboxOrganizationInput struct {
+	OrgID string `json:"org_id"`
+}
+
+func decodeRESTBody(w http.ResponseWriter, r *http.Request, dst any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
+		writeRESTError(w, apperror.InvalidArgument("request body must be a JSON object"))
+		return false
+	}
+	return true
+}
+
+func (s *Server) restListOrganizations(w http.ResponseWriter, r *http.Request, session auth.Session) {
+	out, err := s.listOrganizations(r.Context(), emptyInput{}, session)
+	if err != nil {
+		writeRESTError(w, err)
+		return
+	}
+	writeRESTJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) restCreateOrganization(w http.ResponseWriter, r *http.Request, session auth.Session) {
+	var in restCreateOrganizationInput
+	if !decodeRESTBody(w, r, &in) {
+		return
+	}
+	out, err := s.createOrganization(r.Context(), createOrganizationInput{
+		Name:        in.Name,
+		Description: in.Description,
+		MaxMembers:  in.MaxMembers,
+	}, session)
+	if err != nil {
+		writeRESTError(w, err)
+		return
+	}
+	writeRESTJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) restJoinOrganization(w http.ResponseWriter, r *http.Request, session auth.Session) {
+	var in restJoinOrganizationInput
+	if !decodeRESTBody(w, r, &in) {
+		return
+	}
+	out, err := s.joinOrganization(r.Context(), joinOrganizationInput{InviteCode: in.InviteCode}, session)
+	if err != nil {
+		writeRESTError(w, err)
+		return
+	}
+	writeRESTJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) restAssignMailboxOrganization(w http.ResponseWriter, r *http.Request, session auth.Session) {
+	var in restAssignMailboxOrganizationInput
+	if !decodeRESTBody(w, r, &in) {
+		return
+	}
+	out, err := s.assignMailboxOrganization(r.Context(), assignMailboxOrganizationInput{
+		MailboxID: r.PathValue("mailbox_id"),
+		OrgID:     in.OrgID,
+	}, session)
+	if err != nil {
+		writeRESTError(w, err)
+		return
+	}
+	writeRESTJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) restRemoveMailboxOrganization(w http.ResponseWriter, r *http.Request, session auth.Session) {
+	out, err := s.removeMailboxOrganization(r.Context(), removeMailboxOrganizationInput{
+		MailboxID: r.PathValue("mailbox_id"),
+	}, session)
+	if err != nil {
+		writeRESTError(w, err)
+		return
+	}
+	writeRESTJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) restListOrganizationMailboxes(w http.ResponseWriter, r *http.Request, session auth.Session) {
+	out, err := s.listOrganizationMailboxes(r.Context(), orgIDInput{OrgID: r.PathValue("org_id")}, session)
+	if err != nil {
+		writeRESTError(w, err)
+		return
+	}
+	writeRESTJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) restListOrganizationInbox(w http.ResponseWriter, r *http.Request, session auth.Session) {
+	query := r.URL.Query()
+	in := listOrganizationInboxInput{
+		OrgID:      r.PathValue("org_id"),
+		MailboxID:  r.PathValue("mailbox_id"),
+		Cursor:     query.Get("cursor"),
+		UnreadOnly: false,
+	}
+	if raw := strings.TrimSpace(query.Get("limit")); raw != "" {
+		parsed, err := strconv.ParseInt(raw, 10, 32)
+		if err != nil {
+			writeRESTError(w, apperror.InvalidArgumentField("limit must be an integer between 1 and 50", "limit"))
+			return
+		}
+		limit := int32(parsed)
+		in.Limit = &limit
+	}
+	if raw := strings.TrimSpace(query.Get("unread_only")); raw != "" {
+		unread, err := strconv.ParseBool(raw)
+		if err != nil {
+			writeRESTError(w, apperror.InvalidArgumentField("unread_only must be a boolean", "unread_only"))
+			return
+		}
+		in.UnreadOnly = unread
+	}
+	out, err := s.listOrganizationInbox(r.Context(), in, session)
+	if err != nil {
+		writeRESTError(w, err)
+		return
+	}
+	writeRESTJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) restReadOrganizationEmail(w http.ResponseWriter, r *http.Request, session auth.Session) {
+	out, err := s.readOrganizationEmail(r.Context(), readOrganizationEmailInput{
+		OrgID:     r.PathValue("org_id"),
+		MailboxID: r.PathValue("mailbox_id"),
+		MessageID: r.PathValue("message_id"),
+	}, session)
 	if err != nil {
 		writeRESTError(w, err)
 		return

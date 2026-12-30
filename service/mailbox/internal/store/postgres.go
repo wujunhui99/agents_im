@@ -78,7 +78,7 @@ func (s *PostgresStore) Ping(ctx context.Context) error {
 	return s.pool.Ping(ctx)
 }
 
-const mailboxColumns = `id, agent_id, address, prefix, domain, is_primary, created_at`
+const mailboxColumns = `id, agent_id, address, prefix, domain, is_primary, coalesce(org_id, ''), created_at`
 
 // querier is satisfied by both pgxpool.Pool and pgx.Tx so the same scoped
 // queries can run inside and outside a transaction.
@@ -96,6 +96,7 @@ func scanMailbox(row pgx.Row) (service.Mailbox, error) {
 		&mailbox.Prefix,
 		&mailbox.Domain,
 		&mailbox.IsPrimary,
+		&mailbox.OrgID,
 		&mailbox.CreatedAt,
 	)
 	return mailbox, err
@@ -202,6 +203,66 @@ where agent_id = $1 and id = $2`, agentID, mailboxID))
 		return service.Mailbox{}, false, fmt.Errorf("query mailbox by id: %w", err)
 	}
 	return mailbox, true, nil
+}
+
+// ListMailboxesByOrganization returns every mailbox assigned to orgID in
+// retention order. The caller has already verified organization membership.
+func (s *PostgresStore) ListMailboxesByOrganization(ctx context.Context, orgID string) ([]service.Mailbox, error) {
+	rows, err := s.pool.Query(ctx, `
+select `+mailboxColumns+`
+from mail.mailboxes
+where org_id = $1
+order by is_primary desc, created_at asc, id asc`, orgID)
+	if err != nil {
+		return nil, fmt.Errorf("query mailboxes by organization: %w", err)
+	}
+	defer rows.Close()
+	mailboxes := make([]service.Mailbox, 0)
+	for rows.Next() {
+		mailbox, err := scanMailbox(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan mailbox by organization: %w", err)
+		}
+		mailboxes = append(mailboxes, mailbox)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate mailboxes by organization: %w", err)
+	}
+	return mailboxes, nil
+}
+
+// GetMailboxByOrganizationAndID returns one mailbox only when it is assigned to
+// orgID. A mailbox assigned to another organization (or none) is not found.
+func (s *PostgresStore) GetMailboxByOrganizationAndID(ctx context.Context, orgID string, mailboxID uuid.UUID) (service.Mailbox, bool, error) {
+	mailbox, err := scanMailbox(s.pool.QueryRow(ctx, `
+select `+mailboxColumns+`
+from mail.mailboxes
+where org_id = $1 and id = $2`, orgID, mailboxID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return service.Mailbox{}, false, nil
+	}
+	if err != nil {
+		return service.Mailbox{}, false, fmt.Errorf("query mailbox by organization and id: %w", err)
+	}
+	return mailbox, true, nil
+}
+
+// SetMailboxOrganization sets (or clears, when orgID is empty) the single
+// owning organization of one mailbox owned by agentID. found=false covers both
+// an unknown id and a mailbox owned by another Agent.
+func (s *PostgresStore) SetMailboxOrganization(ctx context.Context, agentID string, mailboxID uuid.UUID, orgID string) (service.Mailbox, bool, error) {
+	updated, err := scanMailbox(s.pool.QueryRow(ctx, `
+update mail.mailboxes
+set org_id = nullif($3, '')
+where agent_id = $1 and id = $2
+returning `+mailboxColumns, agentID, mailboxID, orgID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return service.Mailbox{}, false, nil
+	}
+	if err != nil {
+		return service.Mailbox{}, false, fmt.Errorf("set mailbox organization: %w", err)
+	}
+	return updated, true, nil
 }
 
 // MailboxesByAddresses resolves already-normalized addresses to claimed
@@ -644,6 +705,57 @@ returning id, coalesce(from_address, ''), coalesce(from_name, ''),
 	}
 	if err != nil {
 		return service.Message{}, false, fmt.Errorf("mark message read: %w", err)
+	}
+	if err := json.Unmarshal(toJSON, &message.To); err != nil {
+		return service.Message{}, false, fmt.Errorf("decode message to addresses: %w", err)
+	}
+	if err := json.Unmarshal(ccJSON, &message.Cc); err != nil {
+		return service.Message{}, false, fmt.Errorf("decode message cc addresses: %w", err)
+	}
+	if err := json.Unmarshal(attachmentsJSON, &message.Attachments); err != nil {
+		return service.Message{}, false, fmt.Errorf("decode message attachments: %w", err)
+	}
+	if message.To == nil {
+		message.To = []string{}
+	}
+	if message.Cc == nil {
+		message.Cc = []string{}
+	}
+	if message.Attachments == nil {
+		message.Attachments = []service.Attachment{}
+	}
+	return message, true, nil
+}
+
+// GetMessage reads one message without changing read_at. The mailbox_id
+// predicate is the ownership/organization-visibility check: an id from another
+// mailbox is indistinguishable from an unknown id (found=false).
+func (s *PostgresStore) GetMessage(ctx context.Context, mailboxID, messageID uuid.UUID) (service.Message, bool, error) {
+	var message service.Message
+	var toJSON, ccJSON, attachmentsJSON []byte
+	err := s.pool.QueryRow(ctx, `
+select id, coalesce(from_address, ''), coalesce(from_name, ''),
+       to_addresses, cc_addresses, subject, text_body, html_body,
+       attachments, received_at, read_at
+from mail.mail_messages
+where mailbox_id = $1 and id = $2`, mailboxID, messageID).Scan(
+		&message.ID,
+		&message.FromAddress,
+		&message.FromName,
+		&toJSON,
+		&ccJSON,
+		&message.Subject,
+		&message.TextBody,
+		&message.HTMLBody,
+		&attachmentsJSON,
+		&message.ReceivedAt,
+		&message.ReadAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return service.Message{}, false, nil
+	}
+	if err != nil {
+		return service.Message{}, false, fmt.Errorf("read message: %w", err)
 	}
 	if err := json.Unmarshal(toJSON, &message.To); err != nil {
 		return service.Message{}, false, fmt.Errorf("decode message to addresses: %w", err)

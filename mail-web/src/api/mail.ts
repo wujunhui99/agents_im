@@ -8,6 +8,8 @@ export type Mailbox = {
   prefix: string;
   domain: string;
   is_primary: boolean;
+  /** Owning organization public id when this mailbox is shared with an organization. */
+  org_id?: string;
   status: MailboxStatus;
   created_at: string;
 };
@@ -123,6 +125,40 @@ export type MailDomains = {
   default_domain: string;
 };
 
+export type Organization = {
+  org_id: string;
+  name: string;
+  description?: string;
+  avatar_media_id?: string;
+  avatar_url?: string;
+  max_members?: number;
+  member_count: number;
+  current_user_role?: string;
+  invite_code?: string;
+  created_by?: string;
+  created_at?: string;
+  updated_at?: string;
+  status?: string;
+};
+
+export type OrganizationMember = {
+  org_id: string;
+  account_id: string;
+  role: string;
+  status: string;
+  joined_at?: string;
+  display_name?: string;
+  name?: string;
+  avatar_media_id?: string;
+  avatar_url?: string;
+  account_kind?: string;
+};
+
+export type CreateOrganizationInput = {
+  name: string;
+  description?: string;
+};
+
 export type CreateOrderInput = {
   quantity: number;
   provider: string;
@@ -138,6 +174,7 @@ export function createMailApi(client: ApiClient) {
   const agentPath = (agentId: string) => `/mail/agents/${encodeURIComponent(agentId)}`;
   const mailboxPath = (agentId: string, mailboxId: string) =>
     `${agentPath(agentId)}/mailboxes/${encodeURIComponent(mailboxId)}`;
+  const organizationPath = (orgId: string) => `/mail/organizations/${encodeURIComponent(orgId)}`;
 
   return {
     listAgents(): Promise<{ agents: MailAgent[] }> {
@@ -172,6 +209,52 @@ export function createMailApi(client: ApiClient) {
       return client.get<{ message: MailMessage }>(
         `${mailboxPath(agentId, mailboxId)}/messages/${encodeURIComponent(messageId)}`,
       );
+    },
+    listOrganizations(): Promise<{ organizations: Organization[] }> {
+      return client.get<{ organizations: Organization[] }>('/organizations');
+    },
+    createOrganization(input: CreateOrganizationInput): Promise<Organization> {
+      return client.post<Organization>('/organizations', {
+        name: input.name,
+        description: input.description,
+      });
+    },
+    joinOrganization(inviteCode: string): Promise<{ member: OrganizationMember; already_member: boolean }> {
+      return client.post<{ member: OrganizationMember; already_member: boolean }>('/organizations/join', {
+        invite_code: inviteCode,
+      });
+    },
+    listOrganizationMailboxes(orgId: string): Promise<{ mailboxes: Mailbox[] }> {
+      return client.get<{ mailboxes: Mailbox[] }>(`${organizationPath(orgId)}/mailboxes`);
+    },
+    listOrganizationMessages(
+      orgId: string,
+      mailboxId: string,
+      params: ListMessagesParams = {},
+    ): Promise<MailMessagePage> {
+      return client.get<MailMessagePage>(
+        `${organizationPath(orgId)}/mailboxes/${encodeURIComponent(mailboxId)}/messages`,
+        {
+          query: {
+            limit: params.limit ?? 20,
+            cursor: params.cursor,
+            unread_only: params.unreadOnly ? 'true' : undefined,
+          },
+        },
+      );
+    },
+    readOrganizationMessage(orgId: string, mailboxId: string, messageId: string): Promise<{ message: MailMessage }> {
+      return client.get<{ message: MailMessage }>(
+        `${organizationPath(orgId)}/mailboxes/${encodeURIComponent(mailboxId)}/messages/${encodeURIComponent(messageId)}`,
+      );
+    },
+    assignMailboxOrganization(agentId: string, mailboxId: string, orgId: string): Promise<{ mailbox: Mailbox }> {
+      return client.put<{ mailbox: Mailbox }>(`${mailboxPath(agentId, mailboxId)}/organization`, {
+        org_id: orgId,
+      });
+    },
+    removeMailboxOrganization(agentId: string, mailboxId: string): Promise<{ mailbox: Mailbox }> {
+      return client.delete<{ mailbox: Mailbox }>(`${mailboxPath(agentId, mailboxId)}/organization`);
     },
     getPlans(): Promise<MailPlans> {
       return client.get<MailPlans>('/mail/plans', { auth: false });

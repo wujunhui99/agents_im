@@ -61,6 +61,7 @@
 - [credit-custom-topup.md](./credit-custom-topup.md)：Credit 自定义 USD 金额充值 — 金额校验/整数分、Waffo `priceSnapshot` 证据、36 个月有效期、web 输入与重试（issue #704）
 - [github-login.md](./github-login.md)：人类账号 GitHub OAuth 2.0 登录（Authorization Code + state）、primary verified email 规则、与 Google 共用的账号合并规则、大陆出口代理与回滚（issue #704）
 - [passkey-login.md](./passkey-login.md)：Passkey/WebAuthn 登录 — RP 配置、服务端 challenge、discoverable 登录、多凭证管理、最后凭证保护、限流/统一失败/签名计数与回滚（`feat/passkey-login`）
+- [organization.md](./organization.md)：组织（团队）模型、成员上限并发、public id 契约与组织共享 Agent 邮箱（只读成员视图、单组织归属、迁移 047，issue #704 / #716）
 - [mcp-user-capability-audit.md](./mcp-user-capability-audit.md)：Agents IM web + Agent Mail web 用户能力与 MCP/Agent REST 覆盖审计矩阵、#715 新增工具与排除项（密码/2FA、真实支付审批、#716 组织范围等）
 
 - [backend-mvp-contract.md](./backend-mvp-contract.md)：前端开工前后端 MVP 接口契约、WebSocket 命令和投递语义

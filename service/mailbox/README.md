@@ -5,8 +5,10 @@ Go `net/http` service backed by PostgreSQL (`pgx/v5`), listens on `:8091` by
 default, and owns only the `mail` schema. Inbound mail arrives through a signed
 Cloudflare Email Worker webhook. An Agent can own several mailboxes, has a
 permanent free quota, can receive paid capacity through payment-service grants,
-lists each mailbox's inbox and reads messages. **Sending is deliberately not
-implemented.**
+lists each mailbox's inbox and reads messages. A mailbox can optionally be
+assigned to one organization (issue #716); organization members get read-only
+visibility through the BFF after the organizations domain verifies membership.
+**Sending is deliberately not implemented.**
 
 ## Layout
 
@@ -42,8 +44,9 @@ There is no config file. Missing required variables, an invalid domain, a
 default domain outside the allowed list, a reused grant/internal token, or an
 invalid free quota/raw limit fail startup and name the offending variable
 without echoing secret values. The connection pool is bounded (max 10, min 2
-connections). The database must have migrations `044_mailbox.sql` and
-`045_mailboxes_quota.sql` applied; the service does not run migrations itself. If
+connections). The database must have migrations `044_mailbox.sql`,
+`045_mailboxes_quota.sql` and `047_mailbox_organizations.sql` applied; the
+service does not run migrations itself. If
 migrations run as a different role from the service, grant the runtime role
 `USAGE` on schema `mail` and `SELECT`/`INSERT`/`UPDATE` on `mailboxes`,
 `mail_messages`, `quota_subjects` and `quota_grants`.
@@ -97,6 +100,18 @@ list stops new claims without dropping mail for existing addresses.
 - Domains of new claims come from `MAILBOX_DEFAULT_DOMAIN` /
   `MAILBOX_ALLOWED_DOMAINS`/`MAILBOX_DOMAIN`. Inbound delivery uses only the
   database lookup by full address, not the current domain allow-list.
+- **Organization sharing (issue #716):** a mailbox may optionally belong to
+  exactly one organization via `org_id` (public `org_...` id); null means
+  owner-only. Assigning a different organization moves the mailbox. Only the
+  mailbox owner may assign/remove: in mail-web the human must be the verified
+  paired Agent owner, and in MCP/REST the authenticated Agent is the owner.
+  The owner must be an active member of the target organization; the BFF
+  verifies that through the organizations domain before calling this service.
+  Organization members get read-only listing/inbox/message visibility; shared
+  message reads are non-mutating (they never set `read_at`) and shared views
+  never change mailbox status, quota or owner paths. Removal is owner-only and
+  remains available after the owner leaves the organization, so a mailbox can
+  never stay shared by accident.
 
 ## Authentication
 
@@ -115,6 +130,14 @@ Token comparison is constant-time.
 <MAILBOX_GRANT_TOKEN>`; it does not require or trust `X-Agent-ID` (the Agent id
 is validated from the JSON body). Internal-token credentials are not accepted
 there, and the grant token is not accepted on Agent-scoped routes.
+
+Organization-shared read routes under `/internal/organizations/{org_id}/...`
+require the internal bearer token but **not** `X-Agent-ID`: the reader is an
+organization member, not necessarily the owning Agent. The BFF verifies active
+organization membership through the organizations domain before calling them.
+The owner assignment/removal routes (`PUT/DELETE
+/internal/mailboxes/{id}/organization`) still require `X-Agent-ID` and are
+scoped to that Agent's own mailbox.
 
 `/internal/inbound` ignores bearer tokens and is protected only by its request
 signature. `/healthz` and `/readyz` need no authentication.
@@ -150,7 +173,9 @@ Mailbox (old fields `address`, `prefix`, `domain`, `created_at` retained):
 ```
 
 `status` is derived per read: `active` or `read_only` (capacity and retention
-order above); it is never stored.
+order above); it is never stored. `org_id` (public `org_...` id) is included
+only when the mailbox is assigned to an organization; owner-only mailboxes omit
+it.
 
 Quota:
 
@@ -239,6 +264,51 @@ claim domain:
 
 The list is configuration-driven; the BFF and MCP/REST adapters read it from the
 mailbox service instead of hard-coding suffixes.
+
+### `PUT /internal/mailboxes/{id}/organization`
+
+Owner-only assignment of a mailbox to one organization. Authentication is the
+normal internal credentials plus the owning Agent's `X-Agent-ID`. Request:
+`{"org_id":"org_<22 base62>"}`. The Agent must own the mailbox (`where
+agent_id = $1 and id = $2`); unknown/foreign mailboxes return `404 NOT_FOUND`
+(`"mailbox not found"`). Invalid ids return `400 INVALID_ARGUMENT` with
+`field: "mailbox_id"` or `"org_id"`. Assigning the same organization again is
+idempotent; assigning another replaces the single owning organization. Returns
+`{"mailbox":{...}}` with the updated `org_id` and derived status. The BFF is
+responsible for verifying that the acting owner is an active member of the
+organization and for passing the canonical public organization id.
+
+### `DELETE /internal/mailboxes/{id}/organization`
+
+Owner-only removal of the owning organization from a mailbox. Uses the same
+internal credentials and `X-Agent-ID`; scoped to the owning Agent. Idempotent
+when the mailbox is already owner-only. Returns `{"mailbox":{...}}`.
+
+### `GET /internal/organizations/{org_id}/mailboxes`
+
+Returns `{"mailboxes":[...]}` for mailboxes assigned to the organization, in
+retention order (primary first, then `created_at, id`). Each mailbox's derived
+status is computed from its owning Agent's current quota. An empty result is
+`{"mailboxes":[]}`. Membership is verified by the BFF; this service only checks
+the organization id shape and filters `org_id = $1`.
+
+### `GET /internal/organizations/{org_id}/mailboxes/{mailbox_id}/messages`
+
+Read-only inbox listing for one mailbox assigned to the organization. Query
+parameters, cursor binding, ordering and response shape match
+`GET /internal/inbox` (`limit`, `cursor`, `unread_only`, default 20, range
+1–50). A mailbox that is unknown, malformed or assigned to another organization
+returns `404 NOT_FOUND` (`"mailbox not found"`). Listing never mutates read
+state.
+
+### `GET /internal/organizations/{org_id}/mailboxes/{mailbox_id}/messages/{message_id}`
+
+Read-only full message read for one mailbox assigned to the organization. The
+mailbox must belong to `org_id` and the message must belong to that mailbox;
+all missing/malformed/foreign combinations return `404 NOT_FOUND`
+(`"message not found"`). Unlike `GET /internal/messages/{id}`, this does
+**not** update `read_at`, so organization members cannot change the owner's
+unread state.
 
 ### `GET /internal/inbox`
 
@@ -467,6 +537,23 @@ transaction.
 - `mail.mail_messages` is unchanged; its `mailbox_id` FK already supports
   multiple mailboxes.
 
+Migration `047_mailbox_organizations.sql` adds the optional single owning
+organization to mailboxes:
+
+- `mail.mailboxes` gains nullable `org_id varchar(32)` with check
+  `org_id is null or org_id ~ '^org_[0-9A-Za-z]{22}$'`; no backfill is done, so
+  existing mailboxes stay owner-only.
+- Partial index `mailboxes_org_id_idx (org_id, created_at, id) where org_id is
+  not null` supports organization listings while keeping owner-only mailboxes
+  out of the index.
+- No cross-service foreign key or new table: the organizations domain owns
+  membership and the BFF enforces it; `org_id` is an opaque public id.
+- Rollback (after application code stops reading/writing `org_id`):
+  `drop index if exists mailboxes_org_id_idx; alter table mail.mailboxes drop
+  constraint if exists mailboxes_org_id_shape; alter table mail.mailboxes drop
+  column if exists org_id;` Mailbox/message data is not deleted, but
+  organization assignments are lost.
+
 Rollback: stop the mailbox service first. Full cleanup is
 `drop schema if exists mail cascade;` (destroys mailboxes, messages, quota
 subjects and grants). Keeping data requires leaving the new schema/tables in
@@ -495,11 +582,14 @@ active/over-quota state, grant accumulation/idempotency/conflicts/expiry and
 recovery, lazy frozen free quota, primary-mailbox backward compatibility,
 inbox/read mailbox isolation and cursor binding, MIME text/html/attachments/
 encoded headers/multiple recipients, HMAC missing/wrong/expired/valid cases,
-unclaimed/read-only recipient ignoring, read isolation and unread marking.
+unclaimed/read-only recipient ignoring, read isolation and unread marking,
+organization mailbox assign/remove owner scoping and idempotency, single-org
+moves, organization mailbox status derivation, read-only shared inbox/message
+isolation and non-mutating reads, plus HTTP route/auth/shape coverage.
 
 An opt-in PostgreSQL end-to-end test is excluded by the `integration` build tag
 and skips unless the dedicated variable is set. Point it only at a disposable
-database that already has migrations 044 and 045 applied:
+database that already has migrations 044, 045 and 047 applied:
 
 ```bash
 MAILBOX_TEST_DATABASE_URL='postgres://...' \
@@ -514,6 +604,11 @@ MAILBOX_TEST_DATABASE_URL='postgres://...' \
   mailbox is permanent. No mailbox rename/alias/catch-all.
 - No webhook retry deduplication: a Cloudflare retry creates another delivered
   copy.
+- Organization sharing is single-organization per mailbox and read-only for
+  members; there is no per-member sharing toggle, transfer of ownership, or
+  member-specific read state. Organization membership checks are performed by
+  the BFF (API gateway / MCP gateway) against the organizations domain, not by
+  this leaf service.
 - Grant prices/minimum quantities/payment-status checks live in the payment
   service; this service trusts `MAILBOX_GRANT_TOKEN` and only stores grants.
 - Attachments are metadata-only; raw MIME is the only place their bytes exist.

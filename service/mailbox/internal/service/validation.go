@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/wujunhui99/agents_im/pkg/publicid"
 )
 
 const (
@@ -87,6 +89,15 @@ func ValidAgentID(id string) bool {
 // identity-owned table is consulted.
 func ValidHumanAccountID(id string) bool {
 	return validPublicID(id, humanIDPrefix)
+}
+
+// ValidOrganizationID reports whether id is a well-formed organization public
+// id (org_ + 22 base62). No organizations-owned table is consulted: the BFF
+// resolves the organization and verifies caller membership before calling this
+// service, which keeps the mailbox service a leaf.
+func ValidOrganizationID(id string) bool {
+	kind, err := publicid.Parse(id)
+	return err == nil && kind == publicid.KindOrg
 }
 
 func validPublicID(id, prefix string) bool {

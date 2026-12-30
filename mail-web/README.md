@@ -28,6 +28,7 @@ npm run build      # 产物在 dist/，入口 index.html
 | `/` | Overview：额度进度、邮箱卡片、领取 / 购买入口 |
 | `/login`、`/register` | 登录（密码 / 邮箱验证码）与注册（邮箱验证码） |
 | `/mailboxes` | 全部邮箱 + 领取表单 |
+| `/organizations` | 创建/加入组织、查看组织共享邮箱（只读收件箱）、把自己的 Agent 邮箱共享/移出所选组织 |
 | `/integrations` | MCP / REST API 接入说明 |
 | `/billing` | 购买额外邮箱额度（数量 + 支付渠道 + 实时总价） |
 | `/billing/success?order=<id>` | 支付结果轮询页 |
@@ -50,6 +51,8 @@ fallback 之前命中静态文件，例如 nginx 使用 `try_files $uri $uri/ /i
 - 401 或本地过期时间到达时自动清空登录态并回到登录画面；API 请求只使用人类登录 Bearer token。
 - AuthResponse 请求一律带 `device: "mail-web"`；不调用 Passkey / Google / GitHub 接口。
 - 领取邮箱只提交 `{prefix, domain}`；创建订单只提交 `{quantity, provider}`，金额/买家/Agent 均由后端决定。
+- 组织创建/加入复用现有 `/organizations` 接口；共享邮箱只提交 `{org_id}`，Agent/成员资格/邮箱归属均由后端根据登录态校验，前端不传也不信任其他账号或 Agent ID。
+- 组织共享邮箱以只读方式打开：调用 `/mail/organizations/:org_id/...` 接口，阅读不会标记为已读，也不会改变邮箱所有者状态；组织页不新增任何登录存储 key，仍只使用 `agents_im.mail.auth.v1`。
 - 邮件 HTML 只在 `iframe sandbox=""` 中通过 `srcDoc` 渲染（无脚本、无同源、无弹窗），
   并在进入 `srcDoc` 前移除 script/iframe/事件属性/危险 URL、强制链接 `rel="noopener noreferrer"`，
   外加 CSP；不使用 `dangerouslySetInnerHTML`。有 `text_body` 时优先渲染纯文本并对链接附加 `noopener`。
@@ -61,7 +64,7 @@ src/
   api/          统一 envelope 客户端、auth / mail API、类型
   auth/         session 存储、AuthContext（人类登录）、MailDataContext（Agent/summary）
   components/   布局、卡片、Claim 表单、InboxDrawer、沙箱 HTML、复制按钮等
-  pages/        Auth / Overview / Mailboxes / Integrations / Billing / BillingSuccess
+  pages/        Auth / Overview / Mailboxes / Organizations / Integrations / Billing / BillingSuccess
   styles/       tokens（复用 Agents IM 绿/纸/墨尺度）、base、auth、shell、pages、inbox、responsive
   utils/        格式化、校验、计费计算、错误文案、HTML 净化、重定向 seam
   test/         测试 fixture 与 fetch mock 辅助
@@ -82,6 +85,7 @@ Vitest + jsdom（全部通过 `fetch` mock，不依赖真实网络）：
 - Overview 额度 / 邮箱 / 主邮箱 / 只读状态，无 Agent 空状态与刷新
 - Billing success 的 granted / paid / failed / pending 轮询 / 缺少订单号
 - Inbox 列表、加载更多、read 调用后清除未读、空收件箱、错误重试
+- 组织页：创建/加入组织、组织列表与切换、加载/错误/空状态、打开只读共享邮箱并阅读消息（不改变未读标记）、把邮箱共享到当前组织/改共享/移除共享
 - 邮件 HTML 沙箱渲染（`sandbox=""`、CSP、无脚本注入、链接 `rel="noopener noreferrer"`）
 - 未登录 AuthPage 展示公开定价、`support@agtim.io` 与法律链接；登录后 dashboard 页脚同样可见
 - 公开法律/定价静态页的内容断言：更新日期、客服邮箱、关键条款、定价示例，且无脚本或远程资源
@@ -91,4 +95,5 @@ Vitest + jsdom（全部通过 `fetch` mock，不依赖真实网络）：
 - 订单历史列表未实现（非必需）；Billing 只展示规则、目录价格与本次购买。
 - 人类端不提供 OAuth / Passkey / 社交登录；Agent 配对需先在 Agents IM 中连接一次 MCP。
 - 不实现附件下载、邮件撰写/回复：契约只提供读取与领取接口。
+- 组织页通过邀请码加入，不提供成员列表/角色管理/移除成员等组织管理 UI；一个邮箱同一时间只属于一个组织，共享对组织成员只读。
 - 不使用 MUI、外部 UI 库、外部图片或远程字体；图标来自 `lucide-react`。

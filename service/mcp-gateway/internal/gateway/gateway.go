@@ -31,13 +31,14 @@ import (
 
 // Server is the MCP gateway HTTP surface.
 type Server struct {
-	cfg     config.Config
-	backend backend.Backend
-	mail    backend.MailBackend
-	audit   AuditRecorder
-	limiter *ratelimit.Limiter
-	auth    *auth.Validator
-	logger  *log.Logger
+	cfg      config.Config
+	backend  backend.Backend
+	mail     backend.MailBackend
+	mailOrgs backend.OrgBackend
+	audit    AuditRecorder
+	limiter  *ratelimit.Limiter
+	auth     *auth.Validator
+	logger   *log.Logger
 
 	// toolSpecs is the (read-only after startup) registry used by the HTTP
 	// guard to resolve the required scope of a tools/call before the SDK parses
@@ -60,7 +61,10 @@ type Options struct {
 	Config  config.Config
 	Backend backend.Backend
 	// Mail is the mailbox service port; nil disables mail tools at call time.
-	Mail      backend.MailBackend
+	Mail backend.MailBackend
+	// MailOrgs is the organizations domain port used by the mail/org tools;
+	// nil makes organization-backed tools fail explicitly at call time.
+	MailOrgs  backend.OrgBackend
 	Listeners ListenerStore
 	Audit     AuditRecorder
 	Validator *auth.Validator
@@ -83,6 +87,7 @@ func New(opts Options) *Server {
 		cfg:       cfg,
 		backend:   opts.Backend,
 		mail:      opts.Mail,
+		mailOrgs:  opts.MailOrgs,
 		audit:     opts.Audit,
 		limiter:   limiter,
 		auth:      opts.Validator,

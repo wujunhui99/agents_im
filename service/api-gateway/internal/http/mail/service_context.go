@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
+	"github.com/wujunhui99/agents_im/service/social/rpc/organizationsclient"
 )
 
 const (
@@ -43,21 +44,23 @@ func ConfigFromEnv() Config {
 // ServiceContext bundles the identity RPC surfaces and the internal HTTP
 // clients used by the mail handlers.
 type ServiceContext struct {
-	Config   Config
-	Users    userclient.User
-	Accounts userclient.AccountDirectory
-	Mailbox  *MailboxClient
-	Mailpay  *MailpayClient
+	Config        Config
+	Users         userclient.User
+	Accounts      userclient.AccountDirectory
+	Organizations organizationsclient.Organizations
+	Mailbox       *MailboxClient
+	Mailpay       *MailpayClient
 }
 
 // NewServiceContext builds the mail BFF dependencies. The identity clients are
 // shared with the existing api-gateway user domain.
-func NewServiceContext(cfg Config, users userclient.User, accounts userclient.AccountDirectory) *ServiceContext {
+func NewServiceContext(cfg Config, users userclient.User, accounts userclient.AccountDirectory, organizations organizationsclient.Organizations) *ServiceContext {
 	return &ServiceContext{
-		Config:   cfg,
-		Users:    users,
-		Accounts: accounts,
-		Mailbox:  NewMailboxClient(cfg.MailboxURL, cfg.MailboxToken),
-		Mailpay:  NewMailpayClient(cfg.MailpayURL, cfg.MailpayToken),
+		Config:        cfg,
+		Users:         users,
+		Accounts:      accounts,
+		Organizations: organizations,
+		Mailbox:       NewMailboxClient(cfg.MailboxURL, cfg.MailboxToken),
+		Mailpay:       NewMailpayClient(cfg.MailpayURL, cfg.MailpayToken),
 	}
 }

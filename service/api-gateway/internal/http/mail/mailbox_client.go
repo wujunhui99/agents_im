@@ -64,6 +64,16 @@ type MessageData struct {
 	Message json.RawMessage `json:"message"`
 }
 
+// OrganizationMailboxesData lists the mailboxes assigned to one organization.
+type OrganizationMailboxesData struct {
+	Mailboxes json.RawMessage `json:"mailboxes"`
+}
+
+// MailboxData is the single-mailbox payload returned by assignment changes.
+type MailboxData struct {
+	Mailbox json.RawMessage `json:"mailbox"`
+}
+
 func (c *MailboxClient) ListMailboxes(ctx context.Context, agentID string) (*MailboxesData, error) {
 	if c == nil {
 		return nil, newUpstreamUnavailable("mailbox service is not configured")
@@ -147,6 +157,99 @@ func (c *MailboxClient) GetMessage(
 	var out MessageData
 	path := "/internal/messages/" + messageID
 	if err := c.upstream.do(ctx, http.MethodGet, path, query, agentID, nil, &out, mailboxRequestTimeout); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListOrganizationMailboxes proxies GET /internal/organizations/{org_id}/mailboxes.
+// The BFF has already verified the caller's active organization membership; the
+// mailbox service is called with the internal token only (no X-Agent-ID).
+func (c *MailboxClient) ListOrganizationMailboxes(ctx context.Context, orgID string) (*OrganizationMailboxesData, error) {
+	if c == nil {
+		return nil, newUpstreamUnavailable("mailbox service is not configured")
+	}
+	var out OrganizationMailboxesData
+	path := "/internal/organizations/" + url.PathEscape(orgID) + "/mailboxes"
+	if err := c.upstream.do(ctx, http.MethodGet, path, nil, "", nil, &out, mailboxRequestTimeout); err != nil {
+		return nil, err
+	}
+	if len(out.Mailboxes) == 0 {
+		out.Mailboxes = json.RawMessage("[]")
+	}
+	return &out, nil
+}
+
+// ListOrganizationInbox proxies one read-only organization mailbox inbox page.
+func (c *MailboxClient) ListOrganizationInbox(
+	ctx context.Context,
+	orgID string,
+	mailboxID string,
+	limit int,
+	cursor string,
+	unreadOnly bool,
+) (*InboxData, error) {
+	if c == nil {
+		return nil, newUpstreamUnavailable("mailbox service is not configured")
+	}
+	query := url.Values{}
+	query.Set("limit", strconv.Itoa(limit))
+	if cursor != "" {
+		query.Set("cursor", cursor)
+	}
+	query.Set("unread_only", strconv.FormatBool(unreadOnly))
+	var out InboxData
+	path := "/internal/organizations/" + url.PathEscape(orgID) + "/mailboxes/" + url.PathEscape(mailboxID) + "/messages"
+	if err := c.upstream.do(ctx, http.MethodGet, path, query, "", nil, &out, mailboxRequestTimeout); err != nil {
+		return nil, err
+	}
+	if len(out.Messages) == 0 {
+		out.Messages = json.RawMessage("[]")
+	}
+	return &out, nil
+}
+
+// GetOrganizationMessage proxies a non-mutating organization message read.
+func (c *MailboxClient) GetOrganizationMessage(
+	ctx context.Context,
+	orgID string,
+	mailboxID string,
+	messageID string,
+) (*MessageData, error) {
+	if c == nil {
+		return nil, newUpstreamUnavailable("mailbox service is not configured")
+	}
+	var out MessageData
+	path := "/internal/organizations/" + url.PathEscape(orgID) + "/mailboxes/" + url.PathEscape(mailboxID) + "/messages/" + url.PathEscape(messageID)
+	if err := c.upstream.do(ctx, http.MethodGet, path, nil, "", nil, &out, mailboxRequestTimeout); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AssignMailboxOrganization assigns one owned mailbox to the verified
+// organization. The owning Agent is always the server-resolved paired Agent.
+func (c *MailboxClient) AssignMailboxOrganization(ctx context.Context, agentID, mailboxID, orgID string) (*MailboxData, error) {
+	if c == nil {
+		return nil, newUpstreamUnavailable("mailbox service is not configured")
+	}
+	var out MailboxData
+	path := "/internal/mailboxes/" + url.PathEscape(mailboxID) + "/organization"
+	body := map[string]string{"org_id": orgID}
+	if err := c.upstream.do(ctx, http.MethodPut, path, nil, agentID, body, &out, mailboxRequestTimeout); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RemoveMailboxOrganization clears the owning organization for one mailbox.
+func (c *MailboxClient) RemoveMailboxOrganization(ctx context.Context, agentID, mailboxID string) (*MailboxData, error) {
+	if c == nil {
+		return nil, newUpstreamUnavailable("mailbox service is not configured")
+	}
+	var out MailboxData
+	path := "/internal/mailboxes/" + url.PathEscape(mailboxID) + "/organization"
+	if err := c.upstream.do(ctx, http.MethodDelete, path, nil, agentID, nil, &out, mailboxRequestTimeout); err != nil {
 		return nil, err
 	}
 	return &out, nil

@@ -522,6 +522,41 @@ routes:
     handler: mail.get_message
     timeout: 10s
 
+  - id: mail-organization-mailboxes-list
+    method: GET
+    path: /mail/organizations/:org_id/mailboxes
+    kind: handler
+    handler: mail.list_organization_mailboxes
+    timeout: 10s
+
+  - id: mail-organization-messages-list
+    method: GET
+    path: /mail/organizations/:org_id/mailboxes/:mailbox_id/messages
+    kind: handler
+    handler: mail.list_organization_messages
+    timeout: 10s
+
+  - id: mail-organization-message-get
+    method: GET
+    path: /mail/organizations/:org_id/mailboxes/:mailbox_id/messages/:message_id
+    kind: handler
+    handler: mail.get_organization_message
+    timeout: 10s
+
+  - id: mail-agent-mailbox-organization-assign
+    method: PUT
+    path: /mail/agents/:agent_id/mailboxes/:mailbox_id/organization
+    kind: handler
+    handler: mail.assign_mailbox_organization
+    timeout: 10s
+
+  - id: mail-agent-mailbox-organization-remove
+    method: DELETE
+    path: /mail/agents/:agent_id/mailboxes/:mailbox_id/organization
+    kind: handler
+    handler: mail.remove_mailbox_organization
+    timeout: 10s
+
   - id: mail-plans
     method: GET
     path: /mail/plans

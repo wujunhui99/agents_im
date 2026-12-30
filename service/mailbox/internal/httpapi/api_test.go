@@ -31,34 +31,47 @@ var (
 )
 
 type stubApp struct {
-	claimFn         func(ctx context.Context, agentID, prefix, domain string) (service.ClaimResult, error)
-	getMailboxFn    func(ctx context.Context, agentID string) (service.ClaimResult, error)
-	listMailboxesFn func(ctx context.Context, agentID string) (service.MailboxList, error)
-	getQuotaFn      func(ctx context.Context, agentID string) (service.Quota, error)
-	domainsResult   service.MailboxDomains
-	listInboxFn     func(ctx context.Context, agentID string, query service.InboxQuery) (service.InboxPage, error)
-	getMessageFn    func(ctx context.Context, agentID, rawID, rawMailboxID string) (service.Message, error)
-	createGrantFn   func(ctx context.Context, req service.GrantRequest) (service.GrantResult, error)
-	inboundFn       func(ctx context.Context, raw []byte) (service.InboundResult, error)
+	claimFn            func(ctx context.Context, agentID, prefix, domain string) (service.ClaimResult, error)
+	getMailboxFn       func(ctx context.Context, agentID string) (service.ClaimResult, error)
+	listMailboxesFn    func(ctx context.Context, agentID string) (service.MailboxList, error)
+	getQuotaFn         func(ctx context.Context, agentID string) (service.Quota, error)
+	domainsResult      service.MailboxDomains
+	listInboxFn        func(ctx context.Context, agentID string, query service.InboxQuery) (service.InboxPage, error)
+	getMessageFn       func(ctx context.Context, agentID, rawID, rawMailboxID string) (service.Message, error)
+	listOrgMailboxesFn func(ctx context.Context, rawOrgID string) ([]service.Mailbox, error)
+	listOrgInboxFn     func(ctx context.Context, rawOrgID, rawMailboxID string, query service.InboxQuery) (service.InboxPage, error)
+	getOrgMessageFn    func(ctx context.Context, rawOrgID, rawMailboxID, rawMessageID string) (service.Message, error)
+	assignOrgFn        func(ctx context.Context, agentID, rawMailboxID, rawOrgID string) (service.Mailbox, error)
+	removeOrgFn        func(ctx context.Context, agentID, rawMailboxID string) (service.Mailbox, error)
+	createGrantFn      func(ctx context.Context, req service.GrantRequest) (service.GrantResult, error)
+	inboundFn          func(ctx context.Context, raw []byte) (service.InboundResult, error)
 
-	claimCalls         int
-	getMailboxCalls    int
-	listMailboxesCalls int
-	getQuotaCalls      int
-	domainsCalls       int
-	listInboxCalls     int
-	getMessageCalls    int
-	createGrantCalls   int
-	inboundCalls       int
+	claimCalls            int
+	getMailboxCalls       int
+	listMailboxesCalls    int
+	getQuotaCalls         int
+	domainsCalls          int
+	listInboxCalls        int
+	getMessageCalls       int
+	listOrgMailboxesCalls int
+	listOrgInboxCalls     int
+	getOrgMessageCalls    int
+	assignOrgCalls        int
+	removeOrgCalls        int
+	createGrantCalls      int
+	inboundCalls          int
 
-	lastAgentID    string
-	lastPrefix     string
-	lastDomain     string
-	lastQuery      service.InboxQuery
-	lastMessageID  string
-	lastMailboxID  string
-	lastGrant      service.GrantRequest
-	lastInboundRaw []byte
+	lastAgentID      string
+	lastPrefix       string
+	lastDomain       string
+	lastQuery        service.InboxQuery
+	lastMessageID    string
+	lastMailboxID    string
+	lastOrgID        string
+	lastOrgMailboxID string
+	lastOrgMessageID string
+	lastGrant        service.GrantRequest
+	lastInboundRaw   []byte
 }
 
 func (s *stubApp) Claim(ctx context.Context, agentID, prefix, domain string) (service.ClaimResult, error) {
@@ -155,6 +168,51 @@ func (s *stubApp) GetMessage(ctx context.Context, agentID, rawID, rawMailboxID s
 		return s.getMessageFn(ctx, agentID, rawID, rawMailboxID)
 	}
 	return service.Message{}, nil
+}
+
+func (s *stubApp) ListOrganizationMailboxes(ctx context.Context, rawOrgID string) ([]service.Mailbox, error) {
+	s.listOrgMailboxesCalls++
+	s.lastOrgID = rawOrgID
+	if s.listOrgMailboxesFn != nil {
+		return s.listOrgMailboxesFn(ctx, rawOrgID)
+	}
+	return []service.Mailbox{}, nil
+}
+
+func (s *stubApp) ListOrganizationInbox(ctx context.Context, rawOrgID, rawMailboxID string, query service.InboxQuery) (service.InboxPage, error) {
+	s.listOrgInboxCalls++
+	s.lastOrgID, s.lastOrgMailboxID, s.lastQuery = rawOrgID, rawMailboxID, query
+	if s.listOrgInboxFn != nil {
+		return s.listOrgInboxFn(ctx, rawOrgID, rawMailboxID, query)
+	}
+	return service.InboxPage{}, nil
+}
+
+func (s *stubApp) GetOrganizationMessage(ctx context.Context, rawOrgID, rawMailboxID, rawMessageID string) (service.Message, error) {
+	s.getOrgMessageCalls++
+	s.lastOrgID, s.lastOrgMailboxID, s.lastOrgMessageID = rawOrgID, rawMailboxID, rawMessageID
+	if s.getOrgMessageFn != nil {
+		return s.getOrgMessageFn(ctx, rawOrgID, rawMailboxID, rawMessageID)
+	}
+	return service.Message{}, nil
+}
+
+func (s *stubApp) AssignMailboxOrganization(ctx context.Context, agentID, rawMailboxID, rawOrgID string) (service.Mailbox, error) {
+	s.assignOrgCalls++
+	s.lastAgentID, s.lastMailboxID, s.lastOrgID = agentID, rawMailboxID, rawOrgID
+	if s.assignOrgFn != nil {
+		return s.assignOrgFn(ctx, agentID, rawMailboxID, rawOrgID)
+	}
+	return service.Mailbox{}, nil
+}
+
+func (s *stubApp) RemoveMailboxOrganization(ctx context.Context, agentID, rawMailboxID string) (service.Mailbox, error) {
+	s.removeOrgCalls++
+	s.lastAgentID, s.lastMailboxID = agentID, rawMailboxID
+	if s.removeOrgFn != nil {
+		return s.removeOrgFn(ctx, agentID, rawMailboxID)
+	}
+	return service.Mailbox{}, nil
 }
 
 func (s *stubApp) CreateGrant(ctx context.Context, req service.GrantRequest) (service.GrantResult, error) {
