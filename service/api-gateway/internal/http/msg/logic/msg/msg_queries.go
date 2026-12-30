@@ -15,16 +15,11 @@ import (
 // the server-resolved paired Agent. Ownership of every explicit conversation id
 // is enforced by msg-rpc's access checker, and the unfiltered list is filtered
 // for the same user by the owning RPC.
+// An empty conversation id list is forwarded as-is: msg-rpc lists all of the
+// user's states and filters them through its access checker (never a fake empty
+// gateway response).
 func getConversationSeqsForUser(ctx context.Context, svcCtx *svc.ServiceContext, userID string, req *types.ConversationSeqsReq) (*types.ConversationSeqsResp, error) {
 	conversationIDs := splitCommaQuery(req.ConversationIDs)
-	if len(conversationIDs) == 0 {
-		return &types.ConversationSeqsResp{
-			Code:    string(apperror.CodeOK),
-			Message: "ok",
-			Data:    types.ConversationSeqsData{States: []types.ConversationSeqState{}},
-		}, nil
-	}
-
 	result, err := svcCtx.MsgRPC.GetConversationsSeqState(ctx, &msgpb.GetConversationsSeqStateRequest{
 		UserId:          userID,
 		ConversationIds: conversationIDs,

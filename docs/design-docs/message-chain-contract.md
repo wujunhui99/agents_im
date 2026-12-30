@@ -490,6 +490,9 @@ conversationIds=single:user_a:user_b,group:g1
 ```
 
 If omitted, return all conversations visible to caller.
+- Empty, comma-only and whitespace-only `conversationIds` values mean the same
+  unfiltered listing: the gateway forwards an empty id list to msg-rpc, which
+  returns the user's readable conversations.
 
 Response:
 
@@ -550,6 +553,10 @@ POST /agent/conversations/:conversation_id/read
 - Query, request and response shapes are identical to the corresponding human route
   (`GET /conversations/seqs`, `GET /conversations/:conversation_id/messages`,
   `POST /messages`, `POST /conversations/:conversation_id/read`).
+- For both `/conversations/seqs` and `/agent/conversations/seqs`, omitted/empty
+  `conversationIds` (including comma-only or whitespace-only values) forwards an
+  empty id list to msg-rpc, which lists all readable conversations for the
+  resolved user (the paired Agent for the agent-scoped route).
 - Every read/seq-state/read-mark call is performed with the resolved paired Agent as the
   msg-rpc user. Conversation ids must be explicit `single:<a>:<b>` or `group:<id>`; opaque
   or malformed ids are rejected (400), a single-chat id must include the paired Agent

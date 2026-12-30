@@ -284,28 +284,57 @@ func TestAgentGetConversationSeqsResolvesPairedAgent(t *testing.T) {
 	}
 }
 
-func TestAgentGetConversationSeqsEmptyQueryStillRequiresPairing(t *testing.T) {
-	env := newAgentChatEnv()
-	recorder := performAgentChat(
-		AgentGetConversationSeqsHandler(env.svc),
-		agentChatHumanRequest(http.MethodGet, "/agent/conversations/seqs?conversationIds=", "", nil),
-	)
-	envelope := requireAgentChatOK(t, recorder)
-	if !strings.Contains(string(envelope.Data), `"states":[]`) {
-		t.Fatalf("data = %s, want present empty states", envelope.Data)
-	}
-	if len(env.accounts.calls) != 1 {
-		t.Fatalf("empty query must still resolve pairing; account calls = %d", len(env.accounts.calls))
-	}
-	if len(env.msg.seqsCalls) != 0 {
-		t.Fatalf("empty query must not call msg rpc; calls = %d", len(env.msg.seqsCalls))
+// Empty/absent conversationIds for Agent mode must list all conversations that
+// msg-rpc considers readable for the resolved paired Agent. The gateway forwards
+// an empty id list with the paired Agent as user; msg-rpc does the access filter.
+func TestAgentGetConversationSeqsEmptyQueryListsAllReadableStates(t *testing.T) {
+	for _, target := range []string{
+		"/agent/conversations/seqs?conversationIds=",
+		"/agent/conversations/seqs",
+	} {
+		t.Run(target, func(t *testing.T) {
+			env := newAgentChatEnv()
+			env.msg.seqsFn = func(_ context.Context, in *msgpb.GetConversationsSeqStateRequest) (*msgpb.GetConversationsSeqStateResponse, error) {
+				if in.GetUserId() != agentChatAgentInternalID {
+					t.Fatalf("msg rpc user_id = %q, want paired agent", in.GetUserId())
+				}
+				if ids := in.GetConversationIds(); len(ids) != 0 {
+					t.Fatalf("msg rpc conversation ids = %v, want empty list", ids)
+				}
+				return &msgpb.GetConversationsSeqStateResponse{States: []*msgpb.ConversationSeqState{
+					{ConversationId: agentOwnedSingleConversation, MaxSeq: 7, HasReadSeq: 3, UnreadCount: 4},
+					{ConversationId: "group:grp_agent", MaxSeq: 2, HasReadSeq: 2},
+				}}, nil
+			}
+			recorder := performAgentChat(
+				AgentGetConversationSeqsHandler(env.svc),
+				agentChatHumanRequest(http.MethodGet, target, "", nil),
+			)
+			envelope := requireAgentChatOK(t, recorder)
+			if !strings.Contains(string(envelope.Data), `"conversationId":"`+agentOwnedSingleConversation+`"`) ||
+				!strings.Contains(string(envelope.Data), `"conversationId":"group:grp_agent"`) {
+				t.Fatalf("data = %s, want all readable states from msg-rpc", envelope.Data)
+			}
+			if len(env.accounts.calls) != 1 {
+				t.Fatalf("empty query must still resolve pairing; account calls = %d", len(env.accounts.calls))
+			}
+			if len(env.msg.seqsCalls) != 1 {
+				t.Fatalf("empty query msg rpc calls = %d, want 1", len(env.msg.seqsCalls))
+			}
+			if got := env.msg.seqsCalls[0].GetUserId(); got != agentChatAgentInternalID {
+				t.Fatalf("msg rpc user_id = %q, want paired agent %q", got, agentChatAgentInternalID)
+			}
+			if ids := env.msg.seqsCalls[0].GetConversationIds(); len(ids) != 0 {
+				t.Fatalf("msg rpc conversation ids = %v, want empty list", ids)
+			}
+		})
 	}
 
 	// The same empty query without a paired Agent must fail visibly instead of
 	// returning a fake empty list.
 	unpaired := newAgentChatEnv()
 	unpaired.accounts.agent = nil
-	recorder = performAgentChat(
+	recorder := performAgentChat(
 		AgentGetConversationSeqsHandler(unpaired.svc),
 		agentChatHumanRequest(http.MethodGet, "/agent/conversations/seqs", "", nil),
 	)
