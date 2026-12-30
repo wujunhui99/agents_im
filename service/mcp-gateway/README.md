@@ -184,7 +184,7 @@ configured error.
 The same gateway process also serves a JSON REST API at `/api/mail/v1` for
 Agents holding the existing Agent OAuth access token. Authentication reuses the
 MCP `auth.Validator`: Bearer token signature, audience (the MCP resource
-origin, e.g. `https://mcp.agtim.xyz`), issuer, `typ=access_token`,
+origin, e.g. `https://agtim.io`), issuer, `typ=access_token`,
 `agt_` subject, non-empty MCP scope and `oauth_tokens` revocation. No new token
 type or audience is introduced.
 

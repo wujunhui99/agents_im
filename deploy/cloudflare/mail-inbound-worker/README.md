@@ -7,7 +7,7 @@ false`).
 It forwards the original RFC 822 bytes to:
 
 ```text
-POST https://mcp.agtim.xyz/internal/inbound
+POST https://agtim.io/internal/inbound
 ```
 
 with:

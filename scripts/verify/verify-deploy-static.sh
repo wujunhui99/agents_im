@@ -71,7 +71,14 @@ assert_present "-q" .env.example deploy/middleware/.env.example deploy/k8s/secre
 assert_present "-q" service/msg-gateway/main.go etc/msg-gateway.yaml -- "GatewayWS"
 assert_present "-q" deploy/k8s/etc/msg-gateway.yaml -- "AllowQueryToken: true"
 assert_present "-q" deploy/k8s/configmap.yaml -- 'GATEWAY_WS_ALLOW_QUERY_TOKEN: "true"'
-assert_present "-q" deploy/k8s/configmap.yaml -- 'GATEWAY_WS_ALLOWED_ORIGINS: "https://agenticim\.xyz(,https://agtim\.xyz)?"'
+assert_present "-q" deploy/k8s/configmap.yaml -- 'GATEWAY_WS_ALLOWED_ORIGINS: "https://agtim\.io"'
+assert_present "-q" deploy/k8s/configmap.yaml -- 'GOOGLE_REDIRECT_URL: "https://agtim\.io/auth/google/callback"' 'GOOGLE_COMPLETE_URL: "https://agtim\.io/auth/google/complete"'
+assert_present "-q" deploy/k8s/configmap.yaml -- 'GITHUB_REDIRECT_URL: "https://agtim\.io/auth/github/callback"' 'GITHUB_COMPLETE_URL: "https://agtim\.io/auth/github/complete"'
+assert_present "-q" deploy/k8s/configmap.yaml -- 'PASSKEY_RP_ID: "agtim\.io"' 'PASSKEY_ORIGINS: "https://agtim\.io"'
+# OAuth/MCP public base config (issue #719): the old mcp.agtim.xyz host is retired.
+assert_present "-q" deploy/k8s/etc/mcp-gateway.yaml -- 'PublicURL: https://agtim\.io' 'IssuerURL: https://agtim\.io'
+assert_present "-q" deploy/k8s/etc/oauth.yaml -- 'IssuerURL: https://agtim\.io' 'ResourceURL: https://agtim\.io' 'WebBaseURL: https://agtim\.io'
+assert_present "-q" deploy/cloudflare/mail-inbound-worker/wrangler.toml -- 'MAILBOX_INBOUND_URL = "https://agtim\.io/internal/inbound"'
 if rg -q 'GATEWAY_WS_ALLOWED_ORIGINS:\s*""' deploy/k8s/configmap.yaml; then
   echo "production k8s websocket origins must not be empty" >&2
   exit 1
@@ -336,11 +343,24 @@ for key, cap_mib in ((("Deployment", "loki"), 192), (("DaemonSet", "alloy"), 64)
 
 with open("deploy/k8s/ingress.yaml", encoding="utf-8") as f:
     docs = [doc for doc in yaml.safe_load_all(f) if doc]
-# Route assertions below cover both public hosts (agtim lives in its own file).
-with open("deploy/k8s/ingress-agtim.yaml", encoding="utf-8") as f:
-    docs += [doc for doc in yaml.safe_load_all(f) if doc]
-with open("deploy/k8s/ingress-mcp-agtim.yaml", encoding="utf-8") as f:
-    docs += [doc for doc in yaml.safe_load_all(f) if doc]
+# Production route assertions cover the agtim.io edge split:
+#   ingress-agtim.yaml           main web/OAuth/API/WebSocket host
+#   ingress-mcp-agtim.yaml       MCP + Agent REST + RFC 9728 metadata + inbound
+#   api-host-prod.yaml           browser /api with strip-api + api.agtim.xyz
+#   ingress-legacy-redirect.yaml old apex hosts -> web (301 to agtim.io)
+#   ingress-mail-agtim-io.yaml   unchanged mail.agtim.io host
+#   payment.yaml                 /payment-api on agtim.io
+for _ingress_file in (
+    "deploy/k8s/ingress-agtim.yaml",
+    "deploy/k8s/ingress-mcp-agtim.yaml",
+    "deploy/k8s/api-host-prod.yaml",
+    "deploy/k8s/ingress-legacy-redirect.yaml",
+    "deploy/k8s/ingress-mail-agtim-io.yaml",
+    "deploy/k8s/ingress-agtim-admin.yaml",
+    "deploy/k8s/payment.yaml",
+):
+    with open(_ingress_file, encoding="utf-8") as f:
+        docs += [doc for doc in yaml.safe_load_all(f) if doc]
 
 
 def ingress_by_host(host):
@@ -455,18 +475,26 @@ for path, expected_backend in ms_media_expectations.items():
         )
         sys.exit(1)
 
-# Edge split routing: /ws must reach msg-gateway:8084; REST paths api-gateway:8080.
+# Edge split routing on the new public host agtim.io (issue #719).
 edge_expectations = {
-    "agenticim.xyz": {
+    "agtim.io": {
+        "/": ("web", 80),
         "/ws": ("msg-gateway", 8084),
         "/auth": ("api-gateway", 8080),
+        "/auth/google/start": ("oauth", 8089),
+        "/groups": ("api-gateway", 8080),
         "/messages": ("api-gateway", 8080),
         "/media": ("api-gateway", 8080),
-    },
-    "agtim.xyz": {
-        "/ws": ("msg-gateway", 8084),
-        "/auth": ("api-gateway", 8080),
-        "/groups": ("api-gateway", 8080),
+        "/credit": ("credit", 8092),
+        "/oauth": ("oauth", 8089),
+        "/.well-known/oauth-authorization-server": ("oauth", 8089),
+        "/.well-known/oauth-protected-resource": ("mcp-gateway", 8090),
+        "/mcp": ("mcp-gateway", 8090),
+        "/api/mail/v1": ("mcp-gateway", 8090),
+        "/api": ("api-gateway", 8080),
+        "/api/credit": ("credit", 8092),
+        "/internal/inbound": ("mailbox", 8091),
+        "/payment-api": ("payment-bff", 8788),
     },
 }
 for host, expectations in edge_expectations.items():
@@ -474,10 +502,127 @@ for host, expectations in edge_expectations.items():
         _, service_name, service_port = backend_for_host_path(host, path)
         if (service_name, service_port) != expected_backend:
             print(
-                f"deploy/k8s/ingress.yaml: {host}{path} routes to {(service_name, service_port)}, want {expected_backend}",
+                f"deploy/k8s: {host}{path} routes to {(service_name, service_port)}, want {expected_backend}",
                 file=sys.stderr,
             )
             sys.exit(1)
+
+# The old public web hosts must only redirect to agtim.io (nginx Host-based 301,
+# routed to the shared web Service). No backend split rules may remain on them.
+for legacy_host in ("agtim.xyz", "agenticim.xyz"):
+    _, service_name, service_port = backend_for_host_path(legacy_host, "/")
+    if (service_name, service_port) != ("web", 80):
+        print(
+            f"deploy/k8s: legacy host {legacy_host}/ routes to {(service_name, service_port)}, want ('web', 80)",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    for doc in docs:
+        if doc.get("kind") != "Ingress":
+            continue
+        for rule in doc.get("spec", {}).get("rules", []) or []:
+            if rule.get("host") != legacy_host:
+                continue
+            other_paths = [
+                item.get("path")
+                for item in rule.get("http", {}).get("paths", []) or []
+                if item.get("path") != "/"
+            ]
+            if other_paths:
+                print(
+                    f"deploy/k8s: legacy host {legacy_host} must only route / to web, found {other_paths}",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+
+# TLS/cert-manager coverage: agtim.io plus the legacy redirect hosts and
+# unchanged mail.agtim.io. Retired mcp.agtim.xyz must not appear in any TLS or
+# ingress rule (DNS/edge retirement).
+tls_hosts = {}
+ingress_hosts = set()
+for doc in docs:
+    if doc.get("kind") != "Ingress":
+        continue
+    for tls in doc.get("spec", {}).get("tls", []) or []:
+        for host in tls.get("hosts", []) or []:
+            tls_hosts[host] = tls.get("secretName")
+    for rule in doc.get("spec", {}).get("rules", []) or []:
+        ingress_hosts.add(rule.get("host"))
+for host, secret in (
+    ("agtim.io", "agtim-io-tls"),
+    ("agtim.xyz", "agtim-xyz-tls"),
+    ("agenticim.xyz", "agenticim-xyz-tls"),
+    ("mail.agtim.io", "mail-agtim-io-tls"),
+):
+    if tls_hosts.get(host) != secret:
+        print(
+            f"deploy/k8s: TLS for {host} = {tls_hosts.get(host)!r}, want {secret!r}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+for doc in docs:
+    if doc.get("kind") != "Ingress":
+        continue
+    for rule in doc.get("spec", {}).get("rules", []) or []:
+        if rule.get("host") == "mcp.agtim.xyz":
+            print("deploy/k8s: retired mcp.agtim.xyz ingress rule must be removed", file=sys.stderr)
+            sys.exit(1)
+    for tls in doc.get("spec", {}).get("tls", []) or []:
+        if "mcp.agtim.xyz" in (tls.get("hosts") or []):
+            print("deploy/k8s: retired mcp.agtim.xyz TLS host must be removed", file=sys.stderr)
+            sys.exit(1)
+
+# mail.agtim.io keeps its standalone mail ingress and strip-api middleware.
+mail_ingress = next(
+    (
+        doc
+        for doc in docs
+        if doc.get("kind") == "Ingress" and doc.get("metadata", {}).get("name") == "agents-im-mail"
+    ),
+    None,
+)
+if not mail_ingress:
+    print("deploy/k8s/ingress-mail-agtim-io.yaml: missing agents-im-mail ingress", file=sys.stderr)
+    sys.exit(1)
+mail_hosts = [
+    rule.get("host")
+    for rule in mail_ingress.get("spec", {}).get("rules", []) or []
+]
+if mail_hosts != ["mail.agtim.io"]:
+    print(f"deploy/k8s/ingress-mail-agtim-io.yaml: hosts = {mail_hosts!r}, want ['mail.agtim.io']", file=sys.stderr)
+    sys.exit(1)
+mail_rule = (mail_ingress.get("spec", {}).get("rules") or [{}])[0]
+for path, expected_backend in (
+    ("/api/mailpay", ("mailpay", 8790)),
+    ("/api", ("api-gateway", 8080)),
+    ("/", ("web", 80)),
+):
+    got = backend_for(mail_rule, path)
+    if got != expected_backend:
+        print(
+            f"deploy/k8s/ingress-mail-agtim-io.yaml: {path} routes to {got}, want {expected_backend}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+mail_middlewares = mail_ingress.get("metadata", {}).get("annotations", {}).get(
+    "traefik.ingress.kubernetes.io/router.middlewares", ""
+)
+for middleware in ("agents-im-public-web-chain@kubernetescrd", "agents-im-strip-api@kubernetescrd"):
+    if middleware not in mail_middlewares:
+        print(
+            f"deploy/k8s/ingress-mail-agtim-io.yaml: missing middleware {middleware}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+# The /api router (strip-api) must be part of the kustomization; the MCP
+# ingress owns /api/mail/v1 without stripping and must not expose /metrics.
+with open("deploy/k8s/kustomization.yaml", encoding="utf-8") as f:
+    kustomization_resources = set(yaml.safe_load(f).get("resources") or [])
+for resource in ("api-host-prod.yaml", "ingress-legacy-redirect.yaml", "ingress-mcp-agtim.yaml"):
+    if resource not in kustomization_resources:
+        print(f"deploy/k8s/kustomization.yaml: {resource} must be a resource", file=sys.stderr)
+        sys.exit(1)
 
 # --- /metrics must stay private (issue #704 L6) ---
 # No ingress rule may route /metrics to a backend: the public hosts must 404,
@@ -504,6 +649,13 @@ mcp_ingress = next(
 if not mcp_ingress:
     print("deploy/k8s/ingress-mcp-agtim.yaml: missing agents-im-mcp ingress", file=sys.stderr)
     sys.exit(1)
+mcp_hosts = [
+    rule.get("host")
+    for rule in mcp_ingress.get("spec", {}).get("rules", []) or []
+]
+if mcp_hosts != ["agtim.io"]:
+    print(f"deploy/k8s/ingress-mcp-agtim.yaml: hosts = {mcp_hosts!r}, want ['agtim.io']", file=sys.stderr)
+    sys.exit(1)
 mcp_paths = [
     item.get("path")
     for rule in mcp_ingress.get("spec", {}).get("rules", []) or []
@@ -512,9 +664,15 @@ mcp_paths = [
 if "/" in mcp_paths:
     print("deploy/k8s/ingress-mcp-agtim.yaml: catch-all `/` exposes /metrics publicly", file=sys.stderr)
     sys.exit(1)
-if "/mcp" not in mcp_paths:
-    print("deploy/k8s/ingress-mcp-agtim.yaml: /mcp route is required", file=sys.stderr)
-    sys.exit(1)
+for required_path in (
+    "/mcp",
+    "/api/mail/v1",
+    "/.well-known/oauth-protected-resource",
+    "/internal/inbound",
+):
+    if required_path not in mcp_paths:
+        print(f"deploy/k8s/ingress-mcp-agtim.yaml: {required_path} route is required", file=sys.stderr)
+        sys.exit(1)
 if any("/metrics" in (path or "") for path in mcp_paths):
     print("deploy/k8s/ingress-mcp-agtim.yaml: /metrics must not be exposed", file=sys.stderr)
     sys.exit(1)
@@ -532,10 +690,81 @@ for required in ("DATABASE_URL", "REDIS_PASSWORD", "OBJECT_STORAGE_DRIVER", "OBJ
         sys.exit(1)
 PY
 
+# --- host-based web routing (issue #719) ---
+# nginx selects the SPA by Host: agtim.io serves the main app, mail.agtim.io
+# keeps the standalone mail SPA, and the legacy apex hosts redirect to agtim.io.
+assert_present "-qF" deploy/web/nginx.conf -- \
+  "server_name agtim.io _;" "server_name mail.agtim.io;" "root /usr/share/nginx/mail;" \
+  "server_name agtim.xyz agenticim.xyz;" "return 301 https://agtim.io\$request_uri;"
+assert_present "-qF" web/nginx/default.conf -- \
+  "server_name agtim.io _;" "server_name mail.agtim.io;" "root /usr/share/nginx/mail;" \
+  "server_name agtim.xyz agenticim.xyz;" "return 301 https://agtim.io\$request_uri;"
+if grep -q 'server_name.*mcp\.agtim\.xyz' deploy/web/nginx.conf; then
+  echo "deploy/web/nginx.conf: retired mcp.agtim.xyz must not remain" >&2
+  exit 1
+fi
+
+# Local MCP discovery metadata points at agtim.io; the official MCP Registry
+# server.json manifest was removed (issue #719).
+if [ -e web/public/server.json ]; then
+  echo "web/public/server.json must be removed (official MCP Registry listing retired)" >&2
+  exit 1
+fi
+python3 - <<'PY_MCP_METADATA'
+import json
+import sys
+from pathlib import Path
+
+card = json.loads(Path("web/public/.well-known/mcp.json").read_text(encoding="utf-8"))
+if card.get("homepage") != "https://agtim.io" or card.get("contact") != "https://agtim.io":
+    print("web/public/.well-known/mcp.json: homepage/contact must use https://agtim.io", file=sys.stderr)
+    sys.exit(1)
+if card.get("documentation") != "https://agtim.io/skill.md":
+    print("web/public/.well-known/mcp.json: documentation must use https://agtim.io/skill.md", file=sys.stderr)
+    sys.exit(1)
+transports = card.get("transports") or []
+if not any(t.get("url") == "https://agtim.io/mcp" for t in transports):
+    print("web/public/.well-known/mcp.json: transports must advertise https://agtim.io/mcp", file=sys.stderr)
+    sys.exit(1)
+if str(card.get("name", "")).startswith("xyz.agtim/"):
+    print("web/public/.well-known/mcp.json: retired xyz.agtim registry namespace must be updated", file=sys.stderr)
+    sys.exit(1)
+auth = card.get("authentication") or {}
+if auth.get("authorizationServers") != ["https://agtim.io"]:
+    print("web/public/.well-known/mcp.json: authorizationServers must be ['https://agtim.io']", file=sys.stderr)
+    sys.exit(1)
+if auth.get("tokenEndpoint") != "https://agtim.io/oauth/token":
+    print("web/public/.well-known/mcp.json: tokenEndpoint must use https://agtim.io", file=sys.stderr)
+    sys.exit(1)
+if auth.get("protectedResourceMetadata") != "https://agtim.io/.well-known/oauth-protected-resource":
+    print("web/public/.well-known/mcp.json: protectedResourceMetadata must use https://agtim.io", file=sys.stderr)
+    sys.exit(1)
+for path in (
+    "web/public/.well-known/mcp.json",
+    "web/public/llms.txt",
+    "web/public/skill.md",
+    "mail-web/src/pages/IntegrationsPage.tsx",
+):
+    text = Path(path).read_text(encoding="utf-8")
+    if "mcp.agtim.xyz" in text:
+        print(f"{path}: retired mcp.agtim.xyz must not remain", file=sys.stderr)
+        sys.exit(1)
+llms = Path("web/public/llms.txt").read_text(encoding="utf-8")
+if "https://agtim.io/server.json" in llms or "MCP Registry" in llms:
+    print("web/public/llms.txt: official MCP Registry manifest reference must be removed", file=sys.stderr)
+    sys.exit(1)
+integrations = Path("mail-web/src/pages/IntegrationsPage.tsx").read_text(encoding="utf-8")
+for needle in ("https://agtim.io/mcp", "https://agtim.io/api/mail/v1"):
+    if needle not in integrations:
+        print(f"mail-web/src/pages/IntegrationsPage.tsx: missing {needle}", file=sys.stderr)
+        sys.exit(1)
+PY_MCP_METADATA
+
 # --- private metrics NetworkPolicy (issue #704 L6) ---
 # The web catch-all is the `/` backend for the public hosts; it must 404 /metrics
 # instead of falling back to index.html with 200.
 assert_present "-qF" web/nginx/default.conf -- "location = /metrics" "return 404;"
+assert_present "-qF" deploy/web/nginx.conf -- "location = /metrics" "return 404;"
 assert_present "-q" deploy/k8s/kustomization.yaml -- "networkpolicy-metrics.yaml"
 assert_present "-qF" deploy/k8s/networkpolicy-metrics.yaml -- \
   "kind: NetworkPolicy" "api-gateway" "mcp-gateway" "monitoring" "middleware" "8080" "8090"

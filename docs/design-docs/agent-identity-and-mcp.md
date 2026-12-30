@@ -126,7 +126,7 @@ mcp:agent.manage
   "sub": "agt_xxx",
   "typ": "agent",
   "client_id": "agt_xxx",
-  "aud": "https://mcp.agtim.xyz",
+  "aud": "https://agtim.io",
   "scope": "mcp:message.read mcp:message.write",
   "exp": 3600
 }
@@ -138,7 +138,7 @@ mcp:agent.manage
 
 ## 5. MCP Gateway
 
-域名：`mcp.agtim.xyz`（集群内 `mcp-gateway:8090`）；传输：Streamable HTTP（MCP **2026-07-28**）。
+域名：`agtim.io`（MCP 路径 `/mcp`，集群内 `mcp-gateway:8090`）；传输：Streamable HTTP（MCP **2026-07-28**）。旧 `mcp.agtim.xyz` 已在 issue #719 退役。
 
 ```
 POST   /mcp         JSON-RPC（单端点；响应为 JSON 或请求级 SSE）
@@ -396,8 +396,8 @@ Access token 复用 `pkg/auth/token` 的 HS256 基础设施（与人类/Agent �
   "typ": "agent",
   "account_type": "agent",
   "client_id": "agt_xxx",
-  "aud": "https://mcp.agtim.xyz",
-  "iss": "https://agtim.xyz",
+  "aud": "https://agtim.io",
+  "iss": "https://agtim.io",
   "scope": "mcp:message.read mcp:message.write",
   "jti": "...",
   "iat": 1767225600,
@@ -527,17 +527,19 @@ Access token 复用 `pkg/auth/token` 的 HS256 基础设施（与人类/Agent �
 
 | host | path | backend |
 |---|---|---|
-| `mcp.agtim.xyz` | `/mcp`（Prefix） | `mcp-gateway:8090` |
-| `agtim.xyz` | `/.well-known/oauth-authorization-server` | `oauth:8089` |
-| `agtim.xyz` | `/oauth`（Prefix） | `oauth:8089` |
+| `agtim.io` | `/mcp`（Prefix） | `mcp-gateway:8090` |
+| `agtim.io` | `/api/mail/v1`（Prefix） | `mcp-gateway:8090` |
+| `agtim.io` | `/.well-known/oauth-protected-resource` | `mcp-gateway:8090` |
+| `agtim.io` | `/.well-known/oauth-authorization-server` | `oauth:8089` |
+| `agtim.io` | `/oauth`（Prefix） | `oauth:8089` |
 
-`mcp.agtim.xyz/.well-known/oauth-protected-resource` 由 mcp-gateway 自己提供；
-`agtim.xyz` 的同名路径由 oauth 服务提供（同一份 JSON）。生产 TLS/证书沿用
-`agtim-xyz-tls`，`mcp.agtim.xyz` 需要新增证书条目。
+`agtim.io/.well-known/oauth-protected-resource` 由 mcp-gateway 自己提供；
+OAuth issuer/resource 与人类 Web 都在 `https://agtim.io`（issue #719），生产 TLS
+使用 `agtim-io-tls`。旧 `mcp.agtim.xyz` 已退役，不再配置 DNS/TLS/路由。
 
 L6 起 mcp ingress 不再用 `/` catch-all（否则 `/metrics` 公网可读），只保留
-`/mcp` 与 `/.well-known/oauth-protected-resource`：`/healthz`、`/readyz`、
-`/metrics` 仅集群内可达。详见
+`/mcp`、`/api/mail/v1`、`/.well-known/oauth-protected-resource` 与
+`/internal/inbound`：`/healthz`、`/readyz`、`/metrics` 仅集群内可达。详见
 [platform-hardening-l6.md](./platform-hardening-l6.md)。
 
 ### 12.8 测试

@@ -395,7 +395,7 @@ func newTestEnv(t *testing.T) *testEnv {
 		DataSource:      "postgres://test",
 		IssuerURL:       "https://issuer.example",
 		ResourceURL:     "https://mcp.example",
-		WebBaseURL:      "https://agtim.xyz",
+		WebBaseURL:      "https://agtim.io",
 		AccessTokenTTL:  3600,
 		RefreshTokenTTL: 86400,
 		AuthCodeTTL:     300,
@@ -843,7 +843,7 @@ func TestAuthorizeRequiresHumanSessionAndRejectsForeignAgentClient(t *testing.T)
 	if err != nil {
 		t.Fatalf("parse login redirect: %v", err)
 	}
-	if location.Scheme != "https" || location.Host != "agtim.xyz" || location.Path != "/login" {
+	if location.Scheme != "https" || location.Host != "agtim.io" || location.Path != "/login" {
 		t.Fatalf("login redirect = %s", location)
 	}
 	returnTo := location.Query().Get("return_to")

@@ -4,8 +4,8 @@ import { CodeBlock } from '../components/CodeBlock';
 import { CopyButton } from '../components/CopyButton';
 import { PageHead } from '../components/PageHead';
 
-const MCP_ENDPOINT = 'https://mcp.agtim.xyz/mcp';
-const API_ENDPOINT = 'https://mcp.agtim.xyz/api/mail/v1';
+const MCP_ENDPOINT = 'https://agtim.io/mcp';
+const API_ENDPOINT = 'https://agtim.io/api/mail/v1';
 
 const MCP_SCOPES = ['mcp:mail.read', 'mcp:mail.write'];
 
@@ -37,15 +37,15 @@ const MCP_CONFIG_EXAMPLE = JSON.stringify(
 
 const CURL_EXAMPLE = [
   '# 查看可选的邮箱后缀',
-  'curl -s https://mcp.agtim.xyz/api/mail/v1/domains \\',
+  'curl -s https://agtim.io/api/mail/v1/domains \\',
   '  -H "Authorization: Bearer <AGENT_OAUTH_TOKEN>"',
   '',
   '# 列出当前 Agent 的邮箱',
-  'curl -s https://mcp.agtim.xyz/api/mail/v1/mailboxes \\',
+  'curl -s https://agtim.io/api/mail/v1/mailboxes \\',
   '  -H "Authorization: Bearer <AGENT_OAUTH_TOKEN>"',
   '',
   '# 查询当前 Agent 的邮箱额度',
-  'curl -s https://mcp.agtim.xyz/api/mail/v1/quota \\',
+  'curl -s https://agtim.io/api/mail/v1/quota \\',
   '  -H "Authorization: Bearer <AGENT_OAUTH_TOKEN>"',
 ].join('\n');
 

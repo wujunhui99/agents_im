@@ -1,3 +1,9 @@
+# Main public web host (issue #719): https://agtim.io serves the chat SPA,
+# browser API /auth routes, OAuth authorize/token routes (`/oauth`), RFC 8414
+# metadata and WebSocket. Protected-resource metadata (RFC 9728), /mcp and
+# /api/mail/v1 live in ingress-mcp-agtim.yaml; browser /api lives in
+# api-host-prod.yaml (strip-api). Old apex hosts redirect via
+# ingress-legacy-redirect.yaml. ms.agtim.xyz keeps its management routes.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -10,13 +16,13 @@ spec:
   ingressClassName: traefik
   tls:
   - hosts:
-    - agtim.xyz
-    secretName: agtim-xyz-tls
+    - agtim.io
+    secretName: agtim-io-tls
   - hosts:
     - ms.agtim.xyz
     secretName: ms-agtim-xyz-tls
   rules:
-  - host: agtim.xyz
+  - host: agtim.io
     http:
       paths:
       - path: /auth/google/start
@@ -209,13 +215,6 @@ spec:
             port:
               number: 8084
       - path: /.well-known/oauth-authorization-server
-        pathType: Exact
-        backend:
-          service:
-            name: oauth
-            port:
-              number: 8089
-      - path: /.well-known/oauth-protected-resource
         pathType: Exact
         backend:
           service:

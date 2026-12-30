@@ -15,7 +15,7 @@ func TestDefaultPasskeyConfigIsDisabledAndProductionOnly(t *testing.T) {
 	if cfg.Enabled {
 		t.Fatal("passkey must default to disabled")
 	}
-	if cfg.RPID != "agtim.xyz" || len(cfg.Origins) != 1 || cfg.Origins[0] != "https://agtim.xyz" {
+	if cfg.RPID != "agtim.io" || len(cfg.Origins) != 1 || cfg.Origins[0] != "https://agtim.io" {
 		t.Fatalf("unexpected default RP config: %+v", cfg)
 	}
 	if cfg.ChallengeTTL != 5*time.Minute {

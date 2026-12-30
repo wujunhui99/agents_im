@@ -120,12 +120,12 @@ func TestCompleteURLFallback(t *testing.T) {
 	provider, err := NewProvider(Config{
 		ClientID:     fake.ClientID,
 		ClientSecret: fake.ClientSecret,
-		RedirectURL:  "https://agtim.xyz/auth/github/callback",
+		RedirectURL:  "https://agtim.io/auth/github/callback",
 	})
 	if err != nil {
 		t.Fatalf("NewProvider: %v", err)
 	}
-	if got := provider.CompleteURL().String(); got != "https://agtim.xyz/auth/github/complete" {
+	if got := provider.CompleteURL().String(); got != "https://agtim.io/auth/github/complete" {
 		t.Fatalf("CompleteURL = %q", got)
 	}
 }

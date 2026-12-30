@@ -84,7 +84,7 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-    - host: agtim.xyz
+    - host: agtim.io
       http:
         paths:
           - path: /payment-api

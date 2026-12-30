@@ -27,8 +27,8 @@ import (
 )
 
 const (
-	testRPID   = "agtim.xyz"
-	testOrigin = "https://agtim.xyz"
+	testRPID   = "agtim.io"
+	testOrigin = "https://agtim.io"
 )
 
 // ---- fake persistence ----

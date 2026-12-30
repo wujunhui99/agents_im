@@ -21,7 +21,7 @@ data:
   AGENTS_IM_TRACING_SAMPLER_RATIO: "1.0"
   # Grafana 已移除（无日志 UI）；该变量仅为 tracing 关闭状态下的历史兼容，不会生成 trace 链接。
   # Per-environment exact browser origins. Gray/staging overlays should set their own comma-separated origins.
-  GATEWAY_WS_ALLOWED_ORIGINS: "https://agenticim.xyz,https://agtim.xyz"
+  GATEWAY_WS_ALLOWED_ORIGINS: "https://agtim.io"
   # Browser-native WebSocket uses /ws?token=[REDACTED] on the configured production origin.
   GATEWAY_WS_ALLOW_QUERY_TOKEN: "true"
   GATEWAY_WS_PING_INTERVAL_SECONDS: "30"
@@ -47,19 +47,19 @@ data:
   # Google 人类登录（issue #704）：Client ID 与回调地址是公开配置；client secret
   # 在 agents-im-secrets。两项都空时 oauth 的 /auth/google/* 返回 503。
   GOOGLE_CLIENT_ID: "771247481758-l3p445ff8pb0o9vmqn9ngpbra3vth4tu.apps.googleusercontent.com"
-  GOOGLE_REDIRECT_URL: "https://agtim.xyz/auth/google/callback"
-  GOOGLE_COMPLETE_URL: "https://agtim.xyz/auth/google/complete"
+  GOOGLE_REDIRECT_URL: "https://agtim.io/auth/google/callback"
+  GOOGLE_COMPLETE_URL: "https://agtim.io/auth/google/complete"
   GITHUB_CLIENT_ID: "Ov23liAPgfdAaWo882ra"
-  GITHUB_REDIRECT_URL: "https://agtim.xyz/auth/github/callback"
-  GITHUB_COMPLETE_URL: "https://agtim.xyz/auth/github/complete"
+  GITHUB_REDIRECT_URL: "https://agtim.io/auth/github/callback"
+  GITHUB_COMPLETE_URL: "https://agtim.io/auth/github/complete"
   # Passkey / WebAuthn：默认关闭（功能开发中，未验证环境不得默认开启）。
-  # RP ID / Origin 必须按环境覆盖；production 只信任 https://agtim.xyz。
+  # RP ID / Origin 必须按环境覆盖；production 只信任 https://agtim.io。
   # UAT 在 deploy/k8s/uat.yaml 的 identity-rpc-uat / api-gateway-uat 覆盖为
   # uat.agtim.xyz + https://uat.agtim.xyz，避免跨环境混用 credential。
   PASSKEY_ENABLED: "true"
-  PASSKEY_RP_ID: "agtim.xyz"
+  PASSKEY_RP_ID: "agtim.io"
   PASSKEY_RP_NAME: "Agents IM"
-  PASSKEY_ORIGINS: "https://agtim.xyz"
+  PASSKEY_ORIGINS: "https://agtim.io"
   PASSKEY_CHALLENGE_TTL: "5m"
   PASSKEY_REQUIRE_USER_VERIFICATION: "preferred"
   PASSKEY_RESIDENT_KEY: "preferred"

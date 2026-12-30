@@ -169,16 +169,18 @@ guard 无法预解析的传输（例如 batch）仍走 handler 的旧路径，�
 
 ### 问题
 
-`mcp.agtim.xyz` 的 ingress 是 `/` catch-all，直接转发到 `mcp-gateway:8090`，
-所以 `https://mcp.agtim.xyz/metrics` 公网可读；api-gateway 也提供 `/metrics`。
+issue #704 时旧的 `mcp.agtim.xyz`（issue #719 已退役）ingress 是 `/` catch-all，
+直接转发到 `mcp-gateway:8090`，所以旧 host 的 `/metrics` 公网可读；api-gateway
+也提供 `/metrics`。当前公网 MCP 入口已迁到 `https://agtim.io`，同一白名单规则继续生效。
 
 ### 实现（三层）
 
-1. **Ingress 白名单**：`deploy/k8s/ingress-mcp-agtim.yaml` 只保留 `/mcp` 与
-   `/.well-known/oauth-protected-resource`，删除 `/` catch-all。公网
-   `mcp.agtim.xyz/metrics` 没有匹配规则 → Traefik 404。其余公网 host 的 `/`
-   走 web Pod，`web/nginx/default.conf` 增加 `location = /metrics { return 404; }`，
-   避免 SPA 回退把 index.html 当成 200 返回。
+1. **Ingress 白名单**：`deploy/k8s/ingress-mcp-agtim.yaml` 只保留 `/mcp`、
+   `/api/mail/v1`、`/.well-known/oauth-protected-resource` 与 `/internal/inbound`，
+   删除 `/` catch-all。公网 `agtim.io/metrics` 没有匹配规则 → Traefik 404。其余
+   公网 host 的 `/` 走 web Pod，`deploy/web/nginx.conf` 与
+   `web/nginx/default.conf` 都有 `location = /metrics { return 404; }`，避免 SPA
+   回退把 index.html 当成 200 返回。
 2. **进程内来源判定**：`pkg/observability.PrivateMetricsHandler()`：
    - 有 `X-Forwarded-For` / `X-Real-Ip`（必然经过 ingress）→ 404；
    - `RemoteAddr` 不是 loopback / RFC1918 / link-local（直连公网 IP）→ 404；
@@ -208,8 +210,9 @@ guard 无法预解析的传输（例如 batch）仍走 handler 的旧路径，�
   设为 `true` 并接受 PG 每请求查询。
 - `Retry-After` 由 token bucket 估算（`(1-tokens)/rps`，向上取整到秒）；多副本
   时仍是每副本限流，语义不变。
-- Ingress 从 `/` 改成 `/mcp` 后，MCP 客户端 URL 不变（仍是
-  `https://mcp.agtim.xyz/mcp`）；`/healthz`、`/readyz`、`/metrics` 不再公网可达。
+- Ingress 从 `/` 改成 `/mcp` 后，MCP 客户端 URL 为 `https://agtim.io/mcp`
+  （issue #719 从旧 `mcp.agtim.xyz` 迁移，旧 host 已退役）；
+  `/healthz`、`/readyz`、`/metrics` 不再公网可达。
 
 ## 回滚
 

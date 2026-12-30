@@ -1,4 +1,4 @@
-# Browser same-origin API: https://agtim.xyz/api/* and admin hosts.
+# Browser same-origin API: https://agtim.io/api/* and admin hosts (issue #719).
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
@@ -20,14 +20,14 @@ metadata:
 spec:
   ingressClassName: traefik
   tls:
-    - hosts: [agtim.xyz]
-      secretName: agtim-xyz-tls
+    - hosts: [agtim.io]
+      secretName: agtim-io-tls
     - hosts: [ms.agtim.xyz]
       secretName: ms-agtim-xyz-tls
     - hosts: [admin.agtim.xyz]
       secretName: admin-agtim-xyz-tls
   rules:
-    - host: agtim.xyz
+    - host: agtim.io
       http:
         paths:
           - path: /api/credit

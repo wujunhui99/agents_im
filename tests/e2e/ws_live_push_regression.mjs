@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 
 const AUTH_STORAGE_KEY = 'agents_im.auth.v1';
 const DEFAULT_OUTPUT_ROOT = '/tmp/agents-im-ws-live-push-e2e';
-const DEFAULT_PRODUCTION_BASE_URL = 'https://agenticim.xyz';
+const DEFAULT_PRODUCTION_BASE_URL = 'https://agtim.io';
 const DEFAULT_LOCAL_BASE_URL = 'http://127.0.0.1:5173';
 
 const CLASSIFICATION = {

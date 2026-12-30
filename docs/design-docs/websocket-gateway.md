@@ -82,7 +82,7 @@ GatewayWS:
 
 Equivalent environment overrides use `GATEWAY_WS_*` names: `GATEWAY_WS_ALLOWED_ORIGINS`, `GATEWAY_WS_ALLOW_QUERY_TOKEN`, `GATEWAY_WS_PING_INTERVAL_SECONDS`, `GATEWAY_WS_HEARTBEAT_TIMEOUT_SECONDS`, `GATEWAY_WS_COMMAND_RATE_LIMIT_PER_SECOND`, and `GATEWAY_WS_COMMAND_RATE_LIMIT_BURST`. `AGENTS_IM_GATEWAY_WS_*` aliases are also accepted by the config resolver.
 
-The k3s production deployment enables `GATEWAY_WS_ALLOW_QUERY_TOKEN=true` and `GatewayWS.AllowQueryToken=true` so the frontend can connect with browser-native WebSocket via `/ws?token=[REDACTED]`. It also sets `GATEWAY_WS_ALLOWED_ORIGINS=https://agenticim.xyz` in the production ConfigMap. This only changes handshake authentication; browser access is still governed by exact `AllowedOrigins`.
+The k3s production deployment enables `GATEWAY_WS_ALLOW_QUERY_TOKEN=true` and `GatewayWS.AllowQueryToken=true` so the frontend can connect with browser-native WebSocket via `/ws?token=[REDACTED]`. It also sets `GATEWAY_WS_ALLOWED_ORIGINS=https://agtim.io` in the production ConfigMap. This only changes handshake authentication; browser access is still governed by exact `AllowedOrigins`.
 
 Production should configure explicit browser origins. Empty `AllowedOrigins` is a same-origin fallback for direct deployments where the Gateway sees the same host and protocol as the browser `Origin`; it should not be relied on behind ingress, hostNetwork, TLS termination, or other proxy layers that can rewrite `Host` or `X-Forwarded-Proto`. `deploy/k8s/etc/msggateway.yaml` remains environment-driven through `GATEWAY_WS_ALLOWED_ORIGINS`, so gray/staging environments should set their own comma-separated public origin(s) without code changes.
 

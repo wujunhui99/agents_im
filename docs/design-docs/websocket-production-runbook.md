@@ -8,7 +8,7 @@ Scope: `msggateway`、浏览器 WebSocket、`message-transfer`、Kafka/Redpanda�
 
 生产问题表现为：
 
-1. 早期浏览器连接 `wss://agenticim.xyz/ws?token=[REDACTED]` 失败或很快断开，常见 close code 为 `1006`。
+1. 早期浏览器连接 `wss://agtim.io/ws?token=[REDACTED]` 失败或很快断开，常见 close code 为 `1006`。
 2. 后续 WebSocket 握手已经成功：HTTP `101 Switching Protocols`，无 `401/403/1006`。
 3. A 发消息接口返回 `200`，消息能落库；B 刷新或拉取历史能看到消息。
 4. B 不刷新时收不到 WebSocket incoming frame，前端没有 `message_received` 事件。
@@ -38,7 +38,7 @@ browser /ws?token=[REDACTED]
 
 ```text
 Browser B
-  wss://agenticim.xyz/ws?token=[REDACTED]
+  wss://agtim.io/ws?token=[REDACTED]
         |
         v
 Ingress / Traefik
@@ -94,7 +94,7 @@ Browser B receives { type: "message_received", data: ... }
 浏览器原生 `WebSocket` API 不能自定义 `Authorization` header，所以前端只能使用 query token：
 
 ```text
-wss://agenticim.xyz/ws?token=[REDACTED]
+wss://agtim.io/ws?token=[REDACTED]
 ```
 
 ### 必须配置
@@ -133,14 +133,14 @@ rg -q "AllowQueryToken: true" etc/msggateway.yaml
 
 ### 原因
 
-浏览器 WebSocket 会带 `Origin: https://agenticim.xyz`。生产经过 Ingress/TLS termination 后，gateway 看到的 host/proto 不一定与浏览器 Origin 完全一致。依赖“空白名单 fallback”不可靠。
+浏览器 WebSocket 会带 `Origin: https://agtim.io`。生产经过 Ingress/TLS termination 后，gateway 看到的 host/proto 不一定与浏览器 Origin 完全一致。依赖“空白名单 fallback”不可靠。
 
 ### 必须配置
 
 `deploy/k8s/configmap.yaml`：
 
 ```yaml
-GATEWAY_WS_ALLOWED_ORIGINS: "https://agenticim.xyz"
+GATEWAY_WS_ALLOWED_ORIGINS: "https://agtim.io"
 ```
 
 `deploy/k8s/etc/msggateway.yaml`：
@@ -176,11 +176,11 @@ rg -F -q 'AllowedOrigins: ${GATEWAY_WS_ALLOWED_ORIGINS}' deploy/k8s/etc/msggatew
 
 - Via、vivo 自带浏览器等移动浏览器一直重连，PC 或移动 Chrome 正常。
 - 控制台报 `Error during WebSocket handshake: Unexpected response code: 403`。
-- 失败 URL 是 `ws://agenticim.xyz/ws?token=[REDACTED]`，不是 `wss://agenticim.xyz/ws?token=[REDACTED]`。
+- 失败 URL 是 `ws://agtim.io/ws?token=[REDACTED]`，不是 `wss://agtim.io/ws?token=[REDACTED]`。
 
 ### 原因
 
-前端 WebSocket URL 按当前页面协议生成：`https:` 页面生成 `wss://`，`http:` 页面生成 `ws://`。如果生产 HTTP 入口直接返回页面而不跳 HTTPS，某些移动浏览器会停留在 `http://agenticim.xyz`，随后浏览器 WebSocket 携带 `Origin: http://agenticim.xyz`。生产 gateway 的 `GATEWAY_WS_ALLOWED_ORIGINS` 只允许 `https://agenticim.xyz`，所以升级阶段由 `gorilla/websocket` 返回 403。这是正确的安全拒绝；不要把 `http://agenticim.xyz` 加入 Origin 白名单，因为 query token 会暴露在明文 WebSocket URL 中。
+前端 WebSocket URL 按当前页面协议生成：`https:` 页面生成 `wss://`，`http:` 页面生成 `ws://`。如果生产 HTTP 入口直接返回页面而不跳 HTTPS，某些移动浏览器会停留在 `http://agtim.io`，随后浏览器 WebSocket 携带 `Origin: http://agtim.io`。生产 gateway 的 `GATEWAY_WS_ALLOWED_ORIGINS` 只允许 `https://agtim.io`，所以升级阶段由 `gorilla/websocket` 返回 403。这是正确的安全拒绝；不要把 `http://agtim.io` 加入 Origin 白名单，因为 query token 会暴露在明文 WebSocket URL 中。
 
 ### 必须配置
 
@@ -341,7 +341,7 @@ kubectl -n agents-im get deploy msggateway message-transfer -o yaml
 
 - `msggateway` image digest/tag 是否为最新 commit 对应镜像。
 - `message-transfer` image digest/tag 是否为最新 commit 对应镜像。
-- `GATEWAY_WS_ALLOWED_ORIGINS=https://agenticim.xyz`。
+- `GATEWAY_WS_ALLOWED_ORIGINS=https://agtim.io`。
 - `GATEWAY_WS_ALLOW_QUERY_TOKEN=true`。
 - `/config/message-transfer.yaml` 中 `Dispatcher.Driver=gateway`。
 - `/config/message-transfer.yaml` 中 `GatewayEndpoint=http://127.0.0.1:8084`。
@@ -373,7 +373,7 @@ kubectl -n agents-im get deploy msggateway message-transfer -o yaml
 公网入口：
 
 ```text
-https://agenticim.xyz/ws
+https://agtim.io/ws
 ```
 
 内部投递 endpoint：
@@ -425,7 +425,7 @@ git diff --check
 必须用真实浏览器/生产域名验证：
 
 1. B 登录并打开消息页。
-2. B WebSocket 连接：`wss://agenticim.xyz/ws?token=[REDACTED]`。
+2. B WebSocket 连接：`wss://agtim.io/ws?token=[REDACTED]`。
 3. DevTools / CDP 看到 HTTP `101`，无 `401/403/1006`。
 4. A 给 B 发送一条唯一内容消息，POST 返回 `200`。
 5. B 不刷新页面，应收到 incoming WS frame。

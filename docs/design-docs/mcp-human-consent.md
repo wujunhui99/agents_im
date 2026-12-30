@@ -19,7 +19,7 @@ P1 的 `/oauth/authorize` 让 **Agent 输入自己的邮箱和密码** 完成授
 本设计把授权模型改成：
 
 - 同一邮箱：**1 个人类 + 1 个 Agent**，平级账号，无 owner 外键；
-- MCP 由 **人类** 在 agtim.xyz 登录后授权；
+- MCP 由 **人类** 在 agtim.io 登录后授权；
 - 首次授权时，如果该邮箱还没有 Agent，**自动创建** `agt_` 账号并建立配对（按 email
   推导，不新增 owner 表）；
 - 保留 Agent 自主注册（`/agent/auth/register`）和 `client_credentials`，但
@@ -44,12 +44,12 @@ unique (account kind('human'|'agent'), email_normalized)   -- 032 迁移
 ## 3. 授权流程
 
 ```
-MCP 客户端                        浏览器 / agtim.xyz                     oauth 服务
+MCP 客户端                        浏览器 / agtim.io                      oauth 服务
     │ GET /oauth/authorize?...          │                                   │
     ├──────────────────────────────────>│                                   │
     │                                   │  无 agents_im_session Cookie       │
     │                                   │<──────────────────────────────────┤ 302
-    │                                   │ Location: https://agtim.xyz/login?return_to=...
+    │                                   │ Location: https://agtim.io/login?return_to=...
     │                                   │                                   │
     │                                   │ GET /login?return_to=...           │
     │                                   │ 登录（现有 /auth/login）           │
@@ -118,9 +118,10 @@ MCP 客户端                        浏览器 / agtim.xyz                     o
 Set-Cookie: agents_im_session=<JWT>; Path=/; Secure; HttpOnly; SameSite=Lax
 ```
 
-- **没有 `Domain`**：host-only。`/auth/*`（api-gateway）与 `/oauth/*`（oauth 服务）
-  在生产同属 `agtim.xyz` ingress，所以 Cookie 会被带回授权页；不会发往
-  `mcp.agtim.xyz`；
+- **没有 `Domain`**：host-only。`/auth/*`（api-gateway）、`/oauth/*`（oauth 服务）
+  与 web 在生产同属 `agtim.io` ingress，所以 Cookie 会被带回授权页；旧
+  `mcp.agtim.xyz` 已退役，MCP 现在也同源，但 mcp-gateway 只接受 Bearer
+  access token，不读取浏览器 session Cookie；
 - `HttpOnly`：前端 JS 不读 token（localStorage 客户端照旧使用 JSON body）；
 - `Secure` + `SameSite=Lax`：只走 HTTPS；顶层 GET 导航带上，跨站子请求/POST 不带；
 - JSON 响应保持原样，不影响现有 localStorage 客户端；`Max-Age` 跟随 JWT `exp`。
@@ -197,8 +198,8 @@ oauth 服务用同一份 HS256 secret（`TokenAuth.AccessSecret`）校验 Cookie
   "typ": "agent",
   "account_type": "agent",
   "client_id": "mcp_... / agt_...",
-  "aud": "https://mcp.agtim.xyz",
-  "iss": "https://agtim.xyz",
+  "aud": "https://agtim.io",
+  "iss": "https://agtim.io",
   "scope": "mcp:message.read",
   "act": { "sub": "hum_..." }
 }
@@ -250,12 +251,13 @@ create index if not exists oauth_tokens_act_account_idx on oauth_tokens (act_acc
 
 ```yaml
 # 人类登录页 origin；必须与 /auth、/oauth 同源，host-only Cookie 才能回传。
-WebBaseURL: https://agtim.xyz
+WebBaseURL: https://agtim.io
 ```
 
 - 本地：`http://127.0.0.1:5173`（Vite）；
-- ingress：`agtim.xyz/auth` → api-gateway，`agtim.xyz/oauth` → oauth，
-  `agtim.xyz/*` → web（登录页 `/login`）；
+- ingress：`agtim.io/auth` → api-gateway，`agtim.io/oauth` → oauth，
+  `agtim.io/mcp` 与 `agtim.io/api/mail/v1` → mcp-gateway，
+  `agtim.io/*` → web（登录页 `/login`）；
 - 不新增 Kubernetes Secret/ConfigMap 键，`WebBaseURL` 是明文配置。
 
 ## 11. 测试

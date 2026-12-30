@@ -12,7 +12,7 @@ P1 的 OAuth AS 只支持两类「预置客户端」：
 - Agent 自己的 client（`client_id = agt_...`，secret 在 `agent_credentials`）；
 - 运维显式把 `redirect_uris` 写进 `oauth_clients` 的授权码客户端。
 
-Codex CLI 连接 `https://mcp.agtim.xyz/mcp` 时先读 RFC 9728 protected-resource
+Codex CLI 连接 `https://agtim.io/mcp` 时先读 RFC 9728 protected-resource
 metadata，再读 RFC 8414 AS metadata，然后按 MCP 授权规范做 **动态客户端注册**。
 旧 AS metadata 没有 `registration_endpoint`，于是 Codex 报：
 
@@ -50,7 +50,7 @@ AS metadata 新增字段：
 
 ```json
 {
-  "registration_endpoint": "https://agtim.xyz/oauth/register",
+  "registration_endpoint": "https://agtim.io/oauth/register",
   "client_id_metadata_document_supported": true,
   "token_endpoint_auth_methods_supported": [
     "none", "client_secret_basic", "client_secret_post"
@@ -300,15 +300,15 @@ Codex 会自动 discovery，通常不需要手工操作；下面是可以逐条�
 1. 发现 AS：
 
 ```bash
-curl -s https://agtim.xyz/.well-known/oauth-authorization-server | jq .
-# registration_endpoint = https://agtim.xyz/oauth/register
+curl -s https://agtim.io/.well-known/oauth-authorization-server | jq .
+# registration_endpoint = https://agtim.io/oauth/register
 # client_id_metadata_document_supported = true
 ```
 
 2. 注册（Codex 风格：loopback redirect + public client）：
 
 ```bash
-curl -s -X POST https://agtim.xyz/oauth/register \
+curl -s -X POST https://agtim.io/oauth/register \
   -H 'Content-Type: application/json' \
   -d '{
     "redirect_uris": ["http://127.0.0.1:1455/callback"],
@@ -322,7 +322,7 @@ curl -s -X POST https://agtim.xyz/oauth/register \
 3. 浏览器打开（PKCE 的 `code_challenge = base64url(sha256(verifier))`）：
 
 ```
-https://agtim.xyz/oauth/authorize?response_type=code
+https://agtim.io/oauth/authorize?response_type=code
   &client_id=mcp_...
   &redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fcallback
   &scope=mcp%3Amessage.read
@@ -336,7 +336,7 @@ https://agtim.xyz/oauth/authorize?response_type=code
 5. 换 token（public client 不带 secret）：
 
 ```bash
-curl -s -X POST https://agtim.xyz/oauth/token \
+curl -s -X POST https://agtim.io/oauth/token \
   -H 'Content-Type: application/x-www-form-urlencoded' \
   -d 'grant_type=authorization_code' \
   -d 'client_id=mcp_...' \
@@ -345,7 +345,7 @@ curl -s -X POST https://agtim.xyz/oauth/token \
   -d 'code_verifier=...' | jq .
 ```
 
-6. 用 `access_token` 调 `https://mcp.agtim.xyz/mcp`。
+6. 用 `access_token` 调 `https://agtim.io/mcp`。
 
 CIMD 客户端把第 2 步换成「在自己的 HTTPS 域名发布 metadata 文档」，然后把
 `client_id` 设为文档 URL 即可。

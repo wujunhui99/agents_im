@@ -27,14 +27,14 @@
    - 测试阶段把测试账号加入 Test users，或发布到 Production。
 2. **Credentials → Create credentials → OAuth client ID → Web application**：
    - Authorized redirect URIs（逐字节匹配，含协议/端口/路径）：
-     - 生产：`https://agtim.xyz/auth/google/callback`
+     - 生产：`https://agtim.io/auth/google/callback`
      - 本地：`http://localhost:5173/auth/google/callback`（`npm run dev` 代理到 oauth:8089）
    - 不需要 Authorized JavaScript origins（服务端 Authorization Code flow）。
 3. 把 client ID / secret 注入部署：
    - `GOOGLE_CLIENT_ID` → `deploy/k8s/configmap.yaml`（公开配置）；
    - `GOOGLE_CLIENT_SECRET` → `agents-im-secrets`（见 `deploy/k8s/secrets.example.yaml`）；
    - `GOOGLE_REDIRECT_URL` → configmap，必须与 Console 中的 URI 完全一致；
-   - `GOOGLE_COMPLETE_URL` 可选，默认 `https://agtim.xyz/auth/google/complete`。
+   - `GOOGLE_COMPLETE_URL` 可选，默认 `https://agtim.io/auth/google/complete`。
 4. `AuthorizationURL` / `JWKS` / `token_endpoint` 通过 Google discovery
    （`https://accounts.google.com/.well-known/openid-configuration`）获取并缓存；
    无需在仓库写死证书。
@@ -96,7 +96,7 @@
 7. 账号解析（见 §4）；
 8. 签发与 `/auth/login` 相同的 JWT（`auth_provider=google`），写入 active session；
 9. 生成 256-bit 一次性 login code，Redis TTL **60 秒**，302
-   `https://agtim.xyz/auth/google/complete?code=...`。
+   `https://agtim.io/auth/google/complete?code=...`。
 
 JWT 本身不出现在 URL；SPA 用一次性 code 换取 token，避免 Referer/日志泄漏。
 
@@ -200,7 +200,7 @@ Google:
   CompleteURL: ${GOOGLE_COMPLETE_URL}
 ```
 
-Ingress（`agtim.xyz` 与 `agenticim.xyz` 两个 web host 都要）：
+Ingress（`agtim.io` 主 host 提供；旧 `agtim.xyz` / `agenticim.xyz` 只做 301 跳转到 `agtim.io`）：
 
 - `/auth/google/start`、`/auth/google/callback`、`/auth/google/exchange`（Exact）→ `oauth:8089`
 - `/auth/google/complete`（Prefix）→ `web:80`
@@ -270,9 +270,10 @@ JWKS / token endpoint），覆盖新邮箱建号、已有人类绑定、未验�
   不会按新邮箱改绑其他账号。
 - **登录固定（login CSRF）**：state cookie 把回调绑定到发起浏览器；若未来改成
   纯服务端 state（无 cookie），需重新评估该风险。
-- **多域名**：`GOOGLE_REDIRECT_URL` 只能指向一个主域名；`agenticim.xyz` 与
-  `agtim.xyz` 同时对外时，从非主域名发起会落到主域名并结束登录。上线时应把
-  两个域名都加入 Google Console，或统一跳转到主域名。
+- **多域名**：`GOOGLE_REDIRECT_URL` 只能指向一个主域名 `https://agtim.io`；
+  旧 `agtim.xyz` / `agenticim.xyz` 只做 301 跳转。上线时需在 Google Cloud
+  Console 的 OAuth client 把 Authorized redirect URI 更新为
+  `https://agtim.io/auth/google/callback`（JavaScript origin 同步为 `https://agtim.io`）。
 - **JWKS 缓存**：key rotation 依赖未知 `kid` 触发刷新；Google 同时保留旧 key，
   正常登录不会中断。
 - **/auth/google/start 无独立限流**：每条请求会写一条 10 分钟 TTL 的 Redis state，
