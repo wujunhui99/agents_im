@@ -240,22 +240,6 @@
   list-style: none;
 }
 
-.discover-page,
 .me-page {
   padding-top: 10px;
-}
-
-.discover-header {
-  padding: 4px 18px 0;
-}
-
-.discover-header h1 {
-  margin: 0;
-  font-size: var(--md-type-size-18);
-}
-
-.discover-header p {
-  margin: 4px 0 0;
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--md-type-body-small);
 }

@@ -788,7 +788,7 @@ describe('WeChat-inspired app shell', () => {
     expect(screen.getByRole('tab', { name: /消息/i })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /联系人/i })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /我的/i })).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: /发现/i })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('tab')).toHaveLength(3);
     expect(screen.queryByRole('tab', { name: /组织/i })).not.toBeInTheDocument();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/conversations/seqs?conversationIds=', expect.anything()));
   });
@@ -1117,24 +1117,18 @@ describe('WeChat-inspired app shell', () => {
     expect(countFetchCalls(fetchMock, '/conversations/seqs?conversationIds=')).toBe(1);
   });
 
-  it('has no Discover tab or Moments entry in the production three-tab shell', async () => {
+  it('keeps the production three-tab shell without retired placeholder entries', async () => {
     render(<App />);
 
     expect(await screen.findByRole('tabpanel', { name: '消息' })).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: /发现/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '打开朋友动态' })).not.toBeInTheDocument();
-    expect(screen.queryByText('朋友动态')).not.toBeInTheDocument();
-    expect(screen.queryByText('扫一扫')).not.toBeInTheDocument();
-    expect(screen.queryByText('小程序')).not.toBeInTheDocument();
-    expect(screen.queryByText('视频号')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['消息', '联系人', '我的']);
   });
 
-  it('retired /moments deep links fall back to messages instead of a dead route', async () => {
-    window.history.pushState({}, '', '/moments');
+  it('falls retired non-product deep links back to the messages tab', async () => {
+    window.history.pushState({}, '', '/legacy-retired-route');
     render(<App />);
 
     expect(await screen.findByRole('tabpanel', { name: '消息' })).toBeInTheDocument();
-    expect(screen.queryByText('朋友动态')).not.toBeInTheDocument();
   });
 
   it('edits mutable profile fields from the me page through the user API adapter', async () => {
@@ -1666,7 +1660,7 @@ describe('WeChat-inspired app shell', () => {
           }),
         );
       }
-      if (path === '/api/feedback' && method === 'POST') {
+      if (path === '/feedback' && method === 'POST') {
         return Promise.resolve(
           jsonResponse({ code: 'OK', message: 'ok', data: { feedbackId: 'fb_auth', status: 'new' } }),
         );
@@ -1697,7 +1691,7 @@ describe('WeChat-inspired app shell', () => {
       }),
     );
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/feedback',
+      '/feedback',
       expect.objectContaining({
         method: 'POST',
         headers: expect.objectContaining({ Authorization: 'Bearer test-token' }),

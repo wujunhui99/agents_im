@@ -19,13 +19,9 @@ describe('app routing', () => {
     expect(routePath(route)).toBe('/chats/single%3A1001%3A2002');
   });
 
-  it('tolerates trailing slashes and retires Discover/Moments to the messages tab', () => {
+  it('tolerates trailing slashes and falls unknown paths back to the messages tab', () => {
     expect(parseRoute('/messages/')).toEqual({ name: 'messages', conversationId: null });
-    // Production has no Moments page; the retired paths must not render a dead
-    // route or a 404 screen.
-    expect(parseRoute('/moments')).toEqual({ name: 'messages', conversationId: null });
-    expect(parseRoute('/discover/moments')).toEqual({ name: 'messages', conversationId: null });
-    expect(parseRoute('/discover')).toEqual({ name: 'messages', conversationId: null });
+    expect(parseRoute('/legacy/unknown')).toEqual({ name: 'messages', conversationId: null });
   });
 
   it('reports which primary tab owns a route', () => {

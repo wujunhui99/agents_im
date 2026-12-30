@@ -47,6 +47,7 @@ export function DesktopRail<T extends string>({
       </div>
 
       <nav className="rail-nav" aria-label={t('nav.aria.rail')}>
+        <p className="rail-nav-heading" aria-hidden="true">WORKSPACE</p>
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const active = tab.key === activeTab;
@@ -58,7 +59,9 @@ export function DesktopRail<T extends string>({
               aria-current={active ? 'page' : undefined}
               onClick={() => onNavigate(tab.key)}
             >
-              <Icon size={20} strokeWidth={active ? 2.4 : 2} />
+              <span className="rail-nav-icon" aria-hidden="true">
+                <Icon size={18} strokeWidth={active ? 2.4 : 2} />
+              </span>
               <span>{tab.label}</span>
             </button>
           );

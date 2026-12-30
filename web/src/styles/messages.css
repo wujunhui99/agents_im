@@ -73,8 +73,8 @@
   vertical-align: 1px;
 }
 
-.message-origin-system,
-.conversation-origin-system {
+.message-origin-badge.message-origin-system,
+.conversation-origin-badge.conversation-origin-system {
   color: #475569;
   background: #e5e7eb;
 }
@@ -280,10 +280,6 @@
 .conversation-workspace {
   min-width: 0;
   flex: 1;
-}
-
-.moments-entry {
-  flex: 0 0 auto;
 }
 
 @media (min-width: 1024px) {

@@ -50,7 +50,9 @@ export function serverMessageToChatMessage(message: ServerMessage, currentUserId
     chatType: message.chatType,
     contentType: message.contentType,
     content: normalizeMessageContent(message.contentType, message.content),
-    messageOrigin: message.messageOrigin ?? 'human',
+    // Only an explicit origin counts as human; agent responses that omit the
+    // field must never be mislabeled as human-authored.
+    messageOrigin: message.messageOrigin ?? 'unknown',
     agentAccountId: message.agentAccountId,
     triggerServerMsgId: message.triggerServerMsgId,
     agentRunId: message.agentRunId,

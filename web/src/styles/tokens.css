@@ -1,55 +1,122 @@
 :root {
   color-scheme: light;
 
-  --md-ref-palette-primary: #0b6b4f;
-  --md-ref-palette-primary-high: #084d39;
-  --md-ref-palette-secondary: #47645b;
+  /* ── Agent Mail / mail.agtim.io design tokens ───────────────────────────
+     Shared with mail-web so the two products (Agents IM and Agent Mail) feel
+     like one family: paper #f7fbf7, white cards, green #0b6b4f, soft shadows. */
+  --mail-primary: #0b6b4f;
+  --mail-primary-strong: #084d39;
+  --mail-primary-deep: #063d2d;
+  --mail-primary-bright: #14805f;
+  --mail-primary-soft: #b6f1d9;
+  --mail-primary-tint: #e7f4ee;
+  --mail-primary-wash: #f1f8f4;
+  --mail-secondary: #47645b;
+  --mail-paper: #f7fbf7;
+  --mail-surface: #fbfefb;
+  --mail-card: #ffffff;
+  --mail-ink: #181d1a;
+  --mail-ink-soft: #414944;
+  --mail-muted: #6a736e;
+  --mail-faint: #98a39c;
+  --mail-line: #e3ebe5;
+  --mail-line-strong: #c9d4cc;
+  --mail-gold: #d8b36a;
+  --mail-gold-strong: #9a7431;
+  --mail-gold-soft: #f5e9cd;
+  --mail-danger: #ba1a1a;
+  --mail-danger-ink: #7c1414;
+  --mail-danger-tint: #fdeceb;
+  --mail-danger-line: #f3c9c6;
+  --mail-warning: #8a4b00;
+  --mail-warning-tint: #fff3dd;
+  --mail-warning-line: #f0d9b3;
+  --mail-success: #146c2e;
+  --mail-success-tint: #e9f5ec;
+  --mail-success-line: #c7e4cf;
+  --mail-info: #395d85;
+  --mail-info-tint: #eaf1f9;
+  --mail-info-line: #cadcee;
+  --mail-font-sans:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", Roboto, "Helvetica Neue",
+    Arial, sans-serif;
+  --mail-font-mono:
+    ui-monospace, "SF Mono", SFMono-Regular, "JetBrains Mono", Menlo, Consolas,
+    "Liberation Mono", monospace;
+  --mail-radius-pill: 999px;
+  --mail-radius-xs: 8px;
+  --mail-radius-sm: 12px;
+  --mail-radius-md: 18px;
+  --mail-radius-lg: 26px;
+  --mail-shadow-xs: 0 1px 2px rgba(24, 29, 26, 0.05);
+  --mail-shadow-sm: 0 1px 2px rgba(24, 29, 26, 0.04), 0 8px 24px rgba(24, 29, 26, 0.05);
+  --mail-shadow-md: 0 2px 4px rgba(24, 29, 26, 0.04), 0 20px 50px rgba(24, 29, 26, 0.09);
+  --mail-shadow-dark: 0 28px 70px rgba(6, 61, 45, 0.26);
+  --mail-shadow-panel: -28px 0 70px rgba(6, 30, 20, 0.2);
+  --mail-ease: cubic-bezier(0.2, 0.65, 0.25, 1);
+  --mail-fast: 130ms;
+  --mail-base: 200ms;
+  --mail-slow: 320ms;
+  --mail-sidebar-width: 252px;
+  --mail-content-max: 1080px;
+  --mail-topbar-height: 64px;
+
+  /* ── Existing Material-style token names mapped onto the mail palette ── */
+  --md-ref-palette-primary: var(--mail-primary);
+  --md-ref-palette-primary-high: var(--mail-primary-strong);
+  --md-ref-palette-secondary: var(--mail-secondary);
   --md-ref-palette-tertiary: #395d85;
-  --md-ref-palette-error: #ba1a1a;
-  --md-ref-palette-success: #146c2e;
-  --md-ref-palette-warning: #8a4b00;
+  --md-ref-palette-error: var(--mail-danger);
+  --md-ref-palette-success: var(--mail-success);
+  --md-ref-palette-warning: var(--mail-warning);
   --md-ref-palette-neutral: #5d6561;
   --md-ref-palette-neutral-variant: #58635f;
 
-  --md-sys-color-primary: var(--md-ref-palette-primary);
+  --md-sys-color-primary: var(--mail-primary);
   --md-sys-color-on-primary: #ffffff;
-  --md-sys-color-primary-container: #b6f1d9;
-  --md-sys-color-on-primary-container: #062016;
-  --md-sys-color-secondary: var(--md-ref-palette-secondary);
+  --md-sys-color-primary-container: var(--mail-primary-tint);
+  --md-sys-color-on-primary-container: var(--mail-primary-deep);
+  --md-sys-color-secondary: var(--mail-secondary);
   --md-sys-color-on-secondary: #ffffff;
-  --md-sys-color-secondary-container: #cce9de;
-  --md-sys-color-on-secondary-container: #042019;
-  --md-sys-color-tertiary: var(--md-ref-palette-tertiary);
+  --md-sys-color-secondary-container: var(--mail-primary-wash);
+  --md-sys-color-on-secondary-container: var(--mail-primary-deep);
+  --md-sys-color-tertiary: #395d85;
   --md-sys-color-on-tertiary: #ffffff;
-  --md-sys-color-tertiary-container: #d2e4ff;
-  --md-sys-color-on-tertiary-container: #071d34;
-  --md-sys-color-error: var(--md-ref-palette-error);
-  --md-sys-color-error-container: #ffdad6;
-  --md-sys-color-on-error-container: #410002;
-  --md-sys-color-background: #f7fbf7;
-  --md-sys-color-on-background: #181d1a;
-  --md-sys-color-surface: #fbfefb;
-  --md-sys-color-surface-dim: #dbe5de;
-  --md-sys-color-surface-bright: #fbfefb;
+  --md-sys-color-tertiary-container: var(--mail-info-tint);
+  --md-sys-color-on-tertiary-container: #0b2438;
+  --md-sys-color-error: var(--mail-danger);
+  --md-sys-color-error-container: var(--mail-danger-tint);
+  --md-sys-color-on-error-container: var(--mail-danger-ink);
+  --md-sys-color-background: var(--mail-paper);
+  --md-sys-color-on-background: var(--mail-ink);
+  --md-sys-color-surface: var(--mail-card);
+  --md-sys-color-surface-dim: #edf4ef;
+  --md-sys-color-surface-bright: #ffffff;
   --md-sys-color-surface-container-lowest: #ffffff;
-  --md-sys-color-surface-container-low: #f4f8f3;
-  --md-sys-color-surface-container: #eef2ed;
-  --md-sys-color-surface-container-high: #e8ede7;
-  --md-sys-color-surface-container-highest: #e2e7e1;
-  --md-sys-color-on-surface: #181d1a;
-  --md-sys-color-on-surface-variant: #414944;
-  --md-sys-color-outline: #717a75;
-  --md-sys-color-outline-variant: #c1cac4;
-  --md-sys-color-inverse-surface: #2d322f;
+  --md-sys-color-surface-container-low: #fbfefb;
+  --md-sys-color-surface-container: #f1f8f4;
+  --md-sys-color-surface-container-high: #e9f1eb;
+  --md-sys-color-surface-container-highest: #e0eae3;
+  --md-sys-color-on-surface: var(--mail-ink);
+  --md-sys-color-on-surface-variant: var(--mail-ink-soft);
+  --md-sys-color-outline: #7b877f;
+  --md-sys-color-outline-variant: var(--mail-line-strong);
+  --md-sys-color-inverse-surface: #16352a;
   --md-sys-color-inverse-on-surface: #eff5ee;
-  --md-sys-color-scrim: rgba(0, 0, 0, 0.32);
+  --md-sys-color-scrim: rgba(8, 24, 17, 0.42);
 
-  --md-state-hover-opacity: 0.08;
-  --md-state-focus-opacity: 0.12;
+  --md-state-hover-opacity: 0.06;
+  --md-state-focus-opacity: 0.1;
   --md-state-pressed-opacity: 0.12;
   --md-state-dragged-opacity: 0.16;
   --md-state-disabled-opacity: 0.38;
   --md-state-disabled-container-opacity: 0.12;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-full: 999px;
 
   --md-shape-corner-extra-small: var(--radius-sm);
   --md-shape-corner-small: var(--radius-sm);
@@ -68,7 +135,7 @@
   --md-space-10: 40px;
   --md-space-12: 48px;
 
-  --md-type-font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans SC", sans-serif;
+  --md-type-font-family: var(--mail-font-sans);
   /* Type scale is closed: 12 / 14 / 16 / 18 / 24 / 32. */
   --md-type-size-12: 12px;
   --md-type-size-14: 14px;
@@ -99,40 +166,34 @@
   --space-6: 24px;
   --space-8: 32px;
 
-  /* Radii are closed: 8 / 12 / 16 / full. */
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-full: 999px;
-
   /* Motion tokens (durations are zeroed by prefers-reduced-motion). */
-  --motion-fast: 120ms;
-  --motion-base: 180ms;
-  --motion-slow: 240ms;
-  --motion-ease: cubic-bezier(0.2, 0, 0, 1);
+  --motion-fast: 130ms;
+  --motion-base: 200ms;
+  --motion-slow: 320ms;
+  --motion-ease: var(--mail-ease);
 
   /* Interaction geometry. */
   --touch-target-min: 44px;
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
-  --focus-ring: var(--focus-ring-width) solid var(--md-sys-color-primary);
+  --focus-ring: var(--focus-ring-width) solid var(--mail-primary);
 
   /* Desktop shell geometry. */
-  --shell-rail-width: 248px;
+  --shell-rail-width: var(--mail-sidebar-width);
   --shell-list-width: 320px;
-  --shell-content-max: 840px;
-  --chat-content-max: 720px;
+  --shell-content-max: 960px;
+  --chat-content-max: 820px;
   --desktop-breakpoint: 1024px;
   --tablet-breakpoint: 768px;
 
   --md-elevation-level0: none;
-  --md-elevation-level1: 0 1px 2px rgba(24, 29, 26, 0.12), 0 1px 3px 1px rgba(24, 29, 26, 0.08);
-  --md-elevation-level2: 0 1px 2px rgba(24, 29, 26, 0.16), 0 2px 6px 2px rgba(24, 29, 26, 0.08);
-  --md-elevation-level3: 0 4px 8px 3px rgba(24, 29, 26, 0.12), 0 1px 3px rgba(24, 29, 26, 0.12);
-  --md-elevation-frame: 0 24px 80px rgba(39, 49, 44, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --md-elevation-level1: var(--mail-shadow-xs);
+  --md-elevation-level2: var(--mail-shadow-sm);
+  --md-elevation-level3: var(--mail-shadow-md);
+  --md-elevation-frame: 0 24px 70px rgba(6, 61, 45, 0.18), 0 1px 2px rgba(24, 29, 26, 0.05);
 
   --app-accent-green: #0b6b4f;
-  --app-accent-blue: #246b9f;
+  --app-accent-blue: #395d85;
   --app-accent-purple: #6b4aa0;
   --app-accent-orange: #9a5b00;
   --app-accent-gray: #5c6670;
@@ -140,5 +201,5 @@
   /* Disabled text stays readable (>= 3:1 on surface) instead of 38% alpha. */
   --md-sys-color-on-surface-disabled: #6a736e;
   --md-sys-color-surface-disabled: #e6ebe6;
-  --md-sys-color-overlay: rgba(17, 24, 39, 0.42);
+  --md-sys-color-overlay: rgba(8, 24, 17, 0.42);
 }
