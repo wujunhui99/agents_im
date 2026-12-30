@@ -25,7 +25,7 @@ describe('public legal and pricing pages', () => {
       expect(html).toContain(
         '<meta name="viewport" content="width=device-width, initial-scale=1" />',
       );
-      expect(html).toContain('Last updated: 2026-12-29');
+      expect(html).toContain('Last updated: 2026-12-30');
       expect(html).toContain('mailto:support@agtim.io');
       expect(html).toContain('https://mail.agtim.io/');
       expect(html).toContain('href="/legal.css"');
