@@ -39,13 +39,16 @@ func defaultPrimaryMailbox() backend.Mailbox {
 type fakeMailBackend struct {
 	mu sync.Mutex
 
-	mailbox     *backend.Mailbox
-	mailboxes   []backend.Mailbox
-	quota       *backend.MailQuota
-	page        *backend.MailInboxPage
-	message     *backend.MailMessage
-	claimResult *backend.ClaimMailboxResult
-	domains     *backend.MailDomains
+	mailbox      *backend.Mailbox
+	mailboxes    []backend.Mailbox
+	quota        *backend.MailQuota
+	page         *backend.MailInboxPage
+	message      *backend.MailMessage
+	claimResult  *backend.ClaimMailboxResult
+	domains      *backend.MailDomains
+	orgMailboxes []backend.Mailbox
+	orgPage      *backend.MailInboxPage
+	orgMessage   *backend.MailMessage
 
 	claimErr         error
 	domainsErr       error
@@ -63,6 +66,7 @@ type fakeMailBackend struct {
 	lastCursor    string
 	lastUnread    bool
 	lastMessageID string
+	lastOrgID     string
 }
 
 func (f *fakeMailBackend) quotaLocked() backend.MailQuota {
@@ -199,6 +203,78 @@ func (f *fakeMailBackend) ReadEmail(_ context.Context, agentID, mailboxID, messa
 		return &message, nil
 	}
 	return &backend.MailMessage{ID: messageID, Subject: "Clink OTP", IsRead: true, To: []string{}, CC: []string{}, Attachments: []backend.MailAttachment{}}, nil
+}
+
+func (f *fakeMailBackend) AssignMailboxOrganization(_ context.Context, agentID, mailboxID, orgID string) (*backend.Mailbox, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastAgentID, f.lastMailboxID, f.lastOrgID = agentID, mailboxID, orgID
+	if f.getErr != nil {
+		return nil, f.getErr
+	}
+	mailbox := defaultPrimaryMailbox()
+	if f.mailbox != nil {
+		mailbox = *f.mailbox
+	}
+	mailbox.OrgID = orgID
+	return &mailbox, nil
+}
+
+func (f *fakeMailBackend) RemoveMailboxOrganization(_ context.Context, agentID, mailboxID string) (*backend.Mailbox, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastAgentID, f.lastMailboxID = agentID, mailboxID
+	if f.getErr != nil {
+		return nil, f.getErr
+	}
+	mailbox := defaultPrimaryMailbox()
+	if f.mailbox != nil {
+		mailbox = *f.mailbox
+	}
+	mailbox.OrgID = ""
+	return &mailbox, nil
+}
+
+func (f *fakeMailBackend) ListOrganizationMailboxes(_ context.Context, orgID string) ([]backend.Mailbox, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastOrgID = orgID
+	if f.listMailboxesErr != nil {
+		return nil, f.listMailboxesErr
+	}
+	if f.orgMailboxes == nil {
+		return []backend.Mailbox{}, nil
+	}
+	return append([]backend.Mailbox(nil), f.orgMailboxes...), nil
+}
+
+func (f *fakeMailBackend) ListOrganizationInbox(_ context.Context, orgID, mailboxID string, limit int, cursor string, unreadOnly bool) (*backend.MailInboxPage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastOrgID, f.lastMailboxID = orgID, mailboxID
+	f.lastLimit, f.lastCursor, f.lastUnread = limit, cursor, unreadOnly
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	if f.orgPage != nil {
+		page := *f.orgPage
+		return &page, nil
+	}
+	return &backend.MailInboxPage{Messages: []backend.MailSummary{}, NextCursor: ""}, nil
+}
+
+func (f *fakeMailBackend) ReadOrganizationEmail(_ context.Context, orgID, mailboxID, messageID string) (*backend.MailMessage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastOrgID, f.lastMailboxID, f.lastMessageID = orgID, mailboxID, messageID
+	if f.readErr != nil {
+		return nil, f.readErr
+	}
+	if f.orgMessage != nil {
+		message := *f.orgMessage
+		return &message, nil
+	}
+	return &backend.MailMessage{ID: messageID, From: "noreply@clink.ai", To: []string{}, CC: []string{}, Attachments: []backend.MailAttachment{}}, nil
 }
 
 func TestMailToolContract(t *testing.T) {

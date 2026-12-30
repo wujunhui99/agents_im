@@ -1,6 +1,6 @@
 # 组织（Organization）设计
 
-> Issue: #704 · 状态：P1 已实现 · 迁移：`033_organizations.sql` · 契约：`org.v1`
+> Issue: #704（组织基础）/ #716（组织共享邮箱）· 状态：P1 已实现 · 迁移：`033_organizations.sql`、`047_mailbox_organizations.sql` · 契约：`org.v1`
 
 本期引入「组织」——类似飞书/钉钉的团队——作为可选的协作容器。组织本身不是身份、
 不是租户边界，也不改变账号已有的能力：一个账号可以不属于任何组织（个人模式），
@@ -217,3 +217,87 @@ drop table if exists organizations;
 - 组织资料头像（media 上传链路）、组织审计日志；
 - 组织维度消息/会话过滤（本期只过滤群列表）；
 - `organization_members` 的封禁管理 API（`banned` 状态已预留）。
+
+
+## 11. 组织共享 Agent 邮箱（Issue #716）
+
+组织可以共享其成员所拥有的 Agent 邮箱，供组织成员只读查看。该能力复用
+已有组织域（`org.v1`、`/organizations` 路由、成员/角色模型）而不新建平行
+组织系统；邮箱服务保持叶子依赖，不直接调用组织 RPC。
+
+### 11.1 数据模型
+
+迁移 `db/migrations/047_mailbox_organizations.sql` 只增加可选列，不改存量行为：
+
+- `mail.mailboxes.org_id varchar(32)` 可空，约束为 null 或
+  `^org_[0-9A-Za-z]{22}$`（组织对外 public id）；
+- 一个邮箱同一时间至多归属一个组织（单列即约束）；重新分配会移动归属；
+- 部分索引 `mailboxes_org_id_idx (org_id, created_at, id) where org_id is not
+  null`；
+- 无跨服务外键、无新表；组织成员资格与所有者校验由 BFF 向组织域确认，
+  `org_id` 在 mail schema 内是不透明 public id；
+- 回滚：应用停止读写该列后删除索引、约束和列即可，邮箱/邮件数据不丢失，
+  但会丢失组织归属关系。
+
+### 11.2 权限模型
+
+- **只有邮箱所有者可以分配/移除组织归属**：mail-web 中要求已登录人类账号
+  通过既有配对关系验证拥有该 Agent（`requireOwnedAgent`）；MCP/Agent REST
+  中以 OAuth 令牌主体 `agt_...` 作为所有者；邮箱服务再以 `X-Agent-ID`
+  限定 `where agent_id = $1 and id = $2`。
+- **目标组织必须是操作者所属组织**：人类端用人类账号（`hum_...`/内部 id）、
+  Agent 端用 Agent 账号（`agt_...`）调用组织域
+  `GetOrganization(requester_account_id, org_id)`，由组织域确认 active
+  成员身份并返回规范 public org id；不信任客户端传入的 agent_id/org_id 作为
+  授权依据。
+- **组织成员只读可见**：成员可列出组织归属邮箱、查看其收件箱、读取单封邮件；
+  共享读取使用独立的非变更路径，不更新 `read_at`、不改变配额/邮箱状态，
+  也不开放领取、修改、发送等所有者操作。
+- **非成员/其他组织不可见**：共享接口先经组织域校验成员资格，失败返回
+  `FORBIDDEN`/不存在；邮箱服务仅按 `org_id = $1` 过滤，其他组织的邮箱
+  对成员表现为 `NOT_FOUND`。
+- **移除共享仅需所有者**：所有者即使已离开组织仍可解除自己邮箱的共享，
+  避免邮箱意外长期暴露；重新分配时仍需是目标组织成员。
+
+### 11.3 接口与入口
+
+- **邮箱服务内部 API**（薄 HTTP 适配器）：
+  - `PUT/DELETE /internal/mailboxes/{id}/organization`（需内部 token +
+    `X-Agent-ID`，所有者限定）；
+  - `GET /internal/organizations/{org_id}/mailboxes`；
+  - `GET /internal/organizations/{org_id}/mailboxes/{mailbox_id}/messages`；
+  - `GET /internal/organizations/{org_id}/mailboxes/{mailbox_id}/messages/{message_id}`
+    （只读，不标记已读）。
+  - 组织共享读取路由只要求内部 token，不要求 `X-Agent-ID`（成员不一定
+    是邮箱所属 Agent），前提是 BFF 已完成成员资格校验。
+- **api-gateway mail BFF**（路由表 `deploy/k8s/routes.yaml` 与
+  `deploy/k8s/etc/routes.yaml` 同步登记）：
+  - `GET /mail/organizations/:org_id/mailboxes`；
+  - `GET /mail/organizations/:org_id/mailboxes/:mailbox_id/messages`；
+  - `GET /mail/organizations/:org_id/mailboxes/:mailbox_id/messages/:message_id`；
+  - `PUT/DELETE /mail/agents/:agent_id/mailboxes/:mailbox_id/organization`。
+  - 复用既有 `/organizations` 创建/加入/列表路由；mail-web 直接调用它们。
+- **mail-web**：新增 `/organizations` 页面，支持创建组织、邀请码加入、
+  查看我的组织、切换组织查看其共享邮箱、只读打开收件箱/邮件，以及把自己的
+  Agent 邮箱共享到当前组织、改共享或移除共享；保留独立登录存储 key
+  `agents_im.mail.auth.v1`。
+- **MCP 与 Agent REST 对齐**（`service/mcp-gateway`，沿用 `mcp:mail.read` /
+  `mcp:mail.write` scope）：新增组织工具/路由
+  `create_organization`、`list_organizations`、`join_organization`、
+  `assign_mailbox_organization`、`remove_mailbox_organization`、
+  `list_organization_mailboxes`、`list_organization_inbox`、
+  `read_organization_email`；Agent REST 在 `/api/mail/v1` 下提供
+  `/organizations`、`/organizations/join`、`/mailboxes/{id}/organization`
+  以及 `/organizations/{org_id}/mailboxes...` 对应路由。组织成员校验与
+  规范 org id 同样经 social-rpc 组织域完成。
+
+### 11.4 测试
+
+| 层 | 覆盖 |
+| --- | --- |
+| 迁移静态契约 | `db/schema_contract_test.go`：047 可空列/形状约束/部分索引/不回填 |
+| 邮箱服务单测与 HTTP | `organization_test.go`、`organization_api_test.go`：所有者限定、单组织移动、状态派生、只读共享读取、跨组织不可见、路由鉴权 |
+| 邮箱服务存储集成 | `service/mailbox/internal/store/postgres_integration_test.go`（启用 `integration` 且配置测试库时） |
+| api-gateway BFF | `service/api-gateway/internal/http/mail/organizations_test.go`：成员校验、规范 org id、非成员拒绝、Agent 配对所有权、只读共享路由、错误映射 |
+| MCP/REST | `service/mcp-gateway/internal/gateway/tools_mail_org_test.go`、`rest_mail_test.go`、`backend/mail_http_org_test.go`：scope、鉴权主体、成员校验先于邮箱读取、工具/REST 契约与 golden fixture |
+| mail-web | `OrganizationPage.test.tsx`、`InboxDrawer.test.tsx`：创建/加入/加载/错误/空状态、只读共享收件箱、共享/移除共享、无配对 Agent 成员查看 |

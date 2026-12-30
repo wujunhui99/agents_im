@@ -169,4 +169,51 @@ describe('InboxDrawer', () => {
     ).toBeInTheDocument();
     expect(readMessage).toHaveBeenCalledTimes(2);
   });
+
+  it('uses read-only organization endpoints and keeps unread state when opened via an organization', async () => {
+    const user = userEvent.setup();
+    const organizationId = 'org_aaaaaaaaaaaaaaaaaaaaaa';
+    const listOrganizationMessages = vi
+      .fn()
+      .mockResolvedValue({ messages: [MESSAGE_UNREAD], next_cursor: '' });
+    const readOrganizationMessage = vi.fn().mockResolvedValue({
+      message: { ...FULL_MESSAGE, is_read: false },
+    });
+    const api = {
+      listOrganizationMessages,
+      readOrganizationMessage,
+    } as unknown as MailApi;
+
+    render(
+      <InboxDrawer
+        organizationId={organizationId}
+        mailbox={{ ...PRIMARY_MAILBOX, org_id: organizationId }}
+        api={api}
+        onClose={() => undefined}
+      />,
+    );
+
+    expect(await screen.findByText(/组织共享 · 只读/)).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: /Quarterly research digest/ }),
+    ).toBeInTheDocument();
+    expect(listOrganizationMessages).toHaveBeenCalledWith(organizationId, PRIMARY_MAILBOX.id, {
+      limit: 20,
+    });
+    expect(screen.getByRole('img', { name: '未读' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Quarterly research digest/ }));
+    await waitFor(() => {
+      expect(readOrganizationMessage).toHaveBeenCalledWith(
+        organizationId,
+        PRIMARY_MAILBOX.id,
+        MESSAGE_UNREAD.id,
+      );
+    });
+    expect(
+      await screen.findByRole('heading', { name: 'Quarterly research digest' }),
+    ).toBeInTheDocument();
+    // Shared reads are read-only; the local unread marker must not be cleared.
+    expect(screen.getByRole('img', { name: '未读' })).toBeInTheDocument();
+  });
 });

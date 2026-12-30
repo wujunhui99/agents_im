@@ -37,6 +37,7 @@ import (
 	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
 	"github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
 	"github.com/wujunhui99/agents_im/service/social/rpc/groupsclient"
+	"github.com/wujunhui99/agents_im/service/social/rpc/organizationsclient"
 )
 
 func main() {
@@ -138,6 +139,7 @@ func run(configFile string) {
 		Config:    c,
 		Backend:   rpcBackend,
 		Mail:      mailBackend,
+		MailOrgs:  backend.NewOrgRPCBackend(organizationsclient.NewOrganizations(socialConn)),
 		Listeners: st,
 		Audit:     st,
 		Validator: validator,

@@ -28,6 +28,8 @@ export type ApiClient = {
   request<T>(path: string, options?: ApiRequestOptions): Promise<T>;
   get<T>(path: string, options?: Omit<ApiRequestOptions, 'method' | 'body'>): Promise<T>;
   post<T>(path: string, body?: unknown, options?: Omit<ApiRequestOptions, 'method' | 'body'>): Promise<T>;
+  put<T>(path: string, body?: unknown, options?: Omit<ApiRequestOptions, 'method' | 'body'>): Promise<T>;
+  delete<T>(path: string, options?: Omit<ApiRequestOptions, 'method' | 'body'>): Promise<T>;
 };
 
 export class ApiError extends Error {
@@ -203,5 +205,7 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     request,
     get: (path, requestOptions) => request(path, { ...requestOptions, method: 'GET' }),
     post: (path, body, requestOptions) => request(path, { ...requestOptions, method: 'POST', body }),
+    put: (path, body, requestOptions) => request(path, { ...requestOptions, method: 'PUT', body }),
+    delete: (path, requestOptions) => request(path, { ...requestOptions, method: 'DELETE' }),
   };
 }

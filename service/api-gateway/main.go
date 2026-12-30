@@ -122,7 +122,7 @@ func run(configFile string) {
 	if err != nil {
 		log.Fatalf("build media api context: %v", err)
 	}
-	mailCtx := mailbff.NewServiceContext(mailbff.ConfigFromEnv(), userCtx.UserRPC, userCtx.AccountDirectory)
+	mailCtx := mailbff.NewServiceContext(mailbff.ConfigFromEnv(), userCtx.UserRPC, userCtx.AccountDirectory, organizationsCtx.OrganizationsRPC)
 
 	// Real dependency readiness (issue #704 L6): one TCP dial per distinct
 	// downstream RPC address plus a Redis PING for the jti session store. The

@@ -1,5 +1,6 @@
 import {
   Bot,
+  Building2,
   CreditCard,
   LayoutGrid,
   LogOut,
@@ -35,6 +36,13 @@ const NAV_ITEMS: NavItem[] = [
     active: (path) => path === '/mailboxes' || path.startsWith('/mailboxes/'),
   },
   {
+    to: '/organizations',
+    label: '组织',
+    en: 'Organizations',
+    icon: Building2,
+    active: (path) => path === '/organizations' || path.startsWith('/organizations/'),
+  },
+  {
     to: '/integrations',
     label: '集成',
     en: 'Integrations',
@@ -61,6 +69,7 @@ function routeMeta(pathname: string): { label: string; en: string } {
   const path = normalizePath(pathname);
   if (path === '/') return { label: '总览', en: 'Overview' };
   if (path === '/mailboxes') return { label: '邮箱', en: 'Mailboxes' };
+  if (path === '/organizations') return { label: '组织', en: 'Organizations' };
   if (path === '/integrations') return { label: '集成', en: 'Integrations' };
   if (path === '/billing') return { label: '账单', en: 'Billing' };
   if (path === '/billing/success') return { label: '支付结果', en: 'Billing · Receipt' };

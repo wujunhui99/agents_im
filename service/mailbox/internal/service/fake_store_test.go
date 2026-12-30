@@ -57,6 +57,7 @@ type fakeStore struct {
 	listCalls          []fakeListCall
 	lookupCalls        [][]string
 	markReadCalls      []uuid.UUID
+	getMessageCalls    []uuid.UUID
 	seqExistsCalls     []int64
 	claimCalls         int
 	ensureSubjectCalls int
@@ -115,6 +116,39 @@ func (f *fakeStore) GetMailboxByID(_ context.Context, agentID string, mailboxID 
 	for _, mailbox := range f.mailboxes {
 		if mailbox.AgentID == agentID && mailbox.ID == mailboxID {
 			return mailbox, true, nil
+		}
+	}
+	return Mailbox{}, false, nil
+}
+
+func (f *fakeStore) ListMailboxesByOrganization(_ context.Context, orgID string) ([]Mailbox, error) {
+	if f.listMailboxesErr != nil {
+		return nil, f.listMailboxesErr
+	}
+	result := make([]Mailbox, 0)
+	for _, mailbox := range f.mailboxes {
+		if mailbox.OrgID == orgID && orgID != "" {
+			result = append(result, mailbox)
+		}
+	}
+	sortMailboxes(result)
+	return result, nil
+}
+
+func (f *fakeStore) GetMailboxByOrganizationAndID(_ context.Context, orgID string, mailboxID uuid.UUID) (Mailbox, bool, error) {
+	for _, mailbox := range f.mailboxes {
+		if mailbox.OrgID == orgID && orgID != "" && mailbox.ID == mailboxID {
+			return mailbox, true, nil
+		}
+	}
+	return Mailbox{}, false, nil
+}
+
+func (f *fakeStore) SetMailboxOrganization(_ context.Context, agentID string, mailboxID uuid.UUID, orgID string) (Mailbox, bool, error) {
+	for i := range f.mailboxes {
+		if f.mailboxes[i].AgentID == agentID && f.mailboxes[i].ID == mailboxID {
+			f.mailboxes[i].OrgID = orgID
+			return f.mailboxes[i], true, nil
 		}
 	}
 	return Mailbox{}, false, nil
@@ -449,6 +483,19 @@ func (f *fakeStore) MarkReadAndGet(_ context.Context, mailboxID, messageID uuid.
 			item.message.ReadAt = &readAt
 		}
 		return cloneMessage(item.message), true, nil
+	}
+	return Message{}, false, nil
+}
+
+func (f *fakeStore) GetMessage(_ context.Context, mailboxID, messageID uuid.UUID) (Message, bool, error) {
+	f.getMessageCalls = append(f.getMessageCalls, messageID)
+	if f.markReadErr != nil {
+		return Message{}, false, f.markReadErr
+	}
+	for _, item := range f.messages[mailboxID] {
+		if item.message.ID == messageID {
+			return cloneMessage(item.message), true, nil
+		}
 	}
 	return Message{}, false, nil
 }

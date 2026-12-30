@@ -22,7 +22,8 @@ import (
 // TestPostgresStoreEndToEnd is the opt-in PostgreSQL integration test. It is
 // excluded from the default test build by the integration build tag and skips
 // unless MAILBOX_TEST_DATABASE_URL points at a disposable database that already
-// has migrations 044_mailbox.sql and 045_mailboxes_quota.sql applied. It never
+// has migrations 044_mailbox.sql, 045_mailboxes_quota.sql and
+// 047_mailbox_organizations.sql applied. It never
 // reads DATABASE_URL, so a// normal service environment cannot be used accidentally.
 func TestPostgresStoreEndToEnd(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("MAILBOX_TEST_DATABASE_URL"))
@@ -462,6 +463,72 @@ where mailbox_id = $1`, mailboxA.ID).Scan(
 	}
 	if _, err := svc.GetMessage(ctx, agentA, service.ExternalMessageID(primaryPage.Messages[0].ID), readOnly.ID.String()); !integrationError(err, service.CodeNotFound, "") {
 		t.Fatalf("cross-mailbox message read error = %v", err)
+	}
+
+	// Organization sharing (issue #716): one owning organization per mailbox,
+	// non-mutating shared message reads, and cross-organization isolation.
+	orgID := "org_" + nonce + "AAAAAA"
+	otherOrgID := "org_" + nonce + "BBBBBB"
+	assigned, err := svc.AssignMailboxOrganization(ctx, agentA, mailboxA.ID.String(), orgID)
+	if err != nil {
+		t.Fatalf("AssignMailboxOrganization: %v", err)
+	}
+	if assigned.OrgID != orgID || assigned.Status != service.MailboxStatusActive {
+		t.Fatalf("assigned mailbox = %#v", assigned)
+	}
+	// Another Agent cannot reassign or remove A's mailbox.
+	if _, err := svc.AssignMailboxOrganization(ctx, agentB, mailboxA.ID.String(), orgID); !integrationError(err, service.CodeNotFound, "") {
+		t.Fatalf("cross-agent assign error = %v", err)
+	}
+	if _, err := svc.RemoveMailboxOrganization(ctx, agentB, mailboxA.ID.String()); !integrationError(err, service.CodeNotFound, "") {
+		t.Fatalf("cross-agent remove error = %v", err)
+	}
+	orgMailboxes, err := svc.ListOrganizationMailboxes(ctx, orgID)
+	if err != nil || len(orgMailboxes) != 1 || orgMailboxes[0].ID != mailboxA.ID || orgMailboxes[0].OrgID != orgID {
+		t.Fatalf("organization mailboxes = %#v, %v", orgMailboxes, err)
+	}
+	if otherList, err := svc.ListOrganizationMailboxes(ctx, otherOrgID); err != nil || len(otherList) != 0 {
+		t.Fatalf("other organization mailboxes = %#v, %v", otherList, err)
+	}
+	orgPage, err := svc.ListOrganizationInbox(ctx, orgID, mailboxA.ID.String(), service.InboxQuery{Limit: "1"})
+	if err != nil || len(orgPage.Messages) != 1 || orgPage.Messages[0].Subject != "active "+nonce {
+		t.Fatalf("organization inbox = %#v, %v", orgPage, err)
+	}
+	sharedMessageID := service.ExternalMessageID(orgPage.Messages[0].ID)
+	sharedRead, err := svc.GetOrganizationMessage(ctx, orgID, mailboxA.ID.String(), sharedMessageID)
+	if err != nil {
+		t.Fatalf("GetOrganizationMessage: %v", err)
+	}
+	if sharedRead.Subject != "active "+nonce || sharedRead.ReadAt != nil {
+		t.Fatalf("shared read = %#v, want unread message", sharedRead)
+	}
+	var sharedReadAt *time.Time
+	if err := postgres.pool.QueryRow(ctx, `
+select read_at from mail.mail_messages where mailbox_id = $1 and id = $2`,
+		mailboxA.ID, orgPage.Messages[0].ID).Scan(&sharedReadAt); err != nil {
+		t.Fatalf("query shared message read_at: %v", err)
+	}
+	if sharedReadAt != nil {
+		t.Fatalf("shared read changed read_at = %v, want null", sharedReadAt)
+	}
+	if _, err := svc.ListOrganizationInbox(ctx, otherOrgID, mailboxA.ID.String(), service.InboxQuery{}); !integrationError(err, service.CodeNotFound, "") {
+		t.Fatalf("other org inbox error = %v", err)
+	}
+	if _, err := svc.GetOrganizationMessage(ctx, otherOrgID, mailboxA.ID.String(), sharedMessageID); !integrationError(err, service.CodeNotFound, "") {
+		t.Fatalf("other org message error = %v", err)
+	}
+	// The owner read path still marks read, proving shared access did not change
+	// existing owner behavior.
+	ownerRead, err := svc.GetMessage(ctx, agentA, sharedMessageID, mailboxA.ID.String())
+	if err != nil || ownerRead.ReadAt == nil {
+		t.Fatalf("owner GetMessage after shared read = %#v, %v", ownerRead, err)
+	}
+	removed, err := svc.RemoveMailboxOrganization(ctx, agentA, mailboxA.ID.String())
+	if err != nil || removed.OrgID != "" {
+		t.Fatalf("RemoveMailboxOrganization = %#v, %v", removed, err)
+	}
+	if afterRemove, err := svc.ListOrganizationMailboxes(ctx, orgID); err != nil || len(afterRemove) != 0 {
+		t.Fatalf("organization mailboxes after remove = %#v, %v", afterRemove, err)
 	}
 }
 

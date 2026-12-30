@@ -163,6 +163,87 @@ func (b *MailHTTPBackend) ReadEmail(ctx context.Context, agentID, mailboxID, mes
 	return &response.Message, nil
 }
 
+func (b *MailHTTPBackend) AssignMailboxOrganization(ctx context.Context, agentID, mailboxID, orgID string) (*Mailbox, error) {
+	path := "/internal/mailboxes/" + url.PathEscape(mailboxID) + "/organization"
+	var response struct {
+		Mailbox Mailbox `json:"mailbox"`
+	}
+	if err := b.do(ctx, http.MethodPut, path, nil, agentID, map[string]string{"org_id": orgID}, &response); err != nil {
+		return nil, err
+	}
+	return &response.Mailbox, nil
+}
+
+func (b *MailHTTPBackend) RemoveMailboxOrganization(ctx context.Context, agentID, mailboxID string) (*Mailbox, error) {
+	path := "/internal/mailboxes/" + url.PathEscape(mailboxID) + "/organization"
+	var response struct {
+		Mailbox Mailbox `json:"mailbox"`
+	}
+	if err := b.do(ctx, http.MethodDelete, path, nil, agentID, nil, &response); err != nil {
+		return nil, err
+	}
+	return &response.Mailbox, nil
+}
+
+func (b *MailHTTPBackend) ListOrganizationMailboxes(ctx context.Context, orgID string) ([]Mailbox, error) {
+	var response struct {
+		Mailboxes []Mailbox `json:"mailboxes"`
+	}
+	path := "/internal/organizations/" + url.PathEscape(orgID) + "/mailboxes"
+	if err := b.do(ctx, http.MethodGet, path, nil, "", nil, &response); err != nil {
+		return nil, err
+	}
+	if response.Mailboxes == nil {
+		response.Mailboxes = []Mailbox{}
+	}
+	return response.Mailboxes, nil
+}
+
+func (b *MailHTTPBackend) ListOrganizationInbox(ctx context.Context, orgID, mailboxID string, limit int, cursor string, unreadOnly bool) (*MailInboxPage, error) {
+	query := url.Values{}
+	query.Set("limit", strconv.Itoa(limit))
+	if cursor != "" {
+		query.Set("cursor", cursor)
+	}
+	if unreadOnly {
+		query.Set("unread_only", "true")
+	}
+	path := "/internal/organizations/" + url.PathEscape(orgID) + "/mailboxes/" + url.PathEscape(mailboxID) + "/messages"
+	var page MailInboxPage
+	if err := b.do(ctx, http.MethodGet, path, query, "", nil, &page); err != nil {
+		return nil, err
+	}
+	if page.Messages == nil {
+		page.Messages = []MailSummary{}
+	}
+	for i := range page.Messages {
+		if page.Messages[i].To == nil {
+			page.Messages[i].To = []string{}
+		}
+	}
+	return &page, nil
+}
+
+func (b *MailHTTPBackend) ReadOrganizationEmail(ctx context.Context, orgID, mailboxID, messageID string) (*MailMessage, error) {
+	path := "/internal/organizations/" + url.PathEscape(orgID) + "/mailboxes/" + url.PathEscape(mailboxID) + "/messages/" + url.PathEscape(messageID)
+	var response struct {
+		Message MailMessage `json:"message"`
+	}
+	if err := b.do(ctx, http.MethodGet, path, nil, "", nil, &response); err != nil {
+		return nil, err
+	}
+	if response.Message.To == nil {
+		response.Message.To = []string{}
+	}
+	if response.Message.CC == nil {
+		response.Message.CC = []string{}
+	}
+	if response.Message.Attachments == nil {
+		response.Message.Attachments = []MailAttachment{}
+	}
+	return &response.Message, nil
+}
+
 func normalizeMailQuota(quota MailQuota) MailQuota {
 	if quota.Grants == nil {
 		quota.Grants = []MailGrant{}

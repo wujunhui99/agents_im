@@ -169,6 +169,85 @@
     },
     {
       "_meta": {
+        "agents_im/scope": "mcp:mail.write"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "assign_mailbox_organization"
+      },
+      "description": "Assign one of this agent's mailboxes to an organization the agent belongs to. A mailbox has at most one owning organization; assigning a different org_id moves it. Only the authenticated owning agent can assign its mailbox, and active membership in the organization is verified by the organizations domain. Members of that organization can then read the mailbox and its messages read-only.",
+      "inputSchema": {
+        "properties": {
+          "mailbox_id": {
+            "description": "id of one of this agent's mailboxes from list_mailboxes",
+            "type": "string"
+          },
+          "org_id": {
+            "description": "organization public id returned by list_organizations (org_ followed by 22 base62 characters)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mailbox_id",
+          "org_id"
+        ],
+        "type": "object"
+      },
+      "name": "assign_mailbox_organization",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "mailbox": {
+            "additionalProperties": false,
+            "properties": {
+              "address": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "domain": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "is_primary": {
+                "type": "boolean"
+              },
+              "org_id": {
+                "type": "string"
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "address",
+              "prefix",
+              "domain",
+              "is_primary",
+              "status",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "mailbox"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
         "agents_im/scope": "mcp:message.read"
       },
       "annotations": {
@@ -312,6 +391,9 @@
               },
               "is_primary": {
                 "type": "boolean"
+              },
+              "org_id": {
+                "type": "string"
               },
               "prefix": {
                 "type": "string"
@@ -646,6 +728,96 @@
           "group_id",
           "expires_at",
           "max_uses"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:mail.write"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "create_organization"
+      },
+      "description": "Create a new organization owned by this agent. The agent becomes the owner and first member. Provide a name and optional description or max_members; the returned organization includes its org_id and invite_code so other accounts can join.",
+      "inputSchema": {
+        "properties": {
+          "description": {
+            "description": "optional organization description (at most 256 characters)",
+            "type": "string"
+          },
+          "max_members": {
+            "description": "optional member cap including the owner (1-1000; default 200)",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "description": "organization name (required, at most 64 characters)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "create_organization",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization": {
+            "additionalProperties": false,
+            "properties": {
+              "created_at": {
+                "type": "string"
+              },
+              "current_user_role": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "invite_code": {
+                "type": "string"
+              },
+              "max_members": {
+                "maximum": 2147483647,
+                "minimum": -2147483648,
+                "type": "integer"
+              },
+              "member_count": {
+                "maximum": 2147483647,
+                "minimum": -2147483648,
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "org_id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "org_id",
+              "name",
+              "member_count"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "organization"
         ],
         "type": "object"
       }
@@ -1455,6 +1627,9 @@
               "is_primary": {
                 "type": "boolean"
               },
+              "org_id": {
+                "type": "string"
+              },
               "prefix": {
                 "type": "string"
               },
@@ -1934,6 +2109,72 @@
         "required": [
           "group_id",
           "member"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:mail.write"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "join_organization"
+      },
+      "description": "Join an organization using its invite_code. Joining an organization the agent already belongs to returns the existing membership with already_member=true.",
+      "inputSchema": {
+        "properties": {
+          "invite_code": {
+            "description": "organization invite code shared by a current organization member",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invite_code"
+        ],
+        "type": "object"
+      },
+      "name": "join_organization",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "already_member": {
+            "type": "boolean"
+          },
+          "member": {
+            "additionalProperties": false,
+            "properties": {
+              "account_id": {
+                "type": "string"
+              },
+              "joined_at": {
+                "type": "string"
+              },
+              "org_id": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "org_id",
+              "account_id",
+              "role",
+              "status"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "member",
+          "already_member"
         ],
         "type": "object"
       }
@@ -2671,6 +2912,9 @@
                 "is_primary": {
                   "type": "boolean"
                 },
+                "org_id": {
+                  "type": "string"
+                },
                 "prefix": {
                   "type": "string"
                 },
@@ -2769,6 +3013,279 @@
         "required": [
           "mailboxes",
           "quota"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:mail.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "list_organization_inbox"
+      },
+      "description": "List messages in a mailbox shared with an organization the agent belongs to. Read-only: it never marks messages read or changes the owner's mailbox. Pass the returned next_cursor as cursor for the next page.",
+      "inputSchema": {
+        "properties": {
+          "cursor": {
+            "description": "opaque pagination cursor returned as next_cursor by the previous call",
+            "type": "string"
+          },
+          "limit": {
+            "default": 20,
+            "description": "maximum number of messages to return (default 20, 1-50)",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "mailbox_id": {
+            "description": "id of a shared mailbox returned by list_organization_mailboxes",
+            "type": "string"
+          },
+          "org_id": {
+            "description": "organization public id returned by list_organizations (org_ followed by 22 base62 characters)",
+            "type": "string"
+          },
+          "unread_only": {
+            "default": false,
+            "description": "when true, return only unread messages",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "org_id",
+          "mailbox_id"
+        ],
+        "type": "object"
+      },
+      "name": "list_organization_inbox",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "messages": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "from": {
+                  "type": "string"
+                },
+                "from_name": {
+                  "type": "string"
+                },
+                "has_attachments": {
+                  "type": "boolean"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "is_read": {
+                  "type": "boolean"
+                },
+                "received_at": {
+                  "type": "string"
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "subject": {
+                  "type": "string"
+                },
+                "to": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "from",
+                "to",
+                "subject",
+                "snippet",
+                "received_at",
+                "is_read",
+                "has_attachments"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "messages",
+          "next_cursor"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:mail.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "list_organization_mailboxes"
+      },
+      "description": "List the mailboxes assigned to an organization the agent is an active member of. Returns NOT_FOUND/FORBIDDEN when the organization is not visible to this agent.",
+      "inputSchema": {
+        "properties": {
+          "org_id": {
+            "description": "organization public id returned by list_organizations (org_ followed by 22 base62 characters)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "org_id"
+        ],
+        "type": "object"
+      },
+      "name": "list_organization_mailboxes",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "mailboxes": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "address": {
+                  "type": "string"
+                },
+                "created_at": {
+                  "type": "string"
+                },
+                "domain": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "is_primary": {
+                  "type": "boolean"
+                },
+                "org_id": {
+                  "type": "string"
+                },
+                "prefix": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "address",
+                "prefix",
+                "domain",
+                "is_primary",
+                "status",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "mailboxes"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:mail.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "list_organizations"
+      },
+      "description": "List the organizations this agent is an active member of, with the current role, member count and invite code.",
+      "inputSchema": {
+        "properties": {},
+        "type": "object"
+      },
+      "name": "list_organizations",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organizations": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "created_at": {
+                  "type": "string"
+                },
+                "current_user_role": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "invite_code": {
+                  "type": "string"
+                },
+                "max_members": {
+                  "maximum": 2147483647,
+                  "minimum": -2147483648,
+                  "type": "integer"
+                },
+                "member_count": {
+                  "maximum": 2147483647,
+                  "minimum": -2147483648,
+                  "type": "integer"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "org_id": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "org_id",
+                "name",
+                "member_count"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "organizations"
         ],
         "type": "object"
       }
@@ -3116,6 +3633,137 @@
     },
     {
       "_meta": {
+        "agents_im/scope": "mcp:mail.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "read_organization_email"
+      },
+      "description": "Read one message from a mailbox shared with an organization the agent belongs to. Unlike read_email this is read-only and does not mark the message read. The org_id, mailbox_id and message_id must belong together; anything else is NOT_FOUND.",
+      "inputSchema": {
+        "properties": {
+          "mailbox_id": {
+            "description": "id of a shared mailbox returned by list_organization_mailboxes",
+            "type": "string"
+          },
+          "message_id": {
+            "description": "message id from list_organization_inbox (msg_...)",
+            "type": "string"
+          },
+          "org_id": {
+            "description": "organization public id returned by list_organizations (org_ followed by 22 base62 characters)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "org_id",
+          "mailbox_id",
+          "message_id"
+        ],
+        "type": "object"
+      },
+      "name": "read_organization_email",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "additionalProperties": false,
+            "properties": {
+              "attachments": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "content_type": {
+                      "type": "string"
+                    },
+                    "filename": {
+                      "type": "string"
+                    },
+                    "size": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "filename",
+                    "content_type",
+                    "size"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "cc": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "from": {
+                "type": "string"
+              },
+              "from_name": {
+                "type": "string"
+              },
+              "html_body": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "is_read": {
+                "type": "boolean"
+              },
+              "received_at": {
+                "type": "string"
+              },
+              "subject": {
+                "type": "string"
+              },
+              "text_body": {
+                "type": "string"
+              },
+              "to": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "from",
+              "to",
+              "cc",
+              "subject",
+              "text_body",
+              "html_body",
+              "received_at",
+              "is_read",
+              "attachments"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
         "agents_im/scope": "mcp:message.read"
       },
       "annotations": {
@@ -3198,6 +3846,80 @@
           "user_id",
           "friend_id",
           "status"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:mail.write"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "remove_mailbox_organization"
+      },
+      "description": "Remove one of this agent's mailboxes from its owning organization, returning the mailbox to owner-only access. Only the owning agent can remove the association; removing an unshared mailbox is idempotent.",
+      "inputSchema": {
+        "properties": {
+          "mailbox_id": {
+            "description": "id of one of this agent's mailboxes from list_mailboxes",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mailbox_id"
+        ],
+        "type": "object"
+      },
+      "name": "remove_mailbox_organization",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "mailbox": {
+            "additionalProperties": false,
+            "properties": {
+              "address": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "domain": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "is_primary": {
+                "type": "boolean"
+              },
+              "org_id": {
+                "type": "string"
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "address",
+              "prefix",
+              "domain",
+              "is_primary",
+              "status",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "mailbox"
         ],
         "type": "object"
       }

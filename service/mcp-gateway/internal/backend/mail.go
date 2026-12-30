@@ -18,6 +18,9 @@ type Mailbox struct {
 	Prefix    string `json:"prefix"`
 	Domain    string `json:"domain"`
 	IsPrimary bool   `json:"is_primary"`
+	// OrgID is the optional owning organization public id (org_...). Empty
+	// means the mailbox is owner-only.
+	OrgID     string `json:"org_id,omitempty"`
 	Status    string `json:"status"`
 	CreatedAt string `json:"created_at"`
 }
@@ -126,4 +129,12 @@ type MailBackend interface {
 	GetQuota(ctx context.Context, agentID string) (*MailQuota, error)
 	ListInbox(ctx context.Context, agentID, mailboxID string, limit int, cursor string, unreadOnly bool) (*MailInboxPage, error)
 	ReadEmail(ctx context.Context, agentID, mailboxID, messageID string) (*MailMessage, error)
+	// Organization sharing (issue #716). Assign/remove act on the authenticated
+	// agent's own mailbox; the organization read methods are called only after
+	// the organization domain has verified the caller's active membership.
+	AssignMailboxOrganization(ctx context.Context, agentID, mailboxID, orgID string) (*Mailbox, error)
+	RemoveMailboxOrganization(ctx context.Context, agentID, mailboxID string) (*Mailbox, error)
+	ListOrganizationMailboxes(ctx context.Context, orgID string) ([]Mailbox, error)
+	ListOrganizationInbox(ctx context.Context, orgID, mailboxID string, limit int, cursor string, unreadOnly bool) (*MailInboxPage, error)
+	ReadOrganizationEmail(ctx context.Context, orgID, mailboxID, messageID string) (*MailMessage, error)
 }

@@ -121,13 +121,44 @@ REST request accepts an `agent_id`.
 - `read_email(message_id, mailbox_id?)` — full parsed text/html body of one
   message (primary mailbox when `mailbox_id` is omitted) and mark it read as
   `{"message":{...}}`.
+- `create_organization(name, description?, max_members?)` — create an
+  organization owned by this agent, as `{"organization":{...}}`.
+- `list_organizations()` — organizations this agent is an active member of, as
+  `{"organizations":[...]}`.
+- `join_organization(invite_code)` — join an organization by invite code, as
+  `{"member":{...},"already_member":bool}`.
+- `assign_mailbox_organization(mailbox_id, org_id)` — assign/re-assign one of
+  this agent's mailboxes to an organization the agent actively belongs to, as
+  `{"mailbox":{...}}`. The organization domain verifies membership and the
+  mailbox service scopes the write to the authenticated owner agent.
+- `remove_mailbox_organization(mailbox_id)` — clear the owning organization
+  (owner-only, idempotent), as `{"mailbox":{...}}`.
+- `list_organization_mailboxes(org_id)` — mailboxes shared with an organization
+  the agent belongs to, as `{"mailboxes":[...]}`.
+- `list_organization_inbox(org_id, mailbox_id, limit, cursor, unread_only)` —
+  read-only newest-first page from an organization-shared mailbox, as
+  `{"messages":[...],"next_cursor":"..."}`.
+- `read_organization_email(org_id, mailbox_id, message_id)` — read-only full
+  message from an organization-shared mailbox, as `{"message":{...}}`; unlike
+  `read_email` it never marks the message read.
 
-Read tools require `mcp:mail.read`; `claim_mailbox` requires
-`mcp:mail.write`. The gateway calls the mailbox service over its internal HTTP
-API (`/internal/mailboxes/claim`, `/internal/mailboxes`, `/internal/mailbox`,
+Read tools require `mcp:mail.read`; `claim_mailbox`,
+`assign_mailbox_organization`, `remove_mailbox_organization`,
+`create_organization` and `join_organization` require `mcp:mail.write`.
+Organization read tools and shared-mailbox reads use `mcp:mail.read`. The
+gateway calls the mailbox service over its internal HTTP API
+(`/internal/mailboxes/claim`, `/internal/mailboxes`, `/internal/mailbox`,
 `/internal/quota`, `/internal/domains`, `/internal/inbox`,
-`/internal/messages/{id}`) using
-`MAILBOX_INTERNAL_TOKEN` and `X-Agent-ID`. The mailbox service owns all mail
+`/internal/messages/{id}`, `/internal/mailboxes/{id}/organization`,
+`/internal/organizations/{org_id}/mailboxes`,
+`/internal/organizations/{org_id}/mailboxes/{mailbox_id}/messages`,
+`/internal/organizations/{org_id}/mailboxes/{mailbox_id}/messages/{message_id}`)
+using `MAILBOX_INTERNAL_TOKEN` and, for owner-scoped calls, `X-Agent-ID`.
+Organization membership and organization creation/join/list are verified/called
+against the existing social-rpc `org.v1.Organizations` service with the
+authenticated Agent as requester; shared organization reads call the mailbox
+service with the internal token only after that membership check and never send
+a client-supplied account or agent id. The mailbox service owns all mail
 storage and the signed Cloudflare Email Worker inbound webhook. Outbound sending
 is not exposed over MCP or REST yet.
 
@@ -165,10 +196,21 @@ type or audience is introduced.
 | `GET` | `/api/mail/v1/mailboxes/{mailbox_id}/messages` | `mcp:mail.read` | query `limit`, `cursor`, `unread_only` | `{"messages":[...],"next_cursor":"..."}` |
 | `GET` | `/api/mail/v1/mailboxes/{mailbox_id}/messages/{message_id}` | `mcp:mail.read` | — | `{"message":{...}}` (marks the message read) |
 | `GET` | `/api/mail/v1/quota` | `mcp:mail.read` | — | `{"quota":{...}}` |
+| `GET` | `/api/mail/v1/organizations` | `mcp:mail.read` | — | `{"organizations":[...]}` |
+| `POST` | `/api/mail/v1/organizations` | `mcp:mail.write` | JSON `{"name":"...","description":"...","max_members":200}` | `{"organization":{...}}` |
+| `POST` | `/api/mail/v1/organizations/join` | `mcp:mail.write` | JSON `{"invite_code":"..."}` | `{"member":{...},"already_member":bool}` |
+| `PUT` | `/api/mail/v1/mailboxes/{mailbox_id}/organization` | `mcp:mail.write` | JSON `{"org_id":"org_..."}` | `{"mailbox":{...}}` |
+| `DELETE` | `/api/mail/v1/mailboxes/{mailbox_id}/organization` | `mcp:mail.write` | — | `{"mailbox":{...}}` |
+| `GET` | `/api/mail/v1/organizations/{org_id}/mailboxes` | `mcp:mail.read` | — | `{"mailboxes":[...]}` |
+| `GET` | `/api/mail/v1/organizations/{org_id}/mailboxes/{mailbox_id}/messages` | `mcp:mail.read` | query `limit`, `cursor`, `unread_only` | `{"messages":[...],"next_cursor":"..."}` |
+| `GET` | `/api/mail/v1/organizations/{org_id}/mailboxes/{mailbox_id}/messages/{message_id}` | `mcp:mail.read` | — | `{"message":{...}}` (read-only, does not mark read) |
 
 `limit` defaults to 20 and must be 1–50; `cursor` is the opaque `next_cursor`
 from the previous page; `unread_only` is a boolean. Validation, pagination and
-read state follow the MCP tools.
+read state follow the MCP tools. Organization membership is checked through
+`org.v1.Organizations` using the token subject; non-members receive `403
+FORBIDDEN` and never reach the mailbox service. A mailbox assigned to another
+organization (or none) is indistinguishable from a missing mailbox (`404`).
 
 Responses are direct JSON. Errors use
 `{"error":{"code":"...","message":"...","field":"..."}}` with the HTTP status

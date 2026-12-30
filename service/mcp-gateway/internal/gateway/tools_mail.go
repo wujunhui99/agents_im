@@ -96,6 +96,85 @@ func (s *Server) registerMailTools() {
 		InputSchema: readEmailSchema(),
 		Idempotent:  true,
 	}, s.readEmail)
+
+	addTool(s, toolSpec{
+		Name: "create_organization",
+		Description: "Create a new organization owned by this agent. The agent becomes the owner " +
+			"and first member. Provide a name and optional description or max_members; the returned " +
+			"organization includes its org_id and invite_code so other accounts can join.",
+		Scope:       scope.MailWrite,
+		InputSchema: createOrganizationSchema(),
+	}, s.createOrganization)
+
+	addTool(s, toolSpec{
+		Name:        "list_organizations",
+		Description: "List the organizations this agent is an active member of, with the current role, member count and invite code.",
+		Scope:       scope.MailRead,
+		InputSchema: emptySchema(),
+		ReadOnly:    true,
+		Idempotent:  true,
+	}, s.listOrganizations)
+
+	addTool(s, toolSpec{
+		Name:        "join_organization",
+		Description: "Join an organization using its invite_code. Joining an organization the agent already belongs to returns the existing membership with already_member=true.",
+		Scope:       scope.MailWrite,
+		InputSchema: joinOrganizationSchema(),
+		Idempotent:  true,
+	}, s.joinOrganization)
+
+	addTool(s, toolSpec{
+		Name: "assign_mailbox_organization",
+		Description: "Assign one of this agent's mailboxes to an organization the agent belongs to. " +
+			"A mailbox has at most one owning organization; assigning a different org_id moves it. " +
+			"Only the authenticated owning agent can assign its mailbox, and active membership in the " +
+			"organization is verified by the organizations domain. Members of that organization can " +
+			"then read the mailbox and its messages read-only.",
+		Scope:       scope.MailWrite,
+		InputSchema: assignMailboxOrganizationSchema(),
+		Idempotent:  true,
+	}, s.assignMailboxOrganization)
+
+	addTool(s, toolSpec{
+		Name: "remove_mailbox_organization",
+		Description: "Remove one of this agent's mailboxes from its owning organization, returning the " +
+			"mailbox to owner-only access. Only the owning agent can remove the association; removing " +
+			"an unshared mailbox is idempotent.",
+		Scope:       scope.MailWrite,
+		InputSchema: removeMailboxOrganizationSchema(),
+		Idempotent:  true,
+	}, s.removeMailboxOrganization)
+
+	addTool(s, toolSpec{
+		Name:        "list_organization_mailboxes",
+		Description: "List the mailboxes assigned to an organization the agent is an active member of. Returns NOT_FOUND/FORBIDDEN when the organization is not visible to this agent.",
+		Scope:       scope.MailRead,
+		InputSchema: listOrganizationMailboxesSchema(),
+		ReadOnly:    true,
+		Idempotent:  true,
+	}, s.listOrganizationMailboxes)
+
+	addTool(s, toolSpec{
+		Name: "list_organization_inbox",
+		Description: "List messages in a mailbox shared with an organization the agent belongs to. " +
+			"Read-only: it never marks messages read or changes the owner's mailbox. Pass the returned " +
+			"next_cursor as cursor for the next page.",
+		Scope:       scope.MailRead,
+		InputSchema: listOrganizationInboxSchema(),
+		ReadOnly:    true,
+		Idempotent:  true,
+	}, s.listOrganizationInbox)
+
+	addTool(s, toolSpec{
+		Name: "read_organization_email",
+		Description: "Read one message from a mailbox shared with an organization the agent belongs " +
+			"to. Unlike read_email this is read-only and does not mark the message read. The org_id, " +
+			"mailbox_id and message_id must belong together; anything else is NOT_FOUND.",
+		Scope:       scope.MailRead,
+		InputSchema: readOrganizationEmailSchema(),
+		ReadOnly:    true,
+		Idempotent:  true,
+	}, s.readOrganizationEmail)
 }
 
 type claimMailboxInput struct {
@@ -268,6 +347,249 @@ func (s *Server) readEmail(ctx context.Context, in readEmailInput, session auth.
 		return readEmailOutput{}, apperror.InvalidArgumentField("message_id is required", "message_id")
 	}
 	message, err := s.mail.ReadEmail(ctx, session.AgentID, strings.TrimSpace(in.MailboxID), messageID)
+	if err != nil {
+		return readEmailOutput{}, err
+	}
+	if message == nil {
+		return readEmailOutput{}, apperror.Internal("mailbox service returned an empty message")
+	}
+	return readEmailOutput{Message: *message}, nil
+}
+
+type createOrganizationInput struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	MaxMembers  *int32 `json:"max_members"`
+}
+
+type joinOrganizationInput struct {
+	InviteCode string `json:"invite_code"`
+}
+
+type orgIDInput struct {
+	OrgID string `json:"org_id"`
+}
+
+type assignMailboxOrganizationInput struct {
+	MailboxID string `json:"mailbox_id"`
+	OrgID     string `json:"org_id"`
+}
+
+type removeMailboxOrganizationInput struct {
+	MailboxID string `json:"mailbox_id"`
+}
+
+type listOrganizationInboxInput struct {
+	OrgID      string `json:"org_id"`
+	MailboxID  string `json:"mailbox_id"`
+	Limit      *int32 `json:"limit"`
+	Cursor     string `json:"cursor"`
+	UnreadOnly bool   `json:"unread_only"`
+}
+
+type readOrganizationEmailInput struct {
+	OrgID     string `json:"org_id"`
+	MailboxID string `json:"mailbox_id"`
+	MessageID string `json:"message_id"`
+}
+
+type organizationOutput struct {
+	Organization backend.Organization `json:"organization"`
+}
+
+type listOrganizationsOutput struct {
+	Organizations []backend.Organization `json:"organizations"`
+}
+
+type joinOrganizationOutput struct {
+	Member        backend.OrganizationMember `json:"member"`
+	AlreadyMember bool                       `json:"already_member"`
+}
+
+type listOrganizationMailboxesOutput struct {
+	Mailboxes []backend.Mailbox `json:"mailboxes"`
+}
+
+func (s *Server) createOrganization(ctx context.Context, in createOrganizationInput, session auth.Session) (organizationOutput, error) {
+	if s.mailOrgs == nil {
+		return organizationOutput{}, apperror.Internal("organizations backend is not configured")
+	}
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		return organizationOutput{}, apperror.InvalidArgumentField("name is required", "name")
+	}
+	var maxMembers int32
+	if in.MaxMembers != nil {
+		maxMembers = *in.MaxMembers
+	}
+	org, err := s.mailOrgs.CreateOrganization(ctx, session.AgentID, backend.OrganizationCreateInput{
+		Name:        name,
+		Description: strings.TrimSpace(in.Description),
+		MaxMembers:  maxMembers,
+	})
+	if err != nil {
+		return organizationOutput{}, err
+	}
+	if org == nil {
+		return organizationOutput{}, apperror.Internal("organizations service returned an empty organization")
+	}
+	return organizationOutput{Organization: *org}, nil
+}
+
+func (s *Server) listOrganizations(ctx context.Context, _ emptyInput, session auth.Session) (listOrganizationsOutput, error) {
+	if s.mailOrgs == nil {
+		return listOrganizationsOutput{}, apperror.Internal("organizations backend is not configured")
+	}
+	orgs, err := s.mailOrgs.ListOrganizations(ctx, session.AgentID)
+	if err != nil {
+		return listOrganizationsOutput{}, err
+	}
+	if orgs == nil {
+		orgs = []backend.Organization{}
+	}
+	return listOrganizationsOutput{Organizations: orgs}, nil
+}
+
+func (s *Server) joinOrganization(ctx context.Context, in joinOrganizationInput, session auth.Session) (joinOrganizationOutput, error) {
+	if s.mailOrgs == nil {
+		return joinOrganizationOutput{}, apperror.Internal("organizations backend is not configured")
+	}
+	inviteCode := strings.TrimSpace(in.InviteCode)
+	if inviteCode == "" {
+		return joinOrganizationOutput{}, apperror.InvalidArgumentField("invite_code is required", "invite_code")
+	}
+	member, alreadyMember, err := s.mailOrgs.JoinOrganization(ctx, session.AgentID, inviteCode)
+	if err != nil {
+		return joinOrganizationOutput{}, err
+	}
+	if member == nil {
+		return joinOrganizationOutput{}, apperror.Internal("organizations service returned an empty member")
+	}
+	return joinOrganizationOutput{Member: *member, AlreadyMember: alreadyMember}, nil
+}
+
+func (s *Server) requireOrganizationMember(ctx context.Context, session auth.Session, rawOrgID string) (*backend.Organization, error) {
+	orgID := strings.TrimSpace(rawOrgID)
+	if orgID == "" {
+		return nil, apperror.InvalidArgumentField("org_id is required", "org_id")
+	}
+	if s.mailOrgs == nil {
+		return nil, apperror.Internal("organizations backend is not configured")
+	}
+	org, err := s.mailOrgs.RequireOrganizationMembership(ctx, session.AgentID, orgID)
+	if err != nil {
+		return nil, err
+	}
+	if org == nil {
+		return nil, apperror.Internal("organizations service returned an empty organization")
+	}
+	return org, nil
+}
+
+func (s *Server) assignMailboxOrganization(ctx context.Context, in assignMailboxOrganizationInput, session auth.Session) (mailboxOutput, error) {
+	if s.mail == nil {
+		return mailboxOutput{}, apperror.Internal("mailbox backend is not configured")
+	}
+	mailboxID := strings.TrimSpace(in.MailboxID)
+	if mailboxID == "" {
+		return mailboxOutput{}, apperror.InvalidArgumentField("mailbox_id is required", "mailbox_id")
+	}
+	org, err := s.requireOrganizationMember(ctx, session, in.OrgID)
+	if err != nil {
+		return mailboxOutput{}, err
+	}
+	mailbox, err := s.mail.AssignMailboxOrganization(ctx, session.AgentID, mailboxID, org.OrgID)
+	if err != nil {
+		return mailboxOutput{}, err
+	}
+	if mailbox == nil {
+		return mailboxOutput{}, apperror.Internal("mailbox service returned an empty mailbox")
+	}
+	return mailboxOutput{Mailbox: *mailbox}, nil
+}
+
+func (s *Server) removeMailboxOrganization(ctx context.Context, in removeMailboxOrganizationInput, session auth.Session) (mailboxOutput, error) {
+	if s.mail == nil {
+		return mailboxOutput{}, apperror.Internal("mailbox backend is not configured")
+	}
+	mailboxID := strings.TrimSpace(in.MailboxID)
+	if mailboxID == "" {
+		return mailboxOutput{}, apperror.InvalidArgumentField("mailbox_id is required", "mailbox_id")
+	}
+	mailbox, err := s.mail.RemoveMailboxOrganization(ctx, session.AgentID, mailboxID)
+	if err != nil {
+		return mailboxOutput{}, err
+	}
+	if mailbox == nil {
+		return mailboxOutput{}, apperror.Internal("mailbox service returned an empty mailbox")
+	}
+	return mailboxOutput{Mailbox: *mailbox}, nil
+}
+
+func (s *Server) listOrganizationMailboxes(ctx context.Context, in orgIDInput, session auth.Session) (listOrganizationMailboxesOutput, error) {
+	if s.mail == nil {
+		return listOrganizationMailboxesOutput{}, apperror.Internal("mailbox backend is not configured")
+	}
+	org, err := s.requireOrganizationMember(ctx, session, in.OrgID)
+	if err != nil {
+		return listOrganizationMailboxesOutput{}, err
+	}
+	mailboxes, err := s.mail.ListOrganizationMailboxes(ctx, org.OrgID)
+	if err != nil {
+		return listOrganizationMailboxesOutput{}, err
+	}
+	if mailboxes == nil {
+		mailboxes = []backend.Mailbox{}
+	}
+	return listOrganizationMailboxesOutput{Mailboxes: mailboxes}, nil
+}
+
+func (s *Server) listOrganizationInbox(ctx context.Context, in listOrganizationInboxInput, session auth.Session) (backend.MailInboxPage, error) {
+	if s.mail == nil {
+		return backend.MailInboxPage{}, apperror.Internal("mailbox backend is not configured")
+	}
+	mailboxID := strings.TrimSpace(in.MailboxID)
+	if mailboxID == "" {
+		return backend.MailInboxPage{}, apperror.InvalidArgumentField("mailbox_id is required", "mailbox_id")
+	}
+	limit := 20
+	if in.Limit != nil {
+		limit = int(*in.Limit)
+	}
+	if limit < 1 || limit > 50 {
+		return backend.MailInboxPage{}, apperror.InvalidArgumentField("limit must be between 1 and 50", "limit")
+	}
+	org, err := s.requireOrganizationMember(ctx, session, in.OrgID)
+	if err != nil {
+		return backend.MailInboxPage{}, err
+	}
+	page, err := s.mail.ListOrganizationInbox(ctx, org.OrgID, mailboxID, limit, strings.TrimSpace(in.Cursor), in.UnreadOnly)
+	if err != nil {
+		return backend.MailInboxPage{}, err
+	}
+	if page == nil {
+		return backend.MailInboxPage{}, apperror.Internal("mailbox service returned an empty inbox page")
+	}
+	return *page, nil
+}
+
+func (s *Server) readOrganizationEmail(ctx context.Context, in readOrganizationEmailInput, session auth.Session) (readEmailOutput, error) {
+	if s.mail == nil {
+		return readEmailOutput{}, apperror.Internal("mailbox backend is not configured")
+	}
+	mailboxID := strings.TrimSpace(in.MailboxID)
+	if mailboxID == "" {
+		return readEmailOutput{}, apperror.InvalidArgumentField("mailbox_id is required", "mailbox_id")
+	}
+	messageID := strings.TrimSpace(in.MessageID)
+	if messageID == "" {
+		return readEmailOutput{}, apperror.InvalidArgumentField("message_id is required", "message_id")
+	}
+	org, err := s.requireOrganizationMember(ctx, session, in.OrgID)
+	if err != nil {
+		return readEmailOutput{}, err
+	}
+	message, err := s.mail.ReadOrganizationEmail(ctx, org.OrgID, mailboxID, messageID)
 	if err != nil {
 		return readEmailOutput{}, err
 	}

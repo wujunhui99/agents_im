@@ -17,6 +17,9 @@ type Mailbox struct {
 	Prefix    string
 	Domain    string
 	IsPrimary bool
+	// OrgID is the optional owning organization public id (org_...). Empty
+	// means owner-only; a mailbox belongs to at most one organization.
+	OrgID     string
 	Status    string
 	CreatedAt time.Time
 }

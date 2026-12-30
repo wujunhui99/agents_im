@@ -35,6 +35,11 @@ type Application interface {
 	Domains() service.MailboxDomains
 	ListInbox(ctx context.Context, agentID string, query service.InboxQuery) (service.InboxPage, error)
 	GetMessage(ctx context.Context, agentID, rawID, rawMailboxID string) (service.Message, error)
+	ListOrganizationMailboxes(ctx context.Context, rawOrgID string) ([]service.Mailbox, error)
+	ListOrganizationInbox(ctx context.Context, rawOrgID, rawMailboxID string, query service.InboxQuery) (service.InboxPage, error)
+	GetOrganizationMessage(ctx context.Context, rawOrgID, rawMailboxID, rawMessageID string) (service.Message, error)
+	AssignMailboxOrganization(ctx context.Context, agentID, rawMailboxID, rawOrgID string) (service.Mailbox, error)
+	RemoveMailboxOrganization(ctx context.Context, agentID, rawMailboxID string) (service.Mailbox, error)
 	CreateGrant(ctx context.Context, req service.GrantRequest) (service.GrantResult, error)
 	Inbound(ctx context.Context, raw []byte) (service.InboundResult, error)
 }
@@ -106,6 +111,11 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /internal/domains", a.handleDomains)
 	mux.HandleFunc("GET /internal/inbox", a.handleInbox)
 	mux.HandleFunc("GET /internal/messages/{id}", a.handleGetMessage)
+	mux.HandleFunc("PUT /internal/mailboxes/{id}/organization", a.handleAssignMailboxOrganization)
+	mux.HandleFunc("DELETE /internal/mailboxes/{id}/organization", a.handleRemoveMailboxOrganization)
+	mux.HandleFunc("GET /internal/organizations/{org_id}/mailboxes", a.handleListOrganizationMailboxes)
+	mux.HandleFunc("GET /internal/organizations/{org_id}/mailboxes/{mailbox_id}/messages", a.handleListOrganizationInbox)
+	mux.HandleFunc("GET /internal/organizations/{org_id}/mailboxes/{mailbox_id}/messages/{message_id}", a.handleGetOrganizationMessage)
 	mux.HandleFunc("POST /internal/grants", a.handleCreateGrant)
 	mux.HandleFunc("POST /internal/messages/send", a.handleSendUnsupported)
 	mux.HandleFunc("POST /internal/inbound", a.handleInbound)
@@ -226,24 +236,7 @@ func (a *API) handleInbox(w http.ResponseWriter, r *http.Request) {
 		a.writeServiceError(w, err)
 		return
 	}
-	messages := make([]inboxMessageResponse, 0, len(page.Messages))
-	for _, message := range page.Messages {
-		messages = append(messages, inboxMessageResponse{
-			ID:             service.ExternalMessageID(message.ID),
-			From:           message.FromAddress,
-			FromName:       message.FromName,
-			To:             nonNilStrings(message.To),
-			Subject:        message.Subject,
-			Snippet:        message.Snippet,
-			ReceivedAt:     formatTime(message.ReceivedAt),
-			IsRead:         message.ReadAt != nil,
-			HasAttachments: message.HasAttachments,
-		})
-	}
-	writeJSON(w, http.StatusOK, inboxResponse{
-		Messages:   messages,
-		NextCursor: page.NextCursor,
-	})
+	writeJSON(w, http.StatusOK, inboxResponseFrom(page))
 }
 
 func (a *API) handleGetMessage(w http.ResponseWriter, r *http.Request) {
@@ -257,25 +250,78 @@ func (a *API) handleGetMessage(w http.ResponseWriter, r *http.Request) {
 		a.writeServiceError(w, err)
 		return
 	}
-	attachments := message.Attachments
-	if attachments == nil {
-		attachments = []service.Attachment{}
+	writeJSON(w, http.StatusOK, map[string]any{"message": messageResponseFrom(message)})
+}
+
+func (a *API) handleAssignMailboxOrganization(w http.ResponseWriter, r *http.Request) {
+	agentID, ok := agentIDFromContext(r.Context())
+	if !ok {
+		writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "missing authenticated agent", "")
+		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"message": messageResponse{
-			ID:          service.ExternalMessageID(message.ID),
-			From:        message.FromAddress,
-			FromName:    message.FromName,
-			To:          nonNilStrings(message.To),
-			Cc:          nonNilStrings(message.Cc),
-			Subject:     message.Subject,
-			TextBody:    message.TextBody,
-			HTMLBody:    message.HTMLBody,
-			ReceivedAt:  formatTime(message.ReceivedAt),
-			IsRead:      message.ReadAt != nil,
-			Attachments: attachments,
-		},
+	var request struct {
+		OrgID string `json:"org_id"`
+	}
+	if !a.decodeJSON(w, r, &request) {
+		return
+	}
+	mailbox, err := a.app.AssignMailboxOrganization(r.Context(), agentID, r.PathValue("id"), request.OrgID)
+	if err != nil {
+		a.writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"mailbox": mailboxResponseFrom(mailbox)})
+}
+
+func (a *API) handleRemoveMailboxOrganization(w http.ResponseWriter, r *http.Request) {
+	agentID, ok := agentIDFromContext(r.Context())
+	if !ok {
+		writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "missing authenticated agent", "")
+		return
+	}
+	mailbox, err := a.app.RemoveMailboxOrganization(r.Context(), agentID, r.PathValue("id"))
+	if err != nil {
+		a.writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"mailbox": mailboxResponseFrom(mailbox)})
+}
+
+func (a *API) handleListOrganizationMailboxes(w http.ResponseWriter, r *http.Request) {
+	mailboxes, err := a.app.ListOrganizationMailboxes(r.Context(), r.PathValue("org_id"))
+	if err != nil {
+		a.writeServiceError(w, err)
+		return
+	}
+	response := make([]mailboxResponse, 0, len(mailboxes))
+	for _, mailbox := range mailboxes {
+		response = append(response, mailboxResponseFrom(mailbox))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"mailboxes": response})
+}
+
+func (a *API) handleListOrganizationInbox(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	page, err := a.app.ListOrganizationInbox(r.Context(), r.PathValue("org_id"), r.PathValue("mailbox_id"), service.InboxQuery{
+		Limit:      query.Get("limit"),
+		Cursor:     query.Get("cursor"),
+		UnreadOnly: query.Get("unread_only"),
+		MailboxID:  r.PathValue("mailbox_id"),
 	})
+	if err != nil {
+		a.writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, inboxResponseFrom(page))
+}
+
+func (a *API) handleGetOrganizationMessage(w http.ResponseWriter, r *http.Request) {
+	message, err := a.app.GetOrganizationMessage(r.Context(), r.PathValue("org_id"), r.PathValue("mailbox_id"), r.PathValue("message_id"))
+	if err != nil {
+		a.writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"message": messageResponseFrom(message)})
 }
 
 func (a *API) handleCreateGrant(w http.ResponseWriter, r *http.Request) {
@@ -376,6 +422,14 @@ func (a *API) withInternalAuth(next http.Handler) http.Handler {
 				writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "missing or invalid internal token", "")
 				return
 			}
+			if strings.HasPrefix(r.URL.Path, "/internal/organizations/") {
+				// Organization-shared read routes are called by the BFF after it
+				// has verified the requester's active organization membership.
+				// They are not acting as the owning Agent and do not require
+				// X-Agent-ID.
+				next.ServeHTTP(w, r)
+				return
+			}
 			agentID := strings.TrimSpace(r.Header.Get("X-Agent-ID"))
 			if !service.ValidAgentID(agentID) {
 				writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "invalid or missing X-Agent-ID", "")
@@ -429,8 +483,47 @@ func mailboxResponseFrom(mailbox service.Mailbox) mailboxResponse {
 		Prefix:    mailbox.Prefix,
 		Domain:    mailbox.Domain,
 		IsPrimary: mailbox.IsPrimary,
+		OrgID:     mailbox.OrgID,
 		Status:    mailbox.Status,
 		CreatedAt: formatTime(mailbox.CreatedAt),
+	}
+}
+
+func inboxResponseFrom(page service.InboxPage) inboxResponse {
+	messages := make([]inboxMessageResponse, 0, len(page.Messages))
+	for _, message := range page.Messages {
+		messages = append(messages, inboxMessageResponse{
+			ID:             service.ExternalMessageID(message.ID),
+			From:           message.FromAddress,
+			FromName:       message.FromName,
+			To:             nonNilStrings(message.To),
+			Subject:        message.Subject,
+			Snippet:        message.Snippet,
+			ReceivedAt:     formatTime(message.ReceivedAt),
+			IsRead:         message.ReadAt != nil,
+			HasAttachments: message.HasAttachments,
+		})
+	}
+	return inboxResponse{Messages: messages, NextCursor: page.NextCursor}
+}
+
+func messageResponseFrom(message service.Message) messageResponse {
+	attachments := message.Attachments
+	if attachments == nil {
+		attachments = []service.Attachment{}
+	}
+	return messageResponse{
+		ID:          service.ExternalMessageID(message.ID),
+		From:        message.FromAddress,
+		FromName:    message.FromName,
+		To:          nonNilStrings(message.To),
+		Cc:          nonNilStrings(message.Cc),
+		Subject:     message.Subject,
+		TextBody:    message.TextBody,
+		HTMLBody:    message.HTMLBody,
+		ReceivedAt:  formatTime(message.ReceivedAt),
+		IsRead:      message.ReadAt != nil,
+		Attachments: attachments,
 	}
 }
 
@@ -481,6 +574,7 @@ type mailboxResponse struct {
 	Prefix    string `json:"prefix"`
 	Domain    string `json:"domain"`
 	IsPrimary bool   `json:"is_primary"`
+	OrgID     string `json:"org_id,omitempty"`
 	Status    string `json:"status"`
 	CreatedAt string `json:"created_at"`
 }

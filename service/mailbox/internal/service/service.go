@@ -6,6 +6,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -45,6 +46,13 @@ type Store interface {
 	ListMailboxesByAgent(ctx context.Context, agentID string) ([]Mailbox, error)
 	GetMailboxByID(ctx context.Context, agentID string, mailboxID uuid.UUID) (Mailbox, bool, error)
 	MailboxesByAddresses(ctx context.Context, addresses []string) (map[string]Mailbox, error)
+	// Organization sharing (issue #716). ListMailboxesByOrganization and
+	// GetMailboxByOrganizationAndID are called only by the BFF after it has
+	// verified the caller's organization membership; SetMailboxOrganization is
+	// scoped by the owning Agent.
+	ListMailboxesByOrganization(ctx context.Context, orgID string) ([]Mailbox, error)
+	GetMailboxByOrganizationAndID(ctx context.Context, orgID string, mailboxID uuid.UUID) (Mailbox, bool, error)
+	SetMailboxOrganization(ctx context.Context, agentID string, mailboxID uuid.UUID, orgID string) (Mailbox, bool, error)
 	ClaimMailbox(ctx context.Context, agentID string, baseQuantity int, fn func(ctx context.Context, tx QuotaTx, subject QuotaSubject) error) error
 	GetQuotaSubject(ctx context.Context, agentID string) (QuotaSubject, bool, error)
 	EnsureQuotaSubject(ctx context.Context, agentID string, baseQuantity int) (QuotaSubject, error)
@@ -56,6 +64,9 @@ type Store interface {
 	ListMessages(ctx context.Context, mailboxID uuid.UUID, beforeSeq int64, limit int, unreadOnly bool) ([]InboxMessage, bool, error)
 	MessageSeqExists(ctx context.Context, mailboxID uuid.UUID, seq int64) (bool, error)
 	MarkReadAndGet(ctx context.Context, mailboxID, messageID uuid.UUID) (Message, bool, error)
+	// GetMessage reads a message without changing its read state, for
+	// read-only organization-member visibility.
+	GetMessage(ctx context.Context, mailboxID, messageID uuid.UUID) (Message, bool, error)
 }
 
 // Options configures the domain service. Domain is the legacy/default mailbox
@@ -347,6 +358,247 @@ func (s *Service) ListMailboxes(ctx context.Context, agentID string) (MailboxLis
 		mailboxes = []Mailbox{}
 	}
 	return MailboxList{Mailboxes: mailboxes, Quota: quota}, nil
+}
+
+// decorateMailboxStatus returns mailbox with its current derived status (and
+// org association) from the owner Agent's snapshot.
+func (s *Service) decorateMailboxStatus(ctx context.Context, mailbox Mailbox) (Mailbox, error) {
+	_, mailboxes, err := s.snapshot(ctx, mailbox.AgentID)
+	if err != nil {
+		return Mailbox{}, err
+	}
+	for _, candidate := range mailboxes {
+		if candidate.ID == mailbox.ID {
+			return candidate, nil
+		}
+	}
+	return Mailbox{}, fmt.Errorf("mailbox: updated mailbox is not visible in the owner snapshot")
+}
+
+func parseRequiredMailboxID(raw string) (uuid.UUID, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return uuid.Nil, invalidArgument("mailbox_id", "mailbox_id is required")
+	}
+	mailboxID, err := uuid.Parse(raw)
+	if err != nil {
+		return uuid.Nil, invalidArgument("mailbox_id", "invalid mailbox_id")
+	}
+	return mailboxID, nil
+}
+
+// AssignMailboxOrganization sets the single owning organization for one of
+// agentID's mailboxes. The BFF has already verified that the acting owner is an
+// active member of orgID; this service enforces mailbox ownership by scoping the
+// update to agentID. Assigning the same organization again is idempotent.
+func (s *Service) AssignMailboxOrganization(ctx context.Context, agentID, rawMailboxID, rawOrgID string) (Mailbox, error) {
+	agentID = strings.TrimSpace(agentID)
+	if !ValidAgentID(agentID) {
+		return Mailbox{}, invalidArgument("agent_id", "invalid agent id")
+	}
+	mailboxID, err := parseRequiredMailboxID(rawMailboxID)
+	if err != nil {
+		return Mailbox{}, err
+	}
+	orgID := strings.TrimSpace(rawOrgID)
+	if !ValidOrganizationID(orgID) {
+		return Mailbox{}, invalidArgument("org_id", "invalid organization id")
+	}
+	updated, found, err := s.store.SetMailboxOrganization(ctx, agentID, mailboxID, orgID)
+	if err != nil {
+		return Mailbox{}, fmt.Errorf("mailbox: assign mailbox organization: %w", err)
+	}
+	if !found {
+		return Mailbox{}, notFound("mailbox not found")
+	}
+	return s.decorateMailboxStatus(ctx, updated)
+}
+
+// RemoveMailboxOrganization clears the owning organization of one of agentID's
+// mailboxes. Removal is owner-only and idempotent; the owner may unshare even
+// after leaving the organization.
+func (s *Service) RemoveMailboxOrganization(ctx context.Context, agentID, rawMailboxID string) (Mailbox, error) {
+	agentID = strings.TrimSpace(agentID)
+	if !ValidAgentID(agentID) {
+		return Mailbox{}, invalidArgument("agent_id", "invalid agent id")
+	}
+	mailboxID, err := parseRequiredMailboxID(rawMailboxID)
+	if err != nil {
+		return Mailbox{}, err
+	}
+	updated, found, err := s.store.SetMailboxOrganization(ctx, agentID, mailboxID, "")
+	if err != nil {
+		return Mailbox{}, fmt.Errorf("mailbox: remove mailbox organization: %w", err)
+	}
+	if !found {
+		return Mailbox{}, notFound("mailbox not found")
+	}
+	return s.decorateMailboxStatus(ctx, updated)
+}
+
+// ListOrganizationMailboxes returns every mailbox assigned to orgID together
+// with each mailbox's derived status. The caller/BFF is responsible for having
+// verified that the requester is an active member of the organization.
+func (s *Service) ListOrganizationMailboxes(ctx context.Context, rawOrgID string) ([]Mailbox, error) {
+	orgID := strings.TrimSpace(rawOrgID)
+	if !ValidOrganizationID(orgID) {
+		return nil, invalidArgument("org_id", "invalid organization id")
+	}
+	mailboxes, err := s.store.ListMailboxesByOrganization(ctx, orgID)
+	if err != nil {
+		return nil, fmt.Errorf("mailbox: list organization mailboxes: %w", err)
+	}
+	if mailboxes == nil {
+		mailboxes = []Mailbox{}
+	}
+	// Status is derived per owning Agent from that Agent's quota and retention
+	// order; load each Agent's snapshot once.
+	statuses := make(map[string]map[uuid.UUID]string)
+	for i := range mailboxes {
+		agentID := mailboxes[i].AgentID
+		byMailbox, loaded := statuses[agentID]
+		if !loaded {
+			_, owned, err := s.snapshot(ctx, agentID)
+			if err != nil {
+				return nil, err
+			}
+			byMailbox = make(map[uuid.UUID]string, len(owned))
+			for _, candidate := range owned {
+				byMailbox[candidate.ID] = candidate.Status
+			}
+			statuses[agentID] = byMailbox
+		}
+		if status, ok := byMailbox[mailboxes[i].ID]; ok {
+			mailboxes[i].Status = status
+		}
+	}
+	sortMailboxes(mailboxes)
+	return mailboxes, nil
+}
+
+func (s *Service) resolveOrganizationMailbox(ctx context.Context, orgID, rawMailboxID string) (Mailbox, error) {
+	rawMailboxID = strings.TrimSpace(rawMailboxID)
+	if rawMailboxID == "" {
+		return Mailbox{}, invalidArgument("mailbox_id", "mailbox_id is required")
+	}
+	mailboxID, err := uuid.Parse(rawMailboxID)
+	if err != nil {
+		return Mailbox{}, notFound("mailbox not found")
+	}
+	mailbox, found, err := s.store.GetMailboxByOrganizationAndID(ctx, orgID, mailboxID)
+	if err != nil {
+		return Mailbox{}, fmt.Errorf("mailbox: load organization mailbox: %w", err)
+	}
+	if !found {
+		return Mailbox{}, notFound("mailbox not found")
+	}
+	return mailbox, nil
+}
+
+func parseInboxPaging(query InboxQuery) (int, int64, bool, error) {
+	limit := defaultInboxLimit
+	if query.Limit != "" {
+		n, err := strconv.Atoi(query.Limit)
+		if err != nil || n < 1 || n > maxInboxLimit {
+			return 0, 0, false, invalidArgument("limit", "limit must be an integer between 1 and 50")
+		}
+		limit = n
+	}
+	unreadOnly := false
+	if query.UnreadOnly != "" {
+		switch strings.ToLower(query.UnreadOnly) {
+		case "true":
+			unreadOnly = true
+		case "false":
+			unreadOnly = false
+		default:
+			return 0, 0, false, invalidArgument("unread_only", "unread_only must be true or false")
+		}
+	}
+	var beforeSeq int64
+	if query.Cursor != "" {
+		seq, err := decodeCursor(query.Cursor)
+		if err != nil {
+			return 0, 0, false, invalidArgument("cursor", "invalid cursor")
+		}
+		beforeSeq = seq
+	}
+	return limit, beforeSeq, unreadOnly, nil
+}
+
+// ListOrganizationInbox returns a read-only inbox page for a mailbox assigned
+// to orgID. The mailbox must belong to that organization; anything else is
+// indistinguishable from missing.
+func (s *Service) ListOrganizationInbox(ctx context.Context, rawOrgID, rawMailboxID string, query InboxQuery) (InboxPage, error) {
+	orgID := strings.TrimSpace(rawOrgID)
+	if !ValidOrganizationID(orgID) {
+		return InboxPage{}, invalidArgument("org_id", "invalid organization id")
+	}
+	limit, beforeSeq, unreadOnly, err := parseInboxPaging(query)
+	if err != nil {
+		return InboxPage{}, err
+	}
+	mailbox, err := s.resolveOrganizationMailbox(ctx, orgID, rawMailboxID)
+	if err != nil {
+		return InboxPage{}, err
+	}
+	if beforeSeq > 0 {
+		exists, err := s.store.MessageSeqExists(ctx, mailbox.ID, beforeSeq)
+		if err != nil {
+			return InboxPage{}, fmt.Errorf("mailbox: validate cursor: %w", err)
+		}
+		if !exists {
+			return InboxPage{}, invalidArgument("cursor", "invalid cursor")
+		}
+	}
+	messages, hasMore, err := s.store.ListMessages(ctx, mailbox.ID, beforeSeq, limit, unreadOnly)
+	if err != nil {
+		return InboxPage{}, fmt.Errorf("mailbox: list messages: %w", err)
+	}
+	if messages == nil {
+		messages = []InboxMessage{}
+	}
+	page := InboxPage{Messages: messages, NextCursor: ""}
+	if hasMore && len(messages) > 0 {
+		page.NextCursor = encodeCursor(messages[len(messages)-1].Seq)
+	}
+	return page, nil
+}
+
+// GetOrganizationMessage reads one message from a mailbox assigned to orgID
+// without changing its read state, for read-only organization-member
+// visibility. Unknown, foreign-org, other-mailbox and malformed ids all return
+// the same NOT_FOUND message-not-found error.
+func (s *Service) GetOrganizationMessage(ctx context.Context, rawOrgID, rawMailboxID, rawMessageID string) (Message, error) {
+	orgID := strings.TrimSpace(rawOrgID)
+	if !ValidOrganizationID(orgID) {
+		return Message{}, invalidArgument("org_id", "invalid organization id")
+	}
+	mailbox, err := s.resolveOrganizationMailbox(ctx, orgID, rawMailboxID)
+	if err != nil {
+		var domainErr *Error
+		if errors.As(err, &domainErr) && domainErr.Code == CodeNotFound {
+			return Message{}, notFound("message not found")
+		}
+		return Message{}, err
+	}
+	messageID, ok := ParseMessageID(rawMessageID)
+	if !ok {
+		return Message{}, notFound("message not found")
+	}
+	message, found, err := s.store.GetMessage(ctx, mailbox.ID, messageID)
+	if err != nil {
+		return Message{}, fmt.Errorf("mailbox: read message: %w", err)
+	}
+	if !found {
+		return Message{}, notFound("message not found")
+	}
+	message.To = nonNilStrings(message.To)
+	message.Cc = nonNilStrings(message.Cc)
+	if message.Attachments == nil {
+		message.Attachments = []Attachment{}
+	}
+	return message, nil
 }
 
 // GetQuota returns the derived quota for the Agent.

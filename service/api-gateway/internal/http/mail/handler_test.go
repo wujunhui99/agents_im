@@ -15,6 +15,8 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/ctxuser"
 	"github.com/wujunhui99/agents_im/pkg/response"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
+	"github.com/wujunhui99/agents_im/service/social/rpc/organizationsclient"
+	orgpb "github.com/wujunhui99/agents_im_protocol/org/v1"
 	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"
 	"github.com/zeromicro/go-zero/rest/httpx"
 	"github.com/zeromicro/go-zero/rest/pathvar"
@@ -27,6 +29,7 @@ const (
 	testHumanInternalID = "usr_human"
 	testHumanPublicID   = "hum_human"
 	testAgentPublicID   = "agt_agent"
+	testOrgPublicID     = "org_aaaaaaaaaaaaaaaaaaaaaa"
 	testMailboxToken    = "fake-mailbox-token"
 	testMailpayToken    = "fake-mailpay-token"
 )
@@ -142,6 +145,33 @@ type fakeAccounts struct {
 	calls []*userpb.GetAccountByEmailRequest
 }
 
+type fakeOrganizations struct {
+	organizationsclient.Organizations
+	mu    sync.Mutex
+	org   *orgpb.Organization
+	err   error
+	calls []*orgpb.GetOrganizationRequest
+}
+
+func (f *fakeOrganizations) GetOrganization(_ context.Context, in *orgpb.GetOrganizationRequest, _ ...grpc.CallOption) (*orgpb.OrganizationResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, in)
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.org == nil {
+		return &orgpb.OrganizationResponse{}, nil
+	}
+	return &orgpb.OrganizationResponse{Organization: f.org}, nil
+}
+
+func (f *fakeOrganizations) Calls() []*orgpb.GetOrganizationRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]*orgpb.GetOrganizationRequest(nil), f.calls...)
+}
+
 func (f *fakeAccounts) GetAccountByEmail(_ context.Context, in *userpb.GetAccountByEmailRequest, _ ...grpc.CallOption) (*userpb.UserResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -169,6 +199,7 @@ type testEnv struct {
 	mailpaySrv *httptest.Server
 	users      *fakeUserRPC
 	accounts   *fakeAccounts
+	orgs       *fakeOrganizations
 }
 
 func newTestEnv(t *testing.T, mailboxHandler, mailpayHandler http.HandlerFunc) *testEnv {
@@ -182,12 +213,22 @@ func newTestEnv(t *testing.T, mailboxHandler, mailpayHandler http.HandlerFunc) *
 
 	users := &fakeUserRPC{user: humanUser()}
 	accounts := &fakeAccounts{agent: agentUser()}
+	orgs := &fakeOrganizations{org: &orgpb.Organization{
+		OrgId:           "1",
+		PublicOrgId:     testOrgPublicID,
+		Name:            "Acme Org",
+		Description:     "Shared mailboxes",
+		CurrentUserRole: "owner",
+		MemberCount:     1,
+		InviteCode:      "INVITE123",
+		Status:          "active",
+	}}
 	svc := NewServiceContext(Config{
 		MailboxURL:   mailboxSrv.URL,
 		MailboxToken: testMailboxToken,
 		MailpayURL:   mailpaySrv.URL,
 		MailpayToken: testMailpayToken,
-	}, users, accounts)
+	}, users, accounts, orgs)
 	return &testEnv{
 		svc:        svc,
 		mailbox:    mailbox,
@@ -196,6 +237,7 @@ func newTestEnv(t *testing.T, mailboxHandler, mailpayHandler http.HandlerFunc) *
 		mailpaySrv: mailpaySrv,
 		users:      users,
 		accounts:   accounts,
+		orgs:       orgs,
 	}
 }
 
@@ -203,7 +245,7 @@ func newTestEnvWithConfig(t *testing.T, cfg Config) (*ServiceContext, *fakeUserR
 	t.Helper()
 	users := &fakeUserRPC{user: humanUser()}
 	accounts := &fakeAccounts{agent: agentUser()}
-	return NewServiceContext(cfg, users, accounts), users, accounts
+	return NewServiceContext(cfg, users, accounts, &fakeOrganizations{}), users, accounts
 }
 
 func closedBaseURL(t *testing.T) string {
