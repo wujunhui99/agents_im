@@ -98,7 +98,7 @@ function makeApi(overrides: Partial<OrganizationsApi> = {}): OrganizationsApi {
           display_name: 'Ops Agent',
           description: 'Runs deployments',
           capabilities: ['ops', 'shell'],
-          model: 'claude-x',
+          model: 'deepseek-x',
         },
       ],
       total: 1,

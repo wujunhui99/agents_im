@@ -141,7 +141,7 @@ MCP 服务发现、tool 输入输出 schema 校验、tool call audit 都在 cont
 > 这是 P1：要不要在重构里推进、还是冻结现状只做 cleanup，是个产品决策。
 
 ### AG-9 ⚠️ Eino + DeepSeek 单一 ChatModel 锁死
-`internal/agentruntime/eino/deepseek_runtime.go` 整体围绕 DeepSeek 配置。未来要切 Claude、OpenAI、Qwen 等，需要重写 runtime 而不是注入 model。
+`internal/agentruntime/eino/deepseek_runtime.go` 整体围绕 DeepSeek 配置。未来要切 OpenAI、Qwen 等，需要重写 runtime 而不是注入 model。
 
 Eino 本身支持 ChatModel 抽象 — 但适配层把它和 `config.DeepSeekConfig` 焊死。
 

@@ -460,9 +460,9 @@ export CODEX_MCP_PROTOCOL_VERSION=2026-07-28
 
 ## 12. Install in common MCP clients
 
-### Claude (custom connector)
+### Custom connector
 
-Add a custom connector with URL `https://agtim.io/mcp` (or `https://mail.agtim.io/mcp` for Agent Mail only) and complete the OAuth flow. Claude connects from Anthropic infrastructure, so the endpoint must be reachable on HTTPS 443 (it is).
+Add a custom connector with URL `https://agtim.io/mcp` (or `https://mail.agtim.io/mcp` for Agent Mail only) and complete the OAuth flow. The endpoint must be reachable on HTTPS 443 (it is).
 
 ### VS Code
 

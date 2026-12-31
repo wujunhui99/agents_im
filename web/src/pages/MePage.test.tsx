@@ -47,7 +47,7 @@ describe('MePage', () => {
         agents: [
           {
             agent_id: 'agt_AAAAAAAAAAAAAAAAAAAAAA',
-            display_name: 'Claude Code',
+            display_name: 'DeepSeek Code',
             capabilities: ['code'],
           },
         ],
@@ -66,7 +66,7 @@ describe('MePage', () => {
     );
 
     expect(screen.getByRole('region', { name: '我的 Agents' })).toBeInTheDocument();
-    expect(await screen.findByText('Claude Code')).toBeInTheDocument();
+    expect(await screen.findByText('DeepSeek Code')).toBeInTheDocument();
     expect(screen.getByText('已使用 1/3')).toBeInTheDocument();
   });
 

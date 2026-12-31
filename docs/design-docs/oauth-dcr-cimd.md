@@ -29,7 +29,7 @@ Dynamic client registration not supported
 
 目标：
 
-- Codex / Claude / Cursor 等标准 MCP 客户端无需人工预置即可完成
+- Codex / Cursor 等标准 MCP 客户端无需人工预置即可完成
   authorize → token；
 - public client 走 PKCE S256，confidential client 仍可用 secret；
 - 现有 Agent `client_credentials` / `authorization_code` 行为不变；

@@ -196,7 +196,7 @@ Alloy 167.5MB、Loki 80.4MB、postgres 31.1MB、redis 9.16MB；最后一次推�
 1. **docker.io 不可达**：`crictl pull docker.io/library/redis:7-alpine` 报
    `dial tcp 80.87.199.46:443: i/o timeout`。写入 `/etc/rancher/k3s/registries.yaml`
    指向 `mirror.ccs.tencentyun.com` 并重启 k3s 后，四个镜像全部可拉取。
-   服务器上的 `/opt/agents-im` 是另一并行分支的工作区（`refactor/claude/issue-704-gateway-consolidation`），
+   服务器上的 `/opt/agents-im` 是另一并行分支的工作区（`refactor/issue-704-gateway-consolidation`），
    未改动它；本轮清单按文件传输到 `/tmp/deploy-slim/` 后 apply。
 2. **Loki/Alloy 冷启动初期推送超时**：Alloy 启动后 13:21:16–13:22:08 出现 5 次
    `error sending batch ... context deadline exceeded`（首轮要回放各容器历史 stdout，

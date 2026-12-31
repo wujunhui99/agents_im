@@ -59,7 +59,7 @@ values ($1, 1, '', agents_im_public_id('hum')), ($2, 2, '', agents_im_public_id(
 	displayName := "New Name"
 	description := "New intro"
 	capabilities := []string{"code", "review"}
-	modelID := "claude-x"
+	modelID := "deepseek-x"
 	visibility := "organization"
 	avatarID := int64(12345)
 	avatarURL := "/media/avatars/12345"
@@ -79,7 +79,7 @@ values ($1, 1, '', agents_im_public_id('hum')), ($2, 2, '', agents_im_public_id(
 		t.Fatalf("FindAgentProfile: %v", err)
 	}
 	if profile.DisplayName != "New Name" || profile.Name != "New Name" || profile.Description != "New intro" ||
-		profile.Model != "claude-x" || profile.Visibility != "organization" || profile.AvatarMediaID != "12345" ||
+		profile.Model != "deepseek-x" || profile.Visibility != "organization" || profile.AvatarMediaID != "12345" ||
 		profile.AvatarURL != "/media/avatars/12345" || len(profile.Capabilities) != 2 || profile.Capabilities[1] != "review" {
 		t.Fatalf("profile after full update = %+v", profile)
 	}
@@ -93,7 +93,7 @@ values ($1, 1, '', agents_im_public_id('hum')), ($2, 2, '', agents_im_public_id(
 	if err != nil {
 		t.Fatalf("FindAgentProfile after partial: %v", err)
 	}
-	if profile.Description != "Patched intro" || profile.Model != "claude-x" || profile.Visibility != "organization" ||
+	if profile.Description != "Patched intro" || profile.Model != "deepseek-x" || profile.Visibility != "organization" ||
 		len(profile.Capabilities) != 2 || profile.DisplayName != "New Name" {
 		t.Fatalf("profile after partial update = %+v", profile)
 	}
@@ -111,7 +111,7 @@ values ($1, 1, '', agents_im_public_id('hum')), ($2, 2, '', agents_im_public_id(
 	if err != nil {
 		t.Fatalf("FindAgentProfile after clear: %v", err)
 	}
-	if profile.Description != "" || len(profile.Capabilities) != 0 || profile.AvatarMediaID != "" || profile.Model != "claude-x" {
+	if profile.Description != "" || len(profile.Capabilities) != 0 || profile.AvatarMediaID != "" || profile.Model != "deepseek-x" {
 		t.Fatalf("profile after clear = %+v", profile)
 	}
 	if err := m.UpdateAgentCard(ctx, agent, "other-owner", AgentCardPatch{Model: &modelID}); err != ErrNotFound {

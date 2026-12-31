@@ -85,7 +85,7 @@
 
 完整步骤、坑、goctl 用法、验收清单见 **[`refactor-domain-to-service` skill]**。本文档只保留 groups 逐域记录与 §已迁移域·剩余/后续 台账。
 
-[`refactor-domain-to-service` skill]: ../../../.claude/skills/refactor-domain-to-service/SKILL.md
+[`refactor-domain-to-service` skill]: ../../../.agents/skills/refactor-domain-to-service/SKILL.md
 
 ## 已迁移域 · 剩余/后续
 

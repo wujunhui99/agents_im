@@ -27,7 +27,7 @@ class VerifyAgentBranchNameTest(unittest.TestCase):
         for branch in (
             "feature/deepseek/issue-778-unrestricted-agent-id",
             "fix/gpt-5/issue-779-login",
-            "chore/claude/issue-780-cleanup",
+            "chore/any-agent/issue-780-cleanup",
             "docs/any-agent/task-desc",
         ):
             with self.subTest(branch=branch):

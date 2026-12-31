@@ -35,17 +35,17 @@ curl "http://<jaeger-host>/api/traces/<x-trace-id>"
 
 **① 代码层：缺 UseEnv() 的服务**
 ```bash
-bash .claude/skills/fix-api/scripts/check-useenv.sh
+bash .agents/skills/fix-api/scripts/check-useenv.sh
 ```
 
 **② 配置层：YAML 里数字变量未加引号**（展开后被 YAML 解析为 number，与 string struct 不匹配）
 ```bash
-bash .claude/skills/fix-api/scripts/check-yaml-numeric-vars.sh
+bash .agents/skills/fix-api/scripts/check-yaml-numeric-vars.sh
 ```
 
 **③ 运行时层：K8s secret 缺失 YAML 引用的变量**（展开为空 → 鉴权/连接失败）
 ```bash
-bash .claude/skills/fix-api/scripts/check-secret-missing-vars.sh
+bash .agents/skills/fix-api/scripts/check-secret-missing-vars.sh
 ```
 有缺失 → patch secret 后重启所有 app pod：
 ```bash
@@ -57,14 +57,14 @@ ssh -p 9093 root@207.57.131.50 "kubectl rollout restart deployment/user-api depl
 ## 3. 修复流程
 
 ```bash
-gh issue create --title "[BUG]: <描述>" --body "<root cause>\n\nAgent: claude\nHuman-Owner: wujunhui99"
-git checkout -b fix/claude/issue-<N>-<short-desc>
+gh issue create --title "[BUG]: <描述>" --body "<root cause>\n\nAgent: <agent-id>\nHuman-Owner: wujunhui99"
+git checkout -b fix/<agent-id>/issue-<N>-<short-desc>
 # 改代码
 go build ./...
 go test ./service/<affected>/...
 git add <files>
-git commit -m "fix(<scope>)[claude]: <title>\n\nFixes #<N>\n\nCo-Authored-By: Claude <noreply@anthropic.com>"
-git push -u origin fix/claude/issue-<N>-<short-desc>
+git commit -m "fix(<scope>)[<agent-id>]: <title>\n\nFixes #<N>"
+git push -u origin fix/<agent-id>/issue-<N>-<short-desc>
 gh pr create --title "fix(...): ..." --body "Fixes #<N>. <root cause>." --base main
 gh pr merge <PR号> --squash
 ```

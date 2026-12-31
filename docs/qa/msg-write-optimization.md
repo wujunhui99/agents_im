@@ -183,7 +183,7 @@ curl -s https://agtim.io/friends/<USER_B> -H "Authorization: Bearer $TOKEN_A"
 ### 4.3 关于「批量 seq 分配 / 多行 insert」
 
 > **更新（后续分支）**：本节当时判断为「未做」的两项——批量 seq 区间 + 多行 insert、
-> 合并成一次 RPC 的批量推送——已在后续分支 `refactor/claude/issue-704-msg-batch`
+> 合并成一次 RPC 的批量推送——已在后续分支 `refactor/issue-704-msg-batch`
 > 落地（契约 `agents_im_protocol v0.4.0`）。实现、预期、回滚见 **§14**；本节保留
 > 当时的判断与理由，作为演进记录。
 
@@ -325,18 +325,18 @@ kubectl -n agents-im logs deploy/msg-rpc --since=5m | grep -c 'sql:'
 ### 8.1 传输代码（服务器不能访问 GitHub）
 
 ```bash
-# 本机（worktree = /tmp/wt-msgopt，分支 refactor/claude/issue-704-msg-write-opt）
+# 本机（worktree = /tmp/wt-msgopt，分支 refactor/issue-704-msg-write-opt）
 cd /tmp/wt-msgopt
 NEWSHA=$(git rev-parse --short=12 HEAD)
 git bundle create /tmp/msgopt-$NEWSHA.bundle \
-  refs/heads/refactor/claude/issue-704-msg-write-opt
+  refs/heads/refactor/issue-704-msg-write-opt
 scp -P 9093 /tmp/msgopt-$NEWSHA.bundle root@<server>:/tmp/
 
 # 服务器
 cd /opt/agents-im/src   # 代码仓现有位置
 git bundle verify /tmp/msgopt-$NEWSHA.bundle
 git fetch /tmp/msgopt-$NEWSHA.bundle \
-  refs/heads/refactor/claude/issue-704-msg-write-opt:refs/heads/msgopt
+  refs/heads/refactor/issue-704-msg-write-opt:refs/heads/msgopt
 git checkout msgopt && git log --oneline -3
 ```
 
@@ -595,7 +595,7 @@ sudo k3s ctr images import /opt/agents-im/images/msg-rpc-baseline-msgopt.tar
 > 背景：§4.3 / §6.1 / §9 当时明确「批量 seq 分配 + 多行 insert」「合并成一次 RPC 批量推送」
 > 未做，理由是幂等/回滚/错误归属需要重新设计、且窗口会抬高单条延迟。本章是这两项的
 > 落地：契约升到 `agents_im_protocol v0.4.0`，代码在分支
-> `refactor/claude/issue-704-msg-batch`（从 `6bdc34e0` 起）。
+> `refactor/issue-704-msg-batch`（从 `6bdc34e0` 起）。
 > **本章的集群数据为空**：本会话没有集群/部署通道，压测由 lead 执行后回填（§14.3）。
 
 ### 14.1 改了什么
@@ -770,7 +770,7 @@ sudo k3s kubectl -n agents-im set image deploy/gateway \
 
 ## 16. 二进制 WS 协议 + 下行合并帧（issue #704 P2，2026-11-28）
 
-本节记录 `refactor/claude/issue-704-ws-binary` 的设计与验证。**性能数字是预期区间，
+本节记录 `refactor/issue-704-ws-binary` 的设计与验证。**性能数字是预期区间，
 不是本机/集群实测**（本分支不接触部署与压测，见 §16.10）；基线仍以 §15 的
 单群 10 并发 389.7 msg/s / P50 22.6ms（2C4G）为准。
 
@@ -949,7 +949,7 @@ cd /tmp/wt-protocol-ws && make verify && go build ./...
 
 ## 18. perf round2：state 合并 / 会话缓存 / 脱敏快路径 / 3ms 窗口 / GOGC=200
 
-分支 `refactor/claude/issue-704-perf-round2`（从 `87ee7077` 创建）。基线：生产 2C4G，
+分支 `refactor/issue-704-perf-round2`（从 `87ee7077` 创建）。基线：生产 2C4G，
 40s 压测 **310 msg/s（有 shedding），P50 25.7ms**；crictl 采样 gateway CPU 25.9%
 （峰值 36%）、msg-rpc 24.9%（峰值 30%）、postgres 24.9%（峰值 48.5%）。pprof：
 
@@ -1129,7 +1129,7 @@ DATABASE_URL='postgres://postgres:pg@127.0.0.1:55499/postgres?sslmode=disable' \
 
 ## 19. msg-rpc 群成员 / 单聊关系的进程内 L1 缓存
 
-分支 `refactor/claude/issue-704-l1cache`（从 `d5913159` 创建）。上一轮（§18 之前）给
+分支 `refactor/issue-704-l1cache`（从 `d5913159` 创建）。上一轮（§18 之前）给
 msg-rpc 的 SendMessage 加了两层 Redis 缓存：群成员集合
 `agents_im:group_members:{group_id}`（TTL 45s）和单聊好友关系
 `agents_im:relation:{min}:{max}`（TTL 60s）。它们省掉的是 groups-rpc / friends-rpc 的
@@ -1302,7 +1302,7 @@ kubectl kustomize deploy/k8s >/dev/null
 
 ## 21. msg-rpc Postgres seq 号段预分配（issue #704，默认关闭）
 
-分支 `refactor/claude/issue-704-segment`（从 `8f783e0c` 创建）。§14 的写批量路径每个
+分支 `refactor/issue-704-segment`（从 `8f783e0c` 创建）。§14 的写批量路径每个
 批次都要执行一次
 
 ```sql
@@ -1458,7 +1458,7 @@ kubectl kustomize deploy/k8s >/dev/null
 
 - 当前**默认关闭**（`SegmentSize: 0`），仅用于压测；
 - 生产启用前，必须把"预留水位"拆到独立列（如 `reserved_seq`），让 `max_seq` 继续表示"最大已写 seq"；
-  该拆分已由 §23（分支 `refactor/claude/issue-704-reserved-seq`）实现；
+  该拆分已由 §23（分支 `refactor/issue-704-reserved-seq`）实现；
 - 回滚：`MESSAGES_WRITE_BATCH_SEGMENT_SIZE=0`，无需换镜像。
 
 镜像归档：`/opt/agents-im/images/msg-rpc-segment-msgopt.tar`。
@@ -1466,7 +1466,7 @@ kubectl kustomize deploy/k8s >/dev/null
 
 ## 23. reserved_seq 与 max_seq 拆分（issue #704 读路径修复）
 
-分支 `refactor/claude/issue-704-reserved-seq`（从 `f7575bd0` 创建）。§21/§22 的号段
+分支 `refactor/issue-704-reserved-seq`（从 `f7575bd0` 创建）。§21/§22 的号段
 预分配把 `conversation_threads.max_seq` 变成了「已预留上界」，而读路径全部按它计算：
 未读数虚高（实测 13200 vs 实际 12880）、`UpdateAfterMessage` 的 `max_seq = seq` 守卫
 打不中导致会话末条/时间停滞、markRead 的上界被放宽。本节把「预留水位」拆到独立列，
@@ -2101,7 +2101,7 @@ insert 与重放不写。
 
 ## 28. Web 客户端异步写状态机（issue #704，seq-less ACK + 推送回填）
 
-分支 `refactor/claude/issue-704-async-client`（从 `a3308488` 创建，只改 `web/`；
+分支 `refactor/issue-704-async-client`（从 `a3308488` 创建，只改 `web/`；
 编号按 lead 的切片约定，§27 留给服务端异步写）。
 服务端异步写上线后，发送 ACK 可能不再带权威 seq：`seq=0` 或直接缺失，真实 seq
 由 WS `message_received` 推送（发送者也会收到自己的消息）或之后的 `pull_messages`
@@ -2274,7 +2274,7 @@ $ npm --prefix web run lint
 
 ## 30. 收件人状态行懒写（lazy state，issue #704）
 
-分支 `refactor/claude/issue-704-state-lazy`（从 `68fc9967` 创建）。本分支只改
+分支 `refactor/issue-704-state-lazy`（从 `68fc9967` 创建）。本分支只改
 `service/msg/rpc` 的代码/测试与本文件；**未 SSH/部署/压测**，集群 A/B 由 lead 执行。
 
 ### 30.1 写放大与目标

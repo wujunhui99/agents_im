@@ -399,7 +399,7 @@ Rust fanout 在纯下行场景快 7–9 倍，值得进入 Phase 2：
 
 ## 15. Phase A：客户端命令代理
 
-Status: Implemented on `refactor/claude/issue-704-ws-commands`
+Status: Implemented on `refactor/issue-704-ws-commands`
 Scope: 让只连 wsfanout 的二进制客户端完成收发闭环；不改 Go 代码、不改 proto、不做 presence/离线/跨实例。
 
 ### 15.1 目标与边界

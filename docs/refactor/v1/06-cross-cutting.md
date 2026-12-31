@@ -267,7 +267,7 @@ docs/
 > 修复：
 > 1. exec-plans 加 `status` frontmatter，CI 检查 active 状态如果 > 90 天 stale 自动 flag；
 > 2. 同一主题的 design-docs 合并（message-* 系列 5 份合 1~2 份）；
-> 3. 仓库根的 `AGENTS.md`、`CLAUDE.md` 只保留 quick reference + 链接到 docs/。
+> 3. 仓库根的 `AGENTS.md` 只保留 quick reference + 链接到 docs/。
 
 ### XC-19 ⚠️ Markdown 风格不一致
 有的文档中文为主、有的全英文、有的中英混排。docs/exec-plans 大部分是英文，product-specs 一半中文。

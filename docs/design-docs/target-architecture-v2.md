@@ -1,7 +1,7 @@
 # agents_im v2：按业务域收敛的 7 单元架构（契约与需求）
 
 > 状态：已定稿，作为本轮重构的实施契约。
-> 适用范围：`refactor/claude/issue-704-gateway-consolidation` 之后的下一次结构收敛。
+> 适用范围：`refactor/issue-704-gateway-consolidation` 之后的下一次结构收敛。
 
 ## 1. 目标与范围
 

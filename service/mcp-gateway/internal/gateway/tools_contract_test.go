@@ -10,9 +10,9 @@ import (
 	"github.com/wujunhui99/agents_im/service/mcp-gateway/internal/backend"
 )
 
-// These tests pin the MCP tool contract that a generic client (Claude Code,
-// Codex, the QQ/Lark agents in the bug report) sees: schema, annotations, cache
-// hints and structured errors.
+// These tests pin the MCP tool contract that a generic client (Codex, the
+// QQ/Lark agents in the bug report) sees: schema, annotations, cache hints and
+// structured errors.
 
 type toolAnnotations struct {
 	ReadOnlyHint    bool  `json:"readOnlyHint"`

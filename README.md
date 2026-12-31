@@ -235,7 +235,7 @@ RUN_LIVE_DEEPSEEK_TESTS=1 PATH=/tmp/go/bin:$HOME/go/bin:$PATH go test ./service/
 
 ## Agent ownership 与 MCP 安装
 
-在 MCP 客户端（Codex / Claude Code / Cursor 等）中连接本服务的 MCP 端点并完成人类
+在 MCP 客户端（Codex / Cursor 等）中连接本服务的 MCP 端点并完成人类
 OAuth 授权：每个独立客户端/安装会创建或绑定自己的 owned Agent，重复授权同一客户端
 幂等复用原 Agent；默认每个登录人类免费拥有 3 个 Agent（`AGENT_OWNER_FREE_QUOTA`，
 部署值见 `deploy/k8s/configmap.yaml`）。同一 owner 名下的 Agent 自动互为联系人并
