@@ -1,5 +1,6 @@
 Name: messages
 ListenOn: 127.0.0.1:${MSG_RPC_PORT}
+HTTPPort: ${MESSAGES_HTTP_PORT}
 
 # 关闭 go-zero 的逐条 SQL info 日志（issue #704 P0-1）：只保留 error。
 Log:
@@ -14,15 +15,27 @@ ResourceRPC:
   Endpoints:
     - 127.0.0.1:${RESOURCE_RPC_PORT}
   Timeout: 5000
+UserRPC:
+  Endpoints:
+    - 127.0.0.1:${USER_RPC_PORT}
+  Timeout: 5000
+MsgRPC:
+  Endpoints:
+    - 127.0.0.1:${MSG_RPC_PORT}
+  Timeout: 5000
+AdminRPC:
+  Endpoints:
+    - 127.0.0.1:${ADMIN_RPC_PORT}
+  Timeout: 5000
 # GroupsRPC：群成员鉴权经属主 groups-rpc ListMembers（#617，单向叶子，不成环）。
 GroupsRPC:
   Endpoints:
-    - 127.0.0.1:${GROUPS_RPC_PORT}
+    - 127.0.0.1:${FRIENDS_RPC_PORT}
   Timeout: 5000
 # FriendsRPC：单聊好友校验经属主 friends-rpc（social 同端口）。
 FriendsRPC:
   Endpoints:
-    - 127.0.0.1:${GROUPS_RPC_PORT}
+    - 127.0.0.1:${FRIENDS_RPC_PORT}
   Timeout: 5000
 # 群成员 / 单聊关系缓存；Redis 不可用时自动 fail-open 回源 RPC。
 # 键名不用 `Redis`（与 zrpc.RpcServerConf 自带缓存配置冲突）。

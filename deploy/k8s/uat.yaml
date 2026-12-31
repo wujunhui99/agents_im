@@ -160,14 +160,18 @@ spec:
         ports:
         - name: grpc
           containerPort: 9092
+        - name: http
+          containerPort: 8093
         livenessProbe:
-          tcpSocket:
-            port: grpc
+          httpGet:
+            path: /healthz
+            port: http
           initialDelaySeconds: 10
           periodSeconds: 10
         readinessProbe:
-          tcpSocket:
-            port: grpc
+          httpGet:
+            path: /healthz
+            port: http
           initialDelaySeconds: 5
           periodSeconds: 10
         env:
@@ -178,13 +182,13 @@ spec:
         - name: GATEWAY_WS_ALLOWED_ORIGINS
           value: https://uat.agtim.xyz
         - name: GOOGLE_REDIRECT_URL
-          value: https://uat.agtim.xyz/auth/google/callback
+          value: https://uat.agtim.xyz/c/auth/google/complete
         - name: GOOGLE_COMPLETE_URL
-          value: https://uat.agtim.xyz/auth/google/complete
+          value: https://uat.agtim.xyz/c/auth/google/complete
         - name: GITHUB_REDIRECT_URL
-          value: https://uat.agtim.xyz/auth/github/callback
+          value: https://uat.agtim.xyz/c/auth/github/complete
         - name: GITHUB_COMPLETE_URL
-          value: https://uat.agtim.xyz/auth/github/complete
+          value: https://uat.agtim.xyz/c/auth/github/complete
       volumes:
       - name: etc-config
         configMap:
@@ -245,13 +249,13 @@ spec:
         - name: GATEWAY_WS_ALLOWED_ORIGINS
           value: https://uat.agtim.xyz
         - name: GOOGLE_REDIRECT_URL
-          value: https://uat.agtim.xyz/auth/google/callback
+          value: https://uat.agtim.xyz/c/auth/google/complete
         - name: GOOGLE_COMPLETE_URL
-          value: https://uat.agtim.xyz/auth/google/complete
+          value: https://uat.agtim.xyz/c/auth/google/complete
         - name: GITHUB_REDIRECT_URL
-          value: https://uat.agtim.xyz/auth/github/callback
+          value: https://uat.agtim.xyz/c/auth/github/complete
         - name: GITHUB_COMPLETE_URL
-          value: https://uat.agtim.xyz/auth/github/complete
+          value: https://uat.agtim.xyz/c/auth/github/complete
         envFrom:
         - configMapRef:
             name: agents-im-config
@@ -264,14 +268,18 @@ spec:
         ports:
         - name: grpc
           containerPort: 9098
+        - name: http
+          containerPort: 8094
         livenessProbe:
-          tcpSocket:
-            port: grpc
+          httpGet:
+            path: /healthz
+            port: http
           initialDelaySeconds: 10
           periodSeconds: 10
         readinessProbe:
-          tcpSocket:
-            port: grpc
+          httpGet:
+            path: /healthz
+            port: http
           initialDelaySeconds: 5
           periodSeconds: 10
       volumes:
@@ -332,13 +340,13 @@ spec:
         - name: GATEWAY_WS_ALLOWED_ORIGINS
           value: https://uat.agtim.xyz
         - name: GOOGLE_REDIRECT_URL
-          value: https://uat.agtim.xyz/auth/google/callback
+          value: https://uat.agtim.xyz/c/auth/google/complete
         - name: GOOGLE_COMPLETE_URL
-          value: https://uat.agtim.xyz/auth/google/complete
+          value: https://uat.agtim.xyz/c/auth/google/complete
         - name: GITHUB_REDIRECT_URL
-          value: https://uat.agtim.xyz/auth/github/callback
+          value: https://uat.agtim.xyz/c/auth/github/complete
         - name: GITHUB_COMPLETE_URL
-          value: https://uat.agtim.xyz/auth/github/complete
+          value: https://uat.agtim.xyz/c/auth/github/complete
         envFrom:
         - configMapRef:
             name: agents-im-config
@@ -351,14 +359,18 @@ spec:
         ports:
         - name: grpc
           containerPort: 9096
+        - name: http
+          containerPort: 8095
         livenessProbe:
-          tcpSocket:
-            port: grpc
+          httpGet:
+            path: /healthz
+            port: http
           initialDelaySeconds: 10
           periodSeconds: 10
         readinessProbe:
-          tcpSocket:
-            port: grpc
+          httpGet:
+            path: /healthz
+            port: http
           initialDelaySeconds: 5
           periodSeconds: 10
       volumes:
@@ -426,13 +438,13 @@ spec:
         - name: GATEWAY_WS_ALLOWED_ORIGINS
           value: https://uat.agtim.xyz
         - name: GOOGLE_REDIRECT_URL
-          value: https://uat.agtim.xyz/auth/google/callback
+          value: https://uat.agtim.xyz/c/auth/google/complete
         - name: GOOGLE_COMPLETE_URL
-          value: https://uat.agtim.xyz/auth/google/complete
+          value: https://uat.agtim.xyz/c/auth/google/complete
         - name: GITHUB_REDIRECT_URL
-          value: https://uat.agtim.xyz/auth/github/callback
+          value: https://uat.agtim.xyz/c/auth/github/complete
         - name: GITHUB_COMPLETE_URL
-          value: https://uat.agtim.xyz/auth/github/complete
+          value: https://uat.agtim.xyz/c/auth/github/complete
         - name: FEATURES_PAYMENTS_ENABLED
           value: 'true'
         # UAT is uat.agtim.xyz, not a .agtim.io subdomain: keep host-only cookies.
@@ -528,13 +540,13 @@ spec:
         - name: GATEWAY_WS_ALLOWED_ORIGINS
           value: https://uat.agtim.xyz
         - name: GOOGLE_REDIRECT_URL
-          value: https://uat.agtim.xyz/auth/google/callback
+          value: https://uat.agtim.xyz/c/auth/google/complete
         - name: GOOGLE_COMPLETE_URL
-          value: https://uat.agtim.xyz/auth/google/complete
+          value: https://uat.agtim.xyz/c/auth/google/complete
         - name: GITHUB_REDIRECT_URL
-          value: https://uat.agtim.xyz/auth/github/callback
+          value: https://uat.agtim.xyz/c/auth/github/complete
         - name: GITHUB_COMPLETE_URL
-          value: https://uat.agtim.xyz/auth/github/complete
+          value: https://uat.agtim.xyz/c/auth/github/complete
         envFrom:
         - configMapRef:
             name: agents-im-config
@@ -620,6 +632,9 @@ spec:
   - name: grpc
     port: 9092
     targetPort: 9092
+  - name: http
+    port: 8093
+    targetPort: 8093
 ---
 apiVersion: v1
 kind: Service
@@ -633,6 +648,9 @@ spec:
   - name: grpc
     port: 9098
     targetPort: 9098
+  - name: http
+    port: 8094
+    targetPort: 8094
 ---
 apiVersion: v1
 kind: Service
@@ -646,6 +664,9 @@ spec:
   - name: grpc
     port: 9096
     targetPort: 9096
+  - name: http
+    port: 8095
+    targetPort: 8095
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -702,6 +723,8 @@ spec:
         ports:
         - name: http
           containerPort: 8092
+        - name: grpc
+          containerPort: 9099
         livenessProbe:
           httpGet:
             path: /healthz
@@ -715,6 +738,8 @@ spec:
           initialDelaySeconds: 5
           periodSeconds: 10
         env:
+        - name: GRPC_PORT
+          value: '9099'
         - name: DATABASE_URL
           valueFrom:
             secretKeyRef:
@@ -737,3 +762,6 @@ spec:
   - name: http
     port: 8092
     targetPort: 8092
+  - name: grpc
+    port: 9099
+    targetPort: 9099
