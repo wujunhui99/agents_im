@@ -52,7 +52,7 @@ admin-rpc 的 proto 由独立契约仓（`agents_im_protocol`）定义，`ListTa
   `normalizeConversationRef` 兼容。
 - `POST /admin/test-accounts`：请求只认 `email`（裸名称补 `<name>@test.local`）+
   `displayName`（不再接受 password）；响应 `user.userId` 是 public id（`hum_...`），
-  不再返回密码。人类密码登录已移除（#729），测试账户需用可收信真实邮箱走邮箱验证码登录。
+  不再返回密码。普通用户/测试账户的密码登录已移除（#729），测试账户需用可收信真实邮箱走邮箱验证码登录；仅独立管理控制台的管理员可密码登录。
 - 所有响应里的 `user_id` / `sender_id` / `receiver_id` / `group_id` /
   `server_msg_id` / `avatar_media_id` 都取 public 层；旧数据缺 public id 时回落到内部 id
   （过渡期兼容，见 `publicOrInternal`）。

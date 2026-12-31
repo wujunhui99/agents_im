@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createApiClient } from '../api/client';
-import { createConsoleAuthApi, type ConsoleAuthApi, type EmailCodeResponse } from '../api/auth';
+import { createConsoleAuthApi, type AuthResponse, type ConsoleAuthApi, type EmailCodeResponse } from '../api/auth';
 import {
   clearStoredSession,
   CONSOLE_AUTH_STORAGE_KEY,
@@ -37,6 +37,7 @@ type AuthContextValue = {
   clearNotice: () => void;
   requestLoginCode: (email: string) => Promise<EmailCodeResponse>;
   loginWithEmailCode: (email: string, code: string) => Promise<ConsoleSession>;
+  loginWithPassword: (email: string, password: string) => Promise<ConsoleSession>;
   logout: () => void;
   handleAuthFailure: (context?: unknown) => void;
 };
@@ -125,9 +126,8 @@ export function AuthProvider({
     [authApi],
   );
 
-  const loginWithEmailCode = useCallback(
-    async (email: string, code: string) => {
-      const response = await authApi.loginWithEmailCode(email.trim(), code.trim());
+  const adoptAdminResponse = useCallback(
+    async (response: AuthResponse) => {
       if (!isAdminAuthResponse(response)) {
         // Never persist or use a non-admin token. Revoke it best-effort so the
         // rejected login does not leave a live session behind.
@@ -146,6 +146,18 @@ export function AuthProvider({
       return next;
     },
     [authApi],
+  );
+
+  const loginWithEmailCode = useCallback(
+    async (email: string, code: string) =>
+      adoptAdminResponse(await authApi.loginWithEmailCode(email.trim(), code.trim())),
+    [authApi, adoptAdminResponse],
+  );
+
+  const loginWithPassword = useCallback(
+    async (email: string, password: string) =>
+      adoptAdminResponse(await authApi.loginWithPassword(email.trim(), password)),
+    [authApi, adoptAdminResponse],
   );
 
   const logout = useCallback(() => {
@@ -167,6 +179,7 @@ export function AuthProvider({
       clearNotice,
       requestLoginCode,
       loginWithEmailCode,
+      loginWithPassword,
       logout,
       handleAuthFailure,
     }),
@@ -176,6 +189,7 @@ export function AuthProvider({
       clearNotice,
       requestLoginCode,
       loginWithEmailCode,
+      loginWithPassword,
       logout,
       handleAuthFailure,
     ],

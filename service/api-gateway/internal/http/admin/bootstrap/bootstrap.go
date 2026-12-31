@@ -9,15 +9,22 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
 	commonconfig "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/config"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
+	authpb "github.com/wujunhui99/agents_im_protocol/auth/v1"
 	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"
+	"google.golang.org/grpc"
 )
 
-// EnsureAdminAccount ensures the configured admin account exists. Human
-// password login was removed (#729), so bootstrap no longer creates password
-// credentials: admins sign in with an email verification code sent to the
-// configured ADMIN_BOOTSTRAP_EMAIL (which therefore must be a real mailbox).
-// Email is the account identifier since #704.
-func EnsureAdminAccount(ctx context.Context, cfg commonconfig.AdminBootstrapConfig, users userclient.User) (bool, error) {
+// AdminCredentialEnsurer is the narrow identity-rpc surface used to set the
+// administrator password credential during bootstrap.
+type AdminCredentialEnsurer interface {
+	EnsureAdminCredential(ctx context.Context, in *authpb.EnsureAdminCredentialRequest, opts ...grpc.CallOption) (*authpb.EnsureAdminCredentialResponse, error)
+}
+
+// EnsureAdminAccount ensures the configured admin account exists. When
+// ADMIN_BOOTSTRAP_PASSWORD is configured it also creates or resets that admin's
+// password credential, which is what the standalone console signs in with.
+// Ordinary users stay passwordless. Email is the account identifier since #704.
+func EnsureAdminAccount(ctx context.Context, cfg commonconfig.AdminBootstrapConfig, users userclient.User, credentials AdminCredentialEnsurer) (bool, error) {
 	// email 缺省时回落到旧 ADMIN_BOOTSTRAP_IDENTIFIER 派生的 <id>@test.local；都为空即禁用。
 	email := cfg.BootstrapEmail()
 	if email == "" {
@@ -32,11 +39,24 @@ func EnsureAdminAccount(ctx context.Context, cfg commonconfig.AdminBootstrapConf
 		displayName = email
 	}
 
-	_, created, err := ensureAdminUser(ctx, users, email, displayName)
+	user, created, err := ensureAdminUser(ctx, users, email, displayName)
 	if err != nil {
 		return false, err
 	}
-	return created, nil
+	if strings.TrimSpace(cfg.Password) == "" {
+		return created, nil
+	}
+	if credentials == nil {
+		return false, apperror.Internal("admin bootstrap auth rpc is not configured")
+	}
+	credential, err := credentials.EnsureAdminCredential(ctx, &authpb.EnsureAdminCredentialRequest{
+		UserId:   user.GetUserId(),
+		Password: cfg.Password,
+	})
+	if err != nil {
+		return false, rpcerror.FromStatus(err)
+	}
+	return created || credential.GetCreated(), nil
 }
 
 func ensureAdminUser(ctx context.Context, users userclient.User, email string, displayName string) (*userpb.UserEntity, bool, error) {

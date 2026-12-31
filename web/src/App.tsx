@@ -15,7 +15,7 @@ import { AuthProvider, KICKED_SESSION_MESSAGE, useAuth } from './auth/AuthContex
 import { PasskeyLoginPrompt } from './components/PasskeyLoginPrompt';
 import { loginReturnTo, navigateBackAfterLogin, rememberLoginReturnTo } from './auth/returnTo';
 import type { AuthUser } from './auth/session';
-import { createAgentMessageApi, createMailApi, createPairedAgentApi } from './api/agents';
+import { createAgentMessageApi, createPairedAgentApi } from './api/agents';
 import { fetchFeatureFlags } from './api/features';
 import { createApiClient } from './api/client';
 import { createContactsApi, type ContactsApi } from './api/contacts';
@@ -215,18 +215,6 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
     [handleAuthFailure, session?.token],
   );
   const messageApi = useMemo(() => createMessageApi(authedApiClient), [authedApiClient]);
-  // The admin console Agent Mail view uses the shared browser API (/api/mail/*);
-  // the chat Agent mode uses the main-site paired-Agent API instead.
-  const browserApiClient = useMemo(
-    () =>
-      createApiClient({
-        baseUrl: '/api',
-        getToken: () => session?.token,
-        onAuthFailure: handleAuthFailure,
-      }),
-    [handleAuthFailure, session?.token],
-  );
-  const mailApi = useMemo(() => createMailApi(browserApiClient), [browserApiClient]);
   const pairedAgentApi = useMemo(() => createPairedAgentApi(authedApiClient), [authedApiClient]);
   const agentMessageApi = useMemo(() => createAgentMessageApi(authedApiClient), [authedApiClient]);
   const feedbackApi = useMemo(() => createFeedbackApi(authedApiClient), [authedApiClient]);

@@ -81,6 +81,7 @@ describe('standalone console deployment contract', () => {
     const authApi = read('console-web/src/api/auth.ts');
     expect(authApi).toContain('/auth/login/email-code');
     expect(authApi).toContain('/auth/login/with-email-code');
+    expect(authApi).toContain('/auth/login/admin-password');
     expect(authApi).not.toContain('/auth/google');
     expect(authApi).not.toContain('/auth/github');
     expect(authApi).not.toContain('/auth/session');

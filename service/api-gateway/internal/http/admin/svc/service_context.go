@@ -19,6 +19,7 @@ import (
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/bootstrap"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/config"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/kube"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/authclient"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 	adminpb "github.com/wujunhui99/agents_im_protocol/admin/v1"
 	"github.com/zeromicro/go-zero/rest"
@@ -31,6 +32,7 @@ import (
 var (
 	ErrAdminRPCConfigRequired = errors.New("admin rpc client config is required")
 	ErrUserRPCConfigRequired  = errors.New("user rpc client config is required")
+	ErrAuthRPCConfigRequired  = errors.New("auth rpc client config is required")
 )
 
 type ServiceContext struct {
@@ -68,12 +70,20 @@ func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceCon
 		return nil, err
 	}
 	userRPC := userclient.NewUser(userCli)
+	if !hasRPCClientConfig(c.AuthRPC) {
+		return nil, ErrAuthRPCConfigRequired
+	}
+	authCli, err := zrpc.NewClient(c.AuthRPC)
+	if err != nil {
+		return nil, err
+	}
+	authRPC := authclient.NewAdminAuth(authCli)
 	configReader, configReaderErr := kube.NewInClusterReader()
 	if configReaderErr != nil {
 		log.Printf("admin config viewer unavailable (not running in-cluster with agents-im-admin): %v", configReaderErr)
 	}
 
-	if created, err := bootstrap.EnsureAdminAccount(context.Background(), c.AdminBootstrap, userRPC); err != nil {
+	if created, err := bootstrap.EnsureAdminAccount(context.Background(), c.AdminBootstrap, userRPC, authRPC); err != nil {
 		return nil, fmt.Errorf("bootstrap admin account: %w", err)
 	} else if created {
 		log.Printf("admin bootstrap account ensured for email %q", c.AdminBootstrap.BootstrapEmail())

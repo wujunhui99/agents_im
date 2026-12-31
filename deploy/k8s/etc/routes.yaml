@@ -86,6 +86,13 @@ routes:
     handler: auth.login_with_email_code
     auth: public
 
+  - id: auth-login-admin-password
+    method: POST
+    path: /auth/login/admin-password
+    kind: handler
+    handler: auth.login_admin_with_password
+    auth: public
+
   # ---- passkey / WebAuthn（登录 begin/finish 公开；管理接口需登录）----
   # 限流在 identity-rpc 内按 IP / account 做固定窗口（begin/finish 各 30/分钟），
   # 不用路由级全局 token bucket，避免一个用户拖垮所有登录。

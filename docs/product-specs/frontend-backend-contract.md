@@ -129,8 +129,9 @@ Content-Type: application/json
 
 Success returns the same `data` shape as register. The `token` value is the bearer token used by REST and WebSocket clients.
 
-> 人类密码登录 `POST /auth/login` 与修改/重置密码 `POST /auth/password` 已按 #729 移除；
-> 人类账号只允许邮箱验证码、Google、GitHub、Passkey 登录。
+> 普通用户的人类密码登录 `POST /auth/login` 与修改/重置密码 `POST /auth/password` 已按 #729 移除；
+> 普通用户只允许邮箱验证码、Google、GitHub、Passkey 登录。独立管理控制台的管理员（仅
+> `account_type=admin`）可使用 `POST /auth/login/admin-password`。
 
 ### Validate Token
 
@@ -147,9 +148,10 @@ Content-Type: application/json
 
 ### Password endpoints removed (#729)
 
-There is no human password login, registration password, change-password or forgot-password endpoint.
-Existing password rows remain dormant; existing accounts sign in with email verification codes,
-Google, GitHub or Passkey.
+There is no password login for ordinary users, and no registration password, change-password or
+forgot-password endpoint. Existing ordinary-user password rows remain dormant; those accounts sign
+in with email verification codes, Google, GitHub or Passkey. The standalone admin console has one
+administrator-only password endpoint, `POST /auth/login/admin-password` (`account_type=admin` only).
 
 ## Profile And Account Search
 

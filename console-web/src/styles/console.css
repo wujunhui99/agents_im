@@ -61,6 +61,37 @@
   gap: 14px;
 }
 
+.console-login-methods {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  background: var(--md-sys-color-surface-container);
+  border-radius: var(--radius-full);
+}
+
+.console-login-method {
+  min-height: var(--touch-target-min);
+  padding: 8px 12px;
+  border: none;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-14);
+  font-weight: var(--md-type-weight-medium);
+  cursor: pointer;
+}
+
+.console-login-method.is-active {
+  color: var(--md-sys-color-on-primary-container);
+  background: var(--md-sys-color-primary-container);
+}
+
+.console-login-code-panel {
+  display: grid;
+  gap: 14px;
+}
+
 .console-field {
   display: grid;
   gap: 6px;

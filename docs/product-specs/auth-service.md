@@ -1,6 +1,6 @@
 # Auth Service 产品规格
 
-状态：Current（#729 起人类账号不再使用密码认证）
+状态：Current（#729 起普通用户/test 不再使用密码认证；独立管理控制台保留仅限 admin 的密码登录）
 
 ## 背景
 
@@ -8,19 +8,21 @@
 
 ## 目标与允许的登录方式
 
-人类账号（`user` / `admin` / `test`）允许的登录方式：
+人类账号（`user` / `admin` / `test`）共用的登录方式：
 
 - 邮箱验证码登录（`POST /auth/login/email-code` → `POST /auth/login/with-email-code`）。
 - Google OAuth（`/auth/google/start` → `POST /auth/google/exchange`）。
 - GitHub OAuth（`/auth/github/start` → `POST /auth/github/exchange`）。
 - Passkey / WebAuthn（`/auth/passkey/login/begin` + `finish`）。
 
-人类密码登录、密码注册、修改密码与忘记密码流程已按 #729 移除：
+管理员（仅 `account_type=admin`）另有独立管理控制台密码登录：`POST /auth/login/admin-password`（`email` + `password` + `device`）；响应与邮箱验证码登录相同。普通用户/test 账号不能使用该端点；非 admin 账号统一返回 `UNAUTHENTICATED`。管理员密码由 `ADMIN_BOOTSTRAP_PASSWORD` 设置/轮换。
+
+普通用户密码登录、密码注册、修改密码与忘记密码流程已按 #729 移除；管理员密码登录仅限上述独立控制台端点：
 
 - 移除公开端点：`POST /auth/login`、`POST /auth/password`。
 - `POST /auth/register` 不再接受或保存密码。
-- identity-rpc 不再提供人类 `Login` / `ChangePassword` / `EnsureAdminCredential` / `EnsureTestCredential`。
-- `auth_credentials` 表中的历史密码行保留但休眠，不做破坏性迁移；历史账号改用上述 passwordless 方式登录。
+- identity-rpc 的通用 `Login` 仅接受 admin 账号（普通用户/test/Agent 拒绝）；`ChangePassword` / `EnsureTestCredential` 仍不可用，`EnsureAdminCredential` 仅用于 admin 密码 bootstrap。
+- `auth_credentials` 表中的普通用户/test 历史密码行保留但休眠，不做破坏性迁移；admin 密码行由 `ADMIN_BOOTSTRAP_PASSWORD` 引导。
 - Agent 账号（`account_type=agent`）仍使用独立的 Agent 注册/密码登录/密码重置与 client credential 流程（`/agent/auth/*`），不属于人类密码认证。
 
 ## 用户场景
@@ -81,6 +83,10 @@
 
 请求 `{"email":"alice@example.com","code":"123456","device":"web"}`，响应包含 `user_id`、`email`、`token`、`expires_at`。
 
+### `POST /auth/login/admin-password`
+
+请求 `{"email":"admin@example.com","password":"[REDACTED]","device":"web"}`，响应同邮箱验证码登录。仅 `account_type=admin` 且密码校验通过的账号成功；其他账号、错误密码、未知邮箱与非法输入统一返回 `UNAUTHENTICATED`。网关按 (IP, email) 固定窗口限流（10 次/分钟），超限返回 `RATE_LIMITED`。该端点不写共享 SSO cookie，由 console 自己保存 token。
+
 ### `POST /auth/validate`
 
 请求 `{"token":"<token>"}`，响应 `{"code":"OK","message":"ok","data":{"valid":true,"user_id":"...","expires_at":"..."}}`。
@@ -99,19 +105,19 @@
 
 - `POST /auth/login`（人类邮箱+密码登录）：已移除，路由表不再注册。
 - `POST /auth/password`（已登录修改/重置密码）：已移除，路由表不再注册。
-- 旧客户端应迁移到邮箱验证码登录；历史密码账号可直接用邮箱验证码/Google/GitHub/Passkey 登录。
+- 旧客户端应迁移到邮箱验证码登录；历史普通用户账号可直接用邮箱验证码/Google/GitHub/Passkey 登录。管理员独立控制台密码入口是新端点 `/auth/login/admin-password`，不恢复旧 `/auth/login`。
 
 ## Admin / Test 账号影响
 
-- 管理员 bootstrap（`EnsureAdminAccount`）只按 `ADMIN_BOOTSTRAP_EMAIL` 幂等确保 admin 账号存在，不再创建密码凭据；`ADMIN_BOOTSTRAP_PASSWORD` 不再读取。管理员通过邮箱验证码登录，因此配置的邮箱必须是可收信的真实邮箱；默认 `@test.local` 合成地址无法收信，无法登录。
+- 管理员 bootstrap（`EnsureAdminAccount`）按 `ADMIN_BOOTSTRAP_EMAIL` 幂等确保 admin 账号存在；配置 `ADMIN_BOOTSTRAP_PASSWORD` 时调用 `EnsureAdminCredential` 创建或重置该 admin 的密码凭据（更新 secret 并重启 api-gateway 即轮换）。未配置密码时管理员仍可用邮箱验证码登录，此时 `ADMIN_BOOTSTRAP_EMAIL` 必须为可收信的真实邮箱。
 - 测试账号创建（`POST /admin/test-accounts`）仍幂等创建 `account_type=test` 账号，但不再生成/重置密码，响应不再返回密码。使用显式真实邮箱创建的测试账号可走邮箱验证码登录；`@test.local` 合成邮箱仅作数据种子，不能登录。
-- 未提供任何公开的 admin/test 密码登录例外或后门。
+- 不提供 test 密码登录例外；唯一的人类密码入口是仅限 admin 的 `POST /auth/login/admin-password`。
 
 ## 依赖关系
 
 - 依赖 `user` 的 `CreateUser`、按 email 查询与 email 唯一约束。
 - 验证码邮件经 resource-rpc mail 服务的 `SendTemplateEmail` 发送。
-- 跨域鉴权读（`AccountsGuard`）仅用于 Agent 凭证管理；Passkey 使用独立账号状态只读投影。
+- 跨域鉴权读（`AccountsGuard`）用于 Agent 凭证管理与管理员密码凭据设置；Passkey 使用独立账号状态只读投影。
 
 ## 扩展点
 

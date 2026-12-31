@@ -7,8 +7,8 @@
 
 - 禁止**新建人类账号**使用的邮箱域（精确匹配、大小写不敏感，先 trim/归一化；子域不匹配）：
   `agtsi.xyz`、`agenticim.xyz`、`agtim.io`、`agtrsi.xyz`。
-- 只作用于账号创建：已存在账号（含这些域上的历史账号）的密码登录、邮箱验证码登录、
-  Google/GitHub OAuth 登录仍然允许。
+- 只作用于账号创建：已存在账号（含这些域上的历史账号）的登录（管理员密码、邮箱验证码、
+  Google/GitHub OAuth）仍然允许。
 - 仅人类账号创建受约束；Agent 账号创建不受影响，管理后台 `CreateTestAccount`
   （`account_type=test`，非公开注册路径）不在本策略范围。
 - 遗留邮箱域 `agtim.xyz` **不在**本次显式列表中，未阻断；是否纳入待产品确认。

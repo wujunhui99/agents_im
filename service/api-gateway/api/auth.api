@@ -39,8 +39,9 @@ type RegisterReq {
 }
 
 type LoginReq {
-	// Agent 密码登录请求；人类账号密码登录已移除（使用 /auth/login/email-code
-	// 与 /auth/login/with-email-code、Passkey、Google/GitHub OAuth）。
+	// Agent 密码登录请求；人类账号仅管理员可通过 /auth/login/admin-password
+	// 使用密码登录独立管理控制台；普通用户使用 /auth/login/email-code 与
+	// /auth/login/with-email-code、Passkey、Google/GitHub OAuth（无密码）。
 	// Deprecated: 传了会被拒绝（400）；登录只接受 email。
 	Identifier string `json:"identifier,optional"`
 	Email      string `json:"email,optional"`
@@ -321,6 +322,10 @@ service auth-api {
 
 	@handler loginWithEmailCode
 	post /auth/login/with-email-code (LoginWithEmailCodeReq) returns (AuthResp)
+
+	// 管理员密码登录（仅 account_type=admin；普通用户端保持无密码）。
+	@handler loginAdminWithPassword
+	post /auth/login/admin-password (LoginReq) returns (AuthResp)
 
 	@handler validateToken
 	post /auth/validate (ValidateTokenReq) returns (ValidateTokenResp)

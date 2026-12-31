@@ -7,7 +7,8 @@
 ## 背景
 
 identity 域当前人类登录方式为邮箱验证码（`/auth/login/email-code` + `/auth/login/with-email-code`）、
-Google/GitHub OAuth 与 Passkey；邮箱+密码登录已按 #729 移除。
+Google/GitHub OAuth 与 Passkey；普通用户的邮箱+密码登录已按 #729 移除，仅独立管理控制台保留
+管理员（`account_type=admin`）密码登录（#749）。
 本设计参考 `~/code/clink/research/agent-portal-clink-passkey-2026-09-08.md` 的结论，
 在 agents_im 自己的 RP（Relying Party）内增加 Passkey，复用现有 JWT + Redis
 活跃会话，不新建会话体系，也不引入身份 SaaS。

@@ -45,7 +45,9 @@ Then exchange the emailed code with `POST /auth/login/with-email-code`:
 }
 ```
 
-Human password login/registration/change/reset endpoints were removed in #729.
+Human password login/registration/change/reset endpoints were removed in #729. The standalone admin
+console has an administrator-only exception: `POST /auth/login/admin-password`
+(`account_type=admin` only); ordinary users remain passwordless.
 
 Success returns:
 

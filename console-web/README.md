@@ -24,9 +24,13 @@ npm run build      # dist/ with SPA entry index.html
 
 ## Authentication and session
 
-- Administrator email verification code only: `POST /api/auth/login/email-code` then
-  `POST /api/auth/login/with-email-code`. There is no Google/GitHub sign-in, passkey,
-  registration, or password flow in this app.
+- Administrator email + password: `POST /api/auth/login/admin-password` (the default
+  sign-in method). The password credential is configured server-side by
+  `ADMIN_BOOTSTRAP_PASSWORD` and rotated by updating that secret and restarting
+  api-gateway.
+- Email verification code remains available as a fallback: `POST /api/auth/login/email-code`
+  then `POST /api/auth/login/with-email-code`. There is no Google/GitHub sign-in,
+  passkey, or registration in this app.
 - The login response must report `account_type === "admin"`; non-admin accounts are
   rejected with a clear message and their token is revoked without being stored.
 - The console has its own login page and token storage key `agents_im.console.auth.v1`.
@@ -51,8 +55,9 @@ and tests were moved from `web/` to this app (issue #749).
 
 ## Tests
 
-- `src/App.test.tsx`: email-code-only login UI, admin login, non-admin rejection, no
-  main-web/shared SSO adoption, explicit console session restore, logout, 401 expiry.
+- `src/App.test.tsx`: administrator password/email-code login UI, admin login, non-admin
+  rejection, no main-web/shared SSO adoption, explicit console session restore, logout,
+  401 expiry.
 - `src/pages/AdminConsole.test.tsx`: ported dashboard, conversation inspector, users,
   test-account creation, Agent Mail, feedback, and config viewer coverage.
 - `src/api/admin.test.ts`, `src/api/auth.test.ts`, `src/auth/session.test.ts`: API contract

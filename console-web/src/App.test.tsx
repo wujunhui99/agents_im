@@ -65,20 +65,75 @@ afterEach(() => {
 });
 
 describe('standalone admin console login', () => {
-  it('offers only email verification code login and no OAuth, registration, passkey, or password', () => {
+  it('offers administrator password login with email-code fallback and no OAuth, registration, or passkey', () => {
     render(<App />);
 
     expect(screen.getByRole('heading', { name: '登录 Agents IM Admin' })).toBeInTheDocument();
     expect(screen.getByLabelText('邮箱')).toBeInTheDocument();
-    expect(screen.getByLabelText('验证码')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '发送验证码' })).toBeInTheDocument();
+    expect(screen.getByLabelText('密码')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: '密码登录' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: '验证码登录' })).toHaveAttribute('aria-selected', 'false');
     expect(screen.getByRole('button', { name: '登录' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('验证码')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '发送验证码' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
     expect(screen.queryByText(/Google|GitHub/)).not.toBeInTheDocument();
     expect(screen.queryByText(/注册/)).not.toBeInTheDocument();
     expect(screen.queryByText(/通行密钥|Passkey/i)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/密码/)).not.toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('signs in an administrator with email and password', async () => {
+    const user = userEvent.setup();
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const path = fetchPath(input);
+      if (path === '/api/auth/login/admin-password') {
+        return Promise.resolve(
+          jsonResponse({
+            code: 'OK',
+            message: 'ok',
+            data: {
+              user_id: 'hum_admin',
+              email: 'admin@agenticim.xyz',
+              display_name: 'Admin',
+              account_type: 'admin',
+              token: 'admin-token',
+              expires_at: '2099-01-01T00:00:00Z',
+            },
+          }),
+        );
+      }
+      if (path === '/api/admin/dashboard') {
+        return Promise.resolve(dashboardResponse());
+      }
+      return Promise.reject(new Error(`Unhandled fetch: ${path}`));
+    });
+
+    render(<App />);
+    await user.type(screen.getByLabelText('邮箱'), 'admin@agenticim.xyz');
+    await user.type(screen.getByLabelText('密码'), 'correct-horse');
+    await user.click(screen.getByRole('button', { name: '登录' }));
+
+    expect(await screen.findByRole('heading', { name: 'Agents IM Admin', level: 1 })).toBeInTheDocument();
+    expect(screen.getByText('admin@agenticim.xyz')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/auth/login/admin-password',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ email: 'admin@agenticim.xyz', password: 'correct-horse', device: 'web' }),
+      }),
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/admin/dashboard',
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer admin-token' }),
+      }),
+    );
+    expect(JSON.parse(localStorage.getItem(CONSOLE_AUTH_STORAGE_KEY) ?? '{}')).toMatchObject({
+      token: 'admin-token',
+      user: { email: 'admin@agenticim.xyz', accountType: 'admin' },
+    });
+    expect(localStorage.getItem('agents_im.auth.v1')).toBeNull();
   });
 
   it('sends an email code and signs in an administrator into the admin console', async () => {
@@ -114,6 +169,7 @@ describe('standalone admin console login', () => {
 
     render(<App />);
     await user.type(screen.getByLabelText('邮箱'), 'admin@agenticim.xyz');
+    await user.click(screen.getByRole('tab', { name: '验证码登录' }));
     await user.click(screen.getByRole('button', { name: '发送验证码' }));
     expect(await screen.findByText(/验证码已发送至/)).toBeInTheDocument();
     await user.type(screen.getByLabelText('验证码'), '123456');
@@ -145,7 +201,7 @@ describe('standalone admin console login', () => {
     const user = userEvent.setup();
     fetchMock.mockImplementation((input: RequestInfo | URL) => {
       const path = fetchPath(input);
-      if (path === '/api/auth/login/with-email-code') {
+      if (path === '/api/auth/login/admin-password') {
         return Promise.resolve(
           jsonResponse({
             code: 'OK',
@@ -168,7 +224,7 @@ describe('standalone admin console login', () => {
 
     render(<App />);
     await user.type(screen.getByLabelText('邮箱'), 'alice@example.test');
-    await user.type(screen.getByLabelText('验证码'), '123456');
+    await user.type(screen.getByLabelText('密码'), 'correct-horse');
     await user.click(screen.getByRole('button', { name: '登录' }));
 
     expect(await screen.findByText('该账号不是管理员账号，无法登录管理后台。')).toBeInTheDocument();
