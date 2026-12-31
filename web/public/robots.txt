@@ -1,0 +1,55 @@
+# Agents IM — https://agtim.io
+# Public pages are open to search engines and AI answer engines.
+# Private application routes, API prefixes, OAuth endpoints and the MCP endpoint are excluded from crawling.
+# `$` and `/` anchors are used where a bare prefix would also block public pages
+# (for example /agent$ vs /agents-im.html, and /mcp$ so /mcp*.html pages stay crawlable).
+
+User-agent: GPTBot
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: ClaudeBot
+User-agent: Claude-SearchBot
+User-agent: Claude-User
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: Google-Extended
+User-agent: Applebot-Extended
+User-agent: Amazonbot
+User-agent: CCBot
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /internal/
+Disallow: /payment-api
+Disallow: /credit
+Disallow: /features
+Disallow: /readyz
+Disallow: /agent$
+Disallow: /agent/
+Disallow: /auth/
+Disallow: /oauth/
+Disallow: /login
+Disallow: /review-login
+Disallow: /chats
+Disallow: /contacts
+Disallow: /profile
+Disallow: /workspaces
+Disallow: /organizations
+Disallow: /feedback
+Disallow: /me$
+Disallow: /me/
+Disallow: /mcp$
+Disallow: /mcp/
+Disallow: /messages
+Disallow: /conversations
+Disallow: /users
+Disallow: /accounts
+Disallow: /media
+Disallow: /friends
+Disallow: /groups
+Disallow: /ws
+Disallow: /healthz
+Disallow: /metrics
+
+Sitemap: https://agtim.io/sitemap.xml
+Sitemap: https://agtim.io/sitemap.txt
