@@ -138,7 +138,7 @@ func run(configFile string) {
 		c.PublicURL+"/.well-known/oauth-protected-resource",
 		revocation,
 	)
-	srv := gateway.New(gateway.Options{
+	srv := gateway.NewSurfaces(gateway.Options{
 		Config:    c,
 		Backend:   rpcBackend,
 		Mail:      mailBackend,

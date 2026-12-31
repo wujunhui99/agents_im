@@ -7,6 +7,11 @@ PublicURL: https://agtim.io
 # 授权服务器：access token 的 iss，与 deploy/k8s/etc/oauth.yaml 的 IssuerURL 一致。
 IssuerURL: https://agtim.io
 
+# Mail-only MCP host allowlist (issue #751): POST /mcp on this host exposes only
+# the Agent Mail tools; https://agtim.io/mcp keeps the full IM + Mail surface.
+MailOnlyHosts:
+  - mail.agtim.io
+
 # 只用于 tools/call 审计（mcp_tool_calls）与 access token 撤销查询（oauth_tokens）。
 DataSource: ${DATABASE_URL}
 

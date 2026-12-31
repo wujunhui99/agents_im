@@ -3,6 +3,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -21,6 +22,12 @@ type Config struct {
 	PublicURL string
 	// IssuerURL is the OAuth authorization server (JWT iss + discovery).
 	IssuerURL string
+
+	// MailOnlyHosts is the explicit Host allowlist for the Agent Mail-only MCP
+	// surface (issue #751): POST /mcp on these hosts exposes only the mail and
+	// read-only mail-billing tools. Any other host (including agtim.io) keeps
+	// the full Agents IM + Agent Mail surface. Empty disables mail-only.
+	MailOnlyHosts []string `json:",optional"`
 
 	// DataSource is used only for the tools/call audit table and access-token
 	// revocation lookups; MCP itself is stateless.
@@ -111,6 +118,7 @@ func (c Config) Normalize() Config {
 	}
 	c.PublicURL = strings.TrimRight(strings.TrimSpace(c.PublicURL), "/")
 	c.IssuerURL = strings.TrimRight(strings.TrimSpace(c.IssuerURL), "/")
+	c.MailOnlyHosts = normalizeHostList(c.MailOnlyHosts)
 	if c.RateLimit.RPS <= 0 {
 		c.RateLimit.RPS = 5
 	}
@@ -151,6 +159,11 @@ func (c Config) Validate() error {
 	if strings.TrimSpace(c.TokenAuth.AccessSecret) == "" {
 		return errors.New("mcp-gateway: TokenAuth.AccessSecret is required")
 	}
+	for _, host := range c.MailOnlyHosts {
+		if !validMailOnlyHost(host) {
+			return fmt.Errorf("mcp-gateway: MailOnlyHosts entry %q must be a bare hostname", host)
+		}
+	}
 	if !hasRPCClientConfig(c.MsgRPC) {
 		return errors.New("mcp-gateway: MsgRPC is required")
 	}
@@ -176,4 +189,45 @@ func (c Config) Addr() string {
 
 func hasRPCClientConfig(conf zrpc.RpcClientConf) bool {
 	return conf.Target != "" || len(conf.Endpoints) > 0 || (len(conf.Etcd.Hosts) > 0 && conf.Etcd.Key != "")
+}
+
+func normalizeHostList(values []string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(values))
+	out := make([]string, 0, len(values))
+	for _, raw := range values {
+		host := strings.ToLower(strings.TrimSpace(raw))
+		host = strings.TrimSuffix(host, ".")
+		if host == "" {
+			continue
+		}
+		if _, ok := seen[host]; ok {
+			continue
+		}
+		seen[host] = struct{}{}
+		out = append(out, host)
+	}
+	return out
+}
+
+func validMailOnlyHost(host string) bool {
+	if host == "" || len(host) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(host, ".") {
+		if label == "" || len(label) > 63 {
+			return false
+		}
+		if strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") {
+			return false
+		}
+		for _, r := range label {
+			if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+				return false
+			}
+		}
+	}
+	return true
 }

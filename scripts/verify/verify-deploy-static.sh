@@ -79,6 +79,9 @@ assert_present "-q" deploy/k8s/configmap.yaml -- 'PASSKEY_RP_ID: "agtim\.io"' 'P
 assert_present "-q" deploy/k8s/configmap.yaml -- 'SSO_COOKIE_DOMAIN: "\.agtim\.io"' 'MAIL_WEB_BASE_URL: "https://mail\.agtim\.io"'
 # OAuth/MCP public base config (issue #719): the old mcp.agtim.xyz host is retired.
 assert_present "-q" deploy/k8s/etc/mcp-gateway.yaml -- 'PublicURL: https://agtim\.io' 'IssuerURL: https://agtim\.io'
+# Dual MCP surface (issue #751): mail.agtim.io/mcp is mail-only, agtim.io/mcp stays full.
+assert_present "-q" deploy/k8s/etc/mcp-gateway.yaml -- 'MailOnlyHosts:' '  - mail\.agtim\.io'
+assert_present "-qF" service/mcp-gateway/main.go -- "gateway.NewSurfaces("
 assert_present "-q" deploy/k8s/etc/oauth.yaml -- 'IssuerURL: https://agtim\.io' 'ResourceURL: https://agtim\.io' 'WebBaseURL: https://agtim\.io'
 assert_present "-q" deploy/k8s/etc/oauth.yaml -- 'ExtraReturnOrigins:' 'https://console\.agtim\.io'
 assert_present "-q" deploy/cloudflare/mail-inbound-worker/wrangler.toml -- 'MAILBOX_INBOUND_URL = "https://agtim\.io/internal/inbound"'
@@ -351,7 +354,7 @@ with open("deploy/k8s/ingress.yaml", encoding="utf-8") as f:
 #   ingress-mcp-agtim.yaml       MCP + Agent REST + RFC 9728 metadata + inbound
 #   api-host-prod.yaml           browser /api with strip-api + api.agtim.xyz
 #   ingress-legacy-redirect.yaml old apex+www hosts -> web (301 to agtim.io)
-#   ingress-mail-agtim-io.yaml   unchanged mail.agtim.io host
+#   ingress-mail-agtim-io.yaml   mail.agtim.io host (+ mail-only /mcp, issue #751)
 #   payment.yaml                 /payment-api on agtim.io
 for _ingress_file in (
     "deploy/k8s/ingress-agtim.yaml",
@@ -616,6 +619,7 @@ if mail_hosts != ["mail.agtim.io"]:
     sys.exit(1)
 mail_rule = (mail_ingress.get("spec", {}).get("rules") or [{}])[0]
 for path, expected_backend in (
+    ("/mcp", ("mcp-gateway", 8090)),
     ("/api/mailpay", ("mailpay", 8790)),
     ("/api", ("api-gateway", 8080)),
     ("/", ("web", 80)),
@@ -627,6 +631,27 @@ for path, expected_backend in (
             file=sys.stderr,
         )
         sys.exit(1)
+mail_paths = [
+    item.get("path")
+    for item in mail_rule.get("http", {}).get("paths", []) or []
+]
+if "/mcp" not in mail_paths or "/" not in mail_paths or mail_paths.index("/mcp") > mail_paths.index("/"):
+    print(
+        "deploy/k8s/ingress-mail-agtim-io.yaml: /mcp must route to mcp-gateway before catch-all /",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+mail_mcp = next(
+    item
+    for item in mail_rule.get("http", {}).get("paths", []) or []
+    if item.get("path") == "/mcp"
+)
+if mail_mcp.get("pathType") != "Exact":
+    print(
+        "deploy/k8s/ingress-mail-agtim-io.yaml: /mcp must use pathType Exact so /mcp-email.html stays on web",
+        file=sys.stderr,
+    )
+    sys.exit(1)
 mail_middlewares = mail_ingress.get("metadata", {}).get("annotations", {}).get(
     "traefik.ingress.kubernetes.io/router.middlewares", ""
 )
@@ -709,6 +734,18 @@ if "agents-im-public-web-chain@kubernetescrd" not in mcp_ingress.get("metadata",
     "traefik.ingress.kubernetes.io/router.middlewares", ""
 ):
     print("deploy/k8s/ingress-mcp-agtim.yaml: public MCP ingress must force HTTPS", file=sys.stderr)
+    sys.exit(1)
+
+with open("deploy/k8s/etc/mcp-gateway.yaml", encoding="utf-8") as f:
+    mcp_gateway_cfg = yaml.safe_load(f) or {}
+if mcp_gateway_cfg.get("MailOnlyHosts") != ["mail.agtim.io"]:
+    print(
+        f"deploy/k8s/etc/mcp-gateway.yaml: MailOnlyHosts = {mcp_gateway_cfg.get('MailOnlyHosts')!r}, want ['mail.agtim.io']",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+if mcp_gateway_cfg.get("PublicURL") != "https://agtim.io" or mcp_gateway_cfg.get("IssuerURL") != "https://agtim.io":
+    print("deploy/k8s/etc/mcp-gateway.yaml: mail-only surface must keep OAuth resource/issuer https://agtim.io", file=sys.stderr)
     sys.exit(1)
 
 with open("deploy/k8s/secrets.example.yaml", encoding="utf-8") as f:
@@ -803,9 +840,31 @@ if "https://agtim.io/server.json" in llms or "MCP Registry" in llms:
     print("web/public/llms.txt: official MCP Registry manifest reference must be removed", file=sys.stderr)
     sys.exit(1)
 integrations = Path("mail-web/src/pages/IntegrationsPage.tsx").read_text(encoding="utf-8")
-for needle in ("https://agtim.io/mcp", "https://agtim.io/api/mail/v1"):
+for needle in ("https://mail.agtim.io/mcp", "https://agtim.io/api/mail/v1"):
     if needle not in integrations:
         print(f"mail-web/src/pages/IntegrationsPage.tsx: missing {needle}", file=sys.stderr)
+        sys.exit(1)
+for path in (
+    "mail-web/index.html",
+    "mail-web/public/agent-mail.html",
+    "mail-web/public/faq.html",
+    "mail-web/public/mcp-email.html",
+    "mail-web/public/llms.txt",
+):
+    text = Path(path).read_text(encoding="utf-8")
+    if "https://mail.agtim.io/mcp" not in text:
+        print(f"{path}: must advertise the Agent Mail MCP endpoint https://mail.agtim.io/mcp", file=sys.stderr)
+        sys.exit(1)
+    if "https://agtim.io/mcp" in text:
+        print(f"{path}: Agent Mail pages must use https://mail.agtim.io/mcp, not https://agtim.io/mcp", file=sys.stderr)
+        sys.exit(1)
+for path in ("web/public/llms.txt", "web/public/skill.md"):
+    text = Path(path).read_text(encoding="utf-8")
+    if "https://agtim.io/mcp" not in text:
+        print(f"{path}: Agents IM docs must keep https://agtim.io/mcp", file=sys.stderr)
+        sys.exit(1)
+    if "https://mail.agtim.io/mcp" not in text:
+        print(f"{path}: Agents IM docs should mention the mail-only endpoint https://mail.agtim.io/mcp", file=sys.stderr)
         sys.exit(1)
 PY_MCP_METADATA
 

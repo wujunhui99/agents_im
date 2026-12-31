@@ -82,9 +82,9 @@ list stops new claims without dropping mail for existing addresses.
 
 ## Owner lookup
 
-The mailbox service is the single quota authority for both the existing MCP
-gateway at `https://agtim.io/mcp` and any future dedicated mail MCP entry point;
-no entry point may bypass it. To enforce the user-level free pool it resolves
+The mailbox service is the single quota authority for both the full MCP
+gateway at `https://agtim.io/mcp` and the dedicated Agent Mail MCP endpoint at
+`https://mail.agtim.io/mcp`; no entry point may bypass it. To enforce the user-level free pool it resolves
 the calling Agent's owner read-only from P0's `agent_owners` table
 (migration 049) joined through `accounts.public_id`/`account_id` where
 `account_type = 2`. This is a read-only projection only: the service never

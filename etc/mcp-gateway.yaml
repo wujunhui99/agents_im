@@ -7,6 +7,11 @@ PublicURL: http://127.0.0.1:8090
 # OAuth 授权服务器（access token 的 iss，与 identity/oauth 的 IssuerURL 一致）。
 IssuerURL: http://127.0.0.1:8089
 
+# Mail-only MCP host allowlist (issue #751): POST /mcp with this Host serves
+# only the Agent Mail tools; any other Host keeps the full IM + Mail surface.
+MailOnlyHosts:
+  - mail.agtim.io
+
 DataSource: ${DATABASE_URL}
 
 # 与 identity/oauth 共用同一份 HS256 secret。

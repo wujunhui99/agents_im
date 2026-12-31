@@ -58,7 +58,9 @@ npm run build      # 产物在 dist/，入口 index.html
 `index.html` 提供英文优先的 title/description、canonical、Open Graph、Twitter Card、
 `robots` meta 与 Organization / WebSite / WebPage / SoftwareApplication JSON-LD；`<noscript>`
 中提供无 JS 抓取时的产品事实与静态页面内链。`public/robots.txt` 明确允许常见 AI/搜索爬虫并
-声明 sitemap；`public/llms.txt` 汇总产品事实、端点、OAuth scope、MCP 工具和页面链接。
+声明 sitemap；`public/llms.txt` 汇总产品事实、端点、OAuth scope、MCP 工具和页面链接；Agent Mail 的 MCP 端点为
+`https://mail.agtim.io/mcp`（仅 Agent Mail 工具），与 `https://agtim.io/mcp` 的 IM + Mail
+完整端点共享 OAuth 身份与受众 `https://agtim.io`。
 `agent-mail.html`、`faq.html`、`mcp-email.html` 为英文静态页（`lang="en"`），与法律页共用
 `legal.css` 与一致的顶部导航/页脚，并分别带 FAQPage / TechArticle / BreadcrumbList JSON-LD；
 法律与定价页保持无脚本，仅新增指向新页面的导航/页脚链接。所有对外文案只描述已实现能力：
