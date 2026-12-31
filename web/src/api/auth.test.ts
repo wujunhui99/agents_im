@@ -209,4 +209,39 @@ describe('auth API adapter', () => {
       }),
     );
   });
+
+  it('logs in a reviewer test account through the dedicated public endpoint', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      jsonResponse({
+        code: 'OK',
+        message: 'ok',
+        data: {
+          user_id: 'hum_reviewer_public',
+          email: 'reviewer@example.com',
+          display_name: 'Reviewer Test',
+          account_type: 'test',
+          token: 'reviewer-token',
+          expires_at: '2026-04-30T12:00:00Z',
+        },
+      }),
+    );
+    const client = createApiClient({ baseUrl: 'http://api.test', getToken: () => 'stale-token', fetchImpl: fetcher });
+    const api = createAuthApi(client);
+
+    await expect(api.loginReviewer('reviewer@example.com', 'reviewer-password')).resolves.toMatchObject({
+      token: 'reviewer-token',
+      account_type: 'test',
+    });
+
+    expect(fetcher).toHaveBeenCalledWith(
+      'http://api.test/auth/login/reviewer',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.not.objectContaining({
+          Authorization: expect.any(String),
+        }),
+        body: JSON.stringify({ email: 'reviewer@example.com', password: 'reviewer-password' }),
+      }),
+    );
+  });
 });

@@ -147,7 +147,7 @@ client
 
 - `POST /auth/register`：邮箱验证码注册（不设置密码）。
 - `POST /auth/login/email-code` + `POST /auth/login/with-email-code`：邮箱验证码登录。
-- Google / GitHub OAuth 与 Passkey 登录；普通用户的人类密码登录已移除（#729），管理员独立控制台密码登录见 `/auth/login/admin-password`（仅 `account_type=admin`）。
+- Google / GitHub OAuth 与 Passkey 登录；普通用户的人类密码登录已移除（#729），管理员独立控制台密码登录见 `/auth/login/admin-password`（仅 `account_type=admin`），评审测试账号密码登录见 `/auth/login/reviewer`（#796，默认关闭，仅 env 配置的单个 `account_type=test` 账号）。
 - 后续预留但暂不实现：手机号验证码、微信扫码登录。
 
 ### friends service

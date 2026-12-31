@@ -93,6 +93,15 @@ routes:
     handler: auth.login_admin_with_password
     auth: public
 
+  # 评审测试账号密码登录（issue #796）：默认关闭；handler 在 BFF 侧校验
+  # REVIEW_LOGIN_ENABLED + REVIEW_LOGIN_EMAIL，并只接受 account_type=test。
+  - id: auth-login-reviewer
+    method: POST
+    path: /auth/login/reviewer
+    kind: handler
+    handler: auth.login_reviewer
+    auth: public
+
   # ---- passkey / WebAuthn（登录 begin/finish 公开；管理接口需登录）----
   # 限流在 identity-rpc 内按 IP / account 做固定窗口（begin/finish 各 30/分钟），
   # 不用路由级全局 token bucket，避免一个用户拖垮所有登录。

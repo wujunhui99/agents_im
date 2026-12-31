@@ -1,6 +1,6 @@
 # Auth Service 产品规格
 
-状态：Current（#729 起普通用户/test 不再使用密码认证；独立管理控制台保留仅限 admin 的密码登录）
+状态：Current（#729 起普通用户/test 不再使用密码认证；独立管理控制台保留仅限 admin 的密码登录；#796 增加默认关闭、仅评审窗口使用的单 test 账号密码登录）
 
 ## 背景
 
@@ -17,11 +17,13 @@
 
 管理员（仅 `account_type=admin`）另有独立管理控制台密码登录：`POST /auth/login/admin-password`（`email` + `password` + `device`）；响应与邮箱验证码登录相同。普通用户/test 账号不能使用该端点；非 admin 账号统一返回 `UNAUTHENTICATED`。管理员密码由 `ADMIN_BOOTSTRAP_PASSWORD` 设置/轮换。
 
+评审测试账号密码登录（#796，默认关闭）：仅当 `REVIEW_LOGIN_ENABLED=true`、请求邮箱精确等于 `REVIEW_LOGIN_EMAIL`、密码匹配 `REVIEW_LOGIN_PASSWORD_HASH`（bcrypt 哈希，非明文）且未超过可选 `REVIEW_LOGIN_EXPIRES_AT`（RFC3339）时，已存在的 `account_type=test` 账号可通过 `POST /auth/login/reviewer` 登录；admin/human/agent/未知账号一律拒绝，不恢复通用人类密码登录。开关与白名单也由 api-gateway BFF 校验，配置缺失/非法/关闭时 fail closed。评审窗口结束后必须关闭并轮换密码。
+
 普通用户密码登录、密码注册、修改密码与忘记密码流程已按 #729 移除；管理员密码登录仅限上述独立控制台端点：
 
 - 移除公开端点：`POST /auth/login`、`POST /auth/password`。
 - `POST /auth/register` 不再接受或保存密码。
-- identity-rpc 的通用 `Login` 仅接受 admin 账号（普通用户/test/Agent 拒绝）；`ChangePassword` / `EnsureTestCredential` 仍不可用，`EnsureAdminCredential` 仅用于 admin 密码 bootstrap。
+- identity-rpc 的通用 `Login` 默认仅接受 admin 账号；显式配置评审登录时仅额外接受 `REVIEW_LOGIN_EMAIL` 指定的既有 `account_type=test` 账号（其他普通用户/test/Agent 拒绝）。`ChangePassword` / `EnsureTestCredential` 仍不可用，`EnsureAdminCredential` 仅用于 admin 密码 bootstrap。
 - `auth_credentials` 表中的普通用户/test 历史密码行保留但休眠，不做破坏性迁移；admin 密码行由 `ADMIN_BOOTSTRAP_PASSWORD` 引导。
 - Agent 账号（`account_type=agent`）仍使用独立的 Agent 注册/密码登录/密码重置与 client credential 流程（`/agent/auth/*`），不属于人类密码认证。
 
@@ -87,6 +89,10 @@
 
 请求 `{"email":"admin@example.com","password":"[REDACTED]","device":"web"}`，响应同邮箱验证码登录。仅 `account_type=admin` 且密码校验通过的账号成功；其他账号、错误密码、未知邮箱与非法输入统一返回 `UNAUTHENTICATED`。网关按 (IP, email) 固定窗口限流（10 次/分钟），超限返回 `RATE_LIMITED`。该端点不写共享 SSO cookie，由 console 自己保存 token。
 
+### `POST /auth/login/reviewer`（#796，默认关闭）
+
+请求 `{"email":"reviewer@example.test","password":"[REDACTED]","device":"web"}`。仅当 `REVIEW_LOGIN_ENABLED=true` 且邮箱等于 `REVIEW_LOGIN_EMAIL` 时 api-gateway 才转发到 identity-rpc 现有 `Login` 路径；identity-rpc 校验 `REVIEW_LOGIN_PASSWORD_HASH`（bcrypt）并只允许 `account_type=test` 账号签发与其它登录相同的 JWT/活跃会话。响应 `account_type` 必为 `test`，成功时授予与邮箱验证码登录相同的共享 SSO cookie（`/oauth/authorize` 可直接使用）；admin 永不经此端点签发。错误统一为通用 `UNAUTHENTICATED`（限流 `RATE_LIMITED`）；网关按 (IP, email) 独立固定窗口限流（10 次/分钟，与管理端 limiter 分离）。审计日志只记录脱敏邮箱/用户 ID 与 IP，不记录密码或哈希。
+
 ### `POST /auth/validate`
 
 请求 `{"token":"<token>"}`，响应 `{"code":"OK","message":"ok","data":{"valid":true,"user_id":"...","expires_at":"..."}}`。
@@ -111,7 +117,7 @@
 
 - 管理员 bootstrap（`EnsureAdminAccount`）按 `ADMIN_BOOTSTRAP_EMAIL` 幂等确保 admin 账号存在；配置 `ADMIN_BOOTSTRAP_PASSWORD` 时调用 `EnsureAdminCredential` 创建或重置该 admin 的密码凭据（更新 secret 并重启 api-gateway 即轮换）。未配置密码时管理员仍可用邮箱验证码登录，此时 `ADMIN_BOOTSTRAP_EMAIL` 必须为可收信的真实邮箱。
 - 测试账号创建（`POST /admin/test-accounts`）仍幂等创建 `account_type=test` 账号，但不再生成/重置密码，响应不再返回密码。使用显式真实邮箱创建的测试账号可走邮箱验证码登录；`@test.local` 合成邮箱仅作数据种子，不能登录。
-- 不提供 test 密码登录例外；唯一的人类密码入口是仅限 admin 的 `POST /auth/login/admin-password`。
+- 除 env 开关控制、仅限指定 test 账号的评审登录 `POST /auth/login/reviewer`（#796，默认关闭）外，不提供通用 test 密码登录例外；通用人类密码入口仍只有仅限 admin 的 `POST /auth/login/admin-password`。
 
 ## 依赖关系
 

@@ -12,6 +12,10 @@ import (
 const (
 	AdminLoginLimit  = 10
 	AdminLoginWindow = time.Minute
+	// Reviewer password login (issue #796) uses its own limiter instance and
+	// bucket namespace, separate from the administrator-password limiter.
+	ReviewLoginLimit  = 10
+	ReviewLoginWindow = time.Minute
 )
 
 // AdminLoginLimiter decides whether a login key may attempt authentication in
