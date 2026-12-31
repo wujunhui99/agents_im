@@ -117,10 +117,18 @@ spec:
             name: api-gateway
             port:
               number: 8080
-      # Main-site paired-Agent chat/identity API (issue #761): /agent/messages,
-      # /agent/conversations/* and /me/paired-agent are served by api-gateway.
-      # The broader Prefix also covers /agent/auth and /agent/credentials.
-      - path: /agent
+      # Main-site paired-Agent chat API (issue #761). Route explicit API
+      # prefixes only: /agent and /agent/register are main-web SPA pages
+      # (Agent login/register) and must fall through to the `/` -> web rule.
+      # /agent/auth and /agent/credentials are listed above.
+      - path: /agent/conversations
+        pathType: Prefix
+        backend:
+          service:
+            name: api-gateway
+            port:
+              number: 8080
+      - path: /agent/messages
         pathType: Prefix
         backend:
           service:
