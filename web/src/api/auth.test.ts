@@ -172,4 +172,43 @@ describe('auth API adapter', () => {
       }),
     );
   });
+
+  it('reads the shared SSO session cookie without a bearer token', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      jsonResponse({
+        code: 'OK',
+        message: 'ok',
+        data: { user_id: 'usr_1', email: 'alice@example.com', token: 'shared-token' },
+      }),
+    );
+    const client = createApiClient({ baseUrl: 'http://api.test', getToken: () => 'stale-token', fetchImpl: fetcher });
+    const api = createAuthApi(client);
+
+    await expect(api.getSharedSession()).resolves.toMatchObject({ token: 'shared-token' });
+    expect(fetcher).toHaveBeenCalledWith(
+      'http://api.test/auth/session',
+      expect.objectContaining({
+        method: 'GET',
+        headers: expect.not.objectContaining({ Authorization: expect.any(String) }),
+      }),
+    );
+  });
+
+  it('logs out with the current bearer token so the shared cookie is revoked', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      jsonResponse({ code: 'OK', message: 'ok', data: { logged_out: true } }),
+    );
+    const client = createApiClient({ baseUrl: 'http://api.test', fetchImpl: fetcher });
+    const api = createAuthApi(client);
+
+    await expect(api.logout('current-token')).resolves.toEqual({ logged_out: true });
+    expect(fetcher).toHaveBeenCalledWith(
+      'http://api.test/auth/logout',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ Authorization: 'Bearer current-token' }),
+        body: '{}',
+      }),
+    );
+  });
 });

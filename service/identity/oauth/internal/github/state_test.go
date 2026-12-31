@@ -33,16 +33,16 @@ func TestStateIsConsumedExactlyOnce(t *testing.T) {
 	if len(state) < 32 {
 		t.Fatalf("state is too short: %q", state)
 	}
-	if err := store.PutState(ctx, state, StateTTL); err != nil {
+	wantState := StateData{ReturnOrigin: "https://mail.agtim.io"}
+	if err := store.PutState(ctx, state, wantState, StateTTL); err != nil {
 		t.Fatalf("PutState: %v", err)
 	}
-	consumed, err := store.ConsumeState(ctx, state)
-	if err != nil || !consumed {
-		t.Fatalf("ConsumeState = %v, %v", consumed, err)
+	consumed, ok, err := store.ConsumeState(ctx, state)
+	if err != nil || !ok || consumed != wantState {
+		t.Fatalf("ConsumeState = %+v, %v, %v", consumed, ok, err)
 	}
-	consumed, err = store.ConsumeState(ctx, state)
-	if err != nil || consumed {
-		t.Fatalf("replayed ConsumeState = %v, %v", consumed, err)
+	if _, ok, err := store.ConsumeState(ctx, state); err != nil || ok {
+		t.Fatalf("replayed ConsumeState = %v, %v", ok, err)
 	}
 }
 
@@ -55,13 +55,12 @@ func TestStateExpires(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewState: %v", err)
 	}
-	if err := store.PutState(ctx, state, time.Minute); err != nil {
+	if err := store.PutState(ctx, state, StateData{}, time.Minute); err != nil {
 		t.Fatalf("PutState: %v", err)
 	}
 	server.FastForward(2 * time.Minute)
-	consumed, err := store.ConsumeState(ctx, state)
-	if err != nil || consumed {
-		t.Fatalf("expired ConsumeState = %v, %v", consumed, err)
+	if _, ok, err := store.ConsumeState(ctx, state); err != nil || ok {
+		t.Fatalf("expired ConsumeState = %v, %v", ok, err)
 	}
 }
 
@@ -92,10 +91,10 @@ func TestLoginCodeIsConsumedExactlyOnce(t *testing.T) {
 func TestNilRedisStateStoreFailsClosed(t *testing.T) {
 	store := NewRedisStateStore(nil)
 	ctx := context.Background()
-	if err := store.PutState(ctx, "state", time.Minute); err == nil {
+	if err := store.PutState(ctx, "state", StateData{}, time.Minute); err == nil {
 		t.Fatal("PutState must fail without a Redis client")
 	}
-	if _, err := store.ConsumeState(ctx, "state"); err == nil {
+	if _, _, err := store.ConsumeState(ctx, "state"); err == nil {
 		t.Fatal("ConsumeState must fail without a Redis client")
 	}
 }

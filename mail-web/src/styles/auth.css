@@ -567,3 +567,60 @@
 .auth__legal svg {
   flex: none;
 }
+
+/* ---------- OAuth / shared login ---------- */
+.auth__oauth {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.auth__divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--mail-faint);
+  font-size: 11.5px;
+}
+
+.auth__divider::before,
+.auth__divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--mail-line);
+}
+
+.auth__oauth-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 8px 14px;
+  border: 1px solid var(--mail-line);
+  border-radius: var(--mail-radius-md, 12px);
+  background: #fff;
+  color: var(--mail-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.auth__oauth-button:hover,
+.auth__oauth-button:focus-visible {
+  border-color: var(--mail-primary);
+  background: var(--mail-primary-soft, #eefbf5);
+  outline: none;
+}
+
+.auth__oauth-button--passkey {
+  font-weight: 500;
+}
+
+.auth__switch a.text-link {
+  margin-left: 4px;
+}

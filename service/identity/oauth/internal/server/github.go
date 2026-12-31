@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
+	gatewayauth "github.com/wujunhui99/agents_im/pkg/gateway/auth"
 	"github.com/wujunhui99/agents_im/pkg/observability"
 	"github.com/wujunhui99/agents_im/pkg/response"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/github"
@@ -52,12 +53,17 @@ func (s *Server) handleGitHubStart(w http.ResponseWriter, r *http.Request) {
 	if !s.githubReady(w) {
 		return
 	}
+	returnOrigin, ok := s.resolveReturnOrigin(r.URL.Query().Get("return_to"))
+	if !ok {
+		s.writeGitHubError(w, apperror.InvalidArgument("return_to is not allowed"))
+		return
+	}
 	state, err := github.NewState()
 	if err != nil {
 		s.writeGitHubError(w, apperror.Internal("github login could not start"))
 		return
 	}
-	if err := s.githubStates.PutState(r.Context(), state, github.StateTTL); err != nil {
+	if err := s.githubStates.PutState(r.Context(), state, github.StateData{ReturnOrigin: returnOrigin}, github.StateTTL); err != nil {
 		s.logGitHub(r.Context(), "store state: %v", err)
 		s.writeGitHubError(w, apperror.ServiceUnavailable("github login is temporarily unavailable"))
 		return
@@ -72,6 +78,7 @@ func (s *Server) handleGitHubStart(w http.ResponseWriter, r *http.Request) {
 		Name:     githubStateCookie,
 		Value:    state,
 		Path:     "/auth/github",
+		Domain:   gatewayauth.SessionCookieDomain(),
 		MaxAge:   int(github.StateTTL.Seconds()),
 		HttpOnly: true,
 		Secure:   requestIsHTTPS(r),
@@ -89,42 +96,44 @@ func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.URL.Query()
 	if query.Get("error") != "" {
+		returnOrigin := s.consumeGitHubReturnOrigin(r, query.Get("state"))
 		s.clearGitHubStateCookie(w, r)
-		s.redirectGitHubError(w, r, "access_denied")
+		s.redirectGitHubError(w, r, "access_denied", returnOrigin)
 		return
 	}
 	code := strings.TrimSpace(query.Get("code"))
 	state := strings.TrimSpace(query.Get("state"))
 	if code == "" || state == "" || len(code) > 512 || len(state) > 512 {
-		s.redirectGitHubError(w, r, "invalid_request")
+		s.redirectGitHubError(w, r, "invalid_request", "")
 		return
 	}
 	cookie, err := r.Cookie(githubStateCookie)
 	if err != nil || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(state)) != 1 {
-		s.redirectGitHubError(w, r, "invalid_state")
+		s.redirectGitHubError(w, r, "invalid_state", "")
 		return
 	}
-	consumed, err := s.githubStates.ConsumeState(r.Context(), state)
+	stateData, ok, err := s.githubStates.ConsumeState(r.Context(), state)
 	if err != nil {
 		s.logGitHub(r.Context(), "consume state: %v", err)
-		s.redirectGitHubError(w, r, "server_error")
+		s.redirectGitHubError(w, r, "server_error", "")
 		return
 	}
-	if !consumed {
-		s.redirectGitHubError(w, r, "invalid_state")
+	if !ok {
+		s.redirectGitHubError(w, r, "invalid_state", "")
 		return
 	}
 	s.clearGitHubStateCookie(w, r)
+	returnOrigin := stateData.ReturnOrigin
 
 	accessToken, err := s.github.Exchange(r.Context(), code)
 	if err != nil {
 		if errors.Is(err, github.ErrInvalidUser) {
 			s.logGitHub(r.Context(), "invalid authorization code: %v", err)
-			s.redirectGitHubError(w, r, "invalid_request")
+			s.redirectGitHubError(w, r, "invalid_request", returnOrigin)
 			return
 		}
 		s.logGitHub(r.Context(), "token exchange: %v", err)
-		s.redirectGitHubError(w, r, "github_unavailable")
+		s.redirectGitHubError(w, r, "github_unavailable", returnOrigin)
 		return
 	}
 	user, err := s.github.User(r.Context(), accessToken)
@@ -132,13 +141,13 @@ func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, github.ErrEmailUnverified):
 			s.logGitHub(r.Context(), "rejected github account without a verified primary email")
-			s.redirectGitHubError(w, r, "email_unverified")
+			s.redirectGitHubError(w, r, "email_unverified", returnOrigin)
 		case errors.Is(err, github.ErrInvalidUser):
 			s.logGitHub(r.Context(), "invalid github user response: %v", err)
-			s.redirectGitHubError(w, r, "invalid_token")
+			s.redirectGitHubError(w, r, "invalid_token", returnOrigin)
 		default:
 			s.logGitHub(r.Context(), "fetch user: %v", err)
-			s.redirectGitHubError(w, r, "github_unavailable")
+			s.redirectGitHubError(w, r, "github_unavailable", returnOrigin)
 		}
 		return
 	}
@@ -153,37 +162,40 @@ func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, errSocialEmailDomainBlocked) {
 			s.logGitHub(r.Context(), "blocked registration domain for github subject %q", user.Subject)
-			s.redirectGitHubError(w, r, "email_domain_blocked")
+			s.redirectGitHubError(w, r, "email_domain_blocked", returnOrigin)
 			return
 		}
 		if errors.Is(err, errSocialAccountLinked) || errors.Is(err, errSocialAccountKind) {
 			s.logGitHub(r.Context(), "account conflict for github subject %q: %v", user.Subject, err)
-			s.redirectGitHubError(w, r, "account_conflict")
+			s.redirectGitHubError(w, r, "account_conflict", returnOrigin)
 			return
 		}
 		s.logGitHub(r.Context(), "resolve account: %v", err)
-		s.redirectGitHubError(w, r, "login_failed")
+		s.redirectGitHubError(w, r, "login_failed", returnOrigin)
 		return
 	}
 
 	payload, err := s.issueSocialLogin(r.Context(), accountID, githubProvider, clientIP(r))
 	if err != nil {
 		s.logGitHub(r.Context(), "issue login for %s: %v", accountID, err)
-		s.redirectGitHubError(w, r, "login_failed")
+		s.redirectGitHubError(w, r, "login_failed", returnOrigin)
 		return
+	}
+	if !s.setSocialSessionCookie(w, payload) {
+		s.logGitHub(r.Context(), "login payload could not set session cookie for %s", accountID)
 	}
 	loginCode, err := github.NewLoginCode()
 	if err != nil {
-		s.redirectGitHubError(w, r, "server_error")
+		s.redirectGitHubError(w, r, "server_error", returnOrigin)
 		return
 	}
 	if err := s.githubStates.PutLoginCode(r.Context(), loginCode, payload, github.LoginCodeTTL); err != nil {
 		s.logGitHub(r.Context(), "store login code: %v", err)
-		s.redirectGitHubError(w, r, "server_error")
+		s.redirectGitHubError(w, r, "server_error", returnOrigin)
 		return
 	}
-	target := s.github.CompleteURL()
-	if target == nil {
+	target, err := s.socialCompleteURL(githubProvider, returnOrigin)
+	if err != nil || target == nil {
 		s.writeGitHubError(w, apperror.Internal("github login redirect is not configured"))
 		return
 	}
@@ -223,6 +235,10 @@ func (s *Server) handleGitHubExchange(w http.ResponseWriter, r *http.Request) {
 		s.writeGitHubError(w, apperror.Unauthenticated("login code is invalid or expired"))
 		return
 	}
+	if !s.setSocialSessionCookie(w, payload) {
+		s.writeGitHubError(w, apperror.Internal("login session could not be issued"))
+		return
+	}
 	response.WriteOK(w, json.RawMessage(payload))
 }
 
@@ -231,9 +247,9 @@ func (s *Server) writeGitHubError(w http.ResponseWriter, err error) {
 	response.WriteJSON(w, apperror.HTTPStatus(appErr), string(appErr.Code), appErr.Message, nil)
 }
 
-func (s *Server) redirectGitHubError(w http.ResponseWriter, r *http.Request, code string) {
-	target := s.github.CompleteURL()
-	if target == nil {
+func (s *Server) redirectGitHubError(w http.ResponseWriter, r *http.Request, code, returnOrigin string) {
+	target, err := s.socialCompleteURL(githubProvider, returnOrigin)
+	if err != nil || target == nil {
 		s.writeGitHubError(w, apperror.Internal("github login redirect is not configured"))
 		return
 	}
@@ -248,10 +264,29 @@ func (s *Server) clearGitHubStateCookie(w http.ResponseWriter, r *http.Request) 
 		Name:     githubStateCookie,
 		Value:    "",
 		Path:     "/auth/github",
+		Domain:   gatewayauth.SessionCookieDomain(),
 		MaxAge:   -1,
 		Expires:  time.Unix(1, 0),
 		HttpOnly: true,
 		Secure:   requestIsHTTPS(r),
 		SameSite: http.SameSiteLaxMode,
 	})
+}
+
+// consumeGitHubReturnOrigin best-effort consumes the stored state on an
+// authorization error so the browser returns to the origin that started it.
+func (s *Server) consumeGitHubReturnOrigin(r *http.Request, state string) string {
+	state = strings.TrimSpace(state)
+	if state == "" || len(state) > 512 {
+		return ""
+	}
+	cookie, err := r.Cookie(githubStateCookie)
+	if err != nil || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(state)) != 1 {
+		return ""
+	}
+	data, ok, err := s.githubStates.ConsumeState(r.Context(), state)
+	if err != nil || !ok {
+		return ""
+	}
+	return data.ReturnOrigin
 }

@@ -9,6 +9,13 @@ IssuerURL: http://127.0.0.1:8089
 ResourceURL: http://127.0.0.1:8090
 # 人类登录页所在 origin（本地 Vite）。/oauth/authorize 无 Cookie 时跳到这里。
 WebBaseURL: http://127.0.0.1:5173
+# mail-web 本地 origin（issue #730）：接受 return_to 并回到 mail-web 完成页。
+MailWebBaseURL: http://127.0.0.1:5174
+ExtraReturnOrigins:
+  - http://localhost:5173
+  - http://127.0.0.1:5173
+  - http://localhost:5174
+  - http://127.0.0.1:5174
 
 AccessTokenTTL: 3600
 RefreshTokenTTL: 2592000

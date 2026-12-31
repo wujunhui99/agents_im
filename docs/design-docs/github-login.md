@@ -288,5 +288,12 @@ complete 页成功/失败/缺 code 与错误文案。
   旧 `agtim.xyz` / `www.agtim.xyz` / `agenticim.xyz` / `www.agenticim.xyz` 只做 301 跳转。上线时需在 GitHub OAuth App
   把 Authorization callback URL 更新为 `https://agtim.io/auth/github/callback`
   （Homepage URL 同步为 `https://agtim.io`）。
+- **mail.agtim.io 返回（issue #730）**：GitHub OAuth App 只能登记一个
+  callback URL，仍为 `https://agtim.io/auth/github/callback`（无需新增）。
+  `/auth/github/start?return_to=...` 对 origin 做同样 allowlist 校验并存入
+  Redis state（`StateData.ReturnOrigin`），callback 重定向到
+  `<origin>/auth/github/complete?code=...`；mail-web 通过
+  `mail.agtim.io/auth/github/exchange` 交换 code。详见
+  [shared-login-sso.md](./shared-login-sso.md)。
 - **GitHub Enterprise**：provider 的 `AuthorizeURL` / `TokenURL` / `APIBaseURL`
   可覆盖；当前未从环境变量暴露，如需支持再补配置。

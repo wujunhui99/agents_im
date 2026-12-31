@@ -212,6 +212,7 @@ export function seedSession(session: MailSession = TEST_SESSION): void {
 
 export function resetTestEnvironment(): void {
   window.localStorage.clear();
+  document.cookie = 'agents_im_sso=; Max-Age=0; path=/';
   vi.unstubAllGlobals();
   window.history.replaceState(null, '', '/');
   document.body.style.overflow = '';

@@ -29,6 +29,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/auth/token"
 	appconfig "github.com/wujunhui99/agents_im/pkg/config"
+	gatewayauth "github.com/wujunhui99/agents_im/pkg/gateway/auth"
 	"github.com/wujunhui99/agents_im/pkg/health"
 	"github.com/wujunhui99/agents_im/pkg/middleware"
 	"github.com/wujunhui99/agents_im/pkg/observability"
@@ -49,6 +50,9 @@ func main() {
 func run(configFile string) {
 	observability.InstallRedactingLogger()
 	observability.StartPProfFromEnv("PPROF_ADDR")
+	if err := gatewayauth.ValidateSessionCookieConfig(); err != nil {
+		log.Fatalf("oauth session cookie config: %v", err)
+	}
 
 	var c config.Config
 	conf.MustLoad(configFile, &c, conf.UseEnv())

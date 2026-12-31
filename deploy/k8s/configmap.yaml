@@ -22,6 +22,12 @@ data:
   # Grafana 已移除（无日志 UI）；该变量仅为 tracing 关闭状态下的历史兼容，不会生成 trace 链接。
   # Per-environment exact browser origins. Gray/staging overlays should set their own comma-separated origins.
   GATEWAY_WS_ALLOWED_ORIGINS: "https://agtim.io"
+  # Shared browser session (issue #730): the HttpOnly agents_im_session cookie
+  # is scoped to agtim.io so agtim.io and mail.agtim.io share login state.
+  # api-gateway and oauth both read it; empty keeps host-only cookies (UAT).
+  SSO_COOKIE_DOMAIN: ".agtim.io"
+  # OAuth return_to allowlist includes MailWebBaseURL (mail-web completion page).
+  MAIL_WEB_BASE_URL: "https://mail.agtim.io"
   # Browser-native WebSocket uses /ws?token=[REDACTED] on the configured production origin.
   GATEWAY_WS_ALLOW_QUERY_TOKEN: "true"
   GATEWAY_WS_PING_INTERVAL_SECONDS: "30"
@@ -59,7 +65,8 @@ data:
   PASSKEY_ENABLED: "true"
   PASSKEY_RP_ID: "agtim.io"
   PASSKEY_RP_NAME: "Agents IM"
-  PASSKEY_ORIGINS: "https://agtim.io"
+  # Subdomains may also run the WebAuthn ceremony (issue #730 mail-web login).
+  PASSKEY_ORIGINS: "https://agtim.io,https://mail.agtim.io"
   PASSKEY_CHALLENGE_TTL: "5m"
   PASSKEY_REQUIRE_USER_VERIFICATION: "preferred"
   PASSKEY_RESIDENT_KEY: "preferred"

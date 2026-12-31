@@ -58,6 +58,7 @@
 - [email-verification-mail-service.md](./email-verification-mail-service.md)：注册邮箱验证码发信方案调研、DNS/SMTP 部署清单与 Auth 侧验证码约束
 - [drop-identifier.md](./drop-identifier.md)：去掉 identifier、email 成为唯一登录/唯一账号标识的影响分析、迁移、契约与回滚
 - [google-login.md](./google-login.md)：人类账号 Google OIDC 登录（Authorization Code + PKCE）、按 email 合并/建号、Agent 隔离、state/nonce/email_verified 安全约束与回滚（issue #704）
+- [shared-login-sso.md](./shared-login-sso.md)：agtim.io 与 mail.agtim.io 共享浏览器登录态（.agtim.io HttpOnly Cookie + SSO 标记 Cookie + /auth/session、/auth/logout）、mail-web Google/GitHub 与共享 Passkey 登录（issue #730）
 - [credit-custom-topup.md](./credit-custom-topup.md)：Credit 自定义 USD 金额充值 — 金额校验/整数分、Waffo `priceSnapshot` 证据、36 个月有效期、web 输入与重试（issue #704）
 - [github-login.md](./github-login.md)：人类账号 GitHub OAuth 2.0 登录（Authorization Code + state）、primary verified email 规则、与 Google 共用的账号合并规则、大陆出口代理与回滚（issue #704）
 - [passkey-login.md](./passkey-login.md)：Passkey/WebAuthn 登录 — RP 配置、服务端 challenge、discoverable 登录、多凭证管理、最后凭证保护、限流/统一失败/签名计数与回滚（`feat/passkey-login`）

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -26,9 +27,15 @@ const (
 // operations must be atomic (get-and-delete) so a replayed state/code fails.
 // GitHub does not need a nonce or PKCE verifier, so the state value itself is
 // the only server-side half of the flow.
+type StateData struct {
+	// ReturnOrigin is the validated web origin (main web or mail web) whose
+	// completion page receives the one-time login code (issue #730).
+	ReturnOrigin string `json:"return_origin,omitempty"`
+}
+
 type StateStore interface {
-	PutState(ctx context.Context, state string, ttl time.Duration) error
-	ConsumeState(ctx context.Context, state string) (bool, error)
+	PutState(ctx context.Context, state string, data StateData, ttl time.Duration) error
+	ConsumeState(ctx context.Context, state string) (StateData, bool, error)
 
 	PutLoginCode(ctx context.Context, code string, payload []byte, ttl time.Duration) error
 	ConsumeLoginCode(ctx context.Context, code string) ([]byte, bool, error)
@@ -44,28 +51,36 @@ func NewRedisStateStore(client *redis.Client) *RedisStateStore {
 	return &RedisStateStore{client: client}
 }
 
-func (s *RedisStateStore) PutState(ctx context.Context, state string, ttl time.Duration) error {
+func (s *RedisStateStore) PutState(ctx context.Context, state string, data StateData, ttl time.Duration) error {
 	if s == nil || s.client == nil {
 		return errors.New("github oauth: redis client is required")
 	}
-	if err := s.client.Set(ctx, stateKeyPrefix+state, "1", ttl).Err(); err != nil {
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return fmt.Errorf("github oauth: encode login state: %w", err)
+	}
+	if err := s.client.Set(ctx, stateKeyPrefix+state, raw, ttl).Err(); err != nil {
 		return fmt.Errorf("github oauth: store login state: %w", err)
 	}
 	return nil
 }
 
-func (s *RedisStateStore) ConsumeState(ctx context.Context, state string) (bool, error) {
+func (s *RedisStateStore) ConsumeState(ctx context.Context, state string) (StateData, bool, error) {
 	if s == nil || s.client == nil {
-		return false, errors.New("github oauth: redis client is required")
+		return StateData{}, false, errors.New("github oauth: redis client is required")
 	}
-	_, err := s.client.GetDel(ctx, stateKeyPrefix+state).Result()
+	raw, err := s.client.GetDel(ctx, stateKeyPrefix+state).Bytes()
 	if errors.Is(err, redis.Nil) {
-		return false, nil
+		return StateData{}, false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("github oauth: consume login state: %w", err)
+		return StateData{}, false, fmt.Errorf("github oauth: consume login state: %w", err)
 	}
-	return true, nil
+	var data StateData
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return StateData{}, false, fmt.Errorf("github oauth: decode login state: %w", err)
+	}
+	return data, true, nil
 }
 
 func (s *RedisStateStore) PutLoginCode(ctx context.Context, code string, payload []byte, ttl time.Duration) error {

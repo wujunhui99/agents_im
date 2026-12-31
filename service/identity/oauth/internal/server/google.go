@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
+	gatewayauth "github.com/wujunhui99/agents_im/pkg/gateway/auth"
 	"github.com/wujunhui99/agents_im/pkg/observability"
 	"github.com/wujunhui99/agents_im/pkg/response"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/google"
@@ -70,6 +71,11 @@ func (s *Server) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
 	if !s.googleReady(w) {
 		return
 	}
+	returnOrigin, ok := s.resolveReturnOrigin(r.URL.Query().Get("return_to"))
+	if !ok {
+		s.writeGoogleError(w, apperror.InvalidArgument("return_to is not allowed"))
+		return
+	}
 	state, err := google.NewState()
 	if err != nil {
 		s.writeGoogleError(w, apperror.Internal("google login could not start"))
@@ -88,6 +94,7 @@ func (s *Server) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
 	if err := s.googleStates.PutState(r.Context(), state, google.LoginState{
 		Nonce:        nonce,
 		CodeVerifier: verifier,
+		ReturnOrigin: returnOrigin,
 	}, google.StateTTL); err != nil {
 		// Keep the internal error in the log (trace_id ties it to the response)
 		// but classify the failure for the client. A Redis outage is a different
@@ -109,6 +116,7 @@ func (s *Server) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
 		Name:     googleStateCookie,
 		Value:    state,
 		Path:     "/auth/google",
+		Domain:   gatewayauth.SessionCookieDomain(),
 		MaxAge:   int(google.StateTTL.Seconds()),
 		HttpOnly: true,
 		Secure:   requestIsHTTPS(r),
@@ -126,45 +134,47 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.URL.Query()
 	if query.Get("error") != "" {
+		returnOrigin := s.consumeGoogleReturnOrigin(r, query.Get("state"))
 		s.clearGoogleStateCookie(w, r)
-		s.redirectGoogleError(w, r, "access_denied")
+		s.redirectGoogleError(w, r, "access_denied", returnOrigin)
 		return
 	}
 	code := strings.TrimSpace(query.Get("code"))
 	state := strings.TrimSpace(query.Get("state"))
 	if code == "" || state == "" || len(code) > 512 || len(state) > 512 {
-		s.redirectGoogleError(w, r, "invalid_request")
+		s.redirectGoogleError(w, r, "invalid_request", "")
 		return
 	}
 	cookie, err := r.Cookie(googleStateCookie)
 	if err != nil || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(state)) != 1 {
-		s.redirectGoogleError(w, r, "invalid_state")
+		s.redirectGoogleError(w, r, "invalid_state", "")
 		return
 	}
 	loginState, ok, err := s.googleStates.ConsumeState(r.Context(), state)
 	if err != nil {
 		s.logger.Printf("google oauth: consume state: %v", err)
-		s.redirectGoogleError(w, r, "server_error")
+		s.redirectGoogleError(w, r, "server_error", "")
 		return
 	}
 	if !ok {
-		s.redirectGoogleError(w, r, "invalid_state")
+		s.redirectGoogleError(w, r, "invalid_state", "")
 		return
 	}
 	s.clearGoogleStateCookie(w, r)
+	returnOrigin := loginState.ReturnOrigin
 
 	claims, err := s.google.Exchange(r.Context(), code, loginState.CodeVerifier, loginState.Nonce)
 	if err != nil {
 		switch {
 		case errors.Is(err, google.ErrEmailUnverified):
 			s.logger.Printf("google oauth: rejected unverified google email")
-			s.redirectGoogleError(w, r, "email_unverified")
+			s.redirectGoogleError(w, r, "email_unverified", returnOrigin)
 		case errors.Is(err, google.ErrInvalidIDToken):
 			s.logger.Printf("google oauth: invalid id token: %v", err)
-			s.redirectGoogleError(w, r, "invalid_token")
+			s.redirectGoogleError(w, r, "invalid_token", returnOrigin)
 		default:
 			s.logger.Printf("google oauth: token exchange: %v", err)
-			s.redirectGoogleError(w, r, "google_unavailable")
+			s.redirectGoogleError(w, r, "google_unavailable", returnOrigin)
 		}
 		return
 	}
@@ -179,36 +189,39 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, errSocialEmailDomainBlocked) {
 			s.logger.Printf("google oauth: blocked registration domain for google subject %q", claims.Subject)
-			s.redirectGoogleError(w, r, "email_domain_blocked")
+			s.redirectGoogleError(w, r, "email_domain_blocked", returnOrigin)
 			return
 		}
 		if errors.Is(err, errSocialAccountLinked) || errors.Is(err, errSocialAccountKind) {
 			s.logger.Printf("google oauth: account conflict for google subject %q: %v", claims.Subject, err)
-			s.redirectGoogleError(w, r, "account_conflict")
+			s.redirectGoogleError(w, r, "account_conflict", returnOrigin)
 			return
 		}
 		s.logger.Printf("google oauth: resolve account: %v", err)
-		s.redirectGoogleError(w, r, "login_failed")
+		s.redirectGoogleError(w, r, "login_failed", returnOrigin)
 		return
 	}
 
 	payload, err := s.issueSocialLogin(r.Context(), accountID, googleProvider, clientIP(r))
 	if err != nil {
 		s.logger.Printf("google oauth: issue login for %s: %v", accountID, err)
-		s.redirectGoogleError(w, r, "login_failed")
+		s.redirectGoogleError(w, r, "login_failed", returnOrigin)
 		return
+	}
+	if !s.setSocialSessionCookie(w, payload) {
+		s.logger.Printf("google oauth: login payload could not set session cookie for %s", accountID)
 	}
 	loginCode, err := google.NewLoginCode()
 	if err != nil {
-		s.redirectGoogleError(w, r, "server_error")
+		s.redirectGoogleError(w, r, "server_error", returnOrigin)
 		return
 	}
 	if err := s.googleStates.PutLoginCode(r.Context(), loginCode, payload, google.LoginCodeTTL); err != nil {
 		s.logger.Printf("google oauth: store login code: %v", err)
-		s.redirectGoogleError(w, r, "server_error")
+		s.redirectGoogleError(w, r, "server_error", returnOrigin)
 		return
 	}
-	target, err := s.googleCompleteURL()
+	target, err := s.socialCompleteURL(googleProvider, returnOrigin)
 	if err != nil {
 		s.logger.Printf("google oauth: complete url: %v", err)
 		s.writeGoogleError(w, apperror.Internal("google login redirect is not configured"))
@@ -250,6 +263,10 @@ func (s *Server) handleGoogleExchange(w http.ResponseWriter, r *http.Request) {
 		s.writeGoogleError(w, apperror.Unauthenticated("login code is invalid or expired"))
 		return
 	}
+	if !s.setSocialSessionCookie(w, payload) {
+		s.writeGoogleError(w, apperror.Internal("login session could not be issued"))
+		return
+	}
 	response.WriteOK(w, json.RawMessage(payload))
 }
 
@@ -258,8 +275,8 @@ func (s *Server) writeGoogleError(w http.ResponseWriter, err error) {
 	response.WriteJSON(w, apperror.HTTPStatus(appErr), string(appErr.Code), appErr.Message, nil)
 }
 
-func (s *Server) redirectGoogleError(w http.ResponseWriter, r *http.Request, code string) {
-	target, err := s.googleCompleteURL()
+func (s *Server) redirectGoogleError(w http.ResponseWriter, r *http.Request, code, returnOrigin string) {
+	target, err := s.socialCompleteURL(googleProvider, returnOrigin)
 	if err != nil {
 		s.writeGoogleError(w, apperror.Internal("google login redirect is not configured"))
 		return
@@ -287,10 +304,30 @@ func (s *Server) clearGoogleStateCookie(w http.ResponseWriter, r *http.Request) 
 		Name:     googleStateCookie,
 		Value:    "",
 		Path:     "/auth/google",
+		Domain:   gatewayauth.SessionCookieDomain(),
 		MaxAge:   -1,
 		Expires:  time.Unix(1, 0),
 		HttpOnly: true,
 		Secure:   requestIsHTTPS(r),
 		SameSite: http.SameSiteLaxMode,
 	})
+}
+
+// consumeGoogleReturnOrigin best-effort consumes the stored state on an
+// authorization error so the browser returns to the same origin that started
+// the login. A missing/mismatched cookie yields the default completion page.
+func (s *Server) consumeGoogleReturnOrigin(r *http.Request, state string) string {
+	state = strings.TrimSpace(state)
+	if state == "" || len(state) > 512 {
+		return ""
+	}
+	cookie, err := r.Cookie(googleStateCookie)
+	if err != nil || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(state)) != 1 {
+		return ""
+	}
+	loginState, ok, err := s.googleStates.ConsumeState(r.Context(), state)
+	if err != nil || !ok {
+		return ""
+	}
+	return loginState.ReturnOrigin
 }
