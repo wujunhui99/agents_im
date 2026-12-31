@@ -47,6 +47,7 @@ export const zhCN = {
   'auth.admin.kicker': 'Agents IM Admin',
   'auth.login.title': '登录 Agents IM',
   'auth.hero.description': '安全登录，继续与联系人和 Agent 对话。',
+  'auth.public.plansLink': '查看套餐与包含的功能',
   'auth.register.title': '注册 Agents IM',
   'auth.admin.title': '登录 Agents IM Admin',
   'auth.admin.prompt': '请使用管理员账号登录管理后台',
@@ -878,7 +879,7 @@ export const zhCN = {
   'auth.legal.pricing': '套餐价格',
   'auth.legal.terms': '服务条款',
   'auth.legal.privacy': '隐私政策',
-  'auth.legal.support': '技术支持',
+  'auth.legal.support': 'support@agtim.io',
 } as const;
 
 export type TranslationKey = keyof typeof zhCN;

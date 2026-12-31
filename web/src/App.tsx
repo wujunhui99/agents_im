@@ -966,6 +966,15 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
             {adminMode ? null : (
               <p className="auth-hint auth-hero-description">{t('auth.hero.description')}</p>
             )}
+            {adminMode ? null : (
+              <p className="auth-hint auth-public-links">
+                <a href="/pricing.html" target="_blank" rel="noreferrer">
+                  {t('auth.public.plansLink')}
+                </a>
+                {' · '}
+                <a href="mailto:support@agtim.io">support@agtim.io</a>
+              </p>
+            )}
           </div>
         </div>
 

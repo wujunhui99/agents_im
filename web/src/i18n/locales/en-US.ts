@@ -45,6 +45,7 @@ export const enUS = {
   'auth.admin.kicker': 'Agents IM Admin',
   'auth.login.title': 'Sign in to Agents IM',
   'auth.hero.description': 'Sign in securely to keep chatting with your contacts and agents.',
+  'auth.public.plansLink': 'See plans and included features',
   'auth.register.title': 'Create an Agents IM account',
   'auth.admin.title': 'Sign in to Agents IM Admin',
   'auth.admin.prompt': 'Sign in with an administrator account to open the console',
@@ -876,5 +877,5 @@ export const enUS = {
   'auth.legal.pricing': 'Pricing',
   'auth.legal.terms': 'Terms',
   'auth.legal.privacy': 'Privacy',
-  'auth.legal.support': 'Support',
+  'auth.legal.support': 'support@agtim.io',
 } satisfies TranslationCatalog;
