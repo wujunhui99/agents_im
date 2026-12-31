@@ -1100,22 +1100,22 @@
   }
 }
 
-/* ── Account & security ─────────────────────────────────────────────────── */
+/* ── Me page cards (shared layout) ──────────────────────────────────────── */
 
-.account-security-card {
+.me-card {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
   padding: var(--space-4);
 }
 
-.account-security-header {
+.me-card-header {
   display: flex;
   align-items: flex-start;
   gap: var(--space-3);
 }
 
-.account-security-icon {
+.me-card-icon {
   width: 40px;
   height: 40px;
   flex: 0 0 auto;
@@ -1126,18 +1126,33 @@
   background: var(--md-sys-color-primary-container);
 }
 
-.account-security-header h2 {
+.me-card-header h2 {
   margin: 0;
   color: var(--md-sys-color-on-surface);
   font-size: var(--md-type-size-18);
   font-weight: var(--md-type-weight-semibold);
 }
 
-.account-security-header p {
+.me-card-header p {
   margin: var(--space-1) 0 0;
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--md-type-size-12);
+  line-height: 1.5;
 }
+
+.me-card-status {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-14);
+}
+
+@media (max-width: 480px) {
+  .me-card {
+    padding: var(--space-3);
+  }
+}
+
+/* ── Account & security ─────────────────────────────────────────────────── */
 
 .account-security-list {
   display: flex;
@@ -1225,44 +1240,6 @@
   margin-bottom: var(--space-2);
 }
 
-.my-agents-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  padding: var(--space-4);
-}
-
-.my-agents-header {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-}
-
-.my-agents-icon {
-  width: 40px;
-  height: 40px;
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  border-radius: var(--radius-md);
-  color: var(--md-sys-color-primary);
-  background: var(--md-sys-color-primary-container);
-}
-
-.my-agents-header h2 {
-  margin: 0;
-  color: var(--md-sys-color-on-surface);
-  font-size: var(--md-type-size-18);
-  font-weight: var(--md-type-weight-semibold);
-}
-
-.my-agents-header p {
-  margin: var(--space-1) 0 0;
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--md-type-size-12);
-  line-height: 1.5;
-}
-
 .my-agents-quota {
   display: grid;
   gap: var(--space-2);
@@ -1287,12 +1264,6 @@
   border-radius: inherit;
   background: var(--md-sys-color-primary);
   transition: width 160ms ease;
-}
-
-.my-agents-status {
-  margin: 0;
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--md-type-size-14);
 }
 
 .my-agents-list {
@@ -1445,11 +1416,79 @@
   gap: var(--space-2);
 }
 
+/* ── Agent friend approvals ─────────────────────────────────────────────── */
+
+.agent-approvals-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-approvals-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid rgba(113, 122, 117, 0.14);
+}
+
+.agent-approvals-item:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.agent-approvals-item:last-child {
+  padding-bottom: 0;
+}
+
+.agent-approvals-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.agent-approvals-copy strong {
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-type-size-14);
+  font-weight: var(--md-type-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.agent-approvals-copy code {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-12);
+  overflow-wrap: anywhere;
+}
+
+.agent-approvals-copy p {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-12);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.agent-approvals-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: var(--space-2);
+}
+
 @media (max-width: 480px) {
-  .my-agents-card {
-    padding: var(--space-3);
+  .agent-approvals-item {
+    align-items: stretch;
+    flex-direction: column;
   }
 
+  .agent-approvals-actions {
+    justify-content: flex-end;
+  }
+}
+
+@media (max-width: 480px) {
   .my-agents-item-heading {
     align-items: flex-start;
   }

@@ -75,8 +75,17 @@ describe('AgentFriendApprovalsCard', () => {
     expect(screen.getByText('Peer Agent 想添加 My Agent 为好友')).toBeInTheDocument();
   });
 
-  it('shows an empty state', async () => {
+  it('shows a concise empty state without the long helper copy', async () => {
     renderCard(makeApi({ listAgentFriendRequests: vi.fn(async () => ({ requests: [] })) }));
-    expect(await screen.findByText('没有待审批的 Agent 好友请求')).toBeInTheDocument();
+    expect(await screen.findByText('暂无待审批')).toBeInTheDocument();
+    expect(screen.queryByText('其他所有者名下的 Agent 向你的 Agent 发起好友请求时，需要你批准后才会成为好友并可私聊。')).not.toBeInTheDocument();
+  });
+
+  it('keeps the shared card layout and a distinct friend-approval icon', () => {
+    const { container } = renderCard(makeApi({ listAgentFriendRequests: vi.fn(async () => ({ requests: [] })) }));
+    const card = screen.getByRole('region', { name: 'Agent 好友审批' });
+    expect(card).toHaveClass('me-card');
+    expect(container.querySelector('.me-card-icon .lucide-user-check')).toBeInTheDocument();
+    expect(container.querySelector('.lucide-shield-check')).not.toBeInTheDocument();
   });
 });

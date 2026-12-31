@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ShieldCheck } from 'lucide-react';
+import { UserCheck } from 'lucide-react';
 import { createApiClient } from '../api/client';
 import {
   createAgentApprovalsApi,
@@ -10,6 +10,7 @@ import { readStoredSession } from '../auth/session';
 import { useI18n } from '../i18n';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
+import { ErrorState } from './ui/ErrorState';
 
 type AgentFriendApprovalsCardProps = {
   api?: AgentApprovalsApi;
@@ -91,30 +92,29 @@ export function AgentFriendApprovalsCard({ api }: AgentFriendApprovalsCardProps)
   }
 
   return (
-    <Card className="agent-approvals-card" variant="elevated" ariaLabel={t('me.approvals.title')}>
-      <header className="my-agents-header">
-        <span className="my-agents-icon" aria-hidden="true">
-          <ShieldCheck size={20} />
+    <Card className="agent-approvals-card me-card" variant="elevated" ariaLabel={t('me.approvals.title')}>
+      <header className="me-card-header">
+        <span className="me-card-icon" aria-hidden="true">
+          <UserCheck size={20} />
         </span>
         <div>
           <h2>{t('me.approvals.title')}</h2>
-          <p>{t('me.approvals.helper')}</p>
         </div>
       </header>
 
       {loading ? (
-        <p className="my-agents-status" role="status">
+        <p className="me-card-status" role="status">
           {t('me.approvals.loading')}
         </p>
       ) : error && requests.length === 0 ? (
-        <div className="form-error" role="alert">
-          <p>{error}</p>
-          <Button variant="outlined" size="small" onClick={() => setReloadKey((current) => current + 1)}>
-            {t('me.approvals.retry')}
-          </Button>
-        </div>
+        <ErrorState
+          title={t('me.approvals.loadFailed')}
+          description={error}
+          retryLabel={t('me.approvals.retry')}
+          onRetry={() => setReloadKey((current) => current + 1)}
+        />
       ) : requests.length === 0 ? (
-        <p className="my-agents-status">{t('me.approvals.empty')}</p>
+        <p className="me-card-status">{t('me.approvals.empty')}</p>
       ) : (
         <ul className="agent-approvals-list" aria-label={t('me.approvals.listAria')}>
           {requests.map((request) => {
@@ -161,7 +161,7 @@ export function AgentFriendApprovalsCard({ api }: AgentFriendApprovalsCardProps)
         </p>
       ) : null}
       {message ? (
-        <p className="my-agents-status" role="status">
+        <p className="me-card-status" role="status">
           {message}
         </p>
       ) : null}

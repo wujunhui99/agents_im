@@ -51,6 +51,10 @@
 - **国家或地区**：可搜索下拉 `RegionSelect`，选项为 ISO 3166-1 alpha-2 全集（249 个，含 `AQ` 南极洲），展示名由 `Intl.DisplayNames(locale, { type: 'region' })` 本地化，搜索同时匹配代码、中文名和英文名。选择后存 ISO 代码（如 `CN`、`AQ`）；后端 `profiles.region` 仍是 text，历史自由文本（如 `Shanghai`）原样展示并保留，不会被清空，前端只负责代码规范化。清空通过「未设置」选项或清除按钮完成。
 - 字段文案全部走 i18n（`me.gender.*`、`me.birthDate.*`、`me.region.*`），不在组件里硬编码中文。
 
+## 我的页卡片
+
+「我的 Agents」「Agent 好友审批」「账号与安全」统一使用 `web/src/styles/profile.css` 的共享 `me-card` / `me-card-header` / `me-card-icon` / `me-card-status` 布局类：一致的卡片内边距（窄屏 12px，其他 16px）、标题字号与 40px 图标容器，各卡片只在专属类里写列表、配额、安装提示等差异样式。Agent 好友审批不显示常驻长说明，无请求时只展示一行简短空状态；其标题图标使用 `UserCheck`，与账号与安全的 `ShieldCheck` 区分。
+
 ## 路由与信息架构
 
 - SPA 路由由 `web/src/app/routing.ts` 统一解析，URL 是当前页面的唯一事实源（刷新/深链/浏览器返回一致）：

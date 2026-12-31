@@ -283,9 +283,9 @@ export function MePage({
       <MyAgentsCard api={myAgentsApi} />
       <AgentFriendApprovalsCard api={agentApprovalsApi} />
 
-      <Card className="account-security-card" variant="elevated">
-        <header className="account-security-header">
-          <span className="account-security-icon" aria-hidden="true">
+      <Card className="account-security-card me-card" variant="elevated">
+        <header className="me-card-header">
+          <span className="me-card-icon" aria-hidden="true">
             <ShieldCheck size={20} />
           </span>
           <div>
