@@ -859,13 +859,13 @@ assert_present "-qF" deploy/web/nginx.conf -- \
   "server_name agtim.io _;" "server_name mail.agtim.io;" "root /usr/share/nginx/mail;" \
   "server_name console.agtim.io;" "root /usr/share/nginx/console;" \
   "location = /admin" "return 301 https://console.agtim.io/;" \
-  "location ^~ /auth/google" "location ^~ /auth/github" \
+  "location ^~ /c/auth/google" "location ^~ /c/auth/github" \
   "server_name agtim.xyz www.agtim.xyz agenticim.xyz www.agenticim.xyz;" "return 301 https://agtim.io\$request_uri;"
 assert_present "-qF" web/nginx/default.conf -- \
   "server_name agtim.io _;" "server_name mail.agtim.io;" "root /usr/share/nginx/mail;" \
   "server_name console.agtim.io;" "root /usr/share/nginx/console;" \
   "location = /admin" "return 301 https://console.agtim.io/;" \
-  "location ^~ /auth/google" "location ^~ /auth/github" \
+  "location ^~ /c/auth/google" "location ^~ /c/auth/github" \
   "server_name agtim.xyz www.agtim.xyz agenticim.xyz www.agenticim.xyz;" "return 301 https://agtim.io\$request_uri;"
 # Creem/payment review requires the public pricing, terms, and privacy pages to
 # be readable without an account, including extensionless links. The nginx
@@ -958,7 +958,7 @@ auth = card.get("authentication") or {}
 if auth.get("authorizationServers") != ["https://agtim.io"]:
     print("web/public/.well-known/mcp.json: authorizationServers must be ['https://agtim.io']", file=sys.stderr)
     sys.exit(1)
-if auth.get("tokenEndpoint") != "https://agtim.io/oauth/token":
+if auth.get("tokenEndpoint") != "https://agtim.io/c/auth/oauth/token":
     print("web/public/.well-known/mcp.json: tokenEndpoint must use https://agtim.io", file=sys.stderr)
     sys.exit(1)
 if auth.get("protectedResourceMetadata") != "https://agtim.io/.well-known/oauth-protected-resource":
@@ -979,7 +979,7 @@ if "https://agtim.io/server.json" in llms or "MCP Registry" in llms:
     print("web/public/llms.txt: official MCP Registry manifest reference must be removed", file=sys.stderr)
     sys.exit(1)
 integrations = Path("mail-web/src/pages/IntegrationsPage.tsx").read_text(encoding="utf-8")
-for needle in ("https://mail.agtim.io/mcp", "https://agtim.io/api/mail/v1"):
+for needle in ("https://mail.agtim.io/mcp", "https://agtim.io/agent/mailbox/v1"):
     if needle not in integrations:
         print(f"mail-web/src/pages/IntegrationsPage.tsx: missing {needle}", file=sys.stderr)
         sys.exit(1)
@@ -1152,7 +1152,7 @@ if missing_skill_tools:
 for needle in (
     "https://agtim.io/mcp",
     "https://mail.agtim.io/mcp",
-    "https://agtim.io/oauth/token",
+    "https://agtim.io/c/auth/oauth/token",
     "https://agtim.io/.well-known/mcp.json",
     "https://mail.agtim.io/.well-known/mcp.json",
     "https://mail.agtim.io/mcp-email.md",
@@ -1170,7 +1170,7 @@ for needle in (
     "https://mail.agtim.io/mcp",
     "https://mail.agtim.io/mcp-email.html",
     "https://mail.agtim.io/.well-known/mcp.json",
-    "https://agtim.io/api/mail/v1",
+    "https://agtim.io/agent/mailbox/v1",
     "mcp:mail.read",
     "mcp:mail.write",
     "inbound-only",

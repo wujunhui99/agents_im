@@ -43,7 +43,7 @@ RUN sed -i 's#dl-cdn.alpinelinux.org#mirrors.aliyun.com#g' /etc/apk/repositories
 WORKDIR /app
 COPY --from=backend-builder /out/service /app/service
 COPY etc /app/etc
-EXPOSE 8080 8081 8082 8083 8084 8085 8086 8088 8089 8090 8091 8092 8790 9090 9091 9092 9093 9094 9095 9097 9098 9099 9100
+EXPOSE 8080 8081 8082 8083 8084 8085 8086 8088 8089 8090 8091 8092 8788 9090 9091 9092 9093 9094 9095 9097 9098 9099 9100
 ENTRYPOINT ["/app/service"]
 
 FROM node:22-alpine AS web-builder
@@ -51,7 +51,7 @@ WORKDIR /src/web
 COPY web/package*.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
 COPY web ./
-ARG VITE_API_BASE_URL=/api
+ARG VITE_API_BASE_URL=
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 ARG WEB_ASSET_BASE=/
 ENV WEB_ASSET_BASE=$WEB_ASSET_BASE
@@ -62,7 +62,7 @@ WORKDIR /src/mail-web
 COPY mail-web/package*.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
 COPY mail-web ./
-ARG VITE_API_BASE_URL=/api
+ARG VITE_API_BASE_URL=
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 RUN npm run build
 
@@ -71,7 +71,7 @@ WORKDIR /src/console-web
 COPY console-web/package*.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
 COPY console-web ./
-ARG VITE_API_BASE_URL=/api
+ARG VITE_API_BASE_URL=
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 RUN npm run build
 
