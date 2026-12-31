@@ -71,6 +71,9 @@ export function describeClaimError(error: unknown): string {
     return '这个邮箱前缀已被占用，请换一个前缀试试。';
   }
   if (code === 'INVALID_ARGUMENT') {
+    if (api.message?.toLowerCase().includes('prefix is reserved')) {
+      return '这个前缀是系统保留名称，请换一个。';
+    }
     return '邮箱前缀不符合规则，请检查后重试。';
   }
   return api.message?.trim() || '领取失败，请稍后重试。';

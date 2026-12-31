@@ -101,11 +101,6 @@ describe('mailboxes page', () => {
     expect(await screen.findByText('邮箱前缀长度需为 3–32 个字符。')).toBeInTheDocument();
 
     await user.clear(input);
-    await user.type(input, 'admin');
-    await user.click(screen.getByRole('button', { name: '领取邮箱' }));
-    expect(await screen.findByText('这个前缀是系统保留名称，请换一个。')).toBeInTheDocument();
-
-    await user.clear(input);
     await user.type(input, 'bad..name');
     await user.click(screen.getByRole('button', { name: '领取邮箱' }));
     expect(await screen.findByText('邮箱前缀不能包含连续的点（..）。')).toBeInTheDocument();
@@ -119,6 +114,21 @@ describe('mailboxes page', () => {
       ([url, init]) => String(url) === '/api/mail/agents/' + TEST_AGENT.agent_id + '/mailboxes' && init?.method === 'POST',
     );
     expect(claimCalls).toHaveLength(0);
+  });
+
+  it('shows a friendly reserved-prefix error returned by the server', async () => {
+    const user = userEvent.setup();
+    seedSession();
+    installFetch(
+      summaryRoutes({
+        [agentMailboxesKey]: fail(400, 'INVALID_ARGUMENT', 'prefix is reserved'),
+      }),
+    );
+    renderAppAt('/mailboxes');
+    await waitForClaimForm();
+    await user.type(screen.getByLabelText('邮箱前缀'), 'admin');
+    await user.click(screen.getByRole('button', { name: '领取邮箱' }));
+    expect(await screen.findByText('这个前缀是系统保留名称，请换一个。')).toBeInTheDocument();
   });
 
   it('shows a friendly prefix-taken error from the server', async () => {

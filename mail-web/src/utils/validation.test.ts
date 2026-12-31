@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import validationSource from './validation.ts?raw';
 import { isValidEmail, validateMailboxPrefix } from './validation';
 
 describe('validateMailboxPrefix', () => {
@@ -28,9 +29,16 @@ describe('validateMailboxPrefix', () => {
     expect(validateMailboxPrefix('ab..c')).toMatch(/连续的点/);
   });
 
-  it('rejects reserved names', () => {
-    for (const prefix of ['admin', 'postmaster', 'no-reply', 'api', 'mcp']) {
-      expect(validateMailboxPrefix(prefix), prefix).toMatch(/保留名称/);
+  it('leaves reserved-name rejection to the server', () => {
+    for (const prefix of ['admin', 'administrator', 'support', 'abuse', 'postmaster', 'no-reply', 'api', 'mcp']) {
+      expect(validateMailboxPrefix(prefix), prefix).toBeNull();
+    }
+  });
+
+  it('does not embed a reserved-prefix list in client code', () => {
+    expect(validationSource).not.toContain('RESERVED_MAILBOX_PREFIXES');
+    for (const name of ['abuse', 'postmaster', 'administrator', 'mailer-daemon', 'noreply', 'no-reply']) {
+      expect(validationSource, name).not.toContain(`'${name}'`);
     }
   });
 });

@@ -1,36 +1,9 @@
-export const RESERVED_MAILBOX_PREFIXES: ReadonlySet<string> = new Set([
-  'postmaster',
-  'hostmaster',
-  'webmaster',
-  'admin',
-  'administrator',
-  'root',
-  'abuse',
-  'security',
-  'mailer-daemon',
-  'noreply',
-  'no-reply',
-  'support',
-  'billing',
-  'api',
-  'www',
-  'mail',
-  'smtp',
-  'imap',
-  'pop',
-  'pop3',
-  'system',
-  'mcp',
-  'agent',
-  'agents',
-  'privacy',
-  'legal',
-]);
-
 /**
- * Client-side mirror of the mailbox prefix rules. Returns a Chinese error
- * message, or null when the prefix is acceptable. The backend remains the
- * source of truth (ALREADY_EXISTS / INVALID_ARGUMENT).
+ * Client-side format validation only. Reserved-prefix rules are enforced by
+ * the mailbox service so the private anti-abuse list is never shipped in the
+ * public browser bundle. Returns a Chinese error message, or null when the
+ * format is acceptable. The backend remains the source of truth
+ * (ALREADY_EXISTS / INVALID_ARGUMENT).
  */
 export function validateMailboxPrefix(prefix: string): string | null {
   if (!prefix) {
@@ -53,9 +26,6 @@ export function validateMailboxPrefix(prefix: string): string | null {
   }
   if (prefix.includes('..')) {
     return '邮箱前缀不能包含连续的点（..）。';
-  }
-  if (RESERVED_MAILBOX_PREFIXES.has(prefix)) {
-    return '这个前缀是系统保留名称，请换一个。';
   }
   return null;
 }
