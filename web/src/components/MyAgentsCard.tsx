@@ -245,9 +245,9 @@ export function MyAgentsCard({ api }: MyAgentsCardProps) {
   }
 
   return (
-    <Card className="my-agents-card" variant="elevated" ariaLabel={t('me.agents.title')}>
-      <header className="my-agents-header">
-        <span className="my-agents-icon" aria-hidden="true">
+    <Card className="my-agents-card me-card" variant="elevated" ariaLabel={t('me.agents.title')}>
+      <header className="me-card-header">
+        <span className="me-card-icon" aria-hidden="true">
           <Bot size={20} />
         </span>
         <div>
@@ -271,7 +271,7 @@ export function MyAgentsCard({ api }: MyAgentsCardProps) {
       </div>
 
       {loading ? (
-        <p className="my-agents-status" role="status">
+        <p className="me-card-status" role="status">
           {t('me.agents.loading')}
         </p>
       ) : error ? (
