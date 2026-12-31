@@ -1,12 +1,30 @@
 package config
 
 import (
+	"fmt"
+
 	appconfig "github.com/wujunhui99/agents_im/pkg/config"
 	"github.com/zeromicro/go-zero/zrpc"
 )
 
+// DefaultHTTPPort is the domain HTTP API port used when HTTPPort is omitted.
+const DefaultHTTPPort = 8094
+
 type Config struct {
 	zrpc.RpcServerConf
+	// HTTPPort is the port of the messages domain HTTP API (listens on
+	// 0.0.0.0:<HTTPPort>). 0 uses DefaultHTTPPort (8094). The edge gateway is
+	// the only public ingress and proxies to this listener after authn/z.
+	HTTPPort int `json:",optional"`
+	// MsgRPC is the messages gRPC client used by the moved HTTP BFF handlers.
+	// In-cluster it points back at this same service's gRPC listener.
+	MsgRPC zrpc.RpcClientConf `json:",optional"`
+	// AdminRPC is the admin gRPC client used by the feedback HTTP endpoint
+	// (feedback data is owned by admin-rpc).
+	AdminRPC zrpc.RpcClientConf `json:",optional"`
+	// UserRPC is the identity gRPC client used by the paired-Agent HTTP
+	// endpoints (user lookup + owned-agent resolution).
+	UserRPC zrpc.RpcClientConf `json:",optional"`
 	// messages 数据层走 goctl model（Postgres-only），不再支持 memory driver。
 	// tracing 用 go-zero 自带 Telemetry（在 RpcServerConf.ServiceConf 内，由 yaml 配置）。
 	DataSource string `json:",optional"`
@@ -94,6 +112,16 @@ type Config struct {
 	// 保持 messages 现有的纯 gRPC 形态不变；压测时可通过它观察 Redis 后端健康度。
 	// 字段不能叫 Health：zrpc.RpcServerConf 已有 Health bool（gRPC health check）。
 	Probe ProbeConfig `json:",optional"`
+}
+
+// HTTPListenAddr returns the domain HTTP listen address, defaulting to
+// 0.0.0.0:8094 when HTTPPort is not set.
+func (c Config) HTTPListenAddr() string {
+	port := c.HTTPPort
+	if port <= 0 {
+		port = DefaultHTTPPort
+	}
+	return fmt.Sprintf("0.0.0.0:%d", port)
 }
 
 // StorageConfig selects the messages context's persistence backend.

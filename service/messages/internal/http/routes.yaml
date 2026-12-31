@@ -1,0 +1,92 @@
+# messages 领域 HTTP API 静态路由表（由 service/messages 进程自带，go:embed）。
+#
+# 边缘 api-gateway 是唯一公网入口并负责鉴权/角色/限流；domain 层默认 auth public，
+# 只信任网关注入的 X-Agents-* 身份头（pkg/domainhttp 恢复为 ctxuser claims）。
+# 字段：version / defaults / routes；路由保留 id / method / path / kind=handler /
+# handler / timeout。
+version: 1
+defaults:
+  timeout: 5s
+  auth: public
+
+routes:
+  - id: healthz
+    method: GET
+    path: /healthz
+    kind: handler
+    handler: healthz
+    timeout: 5s
+
+  # ---- messages (human) ----
+  - id: msg-send
+    method: POST
+    path: /c/messages
+    kind: handler
+    handler: msg.send_message
+    timeout: 5s
+
+  - id: msg-pull
+    method: GET
+    path: /c/messages/conversations/:conversation_id/messages
+    kind: handler
+    handler: msg.pull_messages
+    timeout: 5s
+
+  - id: msg-seqs
+    method: GET
+    path: /c/messages/conversations/seqs
+    kind: handler
+    handler: msg.get_conversation_seqs
+    timeout: 5s
+
+  - id: msg-mark-read
+    method: POST
+    path: /c/messages/conversations/:conversation_id/read
+    kind: handler
+    handler: msg.mark_conversation_as_read
+    timeout: 5s
+
+  - id: msg-create-feedback
+    method: POST
+    path: /c/messages/feedback
+    kind: handler
+    handler: msg.create_feedback
+    timeout: 5s
+
+  # ---- main-site paired-Agent identity (issue #761) ----
+  - id: agent-paired-agent
+    method: GET
+    path: /c/messages/paired-agent
+    kind: handler
+    handler: msg.get_paired_agent
+    timeout: 5s
+
+  # ---- paired-Agent chat (issue #720) ----
+  - id: agent-conversation-seqs
+    method: GET
+    path: /agent/messages/conversations/seqs
+    kind: handler
+    handler: msg.agent_get_conversation_seqs
+    timeout: 5s
+
+  - id: agent-conversation-messages
+    method: GET
+    path: /agent/messages/conversations/:conversation_id/messages
+    kind: handler
+    handler: msg.agent_pull_messages
+    timeout: 5s
+
+  - id: agent-send-message
+    method: POST
+    path: /agent/messages
+    kind: handler
+    handler: msg.agent_send_message
+    timeout: 5s
+
+  - id: agent-conversation-read
+    method: POST
+    path: /agent/messages/conversations/:conversation_id/read
+    kind: handler
+    handler: msg.agent_mark_conversation_as_read
+    timeout: 5s
+

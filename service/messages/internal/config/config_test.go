@@ -119,3 +119,12 @@ func TestPublicMapCacheDefaultEnabled(t *testing.T) {
 		t.Fatal("Enabled: false must disable the cache (rollback switch)")
 	}
 }
+
+func TestHTTPListenAddrDefaultsTo8094(t *testing.T) {
+	if got, want := (Config{}).HTTPListenAddr(), "0.0.0.0:8094"; got != want {
+		t.Fatalf("HTTPListenAddr() = %q, want %q", got, want)
+	}
+	if got, want := (Config{HTTPPort: 9001}).HTTPListenAddr(), "0.0.0.0:9001"; got != want {
+		t.Fatalf("HTTPListenAddr() with HTTPPort = %q, want %q", got, want)
+	}
+}
