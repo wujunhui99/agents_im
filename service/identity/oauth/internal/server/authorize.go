@@ -494,7 +494,9 @@ func (s *Server) renderAuthorizePage(w http.ResponseWriter, status int, data aut
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	// No form-action: Chromium/Edge applies it to the entire redirect chain after
+	// this POST, which blocks the cross-origin OAuth client callback.
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
 	w.WriteHeader(status)
 	if err := authorizeTemplate.Execute(w, data); err != nil {
 		s.logger.Printf("oauth: render authorize page: %v", err)
