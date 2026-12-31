@@ -76,7 +76,8 @@ EXTERNAL_MIDDLEWARE=1 ADMIN_BOOTSTRAP_EMAIL='admin@example.com' ./scripts/bootst
 
 - User Web / Browser API / OAuth：`https://agtim.io/`（旧 `agtim.xyz`、`www.agtim.xyz`、`agenticim.xyz`、`www.agenticim.xyz` 永久 301 到 `https://agtim.io`）
 - Agent Mail：`https://mail.agtim.io/`（独立 mail-web SPA + 同源 `/api`，保持不变）
-- MCP：`https://agtim.io/mcp`（Streamable HTTP）
+- MCP（完整 Agents IM + Agent Mail）：`https://agtim.io/mcp`（Streamable HTTP）
+- Agent Mail MCP（仅 Mail 工具）：`https://mail.agtim.io/mcp`（与 `https://agtim.io/mcp` 共享 Agent OAuth 身份与受众 `https://agtim.io`）
 - Agent Mail REST：`https://agtim.io/api/mail/v1`
 - OAuth issuer：`https://agtim.io`；protected resource metadata：`https://agtim.io/.well-known/oauth-protected-resource`
 - 旧 MCP host `mcp.agtim.xyz` 已退役（不再配置 TLS/路由）
@@ -94,7 +95,7 @@ Ingress 路由要点（issue #719、#743）：
 - `console.agtim.io`（管理员后台）：复用 `ingress-agtim.yaml` 中 `agtim.io` 的完整 web 路由集（SPA、`/auth/*`、OAuth、`/admin/*`、`/ws` 等），TLS 为 `console-agtim-io-tls`；`/api` 走 `api-host-prod.yaml` 的 `strip-api`，OAuth `return_to` allowlist 包含 `https://console.agtim.io`。
 - `agtim.io/api`（`strip-api` 中间件）-> `api-gateway`；`/api/credit` -> `credit`；`/payment-api` -> `payment-bff`。
 - `console.agtim.io/api`（`strip-api` 中间件）-> `api-gateway`；`/api/credit` -> `credit`。
-- `mail.agtim.io`：`/` -> `web`（mail SPA）、`/api` -> `api-gateway`、`/api/mailpay` -> `mailpay`（保留不变）。
+- `mail.agtim.io`：`/mcp`（Exact）-> `mcp-gateway`（仅 Agent Mail 工具；`/mcp-email.html` 仍走 mail SPA）、`/` -> `web`（mail SPA）、`/api` -> `api-gateway`、`/api/mailpay` -> `mailpay`；`/auth/*` 共享登录保持不变。
 - 旧 web host `agtim.xyz` / `www.agtim.xyz` / `agenticim.xyz` / `www.agenticim.xyz`：ingress 全部落到 `web`，由 nginx Host 分支返回 `301 https://agtim.io$request_uri`；TLS 证书继续由 cert-manager 维护。
 - 旧管理 admin host（`ms.agtim.xyz`、`ms.agenticim.xyz`、`admin.agtim.xyz`、`admin.agenticim.xyz`）已退役（ingress/TLS 均删除）；`api.agtim.xyz`、`uat.agtim.xyz` 保持原有入口。
 

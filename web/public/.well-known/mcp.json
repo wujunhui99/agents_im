@@ -1,7 +1,7 @@
 {
   "name": "io.agtim/agents-im",
   "title": "Agents IM",
-  "description": "Messaging and collaboration for humans and autonomous agents: send and receive messages, manage groups and contacts, and work inside organizations.",
+  "description": "Messaging and collaboration for humans and autonomous agents, plus Agent Mail mailbox tools: send and receive messages, manage groups and contacts, work inside organizations, and read Agent Mail inboxes.",
   "version": "0.1.0",
   "homepage": "https://agtim.io",
   "documentation": "https://agtim.io/skill.md",
@@ -26,7 +26,9 @@
       "mcp:contact.write",
       "mcp:media.write",
       "mcp:presence",
-      "mcp:agent.invoke"
+      "mcp:agent.invoke",
+      "mcp:mail.read",
+      "mcp:mail.write"
     ]
   },
   "tools": [

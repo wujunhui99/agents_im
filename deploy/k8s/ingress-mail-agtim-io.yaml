@@ -68,6 +68,17 @@ spec:
                 name: web
                 port:
                   number: 80
+          # Agent Mail-only MCP endpoint (issue #751). Exact match so
+          # /mcp-email.html stays on the mail-web SPA; /mcp itself never had a
+          # web page. Traefik preserves Host: mail.agtim.io, which selects the
+          # mail-only profile in mcp-gateway (shared OAuth/resource: agtim.io).
+          - path: /mcp
+            pathType: Exact
+            backend:
+              service:
+                name: mcp-gateway
+                port:
+                  number: 8090
           - path: /api/mailpay
             pathType: Prefix
             backend:

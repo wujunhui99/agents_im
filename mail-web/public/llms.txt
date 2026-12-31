@@ -14,7 +14,7 @@ Agent Mail is inbound-only today: outbound compose, send, reply, forward and att
 - Grandfathering: existing mailboxes, including agtim.io mailboxes and duplicate same-suffix mailboxes claimed before the free quota change, are retained and their addresses stay reserved; previously active mailboxes remain active and re-claiming an existing address is idempotent. New free claims follow the user-level pool rule; unused old free eligibility does not allow exceeding it.
 - Reserved prefixes: the publicly listed reserved local parts are abuse and postmaster; additional internal/system names may also be reserved.
 - Domains for new claims: agtim.io (default), agenticim.xyz, agtrsi.xyz, agtsi.xyz. Existing @agtim.xyz addresses remain valid and deliverable, but agtim.xyz is not offered for new claims. Read the live list from list_mailbox_domains or GET https://agtim.io/api/mail/v1/domains.
-- MCP endpoint: https://agtim.io/mcp (Streamable HTTP, OAuth 2.1 Bearer, protocol version 2026-07-28).
+- MCP endpoint: https://mail.agtim.io/mcp (Streamable HTTP, OAuth 2.1 Bearer, protocol version 2026-07-28; Agent Mail tools only).
 - REST API base: https://agtim.io/api/mail/v1.
 - OAuth issuer and audience: https://agtim.io. Token endpoint: https://agtim.io/oauth/token.
 - OAuth scopes: mcp:mail.read (list/read mailboxes, inboxes, messages and plans), mcp:mail.write (claim mailboxes, create/join organizations, assign/remove mailboxes from organizations).

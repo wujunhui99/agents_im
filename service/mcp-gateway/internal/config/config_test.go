@@ -27,6 +27,9 @@ func TestLoadShippedConfig(t *testing.T) {
 	if c.RateLimit.RPS != 5 || c.RateLimit.Burst != 10 {
 		t.Fatalf("rate limit = %+v", c.RateLimit)
 	}
+	if len(c.MailOnlyHosts) != 1 || c.MailOnlyHosts[0] != "mail.agtim.io" {
+		t.Fatalf("mail-only hosts = %v, want [mail.agtim.io]", c.MailOnlyHosts)
+	}
 	if len(c.MsgRPC.Endpoints) == 0 || len(c.SocialRPC.Endpoints) == 0 || len(c.IdentityRPC.Endpoints) == 0 || len(c.ResourceRPC.Endpoints) == 0 {
 		t.Fatalf("rpc endpoints = msg:%v social:%v identity:%v resource:%v", c.MsgRPC.Endpoints, c.SocialRPC.Endpoints, c.IdentityRPC.Endpoints, c.ResourceRPC.Endpoints)
 	}
@@ -122,5 +125,38 @@ func TestMailpayConfigIsOptionalButTokenRequiredWhenConfigured(t *testing.T) {
 	}
 	if withMailpay.Mailpay.BaseURL != "http://mailpay:8790" || withMailpay.Mailpay.TimeoutMs != 10000 {
 		t.Fatalf("mailpay normalized = %+v", withMailpay.Mailpay)
+	}
+}
+
+func TestMailOnlyHostsNormalizeAndValidate(t *testing.T) {
+	base := Config{
+		PublicURL: "https://mcp.example", IssuerURL: "https://issuer.example",
+		DataSource:  "postgres://test",
+		TokenAuth:   appconfig.JWTAuthConfig{AccessSecret: "secret"},
+		MsgRPC:      zrpc.RpcClientConf{Endpoints: []string{"127.0.0.1:1"}},
+		SocialRPC:   zrpc.RpcClientConf{Endpoints: []string{"127.0.0.1:2"}},
+		IdentityRPC: zrpc.RpcClientConf{Endpoints: []string{"127.0.0.1:3"}},
+		MailOnlyHosts: []string{
+			" Mail.AGTIM.io. ", "mail.agtim.io", "", "  ",
+		},
+	}
+	cfg := base.Normalize()
+	if len(cfg.MailOnlyHosts) != 1 || cfg.MailOnlyHosts[0] != "mail.agtim.io" {
+		t.Fatalf("normalized hosts = %v, want [mail.agtim.io]", cfg.MailOnlyHosts)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("valid mail-only host rejected: %v", err)
+	}
+	for _, invalid := range []string{
+		"https://mail.agtim.io/mcp",
+		"*.agtim.io",
+		"mail.agtim.io:443",
+		"mail.agtim.io/path",
+	} {
+		bad := base.Normalize()
+		bad.MailOnlyHosts = []string{invalid}
+		if err := bad.Validate(); err == nil {
+			t.Fatalf("invalid mail-only host %q accepted", invalid)
+		}
 	}
 }

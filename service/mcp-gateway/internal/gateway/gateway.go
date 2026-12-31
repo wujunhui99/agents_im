@@ -12,8 +12,10 @@ import (
 	"errors"
 	"log"
 	"log/slog"
+	"net"
 	"net/http"
 	"reflect"
+	"strings"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -70,6 +72,11 @@ type Options struct {
 	Validator *auth.Validator
 	Limiter   *ratelimit.Limiter
 	Logger    *log.Logger
+	// MailOnly builds the Agent Mail-only surface: registerMailTools() plus
+	// registerMailBillingTools(), with no IM/social/media/listener tools and no
+	// listener-inbox resource. Production builds both surfaces through
+	// NewSurfaces and selects by request Host.
+	MailOnly bool
 }
 
 // New builds the MCP server and registers every P1 tool.
@@ -95,44 +102,50 @@ func New(opts Options) *Server {
 		toolSpecs: make(map[string]toolSpec),
 		listeners: opts.Listeners,
 	}
+	serverOptions := &mcp.ServerOptions{
+		Instructions: "Stateless MCP 2026-07-28 endpoint for agents_im agents. " +
+			"Every request is authenticated with an OAuth 2.1 agent access token; " +
+			"tools are scoped per tool and audited.",
+		// Only the stateless 2026-07-28 protocol. Older initialize-based
+		// versions are rejected by the SDK before any tool runs.
+		// New stateless revision plus the legacy initialize-handshake revisions
+		// still used by Codex, Claude Code and Trae.
+		SupportedProtocolVersions: []string{"2026-07-28", "2025-11-25", "2025-06-18"},
+		Capabilities: &mcp.ServerCapabilities{
+			Tools: &mcp.ToolCapabilities{},
+		},
+		Logger: slog.New(slog.NewTextHandler(logWriter{logger}, &slog.HandlerOptions{Level: slog.LevelWarn})),
+		// tools/list and server/discover are static for the lifetime of a
+		// deployment: let clients cache them for 5 minutes instead of the
+		// protocol default (ttlMs=0 = immediately stale).
+		SetCacheable: staticCacheable,
+	}
+	if !opts.MailOnly {
+		serverOptions.Capabilities.Resources = &mcp.ResourceCapabilities{Subscribe: true}
+		serverOptions.SubscribeHandler = func(ctx context.Context, req *mcp.SubscribeRequest) error {
+			return s.handleResourceSubscribe(ctx, req)
+		}
+		serverOptions.UnsubscribeHandler = func(ctx context.Context, req *mcp.UnsubscribeRequest) error {
+			return s.handleResourceUnsubscribe(ctx, req)
+		}
+	}
 	s.mcpServer = mcp.NewServer(
 		&mcp.Implementation{Name: "agents-im-mcp-gateway", Version: "1.0.0"},
-		&mcp.ServerOptions{
-			Instructions: "Stateless MCP 2026-07-28 endpoint for agents_im agents. " +
-				"Every request is authenticated with an OAuth 2.1 agent access token; " +
-				"tools are scoped per tool and audited.",
-			// Only the stateless 2026-07-28 protocol. Older initialize-based
-			// versions are rejected by the SDK before any tool runs.
-			// New stateless revision plus the legacy initialize-handshake revisions
-			// still used by Codex, Claude Code and Trae.
-			SupportedProtocolVersions: []string{"2026-07-28", "2025-11-25", "2025-06-18"},
-			Capabilities: &mcp.ServerCapabilities{
-				Tools:     &mcp.ToolCapabilities{},
-				Resources: &mcp.ResourceCapabilities{Subscribe: true},
-			},
-			Logger: slog.New(slog.NewTextHandler(logWriter{logger}, &slog.HandlerOptions{Level: slog.LevelWarn})),
-			// tools/list and server/discover are static for the lifetime of a
-			// deployment: let clients cache them for 5 minutes instead of the
-			// protocol default (ttlMs=0 = immediately stale).
-			SetCacheable: staticCacheable,
-			SubscribeHandler: func(ctx context.Context, req *mcp.SubscribeRequest) error {
-				return s.handleResourceSubscribe(ctx, req)
-			},
-			UnsubscribeHandler: func(ctx context.Context, req *mcp.UnsubscribeRequest) error {
-				return s.handleResourceUnsubscribe(ctx, req)
-			},
-		},
+		serverOptions,
 	)
-	s.registerTools()
-	s.hub = newInboxHub(s.mcpServer, logger)
-	s.registerResources()
+	if opts.MailOnly {
+		s.registerMailTools()
+		s.registerMailBillingTools()
+	} else {
+		s.registerTools()
+		s.hub = newInboxHub(s.mcpServer, logger)
+		s.registerResources()
+	}
 	return s
 }
 
-// Handler returns the HTTP mux: MCP endpoint, RFC 9728 metadata and probes are
-// added by main (probes) or here (MCP + metadata).
-func (s *Server) Handler() *http.ServeMux {
-	mux := http.NewServeMux()
+// mcpHandler builds the authenticated, guarded MCP transport for this server.
+func (s *Server) mcpHandler() http.Handler {
 	streamable := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return s.mcpServer },
 		&mcp.StreamableHTTPOptions{
@@ -147,10 +160,94 @@ func (s *Server) Handler() *http.ServeMux {
 	// server/discover or any tool. The guard then resolves tools/call's scope
 	// and rate limit at the HTTP layer, which is what lets denials carry real
 	// 403/429 status codes instead of a 200-wrapped tool error.
-	mux.Handle("POST /mcp", s.withAuth(s.guardToolCall(streamable)))
+	return s.withAuth(s.guardToolCall(streamable))
+}
+
+// Handler returns the HTTP mux: MCP endpoint, RFC 9728 metadata and probes are
+// added by main (probes) or here (MCP + metadata).
+func (s *Server) Handler() *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.Handle("POST /mcp", s.mcpHandler())
 	mux.HandleFunc("GET /.well-known/oauth-protected-resource", s.handleProtectedResourceMetadata)
 	s.registerMailREST(mux)
 	return mux
+}
+
+// Surfaces is the combined mcp-gateway process: the full Agents IM + Agent Mail
+// surface and, when Config.MailOnlyHosts is non-empty, a mail-only surface
+// selected by the request Host. Both servers share the same backend, audit
+// store, auth validator and rate limiter, so identity, scopes, quota authority
+// and audit behavior are identical.
+type Surfaces struct {
+	full          *Server
+	mailOnly      *Server
+	mailOnlyHosts map[string]struct{}
+}
+
+// NewSurfaces builds the full MCP server and, when Config.MailOnlyHosts has
+// entries, the mail-only server. Host selection uses the exact host allowlist
+// from config; no request header can choose a profile.
+func NewSurfaces(opts Options) *Surfaces {
+	if opts.Limiter == nil {
+		cfg := opts.Config.Normalize()
+		opts.Limiter = ratelimit.New(cfg.RateLimit.RPS, cfg.RateLimit.Burst, cfg.RateLimit.MaxBuckets)
+	}
+	fullOpts := opts
+	fullOpts.MailOnly = false
+	full := New(fullOpts)
+	surfaces := &Surfaces{full: full, mailOnlyHosts: make(map[string]struct{})}
+	for _, raw := range opts.Config.MailOnlyHosts {
+		if host := normalizeHost(raw); host != "" {
+			surfaces.mailOnlyHosts[host] = struct{}{}
+		}
+	}
+	if len(surfaces.mailOnlyHosts) > 0 {
+		mailOpts := opts
+		mailOpts.MailOnly = true
+		surfaces.mailOnly = New(mailOpts)
+	}
+	return surfaces
+}
+
+// Handler returns the combined HTTP mux. Only POST /mcp is host-dispatched;
+// RFC 9728 metadata and the Agent mail REST surface are shared.
+func (s *Surfaces) Handler() *http.ServeMux {
+	mux := http.NewServeMux()
+	fullMCP := s.full.mcpHandler()
+	if s.mailOnly == nil {
+		mux.Handle("POST /mcp", fullMCP)
+	} else {
+		mailMCP := s.mailOnly.mcpHandler()
+		mux.HandleFunc("POST /mcp", func(w http.ResponseWriter, r *http.Request) {
+			if s.isMailOnlyHost(r.Host) {
+				mailMCP.ServeHTTP(w, r)
+				return
+			}
+			fullMCP.ServeHTTP(w, r)
+		})
+	}
+	mux.HandleFunc("GET /.well-known/oauth-protected-resource", s.full.handleProtectedResourceMetadata)
+	s.full.registerMailREST(mux)
+	return mux
+}
+
+func (s *Surfaces) isMailOnlyHost(raw string) bool {
+	_, ok := s.mailOnlyHosts[normalizeHost(raw)]
+	return ok
+}
+
+// normalizeHost lowercases a Host header or allowlist entry, strips an optional
+// port and trailing dot, and returns "" when nothing usable remains.
+func normalizeHost(raw string) string {
+	host := strings.ToLower(strings.TrimSpace(raw))
+	if host == "" {
+		return ""
+	}
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	return strings.TrimSuffix(host, ".")
 }
 
 // withAuth is a nil-safe wrapper so unit tests can build a server without a

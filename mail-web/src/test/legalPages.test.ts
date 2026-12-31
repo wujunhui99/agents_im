@@ -152,6 +152,22 @@ describe('public legal and pricing pages', () => {
   });
 });
 
+describe('public Agent Mail MCP endpoint copy', () => {
+  const pages: Record<string, string> = {
+    'agent-mail.html': agentMailHtml,
+    'faq.html': faqHtml,
+    'mcp-email.html': mcpEmailHtml,
+    'llms.txt': llmsTxt,
+  };
+
+  it('public Agent Mail pages advertise the dedicated mail-only MCP endpoint', () => {
+    for (const [page, html] of Object.entries(pages)) {
+      expect(html, page).toContain('https://mail.agtim.io/mcp');
+      expect(html, page).not.toContain('https://agtim.io/mcp');
+    }
+  });
+});
+
 describe('public reserved-prefix policy copy', () => {
   const privateReservedPrefixes = [
     'admin',

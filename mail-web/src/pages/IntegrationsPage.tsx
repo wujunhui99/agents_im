@@ -4,7 +4,7 @@ import { CodeBlock } from '../components/CodeBlock';
 import { CopyButton } from '../components/CopyButton';
 import { PageHead } from '../components/PageHead';
 
-const MCP_ENDPOINT = 'https://agtim.io/mcp';
+const MCP_ENDPOINT = 'https://mail.agtim.io/mcp';
 const API_ENDPOINT = 'https://agtim.io/api/mail/v1';
 
 const MCP_SCOPES = ['mcp:mail.read', 'mcp:mail.write'];
