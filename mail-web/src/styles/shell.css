@@ -53,7 +53,7 @@
   margin-bottom: 8px;
   padding: 0 12px;
   color: var(--mail-faint);
-  font-size: 9.5px;
+  font-size: 12px;
   letter-spacing: 0.16em;
 }
 
@@ -105,7 +105,7 @@
 
 .nav-item__en {
   color: var(--mail-faint);
-  font-size: 9px;
+  font-size: 12px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
@@ -141,7 +141,7 @@
 .sidebar__note p:last-child {
   margin-top: 5px;
   color: var(--mail-muted);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.55;
 }
 
@@ -180,7 +180,7 @@
 .sidebar__user-email {
   overflow: hidden;
   color: var(--mail-muted);
-  font-size: 10px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -193,7 +193,7 @@
 .sidebar__tagline {
   margin-top: 10px;
   color: var(--mail-faint);
-  font-size: 9px;
+  font-size: 12px;
   letter-spacing: 0.14em;
   text-align: center;
 }
@@ -261,7 +261,7 @@
 
 .topbar__crumb-en {
   color: var(--mail-muted);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   white-space: nowrap;
@@ -323,7 +323,7 @@
 .agent-chip__id {
   overflow: hidden;
   color: var(--mail-muted);
-  font-size: 9.5px;
+  font-size: 12px;
   letter-spacing: 0.02em;
   text-overflow: ellipsis;
   white-space: nowrap;

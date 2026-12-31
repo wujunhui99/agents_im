@@ -1,16 +1,33 @@
-import { useEffect, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { MailDataProvider } from './auth/MailDataContext';
-import { AppShell } from './components/AppShell';
 import { AuthPage } from './pages/AuthPage';
-import { BillingPage } from './pages/BillingPage';
-import { BillingSuccessPage } from './pages/BillingSuccessPage';
-import { IntegrationsPage } from './pages/IntegrationsPage';
-import { MailboxesPage } from './pages/MailboxesPage';
-import { OrganizationPage } from './pages/OrganizationPage';
 import { OAuthCompletePage } from './pages/OAuthCompletePage';
-import { OverviewPage } from './pages/OverviewPage';
 import { RouterProvider, useLocation, useNavigate } from './router';
+
+// Authenticated routes are split into lazy chunks so the unauthenticated
+// login screen (a public landing page) does not download the whole console.
+const AppShell = lazy(() =>
+  import('./components/AppShell').then((module) => ({ default: module.AppShell })),
+);
+const BillingPage = lazy(() =>
+  import('./pages/BillingPage').then((module) => ({ default: module.BillingPage })),
+);
+const BillingSuccessPage = lazy(() =>
+  import('./pages/BillingSuccessPage').then((module) => ({ default: module.BillingSuccessPage })),
+);
+const IntegrationsPage = lazy(() =>
+  import('./pages/IntegrationsPage').then((module) => ({ default: module.IntegrationsPage })),
+);
+const MailboxesPage = lazy(() =>
+  import('./pages/MailboxesPage').then((module) => ({ default: module.MailboxesPage })),
+);
+const OrganizationPage = lazy(() =>
+  import('./pages/OrganizationPage').then((module) => ({ default: module.OrganizationPage })),
+);
+const OverviewPage = lazy(() =>
+  import('./pages/OverviewPage').then((module) => ({ default: module.OverviewPage })),
+);
 
 function Redirect({ to }: { to: string }) {
   const navigate = useNavigate();
@@ -61,7 +78,17 @@ function AppRoutes() {
     return <Redirect to="/" />;
   }
 
-  return <AppShell>{page}</AppShell>;
+  return (
+    <Suspense
+      fallback={
+        <div className="route-loading" role="status">
+          加载中…
+        </div>
+      }
+    >
+      <AppShell>{page}</AppShell>
+    </Suspense>
+  );
 }
 
 export default function App() {
