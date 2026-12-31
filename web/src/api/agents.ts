@@ -10,7 +10,7 @@ import type {
 } from './messages';
 
 /**
- * One explicitly owned Agent identity as returned by GET /mail/agents.
+ * One explicitly owned Agent identity as returned by GET /c/mailbox/agents.
  * The optional primary flags keep selection deterministic when a human owns
  * more than one Agent.
  */
@@ -40,13 +40,13 @@ export type PairedAgentApi = {
 export function createPairedAgentApi(api: ApiClient = createApiClient()): PairedAgentApi {
   return {
     async getPairedAgent() {
-      const response = await api.get<PairedAgentResponse>('/me/paired-agent');
+      const response = await api.get<PairedAgentResponse>('/c/messages/paired-agent');
       return selectPairedAgent(response?.agent ? [response.agent] : []);
     },
   };
 }
 
-/** One Agent mailbox as returned inside GET /mail/agents/{agent_id}/summary. */
+/** One Agent mailbox as returned inside GET /c/mailbox/agents/{agent_id}/summary. */
 export type MailMailbox = {
   id?: string;
   address?: string;
@@ -81,10 +81,10 @@ export type MailApi = {
 export function createMailApi(api: ApiClient = createApiClient()): MailApi {
   return {
     listAgents() {
-      return api.get<MailAgentsResponse>('/mail/agents');
+      return api.get<MailAgentsResponse>('/c/mailbox/agents');
     },
     getAgentSummary(agentId: string) {
-      return api.get<MailAgentSummaryResponse>(`/mail/agents/${encodeURIComponent(agentId)}/summary`);
+      return api.get<MailAgentSummaryResponse>(`/c/mailbox/agents/${encodeURIComponent(agentId)}/summary`);
     },
   };
 }
@@ -124,7 +124,7 @@ export function createAgentMessageApi(api: ApiClient = createApiClient()): Messa
       }
       const query = params.toString();
       return api.get<ConversationSeqsResponse>(
-        `/agent/conversations/seqs${query ? `?${query}` : ''}`,
+        `/agent/messages/conversations/seqs${query ? `?${query}` : ''}`,
       );
     },
     pullMessages(conversationId, request) {
@@ -136,12 +136,12 @@ export function createAgentMessageApi(api: ApiClient = createApiClient()): Messa
         params.set('toSeq', String(request.toSeq));
       }
       return api.get<PullMessagesResponse>(
-        `/agent/conversations/${encodeURIComponent(conversationId)}/messages?${params.toString()}`,
+        `/agent/messages/conversations/${encodeURIComponent(conversationId)}/messages?${params.toString()}`,
       );
     },
     markRead(conversationId, request: MarkReadRequest) {
       return api.post<MarkReadResponse>(
-        `/agent/conversations/${encodeURIComponent(conversationId)}/read`,
+        `/agent/messages/conversations/${encodeURIComponent(conversationId)}/read`,
         request,
       );
     },

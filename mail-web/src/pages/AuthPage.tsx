@@ -1,7 +1,7 @@
 import { ArrowRight, CircleAlert, Clock, KeyRound, Mail, ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useAuth } from '../auth/AuthContext';
-import { AGENTS_IM_WEB_ORIGIN, oauthStartHref, sharedLoginHref } from '../auth/sso';
+import { AGENTS_IM_WEB_ORIGIN, sharedLoginHref } from '../auth/sso';
 import { Brand } from '../components/Brand';
 import { Field, TextInput } from '../components/Field';
 import { SiteLegal } from '../components/SiteLegal';
@@ -29,7 +29,7 @@ function formatCountdown(seconds: number): string {
 }
 
 export function AuthPage() {
-  const { notice, clearNotice, requestLoginCode, codeLogin } = useAuth();
+  const { notice, clearNotice, requestLoginCode, codeLogin, startOAuthLogin } = useAuth();
 
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -39,6 +39,8 @@ export function AuthPage() {
   const [codeNotice, setCodeNotice] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [oauthBusy, setOAuthBusy] = useState(false);
+  const [oauthError, setOAuthError] = useState<string | null>(null);
   const codeEmailRef = useRef('');
 
   useEffect(() => {
@@ -75,6 +77,20 @@ export function AuthPage() {
       setFormError(describeAuthError(error, 'requestLoginCode'));
     } finally {
       setSendingCode(false);
+    }
+  };
+
+  const startOAuth = async (provider: 'google' | 'github') => {
+    if (oauthBusy) {
+      return;
+    }
+    setOAuthError(null);
+    setOAuthBusy(true);
+    try {
+      await startOAuthLogin(provider);
+    } catch (error) {
+      setOAuthError(describeAuthError(error, 'oauth'));
+      setOAuthBusy(false);
     }
   };
 
@@ -301,12 +317,28 @@ export function AuthPage() {
               <div className="auth__divider" role="separator">
                 或使用
               </div>
-              <a className="auth__oauth-button" href={oauthStartHref('google')}>
+              {oauthError ? (
+                <div className="alert alert--error" role="alert">
+                  <CircleAlert size={16} aria-hidden="true" />
+                  <span>{oauthError}</span>
+                </div>
+              ) : null}
+              <button
+                type="button"
+                className="auth__oauth-button"
+                onClick={() => void startOAuth('google')}
+                disabled={oauthBusy}
+              >
                 使用 Google 登录
-              </a>
-              <a className="auth__oauth-button" href={oauthStartHref('github')}>
+              </button>
+              <button
+                type="button"
+                className="auth__oauth-button"
+                onClick={() => void startOAuth('github')}
+                disabled={oauthBusy}
+              >
                 使用 GitHub 登录
-              </a>
+              </button>
               <a className="auth__oauth-button auth__oauth-button--passkey" href={sharedLoginHref()}>
                 使用 Passkey 登录（agtim.io 共享登录）
               </a>

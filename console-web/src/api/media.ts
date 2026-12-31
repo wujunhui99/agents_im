@@ -62,10 +62,10 @@ export type MediaApi = {
 export function createMediaApi(api: ApiClient = createApiClient()): MediaApi {
   return {
     createUploadIntent(request) {
-      return api.post<CreateMediaUploadResponse>('/media/uploads', request);
+      return api.post<CreateMediaUploadResponse>('/c/resource/uploads', request);
     },
     completeUpload(mediaId) {
-      return api.post<CompleteMediaUploadResponse>(`/media/uploads/${encodeURIComponent(mediaId)}/complete`);
+      return api.post<CompleteMediaUploadResponse>(`/c/resource/uploads/${encodeURIComponent(mediaId)}/complete`);
     },
     getDownloadURL(mediaId, options) {
       const params = new URLSearchParams();
@@ -74,7 +74,7 @@ export function createMediaApi(api: ApiClient = createApiClient()): MediaApi {
         params.set('msg_id', msgId);
       }
       const query = params.toString();
-      return api.get<GetMediaDownloadURLResponse>(`/media/${encodeURIComponent(mediaId)}/download-url${query ? `?${query}` : ''}`);
+      return api.get<GetMediaDownloadURLResponse>(`/c/resource/${encodeURIComponent(mediaId)}/download-url${query ? `?${query}` : ''}`);
     },
   };
 }

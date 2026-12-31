@@ -5,7 +5,7 @@ import { CopyButton } from '../components/CopyButton';
 import { PageHead } from '../components/PageHead';
 
 const MCP_ENDPOINT = 'https://mail.agtim.io/mcp';
-const API_ENDPOINT = 'https://agtim.io/api/mail/v1';
+const API_ENDPOINT = 'https://agtim.io/agent/mailbox/v1';
 
 export const MAIL_MCP_INSTALL_PROMPT =
   'For agents: connect to the Agent Mail MCP server at https://mail.agtim.io/mcp (Streamable HTTP, OAuth 2.1; mail-only, inbound email). Setup guide: https://mail.agtim.io/mcp-email.md. Docs index: https://mail.agtim.io/llms.txt. After connecting, call tools/list to verify the Agent Mail tools.';
@@ -53,15 +53,15 @@ const MCP_CONFIG_EXAMPLE = JSON.stringify(
 
 const CURL_EXAMPLE = [
   '# 查看可选的邮箱后缀',
-  'curl -s https://agtim.io/api/mail/v1/domains \\',
+  'curl -s https://agtim.io/agent/mailbox/v1/domains \\',
   '  -H "Authorization: Bearer <AGENT_OAUTH_TOKEN>"',
   '',
   '# 列出当前 Agent 的邮箱',
-  'curl -s https://agtim.io/api/mail/v1/mailboxes \\',
+  'curl -s https://agtim.io/agent/mailbox/v1/mailboxes \\',
   '  -H "Authorization: Bearer <AGENT_OAUTH_TOKEN>"',
   '',
   '# 查询当前 Agent 的邮箱额度',
-  'curl -s https://agtim.io/api/mail/v1/quota \\',
+  'curl -s https://agtim.io/agent/mailbox/v1/quota \\',
   '  -H "Authorization: Bearer <AGENT_OAUTH_TOKEN>"',
 ].join('\n');
 
@@ -286,7 +286,7 @@ export function IntegrationsPage() {
             <ShieldCheck size={17} aria-hidden="true" />
             <div>
               <strong>这些是 Agent API。</strong>{' '}
-              人类网页 API 在 <code className="mono">/api/mail/...</code>（同源），需要人类登录态；Agent
+              人类网页 API 在 <code className="mono">/c/mailbox/...</code>（同源），需要人类登录态；Agent
               API 使用 OAuth Bearer 令牌。请勿混淆两套凭证，也不要把 Agent 令牌放进浏览器端代码。
             </div>
           </div>

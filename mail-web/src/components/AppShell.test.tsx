@@ -10,7 +10,7 @@ describe('dashboard footer', () => {
     seedSession();
     installFetch(
       routes({
-        'GET /api/mail/agents': ok({ agents: [] }),
+        'GET /c/mailbox/agents': ok({ agents: [] }),
       }),
     );
 

@@ -51,33 +51,33 @@ export type PasskeyApi = {
 export function createPasskeyApi(api: ApiClient = createApiClient()): PasskeyApi {
   return {
     beginLogin() {
-      return api.post<PasskeyOptions>('/auth/passkey/login/begin', undefined, { auth: false });
+      return api.post<PasskeyOptions>('/c/auth/passkey/login/begin', undefined, { auth: false });
     },
     finishLogin(ceremonyId, credential, device) {
       return api.post<AuthResponse>(
-        '/auth/passkey/login/finish',
+        '/c/auth/passkey/login/finish',
         { ceremony_id: ceremonyId, credential_json: JSON.stringify(credential), device },
         { auth: false },
       );
     },
     beginRegistration() {
-      return api.post<PasskeyOptions>('/auth/passkey/register/begin');
+      return api.post<PasskeyOptions>('/c/auth/passkey/register/begin');
     },
     finishRegistration(ceremonyId, credential, name) {
-      return api.post<PasskeyCredential>('/auth/passkey/register/finish', {
+      return api.post<PasskeyCredential>('/c/auth/passkey/register/finish', {
         ceremony_id: ceremonyId,
         credential_json: JSON.stringify(credential),
         name,
       });
     },
     list() {
-      return api.get<PasskeyListData>('/auth/passkey/credentials');
+      return api.get<PasskeyListData>('/c/auth/passkey/credentials');
     },
     rename(passkeyId, name) {
-      return api.patch<PasskeyCredential>(`/auth/passkey/credentials/${encodeURIComponent(passkeyId)}`, { name });
+      return api.patch<PasskeyCredential>(`/c/auth/passkey/credentials/${encodeURIComponent(passkeyId)}`, { name });
     },
     revoke(passkeyId) {
-      return api.delete<PasskeyRevokeData>(`/auth/passkey/credentials/${encodeURIComponent(passkeyId)}`);
+      return api.delete<PasskeyRevokeData>(`/c/auth/passkey/credentials/${encodeURIComponent(passkeyId)}`);
     },
   };
 }

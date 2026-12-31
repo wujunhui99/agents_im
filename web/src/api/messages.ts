@@ -98,12 +98,12 @@ export type MessageApi = {
 export function createMessageApi(api: ApiClient = createApiClient()): MessageApi {
   return {
     sendMessage(request) {
-      return api.post<SendMessageResponse>('/messages', request);
+      return api.post<SendMessageResponse>('/c/messages', request);
     },
     getConversationSeqs(conversationIds) {
       const params = new URLSearchParams();
       params.set('conversationIds', conversationIds.join(','));
-      return api.get<ConversationSeqsResponse>(`/conversations/seqs?${params.toString()}`);
+      return api.get<ConversationSeqsResponse>(`/c/messages/conversations/seqs?${params.toString()}`);
     },
     pullMessages(conversationId, request) {
       const params = new URLSearchParams();
@@ -113,10 +113,10 @@ export function createMessageApi(api: ApiClient = createApiClient()): MessageApi
       if (request.toSeq !== undefined) {
         params.set('toSeq', String(request.toSeq));
       }
-      return api.get<PullMessagesResponse>(`/conversations/${encodeURIComponent(conversationId)}/messages?${params.toString()}`);
+      return api.get<PullMessagesResponse>(`/c/messages/conversations/${encodeURIComponent(conversationId)}/messages?${params.toString()}`);
     },
     markRead(conversationId, request) {
-      return api.post<MarkReadResponse>(`/conversations/${encodeURIComponent(conversationId)}/read`, request);
+      return api.post<MarkReadResponse>(`/c/messages/conversations/${encodeURIComponent(conversationId)}/read`, request);
     },
   };
 }

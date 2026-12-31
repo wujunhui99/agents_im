@@ -30,13 +30,13 @@ function createFetchRecorder() {
 }
 
 describe('paired Agent API', () => {
-  it('main-site paired Agent lookup uses GET /me/paired-agent', async () => {
+  it('main-site paired Agent lookup uses GET /c/messages/paired-agent', async () => {
     const { calls, fetchImpl } = createFetchRecorder();
     const api = createPairedAgentApi(createApiClient({ fetchImpl: fetchImpl as typeof fetch }));
 
     await api.getPairedAgent();
 
-    expect(calls).toEqual([{ url: '/me/paired-agent', method: 'GET', body: undefined }]);
+    expect(calls).toEqual([{ url: '/c/messages/paired-agent', method: 'GET', body: undefined }]);
   });
 
   it('main-site paired Agent lookup unwraps a paired agent and maps null when unpaired', async () => {
@@ -56,31 +56,31 @@ describe('paired Agent API', () => {
     await expect(api.getPairedAgent()).resolves.toBeNull();
   });
 
-  it('admin console mail API uses the shared /api browser prefix', async () => {
-    const { calls, fetchImpl } = createFetchRecorder();
-    const api = createMailApi(createApiClient({ baseUrl: '/api', fetchImpl: fetchImpl as typeof fetch }));
-
-    await api.listAgents();
-
-    expect(calls).toEqual([{ url: '/api/mail/agents', method: 'GET', body: undefined }]);
-  });
-
-  it('lists paired Agents through GET /mail/agents', async () => {
+  it('mail API uses the same-origin /c/mailbox base by default', async () => {
     const { calls, fetchImpl } = createFetchRecorder();
     const api = createMailApi(createApiClient({ fetchImpl: fetchImpl as typeof fetch }));
 
     await api.listAgents();
 
-    expect(calls).toEqual([{ url: '/mail/agents', method: 'GET', body: undefined }]);
+    expect(calls).toEqual([{ url: '/c/mailbox/agents', method: 'GET', body: undefined }]);
   });
 
-  it('loads a paired Agent mailbox summary through GET /mail/agents/:id/summary', async () => {
+  it('lists paired Agents through GET /c/mailbox/agents', async () => {
+    const { calls, fetchImpl } = createFetchRecorder();
+    const api = createMailApi(createApiClient({ fetchImpl: fetchImpl as typeof fetch }));
+
+    await api.listAgents();
+
+    expect(calls).toEqual([{ url: '/c/mailbox/agents', method: 'GET', body: undefined }]);
+  });
+
+  it('loads a paired Agent mailbox summary through GET /c/mailbox/agents/:id/summary', async () => {
     const { calls, fetchImpl } = createFetchRecorder();
     const api = createMailApi(createApiClient({ fetchImpl: fetchImpl as typeof fetch }));
 
     await api.getAgentSummary('agt_admin');
 
-    expect(calls).toEqual([{ url: '/mail/agents/agt_admin/summary', method: 'GET', body: undefined }]);
+    expect(calls).toEqual([{ url: '/c/mailbox/agents/agt_admin/summary', method: 'GET', body: undefined }]);
   });
 
   it('selects a deterministic paired Agent, preferring a primary entry', () => {
@@ -122,9 +122,9 @@ describe('agent-mode message API', () => {
     await api.markRead(conversationId, { hasReadSeq: 3 });
 
     expect(calls).toEqual([
-      { url: '/agent/conversations/seqs', method: 'GET', body: undefined },
+      { url: '/agent/messages/conversations/seqs', method: 'GET', body: undefined },
       {
-        url: `/agent/conversations/${encodeURIComponent(conversationId)}/messages?fromSeq=1&limit=50&order=asc`,
+        url: `/agent/messages/conversations/${encodeURIComponent(conversationId)}/messages?fromSeq=1&limit=50&order=asc`,
         method: 'GET',
         body: undefined,
       },
@@ -140,7 +140,7 @@ describe('agent-mode message API', () => {
         },
       },
       {
-        url: `/agent/conversations/${encodeURIComponent(conversationId)}/read`,
+        url: `/agent/messages/conversations/${encodeURIComponent(conversationId)}/read`,
         method: 'POST',
         body: { hasReadSeq: 3 },
       },
@@ -153,6 +153,6 @@ describe('agent-mode message API', () => {
 
     await api.getConversationSeqs(['single:a:b', 'group:g1']);
 
-    expect(calls[0].url).toBe('/agent/conversations/seqs?conversationIds=single%3Aa%3Ab%2Cgroup%3Ag1');
+    expect(calls[0].url).toBe('/agent/messages/conversations/seqs?conversationIds=single%3Aa%3Ab%2Cgroup%3Ag1');
   });
 });

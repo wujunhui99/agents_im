@@ -225,10 +225,6 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   const subscriptionApiClient = useMemo(
     () =>
       createApiClient({
-        // Subscription BFF routes live behind the same-origin /api ingress
-        // (Traefik strips /api before api-gateway). Without this base the
-        // browser requests /subscription and nginx answers with the SPA HTML.
-        baseUrl: '/api',
         getToken: () => session?.token,
         onAuthFailure: handleAuthFailure,
       }),
@@ -239,7 +235,7 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
     [subscriptionApiClient],
   );
   const myAgentsApi = useMemo(() => createMyAgentsApi(authedApiClient), [authedApiClient]);
-  const creditTopUp = useCreditTopUp({ profile: currentUser });
+  const creditTopUp = useCreditTopUp({ profile: currentUser, token: session?.token });
   const activeWebSocketToken = webSocketToken ?? session?.token;
   const handleWebSocketAuthFailure = useCallback(() => {
     handleAuthFailure({ token: activeWebSocketToken ?? null });
@@ -664,6 +660,8 @@ export function AuthPage({ prompt = '' }: { prompt?: string }) {
     sendLoginEmailCode,
     loginWithEmailCode,
     loginWithPasskey,
+    startGoogleLogin,
+    startGitHubLogin,
   } = useAuth();
   const [mode, setMode] = useState<AuthMode>('login');
   const [email, setEmail] = useState('');
@@ -678,6 +676,7 @@ export function AuthPage({ prompt = '' }: { prompt?: string }) {
   const [resendIn, setResendIn] = useState(0);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [passkeyEnabled, setPasskeyEnabled] = useState(false);
+  const [socialBusy, setSocialBusy] = useState(false);
   const isRegister = mode === 'register';
   const canSubmitEmailCode = email.trim() !== '' && /^\d{6}$/.test(emailVerificationCode.trim());
   const canSubmitRegister = canSubmitEmailCode && displayName.trim() !== '';
@@ -810,8 +809,23 @@ export function AuthPage({ prompt = '' }: { prompt?: string }) {
     }
   }
 
-  function handleSocialLogin() {
+  async function handleSocialLogin(provider: 'google' | 'github') {
+    if (socialBusy) {
+      return;
+    }
+    setError('');
     rememberLoginReturnTo();
+    setSocialBusy(true);
+    try {
+      if (provider === 'google') {
+        await startGoogleLogin();
+      } else {
+        await startGitHubLogin();
+      }
+    } catch (caughtError) {
+      setError(translateError(caughtError, 'auth.oauth.failed'));
+      setSocialBusy(false);
+    }
   }
 
   function switchMode(nextMode: AuthMode) {
@@ -1042,16 +1056,16 @@ export function AuthPage({ prompt = '' }: { prompt?: string }) {
         <div className="auth-oauth">
           <span className="auth-oauth-label">{t('auth.oauth.other')}</span>
           <OAuthButton
-            href="/auth/google/start"
             label={t('auth.oauth.google')}
             provider="google"
-            onClick={handleSocialLogin}
+            onClick={() => void handleSocialLogin('google')}
+            disabled={socialBusy}
           />
           <OAuthButton
-            href="/auth/github/start"
             label={t('auth.oauth.github')}
             provider="github"
-            onClick={handleSocialLogin}
+            onClick={() => void handleSocialLogin('github')}
+            disabled={socialBusy}
           />
         </div>
 
@@ -1206,11 +1220,11 @@ function normalizePath(pathname: string): string {
 }
 
 function isGoogleCompleteRoute() {
-  return normalizePath(window.location.pathname) === '/auth/google/complete';
+  return normalizePath(window.location.pathname) === '/c/auth/google/complete';
 }
 
 function isGitHubCompleteRoute() {
-  return normalizePath(window.location.pathname) === '/auth/github/complete';
+  return normalizePath(window.location.pathname) === '/c/auth/github/complete';
 }
 
 function readOrganizationContext(): OrganizationContext | null {

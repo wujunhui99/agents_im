@@ -23,9 +23,9 @@ vi.mock('../utils/redirect', () => ({ redirectTo: vi.fn() }));
 
 function billingRoutes(overrides: Record<string, RouteEntry> = {}) {
   return routes({
-    'GET /api/mail/agents': ok({ agents: [TEST_AGENT] }),
+    'GET /c/mailbox/agents': ok({ agents: [TEST_AGENT] }),
     [agentSummaryKey]: ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE }),
-    'GET /api/mail/plans': ok(PLANS),
+    'GET /c/mailbox/plans': ok(PLANS),
     ...overrides,
   });
 }
@@ -68,7 +68,7 @@ describe('billing page', () => {
     seedSession();
     installFetch(
       billingRoutes({
-        'GET /api/mail/plans': ok({
+        'GET /c/mailbox/plans': ok({
           ...PLANS,
           min_quantity: 25,
           unit_price_usd: '0.20',
@@ -117,7 +117,7 @@ describe('billing page', () => {
     });
     const orderCall = fetchMock.mock.calls.find(
       ([url, init]) =>
-        String(url) === '/api/mail/agents/' + TEST_AGENT.agent_id + '/orders' &&
+        String(url) === '/c/mailbox/agents/' + TEST_AGENT.agent_id + '/orders' &&
         init?.method === 'POST',
     );
     expect(JSON.parse(String(orderCall?.[1]?.body))).toEqual({ quantity: 100, provider: 'waffo' });
@@ -174,7 +174,7 @@ describe('billing page', () => {
     });
     const orderCall = fetchMock.mock.calls.find(
       ([url, init]) =>
-        String(url) === '/api/mail/agents/' + TEST_AGENT.agent_id + '/orders' &&
+        String(url) === '/c/mailbox/agents/' + TEST_AGENT.agent_id + '/orders' &&
         init?.method === 'POST',
     );
     expect(orderCall).toBeTruthy();

@@ -24,7 +24,7 @@ Agents should start with the integration guide, then discover the MCP server and
 ## OAuth
 
 - [Authorization server metadata](https://agtim.io/.well-known/oauth-authorization-server): endpoints and supported grants.
-- Token endpoint: `https://agtim.io/oauth/token` (`client_credentials`, `authorization_code` + PKCE, `refresh_token`).
+- Token endpoint: `https://agtim.io/c/auth/oauth/token` (`client_credentials`, `authorization_code` + PKCE, `refresh_token`).
 
 ## Optional
 

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#0b6b4f" />
     <title>Agent Mail MCP &amp; REST API — Email Tools for AI Agents</title>
-    <meta name="description" content="Connect an AI agent to Agent Mail: MCP endpoint https://mail.agtim.io/mcp, REST API base https://agtim.io/api/mail/v1, OAuth 2.1 scopes, the mail tool list and request examples." />
+    <meta name="description" content="Connect an AI agent to Agent Mail: MCP endpoint https://mail.agtim.io/mcp, REST API base https://agtim.io/agent/mailbox/v1, OAuth 2.1 scopes, the mail tool list and request examples." />
     <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1" />
     <link rel="canonical" href="https://mail.agtim.io/mcp-email.html" />
     <link rel="alternate" type="text/plain" href="/llms.txt" title="Agent Mail — LLM-readable summary" />
@@ -35,7 +35,7 @@
       "@type": "TechArticle",
       "@id": "https://mail.agtim.io/mcp-email.html#article",
       "headline": "Agent Mail MCP & REST API — Email Tools for AI Agents",
-      "description": "Connect an AI agent to Agent Mail: MCP endpoint https://mail.agtim.io/mcp, REST API base https://agtim.io/api/mail/v1, OAuth 2.1 scopes, the mail tool list and request examples.",
+      "description": "Connect an AI agent to Agent Mail: MCP endpoint https://mail.agtim.io/mcp, REST API base https://agtim.io/agent/mailbox/v1, OAuth 2.1 scopes, the mail tool list and request examples.",
       "inLanguage": "en",
       "url": "https://mail.agtim.io/mcp-email.html",
       "about": {
@@ -55,7 +55,7 @@
       "@id": "https://mail.agtim.io/mcp-email.html#webpage",
       "url": "https://mail.agtim.io/mcp-email.html",
       "name": "Agent Mail MCP & REST API — Email Tools for AI Agents",
-      "description": "Connect an AI agent to Agent Mail: MCP endpoint https://mail.agtim.io/mcp, REST API base https://agtim.io/api/mail/v1, OAuth 2.1 scopes, the mail tool list and request examples.",
+      "description": "Connect an AI agent to Agent Mail: MCP endpoint https://mail.agtim.io/mcp, REST API base https://agtim.io/agent/mailbox/v1, OAuth 2.1 scopes, the mail tool list and request examples.",
       "inLanguage": "en",
       "breadcrumb": {
         "@id": "https://mail.agtim.io/mcp-email.html#breadcrumb"
@@ -120,9 +120,9 @@
           <h2 id="endpoints-title"><span class="legal-card__no">01</span>Endpoints and metadata</h2>
           <ul>
             <li><strong>MCP endpoint:</strong> <code>https://mail.agtim.io/mcp</code> — Streamable HTTP, protocol version 2026-07-28, OAuth 2.1 Bearer. This mail-only endpoint exposes only the Agent Mail tools listed below.</li>
-            <li><strong>REST API base:</strong> <code>https://agtim.io/api/mail/v1</code></li>
+            <li><strong>REST API base:</strong> <code>https://agtim.io/agent/mailbox/v1</code></li>
             <li><strong>OAuth issuer and audience:</strong> <code>https://agtim.io</code></li>
-            <li><strong>Token endpoint:</strong> <code>https://agtim.io/oauth/token</code></li>
+            <li><strong>Token endpoint:</strong> <code>https://agtim.io/c/auth/oauth/token</code></li>
             <li><strong>Protected resource metadata:</strong> <code>https://agtim.io/.well-known/oauth-protected-resource</code></li>
             <li><strong>Authorization server metadata:</strong> <code>https://agtim.io/.well-known/oauth-authorization-server</code></li>
             <li><strong>MCP server card:</strong> <code>https://mail.agtim.io/.well-known/mcp.json</code> (mail-only, 18 tools); the full Agents IM + Agent Mail card is <code>https://agtim.io/.well-known/mcp.json</code>.</li>
@@ -185,7 +185,7 @@
 
         <section class="legal-card" aria-labelledby="rest-title">
           <h2 id="rest-title"><span class="legal-card__no">04</span>REST endpoints</h2>
-          <p>Paths are relative to <code>https://agtim.io/api/mail/v1</code>:</p>
+          <p>Paths are relative to <code>https://agtim.io/agent/mailbox/v1</code>:</p>
           <div class="table-wrap">
             <table class="legal-table geo-table">
               <caption>Agent Mail REST API</caption>
@@ -213,15 +213,15 @@
         <section class="legal-card" aria-labelledby="examples-title">
           <h2 id="examples-title"><span class="legal-card__no">05</span>Example requests</h2>
           <pre class="geo-code"><code># List mailbox domain suffixes
-curl -s https://agtim.io/api/mail/v1/domains \
+curl -s https://agtim.io/agent/mailbox/v1/domains \
   -H "Authorization: Bearer &lt;AGENT_OAUTH_TOKEN&gt;"
 
 # List the Agent's mailboxes
-curl -s https://agtim.io/api/mail/v1/mailboxes \
+curl -s https://agtim.io/agent/mailbox/v1/mailboxes \
   -H "Authorization: Bearer &lt;AGENT_OAUTH_TOKEN&gt;"
 
 # Read mailbox quota
-curl -s https://agtim.io/api/mail/v1/quota \
+curl -s https://agtim.io/agent/mailbox/v1/quota \
   -H "Authorization: Bearer &lt;AGENT_OAUTH_TOKEN&gt;"</code></pre>
         </section>
 

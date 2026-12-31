@@ -27,10 +27,10 @@ function AppRoutes() {
 
   // OAuth completion runs before the session gate: it exchanges the one-time
   // code for a session and then lands on the dashboard.
-  if (path === '/auth/google/complete') {
+  if (path === '/c/auth/google/complete') {
     return <OAuthCompletePage provider="google" />;
   }
-  if (path === '/auth/github/complete') {
+  if (path === '/c/auth/github/complete') {
     return <OAuthCompletePage provider="github" />;
   }
 

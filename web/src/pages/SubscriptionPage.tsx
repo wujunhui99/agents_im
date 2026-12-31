@@ -151,7 +151,7 @@ export function SubscriptionPage({ api, launchExternal }: SubscriptionPageProps)
   }, [loadCatalog, loadOverview]);
 
   // A checkout return lands on ?checkout=success while the webhook may still be
-  // processing. Poll GET /subscription until the subscription is actually active;
+  // processing. Poll GET /c/payment/subscription until the subscription is actually active;
   // never claim success from the query parameter alone.
   useEffect(() => {
     if (checkoutStatus !== 'polling') {

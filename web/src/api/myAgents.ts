@@ -47,15 +47,15 @@ export type MyAgentsApi = {
 export function createMyAgentsApi(api: ApiClient = createApiClient()): MyAgentsApi {
   return {
     listMyAgents() {
-      return api.get<MyAgentsResponse>('/me/agents');
+      return api.get<MyAgentsResponse>('/c/auth/me/agents');
     },
     renameAgent(agentId: string, displayName: string) {
-      return api.patch<{ agent: OwnedAgent }>(`/me/agents/${encodeURIComponent(agentId)}`, {
+      return api.patch<{ agent: OwnedAgent }>(`/c/auth/me/agents/${encodeURIComponent(agentId)}`, {
         display_name: displayName,
       });
     },
     updateAgentCard(agentId: string, input: UpdateAgentCardInput) {
-      return api.put<{ agent: OwnedAgent }>(`/me/agents/${encodeURIComponent(agentId)}/card`, input);
+      return api.put<{ agent: OwnedAgent }>(`/c/auth/me/agents/${encodeURIComponent(agentId)}/card`, input);
     },
   };
 }

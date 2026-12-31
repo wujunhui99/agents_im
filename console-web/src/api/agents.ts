@@ -47,10 +47,10 @@ export type MailApi = {
 export function createMailApi(api: ApiClient = createApiClient()): MailApi {
   return {
     listAgents() {
-      return api.get<MailAgentsResponse>('/mail/agents');
+      return api.get<MailAgentsResponse>('/c/mailbox/agents');
     },
     getAgentSummary(agentId: string) {
-      return api.get<MailAgentSummaryResponse>(`/mail/agents/${encodeURIComponent(agentId)}/summary`);
+      return api.get<MailAgentSummaryResponse>(`/c/mailbox/agents/${encodeURIComponent(agentId)}/summary`);
     },
   };
 }

@@ -332,7 +332,7 @@ export function MessagesPage({
   }, [agentMessageApi, agentRetryNonce, mode, pairedAgent, pairingState, translateError]);
 
   // Opening an Agent conversation always pulls its history from
-  // GET /agent/conversations/:id/messages and merges it into the list.
+  // GET /agent/messages/conversations/:id/messages and merges it into the list.
   useEffect(() => {
     if (mode !== 'agent' || pairingState !== 'ready' || !pairedAgent || !selectedConversationId) {
       return;

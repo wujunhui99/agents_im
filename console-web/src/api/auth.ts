@@ -27,25 +27,25 @@ export type EmailCodeResponse = {
 export function createConsoleAuthApi(client: ApiClient) {
   return {
     requestLoginCode(email: string): Promise<EmailCodeResponse> {
-      return client.post<EmailCodeResponse>('/auth/login/email-code', { email }, { auth: false });
+      return client.post<EmailCodeResponse>('/c/auth/login/email-code', { email }, { auth: false });
     },
     loginWithEmailCode(email: string, code: string): Promise<AuthResponse> {
       return client.post<AuthResponse>(
-        '/auth/login/with-email-code',
+        '/c/auth/login/with-email-code',
         { email, code, device: AUTH_DEVICE },
         { auth: false },
       );
     },
     loginWithPassword(email: string, password: string): Promise<AuthResponse> {
       return client.post<AuthResponse>(
-        '/auth/login/admin-password',
+        '/c/auth/login/admin-password',
         { email, password, device: AUTH_DEVICE },
         { auth: false },
       );
     },
     /** Revokes the console login session on the server. */
     logout(token?: string | null): Promise<unknown> {
-      return client.post('/auth/logout', {}, { auth: false, token: token ?? null });
+      return client.post('/c/auth/logout', {}, { auth: false, token: token ?? null });
     },
   };
 }

@@ -25,14 +25,14 @@ function mockLoginFlow() {
   fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(input), 'http://localhost').pathname;
     const method = init?.method ?? 'GET';
-    if (path === '/auth/login/email-code' && method === 'POST') {
+    if (path === '/c/auth/login/email-code' && method === 'POST') {
       return jsonResponse({
         code: 'OK',
         message: 'ok',
         data: { email: 'alice@example.test', expire_minutes: 10 },
       });
     }
-    if (path === '/auth/login/with-email-code' && method === 'POST') {
+    if (path === '/c/auth/login/with-email-code' && method === 'POST') {
       return jsonResponse({
         code: 'OK',
         message: 'ok',
@@ -69,7 +69,7 @@ describe('email-code login flow', () => {
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        '/auth/login/with-email-code',
+        '/c/auth/login/with-email-code',
         expect.objectContaining({
           method: 'POST',
           body: JSON.stringify({ email: 'alice@example.test', code: '123456' }),
@@ -79,15 +79,15 @@ describe('email-code login flow', () => {
     expect(await screen.findByRole('tabpanel', { name: '消息' })).toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) ?? '{}')).toMatchObject({ token: 'login-token' });
     const requestedPaths = fetchMock.mock.calls.map(([input]) => new URL(String(input), 'http://localhost').pathname);
-    expect(requestedPaths).not.toContain('/auth/login');
-    expect(requestedPaths).not.toContain('/auth/password');
+    expect(requestedPaths).not.toContain('/c/auth/login');
+    expect(requestedPaths).not.toContain('/c/auth/password');
   });
 
   it('shows a localized error for an invalid email code without storing a session', async () => {
     const user = userEvent.setup();
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
       const path = new URL(String(input), 'http://localhost').pathname;
-      if (path === '/auth/login/with-email-code') {
+      if (path === '/c/auth/login/with-email-code') {
         return jsonResponse(
           { code: 'UNAUTHENTICATED', message: 'email verification code is invalid or expired', data: null },
           { status: 401 },

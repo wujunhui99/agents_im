@@ -100,7 +100,7 @@ export function createCreditApi(api: ApiClient = createApiClient()): CreditApi {
   return {
     async getBalance(ownerId, currency = DEFAULT_CURRENCY, options: CreditRequestOptions = {}) {
       const query = creditQuery(ownerId, currency);
-      const result = await api.get<{ account?: CreditAccount }>(`/credit/balance?${query}`, {
+      const result = await api.get<{ account?: CreditAccount }>(`/c/credit/balance?${query}`, {
         signal: options.signal,
       });
       return result.account ?? emptyCreditAccount(ownerId, currency);
@@ -115,7 +115,7 @@ export function createCreditApi(api: ApiClient = createApiClient()): CreditApi {
         extra.cursor = cursor;
       }
       const query = creditQuery(ownerId, currency, extra);
-      const result = await api.get<CreditLedgerPage>(`/credit/ledger?${query}`, {
+      const result = await api.get<CreditLedgerPage>(`/c/credit/ledger?${query}`, {
         signal: options.signal,
       });
       return {

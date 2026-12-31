@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createCreditCheckout, createSubscriptionCheckout } from './payments';
+import { createCreditCheckout, getTopup } from './payments';
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -8,19 +8,13 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
-function stubFetch(response: () => Response) {
-  const fetchMock = vi.fn<typeof fetch>(async () => response());
-  vi.stubGlobal('fetch', fetchMock);
-  return fetchMock;
-}
-
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 describe('payments API', () => {
-  it('creates a custom direct top-up through /api/payments/checkout', async () => {
-    const fetchMock = stubFetch(() =>
+  it('creates a custom direct top-up through same-origin POST /c/payment/topups with the login bearer token', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
       jsonResponse({
         topup_id: 'topup_1',
         checkout_url: 'https://waffo.test/checkout/1',
@@ -30,12 +24,15 @@ describe('payments API', () => {
     );
 
     await expect(
-      createCreditCheckout({
-        buyer_identity: '1001',
-        buyer_email: 'alice@example.test',
-        amount_usd: '19.90',
-        environment: 'uat',
-      }),
+      createCreditCheckout(
+        {
+          buyer_identity: '1001',
+          buyer_email: 'alice@example.test',
+          amount_usd: '19.90',
+          environment: 'uat',
+        },
+        { token: 'login-token', fetchImpl: fetchMock },
+      ),
     ).resolves.toEqual({
       topup_id: 'topup_1',
       checkout_url: 'https://waffo.test/checkout/1',
@@ -44,10 +41,14 @@ describe('payments API', () => {
     });
 
     expect(fetchMock).toHaveBeenCalledWith(
-      'http://localhost:8788/payments/checkout',
+      '/c/payment/topups',
       expect.objectContaining({
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        headers: expect.objectContaining({
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer login-token',
+        }),
         body: JSON.stringify({
           buyer_identity: '1001',
           buyer_email: 'alice@example.test',
@@ -58,40 +59,55 @@ describe('payments API', () => {
     );
   });
 
-  it('creates a subscription through /api/payments/subscription with the plan id', async () => {
-    const fetchMock = stubFetch(() =>
-      jsonResponse({ topup_id: 'sub_1', checkout_url: 'https://waffo.test/sub/1' }),
+  it('never calls the retired credit subscription checkout endpoint', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      jsonResponse({ topup_id: 'topup_1', checkout_url: 'https://waffo.test/checkout/1' }),
+    );
+    await createCreditCheckout({ buyer_identity: '1001', amount_usd: '5.00' }, { token: 'login-token', fetchImpl: fetchMock });
+    for (const [url] of fetchMock.mock.calls) {
+      expect(String(url)).not.toContain('/payments/subscription');
+      expect(String(url)).not.toContain('/payment-api');
+      expect(String(url)).not.toContain('payment-api');
+    }
+  });
+
+  it('requires a login bearer token before calling the top-up endpoint', async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    await expect(
+      createCreditCheckout({ buyer_identity: '1001', amount_usd: '5.00' }, { fetchImpl: fetchMock }),
+    ).rejects.toThrow('authentication required');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('reads one top-up through GET /c/payment/topups/:id with the login bearer token', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      jsonResponse({
+        id: 'topup_1',
+        amountUsd: '19.90',
+        creditAmount: '1990',
+        status: 'pending',
+        checkoutUrl: 'https://waffo.test/checkout/1',
+      }),
     );
 
     await expect(
-      createSubscriptionCheckout({
-        buyer_identity: '1001',
-        buyer_email: 'alice@example.test',
-        plan: 'starter',
-        environment: 'prod',
-      }),
-    ).resolves.toEqual({ topup_id: 'sub_1', checkout_url: 'https://waffo.test/sub/1' });
+      getTopup('topup_1', { token: 'login-token', fetchImpl: fetchMock }),
+    ).resolves.toMatchObject({ id: 'topup_1', status: 'pending' });
 
     expect(fetchMock).toHaveBeenCalledWith(
-      'http://localhost:8788/payments/subscription',
+      '/c/payment/topups/topup_1',
       expect.objectContaining({
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          buyer_identity: '1001',
-          buyer_email: 'alice@example.test',
-          plan: 'starter',
-          environment: 'prod',
-        }),
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: expect.objectContaining({ Authorization: 'Bearer login-token' }),
       }),
     );
   });
 
   it('surfaces a failed checkout response as a retryable error', async () => {
-    stubFetch(() => jsonResponse({ error: 'checkout_failed' }, 502));
-
+    const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse({ error: 'checkout_failed' }, 502));
     await expect(
-      createSubscriptionCheckout({ buyer_identity: '1001', plan: 'pro' }),
+      createCreditCheckout({ buyer_identity: '1001', amount_usd: '5.00' }, { token: 'login-token', fetchImpl: fetchMock }),
     ).rejects.toThrow('checkout failed: 502');
   });
 });

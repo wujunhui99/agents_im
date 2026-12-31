@@ -1,30 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import viteConfig from './vite.config';
 
+type ProxyEntry = {
+  target?: string;
+  changeOrigin?: boolean;
+  bypass?: (req: { headers: { accept?: string }; url?: string }) => string | undefined;
+};
+
 describe('Vite local backend proxy', () => {
-  it('proxies every backend contract prefix to the single gateway', () => {
+  it('proxies the /c and /agent API prefixes to the single gateway', () => {
     const proxy = viteConfig.server?.proxy ?? {};
 
-    // /api is the shared browser API prefix (strip-api) used by mail-web and the
-    // admin console Agent Mail view; it strips the prefix before the gateway.
-    const apiProxy = proxy['/api'] as unknown as {
-      target?: string;
-      changeOrigin?: boolean;
-      rewrite?: (path: string) => string;
-    };
-    expect(apiProxy).toMatchObject({
+    expect(proxy['/c']).toMatchObject({
       target: 'http://127.0.0.1:8080',
       changeOrigin: true,
     });
-    expect(typeof apiProxy.rewrite).toBe('function');
-    expect(apiProxy.rewrite?.('/api/feedback')).toBe('/feedback');
-    expect(apiProxy.rewrite?.('/api/admin/feedback')).toBe('/admin/feedback');
-    expect(apiProxy.rewrite?.('/api/mail/agents')).toBe('/mail/agents');
-
-    // 单一 HTTP 入口：所有域前缀都指向 apigateway（默认 8080）。
+    expect(proxy['/agent']).toMatchObject({
+      target: 'http://127.0.0.1:8080',
+      changeOrigin: true,
+    });
+    // Retired root API prefixes and the old /api strip prefix are gone.
     for (const prefix of [
+      '/api',
       '/auth',
-      '/agent',
       '/me',
       '/users',
       '/accounts',
@@ -35,25 +33,37 @@ describe('Vite local backend proxy', () => {
       '/groups',
       '/organizations',
     ]) {
-      expect(proxy[prefix]).toMatchObject({ target: 'http://127.0.0.1:8080' });
+      expect(proxy[prefix]).toBeUndefined();
     }
+
     // Browser navigation to the SPA /agent auth route must not be proxied.
-    const agentProxy = proxy['/agent'] as unknown as {
-      bypass?: (req: { headers: { accept?: string } }) => string | undefined;
-    };
-    const agentBypass = agentProxy.bypass;
+    const agentBypass = (proxy['/agent'] as unknown as ProxyEntry).bypass;
     expect(typeof agentBypass).toBe('function');
     expect(agentBypass?.({ headers: { accept: 'text/html' } })).toBe('/index.html');
     expect(agentBypass?.({ headers: { accept: 'application/json' } })).toBeUndefined();
+
+    const cBypass = (proxy['/c'] as unknown as ProxyEntry).bypass;
+    expect(cBypass?.({ headers: { accept: 'text/html' }, url: '/c/auth/google/complete?code=x' })).toBe('/index.html');
+    expect(cBypass?.({ headers: { accept: 'application/json' }, url: '/c/auth/google/complete' })).toBe('/index.html');
+    expect(cBypass?.({ headers: { accept: 'application/json' }, url: '/c/messages' })).toBeUndefined();
     expect(proxy['/ws']).toMatchObject({ target: 'ws://127.0.0.1:8084', ws: true });
   });
 
-  it('routes /messages before the shorter /me prefix', () => {
-    const proxyPrefixes = Object.keys(viteConfig.server?.proxy ?? {});
+  it('routes OAuth start/exchange to the oauth service and keeps complete as SPA routes', () => {
+    const proxy = viteConfig.server?.proxy ?? {};
+    const prefixes = Object.keys(proxy);
 
-    expect(proxyPrefixes.indexOf('/messages')).toBeGreaterThanOrEqual(0);
-    expect(proxyPrefixes.indexOf('/me')).toBeGreaterThanOrEqual(0);
-    expect(proxyPrefixes.indexOf('/messages')).toBeLessThan(proxyPrefixes.indexOf('/me'));
-    expect(proxyPrefixes).not.toContain('/admin');
+    for (const provider of ['google', 'github']) {
+      const start = proxy[`/c/auth/${provider}/start`] as unknown as ProxyEntry;
+      const exchange = proxy[`/c/auth/${provider}/exchange`] as unknown as ProxyEntry;
+      const complete = proxy[`/c/auth/${provider}/complete`] as unknown as ProxyEntry;
+      expect(start).toMatchObject({ target: 'http://127.0.0.1:8089', changeOrigin: true });
+      expect(exchange).toMatchObject({ target: 'http://127.0.0.1:8089', changeOrigin: true });
+      expect(complete.bypass?.({ headers: { accept: 'text/html' } })).toBe('/index.html');
+      expect(prefixes.indexOf(`/c/auth/${provider}/start`)).toBeLessThan(prefixes.indexOf('/c'));
+      expect(prefixes.indexOf(`/c/auth/${provider}/exchange`)).toBeLessThan(prefixes.indexOf('/c'));
+      expect(prefixes.indexOf(`/c/auth/${provider}/complete`)).toBeLessThan(prefixes.indexOf('/c'));
+    }
+    expect(prefixes).not.toContain('/admin');
   });
 });
