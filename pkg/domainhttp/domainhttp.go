@@ -4,10 +4,12 @@
 package domainhttp
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
 
+	"github.com/wujunhui99/agents_im/pkg/ctxuser"
 	gatewayauth "github.com/wujunhui99/agents_im/pkg/gateway/auth"
 	httproute "github.com/wujunhui99/agents_im/pkg/httproute"
 	"github.com/wujunhui99/agents_im/pkg/auth/token"
@@ -84,4 +86,43 @@ func TrustedIdentity(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// StripTrustedHeaders removes gateway-owned identity headers from an incoming
+// client request before routing. api-gateway runs this before authentication so
+// a caller can never spoof claims by sending these headers itself.
+func StripTrustedHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, header := range HeadersToStrip {
+			r.Header.Del(header)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// ApplyTrustedHeaders writes the authenticated request context as the headers
+// understood by domainhttp.TrustedIdentity. The edge gateway calls it when
+// proxying to a domain service; it overwrites any header the client supplied.
+func ApplyTrustedHeaders(header http.Header, ctx context.Context) {
+	for _, name := range HeadersToStrip {
+		header.Del(name)
+	}
+	if ctx == nil {
+		return
+	}
+	userID, err := ctxuser.UserID(ctx)
+	if err != nil || strings.TrimSpace(userID) == "" {
+		return
+	}
+	header.Set(HeaderUserID, userID)
+	if publicID, err := ctxuser.PublicUserID(ctx); err == nil && strings.TrimSpace(publicID) != "" {
+		header.Set(HeaderPublicUserID, publicID)
+	}
+	header.Set(HeaderAccountType, ctxuser.AccountType(ctx))
+	if sessionID, ok := ctx.Value("session_id").(string); ok && sessionID != "" {
+		header.Set(HeaderSessionID, sessionID)
+	}
+	if device, ok := ctx.Value("device_type").(string); ok && device != "" {
+		header.Set(HeaderDeviceType, device)
+	}
 }
