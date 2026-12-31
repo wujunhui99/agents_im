@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Send Drone CI/CD result notifications to Telegram with agent attribution.
 
-Attribution is resolved from trusted project metadata, not free-form chat:
+Attribution is resolved from project metadata, not free-form chat:
 1. PR source branch path: <type>/<agent>/issue-<number>-<task>
 2. main merge commit source branch: Merge pull request ... from owner/<type>/<agent>/issue-...
 3. commit subject marker: <type>(<scope>)[<agent>]: <title>
 4. commit trailer: Agent: <agent>
 5. commit author email: <agent>@agents.noreply.local
 
+Any agent id slug is accepted. Known ids in KNOWN_AGENTS additionally map to a
+Telegram @mention; unknown ids are still attributed without a mention.
 Development PR and main push notifications are attributed to the responsible
 feature agent. ``devops`` push notifications remain owned by Eino because that
 lane is CI/CD operations rather than a feature merge.
@@ -25,7 +27,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Optional
 
-TRUSTED_AGENTS = {
+KNOWN_AGENTS = {
     "eino": {
         "mention": "@eino_hermes_bot",
         "email": "eino@agents.noreply.local",
@@ -62,15 +64,15 @@ TRUSTED_AGENTS = {
 
 BRANCH_RE = re.compile(
     r"^(feature|fix|refactor|docs|test|chore|ci|perf|style|hotfix)/"
-    r"(?P<agent>eino|helios|hermes|achilles|furies|gaia|claude|codex)/"
+    r"(?P<agent>[a-z0-9][a-z0-9-]*)/"
     r"issue-[0-9]+-[a-z0-9][a-z0-9-]*$"
 )
-TRAILER_RE = re.compile(r"^Agent:\s*([a-z0-9_-]+)\s*$", re.MULTILINE)
-SUBJECT_AGENT_RE = re.compile(r"(?:^|\s)([a-z]+)(?:\([a-z0-9_.-]+\))?\[(eino|helios|hermes|achilles|furies|gaia|claude|codex)\]:")
+TRAILER_RE = re.compile(r"^Agent:\s*([a-z0-9][a-z0-9-]*)\s*$", re.MULTILINE)
+SUBJECT_AGENT_RE = re.compile(r"(?:^|\s)([a-z]+)(?:\([a-z0-9_.-]+\))?\[(?P<agent>[a-z0-9][a-z0-9-]*)\]:")
 MERGE_SOURCE_BRANCH_RE = re.compile(
     r"^Merge pull request #[0-9]+ from [^/]+/"
     r"(?P<branch>(?:feature|fix|refactor|docs|test|chore|ci|perf|style|hotfix)/"
-    r"(?:eino|helios|hermes|achilles|furies|gaia|claude|codex)/"
+    r"(?:[a-z0-9][a-z0-9-]*)/"
     r"issue-[0-9]+-[a-z0-9][a-z0-9-]*)$",
     re.MULTILINE,
 )
@@ -144,8 +146,7 @@ def agent_from_trailer(message: str) -> Optional[str]:
     match = TRAILER_RE.search(message or "")
     if not match:
         return None
-    candidate = match.group(1).strip().lower()
-    return candidate if candidate in TRUSTED_AGENTS else None
+    return match.group(1).strip().lower()
 
 
 def agent_from_subject(message: str) -> Optional[str]:
@@ -153,8 +154,7 @@ def agent_from_subject(message: str) -> Optional[str]:
     match = SUBJECT_AGENT_RE.search(first_line.strip())
     if not match:
         return None
-    candidate = match.group(2).strip().lower()
-    return candidate if candidate in TRUSTED_AGENTS else None
+    return match.group("agent").strip().lower()
 
 
 def merged_source_branch(message: str) -> str:
@@ -164,10 +164,11 @@ def merged_source_branch(message: str) -> str:
 
 def agent_from_email(email: str) -> Optional[str]:
     email = (email or "").strip().lower()
-    for agent, meta in TRUSTED_AGENTS.items():
+    for agent, meta in KNOWN_AGENTS.items():
         if email == meta["email"]:
             return agent
-    return None
+    match = re.fullmatch(r"([a-z0-9][a-z0-9-]*)@agents\.noreply\.local", email)
+    return match.group(1) if match else None
 
 
 def devops_push_owner(branch: str, event: str) -> Optional[Attribution]:
@@ -179,7 +180,7 @@ def devops_push_owner(branch: str, event: str) -> Optional[Attribution]:
     return Attribution(
         agent="eino",
         method="devops owner",
-        mention=TRUSTED_AGENTS["eino"]["mention"],
+        mention=KNOWN_AGENTS["eino"]["mention"],
         warnings=[],
     )
 
@@ -223,8 +224,8 @@ def resolve_attribution() -> Attribution:
         warnings.append(f"Attribution mismatch: {detail}")
 
     # Development PRs and main pushes are attributed to the feature owner. For
-    # PR notifications the source branch is first because CI hard-rejects new
-    # branches without a trusted agent in the second path segment. For main
+    # PR notifications the source branch is first because it carries the
+    # responsible agent id. For main
     # push notifications, GitHub's merge/squash commit often has a human author,
     # so use the merged source branch or subject/trailer before author email.
     if branch_agent:
@@ -245,9 +246,9 @@ def resolve_attribution() -> Attribution:
     else:
         agent = None
         method = "unresolved"
-        warnings.append("No trusted agent found in branch, subject marker, Agent trailer, or author email")
+        warnings.append("No agent found in branch, subject marker, Agent trailer, or author email")
 
-    mention = TRUSTED_AGENTS[agent]["mention"] if agent else ""
+    mention = KNOWN_AGENTS.get(agent, {}).get("mention", "") if agent else ""
     return Attribution(agent=agent, method=method, mention=mention, warnings=warnings)
 
 

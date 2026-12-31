@@ -10,7 +10,7 @@
   git fetch origin
   [ "$(git rev-parse origin/main)" = "$(git ls-remote origin main | cut -f1)" ] || { echo "origin/main 滞后,重 fetch"; exit 1; }
   ```
-- 分支命名：`<type>/<agent-id>/issue-<number>-<task-desc>`；`<type>` 用全称（`feature` 非 `feat`，取值见 GIT_WORKFLOW.md）、`<agent-id>` 用可信 Agent 名（`claude`/`codex`），CI 用 `scripts/ci/verify-agent-branch-name.sh` 校验。纯文档分支（`docs` 类型、免 Issue）第三段用 `<task-desc>`，不带 `issue-<number>-`。commit 用 Agent identity、规范 subject 与 trailers。
+- 分支命名：`<type>/<agent-id>/issue-<number>-<task-desc>`；`<type>` 用全称（`feature` 非 `feat`，取值见 GIT_WORKFLOW.md）、`<agent-id>` 为任意小写 slug（不设 Agent 白名单，例如 `claude`/`codex`/`deepseek`），CI 用 `scripts/ci/verify-agent-branch-name.sh` 校验格式。纯文档分支（`docs` 类型、免 Issue）第三段用 `<task-desc>`，不带 `issue-<number>-`。commit 用 Agent identity、规范 subject 与 trailers。
 - 纯文档改动免 Issue：仍走 worktree + `docs` 任务分支、rebase、push、PR、CI（与标准流程一致，仅去掉创建 Issue）；分支第三段用 `<task-desc>`，PR body 无 `Closes #`。
 - 解决 GitHub Issue 后必须评论一次，简要说明实现方式。
 - Claude Code 后台执行 `scripts/drone-watch.sh`；Codex 前台执行或自行轮询后台日志，必须报告 Drone 结果。

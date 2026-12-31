@@ -96,6 +96,23 @@ class DroneTelegramNotifyAttributionTest(unittest.TestCase):
         self.assertIn("Attribution: merged source branch", result.stdout)
         self.assertNotIn("Attribution mismatch", result.stdout)
 
+    def test_arbitrary_agent_id_is_attributed_without_known_mention(self) -> None:
+        result = self.run_notify(
+            DRONE_SOURCE_BRANCH="chore/deepseek/issue-778-unrestricted-agent-id",
+            DRONE_COMMIT_AUTHOR="DeepSeek (AI Agent)",
+            DRONE_COMMIT_AUTHOR_EMAIL="deepseek@agents.noreply.local",
+            DRONE_COMMIT_MESSAGE=(
+                "chore(ci)[deepseek]: allow any agent id\n\n"
+                "Issue: #778\nAgent: deepseek\nHuman-Owner: junhui\n"
+            ),
+        )
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r"(?m)^Agent: deepseek\s*$")
+        self.assertIn("Attribution: branch", result.stdout)
+        self.assertNotIn("Attribution mismatch", result.stdout)
+        self.assertNotIn("No agent found", result.stdout)
+
     def test_devops_push_notification_routes_to_eino_owner(self) -> None:
         result = self.run_notify(
             DRONE_BUILD_EVENT="push",
