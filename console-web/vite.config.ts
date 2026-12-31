@@ -9,10 +9,10 @@ export default defineConfig({
   server: {
     port: 5175,
     proxy: {
-      '/api': {
+      // Console APIs live under /c/admin and /c/auth on api-gateway.
+      '/c': {
         target: proxyTarget,
         changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/api/, ''),
       },
     },
   },

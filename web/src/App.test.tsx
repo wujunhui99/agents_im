@@ -191,7 +191,7 @@ describe('Auth flow', () => {
     fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const path = fetchPath(input);
       const method = fetchMethod(init);
-      if (path === '/auth/login/email-code' && method === 'POST') {
+      if (path === '/c/auth/login/email-code' && method === 'POST') {
         return Promise.resolve(
           jsonResponse({
             code: 'OK',
@@ -200,7 +200,7 @@ describe('Auth flow', () => {
           }),
         );
       }
-      if (path === '/auth/login/with-email-code' && method === 'POST') {
+      if (path === '/c/auth/login/with-email-code' && method === 'POST') {
         return Promise.resolve(
           jsonResponse({
             code: 'OK',
@@ -210,7 +210,7 @@ describe('Auth flow', () => {
               email: 'alice@example.test',
               display_name: 'Alice Chen',
               avatar_media_id: 'med_avatar_1',
-              avatar_url: '/media/avatars/med_avatar_1',
+              avatar_url: '/c/resource/avatars/med_avatar_1',
               token: 'login-token',
               expires_at: '2026-04-30T12:00:00Z',
             },
@@ -224,8 +224,8 @@ describe('Auth flow', () => {
 
     expect(screen.getByRole('heading', { name: '登录 Agents IM' })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /消息/i })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '使用 Google 登录' })).toHaveAttribute('href', '/auth/google/start');
-    expect(screen.getByRole('link', { name: '使用 GitHub 登录' })).toHaveAttribute('href', '/auth/github/start');
+    expect(screen.getByRole('button', { name: '使用 Google 登录' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '使用 GitHub 登录' })).toBeInTheDocument();
     expect(screen.queryByLabelText('密码')).not.toBeInTheDocument();
 
     await user.type(screen.getByLabelText('邮箱'), 'alice@example.test');
@@ -236,9 +236,9 @@ describe('Auth flow', () => {
 
     expect(await screen.findByRole('tabpanel', { name: '消息' })).toBeInTheDocument();
     // 登录前不再探测账号是否存在：避免向客户端泄露“邮箱已注册”。
-    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/users/exists'), expect.anything());
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/c/auth/users/exists'), expect.anything());
     expect(fetchMock).toHaveBeenCalledWith(
-      '/auth/login/with-email-code',
+      '/c/auth/login/with-email-code',
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify({ email: 'alice@example.test', code: '123456' }),
@@ -250,24 +250,24 @@ describe('Auth flow', () => {
         email: 'alice@example.test',
         displayName: 'Alice Chen',
         avatarMediaId: 'med_avatar_1',
-        avatarUrl: '/media/avatars/med_avatar_1',
+        avatarUrl: '/c/resource/avatars/med_avatar_1',
       },
     });
 
     await user.click(screen.getByRole('tab', { name: /我的/i }));
-    expect(await screen.findByRole('img', { name: 'Alice Chen 头像' })).toHaveAttribute('src', '/media/avatars/med_avatar_1');
+    expect(await screen.findByRole('img', { name: 'Alice Chen 头像' })).toHaveAttribute('src', '/c/resource/avatars/med_avatar_1');
   });
 
   it('returns to the OAuth authorize page after a login started by /oauth/authorize', async () => {
     const user = userEvent.setup();
     setTestLocation(
-      'https://agenticim.xyz/login?return_to=%2Foauth%2Fauthorize%3Fclient_id%3Dmcp_1%26state%3Ds1',
+      'https://agenticim.xyz/login?return_to=%2Fc%2Fauth%2Foauth%2Fauthorize%3Fclient_id%3Dmcp_1%26state%3Ds1',
     );
-    vi.mocked(navigateBackAfterLogin).mockReturnValue('/oauth/authorize?client_id=mcp_1&state=s1');
+    vi.mocked(navigateBackAfterLogin).mockReturnValue('/c/auth/oauth/authorize?client_id=mcp_1&state=s1');
     fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const path = fetchPath(input);
       const method = fetchMethod(init);
-      if (path === '/auth/login/with-email-code' && method === 'POST') {
+      if (path === '/c/auth/login/with-email-code' && method === 'POST') {
         return Promise.resolve(
           jsonResponse({
             code: 'OK',
@@ -298,10 +298,10 @@ describe('Auth flow', () => {
   });
 
   it('returns an already signed-in browser from /login to the OAuth authorize page', async () => {
-    const authorize = 'https://agtim.io/oauth/authorize?client_id=mcp_1&state=s1';
+    const authorize = 'https://agtim.io/c/auth/oauth/authorize?client_id=mcp_1&state=s1';
     setTestLocation(`https://agtim.io/login?return_to=${encodeURIComponent(authorize)}`);
     storeSession();
-    vi.mocked(navigateBackAfterLogin).mockReturnValue('/oauth/authorize?client_id=mcp_1&state=s1');
+    vi.mocked(navigateBackAfterLogin).mockReturnValue('/c/auth/oauth/authorize?client_id=mcp_1&state=s1');
 
     render(<App />);
 
@@ -311,17 +311,29 @@ describe('Auth flow', () => {
 
   it('remembers the OAuth authorize target before starting Google/GitHub login', async () => {
     const user = userEvent.setup();
-    const authorize = 'https://agtim.io/oauth/authorize?client_id=mcp_1&state=s1';
+    const authorize = 'https://agtim.io/c/auth/oauth/authorize?client_id=mcp_1&state=s1';
     setTestLocation(`https://agtim.io/login?return_to=${encodeURIComponent(authorize)}`);
 
     render(<App />);
 
-    const google = screen.getByRole('link', { name: '使用 Google 登录' });
-    expect(google).toHaveAttribute('href', '/auth/google/start');
-    google.addEventListener('click', (event) => event.preventDefault());
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const path = fetchPath(input);
+      if (path.startsWith('/c/auth/google/start')) {
+        return jsonResponse({
+          authorization_url: 'https://accounts.google.com/o/oauth2/v2/auth?state=test',
+          expires_at: '2026-04-30T12:00:00Z',
+        });
+      }
+      return emptySeqsResponse();
+    });
+    const google = screen.getByRole('button', { name: '使用 Google 登录' });
     await user.click(google);
     expect(sessionStorage.getItem(PENDING_LOGIN_RETURN_KEY)).toBe(
-      '/oauth/authorize?client_id=mcp_1&state=s1',
+      '/c/auth/oauth/authorize?client_id=mcp_1&state=s1',
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/c/auth/google/start?return_to='),
+      expect.objectContaining({ method: 'GET' }),
     );
   });
 
@@ -331,7 +343,7 @@ describe('Auth flow', () => {
     fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const path = fetchPath(input);
       const method = fetchMethod(init);
-      if (path === '/auth/login/with-email-code' && method === 'POST') {
+      if (path === '/c/auth/login/with-email-code' && method === 'POST') {
         return Promise.resolve(
           new Response(
             JSON.stringify({ code: 'UNAUTHENTICATED', message: 'email verification code is invalid or expired', data: null }),
@@ -352,7 +364,7 @@ describe('Auth flow', () => {
 
     expect(await screen.findByText('邮箱或验证码错误')).toBeInTheDocument();
     expect(screen.queryByText('email verification code is invalid or expired')).not.toBeInTheDocument();
-    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/users/exists'), expect.anything());
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/c/auth/users/exists'), expect.anything());
   });
 
   it('registers a new account and enters the four-tab shell', async () => {
@@ -360,7 +372,7 @@ describe('Auth flow', () => {
     fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const path = fetchPath(input);
       const method = fetchMethod(init);
-      if (path === '/auth/register/email-code' && method === 'POST') {
+      if (path === '/c/auth/register/email-code' && method === 'POST') {
         return Promise.resolve(
           jsonResponse({
             code: 'OK',
@@ -369,7 +381,7 @@ describe('Auth flow', () => {
           }),
         );
       }
-      if (path === '/auth/register' && method === 'POST') {
+      if (path === '/c/auth/register' && method === 'POST') {
         return Promise.resolve(
           jsonResponse({
             code: 'OK',
@@ -383,7 +395,7 @@ describe('Auth flow', () => {
           }),
         );
       }
-      if (path === '/conversations/seqs?conversationIds=') {
+      if (path === '/c/messages/conversations/seqs?conversationIds=') {
         return Promise.resolve(emptySeqsResponse());
       }
       return Promise.reject(new Error(`Unhandled fetch: ${path}`));
@@ -408,14 +420,14 @@ describe('Auth flow', () => {
     expect(await screen.findByRole('tabpanel', { name: '消息' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /我的/i })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
-      '/auth/register/email-code',
+      '/c/auth/register/email-code',
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify({ email: 'new_user@example.com' }),
       }),
     );
     expect(fetchMock).toHaveBeenCalledWith(
-      '/auth/register',
+      '/c/auth/register',
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify({
@@ -438,8 +450,8 @@ describe('Auth flow', () => {
     expect(screen.getByLabelText('验证码')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '发送验证码' })).toBeInTheDocument();
     expect(screen.queryByLabelText('密码')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '使用 Google 登录' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '使用 GitHub 登录' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '使用 Google 登录' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '使用 GitHub 登录' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '忘记密码？' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '重置密码' })).not.toBeInTheDocument();
   });
@@ -464,7 +476,7 @@ describe('Auth flow', () => {
     expect(await screen.findByRole('tabpanel', { name: '消息' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /消息/i })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Agents IM Admin' })).not.toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith('/conversations/seqs?conversationIds=', expect.anything());
+    expect(fetchMock).toHaveBeenCalledWith('/c/messages/conversations/seqs?conversationIds=', expect.anything());
   });
 
   it('blocks registration submit until email and verification code are present', async () => {
@@ -497,7 +509,7 @@ describe('Auth flow', () => {
     fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const path = fetchPath(input);
       const method = fetchMethod(init);
-      if (path === '/auth/register/email-code' && method === 'POST') {
+      if (path === '/c/auth/register/email-code' && method === 'POST') {
         return new Promise<Response>((resolve) => {
           resolveEmailCodeRequest = resolve;
         });
@@ -536,7 +548,7 @@ describe('Auth flow', () => {
     fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const path = fetchPath(input);
       const method = fetchMethod(init);
-      if (path === '/auth/register/email-code' && method === 'POST') {
+      if (path === '/c/auth/register/email-code' && method === 'POST') {
         return Promise.resolve(
           jsonResponse(
             {
@@ -548,7 +560,7 @@ describe('Auth flow', () => {
           ),
         );
       }
-      if (path === '/auth/register' && method === 'POST') {
+      if (path === '/c/auth/register' && method === 'POST') {
         return Promise.resolve(
           jsonResponse(
             {
@@ -666,7 +678,7 @@ describe('WeChat-inspired app shell', () => {
     expect(screen.getByRole('tab', { name: /我的/i })).toBeInTheDocument();
     expect(screen.getAllByRole('tab')).toHaveLength(3);
     expect(screen.queryByRole('tab', { name: /组织/i })).not.toBeInTheDocument();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/conversations/seqs?conversationIds=', expect.anything()));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/c/messages/conversations/seqs?conversationIds=', expect.anything()));
   });
 
   it('reflects the active tab and interface language in document.title', async () => {
@@ -794,11 +806,11 @@ describe('WeChat-inspired app shell', () => {
     fetchMock.mockReset();
     fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const path = fetchPath(input);
-      if (path === '/conversations/seqs?conversationIds=') {
+      if (path === '/c/messages/conversations/seqs?conversationIds=') {
         return Promise.resolve(emptySeqsResponse());
       }
-      if (path === '/friends' && fetchMethod(init) === 'GET') {
-        if (countFetchCalls(fetchMock, '/friends') === 1) {
+      if (path === '/c/social/friends' && fetchMethod(init) === 'GET') {
+        if (countFetchCalls(fetchMock, '/c/social/friends') === 1) {
           return Promise.resolve(
             jsonResponse({
               code: 'OK',
@@ -829,8 +841,8 @@ describe('WeChat-inspired app shell', () => {
         }
         return blockedRefetch;
       }
-      if (path === '/friends/requests' && fetchMethod(init) === 'GET') {
-        if (countFetchCalls(fetchMock, '/friends/requests') === 1) {
+      if (path === '/c/social/friends/requests' && fetchMethod(init) === 'GET') {
+        if (countFetchCalls(fetchMock, '/c/social/friends/requests') === 1) {
           return Promise.resolve(
             jsonResponse({
               code: 'OK',
@@ -879,8 +891,8 @@ describe('WeChat-inspired app shell', () => {
     expect(within(screen.getByRole('region', { name: '好友列表' })).getByRole('button', { name: '和 Bob Lin 聊天' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '同意 Carol Wu' })).toBeInTheDocument();
     expect(screen.getByLabelText('按邮箱搜索用户')).toHaveValue('cached@example.test');
-    expect(countFetchCalls(fetchMock, '/friends')).toBe(1);
-    expect(countFetchCalls(fetchMock, '/friends/requests')).toBe(1);
+    expect(countFetchCalls(fetchMock, '/c/social/friends')).toBe(1);
+    expect(countFetchCalls(fetchMock, '/c/social/friends/requests')).toBe(1);
   });
 
   it('keeps the loaded messages tab state when switching away and back without refetching conversation seqs', async () => {
@@ -889,8 +901,8 @@ describe('WeChat-inspired app shell', () => {
     fetchMock.mockReset();
     fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const path = fetchPath(input);
-      if (path === '/conversations/seqs?conversationIds=' && fetchMethod(init) === 'GET') {
-        if (countFetchCalls(fetchMock, '/conversations/seqs?conversationIds=') === 1) {
+      if (path === '/c/messages/conversations/seqs?conversationIds=' && fetchMethod(init) === 'GET') {
+        if (countFetchCalls(fetchMock, '/c/messages/conversations/seqs?conversationIds=') === 1) {
           return Promise.resolve(
             jsonResponse({
               code: 'OK',
@@ -925,7 +937,7 @@ describe('WeChat-inspired app shell', () => {
         }
         return blockedRefetch;
       }
-      if (path === '/conversations/single%3A1001%3A2002/messages?fromSeq=1&limit=50&order=asc' && fetchMethod(init) === 'GET') {
+      if (path === '/c/messages/conversations/single%3A1001%3A2002/messages?fromSeq=1&limit=50&order=asc' && fetchMethod(init) === 'GET') {
         return Promise.resolve(
           jsonResponse({
             code: 'OK',
@@ -952,7 +964,7 @@ describe('WeChat-inspired app shell', () => {
           }),
         );
       }
-      if (path === '/friends' && fetchMethod(init) === 'GET') {
+      if (path === '/c/social/friends' && fetchMethod(init) === 'GET') {
         return Promise.resolve(
           jsonResponse({
             code: 'OK',
@@ -990,7 +1002,7 @@ describe('WeChat-inspired app shell', () => {
     await user.click(screen.getByRole('tab', { name: /消息/i }));
 
     expect(within(screen.getByRole('button', { name: /Bob Lin/ })).getByText('cached conversation preview')).toBeInTheDocument();
-    expect(countFetchCalls(fetchMock, '/conversations/seqs?conversationIds=')).toBe(1);
+    expect(countFetchCalls(fetchMock, '/c/messages/conversations/seqs?conversationIds=')).toBe(1);
   });
 
   it('keeps the production three-tab shell without retired placeholder entries', async () => {
@@ -1058,7 +1070,7 @@ describe('WeChat-inspired app shell', () => {
       display_name: 'Alice Chen',
       name: 'Alice Chen',
       avatar_media_id: 'med_avatar_2',
-      avatar_url: '/media/avatars/med_avatar_2',
+      avatar_url: '/c/resource/avatars/med_avatar_2',
     };
     const patchCurrentUserAvatar = vi.fn(async () => uploadedProfile);
     const userApi = {
@@ -1072,7 +1084,7 @@ describe('WeChat-inspired app shell', () => {
     fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = fetchPath(input);
       const method = fetchMethod(init);
-      if (path === '/media/uploads' && method === 'POST') {
+      if (path === '/c/resource/uploads' && method === 'POST') {
         return jsonResponse({
           code: 'OK',
           message: 'ok',
@@ -1087,7 +1099,7 @@ describe('WeChat-inspired app shell', () => {
       if (path === 'https://storage.test/upload/avatar' && method === 'PUT') {
         return new Response(null, { status: 200 });
       }
-      if (path === '/media/uploads/med_avatar_2/complete' && method === 'POST') {
+      if (path === '/c/resource/uploads/med_avatar_2/complete' && method === 'POST') {
         return jsonResponse({
           code: 'OK',
           message: 'ok',
@@ -1121,7 +1133,7 @@ describe('WeChat-inspired app shell', () => {
     expect(JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) ?? '{}')).toMatchObject({
       user: {
         avatarMediaId: 'med_avatar_2',
-        avatarUrl: '/media/avatars/med_avatar_2',
+        avatarUrl: '/c/resource/avatars/med_avatar_2',
       },
     });
 
@@ -1129,7 +1141,7 @@ describe('WeChat-inspired app shell', () => {
     render(<App userApi={userApi} />);
 
     await user.click(screen.getByRole('tab', { name: /我的/i }));
-    expect(await screen.findByRole('img', { name: 'Alice Chen 头像' })).toHaveAttribute('src', '/media/avatars/med_avatar_2');
+    expect(await screen.findByRole('img', { name: 'Alice Chen 头像' })).toHaveAttribute('src', '/c/resource/avatars/med_avatar_2');
   });
 
   it('searches users by email and sends add-friend through real APIs', async () => {
@@ -1219,9 +1231,9 @@ describe('WeChat-inspired app shell', () => {
 
     await waitFor(() => expect(screen.getAllByRole('status').map((node) => node.textContent).join(' ')).toContain('已添加好友：Bob Lin'));
     expect(screen.getByRole('button', { name: '已添加' })).toBeDisabled();
-    expect(fetchMock).toHaveBeenCalledWith('/users/bob%40example.test', expect.objectContaining({ method: 'GET' }));
+    expect(fetchMock).toHaveBeenCalledWith('/c/auth/users/bob%40example.test', expect.objectContaining({ method: 'GET' }));
     expect(fetchMock).toHaveBeenCalledWith(
-      '/friends',
+      '/c/social/friends',
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify({ user_id: '2002' }),
@@ -1416,7 +1428,7 @@ describe('WeChat-inspired app shell', () => {
         // /features returns the flags directly (not the API envelope).
         return Promise.resolve(jsonResponse({ payments_enabled: true }));
       }
-      if (path.startsWith('/credit/balance')) {
+      if (path.startsWith('/c/credit/balance')) {
         return Promise.resolve(
           jsonResponse({
             code: 'OK',
@@ -1441,7 +1453,7 @@ describe('WeChat-inspired app shell', () => {
           }),
         );
       }
-      if (path.startsWith('/credit/ledger')) {
+      if (path.startsWith('/c/credit/ledger')) {
         return Promise.resolve(
           jsonResponse({
             code: 'OK',
@@ -1494,7 +1506,7 @@ describe('WeChat-inspired app shell', () => {
       if (path === '/features') {
         return Promise.resolve(jsonResponse({ payments_enabled: false, passkey_enabled: false }));
       }
-      if (path === '/api/subscription/plans') {
+      if (path === '/c/payment/subscription/plans') {
         return Promise.resolve(
           jsonResponse({
             code: 'OK',
@@ -1511,7 +1523,7 @@ describe('WeChat-inspired app shell', () => {
           }),
         );
       }
-      if (path === '/api/subscription') {
+      if (path === '/c/payment/subscription') {
         return Promise.resolve(
           jsonResponse({
             code: 'OK',
@@ -1564,10 +1576,10 @@ describe('WeChat-inspired app shell', () => {
     fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const path = fetchPath(input);
       const method = fetchMethod(init);
-      if (path === '/conversations/seqs?conversationIds=' && method === 'GET') {
+      if (path === '/c/messages/conversations/seqs?conversationIds=' && method === 'GET') {
         return Promise.resolve(emptySeqsResponse());
       }
-      if (path === '/media/uploads' && method === 'POST') {
+      if (path === '/c/resource/uploads' && method === 'POST') {
         return Promise.resolve(
           jsonResponse({
             code: 'OK',
@@ -1584,7 +1596,7 @@ describe('WeChat-inspired app shell', () => {
       if (path === 'https://storage.test/upload/feedback-screen.png' && method === 'PUT') {
         return Promise.resolve(new Response(null, { status: 200 }));
       }
-      if (path === '/media/uploads/med_feedback_auth/complete' && method === 'POST') {
+      if (path === '/c/resource/uploads/med_feedback_auth/complete' && method === 'POST') {
         return Promise.resolve(
           jsonResponse({
             code: 'OK',
@@ -1608,7 +1620,7 @@ describe('WeChat-inspired app shell', () => {
           }),
         );
       }
-      if (path === '/feedback' && method === 'POST') {
+      if (path === '/c/messages/feedback' && method === 'POST') {
         return Promise.resolve(
           jsonResponse({ code: 'OK', message: 'ok', data: { feedbackId: 'fb_auth', status: 'new' } }),
         );
@@ -1632,14 +1644,14 @@ describe('WeChat-inspired app shell', () => {
 
     await screen.findByRole('status');
     expect(fetchMock).toHaveBeenCalledWith(
-      '/media/uploads',
+      '/c/resource/uploads',
       expect.objectContaining({
         method: 'POST',
         headers: expect.objectContaining({ Authorization: 'Bearer test-token' }),
       }),
     );
     expect(fetchMock).toHaveBeenCalledWith(
-      '/feedback',
+      '/c/messages/feedback',
       expect.objectContaining({
         method: 'POST',
         headers: expect.objectContaining({ Authorization: 'Bearer test-token' }),
@@ -1717,7 +1729,7 @@ describe('WeChat-inspired app shell', () => {
 
     expect(await screen.findByRole('button', { name: '和 Bob 聊天' })).toBeInTheDocument();
     expect(screen.queryByText('2002')).not.toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith('/friends', expect.objectContaining({ method: 'GET' }));
+    expect(fetchMock).toHaveBeenCalledWith('/c/social/friends', expect.objectContaining({ method: 'GET' }));
 
     await user.click(screen.getByRole('tab', { name: /消息/i }));
     await user.click(screen.getByRole('tab', { name: /联系人/i }));
@@ -1726,7 +1738,7 @@ describe('WeChat-inspired app shell', () => {
 
     expect(await screen.findByRole('heading', { name: 'Bob', level: 2 })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: '输入消息' })).toBeInTheDocument();
-    expect(fetchMock).not.toHaveBeenCalledWith('/users/2002', expect.objectContaining({ method: 'GET' }));
+    expect(fetchMock).not.toHaveBeenCalledWith('/c/auth/users/2002', expect.objectContaining({ method: 'GET' }));
   });
 
   it('loads friends automatically again after session restore', async () => {
@@ -1777,7 +1789,7 @@ describe('WeChat-inspired app shell', () => {
 
     await user.click(screen.getByRole('tab', { name: /联系人/i }));
     expect(await screen.findByRole('button', { name: '和 未知联系人 聊天' })).toBeInTheDocument();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/friends', expect.objectContaining({ method: 'GET' })));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/c/social/friends', expect.objectContaining({ method: 'GET' })));
 
     firstRender.unmount();
 
@@ -1786,7 +1798,7 @@ describe('WeChat-inspired app shell', () => {
     await user.click(screen.getByRole('tab', { name: /联系人/i }));
     expect(await screen.findByRole('button', { name: '和 未知联系人 聊天' })).toBeInTheDocument();
     await waitFor(() => {
-      const friendLoads = fetchMock.mock.calls.filter(([url]) => url === '/friends');
+      const friendLoads = fetchMock.mock.calls.filter(([url]) => url === '/c/social/friends');
       expect(friendLoads).toHaveLength(2);
     });
   });
@@ -1900,9 +1912,9 @@ describe('WeChat-inspired app shell', () => {
 
     expect(await screen.findByRole('heading', { name: 'Bob', level: 2 })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: '输入消息' })).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith('/conversations/seqs?conversationIds=', expect.objectContaining({ method: 'GET' }));
-    expect(countFetchCalls(fetchMock, '/conversations/seqs?conversationIds=')).toBe(1);
-    expect(fetchMock).not.toHaveBeenCalledWith('/users/2002', expect.objectContaining({ method: 'GET' }));
+    expect(fetchMock).toHaveBeenCalledWith('/c/messages/conversations/seqs?conversationIds=', expect.objectContaining({ method: 'GET' }));
+    expect(countFetchCalls(fetchMock, '/c/messages/conversations/seqs?conversationIds=')).toBe(1);
+    expect(fetchMock).not.toHaveBeenCalledWith('/c/auth/users/2002', expect.objectContaining({ method: 'GET' }));
   });
 
   it('opens group management from a group chat started in Contacts', async () => {
@@ -1912,16 +1924,16 @@ describe('WeChat-inspired app shell', () => {
       const path = fetchPath(input);
       const method = fetchMethod(init);
 
-      if (path === '/conversations/seqs?conversationIds=' && method === 'GET') {
+      if (path === '/c/messages/conversations/seqs?conversationIds=' && method === 'GET') {
         return Promise.resolve(emptySeqsResponse());
       }
-      if (path === '/friends' && method === 'GET') {
+      if (path === '/c/social/friends' && method === 'GET') {
         return Promise.resolve(jsonResponse({ code: 'OK', message: 'ok', data: { friends: [] } }));
       }
-      if (path === '/friends/requests' && method === 'GET') {
+      if (path === '/c/social/friends/requests' && method === 'GET') {
         return Promise.resolve(emptyFriendRequestsResponse());
       }
-      if (path === '/groups' && method === 'GET') {
+      if (path === '/c/social/groups' && method === 'GET') {
         return Promise.resolve(
           jsonResponse({
             code: 'OK',
@@ -1945,7 +1957,7 @@ describe('WeChat-inspired app shell', () => {
           }),
         );
       }
-      if (path === '/groups/grp_team' && method === 'GET') {
+      if (path === '/c/social/groups/grp_team' && method === 'GET') {
         return Promise.resolve(
           jsonResponse({
             code: 'OK',
@@ -1965,7 +1977,7 @@ describe('WeChat-inspired app shell', () => {
           }),
         );
       }
-      if (path === '/groups/grp_team/members' && method === 'GET') {
+      if (path === '/c/social/groups/grp_team/members' && method === 'GET') {
         return Promise.resolve(
           jsonResponse({
             code: 'OK',
@@ -2138,7 +2150,7 @@ describe('WeChat-inspired app shell', () => {
 
     expect(screen.getByRole('button', { name: /未知联系人/ })).toBeInTheDocument();
     expect(screen.getByText('hello alice')).toBeInTheDocument();
-    expect(countFetchCalls(fetchMock, '/conversations/seqs?conversationIds=')).toBe(1);
+    expect(countFetchCalls(fetchMock, '/c/messages/conversations/seqs?conversationIds=')).toBe(1);
   });
 
   it('loads real conversations and sends messages through the message API', async () => {
@@ -2259,7 +2271,7 @@ describe('WeChat-inspired app shell', () => {
     await waitFor(() => expect(screen.getByRole('img', { name: '发送成功' })).toHaveTextContent('✔'));
     expect(screen.queryByText('已发送')).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
-      '/messages',
+      '/c/messages',
       expect.objectContaining({
         method: 'POST',
         body: expect.stringContaining('这是测试消息'),
@@ -2285,10 +2297,10 @@ describe('OAuth complete routing', () => {
   });
 
   it.each([
-    ['https://uat.agtim.xyz/auth/google/complete', 'Google'],
-    ['https://uat.agtim.xyz/auth/google/complete/', 'Google'],
-    ['https://uat.agtim.xyz/auth/github/complete', 'GitHub'],
-    ['https://uat.agtim.xyz/auth/github/complete/', 'GitHub'],
+    ['https://uat.agtim.xyz/c/auth/google/complete', 'Google'],
+    ['https://uat.agtim.xyz/c/auth/google/complete/', 'Google'],
+    ['https://uat.agtim.xyz/c/auth/github/complete', 'GitHub'],
+    ['https://uat.agtim.xyz/c/auth/github/complete/', 'GitHub'],
   ])('renders the %s completion page instead of the login page', async (url, provider) => {
     setTestLocation(url);
 

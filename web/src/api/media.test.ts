@@ -22,7 +22,7 @@ function fetchPath(input: RequestInfo | URL) {
 describe('media API adapter', () => {
   it('adds msg_id when requesting a message attachment download URL', async () => {
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
-      expect(fetchPath(input)).toBe('/media/med_1/download-url?msg_id=srv_1');
+      expect(fetchPath(input)).toBe('/c/resource/med_1/download-url?msg_id=srv_1');
       return jsonResponse({
         code: 'OK',
         message: 'ok',

@@ -30,8 +30,8 @@ describe('auth form accessibility', () => {
     expect(screen.queryByLabelText('密码')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '忘记密码？' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '重置密码' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '使用 Google 登录' })).toHaveAttribute('href', '/auth/google/start');
-    expect(screen.getByRole('link', { name: '使用 GitHub 登录' })).toHaveAttribute('href', '/auth/github/start');
+    expect(screen.getByRole('button', { name: '使用 Google 登录' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '使用 GitHub 登录' })).toBeInTheDocument();
   });
 
   it('links to pricing, legal pages, and support from the login page', () => {

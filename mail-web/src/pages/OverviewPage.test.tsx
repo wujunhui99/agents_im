@@ -26,7 +26,7 @@ describe('overview page', () => {
     seedSession();
     installFetch(
       routes({
-        'GET /api/mail/agents': ok({ agents: [TEST_AGENT] }),
+        'GET /c/mailbox/agents': ok({ agents: [TEST_AGENT] }),
         [agentSummaryKey]: ok({
           mailboxes: [PRIMARY_MAILBOX, READONLY_MAILBOX],
           quota: QUOTA_EXTENDED,
@@ -70,7 +70,7 @@ describe('overview page', () => {
     seedSession();
     installFetch(
       routes({
-        'GET /api/mail/agents': () => {
+        'GET /c/mailbox/agents': () => {
           agentCalls += 1;
           return ok({ agents: agentCalls === 1 ? [] : [TEST_AGENT] });
         },
@@ -96,7 +96,7 @@ describe('overview page', () => {
     seedSession();
     installFetch(
       routes({
-        'GET /api/mail/agents': ok({ agents: [TEST_AGENT] }),
+        'GET /c/mailbox/agents': ok({ agents: [TEST_AGENT] }),
         [agentSummaryKey]: ok({ mailboxes: [], quota: QUOTA_FREE }),
       }),
     );
@@ -109,7 +109,7 @@ describe('overview page', () => {
     seedSession();
     installFetch(
       routes({
-        'GET /api/mail/agents': fail(401, 'UNAUTHENTICATED', 'token expired'),
+        'GET /c/mailbox/agents': fail(401, 'UNAUTHENTICATED', 'token expired'),
       }),
     );
     renderAppAt('/');
@@ -125,7 +125,7 @@ describe('overview page', () => {
     seedSession();
     installFetch(
       routes({
-        'GET /api/mail/agents': ok({ agents: [TEST_AGENT] }),
+        'GET /c/mailbox/agents': ok({ agents: [TEST_AGENT] }),
         [agentSummaryKey]: ok({
           mailboxes: [PRIMARY_MAILBOX],
           quota: { ...QUOTA_FREE, used_quantity: 3, available_quantity: 0, over_quota: true },

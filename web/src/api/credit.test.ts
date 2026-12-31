@@ -41,7 +41,7 @@ describe('credit API adapter', () => {
   it('reads the balance and ledger with the browser JWT', async () => {
     const fetcher = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
-      if (url.includes('/credit/balance')) {
+      if (url.includes('/c/credit/balance')) {
         return jsonResponse({ account });
       }
       return jsonResponse({ items: [entry], next_cursor: 'cursor_2' });
@@ -52,7 +52,7 @@ describe('credit API adapter', () => {
 
     await expect(api.getBalance('1001')).resolves.toEqual(account);
     expect(fetcher).toHaveBeenLastCalledWith(
-      'http://api.test/credit/balance?owner_type=user&owner_id=1001&currency=USD',
+      'http://api.test/c/credit/balance?owner_type=user&owner_id=1001&currency=USD',
       expect.objectContaining({
         headers: expect.objectContaining({ Authorization: 'Bearer jwt-token' }),
       }),
@@ -63,7 +63,7 @@ describe('credit API adapter', () => {
       next_cursor: 'cursor_2',
     });
     expect(fetcher).toHaveBeenLastCalledWith(
-      'http://api.test/credit/ledger?owner_type=user&owner_id=1001&currency=USD&limit=20&cursor=cursor_1',
+      'http://api.test/c/credit/ledger?owner_type=user&owner_id=1001&currency=USD&limit=20&cursor=cursor_1',
       expect.objectContaining({
         headers: expect.objectContaining({ Authorization: 'Bearer jwt-token' }),
       }),
@@ -73,7 +73,7 @@ describe('credit API adapter', () => {
   it('falls back to an empty account and an empty page when the service omits data', async () => {
     const fetcher = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
-      return jsonResponse(url.includes('/credit/balance') ? {} : {});
+      return jsonResponse(url.includes('/c/credit/balance') ? {} : {});
     });
     const api = createCreditApi(createApiClient({ baseUrl: 'http://api.test', fetchImpl: fetcher }));
 

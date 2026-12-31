@@ -76,7 +76,7 @@ function createFetchMock() {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = pathOf(input);
     const method = init?.method ?? 'GET';
-    if (path.startsWith('/conversations/seqs')) {
+    if (path.startsWith('/c/messages/conversations/seqs')) {
       return ok({
         states: [
           {
@@ -89,7 +89,7 @@ function createFetchMock() {
         ],
       });
     }
-    if (method === 'GET' && path.startsWith('/conversations/')) {
+    if (method === 'GET' && path.startsWith('/c/messages/conversations/')) {
       return ok({
         conversationId: 'single:1001:2002',
         messages: [],
@@ -97,7 +97,7 @@ function createFetchMock() {
         nextSeq: 3,
       });
     }
-    if (path === '/friends') {
+    if (path === '/c/social/friends') {
       return ok({
         friends: [
           {
@@ -126,7 +126,7 @@ function createFetchMock() {
         ],
       });
     }
-    if (method === 'POST' && path === '/messages') {
+    if (method === 'POST' && path === '/c/messages') {
       return ok({
         message: {
           serverMsgId: 'srv-webmcp-1',
@@ -225,7 +225,7 @@ describe('App WebMCP wiring', () => {
       });
     });
     expect(fetchMock).toHaveBeenCalledWith(
-      '/messages',
+      '/c/messages',
       expect.objectContaining({
         method: 'POST',
         body: expect.stringContaining('hello from webmcp'),

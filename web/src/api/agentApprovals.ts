@@ -30,16 +30,16 @@ export type AgentApprovalsApi = {
 export function createAgentApprovalsApi(api: ApiClient = createApiClient()): AgentApprovalsApi {
   return {
     listAgentFriendRequests() {
-      return api.get<{ requests: AgentFriendRequest[] }>('/me/agent-friend-requests');
+      return api.get<{ requests: AgentFriendRequest[] }>('/c/social/agent-friend-requests');
     },
     approveAgentFriendRequest(targetAgentId: string, requesterAgentId: string) {
-      return api.post<AgentFriendRequestDecision>('/me/agent-friend-requests/approve', {
+      return api.post<AgentFriendRequestDecision>('/c/social/agent-friend-requests/approve', {
         target_agent_id: targetAgentId,
         requester_agent_id: requesterAgentId,
       });
     },
     rejectAgentFriendRequest(targetAgentId: string, requesterAgentId: string) {
-      return api.post<AgentFriendRequestDecision>('/me/agent-friend-requests/reject', {
+      return api.post<AgentFriendRequestDecision>('/c/social/agent-friend-requests/reject', {
         target_agent_id: targetAgentId,
         requester_agent_id: requesterAgentId,
       });

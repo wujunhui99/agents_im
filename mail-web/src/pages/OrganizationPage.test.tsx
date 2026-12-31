@@ -46,21 +46,21 @@ const SHARED_MAILBOX: Mailbox = {
   org_id: ORG.org_id,
 };
 
-const orgMailboxesKey = `GET /api/mail/organizations/${ORG.org_id}/mailboxes`;
-const sharedMessagesPath = `/api/mail/organizations/${ORG.org_id}/mailboxes/${PRIMARY_MAILBOX.id}/messages?limit=20`;
+const orgMailboxesKey = `GET /c/mailbox/organizations/${ORG.org_id}/mailboxes`;
+const sharedMessagesPath = `/c/mailbox/organizations/${ORG.org_id}/mailboxes/${PRIMARY_MAILBOX.id}/messages?limit=20`;
 const sharedMessagesKey = `GET ${sharedMessagesPath}`;
-const sharedMessagePath = `/api/mail/organizations/${ORG.org_id}/mailboxes/${PRIMARY_MAILBOX.id}/messages/${MESSAGE_UNREAD.id}`;
+const sharedMessagePath = `/c/mailbox/organizations/${ORG.org_id}/mailboxes/${PRIMARY_MAILBOX.id}/messages/${MESSAGE_UNREAD.id}`;
 const sharedMessageKey = `GET ${sharedMessagePath}`;
-const assignPath = `/api/mail/agents/${TEST_AGENT.agent_id}/mailboxes/${PRIMARY_MAILBOX.id}/organization`;
+const assignPath = `/c/mailbox/agents/${TEST_AGENT.agent_id}/mailboxes/${PRIMARY_MAILBOX.id}/organization`;
 const assignKey = `PUT ${assignPath}`;
 const removeKey = `DELETE ${assignPath}`;
 
 function baseRoutes(overrides: Record<string, ReturnType<typeof ok> | ReturnType<typeof fail> | ((init?: RequestInit) => ReturnType<typeof ok> | ReturnType<typeof fail> | Promise<ReturnType<typeof ok> | ReturnType<typeof fail>>)> = {}) {
   return routes({
-    'GET /api/mail/agents': ok({ agents: [TEST_AGENT] }),
+    'GET /c/mailbox/agents': ok({ agents: [TEST_AGENT] }),
     [agentSummaryKey]: ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE }),
     [agentDomainsKey]: ok(TEST_DOMAINS),
-    'GET /api/organizations': ok({ organizations: [ORG] }),
+    'GET /c/social/organizations': ok({ organizations: [ORG] }),
     [orgMailboxesKey]: ok({ mailboxes: [SHARED_MAILBOX] }),
     ...overrides,
   });
@@ -72,7 +72,7 @@ describe('organizations page', () => {
   it('opens the plus menu with exactly two organization actions', async () => {
     const user = userEvent.setup();
     seedSession();
-    installFetch(baseRoutes({ 'GET /api/organizations': ok({ organizations: [] }) }));
+    installFetch(baseRoutes({ 'GET /c/social/organizations': ok({ organizations: [] }) }));
     renderAppAt('/organizations');
 
     expect(await screen.findByText('还没有加入任何组织')).toBeInTheDocument();
@@ -170,7 +170,7 @@ describe('organizations page', () => {
     let resolveMailboxes: (value: ReturnType<typeof ok>) => void = () => undefined;
     installFetch(
       baseRoutes({
-        'GET /api/organizations': () =>
+        'GET /c/social/organizations': () =>
           new Promise<ReturnType<typeof ok>>((resolve) => {
             resolveOrgs = resolve;
           }),
@@ -194,11 +194,11 @@ describe('organizations page', () => {
     let orgListCalls = 0;
     const fetchMock = installFetch(
       baseRoutes({
-        'GET /api/organizations': () => {
+        'GET /c/social/organizations': () => {
           orgListCalls += 1;
           return ok({ organizations: orgListCalls === 1 ? [] : [ORG] });
         },
-        'POST /api/organizations': ok(ORG),
+        'POST /c/social/organizations': ok(ORG),
         [orgMailboxesKey]: ok({ mailboxes: [] }),
       }),
     );
@@ -215,7 +215,7 @@ describe('organizations page', () => {
     expect(await screen.findByText('已创建组织「研究团队」。')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     const createCall = fetchMock.mock.calls.find(
-      ([url, init]) => String(url) === '/api/organizations' && init?.method === 'POST',
+      ([url, init]) => String(url) === '/c/social/organizations' && init?.method === 'POST',
     );
     expect(JSON.parse(String(createCall?.[1]?.body))).toEqual({
       name: '研究团队',
@@ -231,15 +231,15 @@ describe('organizations page', () => {
     let orgListCalls = 0;
     const fetchMock = installFetch(
       baseRoutes({
-        'GET /api/organizations': () => {
+        'GET /c/social/organizations': () => {
           orgListCalls += 1;
           return ok({ organizations: orgListCalls === 1 ? [] : [JOINED_ORG] });
         },
-        'POST /api/organizations/join': ok({
+        'POST /c/social/organizations/join': ok({
           member: { org_id: JOINED_ORG.org_id, account_id: 'hum_1', role: 'member', status: 'active' },
           already_member: false,
         }),
-        [`GET /api/mail/organizations/${JOINED_ORG.org_id}/mailboxes`]: ok({
+        [`GET /c/mailbox/organizations/${JOINED_ORG.org_id}/mailboxes`]: ok({
           mailboxes: [{ ...SHARED_MAILBOX, org_id: JOINED_ORG.org_id }],
         }),
       }),
@@ -256,7 +256,7 @@ describe('organizations page', () => {
     expect(await screen.findByText('已加入组织。')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     const joinCall = fetchMock.mock.calls.find(
-      ([url, init]) => String(url) === '/api/organizations/join' && init?.method === 'POST',
+      ([url, init]) => String(url) === '/c/social/organizations/join' && init?.method === 'POST',
     );
     expect(JSON.parse(String(joinCall?.[1]?.body))).toEqual({ invite_code: 'JOINCODE12345678' });
     expect(await screen.findByRole('button', { name: /运营团队/ })).toHaveAttribute('aria-pressed', 'true');
@@ -269,15 +269,15 @@ describe('organizations page', () => {
     let orgListCalls = 0;
     const fetchMock = installFetch(
       baseRoutes({
-        'GET /api/organizations': () => {
+        'GET /c/social/organizations': () => {
           orgListCalls += 1;
           return ok({ organizations: orgListCalls === 1 ? [] : [JOINED_ORG] });
         },
-        'POST /api/organizations/join': ok({
+        'POST /c/social/organizations/join': ok({
           member: { org_id: JOINED_ORG.org_id, account_id: 'hum_1', role: 'member', status: 'active' },
           already_member: false,
         }),
-        [`GET /api/mail/organizations/${JOINED_ORG.org_id}/mailboxes`]: ok({ mailboxes: [] }),
+        [`GET /c/mailbox/organizations/${JOINED_ORG.org_id}/mailboxes`]: ok({ mailboxes: [] }),
       }),
     );
     renderAppAt('/organizations');
@@ -294,7 +294,7 @@ describe('organizations page', () => {
     expect(await screen.findByText('已加入组织。')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     const joinCall = fetchMock.mock.calls.find(
-      ([url, init]) => String(url) === '/api/organizations/join' && init?.method === 'POST',
+      ([url, init]) => String(url) === '/c/social/organizations/join' && init?.method === 'POST',
     );
     expect(JSON.parse(String(joinCall?.[1]?.body))).toEqual({ invite_code: 'A1b2!@#?' });
   });
@@ -304,8 +304,8 @@ describe('organizations page', () => {
     seedSession();
     installFetch(
       baseRoutes({
-        'POST /api/organizations': fail(500, 'INTERNAL', '创建失败'),
-        'POST /api/organizations/join': fail(404, 'NOT_FOUND', '邀请码不存在'),
+        'POST /c/social/organizations': fail(500, 'INTERNAL', '创建失败'),
+        'POST /c/social/organizations/join': fail(404, 'NOT_FOUND', '邀请码不存在'),
       }),
     );
     renderAppAt('/organizations');
@@ -336,7 +336,7 @@ describe('organizations page', () => {
     let orgCalls = 0;
     installFetch(
       baseRoutes({
-        'GET /api/organizations': () => {
+        'GET /c/social/organizations': () => {
           orgCalls += 1;
           return orgCalls === 1 ? fail(503, 'SERVICE_UNAVAILABLE', '组织服务不可用') : ok({ organizations: [ORG] });
         },
@@ -412,7 +412,7 @@ describe('organizations page', () => {
     const urls = fetchMock.mock.calls.map(([url]) => String(url));
     expect(urls).toContain(sharedMessagesPath);
     expect(urls).toContain(sharedMessagePath);
-    expect(urls.some((url) => url.startsWith(`/api/mail/agents/${TEST_AGENT.agent_id}/mailboxes`))).toBe(false);
+    expect(urls.some((url) => url.startsWith(`/c/mailbox/agents/${TEST_AGENT.agent_id}/mailboxes`))).toBe(false);
   });
 
   it('assigns a mailbox to the selected organization and removes it again', async () => {
@@ -469,7 +469,7 @@ describe('organizations page', () => {
     seedSession();
     installFetch(
       baseRoutes({
-        'GET /api/mail/agents': ok({ agents: [] }),
+        'GET /c/mailbox/agents': ok({ agents: [] }),
       }),
     );
     renderAppAt('/organizations');

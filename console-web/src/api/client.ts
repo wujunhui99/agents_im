@@ -50,7 +50,7 @@ export type ApiClient = {
 };
 
 export function createApiClient(options: ApiClientOptions = {}): ApiClient {
-  const baseUrl = normalizeBaseUrl(options.baseUrl ?? import.meta.env.VITE_API_BASE_URL ?? '/api');
+  const baseUrl = normalizeBaseUrl(options.baseUrl ?? import.meta.env.VITE_API_BASE_URL ?? '');
   const fetchImpl = options.fetchImpl ?? fetch;
 
   async function request<T>(path: string, requestOptions: ApiRequestOptions = {}): Promise<T> {
@@ -78,6 +78,7 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       method,
       headers,
       body,
+      credentials: 'same-origin',
       signal: requestOptions.signal,
     });
     let envelope: ApiEnvelope<T>;

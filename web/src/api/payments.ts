@@ -14,42 +14,83 @@ export type CreditCheckoutResponse = {
   amount_usd?: string;
   /** Points the server will grant (1 USD = 100 points). */
   credit_amount?: string;
+  currency?: string;
+  provider?: string;
 };
 
-export type SubscriptionPlanId = 'starter' | 'pro';
-
-export type SubscriptionCheckoutRequest = {
-  buyer_identity: string;
-  buyer_email?: string;
-  plan: SubscriptionPlanId;
-  environment?: 'uat' | 'prod';
+/** Top-up record returned by GET /c/payment/topups/:id (camelCase contract). */
+export type Topup = {
+  id: string;
+  kind?: string;
+  buyerIdentity?: string;
+  buyerEmail?: string;
+  amountUsd?: string;
+  amountCny?: string;
+  currency?: string;
+  creditAmount?: string;
+  environment?: string;
+  status: string;
+  checkoutUrl?: string;
+  expiresAt?: string;
+  createdAt?: string;
+  completedAt?: string;
+  provider?: string;
 };
 
-const paymentApiBase = (import.meta.env.VITE_PAYMENT_API_URL as string | undefined)?.replace(/\/$/, '') ?? 'http://localhost:8788';
+export type PaymentRequestOptions = {
+  /** Logged-in human bearer token; the top-up API requires authentication. */
+  token?: string | null;
+  fetchImpl?: typeof fetch;
+  signal?: AbortSignal;
+};
 
-async function postCheckout(path: string, body: unknown): Promise<CreditCheckoutResponse> {
-  const response = await fetch(`${paymentApiBase}${path}`, {
+async function postJson<T>(path: string, body: unknown, options: PaymentRequestOptions): Promise<T> {
+  const token = options.token?.trim();
+  if (!token) {
+    throw new Error('authentication required');
+  }
+  const response = await (options.fetchImpl ?? fetch)(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
     body: JSON.stringify(body),
+    signal: options.signal,
   });
   if (!response.ok) {
     throw new Error(`checkout failed: ${response.status}`);
   }
-  return response.json() as Promise<CreditCheckoutResponse>;
+  return response.json() as Promise<T>;
 }
 
-/** `amount_usd` is the amount to charge; the server derives the points. */
-export async function createCreditCheckout(request: CreditCheckoutRequest): Promise<CreditCheckoutResponse> {
-  return postCheckout('/payments/checkout', request);
-}
-
-/**
- * Creates a hosted subscription checkout. Waffo needs the stable buyer
- * identity for subscriptions, so `buyer_identity` is mandatory here.
- */
-export async function createSubscriptionCheckout(
-  request: SubscriptionCheckoutRequest,
+/** Creates a same-origin top-up checkout; `amount_usd` is the amount to charge. */
+export async function createCreditCheckout(
+  request: CreditCheckoutRequest,
+  options: PaymentRequestOptions = {},
 ): Promise<CreditCheckoutResponse> {
-  return postCheckout('/payments/subscription', request);
+  return postJson<CreditCheckoutResponse>('/c/payment/topups', request, options);
+}
+
+/** Reads one top-up record by id for the logged-in human. */
+export async function getTopup(id: string, options: PaymentRequestOptions = {}): Promise<Topup> {
+  const token = options.token?.trim();
+  if (!token) {
+    throw new Error('authentication required');
+  }
+  const response = await (options.fetchImpl ?? fetch)(`/c/payment/topups/${encodeURIComponent(id)}`, {
+    method: 'GET',
+    credentials: 'same-origin',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    signal: options.signal,
+  });
+  if (!response.ok) {
+    throw new Error(`checkout failed: ${response.status}`);
+  }
+  return response.json() as Promise<Topup>;
 }

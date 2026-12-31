@@ -128,7 +128,7 @@ function isEnvelope<T>(raw: unknown): raw is ApiEnvelope<T> {
 export function createApiClient(options: ApiClientOptions = {}): ApiClient {
   const envBase = import.meta.env.VITE_API_BASE_URL;
   const baseUrl = normalizeBaseUrl(
-    options.baseUrl ?? (envBase && envBase.trim() ? envBase : '/api'),
+    options.baseUrl ?? (envBase && envBase.trim() ? envBase : ''),
   );
   const fetchImpl = options.fetchImpl ?? fetch;
 
@@ -159,6 +159,7 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
         method,
         headers,
         body,
+        credentials: 'same-origin',
         signal: requestOptions.signal,
       });
     } catch (cause) {

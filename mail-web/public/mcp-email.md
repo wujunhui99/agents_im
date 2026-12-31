@@ -13,9 +13,9 @@ For agents: Connect to https://mail.agtim.io/mcp with an Agent OAuth 2.1 Bearer 
 | Item | Value |
 | --- | --- |
 | MCP endpoint | https://mail.agtim.io/mcp — Streamable HTTP, protocol versions 2026-07-28 (stateless) and legacy 2025-11-25 / 2025-06-18, OAuth 2.1 Bearer. Mail-only surface: 18 tools (17 Agent Mail tools plus submit_feedback), no MCP resources (`resources/list` is empty). |
-| REST API base | https://agtim.io/api/mail/v1 |
+| REST API base | https://agtim.io/agent/mailbox/v1 |
 | OAuth issuer and audience | https://agtim.io |
-| Token endpoint | https://agtim.io/oauth/token |
+| Token endpoint | https://agtim.io/c/auth/oauth/token |
 | Protected resource metadata | https://agtim.io/.well-known/oauth-protected-resource |
 | Authorization server metadata | https://agtim.io/.well-known/oauth-authorization-server |
 | MCP server card (mail-only) | https://mail.agtim.io/.well-known/mcp.json |
@@ -37,7 +37,7 @@ The additional `submit_feedback` tool requires no extra OAuth scope beyond a val
 Request a token with the OAuth 2.1 `client_credentials` grant (recommended for agents):
 
 ```http
-POST https://agtim.io/oauth/token
+POST https://agtim.io/c/auth/oauth/token
 Content-Type: application/x-www-form-urlencoded
 
 grant_type=client_credentials
@@ -136,7 +136,7 @@ These 17 Agent Mail tools are registered on the mail-only Agent Mail MCP server 
 
 ## 5. REST API
 
-Paths are relative to `https://agtim.io/api/mail/v1`:
+Paths are relative to `https://agtim.io/agent/mailbox/v1`:
 
 | Method | Path | Scope | Purpose |
 | --- | --- | --- | --- |
@@ -161,15 +161,15 @@ Paths are relative to `https://agtim.io/api/mail/v1`:
 
 ```bash
 # List mailbox domain suffixes
-curl -s https://agtim.io/api/mail/v1/domains \
+curl -s https://agtim.io/agent/mailbox/v1/domains \
   -H "Authorization: Bearer <AGENT_OAUTH_TOKEN>"
 
 # List the Agent's mailboxes
-curl -s https://agtim.io/api/mail/v1/mailboxes \
+curl -s https://agtim.io/agent/mailbox/v1/mailboxes \
   -H "Authorization: Bearer <AGENT_OAUTH_TOKEN>"
 
 # Read mailbox quota
-curl -s https://agtim.io/api/mail/v1/quota \
+curl -s https://agtim.io/agent/mailbox/v1/quota \
   -H "Authorization: Bearer <AGENT_OAUTH_TOKEN>"
 ```
 

@@ -7,12 +7,10 @@ import { useCreditTopUp } from './useCreditTopUp';
 
 const mocks = vi.hoisted(() => ({
   createCreditCheckout: vi.fn(),
-  createSubscriptionCheckout: vi.fn(),
 }));
 
 vi.mock('../../api/payments', () => ({
   createCreditCheckout: mocks.createCreditCheckout,
-  createSubscriptionCheckout: mocks.createSubscriptionCheckout,
 }));
 
 const profile: UserProfile = {
@@ -34,13 +32,12 @@ function wrapper({ children }: { children: ReactNode }) {
 
 function renderTopUp() {
   const launchCheckout = vi.fn();
-  const hook = renderHook(() => useCreditTopUp({ profile, launchCheckout }), { wrapper });
+  const hook = renderHook(() => useCreditTopUp({ profile, token: 'login-token', launchCheckout }), { wrapper });
   return { ...hook, launchCheckout };
 }
 
 beforeEach(() => {
   mocks.createCreditCheckout.mockReset();
-  mocks.createSubscriptionCheckout.mockReset();
 });
 
 describe('useCreditTopUp', () => {
@@ -61,8 +58,8 @@ describe('useCreditTopUp', () => {
         buyer_email: 'alice@example.test',
         amount_usd: '19.90',
       }),
+      { token: 'login-token' },
     );
-    expect(mocks.createSubscriptionCheckout).not.toHaveBeenCalled();
     expect(launchCheckout).toHaveBeenCalledWith('https://waffo.test/checkout/1');
     expect(result.current.busy).toBe(false);
     expect(result.current.error).toBe('');
@@ -81,6 +78,7 @@ describe('useCreditTopUp', () => {
 
     expect(mocks.createCreditCheckout).toHaveBeenCalledWith(
       expect.objectContaining({ amount_usd: '5.00' }),
+      { token: 'login-token' },
     );
   });
 
@@ -94,32 +92,6 @@ describe('useCreditTopUp', () => {
     expect(mocks.createCreditCheckout).not.toHaveBeenCalled();
     expect(result.current.error).toBe('充值金额无效，请重新输入。');
     expect(launchCheckout).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ['starter', 'https://waffo.test/sub/starter'],
-    ['pro', 'https://waffo.test/sub/pro'],
-  ] as const)('creates a %s subscription checkout', async (plan, checkoutUrl) => {
-    mocks.createSubscriptionCheckout.mockResolvedValue({
-      topup_id: `sub_${plan}`,
-      checkout_url: checkoutUrl,
-    });
-    const { result, launchCheckout } = renderTopUp();
-
-    await act(async () => {
-      await result.current.topUp({ plan });
-    });
-
-    expect(mocks.createSubscriptionCheckout).toHaveBeenCalledWith(
-      expect.objectContaining({
-        buyer_identity: '1001',
-        buyer_email: 'alice@example.test',
-        plan,
-      }),
-    );
-    expect(mocks.createCreditCheckout).not.toHaveBeenCalled();
-    expect(launchCheckout).toHaveBeenCalledWith(checkoutUrl);
-    expect(result.current.error).toBe('');
   });
 
   it('clears the error and creates a brand-new top-up session when retrying after a failure', async () => {
@@ -145,28 +117,8 @@ describe('useCreditTopUp', () => {
     expect(mocks.createCreditCheckout).toHaveBeenCalledTimes(2);
     expect(mocks.createCreditCheckout).toHaveBeenLastCalledWith(
       expect.objectContaining({ amount_usd: '3.50' }),
+      { token: 'login-token' },
     );
-  });
-
-  it('creates a fresh subscription session when a subscription attempt fails and is retried', async () => {
-    mocks.createSubscriptionCheckout
-      .mockRejectedValueOnce(new Error('checkout failed'))
-      .mockResolvedValueOnce({ topup_id: 'sub_2', checkout_url: 'https://waffo.test/sub/2' });
-    const { result, launchCheckout } = renderTopUp();
-
-    await act(async () => {
-      await result.current.topUp({ plan: 'starter' });
-    });
-    expect(result.current.error).toBe('无法创建支付，请稍后再试。');
-    expect(launchCheckout).not.toHaveBeenCalled();
-
-    await act(async () => {
-      await result.current.topUp({ plan: 'starter' });
-    });
-
-    expect(result.current.error).toBe('');
-    expect(mocks.createSubscriptionCheckout).toHaveBeenCalledTimes(2);
-    expect(launchCheckout).toHaveBeenCalledWith('https://waffo.test/sub/2');
   });
 
   it('never replays a previous top-up session: every click creates a fresh checkout', async () => {
@@ -186,10 +138,12 @@ describe('useCreditTopUp', () => {
     expect(mocks.createCreditCheckout).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({ amount_usd: '1.00' }),
+      { token: 'login-token' },
     );
     expect(mocks.createCreditCheckout).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({ amount_usd: '2.00' }),
+      { token: 'login-token' },
     );
     expect(launchCheckout).toHaveBeenNthCalledWith(1, 'https://waffo.test/checkout/1');
     expect(launchCheckout).toHaveBeenNthCalledWith(2, 'https://waffo.test/checkout/2');

@@ -87,7 +87,7 @@ describe('standalone admin console login', () => {
     const user = userEvent.setup();
     fetchMock.mockImplementation((input: RequestInfo | URL) => {
       const path = fetchPath(input);
-      if (path === '/api/auth/login/admin-password') {
+      if (path === '/c/auth/login/admin-password') {
         return Promise.resolve(
           jsonResponse({
             code: 'OK',
@@ -103,7 +103,7 @@ describe('standalone admin console login', () => {
           }),
         );
       }
-      if (path === '/api/admin/dashboard') {
+      if (path === '/c/admin/dashboard') {
         return Promise.resolve(dashboardResponse());
       }
       return Promise.reject(new Error(`Unhandled fetch: ${path}`));
@@ -117,14 +117,14 @@ describe('standalone admin console login', () => {
     expect(await screen.findByRole('heading', { name: 'Agents IM Admin', level: 1 })).toBeInTheDocument();
     expect(screen.getByText('admin@agenticim.xyz')).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/auth/login/admin-password',
+      '/c/auth/login/admin-password',
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify({ email: 'admin@agenticim.xyz', password: 'correct-horse', device: 'web' }),
       }),
     );
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/admin/dashboard',
+      '/c/admin/dashboard',
       expect.objectContaining({
         headers: expect.objectContaining({ Authorization: 'Bearer admin-token' }),
       }),
@@ -140,12 +140,12 @@ describe('standalone admin console login', () => {
     const user = userEvent.setup();
     fetchMock.mockImplementation((input: RequestInfo | URL) => {
       const path = fetchPath(input);
-      if (path === '/api/auth/login/email-code') {
+      if (path === '/c/auth/login/email-code') {
         return Promise.resolve(
           jsonResponse({ code: 'OK', message: 'ok', data: { email: 'admin@agenticim.xyz', expire_minutes: 10 } }),
         );
       }
-      if (path === '/api/auth/login/with-email-code') {
+      if (path === '/c/auth/login/with-email-code') {
         return Promise.resolve(
           jsonResponse({
             code: 'OK',
@@ -161,7 +161,7 @@ describe('standalone admin console login', () => {
           }),
         );
       }
-      if (path === '/api/admin/dashboard') {
+      if (path === '/c/admin/dashboard') {
         return Promise.resolve(dashboardResponse());
       }
       return Promise.reject(new Error(`Unhandled fetch: ${path}`));
@@ -178,14 +178,14 @@ describe('standalone admin console login', () => {
     expect(await screen.findByRole('heading', { name: 'Agents IM Admin', level: 1 })).toBeInTheDocument();
     expect(screen.getByText('admin@agenticim.xyz')).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/auth/login/with-email-code',
+      '/c/auth/login/with-email-code',
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify({ email: 'admin@agenticim.xyz', code: '123456', device: 'web' }),
       }),
     );
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/admin/dashboard',
+      '/c/admin/dashboard',
       expect.objectContaining({
         headers: expect.objectContaining({ Authorization: 'Bearer admin-token' }),
       }),
@@ -201,7 +201,7 @@ describe('standalone admin console login', () => {
     const user = userEvent.setup();
     fetchMock.mockImplementation((input: RequestInfo | URL) => {
       const path = fetchPath(input);
-      if (path === '/api/auth/login/admin-password') {
+      if (path === '/c/auth/login/admin-password') {
         return Promise.resolve(
           jsonResponse({
             code: 'OK',
@@ -216,7 +216,7 @@ describe('standalone admin console login', () => {
           }),
         );
       }
-      if (path === '/api/auth/logout') {
+      if (path === '/c/auth/logout') {
         return Promise.resolve(jsonResponse({ code: 'OK', message: 'ok', data: { logged_out: true } }));
       }
       return Promise.reject(new Error(`Unhandled fetch: ${path}`));
@@ -230,13 +230,13 @@ describe('standalone admin console login', () => {
     expect(await screen.findByText('该账号不是管理员账号，无法登录管理后台。')).toBeInTheDocument();
     expect(localStorage.getItem(CONSOLE_AUTH_STORAGE_KEY)).toBeNull();
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/auth/logout',
+      '/c/auth/logout',
       expect.objectContaining({
         method: 'POST',
         headers: expect.objectContaining({ Authorization: 'Bearer user-token' }),
       }),
     );
-    expect(fetchMock).not.toHaveBeenCalledWith('/api/admin/dashboard', expect.anything());
+    expect(fetchMock).not.toHaveBeenCalledWith('/c/admin/dashboard', expect.anything());
     expect(screen.queryByRole('heading', { name: 'Agents IM Admin', level: 1 })).not.toBeInTheDocument();
   });
 
@@ -267,7 +267,7 @@ describe('standalone admin console login', () => {
     localStorage.setItem(CONSOLE_AUTH_STORAGE_KEY, JSON.stringify(adminSession()));
     fetchMock.mockImplementation((input: RequestInfo | URL) => {
       const path = fetchPath(input);
-      if (path === '/api/admin/dashboard') {
+      if (path === '/c/admin/dashboard') {
         return Promise.resolve(dashboardResponse());
       }
       return Promise.reject(new Error(`Unhandled fetch: ${path}`));
@@ -277,12 +277,12 @@ describe('standalone admin console login', () => {
 
     expect(await screen.findByRole('heading', { name: 'Agents IM Admin', level: 1 })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/admin/dashboard',
+      '/c/admin/dashboard',
       expect.objectContaining({
         headers: expect.objectContaining({ Authorization: 'Bearer admin-token' }),
       }),
     );
-    expect(fetchMock).not.toHaveBeenCalledWith('/api/auth/session', expect.anything());
+    expect(fetchMock).not.toHaveBeenCalledWith('/c/auth/session', expect.anything());
   });
 
   it('clears only the console session and revokes the token on logout', async () => {
@@ -291,10 +291,10 @@ describe('standalone admin console login', () => {
     localStorage.setItem('agents_im.auth.v1', JSON.stringify({ token: 'main-token' }));
     fetchMock.mockImplementation((input: RequestInfo | URL) => {
       const path = fetchPath(input);
-      if (path === '/api/admin/dashboard') {
+      if (path === '/c/admin/dashboard') {
         return Promise.resolve(dashboardResponse());
       }
-      if (path === '/api/auth/logout') {
+      if (path === '/c/auth/logout') {
         return Promise.resolve(jsonResponse({ code: 'OK', message: 'ok', data: { logged_out: true } }));
       }
       return Promise.reject(new Error(`Unhandled fetch: ${path}`));
@@ -309,7 +309,7 @@ describe('standalone admin console login', () => {
     expect(localStorage.getItem('agents_im.auth.v1')).not.toBeNull();
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        '/api/auth/logout',
+        '/c/auth/logout',
         expect.objectContaining({
           method: 'POST',
           headers: expect.objectContaining({ Authorization: 'Bearer admin-token' }),
@@ -322,7 +322,7 @@ describe('standalone admin console login', () => {
     localStorage.setItem(CONSOLE_AUTH_STORAGE_KEY, JSON.stringify(adminSession()));
     fetchMock.mockImplementation((input: RequestInfo | URL) => {
       const path = fetchPath(input);
-      if (path === '/api/admin/dashboard') {
+      if (path === '/c/admin/dashboard') {
         return Promise.resolve(
           jsonResponse({ code: 'UNAUTHENTICATED', message: 'token expired', data: null }, { status: 401 }),
         );

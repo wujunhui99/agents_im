@@ -152,19 +152,19 @@ function requireSubscription(value: unknown): SubscriptionMutationResult {
 }
 
 export function createSubscriptionApi(
-  api: ApiClient = createApiClient({ baseUrl: '/api' }),
+  api: ApiClient = createApiClient(),
 ): SubscriptionApi {
   return {
     async getPlans(options: SubscriptionRequestOptions = {}) {
-      const result = await api.get<SubscriptionCatalog>('/subscription/plans', { signal: options.signal });
+      const result = await api.get<SubscriptionCatalog>('/c/payment/subscription/plans', { signal: options.signal });
       return requireCatalog(result);
     },
     async getSubscription(options: SubscriptionRequestOptions = {}) {
-      const result = await api.get<SubscriptionOverview>('/subscription', { signal: options.signal });
+      const result = await api.get<SubscriptionOverview>('/c/payment/subscription', { signal: options.signal });
       return requireOverview(result);
     },
     async createCheckout(plan: string) {
-      const result = await api.post<CreateCheckoutResult>('/subscription/checkout', { plan });
+      const result = await api.post<CreateCheckoutResult>('/c/payment/subscription/checkout', { plan });
       if (!isRecord(result) || typeof result.checkout_url !== 'string' || result.checkout_url.trim() === '') {
         throw invalidResponse('Checkout URL is unavailable');
       }
@@ -174,16 +174,16 @@ export function createSubscriptionApi(
       return result as unknown as CreateCheckoutResult;
     },
     async upgrade(plan: string) {
-      return requireSubscription(await api.post<SubscriptionMutationResult>('/subscription/upgrade', { plan }));
+      return requireSubscription(await api.post<SubscriptionMutationResult>('/c/payment/subscription/upgrade', { plan }));
     },
     async cancel() {
-      return requireSubscription(await api.post<SubscriptionMutationResult>('/subscription/cancel'));
+      return requireSubscription(await api.post<SubscriptionMutationResult>('/c/payment/subscription/cancel'));
     },
     async resume() {
-      return requireSubscription(await api.post<SubscriptionMutationResult>('/subscription/resume'));
+      return requireSubscription(await api.post<SubscriptionMutationResult>('/c/payment/subscription/resume'));
     },
     async getPortal() {
-      const result = await api.post<PortalResult>('/subscription/portal');
+      const result = await api.post<PortalResult>('/c/payment/subscription/portal');
       if (!isRecord(result) || typeof result.url !== 'string' || result.url.trim() === '') {
         throw invalidResponse('Billing portal URL is unavailable');
       }

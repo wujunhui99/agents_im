@@ -113,7 +113,7 @@ describe('CreditTopUpCard', () => {
     expect(onOpenLedger).toHaveBeenCalledTimes(1);
   });
 
-  it('opens a plan picker with a custom amount field and fixed subscriptions', async () => {
+  it('opens a top-up picker with a custom amount field', async () => {
     const user = userEvent.setup();
     const { onTopUp } = renderCard();
 
@@ -135,14 +135,10 @@ describe('CreditTopUpCard', () => {
     expect(screen.getByText('输入 1 – 500 美元，最多 2 位小数')).toBeInTheDocument();
     expect(screen.queryByText(/200 积分 \/ \$1/)).not.toBeInTheDocument();
 
-    // Subscriptions: Starter $19.90/4000 Credits, Pro $59.90/12000 points.
-    expect(screen.getByText('订阅 Starter')).toBeInTheDocument();
-    expect(screen.getByText('4000 积分 / 月')).toBeInTheDocument();
-    expect(screen.getByText('$19.90 / 月')).toBeInTheDocument();
-    expect(screen.getByText('订阅 Pro')).toBeInTheDocument();
-    expect(screen.getByText('12000 积分 / 月')).toBeInTheDocument();
-    expect(screen.getByText('$59.90 / 月')).toBeInTheDocument();
-    expect(screen.getByText('订阅积分在当前订阅周期结束时过期。')).toBeInTheDocument();
+    // Legacy credit subscriptions are retired and must not be offered here.
+    expect(screen.queryByText('订阅 Starter')).not.toBeInTheDocument();
+    expect(screen.queryByText('订阅 Pro')).not.toBeInTheDocument();
+    expect(screen.queryByText('订阅积分在当前订阅周期结束时过期。')).not.toBeInTheDocument();
   });
 
   it('shows the points and payment preview while typing a custom amount', async () => {
@@ -198,35 +194,6 @@ describe('CreditTopUpCard', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '支付 $8.00 充值' })).toBeEnabled();
     expect(onTopUp).not.toHaveBeenCalled();
-  });
-
-  it('calls the injected top-up entry with the selected subscription plan', async () => {
-    const user = userEvent.setup();
-    const { onTopUp } = renderCard();
-
-    await user.click(await screen.findByRole('button', { name: '充值积分' }));
-    await user.click(screen.getByRole('button', { name: '选择 订阅 Starter' }));
-    expect(onTopUp).toHaveBeenLastCalledWith({ plan: 'starter' });
-
-    await user.click(screen.getByRole('button', { name: '选择 订阅 Pro' }));
-    expect(onTopUp).toHaveBeenLastCalledWith({ plan: 'pro' });
-    expect(onTopUp).toHaveBeenCalledTimes(2);
-  });
-
-  it('retries the failed subscription from the picker', async () => {
-    const user = userEvent.setup();
-    const { api, onTopUp, view } = renderCard();
-
-    await user.click(await screen.findByRole('button', { name: '充值积分' }));
-    await user.click(screen.getByRole('button', { name: '选择 订阅 Starter' }));
-    expect(onTopUp).toHaveBeenCalledWith({ plan: 'starter' });
-
-    view.rerender(cardElement(api, { onTopUp, topUpError: '无法创建支付，请稍后再试。' }));
-
-    expect(screen.getByRole('alert')).toHaveTextContent('无法创建支付');
-    await user.click(screen.getByRole('button', { name: '重试' }));
-    expect(onTopUp).toHaveBeenCalledTimes(2);
-    expect(onTopUp).toHaveBeenLastCalledWith({ plan: 'starter' });
   });
 
   it('retries a failed top-up with the same amount', async () => {
@@ -323,10 +290,7 @@ describe('CreditTopUpCard', () => {
     expect(screen.getByText('= 500 Credits')).toBeInTheDocument();
     expect(screen.getByText('Pay $5.00 for 500 Credits')).toBeInTheDocument();
     expect(screen.getByText('Valid for 36 months')).toBeInTheDocument();
-    expect(screen.getByText('4000 Credits / month')).toBeInTheDocument();
-    expect(screen.getByText('$19.90 / month')).toBeInTheDocument();
-    expect(screen.getByText('12000 Credits / month')).toBeInTheDocument();
-    expect(screen.getByText('$59.90 / month')).toBeInTheDocument();
+    expect(screen.queryByText('4000 Credits / month')).not.toBeInTheDocument();
   });
 
   it('requests the balance in parallel with /features instead of waiting for the flag', async () => {

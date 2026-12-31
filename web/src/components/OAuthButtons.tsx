@@ -1,8 +1,8 @@
 type OAuthButtonProps = {
-  href: string;
   label: string;
   provider: 'google' | 'github';
   onClick?: () => void;
+  disabled?: boolean;
 };
 
 function GoogleMark() {
@@ -27,11 +27,16 @@ function GitHubMark() {
   );
 }
 
-export function OAuthButton({ href, label, provider, onClick }: OAuthButtonProps) {
+export function OAuthButton({ label, provider, onClick, disabled }: OAuthButtonProps) {
   return (
-    <a className={`auth-oauth-button auth-oauth-${provider}`} href={href} onClick={onClick}>
+    <button
+      type="button"
+      className={`auth-oauth-button auth-oauth-${provider}`}
+      onClick={onClick}
+      disabled={disabled}
+    >
       {provider === 'google' ? <GoogleMark /> : <GitHubMark />}
       <span>{label}</span>
-    </a>
+    </button>
   );
 }

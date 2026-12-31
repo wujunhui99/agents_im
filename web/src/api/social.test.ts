@@ -35,9 +35,9 @@ describe('contacts API adapter', () => {
     await api.deleteFriend('2002');
 
     expect(calls.map((call) => [String(call.input), call.init?.method ?? 'GET'])).toEqual([
-      ['http://api.test/friends', 'GET'],
-      ['http://api.test/friends', 'POST'],
-      ['http://api.test/friends/2002', 'DELETE'],
+      ['http://api.test/c/social/friends', 'GET'],
+      ['http://api.test/c/social/friends', 'POST'],
+      ['http://api.test/c/social/friends/2002', 'DELETE'],
     ]);
     expect(headersFor(calls[0]).get('Authorization')).toBe('Bearer ***');
     expect(JSON.parse(String(calls[1].init?.body))).toEqual({ user_id: '2002' });
@@ -57,11 +57,11 @@ describe('groups API adapter', () => {
     await api.listMembers('grp_000001');
 
     expect(calls.map((call) => [String(call.input), call.init?.method ?? 'GET'])).toEqual([
-      ['http://api.test/groups/grp_000001', 'GET'],
-      ['http://api.test/groups', 'POST'],
-      ['http://api.test/groups/grp_000001/members', 'POST'],
-      ['http://api.test/groups/grp_000001/members/me', 'DELETE'],
-      ['http://api.test/groups/grp_000001/members', 'GET'],
+      ['http://api.test/c/social/groups/grp_000001', 'GET'],
+      ['http://api.test/c/social/groups', 'POST'],
+      ['http://api.test/c/social/groups/grp_000001/members', 'POST'],
+      ['http://api.test/c/social/groups/grp_000001/members/me', 'DELETE'],
+      ['http://api.test/c/social/groups/grp_000001/members', 'GET'],
     ]);
     expect(headersFor(calls[2]).get('Authorization')).toBe('Bearer ***');
     expect(JSON.parse(String(calls[2].init?.body))).toEqual({ user_id: '2002' });

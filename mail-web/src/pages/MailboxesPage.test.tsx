@@ -50,7 +50,7 @@ const QUOTA_AFTER_CLAIM: MailQuota = {
 
 function summaryRoutes(overrides: Record<string, ReturnType<typeof ok>> = {}) {
   return routes({
-    'GET /api/mail/agents': ok({ agents: [TEST_AGENT] }),
+    'GET /c/mailbox/agents': ok({ agents: [TEST_AGENT] }),
     [agentSummaryKey]: ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE }),
     [agentDomainsKey]: ok(TEST_DOMAINS),
     ...overrides,
@@ -111,7 +111,7 @@ describe('mailboxes page', () => {
     expect(input).toHaveValue('new-team');
 
     const claimCalls = fetchMock.mock.calls.filter(
-      ([url, init]) => String(url) === '/api/mail/agents/' + TEST_AGENT.agent_id + '/mailboxes' && init?.method === 'POST',
+      ([url, init]) => String(url) === '/c/mailbox/agents/' + TEST_AGENT.agent_id + '/mailboxes' && init?.method === 'POST',
     );
     expect(claimCalls).toHaveLength(0);
   });
@@ -178,7 +178,7 @@ describe('mailboxes page', () => {
     seedSession();
     const fetchMock = installFetch(
       routes({
-        'GET /api/mail/agents': () => {
+        'GET /c/mailbox/agents': () => {
           agentCalls += 1;
           return ok({ agents: [TEST_AGENT] });
         },
@@ -210,7 +210,7 @@ describe('mailboxes page', () => {
     expect(screen.getByLabelText('邮箱前缀')).toHaveValue('');
 
     const claimCall = fetchMock.mock.calls.find(
-      ([url, init]) => String(url) === '/api/mail/agents/' + TEST_AGENT.agent_id + '/mailboxes' && init?.method === 'POST',
+      ([url, init]) => String(url) === '/c/mailbox/agents/' + TEST_AGENT.agent_id + '/mailboxes' && init?.method === 'POST',
     );
     expect(JSON.parse(String(claimCall?.[1]?.body))).toEqual({
       prefix: 'new-team',
@@ -224,7 +224,7 @@ describe('mailboxes page', () => {
     seedSession();
     const fetchMock = installFetch(
       routes({
-        'GET /api/mail/agents': ok({ agents: [TEST_AGENT] }),
+        'GET /c/mailbox/agents': ok({ agents: [TEST_AGENT] }),
         [agentSummaryKey]: () => {
           summaryCalls += 1;
           return ok(
@@ -248,7 +248,7 @@ describe('mailboxes page', () => {
     expect(await screen.findByTestId('mailbox-new-team@agenticim.xyz')).toBeInTheDocument();
     const claimCall = fetchMock.mock.calls.find(
       ([url, init]) =>
-        String(url) === '/api/mail/agents/' + TEST_AGENT.agent_id + '/mailboxes' && init?.method === 'POST',
+        String(url) === '/c/mailbox/agents/' + TEST_AGENT.agent_id + '/mailboxes' && init?.method === 'POST',
     );
     expect(JSON.parse(String(claimCall?.[1]?.body))).toEqual({
       prefix: 'new-team',
@@ -262,7 +262,7 @@ describe('mailboxes page', () => {
     seedSession();
     const fetchMock = installFetch(
       routes({
-        'GET /api/mail/agents': ok({ agents: [TEST_AGENT] }),
+        'GET /c/mailbox/agents': ok({ agents: [TEST_AGENT] }),
         [agentSummaryKey]: () => {
           summaryCalls += 1;
           return ok(
@@ -286,7 +286,7 @@ describe('mailboxes page', () => {
     expect(await screen.findByTestId('mailbox-new-team@agtsi.xyz')).toBeInTheDocument();
     const claimCall = fetchMock.mock.calls.find(
       ([url, init]) =>
-        String(url) === '/api/mail/agents/' + TEST_AGENT.agent_id + '/mailboxes' && init?.method === 'POST',
+        String(url) === '/c/mailbox/agents/' + TEST_AGENT.agent_id + '/mailboxes' && init?.method === 'POST',
     );
     expect(JSON.parse(String(claimCall?.[1]?.body))).toEqual({
       prefix: 'new-team',

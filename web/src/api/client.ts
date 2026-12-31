@@ -78,6 +78,7 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       method,
       headers,
       body,
+      credentials: 'same-origin',
       signal: requestOptions.signal,
     });
     let envelope: ApiEnvelope<T>;

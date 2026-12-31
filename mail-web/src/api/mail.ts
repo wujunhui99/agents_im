@@ -171,14 +171,14 @@ export type ListMessagesParams = {
 };
 
 export function createMailApi(client: ApiClient) {
-  const agentPath = (agentId: string) => `/mail/agents/${encodeURIComponent(agentId)}`;
+  const agentPath = (agentId: string) => `/c/mailbox/agents/${encodeURIComponent(agentId)}`;
   const mailboxPath = (agentId: string, mailboxId: string) =>
     `${agentPath(agentId)}/mailboxes/${encodeURIComponent(mailboxId)}`;
-  const organizationPath = (orgId: string) => `/mail/organizations/${encodeURIComponent(orgId)}`;
+  const organizationPath = (orgId: string) => `/c/mailbox/organizations/${encodeURIComponent(orgId)}`;
 
   return {
     listAgents(): Promise<{ agents: MailAgent[] }> {
-      return client.get<{ agents: MailAgent[] }>('/mail/agents');
+      return client.get<{ agents: MailAgent[] }>('/c/mailbox/agents');
     },
     getSummary(agentId: string): Promise<MailSummary> {
       return client.get<MailSummary>(`${agentPath(agentId)}/summary`);
@@ -211,16 +211,16 @@ export function createMailApi(client: ApiClient) {
       );
     },
     listOrganizations(): Promise<{ organizations: Organization[] }> {
-      return client.get<{ organizations: Organization[] }>('/organizations');
+      return client.get<{ organizations: Organization[] }>('/c/social/organizations');
     },
     createOrganization(input: CreateOrganizationInput): Promise<Organization> {
-      return client.post<Organization>('/organizations', {
+      return client.post<Organization>('/c/social/organizations', {
         name: input.name,
         description: input.description,
       });
     },
     joinOrganization(inviteCode: string): Promise<{ member: OrganizationMember; already_member: boolean }> {
-      return client.post<{ member: OrganizationMember; already_member: boolean }>('/organizations/join', {
+      return client.post<{ member: OrganizationMember; already_member: boolean }>('/c/social/organizations/join', {
         invite_code: inviteCode,
       });
     },
@@ -257,13 +257,13 @@ export function createMailApi(client: ApiClient) {
       return client.delete<{ mailbox: Mailbox }>(`${mailboxPath(agentId, mailboxId)}/organization`);
     },
     getPlans(): Promise<MailPlans> {
-      return client.get<MailPlans>('/mail/plans', { auth: false });
+      return client.get<MailPlans>('/c/mailbox/plans', { auth: false });
     },
     createOrder(agentId: string, input: CreateOrderInput): Promise<{ order: MailOrder }> {
       return client.post<{ order: MailOrder }>(`${agentPath(agentId)}/orders`, input);
     },
     getOrder(orderId: string): Promise<{ order: MailOrder }> {
-      return client.get<{ order: MailOrder }>(`/mail/orders/${encodeURIComponent(orderId)}`);
+      return client.get<{ order: MailOrder }>(`/c/mailbox/orders/${encodeURIComponent(orderId)}`);
     },
   };
 }

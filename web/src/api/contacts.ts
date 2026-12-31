@@ -53,22 +53,22 @@ export type ContactsApi = {
 export function createContactsApi(api: ApiClient = createApiClient()): ContactsApi {
   return {
     listFriends() {
-      return api.get<ListFriendsData>('/friends');
+      return api.get<ListFriendsData>('/c/social/friends');
     },
     addFriend(userId: string) {
-      return api.post<AddFriendData>('/friends', { user_id: userId });
+      return api.post<AddFriendData>('/c/social/friends', { user_id: userId });
     },
     deleteFriend(userId: string) {
-      return api.delete<DeleteFriendData>(`/friends/${encodeURIComponent(userId)}`);
+      return api.delete<DeleteFriendData>(`/c/social/friends/${encodeURIComponent(userId)}`);
     },
     listFriendRequests() {
-      return api.get<FriendRequestsData>('/friends/requests');
+      return api.get<FriendRequestsData>('/c/social/friends/requests');
     },
     acceptFriendRequest(userId: string) {
-      return api.post<FriendRequestDecisionData>(`/friends/requests/${encodeURIComponent(userId)}/accept`, {});
+      return api.post<FriendRequestDecisionData>(`/c/social/friends/requests/${encodeURIComponent(userId)}/accept`, {});
     },
     rejectFriendRequest(userId: string) {
-      return api.post<FriendRequestDecisionData>(`/friends/requests/${encodeURIComponent(userId)}/reject`, {});
+      return api.post<FriendRequestDecisionData>(`/c/social/friends/requests/${encodeURIComponent(userId)}/reject`, {});
     },
   };
 }
