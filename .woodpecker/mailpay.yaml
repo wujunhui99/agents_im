@@ -10,6 +10,7 @@ when:
         - "deploy/k8s/deployments.yaml"
         - "deploy/k8s/services.yaml"
         - "deploy/k8s/ingress-mail-agtim-io.yaml"
+        - "deploy/k8s/ingress-mail-mcp.yaml"
         - "scripts/services.json"
 
 skip_clone: true
