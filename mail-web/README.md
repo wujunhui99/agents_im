@@ -80,6 +80,7 @@ Vitest + jsdom（全部通过 `fetch` mock，不依赖真实网络）：
 - API client envelope / 错误 envelope / 401 清理回调 / 网络错误 / 查询串
 - 独立 session key、过期与损坏数据清理
 - 前缀校验（长度、字符、首尾、连续点、保留名）与 Claim 的 `ALREADY_EXISTS` / `QUOTA_EXCEEDED` 区分
+- 领取/额度：服务端 4 个后缀（含 `@agtsi.xyz`）、3 个免费邮箱按后缀分配说明、`@agtim.io` 与同后缀额外邮箱的购买指引
 - Billing：20 -> $4.00、21 -> $4.20、100 -> $20.00，后端 `min_quantity` 覆盖，
   unavailable provider 禁用，订单只发送 `{quantity, provider}` 并跳转 `checkout_url`
 - Overview 额度 / 邮箱 / 主邮箱 / 只读状态，无 Agent 空状态与刷新

@@ -35,11 +35,17 @@ const NEW_AGENTICIM_MAILBOX: Mailbox = {
   domain: 'agenticim.xyz',
 };
 
+const NEW_AGTSI_MAILBOX: Mailbox = {
+  ...NEW_MAILBOX,
+  id: 'mbx_4',
+  address: 'new-team@agtsi.xyz',
+  domain: 'agtsi.xyz',
+};
+
 const QUOTA_AFTER_CLAIM: MailQuota = {
   ...QUOTA_FREE,
   used_quantity: 2,
-  available_quantity: 0,
-  claim_capacity: 0,
+  available_quantity: 1,
 };
 
 function summaryRoutes(overrides: Record<string, ReturnType<typeof ok>> = {}) {
@@ -73,10 +79,13 @@ describe('mailboxes page', () => {
       '@agtim.io',
       '@agenticim.xyz',
       '@agtrsi.xyz',
+      '@agtsi.xyz',
     ]);
     expect(screen.getByText('research@agtim.io')).toBeInTheDocument();
     expect(screen.getByText('全部邮箱')).toBeInTheDocument();
-    expect(screen.getByTestId('claim-available')).toHaveTextContent('1');
+    expect(screen.getByText(/每个 Agent 有 3 个免费邮箱额度/)).toBeInTheDocument();
+    expect(screen.getByText(/每个 Agent 有 3 个免费邮箱额度：@agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 各 1 个/)).toBeInTheDocument();
+    expect(screen.getByTestId('claim-available')).toHaveTextContent('2');
   });
 
   it('validates the prefix client-side and does not call the claim API', async () => {
@@ -144,7 +153,9 @@ describe('mailboxes page', () => {
     await user.click(screen.getByRole('button', { name: '领取邮箱' }));
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent(/邮箱额度不足，无法领取新的邮箱/);
+    expect(alert).toHaveTextContent(/邮箱额度不足或该后缀需要购买额度/);
+    expect(alert).toHaveTextContent(/@agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 各可免费领取 1 个邮箱/);
+    expect(alert).toHaveTextContent(/@agtim.io 及同后缀额外邮箱需要购买容量/);
     expect(alert).toHaveTextContent(/前往 Billing/);
     expect(screen.getByLabelText('邮箱前缀')).toHaveValue('new-team');
   });
@@ -181,7 +192,7 @@ describe('mailboxes page', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('已领取 new-team@agtim.io');
     expect(await screen.findByTestId('mailbox-new-team@agtim.io')).toBeInTheDocument();
     await waitFor(() => {
-      expect(screen.getByTestId('claim-available')).toHaveTextContent('0');
+      expect(screen.getByTestId('claim-available')).toHaveTextContent('1');
     });
     expect(summaryCalls).toBeGreaterThanOrEqual(2);
     expect(agentCalls).toBeGreaterThanOrEqual(2);
@@ -231,6 +242,44 @@ describe('mailboxes page', () => {
     expect(JSON.parse(String(claimCall?.[1]?.body))).toEqual({
       prefix: 'new-team',
       domain: 'agenticim.xyz',
+    });
+  });
+
+  it('claims a mailbox on the new agtsi.xyz suffix', async () => {
+    const user = userEvent.setup();
+    let summaryCalls = 0;
+    seedSession();
+    const fetchMock = installFetch(
+      routes({
+        'GET /api/mail/agents': ok({ agents: [TEST_AGENT] }),
+        [agentSummaryKey]: () => {
+          summaryCalls += 1;
+          return ok(
+            summaryCalls === 1
+              ? { mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE }
+              : { mailboxes: [PRIMARY_MAILBOX, NEW_AGTSI_MAILBOX], quota: QUOTA_AFTER_CLAIM },
+          );
+        },
+        [agentDomainsKey]: ok(TEST_DOMAINS),
+        [agentMailboxesKey]: ok({ mailbox: NEW_AGTSI_MAILBOX, quota: QUOTA_AFTER_CLAIM }),
+      }),
+    );
+    renderAppAt('/mailboxes');
+    await waitForClaimForm();
+
+    await user.selectOptions(screen.getByLabelText('邮箱后缀'), 'agtsi.xyz');
+    await user.type(screen.getByLabelText('邮箱前缀'), 'new-team');
+    await user.click(screen.getByRole('button', { name: '领取邮箱' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('已领取 new-team@agtsi.xyz');
+    expect(await screen.findByTestId('mailbox-new-team@agtsi.xyz')).toBeInTheDocument();
+    const claimCall = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        String(url) === '/api/mail/agents/' + TEST_AGENT.agent_id + '/mailboxes' && init?.method === 'POST',
+    );
+    expect(JSON.parse(String(claimCall?.[1]?.body))).toEqual({
+      prefix: 'new-team',
+      domain: 'agtsi.xyz',
     });
   });
 

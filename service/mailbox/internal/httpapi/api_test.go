@@ -119,7 +119,7 @@ func (s *stubApp) Domains() service.MailboxDomains {
 
 func TestInternalDomainsEndpoint(t *testing.T) {
 	app := &stubApp{domainsResult: service.MailboxDomains{
-		Domains:       []string{"agtim.io", "agenticim.xyz", "agtrsi.xyz"},
+		Domains:       []string{"agtim.io", "agenticim.xyz", "agtrsi.xyz", "agtsi.xyz"},
 		DefaultDomain: "agtim.io",
 	}}
 	handler := newTestAPI(app, nil, nil).Handler()
@@ -140,8 +140,8 @@ func TestInternalDomainsEndpoint(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode domains response: %v", err)
 	}
-	if len(body.Domains) != 3 || body.Domains[0] != "agtim.io" || body.Domains[1] != "agenticim.xyz" ||
-		body.Domains[2] != "agtrsi.xyz" || body.DefaultDomain != "agtim.io" {
+	if len(body.Domains) != 4 || body.Domains[0] != "agtim.io" || body.Domains[1] != "agenticim.xyz" ||
+		body.Domains[2] != "agtrsi.xyz" || body.Domains[3] != "agtsi.xyz" || body.DefaultDomain != "agtim.io" {
 		t.Fatalf("domains response = %#v", body)
 	}
 	if app.domainsCalls != 1 {
@@ -446,8 +446,8 @@ func TestCreateGrantResponseAndRequestMapping(t *testing.T) {
 					CreatedAt:      testHTTPNow,
 				},
 				Quota: service.Quota{
-					BaseQuantity: 2, PurchasedQuantity: 20, UsedQuantity: 1, AvailableQuantity: 21,
-					ClaimCapacity: 22, ServiceCapacity: 22, OverQuota: 0,
+					BaseQuantity: 3, PurchasedQuantity: 20, UsedQuantity: 1, AvailableQuantity: 22,
+					ClaimCapacity: 23, ServiceCapacity: 23, OverQuota: 0,
 					Grants: []service.QuotaGrantView{{
 						GrantID: testGrantID, Quantity: 20,
 						StartsAt: testHTTPNow.Add(-time.Hour), ExpiresAt: testHTTPNow.Add(24 * time.Hour),
@@ -515,8 +515,8 @@ func TestCreateGrantResponseAndRequestMapping(t *testing.T) {
 		t.Fatalf("grant response = %#v", response.Grant)
 	}
 	q := response.Quota
-	if q.BaseQuantity != 2 || q.PurchasedQuantity != 20 || q.UsedQuantity != 1 || q.AvailableQuantity != 21 ||
-		q.ClaimCapacity != 22 || q.ServiceCapacity != 22 || q.OverQuota != 0 || len(q.Grants) != 1 ||
+	if q.BaseQuantity != 3 || q.PurchasedQuantity != 20 || q.UsedQuantity != 1 || q.AvailableQuantity != 22 ||
+		q.ClaimCapacity != 23 || q.ServiceCapacity != 23 || q.OverQuota != 0 || len(q.Grants) != 1 ||
 		q.Grants[0].GrantID != testGrantID.String() || q.Grants[0].Quantity != 20 || q.Grants[0].Status != "active" {
 		t.Fatalf("quota response = %#v", q)
 	}
@@ -640,8 +640,8 @@ func TestClaimSuccessRequestValidationAndResponse(t *testing.T) {
 					CreatedAt: testHTTPNow,
 				},
 				Quota: service.Quota{
-					BaseQuantity: 2, PurchasedQuantity: 0, UsedQuantity: 1, AvailableQuantity: 1,
-					ClaimCapacity: 2, ServiceCapacity: 2, OverQuota: 0,
+					BaseQuantity: 3, PurchasedQuantity: 0, UsedQuantity: 1, AvailableQuantity: 2,
+					ClaimCapacity: 3, ServiceCapacity: 3, OverQuota: 0,
 					Grants: []service.QuotaGrantView{},
 				},
 			}, nil
@@ -689,8 +689,8 @@ func TestClaimSuccessRequestValidationAndResponse(t *testing.T) {
 		response.Mailbox.CreatedAt != "2026-01-02T03:04:05.123456789Z" {
 		t.Fatalf("claim mailbox = %#v", response.Mailbox)
 	}
-	if response.Quota.BaseQuantity != 2 || response.Quota.UsedQuantity != 1 || response.Quota.AvailableQuantity != 1 ||
-		response.Quota.ClaimCapacity != 2 || response.Quota.ServiceCapacity != 2 || response.Quota.Grants == nil {
+	if response.Quota.BaseQuantity != 3 || response.Quota.UsedQuantity != 1 || response.Quota.AvailableQuantity != 2 ||
+		response.Quota.ClaimCapacity != 3 || response.Quota.ServiceCapacity != 3 || response.Quota.Grants == nil {
 		t.Fatalf("claim quota = %#v", response.Quota)
 	}
 	if app.claimCalls != 1 || app.lastAgentID != testAgentID || app.lastPrefix != "clink-test" || app.lastDomain != "agtim.io" {
@@ -749,8 +749,8 @@ func TestGetMailboxAndListMailboxesQuotaResponse(t *testing.T) {
 		Status: service.MailboxStatusReadOnly, CreatedAt: testHTTPNow.Add(time.Hour),
 	}
 	quota := service.Quota{
-		BaseQuantity: 2, PurchasedQuantity: 20, UsedQuantity: 3, AvailableQuantity: 19,
-		ClaimCapacity: 22, ServiceCapacity: 22, OverQuota: 0,
+		BaseQuantity: 3, PurchasedQuantity: 20, UsedQuantity: 3, AvailableQuantity: 20,
+		ClaimCapacity: 23, ServiceCapacity: 23, OverQuota: 0,
 		Grants: []service.QuotaGrantView{{
 			GrantID: testGrantID, Quantity: 20,
 			StartsAt: testHTTPNow, ExpiresAt: testHTTPNow.Add(365 * 24 * time.Hour),
@@ -805,8 +805,8 @@ func TestGetMailboxAndListMailboxesQuotaResponse(t *testing.T) {
 		!single.Mailbox.IsPrimary || single.Mailbox.Status != "active" {
 		t.Fatalf("GET mailbox = %#v", single.Mailbox)
 	}
-	if single.Quota.BaseQuantity != 2 || single.Quota.PurchasedQuantity != 20 || single.Quota.UsedQuantity != 3 ||
-		single.Quota.AvailableQuantity != 19 || single.Quota.ClaimCapacity != 22 || single.Quota.ServiceCapacity != 22 ||
+	if single.Quota.BaseQuantity != 3 || single.Quota.PurchasedQuantity != 20 || single.Quota.UsedQuantity != 3 ||
+		single.Quota.AvailableQuantity != 20 || single.Quota.ClaimCapacity != 23 || single.Quota.ServiceCapacity != 23 ||
 		single.Quota.OverQuota != 0 || len(single.Quota.Grants) != 1 ||
 		single.Quota.Grants[0].GrantID != testGrantID.String() || single.Quota.Grants[0].Quantity != 20 ||
 		single.Quota.Grants[0].StartsAt != "2026-01-02T03:04:05.123456789Z" ||
@@ -836,7 +836,8 @@ func TestGetMailboxAndListMailboxesQuotaResponse(t *testing.T) {
 		list.Mailboxes[1].Status != "read_only" {
 		t.Fatalf("GET mailboxes = %#v", list.Mailboxes)
 	}
-	if list.Quota["used_quantity"] != float64(3) || list.Quota["service_capacity"] != float64(22) {
+	if list.Quota["used_quantity"] != float64(3) || list.Quota["service_capacity"] != float64(23) ||
+		list.Quota["base_quantity"] != float64(3) || list.Quota["available_quantity"] != float64(20) {
 		t.Fatalf("GET mailboxes quota = %#v", list.Quota)
 	}
 	if app.listMailboxesCalls != 1 || app.lastAgentID != testAgentID {
@@ -845,7 +846,7 @@ func TestGetMailboxAndListMailboxesQuotaResponse(t *testing.T) {
 
 	// Empty list serializes as [] with a quota.
 	app.listMailboxesFn = func(context.Context, string) (service.MailboxList, error) {
-		return service.MailboxList{Mailboxes: nil, Quota: service.Quota{BaseQuantity: 2, ServiceCapacity: 2, ClaimCapacity: 2}}, nil
+		return service.MailboxList{Mailboxes: nil, Quota: service.Quota{BaseQuantity: 3, ServiceCapacity: 3, ClaimCapacity: 3}}, nil
 	}
 	empty := perform(handler, authedRequest(http.MethodGet, "/internal/mailboxes", nil))
 	if empty.Code != http.StatusOK || !strings.Contains(empty.Body.String(), `"mailboxes":[]`) ||
@@ -1066,6 +1067,7 @@ func TestServiceErrorStatusMapping(t *testing.T) {
 		{name: "not found", err: &service.Error{Code: service.CodeNotFound, Message: "gone"}, wantStatus: 404, wantCode: "NOT_FOUND", wantMsg: "gone"},
 		{name: "already exists", err: &service.Error{Code: service.CodeAlreadyExists, Message: "taken", Field: "prefix"}, wantStatus: 409, wantCode: "ALREADY_EXISTS", wantField: "prefix", wantMsg: "taken"},
 		{name: "quota exceeded", err: &service.Error{Code: service.CodeQuotaExceeded, Message: "full", Field: "prefix"}, wantStatus: 409, wantCode: "QUOTA_EXCEEDED", wantField: "prefix", wantMsg: "full"},
+		{name: "quota exceeded on ineligible domain", err: &service.Error{Code: service.CodeQuotaExceeded, Message: "domain agtim.io requires purchased capacity", Field: "domain"}, wantStatus: 409, wantCode: "QUOTA_EXCEEDED", wantField: "domain", wantMsg: "domain agtim.io requires purchased capacity"},
 		{name: "internal domain error", err: &service.Error{Code: service.CodeInternal, Message: "storage password abc"}, wantStatus: 500, wantCode: "INTERNAL", wantMsg: "internal error"},
 		{name: "plain internal error", err: errors.New("storage password abc"), wantStatus: 500, wantCode: "INTERNAL", wantMsg: "internal error"},
 	}

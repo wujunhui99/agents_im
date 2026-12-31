@@ -69,6 +69,9 @@ export function QuotaPanel({ quota }: { quota: MailQuota }) {
             已购买 <strong className="mono" data-testid="quota-purchased">{purchased}</strong>
           </span>
         </div>
+        <p className="quota-panel__hint">
+          免费额度按后缀分配：@agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 各 1 个；@agtim.io 与同后缀额外邮箱使用已购买容量。
+        </p>
       </div>
 
       <dl className="quota-stats">

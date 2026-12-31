@@ -91,12 +91,14 @@ puts message bodies in the resource-update payload.
 ## Agent mailbox (inbound only)
 
 The mailbox is a separate bounded context (`service/mailbox`); this gateway is
-only its MCP and REST adapter. Each Agent starts with capacity for 2 mailboxes
-(`quota.base_quantity`) and may be granted more time-bounded capacity. Mailbox
-addresses use the mailbox service's default domain unless a claim passes
-`domain`. `list_mailbox_domains` returns the claimable suffixes and the default
-domain. The Agent is always derived from the OAuth access token; no mail tool or
-REST request accepts an `agent_id`.
+only its MCP and REST adapter. Each Agent starts with a base free quota of 3
+mailboxes (`quota.base_quantity`): at most one free mailbox on each of
+`agtsi.xyz`, `agenticim.xyz` and `agtrsi.xyz`; `agtim.io` and additional
+mailboxes on the same suffix require purchased capacity. Grants add generic
+time-bounded capacity. Mailbox addresses use the mailbox service's default
+domain unless a claim passes `domain`. `list_mailbox_domains` returns the
+claimable suffixes and the default domain. The Agent is always derived from the
+OAuth access token; no mail tool or REST request accepts an `agent_id`.
 
 ### MCP tools
 

@@ -113,12 +113,13 @@ func TestOrganizationMailboxesDeriveStatusPerOwnerAndMessageReadIsReadOnly(t *te
 	svc := newTestService(store)
 	ctx := context.Background()
 
-	// Agent A has 3 mailboxes with only the default free quota of 2, so the
-	// third is read_only; sharing preserves that derived status.
+	// Agent A has 4 mailboxes with the default free quota of 3, so the fourth
+	// is read_only; sharing preserves that derived status.
 	first := store.seedMailbox(testAgentA, "clink-one")
 	second := store.addMailbox(testAgentA, "clink-two", "agtim.xyz", false, testNow.Add(1))
 	third := store.addMailbox(testAgentA, "clink-three", "agtim.xyz", false, testNow.Add(2))
-	for _, mailbox := range []Mailbox{first, second, third} {
+	fourth := store.addMailbox(testAgentA, "clink-four", "agtim.xyz", false, testNow.Add(3))
+	for _, mailbox := range []Mailbox{first, second, third, fourth} {
 		if _, err := svc.AssignMailboxOrganization(ctx, testAgentA, mailbox.ID.String(), testOrgA); err != nil {
 			t.Fatalf("assign %s: %v", mailbox.Address, err)
 		}
@@ -127,7 +128,8 @@ func TestOrganizationMailboxesDeriveStatusPerOwnerAndMessageReadIsReadOnly(t *te
 	if err != nil {
 		t.Fatalf("ListOrganizationMailboxes: %v", err)
 	}
-	if len(listed) != 3 || listed[0].Status != MailboxStatusActive || listed[1].Status != MailboxStatusActive || listed[2].Status != MailboxStatusReadOnly {
+	if len(listed) != 4 || listed[0].Status != MailboxStatusActive || listed[1].Status != MailboxStatusActive ||
+		listed[2].Status != MailboxStatusActive || listed[3].Status != MailboxStatusReadOnly {
 		t.Fatalf("derived statuses = %#v", listed)
 	}
 

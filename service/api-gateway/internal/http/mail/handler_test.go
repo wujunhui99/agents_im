@@ -541,6 +541,14 @@ func TestClaimMailboxPreservesDomainConflictErrors(t *testing.T) {
 			wantField:   "prefix",
 		},
 		{
+			name:        "free suffix exhausted",
+			status:      http.StatusConflict,
+			body:        `{"error":{"code":"QUOTA_EXCEEDED","message":"the free mailbox quota for agtsi.xyz is already used","field":"domain"}}`,
+			wantCode:    "QUOTA_EXCEEDED",
+			wantMessage: "the free mailbox quota for agtsi.xyz is already used",
+			wantField:   "domain",
+		},
+		{
 			name:        "address already exists",
 			status:      http.StatusConflict,
 			body:        `{"error":{"code":"ALREADY_EXISTS","message":"mailbox address already exists","field":"prefix"}}`,
@@ -615,13 +623,14 @@ func TestClaimMailboxRejectsOversizedBody(t *testing.T) {
 
 func TestMailDomainsProxiesVerifiedAgent(t *testing.T) {
 	env := newTestEnv(t, jsonHandler(http.StatusOK,
-		`{"domains":["agtim.io","agenticim.xyz","agtrsi.xyz"],"default_domain":"agtim.io"}`), nil)
+		`{"domains":["agtim.io","agenticim.xyz","agtrsi.xyz","agtsi.xyz"],"default_domain":"agtim.io"}`), nil)
 	req := humanRequest(http.MethodGet, "/mail/agents/"+testAgentPublicID+"/domains", "", varsAgent)
 	req.Header.Set("X-Agent-ID", "agt_client_override")
 	recorder := perform(DomainsHandler(env.svc), req)
 
 	envelope := requireOK(t, recorder)
 	if !strings.Contains(string(envelope.Data), `"agenticim.xyz"`) ||
+		!strings.Contains(string(envelope.Data), `"agtsi.xyz"`) ||
 		!strings.Contains(string(envelope.Data), `"default_domain":"agtim.io"`) {
 		t.Fatalf("domains data = %s", string(envelope.Data))
 	}

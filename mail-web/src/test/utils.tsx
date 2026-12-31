@@ -84,22 +84,22 @@ export const SECOND_AGENT: MailAgent = {
 };
 
 export const QUOTA_FREE: MailQuota = {
-  base_quantity: 2,
+  base_quantity: 3,
   purchased_quantity: 0,
   used_quantity: 1,
-  available_quantity: 1,
-  claim_capacity: 1,
-  service_capacity: 2,
+  available_quantity: 2,
+  claim_capacity: 3,
+  service_capacity: 3,
   over_quota: false,
 };
 
 export const QUOTA_EXTENDED: MailQuota = {
-  base_quantity: 2,
+  base_quantity: 3,
   purchased_quantity: 3,
   used_quantity: 3,
-  available_quantity: 2,
-  claim_capacity: 2,
-  service_capacity: 5,
+  available_quantity: 3,
+  claim_capacity: 6,
+  service_capacity: 6,
   over_quota: false,
 };
 
@@ -229,6 +229,6 @@ export const agentOrdersKey = `POST /api/mail/agents/${TEST_AGENT.agent_id}/orde
 export const agentMessagesKey = `GET /api/mail/agents/${TEST_AGENT.agent_id}/mailboxes/${PRIMARY_MAILBOX.id}/messages?limit=20`;
 
 export const TEST_DOMAINS = {
-  domains: ['agtim.io', 'agenticim.xyz', 'agtrsi.xyz'],
+  domains: ['agtim.io', 'agenticim.xyz', 'agtrsi.xyz', 'agtsi.xyz'],
   default_domain: 'agtim.io',
 };

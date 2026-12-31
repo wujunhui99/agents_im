@@ -19,15 +19,17 @@ func (s *Server) registerMailTools() {
 	addTool(s, toolSpec{
 		Name: "claim_mailbox",
 		Description: "Claim a new mailbox for this agent with a custom prefix. Each agent starts " +
-			"with capacity for 2 mailboxes and may be granted more; use list_mailboxes or " +
-			"get_mailbox_quota to inspect capacity. The address is <prefix>@<domain>; when domain " +
+			"with a base free quota of 3 mailboxes: at most one free mailbox on each of agtsi.xyz, " +
+			"agenticim.xyz and agtrsi.xyz; agtim.io and additional mailboxes on the same suffix " +
+			"require purchased capacity. Use list_mailboxes or get_mailbox_quota to inspect quota. " +
+			"The address is <prefix>@<domain>; when domain " +
 			"is omitted the mailbox service chooses its default domain. Use list_mailbox_domains to " +
 			"discover the allowed domain suffixes. Returns the created mailbox " +
 			"with its actual address and the updated quota. Prefixes are global and case-insensitive; " +
 			"3-32 lowercase letters, digits, dots, underscores or hyphens, starting/ending with a letter " +
 			"or digit, no consecutive dots, and no reserved names. Repeating the same claim returns the " +
-			"existing mailbox, a taken prefix returns ALREADY_EXISTS, and exhausted capacity returns " +
-			"QUOTA_EXCEEDED.",
+			"existing mailbox, a taken prefix returns ALREADY_EXISTS, and a claim that needs capacity " +
+			"returns QUOTA_EXCEEDED (field=domain when the suffix requires purchased capacity).",
 		Scope:       scope.MailWrite,
 		InputSchema: claimMailboxSchema(),
 		Idempotent:  true,

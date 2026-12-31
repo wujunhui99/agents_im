@@ -466,3 +466,39 @@ func TestOAuthAgentClientBackfillMigrationOnlyInsertsMissingRows(t *testing.T) {
 		t.Fatal("migration 039 is missing a rollback note")
 	}
 }
+
+// 048 upgrades the historical free mailbox base_quantity from 2 to 3 for
+// existing Agents (issue #727). It must be idempotent and must not rewrite
+// mailboxes, messages or grants.
+func TestMailboxFreeQuotaMigrationBumpsTwoToThreeIdempotently(t *testing.T) {
+	migration := readMigration(t, "048_mailbox_free_quota_three.sql")
+	defaultAlter := regexp.MustCompile(`(?is)alter\s+table\s+mail\.quota_subjects\s+alter\s+column\s+base_quantity\s+set\s+default\s+3`)
+	if !defaultAlter.MatchString(migration) {
+		t.Fatal("migration 048 must set the quota_subjects.base_quantity default to 3 idempotently")
+	}
+	update := regexp.MustCompile(`(?is)update\s+mail\.quota_subjects\s+set\s+base_quantity\s*=\s*3(?:\s*,\s*updated_at\s*=\s*now\(\))?\s+where\s+base_quantity\s*=\s*2\b`)
+	if !update.MatchString(migration) {
+		t.Fatal("migration 048 must bump only base_quantity = 2 rows to 3 (idempotent predicate)")
+	}
+	if regexp.MustCompile(`(?is)update\s+mail\.quota_subjects\s+set\s+base_quantity\s*=\s*3\s*;`).MatchString(migration) {
+		t.Fatal("migration 048 must not unconditionally overwrite every base_quantity with 3")
+	}
+	insertMissing := regexp.MustCompile(`(?is)insert\s+into\s+mail\.quota_subjects\s*\(agent_id,\s*base_quantity\)\s*select\s+distinct\s+agent_id,\s*3\s+from\s+mail\.mailboxes\s+on\s+conflict\s*\(agent_id\)\s+do\s+nothing`)
+	if !insertMissing.MatchString(migration) {
+		t.Fatal("migration 048 must add missing quota_subjects rows with base 3 without overwriting existing rows")
+	}
+	lower := strings.ToLower(migration)
+	for _, forbidden := range []string{
+		"delete from",
+		"truncate",
+		"drop table",
+		"drop column",
+		"update mail.mailboxes",
+		"update mail.mail_messages",
+		"update mail.quota_grants",
+	} {
+		if strings.Contains(lower, forbidden) {
+			t.Fatalf("migration 048 must not contain %q (existing mailboxes and grants are grandfathered)", forbidden)
+		}
+	}
+}

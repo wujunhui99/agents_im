@@ -47,7 +47,9 @@ describe('billing page', () => {
     expect(screen.getByText('$0.20 × 20 个')).toBeInTheDocument();
 
     const facts = screen.getByRole('complementary', { name: '计费规则' });
-    expect(facts).toHaveTextContent('每 Agent 默认 2 个免费邮箱');
+    expect(facts).toHaveTextContent('每 Agent 默认 3 个免费邮箱');
+    expect(facts).toHaveTextContent('@agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 各 1 个免费');
+    expect(facts).toHaveTextContent('@agtim.io 及同后缀额外邮箱使用已购买容量');
     expect(facts).toHaveTextContent('$0.20 / 个 · 12 个月');
     expect(facts).toHaveTextContent('最少购买 20 个');
     expect(facts).toHaveTextContent('一次性年付，无自动续费');

@@ -42,19 +42,22 @@ describe('overview page', () => {
     expect(screen.getByText('只读')).toBeInTheDocument();
     expect(screen.getByText('Research Agent')).toBeInTheDocument();
 
-    expect(screen.getByTestId('quota-free')).toHaveTextContent('2');
+    expect(screen.getByTestId('quota-free')).toHaveTextContent('3');
     expect(screen.getByTestId('quota-purchased')).toHaveTextContent('3');
     expect(screen.getByTestId('quota-used')).toHaveTextContent('3');
-    expect(screen.getByTestId('quota-available')).toHaveTextContent('2');
-    expect(screen.getByTestId('quota-available-big')).toHaveTextContent('2');
+    expect(screen.getByTestId('quota-available')).toHaveTextContent('3');
+    expect(screen.getByTestId('quota-available-big')).toHaveTextContent('3');
     expect(screen.getByRole('progressbar', { name: '邮箱额度使用进度' })).toHaveAttribute(
       'aria-valuenow',
       '3',
     );
     expect(screen.getByRole('progressbar', { name: '邮箱额度使用进度' })).toHaveAttribute(
       'aria-valuemax',
-      '5',
+      '6',
     );
+    expect(
+      screen.getByText('免费额度按后缀分配：@agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 各 1 个；@agtim.io 与同后缀额外邮箱使用已购买容量。'),
+    ).toBeInTheDocument();
 
     expect(screen.getByRole('link', { name: /领取邮箱/ })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /购买更多/ })).toBeInTheDocument();

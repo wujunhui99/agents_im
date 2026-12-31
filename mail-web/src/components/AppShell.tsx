@@ -210,7 +210,7 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
 
         <div className="sidebar__note">
           <p className="eyebrow eyebrow--small">AGENT MAIL</p>
-          <p>每个 Agent 默认 2 个免费邮箱，可按年购买额外额度。</p>
+          <p>每个 Agent 默认 3 个免费邮箱（@agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 各 1 个），可按年购买额外额度。</p>
         </div>
 
         <div className="sidebar__foot">
