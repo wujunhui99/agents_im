@@ -1,7 +1,5 @@
-> **架构变更（进行中）**：8 个 `*-api` 已合并为单一 `apigateway`，`media-rpc` + `third-rpc`
-> 已合并为 `resource`，契约迁移到独立仓库 `agents_im_protocol`。本文档描述的旧服务拆分
-> 仅在历史上下文中有效，最新形态见
-> [`docs/design-docs/microservice-gateway-migration.md`](./docs/design-docs/microservice-gateway-migration.md)。
+> **架构变更（2027-01）**：服务已按 DDD 领域收敛（auth/social/messages/resource/admin/credit/mailbox/payment），api-gateway 只做边缘鉴权/路由/限流/日志；公开 API 使用 `/c/<domain>/...` 与 `/agent/<domain>/...`，MCP 保持 `/mcp`。本文档描述的旧服务拆分仅在历史上下文中有效，最新形态见
+> [`docs/design-docs/ddd-domain-services.md`](./docs/design-docs/ddd-domain-services.md)。
 
 # ARCHITECTURE.md
 

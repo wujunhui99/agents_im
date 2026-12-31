@@ -13,13 +13,10 @@ assert_present "-qF" web/src/styles/tokens.css -- \
 rg -qF '@import "./styles/tokens.css";' web/src/styles.css
 rg -qF "createApiClient" web/src/App.tsx web/src/api/client.ts
 
-# Vite /messages proxy must precede /me (prefix-based matching).
-messages_proxy_line="$(rg -n "'/messages':" web/vite.config.ts | head -n1 | cut -d: -f1)"
-me_proxy_line="$(rg -n "'/me':" web/vite.config.ts | head -n1 | cut -d: -f1)"
-if [[ -z "${messages_proxy_line}" || -z "${me_proxy_line}" || "${messages_proxy_line}" -ge "${me_proxy_line}" ]]; then
-  echo "Vite /messages proxy must be declared before /me; Vite proxy matching is prefix-based" >&2
-  exit 1
-fi
+# Vite dev proxy must route the new /c namespace and keep /agent + /ws.
+rg -qF "'/c':" web/vite.config.ts
+rg -qF "'/agent':" web/vite.config.ts
+rg -qF "'/ws':" web/vite.config.ts
 
 # No heavy Material Web / MUI dependencies.
 forbid_match "frontend must not introduce Material Web or MUI heavy dependencies" \
@@ -41,8 +38,8 @@ forbid_match "account_type docs/frontend must use user|agent|admin; normal may a
 assert_present "-qF" \
   web/src/App.tsx web/src/components/ui/NavigationBar.tsx web/src/components/ui/TabBar.tsx \
   web/src/components/ContactsPage.tsx web/src/features/messages/MessagesPage.tsx \
-  web/src/pages/DiscoverPage.tsx web/src/styles -- \
-  "消息" "联系人" "发现" "我的" 'role="tab"' "wechat-green"
+  web/src/i18n/locales/zh-CN.ts web/src/styles -- \
+  "消息" "联系人" "我的" 'role="tab"' "wechat-green"
 
 # No production mock message flow.
 forbid_match "frontend production mock flow found" \
