@@ -44,7 +44,7 @@ steps:
           # has its own 1.5 CPU / 1.5 GiB limits.
           requests:
             cpu: 100m
-            memory: 128Mi
+            memory: 32Mi
           limits:
             cpu: 1000m
             memory: 512Mi
@@ -78,7 +78,7 @@ steps:
           # has its own 1.5 CPU / 1.5 GiB limits.
           requests:
             cpu: 100m
-            memory: 128Mi
+            memory: 32Mi
           limits:
             cpu: 1000m
             memory: 512Mi

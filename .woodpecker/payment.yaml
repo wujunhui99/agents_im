@@ -46,7 +46,7 @@ steps:
         resources:
           requests:
             cpu: 100m
-            memory: 128Mi
+            memory: 32Mi
           limits:
             cpu: 1000m
             memory: 512Mi
@@ -78,7 +78,7 @@ steps:
         resources:
           requests:
             cpu: 100m
-            memory: 128Mi
+            memory: 32Mi
           limits:
             cpu: 1000m
             memory: 512Mi
