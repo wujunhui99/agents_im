@@ -1,5 +1,4 @@
 import type { ComponentType, ReactNode } from 'react';
-import { MessageCircle } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { Avatar } from './ui/Avatar';
 
@@ -38,7 +37,7 @@ export function DesktopRail<T extends string>({
     <aside className="desktop-rail" aria-label={t('nav.aria.rail')}>
       <div className="rail-brand">
         <span className="rail-logo" aria-hidden="true">
-          <MessageCircle size={22} />
+          <img src="/brand/im-glyph.svg" alt="" width={26} height={26} />
         </span>
         <span className="rail-brand-copy">
           <strong>{t('common.app.name')}</strong>

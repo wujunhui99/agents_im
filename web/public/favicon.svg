@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="tile" x1="8" y1="4" x2="56" y2="62" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1a8a66"/>
+      <stop offset=".55" stop-color="#0b6b4f"/>
+      <stop offset="1" stop-color="#063d2d"/>
+    </linearGradient>
+    <linearGradient id="bubble" x1="16" y1="12" x2="46" y2="45" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#c7f3df"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="44" y1="7" x2="57" y2="20" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f6dfa8"/>
+      <stop offset="1" stop-color="#d8b36a"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#tile)"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="14.25" stroke="#ffffff" stroke-opacity=".18" stroke-width="1.5"/>
+  <circle cx="50" cy="13" r="14" fill="#b6f1d9" opacity=".12"/>
+  <path d="M16 23c0-6.1 4.9-11 11-11h12.5C45.6 12 50.5 16.9 50.5 23v8c0 6.1-4.9 11-11 11H36l-8.6 7.2.4-7.6C20.8 40 16 35.4 16 30v-7Z" fill="#053526" opacity=".35" transform="translate(0 1.8)"/>
+  <path d="M14.5 21.5C14.5 15.6 19.3 10.8 25.2 10.8h13.1c5.9 0 10.7 4.8 10.7 10.7v7c0 5.9-4.8 10.7-10.7 10.7H33l-8.4 7 .4-7.4c-4.9-1-8.5-4.8-9.5-9.6" fill="url(#bubble)"/>
+  <circle cx="24.5" cy="25.5" r="2.7" fill="#0b6b4f"/>
+  <circle cx="32.5" cy="25.5" r="2.7" fill="#0b6b4f"/>
+  <circle cx="40.5" cy="25.5" r="2.7" fill="#0b6b4f"/>
+  <path d="M20.5 17.2c2.3-2.8 5.2-4.2 8.8-4.2" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" opacity=".9"/>
+  <path d="M50.5 6.5l1.8 4.7 4.7 1.8-4.7 1.8-1.8 4.7-1.8-4.7-4.7-1.8 4.7-1.8 1.8-4.7Z" fill="url(#gold)"/>
+</svg>

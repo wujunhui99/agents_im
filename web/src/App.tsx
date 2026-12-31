@@ -10,7 +10,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
-import { Contact, MessageCircle, ShieldCheck, UserRound } from 'lucide-react';
+import { Contact, MessageCircle, UserRound } from 'lucide-react';
 import { AuthProvider, KICKED_SESSION_MESSAGE, useAuth } from './auth/AuthContext';
 import { PasskeyLoginPrompt } from './components/PasskeyLoginPrompt';
 import { loginReturnTo, navigateBackAfterLogin, rememberLoginReturnTo } from './auth/returnTo';
@@ -34,7 +34,6 @@ import { isFullPageRoute, navigateTo, tabForRoute, useAppRoute, type AppRoute, t
 import ContactsPage, { friendshipToUserProfile, isAcceptedFriendship } from './components/ContactsPage';
 import { DesktopRail } from './components/DesktopRail';
 import { WorkspaceSwitcher } from './components/WorkspaceSwitcher';
-import { Avatar } from './components/ui/Avatar';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
 import { Button } from './components/ui/Button';
 import { TabBar, type TabDefinition } from './components/ui/TabBar';
@@ -951,7 +950,14 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
     <main className="app-shell auth-app-shell" aria-label={t('auth.page.aria')}>
       <section className="phone-frame auth-frame auth-frame-form">
         <div className="auth-hero">
-          <Avatar label={<ShieldCheck size={30} />} color="green" size="large" />
+          <img
+            className="auth-hero-art"
+            src="/favicon.svg"
+            alt=""
+            width={72}
+            height={72}
+            decoding="async"
+          />
           <div className="auth-hero-copy">
             <p className="auth-kicker">
               {adminMode ? t('auth.admin.kicker') : t('auth.brand.kicker')}

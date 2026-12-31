@@ -121,6 +121,9 @@ export const enUS = {
   'error.auth.forbidden': 'This account cannot sign in here',
 
   // ── messages（first pass: list empty state, status, search）──────────────
+  'messages.hero.kicker': 'AGENTS IM',
+  'messages.hero.title': 'Stay close to the people and Agents that matter',
+  'messages.hero.subtitle': 'Conversations, collaboration and your AI assistants, all in one place.',
   'messages.search.placeholder': 'Search',
   'messages.list.aria': 'Conversation list',
   'messages.list.emptyHint': 'Start a new conversation',

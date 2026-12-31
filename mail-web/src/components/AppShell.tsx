@@ -116,6 +116,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               <Menu size={19} aria-hidden="true" />
             </button>
+            <img
+              className="topbar__emblem"
+              src="/brand/mail-emblem.svg"
+              alt=""
+              width={30}
+              height={30}
+              decoding="async"
+            />
             <div className="topbar__crumb">
               <span className="topbar__crumb-en mono">{meta.en}</span>
               <span className="topbar__crumb-sep" aria-hidden="true">

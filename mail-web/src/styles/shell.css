@@ -243,6 +243,14 @@
   background: #fff;
 }
 
+.topbar__emblem {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  filter: drop-shadow(0 2px 4px rgba(8, 77, 57, 0.18));
+}
+
 .topbar__crumb {
   display: flex;
   align-items: center;
