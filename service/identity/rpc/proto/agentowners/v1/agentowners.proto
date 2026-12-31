@@ -4,11 +4,12 @@ package agentowners.v1;
 
 option go_package = "github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1;agentownersv1";
 
-// AgentOwners is the identity-owned read/rename surface for the explicit
-// human -> Agent ownership relation added by issue #737. The contract lives in
-// this repository for now (the external agents_im_protocol module has no
-// ownership RPC yet); the service is registered alongside user.v1.User and
-// auth.v1.Auth on the identity-rpc port.
+// AgentOwners is the identity-owned read/edit surface for the explicit
+// human -> Agent ownership relation added by issue #737 and the editable Agent
+// Card + visibility fields added by issue #738. The contract lives in this
+// repository for now (the external agents_im_protocol module has no ownership
+// RPC yet); the service is registered alongside user.v1.User and auth.v1.Auth
+// on the identity-rpc port.
 service AgentOwners {
   // ListOwnedAgents lists every Agent identity owned by a human account.
   rpc ListOwnedAgents(ListOwnedAgentsRequest) returns (ListOwnedAgentsResponse);
@@ -17,6 +18,18 @@ service AgentOwners {
   rpc ListMyAgents(ListMyAgentsRequest) returns (ListMyAgentsResponse);
   // RenameOwnedAgent updates an Agent's display name; only its owner may call.
   rpc RenameOwnedAgent(RenameOwnedAgentRequest) returns (OwnedAgentResponse);
+  // UpdateOwnedAgent edits an owned Agent's card (display name, description,
+  // capabilities, model, avatar) and owner-controlled visibility.
+  rpc UpdateOwnedAgent(UpdateOwnedAgentRequest) returns (OwnedAgentResponse);
+  // UpdateMyAgentCard lets an Agent edit its own card fields (never visibility).
+  rpc UpdateMyAgentCard(UpdateMyAgentCardRequest) returns (AgentCardResponse);
+  // GetAgentCards reads raw Agent cards by agt_ public id or internal id.
+  // Callers (BFF / MCP gateway) enforce visibility before exposing a card.
+  rpc GetAgentCards(GetAgentCardsRequest) returns (GetAgentCardsResponse);
+}
+
+message CapabilitiesUpdate {
+  repeated string values = 1;
 }
 
 message OwnedAgent {
@@ -30,6 +43,25 @@ message OwnedAgent {
   string updated_at = 8;
   // relation is "self" or "sibling" on ListMyAgents responses, empty otherwise.
   string relation = 9;
+  string avatar_media_id = 10;
+  string avatar_url = 11;
+  // visibility is "owner_only" or "organization".
+  string visibility = 12;
+}
+
+message AgentCard {
+  string agent_id = 1;
+  string owner_user_id = 2;
+  string display_name = 3;
+  string name = 4;
+  string description = 5;
+  repeated string capabilities = 6;
+  string model = 7;
+  string avatar_media_id = 8;
+  string avatar_url = 9;
+  string visibility = 10;
+  string created_at = 11;
+  string updated_at = 12;
 }
 
 message ListOwnedAgentsRequest {
@@ -66,4 +98,42 @@ message RenameOwnedAgentRequest {
 
 message OwnedAgentResponse {
   OwnedAgent agent = 1;
+}
+
+message UpdateOwnedAgentRequest {
+  // Internal account id or hum_ public id of the owner.
+  string owner_user_id = 1;
+  // Internal account id or agt_ public id of the owned Agent.
+  string agent_id = 2;
+  optional string display_name = 3;
+  optional string description = 4;
+  optional CapabilitiesUpdate capabilities = 5;
+  optional string model = 6;
+  // Empty string clears the avatar; a non-empty value must reference an
+  // avatar-purpose media object owned by the Agent.
+  optional string avatar_media_id = 7;
+  // owner_only or organization (defaults unchanged when omitted).
+  optional string visibility = 8;
+}
+
+message UpdateMyAgentCardRequest {
+  // Internal account id or agt_ public id of the calling Agent.
+  string agent_id = 1;
+  optional string display_name = 2;
+  optional string description = 3;
+  optional CapabilitiesUpdate capabilities = 4;
+  optional string model = 5;
+  optional string avatar_media_id = 6;
+}
+
+message GetAgentCardsRequest {
+  repeated string agent_ids = 1;
+}
+
+message GetAgentCardsResponse {
+  repeated AgentCard agents = 1;
+}
+
+message AgentCardResponse {
+  AgentCard agent = 1;
 }

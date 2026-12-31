@@ -30,3 +30,15 @@ func (s *AgentOwnersServer) ListMyAgents(ctx context.Context, in *agentownersv1.
 func (s *AgentOwnersServer) RenameOwnedAgent(ctx context.Context, in *agentownersv1.RenameOwnedAgentRequest) (*agentownersv1.OwnedAgentResponse, error) {
 	return logic.RenameOwnedAgent(ctx, s.svcCtx, in.GetOwnerUserId(), in.GetAgentId(), in.GetDisplayName())
 }
+
+func (s *AgentOwnersServer) UpdateOwnedAgent(ctx context.Context, in *agentownersv1.UpdateOwnedAgentRequest) (*agentownersv1.OwnedAgentResponse, error) {
+	return logic.UpdateOwnedAgent(ctx, s.svcCtx, in)
+}
+
+func (s *AgentOwnersServer) UpdateMyAgentCard(ctx context.Context, in *agentownersv1.UpdateMyAgentCardRequest) (*agentownersv1.AgentCardResponse, error) {
+	return logic.UpdateMyAgentCard(ctx, s.svcCtx, in)
+}
+
+func (s *AgentOwnersServer) GetAgentCards(ctx context.Context, in *agentownersv1.GetAgentCardsRequest) (*agentownersv1.GetAgentCardsResponse, error) {
+	return logic.GetAgentCards(ctx, s.svcCtx, in.GetAgentIds())
+}

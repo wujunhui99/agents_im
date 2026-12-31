@@ -10,6 +10,7 @@ import (
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
 	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
+	"github.com/wujunhui99/agents_im/service/social/rpc/agentsocialv1"
 	"github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
 	"github.com/wujunhui99/agents_im/service/social/rpc/groupsclient"
 	msgpb "github.com/wujunhui99/agents_im_protocol/msg/v1"
@@ -24,6 +25,7 @@ type RPCBackend struct {
 	users       userclient.User
 	media       mediaclient.Media
 	agentOwners agentownersv1.AgentOwnersClient
+	agentSocial agentsocialv1.AgentSocialClient
 }
 
 // NewRPCBackend wires the existing generated clients.
@@ -208,6 +210,25 @@ func (b *RPCBackend) ListContacts(ctx context.Context, userID string) ([]Contact
 		}
 	}
 	contacts := make([]Contact, 0, len(ids))
+	agentIDs := make([]string, 0)
+	for _, item := range resp.GetFriends() {
+		friendID := item.GetPublicFriendId()
+		if IsAccountPublicID(friendID) && strings.HasPrefix(friendID, "agt_") {
+			agentIDs = append(agentIDs, friendID)
+		}
+	}
+	agentCards := map[string]*AgentCard{}
+	if len(agentIDs) > 0 && b.agentOwners != nil {
+		cardsResp, err := b.agentOwners.GetAgentCards(ctx, &agentownersv1.GetAgentCardsRequest{AgentIds: agentIDs})
+		if err != nil {
+			return nil, rpcerror.FromStatus(err)
+		}
+		for _, item := range cardsResp.GetAgents() {
+			if card, ok := agentCardFromPB(item); ok {
+				agentCards[card.AgentID] = card
+			}
+		}
+	}
 	for _, item := range resp.GetFriends() {
 		friendID := item.GetPublicFriendId()
 		if !IsAccountPublicID(friendID) {
@@ -219,6 +240,15 @@ func (b *RPCBackend) ListContacts(ctx context.Context, userID string) ([]Contact
 			contact.Name = profile.GetName()
 			contact.AccountType = profile.GetAccountType()
 			contact.AvatarURL = profile.GetAvatarUrl()
+		}
+		if card := agentCards[friendID]; card != nil {
+			contact.Description = card.Description
+			contact.Capabilities = card.Capabilities
+			contact.Model = card.Model
+			contact.Visibility = card.Visibility
+			if card.AvatarURL != "" {
+				contact.AvatarURL = card.AvatarURL
+			}
 		}
 		contacts = append(contacts, contact)
 	}

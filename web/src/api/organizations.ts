@@ -31,6 +31,33 @@ export type OrganizationMember = {
   account_kind?: 'human' | 'agent' | string;
 };
 
+export type OrganizationAgent = {
+  agent_id: string;
+  owner_account_id: string;
+  display_name?: string;
+  name?: string;
+  description?: string;
+  capabilities: string[];
+  model?: string;
+  avatar_media_id?: string;
+  avatar_url?: string;
+};
+
+export type OrganizationAgentPolicy = {
+  org_id: string;
+  agent_directory_enabled: boolean;
+  agent_auto_connect_enabled: boolean;
+  current_user_role?: OrganizationRole;
+};
+
+export type ListOrganizationAgentsData = {
+  org_id: string;
+  agents: OrganizationAgent[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
 export type CreateOrganizationRequest = {
   name: string;
   description?: string;
@@ -77,11 +104,29 @@ export type OrganizationsApi = {
   addMember: (orgId: string, request: AddOrganizationMemberRequest) => Promise<OrganizationMemberData>;
   removeMember: (orgId: string, accountId: string) => Promise<OrganizationMemberData>;
   listMembers: (orgId: string, options?: { limit?: number; offset?: number }) => Promise<ListOrganizationMembersData>;
+  listOrganizationAgents: (orgId: string, options?: { limit?: number; offset?: number }) => Promise<ListOrganizationAgentsData>;
+  getOrganizationAgentPolicy: (orgId: string) => Promise<{ policy: OrganizationAgentPolicy }>;
+  updateOrganizationAgentPolicy: (
+    orgId: string,
+    policy: { agent_directory_enabled: boolean; agent_auto_connect_enabled: boolean },
+  ) => Promise<{ policy: OrganizationAgentPolicy }>;
 };
 
 function orgQuery(orgId?: string) {
   const trimmed = orgId?.trim();
   return trimmed ? `?org_id=${encodeURIComponent(trimmed)}` : '';
+}
+
+function pageQuery(options?: { limit?: number; offset?: number }) {
+  const params = new URLSearchParams();
+  if (options?.limit) {
+    params.set('limit', String(options.limit));
+  }
+  if (options?.offset !== undefined) {
+    params.set('offset', String(options.offset));
+  }
+  const query = params.toString();
+  return query ? `?${query}` : '';
 }
 
 export function createOrganizationsApi(api: ApiClient = createApiClient()): OrganizationsApi {
@@ -115,16 +160,27 @@ export function createOrganizationsApi(api: ApiClient = createApiClient()): Orga
       );
     },
     listMembers(orgId: string, options?: { limit?: number; offset?: number }) {
-      const params = new URLSearchParams();
-      if (options?.limit) {
-        params.set('limit', String(options.limit));
-      }
-      if (options?.offset !== undefined) {
-        params.set('offset', String(options.offset));
-      }
-      const query = params.toString();
       return api.get<ListOrganizationMembersData>(
-        `/organizations/${encodeURIComponent(orgId)}/members${query ? `?${query}` : ''}`,
+        `/organizations/${encodeURIComponent(orgId)}/members${pageQuery(options)}`,
+      );
+    },
+    listOrganizationAgents(orgId: string, options?: { limit?: number; offset?: number }) {
+      return api.get<ListOrganizationAgentsData>(
+        `/organizations/${encodeURIComponent(orgId)}/agents${pageQuery(options)}`,
+      );
+    },
+    getOrganizationAgentPolicy(orgId: string) {
+      return api.get<{ policy: OrganizationAgentPolicy }>(
+        `/organizations/${encodeURIComponent(orgId)}/agent-policy`,
+      );
+    },
+    updateOrganizationAgentPolicy(
+      orgId: string,
+      policy: { agent_directory_enabled: boolean; agent_auto_connect_enabled: boolean },
+    ) {
+      return api.put<{ policy: OrganizationAgentPolicy }>(
+        `/organizations/${encodeURIComponent(orgId)}/agent-policy`,
+        policy,
       );
     },
   };

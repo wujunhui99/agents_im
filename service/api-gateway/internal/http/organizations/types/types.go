@@ -121,3 +121,62 @@ type ListOrganizationMembersResp struct {
 	Message string                      `json:"message"`
 	Data    ListOrganizationMembersData `json:"data"`
 }
+
+type OrganizationAgent struct {
+	AgentID        string   `json:"agent_id"`
+	OwnerAccountID string   `json:"owner_account_id"`
+	DisplayName    string   `json:"display_name,optional"`
+	Name           string   `json:"name,optional"`
+	Description    string   `json:"description,optional"`
+	Capabilities   []string `json:"capabilities"`
+	Model          string   `json:"model,optional"`
+	AvatarMediaID  string   `json:"avatar_media_id,optional"`
+	AvatarURL      string   `json:"avatar_url,optional"`
+}
+
+type ListOrganizationAgentsReq struct {
+	OrgID  string `path:"org_id"`
+	Limit  int32  `form:"limit,optional"`
+	Offset int32  `form:"offset,optional"`
+}
+
+type ListOrganizationAgentsData struct {
+	OrgID  string              `json:"org_id"`
+	Agents []OrganizationAgent `json:"agents"`
+	Total  int32               `json:"total"`
+	Limit  int32               `json:"limit"`
+	Offset int32               `json:"offset"`
+}
+
+type ListOrganizationAgentsResp struct {
+	Code    string                     `json:"code"`
+	Message string                     `json:"message"`
+	Data    ListOrganizationAgentsData `json:"data"`
+}
+
+type OrganizationAgentPolicy struct {
+	OrgID                   string `json:"org_id"`
+	AgentDirectoryEnabled   bool   `json:"agent_directory_enabled"`
+	AgentAutoConnectEnabled bool   `json:"agent_auto_connect_enabled"`
+	CurrentUserRole         string `json:"current_user_role,optional"`
+}
+
+type GetOrganizationAgentPolicyReq struct {
+	OrgID string `path:"org_id"`
+}
+
+type UpdateOrganizationAgentPolicyReq struct {
+	OrgID                   string `path:"org_id"`
+	AgentDirectoryEnabled   bool   `json:"agent_directory_enabled"`
+	AgentAutoConnectEnabled bool   `json:"agent_auto_connect_enabled"`
+}
+
+type OrganizationAgentPolicyData struct {
+	Policy OrganizationAgentPolicy `json:"policy"`
+}
+
+type OrganizationAgentPolicyResp struct {
+	Code    string                      `json:"code"`
+	Message string                      `json:"message"`
+	Data    OrganizationAgentPolicyData `json:"data"`
+}

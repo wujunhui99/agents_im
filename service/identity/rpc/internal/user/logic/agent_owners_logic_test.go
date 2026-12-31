@@ -2,6 +2,7 @@ package logic
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"time"
 
@@ -55,6 +56,10 @@ func (f *fakeAgentOwners) FindAgentProfile(_ context.Context, ref string) (*mode
 	for id, agent := range f.agents {
 		if id == ref || agent.PublicID == ref {
 			copied := *agent
+			if owner := f.owners[id]; owner != "" {
+				copied.OwnerID = owner
+				copied.OwnerPublicID = "hum_" + owner
+			}
 			return &copied, nil
 		}
 	}
@@ -99,6 +104,66 @@ func (f *fakeAgentOwners) RenameOwnedAgent(_ context.Context, ownerAccountID, ag
 	f.renamed[agentAccountID] = displayName
 	f.agents[agentAccountID].DisplayName = displayName
 	f.agents[agentAccountID].Name = displayName
+	return nil
+}
+
+func (f *fakeAgentOwners) GetAgentCards(_ context.Context, refs []string) ([]*model.OwnedAgentProfile, error) {
+	var out []*model.OwnedAgentProfile
+	seen := map[string]struct{}{}
+	for _, ref := range refs {
+		for id, agent := range f.agents {
+			if id == ref || agent.PublicID == ref {
+				if _, dup := seen[id]; dup {
+					break
+				}
+				seen[id] = struct{}{}
+				copied := *agent
+				if owner := f.owners[id]; owner != "" {
+					copied.OwnerID = owner
+					copied.OwnerPublicID = "hum_" + owner
+				}
+				out = append(out, &copied)
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeAgentOwners) UpdateAgentCard(_ context.Context, agentAccountID, ownerAccountID string, patch model.AgentCardPatch) error {
+	agent, ok := f.agents[agentAccountID]
+	if !ok || agent.AccountID == "" {
+		return model.ErrNotFound
+	}
+	if ownerAccountID != "" && f.owners[agentAccountID] != ownerAccountID {
+		return model.ErrNotFound
+	}
+	if patch.DisplayName != nil {
+		agent.DisplayName = *patch.DisplayName
+		agent.Name = *patch.DisplayName
+	}
+	if patch.Description != nil {
+		agent.Description = *patch.Description
+	}
+	if patch.Capabilities != nil {
+		agent.Capabilities = append([]string(nil), (*patch.Capabilities)...)
+	}
+	if patch.Model != nil {
+		agent.Model = *patch.Model
+	}
+	if patch.AvatarMediaID != nil {
+		if *patch.AvatarMediaID == 0 {
+			agent.AvatarMediaID = ""
+		} else {
+			agent.AvatarMediaID = strconv.FormatInt(*patch.AvatarMediaID, 10)
+		}
+	}
+	if patch.AvatarURL != nil {
+		agent.AvatarURL = *patch.AvatarURL
+	}
+	if patch.Visibility != nil {
+		agent.Visibility = *patch.Visibility
+	}
 	return nil
 }
 

@@ -89,6 +89,38 @@ function makeApi(overrides: Partial<OrganizationsApi> = {}): OrganizationsApi {
       limit: 50,
       offset: 0,
     })),
+    listOrganizationAgents: vi.fn(async () => ({
+      org_id: organization.org_id,
+      agents: [
+        {
+          agent_id: 'agt_00000000000000000000AA',
+          owner_account_id: 'hum_00000000000000000000AA',
+          display_name: 'Ops Agent',
+          description: 'Runs deployments',
+          capabilities: ['ops', 'shell'],
+          model: 'claude-x',
+        },
+      ],
+      total: 1,
+      limit: 50,
+      offset: 0,
+    })),
+    getOrganizationAgentPolicy: vi.fn(async () => ({
+      policy: {
+        org_id: organization.org_id,
+        agent_directory_enabled: true,
+        agent_auto_connect_enabled: false,
+        current_user_role: 'owner',
+      },
+    })),
+    updateOrganizationAgentPolicy: vi.fn(async (_orgId, policy) => ({
+      policy: {
+        org_id: organization.org_id,
+        agent_directory_enabled: policy.agent_directory_enabled,
+        agent_auto_connect_enabled: policy.agent_auto_connect_enabled,
+        current_user_role: 'owner',
+      },
+    })),
     ...overrides,
   };
 }
@@ -171,5 +203,41 @@ describe('OrganizationsPage', () => {
     expect(await screen.findByText('Owner')).toBeInTheDocument();
     expect(await screen.findByText('Agent')).toBeInTheDocument();
     expect(onSelectOrganization).toHaveBeenCalled();
+  });
+  it('shows org Agent policy/directory and saves admin policy changes', async () => {
+    const user = userEvent.setup();
+    const api = makeApi();
+    render(<OrganizationsPage api={api} context={{ id: organization.org_id, name: organization.name }} onSelectOrganization={vi.fn()} />);
+
+    expect(await screen.findByText('Ops Agent')).toBeInTheDocument();
+    expect(screen.getByText('Runs deployments')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Ops Agent 的能力' })).toHaveTextContent('ops');
+    const autoConnect = screen.getByLabelText('启用 Agent 自动互联');
+    expect(autoConnect).not.toBeChecked();
+    await user.click(autoConnect);
+    await user.click(screen.getByRole('button', { name: '保存策略' }));
+    await waitFor(() =>
+      expect(api.updateOrganizationAgentPolicy).toHaveBeenCalledWith(organization.org_id, {
+        agent_directory_enabled: true,
+        agent_auto_connect_enabled: true,
+      }),
+    );
+    expect(await screen.findByText('已保存 Agent 网络策略')).toBeInTheDocument();
+  });
+
+  it('shows the disabled directory message when the policy is off', async () => {
+    const api = makeApi({
+      getOrganizationAgentPolicy: vi.fn(async () => ({
+        policy: {
+          org_id: organization.org_id,
+          agent_directory_enabled: false,
+          agent_auto_connect_enabled: false,
+          current_user_role: 'member',
+        },
+      })),
+    });
+    render(<OrganizationsPage api={api} context={{ id: organization.org_id, name: organization.name }} onSelectOrganization={vi.fn()} />);
+    expect(await screen.findByText('管理员尚未开启 Agent 目录')).toBeInTheDocument();
+    expect(screen.queryByText('Ops Agent')).not.toBeInTheDocument();
   });
 });

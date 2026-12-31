@@ -9,6 +9,8 @@ import (
 	"fmt"
 
 	"github.com/wujunhui99/agents_im/pkg/observability"
+	"github.com/wujunhui99/agents_im/service/social/rpc/agentsocialv1"
+	agentsocialserver "github.com/wujunhui99/agents_im/service/social/rpc/internal/agentsocial/server"
 	"github.com/wujunhui99/agents_im/service/social/rpc/internal/config"
 	friendsserver "github.com/wujunhui99/agents_im/service/social/rpc/internal/friends/server"
 	groupsserver "github.com/wujunhui99/agents_im/service/social/rpc/internal/groups/server"
@@ -42,6 +44,7 @@ func run(configFile string) {
 		friendspb.RegisterFriendsServer(grpcServer, friendsserver.NewFriendsServer(ctx.Friends))
 		groupspb.RegisterGroupsServer(grpcServer, groupsserver.NewGroupsServer(ctx.Groups))
 		orgpb.RegisterOrganizationsServer(grpcServer, organizationsserver.NewOrganizationsServer(ctx.Organizations))
+		agentsocialv1.RegisterAgentSocialServer(grpcServer, agentsocialserver.NewAgentSocialServer(ctx.AgentSocial))
 
 		if c.Mode == service.DevMode || c.Mode == service.TestMode {
 			reflection.Register(grpcServer)

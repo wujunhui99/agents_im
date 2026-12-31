@@ -11,15 +11,18 @@ import (
 // OwnedAgent is the public projection of one Agent identity owned by the same
 // human as the calling Agent.
 type OwnedAgent struct {
-	AgentID      string   `json:"agent_id"`
-	DisplayName  string   `json:"display_name,omitempty"`
-	Name         string   `json:"name,omitempty"`
-	Description  string   `json:"description,omitempty"`
-	Capabilities []string `json:"capabilities"`
-	Model        string   `json:"model,omitempty"`
-	Relation     string   `json:"relation"`
-	CreatedAt    string   `json:"created_at,omitempty"`
-	UpdatedAt    string   `json:"updated_at,omitempty"`
+	AgentID       string   `json:"agent_id"`
+	DisplayName   string   `json:"display_name,omitempty"`
+	Name          string   `json:"name,omitempty"`
+	Description   string   `json:"description,omitempty"`
+	Capabilities  []string `json:"capabilities"`
+	Model         string   `json:"model,omitempty"`
+	AvatarMediaID string   `json:"avatar_media_id,omitempty"`
+	AvatarURL     string   `json:"avatar_url,omitempty"`
+	Visibility    string   `json:"visibility,omitempty"`
+	Relation      string   `json:"relation"`
+	CreatedAt     string   `json:"created_at,omitempty"`
+	UpdatedAt     string   `json:"updated_at,omitempty"`
 }
 
 // MyAgentsResult is the owner-scoped Agent list returned by list_my_agents.
@@ -65,15 +68,18 @@ func (b *RPCBackend) ListMyAgents(ctx context.Context, agentID string) (*MyAgent
 			capabilities = []string{}
 		}
 		result.Agents = append(result.Agents, OwnedAgent{
-			AgentID:      agent.GetAgentId(),
-			DisplayName:  agent.GetDisplayName(),
-			Name:         agent.GetName(),
-			Description:  agent.GetDescription(),
-			Capabilities: capabilities,
-			Model:        agent.GetModel(),
-			Relation:     agent.GetRelation(),
-			CreatedAt:    agent.GetCreatedAt(),
-			UpdatedAt:    agent.GetUpdatedAt(),
+			AgentID:       agent.GetAgentId(),
+			DisplayName:   agent.GetDisplayName(),
+			Name:          agent.GetName(),
+			Description:   agent.GetDescription(),
+			Capabilities:  capabilities,
+			Model:         agent.GetModel(),
+			AvatarMediaID: agent.GetAvatarMediaId(),
+			AvatarURL:     agent.GetAvatarUrl(),
+			Visibility:    agent.GetVisibility(),
+			Relation:      agent.GetRelation(),
+			CreatedAt:     agent.GetCreatedAt(),
+			UpdatedAt:     agent.GetUpdatedAt(),
 		})
 	}
 	return result, nil

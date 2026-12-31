@@ -43,6 +43,12 @@ func (l *GetFriendshipLogic) GetFriendship(in *friends.GetFriendshipRequest) (*f
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
+	if !sameOwner {
+		sameOwner, err = areOrgAutoConnectedAgents(l.ctx, l.svcCtx, userID, friendID)
+		if err != nil {
+			return nil, rpcerror.ToStatus(err)
+		}
+	}
 	if sameOwner {
 		var existing *model.Friendships
 		if row, rowErr := l.svcCtx.FriendshipModel.FindOneByAccountIdFriendAccountId(l.ctx, userID, friendID); rowErr == nil {

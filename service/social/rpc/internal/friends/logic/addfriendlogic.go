@@ -49,6 +49,28 @@ func (l *AddFriendLogic) AddFriend(in *friends.AddFriendRequest) (*friends.AddFr
 		}
 		return &friends.AddFriendResponse{Friendship: friendship, Created: false}, nil
 	}
+	orgConnected, err := areOrgAutoConnectedAgents(l.ctx, l.svcCtx, userID, friendID)
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	if orgConnected {
+		var existing *model.Friendships
+		if row, rowErr := l.svcCtx.FriendshipModel.FindOneByAccountIdFriendAccountId(l.ctx, userID, friendID); rowErr == nil {
+			existing = row
+		} else if !errors.Is(rowErr, model.ErrNotFound) {
+			return nil, rpcerror.ToStatus(rowErr)
+		}
+		friendship, err := siblingFriendshipView(l.ctx, l.svcCtx, userID, friendID, existing)
+		if err != nil {
+			return nil, rpcerror.ToStatus(err)
+		}
+		return &friends.AddFriendResponse{Friendship: friendship, Created: false}, nil
+	}
+
+	ownerApprovalRequired, err := requiresOwnerApproval(l.ctx, l.svcCtx, userID, friendID)
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
 
 	var row *model.Friendships
 	created := true
@@ -69,7 +91,7 @@ func (l *AddFriendLogic) AddFriend(in *friends.AddFriendRequest) (*friends.AddFr
 		if reverseErr != nil && !errors.Is(reverseErr, model.ErrNotFound) {
 			return reverseErr
 		}
-		if reverseErr == nil && reverse.Status == model.FriendshipStatusPending {
+		if !ownerApprovalRequired && reverseErr == nil && reverse.Status == model.FriendshipStatusPending {
 			accepted, err := m.UpsertStatus(ctx, userID, friendID, model.FriendshipStatusAccepted)
 			if err != nil {
 				return err

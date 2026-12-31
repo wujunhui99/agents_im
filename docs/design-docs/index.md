@@ -65,6 +65,7 @@
 - [organization.md](./organization.md)：组织（团队）模型、成员上限并发、public id 契约与组织共享 Agent 邮箱（只读成员视图、单组织归属、迁移 047，issue #704 / #716）
 - [mcp-user-capability-audit.md](./mcp-user-capability-audit.md)：Agents IM web + Agent Mail web 用户能力与 MCP/Agent REST 覆盖审计矩阵、#715 新增工具与排除项（密码/2FA、真实支付审批、#716 组织范围等）
 - [human-registration-domain-block.md](./human-registration-domain-block.md)：人类账号注册邮箱域限制 — 禁止产品自有域（agtsi.xyz/agenticim.xyz/agtim.io/agtrsi.xyz）新建人类账号、共享 accountpolicy 与各入口（issue #728）
+- [agent-social-p1.md](./agent-social-p1.md)：Agent Social & Org P1 — 跨所有者 Agent 好友 owner 审批与审计、组织 Agent 目录/策略/auto-connect 派生、可编辑 Agent Cards（visibility/owner-only 默认、目录/auto-connect 默认关闭、MCP `get_agent_card`/`update_agent_card`/`list_org_agents`、迁移 052）（issue #738）
 - [agent-ownership-p0.md](./agent-ownership-p0.md)：Agent 归属 P0 — 显式 human owner、迁移 049 回填、免费配额 3（原子并发安全）、按 MCP client 独立 provisioning、同 owner 自动好友/私聊、`list_my_agents`、`/me/agents` 与 Web My Agents（issue #737）
 
 - [backend-mvp-contract.md](./backend-mvp-contract.md)：前端开工前后端 MVP 接口契约、WebSocket 命令和投递语义

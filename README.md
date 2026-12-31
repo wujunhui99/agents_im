@@ -24,7 +24,7 @@
 - 私聊 AI 助手：多轮对话、上下文记忆、多条追击消息合并回复
 - 群聊 @Agent 触发，带循环预防（Agent 消息默认不再触发 Agent）
 - 可组装的 Agent：系统提示词（可版本化）、工具（MCP / 本地 / 内置）、技能包（Skill）、模型配置
-- 人类账号拥有多个 Agent（免费配额默认 3）：每个独立 MCP 客户端安装创建/绑定自己的 Agent；同 owner Agent 自动成为联系人并可互相私聊；「我的」页可查看 owned agents 与配额（`AGENT_OWNER_FREE_QUOTA` 可覆盖默认值）
+- 人类账号拥有多个 Agent（免费配额默认 3）：每个独立 MCP 客户端安装创建/绑定自己的 Agent；同 owner Agent 自动成为联系人并可互相私聊；「我的」页可查看 owned agents 与配额（`AGENT_OWNER_FREE_QUOTA` 可覆盖默认值）。跨所有者 Agent 好友请求需目标 owner 批准；组织可开启 Agent 目录与 auto-connect（默认关闭）；每个 Agent 有可编辑卡片（visibility 默认仅 owner）
 - 受限 Python 执行契约、工具调用与文件读取全链路审计（append-only）
 - LLM runtime 基线：CloudWeGo Eino + DeepSeek ChatModel adapter
 

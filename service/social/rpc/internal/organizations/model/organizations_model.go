@@ -39,17 +39,19 @@ const (
 
 // Organization 是 organizations 一行（与表列一一对应，供严格单行扫描）。
 type Organization struct {
-	OrgId         int64     `db:"org_id"`
-	PublicId      string    `db:"public_id"`
-	Name          string    `db:"name"`
-	Description   string    `db:"description"`
-	AvatarMediaId int64     `db:"avatar_media_id"`
-	MaxMembers    int64     `db:"max_members"`
-	InviteCode    string    `db:"invite_code"`
-	Status        int64     `db:"status"`
-	CreatedBy     string    `db:"created_by"`
-	CreatedAt     time.Time `db:"created_at"`
-	UpdatedAt     time.Time `db:"updated_at"`
+	OrgId                   int64     `db:"org_id"`
+	PublicId                string    `db:"public_id"`
+	Name                    string    `db:"name"`
+	Description             string    `db:"description"`
+	AvatarMediaId           int64     `db:"avatar_media_id"`
+	MaxMembers              int64     `db:"max_members"`
+	InviteCode              string    `db:"invite_code"`
+	Status                  int64     `db:"status"`
+	AgentDirectoryEnabled   bool      `db:"agent_directory_enabled"`
+	AgentAutoConnectEnabled bool      `db:"agent_auto_connect_enabled"`
+	CreatedBy               string    `db:"created_by"`
+	CreatedAt               time.Time `db:"created_at"`
+	UpdatedAt               time.Time `db:"updated_at"`
 }
 
 // OrganizationSummary 是「我的组织」查询的行：组织列 + 我的角色 + active 成员数。
@@ -87,6 +89,9 @@ type OrganizationsModel interface {
 	ListByMember(ctx context.Context, accountId string, orgId int64) ([]*OrganizationSummary, error)
 	UpdateProfile(ctx context.Context, orgId int64, name, description string, avatarMediaId int64) (*Organization, error)
 	UpdateMaxMembers(ctx context.Context, orgId int64, maxMembers int64) (*Organization, error)
+	// UpdateAgentPolicy writes the admin-controlled Agent directory/auto-connect
+	// policy flags (issue #738); both default false.
+	UpdateAgentPolicy(ctx context.Context, orgId int64, directoryEnabled, autoConnectEnabled bool) (*Organization, error)
 	SetStatus(ctx context.Context, orgId int64, status int64) error
 }
 
@@ -108,7 +113,7 @@ func (m *customOrganizationsModel) Transact(ctx context.Context, fn func(ctx con
 	return m.conn.TransactCtx(ctx, fn)
 }
 
-const organizationColumns = `org_id, public_id, name, description, avatar_media_id, max_members, invite_code, status, created_by, created_at, updated_at`
+const organizationColumns = `org_id, public_id, name, description, avatar_media_id, max_members, invite_code, status, agent_directory_enabled, agent_auto_connect_enabled, created_by, created_at, updated_at`
 
 func (m *customOrganizationsModel) InsertOrganization(ctx context.Context, data *Organization) (*Organization, error) {
 	query := fmt.Sprintf(`insert into %s (org_id, public_id, name, description, avatar_media_id, max_members, invite_code, status, created_by)
@@ -170,7 +175,8 @@ func (m *customOrganizationsModel) LockActiveByID(ctx context.Context, orgId int
 
 func (m *customOrganizationsModel) ListByMember(ctx context.Context, accountId string, orgId int64) ([]*OrganizationSummary, error) {
 	query := fmt.Sprintf(`select o.org_id, o.public_id, o.name, o.description, o.avatar_media_id,
-       o.max_members, o.invite_code, o.status, o.created_by, o.created_at, o.updated_at,
+       o.max_members, o.invite_code, o.status, o.agent_directory_enabled, o.agent_auto_connect_enabled,
+       o.created_by, o.created_at, o.updated_at,
        m.role as current_role,
        (select count(*) from "organization_members" cm
          where cm.org_id = o.org_id and cm.status = $3) as member_count
@@ -215,6 +221,23 @@ where org_id = $1 and status = $3
 returning %s`, m.table, organizationColumns)
 	var resp Organization
 	err := m.conn.QueryRowCtx(ctx, &resp, query, orgId, maxMembers, OrgStatusActive)
+	switch err {
+	case nil:
+		return &resp, nil
+	case sqlx.ErrNotFound:
+		return nil, ErrNotFound
+	default:
+		return nil, err
+	}
+}
+
+func (m *customOrganizationsModel) UpdateAgentPolicy(ctx context.Context, orgId int64, directoryEnabled, autoConnectEnabled bool) (*Organization, error) {
+	query := fmt.Sprintf(`update %s
+set agent_directory_enabled = $2, agent_auto_connect_enabled = $3, updated_at = now()
+where org_id = $1 and status = $4
+returning %s`, m.table, organizationColumns)
+	var resp Organization
+	err := m.conn.QueryRowCtx(ctx, &resp, query, orgId, directoryEnabled, autoConnectEnabled, OrgStatusActive)
 	switch err {
 	case nil:
 		return &resp, nil

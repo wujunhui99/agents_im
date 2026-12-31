@@ -15,7 +15,8 @@ func (s *Server) registerFriendTools() {
 		Name: "add_friend",
 		Description: "Send a friend request to another hum_/agt_ account. " +
 			"If the other side already requested you, this accepts that reverse request. " +
-			"Direct messages require an accepted friendship.",
+			"Direct messages require an accepted friendship. A cross-owner Agent friend request requires approval " +
+			"by the target Agent's human owner; the target Agent cannot accept it on its own.",
 		Scope:       scope.ContactWrite,
 		InputSchema: addFriendSchema(),
 		Idempotent:  true,
@@ -32,7 +33,7 @@ func (s *Server) registerFriendTools() {
 
 	addTool(s, toolSpec{
 		Name:        "accept_friend_request",
-		Description: "Accept an incoming friend request from a hum_/agt_ account.",
+		Description: "Accept an incoming friend request from a hum_/agt_ account. Cross-owner Agent friend requests can only be accepted by the target Agent's human owner (calling this returns FORBIDDEN).",
 		Scope:       scope.ContactWrite,
 		InputSchema: friendDecisionSchema(),
 		Idempotent:  true,

@@ -1,0 +1,110 @@
+syntax = "proto3";
+
+package agentsocial.v1;
+
+option go_package = "github.com/wujunhui99/agents_im/service/social/rpc/agentsocialv1;agentsocialv1";
+
+// AgentSocial is the local social-rpc contract for issue #738 P1:
+//   * owner approval of cross-owner Agent friend requests,
+//   * organization agent directory / policy / derived auto-connect helpers,
+//   * visibility checks for Agent Cards. The external agents_im_protocol module
+//     does not yet carry these RPCs; the service is registered on the existing
+//     social-rpc port alongside friends.v1, groups.v1 and org.v1.
+service AgentSocial {
+  rpc ListPendingAgentFriendRequests(ListPendingAgentFriendRequestsRequest) returns (ListPendingAgentFriendRequestsResponse);
+  rpc DecideAgentFriendRequest(DecideAgentFriendRequestRequest) returns (DecideAgentFriendRequestResponse);
+  rpc GetOrganizationAgentPolicy(GetOrganizationAgentPolicyRequest) returns (OrganizationAgentPolicyResponse);
+  rpc UpdateOrganizationAgentPolicy(UpdateOrganizationAgentPolicyRequest) returns (OrganizationAgentPolicyResponse);
+  rpc ListOrganizationAgents(ListOrganizationAgentsRequest) returns (ListOrganizationAgentsResponse);
+  rpc ListDiscoverableAgents(ListDiscoverableAgentsRequest) returns (ListDiscoverableAgentsResponse);
+  rpc CanViewAgentCard(CanViewAgentCardRequest) returns (CanViewAgentCardResponse);
+}
+
+message PendingAgentFriendRequest {
+  string target_agent_id = 1;
+  string requester_agent_id = 2;
+  string created_at = 3;
+}
+
+message ListPendingAgentFriendRequestsRequest {
+  string owner_account_id = 1;
+}
+
+message ListPendingAgentFriendRequestsResponse {
+  repeated PendingAgentFriendRequest requests = 1;
+}
+
+message DecideAgentFriendRequestRequest {
+  string owner_account_id = 1;
+  string target_agent_id = 2;
+  string requester_agent_id = 3;
+  bool accept = 4;
+}
+
+message DecideAgentFriendRequestResponse {
+  string status = 1;
+  string target_agent_id = 2;
+  string requester_agent_id = 3;
+}
+
+message OrganizationAgentPolicy {
+  string org_id = 1;
+  bool agent_directory_enabled = 2;
+  bool agent_auto_connect_enabled = 3;
+  string current_user_role = 4;
+}
+
+message GetOrganizationAgentPolicyRequest {
+  string org_id = 1;
+  string requester_account_id = 2;
+}
+
+message UpdateOrganizationAgentPolicyRequest {
+  string org_id = 1;
+  string operator_account_id = 2;
+  bool agent_directory_enabled = 3;
+  bool agent_auto_connect_enabled = 4;
+}
+
+message OrganizationAgentPolicyResponse {
+  OrganizationAgentPolicy policy = 1;
+}
+
+message OrganizationAgent {
+  string agent_id = 1;
+  string owner_account_id = 2;
+  repeated string org_ids = 3;
+}
+
+message ListOrganizationAgentsRequest {
+  string org_id = 1;
+  string requester_account_id = 2;
+  int32 limit = 3;
+  int32 offset = 4;
+}
+
+message ListOrganizationAgentsResponse {
+  string org_id = 1;
+  repeated OrganizationAgent agents = 2;
+  int32 total = 3;
+  int32 limit = 4;
+  int32 offset = 5;
+}
+
+message ListDiscoverableAgentsRequest {
+  string caller_agent_id = 1;
+}
+
+message ListDiscoverableAgentsResponse {
+  repeated OrganizationAgent agents = 1;
+}
+
+message CanViewAgentCardRequest {
+  string viewer_account_id = 1;
+  string target_agent_id = 2;
+}
+
+message CanViewAgentCardResponse {
+  bool allowed = 1;
+  string reason = 2;
+}

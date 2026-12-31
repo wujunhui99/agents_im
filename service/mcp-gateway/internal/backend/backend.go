@@ -73,6 +73,12 @@ type Contact struct {
 	Name        string `json:"name,omitempty"`
 	AccountType string `json:"account_type,omitempty"`
 	AvatarURL   string `json:"avatar_url,omitempty"`
+	// Agent Card fields are populated for accepted Agent contacts under the
+	// same-owner/friend visibility rules (issue #738).
+	Description  string   `json:"description,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	Model        string   `json:"model,omitempty"`
+	Visibility   string   `json:"visibility,omitempty"`
 }
 
 // SendMessageInput is the normalized send_message RPC input.

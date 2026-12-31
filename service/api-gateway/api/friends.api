@@ -106,6 +106,42 @@ type FriendRequestDecisionResp {
 	Data    FriendRequestDecisionData `json:"data"`
 }
 
+type AgentFriendRequest {
+	TargetAgentID        string `json:"target_agent_id"`
+	TargetDisplayName    string `json:"target_display_name,optional"`
+	RequesterAgentID     string `json:"requester_agent_id"`
+	RequesterDisplayName string `json:"requester_display_name,optional"`
+	RequesterDescription string `json:"requester_description,optional"`
+	CreatedAt            string `json:"created_at,optional"`
+}
+
+type ListAgentFriendRequestsData {
+	Requests []AgentFriendRequest `json:"requests"`
+}
+
+type ListAgentFriendRequestsResp {
+	Code    string                     `json:"code"`
+	Message string                     `json:"message"`
+	Data    ListAgentFriendRequestsData `json:"data"`
+}
+
+type DecideAgentFriendRequestReq {
+	TargetAgentID    string `json:"target_agent_id"`
+	RequesterAgentID string `json:"requester_agent_id"`
+}
+
+type DecideAgentFriendRequestData {
+	Status           string `json:"status"`
+	TargetAgentID    string `json:"target_agent_id"`
+	RequesterAgentID string `json:"requester_agent_id"`
+}
+
+type DecideAgentFriendRequestResp {
+	Code    string                       `json:"code"`
+	Message string                       `json:"message"`
+	Data    DecideAgentFriendRequestData `json:"data"`
+}
+
 @server (
 	jwt:        Auth
 	middleware: DeviceAuth
@@ -132,5 +168,13 @@ service friends-api {
 
 	@handler getFriendship
 	get /friends/:user_id (FriendPathReq) returns (FriendshipResp)
-}
 
+	@handler listAgentFriendRequests
+	get /me/agent-friend-requests (ListFriendsReq) returns (ListAgentFriendRequestsResp)
+
+	@handler approveAgentFriendRequest
+	post /me/agent-friend-requests/approve (DecideAgentFriendRequestReq) returns (DecideAgentFriendRequestResp)
+
+	@handler rejectAgentFriendRequest
+	post /me/agent-friend-requests/reject (DecideAgentFriendRequestReq) returns (DecideAgentFriendRequestResp)
+}

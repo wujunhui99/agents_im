@@ -28,6 +28,27 @@ func ownedSiblingAgentIDs(ctx context.Context, svcCtx *svc.ServiceContext, userR
 	return svcCtx.Ownership.OwnedSiblingAgents(ctx, userRef)
 }
 
+func areOrgAutoConnectedAgents(ctx context.Context, svcCtx *svc.ServiceContext, userRef, friendRef string) (bool, error) {
+	if svcCtx == nil || svcCtx.Ownership == nil {
+		return false, nil
+	}
+	return svcCtx.Ownership.AreOrgAutoConnectedAgents(ctx, userRef, friendRef)
+}
+
+func orgAutoConnectedAgentIDs(ctx context.Context, svcCtx *svc.ServiceContext, userRef string) ([]string, error) {
+	if svcCtx == nil || svcCtx.Ownership == nil {
+		return nil, nil
+	}
+	return svcCtx.Ownership.OrgAutoConnectedAgentIDs(ctx, userRef)
+}
+
+func requiresOwnerApproval(ctx context.Context, svcCtx *svc.ServiceContext, requesterRef, targetRef string) (bool, error) {
+	if svcCtx == nil || svcCtx.Ownership == nil {
+		return false, nil
+	}
+	return svcCtx.Ownership.RequiresOwnerApproval(ctx, requesterRef, targetRef)
+}
+
 // siblingFriendshipView builds the derived accepted friendship between two
 // same-owner Agents. Existing row timestamps are reused when present.
 func siblingFriendshipView(ctx context.Context, svcCtx *svc.ServiceContext, userID, friendID string, existing *model.Friendships) (*friends.Friendship, error) {

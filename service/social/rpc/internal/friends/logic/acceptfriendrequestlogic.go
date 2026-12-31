@@ -3,6 +3,7 @@ package logic
 import (
 	"context"
 
+	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
 	"github.com/wujunhui99/agents_im/service/social/rpc/internal/friends/model"
 	"github.com/wujunhui99/agents_im/service/social/rpc/internal/friends/svc"
@@ -26,6 +27,13 @@ func (l *AcceptFriendRequestLogic) AcceptFriendRequest(in *friends.FriendRequest
 	userID, requesterID, err := resolveFriendshipPair(l.ctx, l.svcCtx, in.GetUserId(), in.GetFriendId())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
+	}
+	ownerApproval, err := requiresOwnerApproval(l.ctx, l.svcCtx, requesterID, userID)
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	if ownerApproval {
+		return nil, rpcerror.ToStatus(apperror.Forbidden("cross-owner agent friend request requires approval by the target agent's human owner"))
 	}
 	row, err := decideFriendRequest(l.ctx, l.svcCtx.FriendshipModel, userID, requesterID, model.FriendshipStatusAccepted)
 	if err != nil {

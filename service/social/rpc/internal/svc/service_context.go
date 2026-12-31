@@ -4,6 +4,8 @@
 package svc
 
 import (
+	agentsocialconfig "github.com/wujunhui99/agents_im/service/social/rpc/internal/agentsocial/config"
+	agentsocialsvc "github.com/wujunhui99/agents_im/service/social/rpc/internal/agentsocial/svc"
 	"github.com/wujunhui99/agents_im/service/social/rpc/internal/config"
 	friendsconfig "github.com/wujunhui99/agents_im/service/social/rpc/internal/friends/config"
 	friendssvc "github.com/wujunhui99/agents_im/service/social/rpc/internal/friends/svc"
@@ -18,6 +20,7 @@ type ServiceContext struct {
 	Friends       *friendssvc.ServiceContext
 	Groups        *groupssvc.ServiceContext
 	Organizations *organizationssvc.ServiceContext
+	AgentSocial   *agentsocialsvc.ServiceContext
 }
 
 func NewServiceContext(c config.Config) *ServiceContext {
@@ -32,5 +35,6 @@ func NewServiceContext(c config.Config) *ServiceContext {
 			DefaultMaxMembers: c.Organization.DefaultMaxMembers,
 			MaxMembersHardCap: c.Organization.MaxMembersHardCap,
 		}),
+		AgentSocial: agentsocialsvc.NewServiceContext(agentsocialconfig.Config{DataSource: c.DataSource}),
 	}
 }

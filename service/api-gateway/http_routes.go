@@ -101,6 +101,7 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 		{"user.update_me_avatar", user.UpdateMeAvatarHandler(userCtx)},
 		{"user.list_my_agents", user.ListMyAgentsHandler(userCtx)},
 		{"user.rename_my_agent", user.RenameMyAgentHandler(userCtx)},
+		{"user.update_my_agent_card", user.UpdateMyAgentCardHandler(userCtx)},
 		{"user.create_user", user.CreateUserHandler(userCtx)},
 		{"user.create_account", user.CreateAccountHandler(userCtx)},
 		{"user.exists_user", user.ExistsUserHandler(userCtx)},
@@ -145,6 +146,9 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 		{"friends.list_friend_requests", friends.ListFriendRequestsHandler(friendsCtx)},
 		{"friends.accept_friend_request", friends.AcceptFriendRequestHandler(friendsCtx)},
 		{"friends.reject_friend_request", friends.RejectFriendRequestHandler(friendsCtx)},
+		{"friends.list_agent_friend_requests", friends.ListAgentFriendRequestsHandler(friendsCtx)},
+		{"friends.approve_agent_friend_request", friends.ApproveAgentFriendRequestHandler(friendsCtx)},
+		{"friends.reject_agent_friend_request", friends.RejectAgentFriendRequestHandler(friendsCtx)},
 
 		// groups domain.
 		{"groups.create_group", groups.CreateGroupHandler(groupsCtx)},
@@ -166,6 +170,9 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 		{"organizations.join_organization", organizations.JoinOrganizationHandler(organizationsCtx)},
 		{"organizations.list_members", organizations.ListMembersHandler(organizationsCtx)},
 		{"organizations.leave_organization", organizations.LeaveOrganizationHandler(organizationsCtx)},
+		{"organizations.list_organization_agents", organizations.ListOrganizationAgentsHandler(organizationsCtx)},
+		{"organizations.get_organization_agent_policy", organizations.GetOrganizationAgentPolicyHandler(organizationsCtx)},
+		{"organizations.update_organization_agent_policy", organizations.UpdateOrganizationAgentPolicyHandler(organizationsCtx)},
 
 		// msg domain.
 		{"msg.send_message", msg.SendMessageHandler(msgCtx)},

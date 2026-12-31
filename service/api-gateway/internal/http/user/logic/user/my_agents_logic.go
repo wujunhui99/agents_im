@@ -121,13 +121,16 @@ func ownedAgentFromPB(item *agentownersv1.OwnedAgent) (types.OwnedAgent, bool) {
 		capabilities = []string{}
 	}
 	return types.OwnedAgent{
-		AgentID:      item.GetAgentId(),
-		DisplayName:  item.GetDisplayName(),
-		Name:         item.GetName(),
-		Description:  item.GetDescription(),
-		Capabilities: capabilities,
-		Model:        item.GetModel(),
-		CreatedAt:    item.GetCreatedAt(),
-		UpdatedAt:    item.GetUpdatedAt(),
+		AgentID:       item.GetAgentId(),
+		DisplayName:   item.GetDisplayName(),
+		Name:          item.GetName(),
+		Description:   item.GetDescription(),
+		Capabilities:  capabilities,
+		Model:         item.GetModel(),
+		AvatarMediaID: item.GetAvatarMediaId(),
+		AvatarURL:     item.GetAvatarUrl(),
+		Visibility:    item.GetVisibility(),
+		CreatedAt:     item.GetCreatedAt(),
+		UpdatedAt:     item.GetUpdatedAt(),
 	}, true
 }
