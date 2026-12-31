@@ -83,7 +83,7 @@
 
   .auth__brand-body > .eyebrow {
     margin-bottom: 9px;
-    font-size: 9.5px;
+    font-size: 12px;
   }
 
   .auth__title {
@@ -238,7 +238,7 @@
   }
 
   .quota-panel__block-head .mono {
-    font-size: 9.5px;
+    font-size: 12px;
   }
 
   .mailbox-card--row {
@@ -274,7 +274,7 @@
 
   .code-block__pre {
     padding: 14px;
-    font-size: 11.5px;
+    font-size: 12px;
   }
 
   .success-wrap {
