@@ -557,9 +557,11 @@ pairing lookup, never auto-creates an Agent, and returns
 `data.agent = { "agent_id", "email", "display_name" }` or `data.agent = null`
 when the human has no paired Agent. The mail-web BFF keeps `/mail/agents` for
 its own browser app; the main web must not call `/mail/*` directly. The
-main-site ingress (`agtim.io` and `console.agtim.io`) routes the `/agent`
-prefix to api-gateway alongside `/me`, so `/agent/*` cannot fall through to
-the web SPA.
+main-site ingress (`agtim.io` and `console.agtim.io`) routes the explicit
+API prefixes `/agent/conversations`, `/agent/messages`, `/agent/auth` and
+`/agent/credentials` to api-gateway; do **not** route a broad `/agent`
+prefix because `/agent` and `/agent/register` are main-web SPA pages
+(Agent login/register) served by the `/` -> web fallback.
 
 - Query, request and response shapes are identical to the corresponding human route
   (`GET /conversations/seqs`, `GET /conversations/:conversation_id/messages`,

@@ -113,7 +113,7 @@ web/
 
 ## 认证与 API Client
 
-- REST client 入口为 `web/src/api/client.ts`，默认同源请求；本地开发由 Vite proxy 将 `/auth`、`/me`、`/users`、`/friends`、`/messages`、`/conversations`、`/groups`、`/media`、`/agent`、`/api`（strip prefix，含 mail/admin 共享浏览器 API）、`/admin/*`、`/ws` 路由到对应后端微服务端口。proxy 事实源是 `web/vite.config.ts`。
+- REST client 入口为 `web/src/api/client.ts`，默认同源请求；本地开发由 Vite proxy 将 `/auth`、`/me`、`/users`、`/friends`、`/messages`、`/conversations`、`/groups`、`/media`、`/agent`（HTML 导航绕过到 SPA `/index.html`，保留 `/agent`、`/agent/register` 页面）、`/api`（strip prefix，含 mail/admin 共享浏览器 API）、`/admin/*`、`/ws` 路由到对应后端微服务端口。proxy 事实源是 `web/vite.config.ts`。
 - 后端响应必须使用统一 envelope：`{ "code": "OK", "message": "ok", "data": {} }`。`code !== "OK"` 或 HTTP 非 2xx 时抛出 typed `ApiError`。
 - 受保护接口由 client 注入 `Authorization: Bearer *** token。
 - MVP 认证状态使用 React Context 和 localStorage。保存内容限于 access token 与当前用户展示信息；遇到损坏 session 会清理并回到登录页。

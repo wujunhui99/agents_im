@@ -468,7 +468,10 @@ edge_expectations = {
         "/auth/google/start": ("oauth", 8089),
         "/groups": ("api-gateway", 8080),
         "/messages": ("api-gateway", 8080),
-        "/agent": ("api-gateway", 8080),
+        "/agent/auth": ("api-gateway", 8080),
+        "/agent/credentials": ("api-gateway", 8080),
+        "/agent/conversations": ("api-gateway", 8080),
+        "/agent/messages": ("api-gateway", 8080),
         "/me": ("api-gateway", 8080),
         "/media": ("api-gateway", 8080),
         "/credit": ("credit", 8092),
@@ -489,6 +492,18 @@ for host, expectations in edge_expectations.items():
         if (service_name, service_port) != expected_backend:
             print(
                 f"deploy/k8s: {host}{path} routes to {(service_name, service_port)}, want {expected_backend}",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
+# Agent login/register are main-web SPA pages. Only explicit API prefixes may be
+# routed to api-gateway; a broad /agent route would break the SPA with 404.
+for host in ("agtim.io", "console.agtim.io"):
+    for spa_path in ("/agent", "/agent/register"):
+        _, service_name, _ = backend_for_host_path(host, spa_path)
+        if service_name is not None:
+            print(
+                f"deploy/k8s: {host}{spa_path} must fall through to the web SPA, got {service_name}",
                 file=sys.stderr,
             )
             sys.exit(1)
