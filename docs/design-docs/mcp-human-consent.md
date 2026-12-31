@@ -109,7 +109,9 @@ MCP 客户端                        浏览器 / agtim.io                      o
 安全与样式约束：
 
 - 页面 **不含邮箱/密码表单**，也不含任何脚本；
-- CSP：`default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`；
+- CSP：`default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'`；
+  不含 `form-action`：Chromium/Edge 会把 `form-action` 应用到授权 POST 后的整个重定向链，
+  跨源客户端回调（如 `https://www.cursor.com/...`）会被浏览器拦截（issue #768）；
 - 复用 web 的 Material tokens：背景渐变、白色卡片、16px 圆角、主色 `#0b6b4f`、
   系统字体、胶囊按钮；
 - 所有输出经 `html/template` 转义。

@@ -924,6 +924,38 @@ func (e *testEnv) exchangeCode(t *testing.T, code, verifier string) *httptest.Re
 	return e.tokenRequest(t, form, false)
 }
 
+func TestAuthorizePageCSPAllowsClientRedirectAfterPost(t *testing.T) {
+	env := newTestEnv(t)
+	query := authorizeQuery(testChallenge(t))
+	page := env.authorizeGET(t, query)
+	if page.Code != http.StatusOK {
+		t.Fatalf("authorize page = %d body=%s", page.Code, page.Body.String())
+	}
+	csp := page.Header().Get("Content-Security-Policy")
+	if strings.Contains(csp, "form-action") {
+		t.Fatalf("CSP must not contain form-action (Chromium blocks cross-origin redirect after consent POST): %q", csp)
+	}
+	for _, directive := range []string{"default-src 'none'", "style-src 'unsafe-inline'", "base-uri 'none'", "frame-ancestors 'none'"} {
+		if !strings.Contains(csp, directive) {
+			t.Fatalf("CSP missing %q: %q", directive, csp)
+		}
+	}
+	rec := env.authorizePOST(t, query, url.Values{"consent": {"approve"}})
+	if rec.Code != http.StatusFound {
+		t.Fatalf("authorize POST status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	location, err := url.Parse(rec.Header().Get("Location"))
+	if err != nil {
+		t.Fatalf("parse redirect: %v", err)
+	}
+	if location.Scheme != "https" || location.Host != "client.example" || location.Path != "/callback" {
+		t.Fatalf("redirect must go to the validated client callback, got %s", location)
+	}
+	if location.Query().Get("code") == "" || location.Query().Get("state") != "state-123" {
+		t.Fatalf("redirect missing code/state: %s", location)
+	}
+}
+
 func TestAuthorizationCodePKCEFlow(t *testing.T) {
 	env := newTestEnv(t)
 
