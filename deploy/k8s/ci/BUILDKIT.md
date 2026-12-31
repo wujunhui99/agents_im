@@ -22,9 +22,11 @@ ci namespace
   restart 不会丢缓存。
 - PVC 是独立对象（不是 `volumeClaimTemplates`），删除/重建 StatefulSet
   不会删除缓存；只有显式删除 PVC 才会清空。
-- daemon 单副本、单 OCI worker；Woodpecker agent 的
-  `WOODPECKER_MAX_WORKFLOWS=1` 保证同一时间只有一个 workflow，避免
-  3.6 GiB 节点上并发构建。
+- daemon 单副本、单 OCI worker；Woodpecker agent 当前配置
+  `WOODPECKER_MAX_WORKFLOWS=2`（最多并发 2 个 workflow）。节点只有 3.6 GiB
+  内存，内存 request 紧张时第二个 workflow Pod 可能保持 Pending。
+- `buildkitd.toml` 的 `max-parallelism = 1` 保留，用来限制 BuildKit 并行
+  exec slot，避免 step 级内存峰值。
 
 ## 2. 部署
 
@@ -121,46 +123,75 @@ user namespace; you may use RootlessKit for setting up the namespace
 
 ## 3. Workflow 变更
 
-`.woodpecker/*.yaml` 的 `build-push` step 从 Kaniko 改为：
+`.woodpecker/*.yaml` 的构建发布从 Kaniko 改为 BuildKit，并拆成两个顺序 step：
+
+- `build`：用 buildctl 执行完整构建，不指定 `--output`，只把 layer 和
+  cache mount 写入 BuildKit cache。此 step 失败会立即阻断后续 push，且不
+  需要 Zot 凭据。
+- `push`：用完全相同的构建参数再执行 `buildctl build`，但带 `type=image`
+  输出和 `push=true`，复用 `build` 留下的缓存导出并推送到 Zot。若缓存被
+  回收，push step 会重新构建后再推送，结果仍正确但更慢。
+
+`build` step（Go 服务示例）：
 
 ```yaml
-image: moby/buildkit:v0.24.0
-environment:
-  BUILDKIT_HOST: tcp://buildkitd.ci.svc:1234
-  ZOT_REGISTRY: zot.ci.svc.cluster.local:5000
-  ZOT_USER: { from_secret: zot_username }
-  ZOT_PASSWORD: { from_secret: zot_password }
-commands:
-  - mkdir -p /tmp/.docker
-  - AUTH=$(printf '%s:%s' "$ZOT_USER" "$ZOT_PASSWORD" | base64 -w0)
-  - printf '{"auths":{"%s":{"auth":"%s"}}}' "$ZOT_REGISTRY" "$AUTH" > /tmp/.docker/config.json
-  - |
-    DOCKER_CONFIG=/tmp/.docker buildctl --addr "$BUILDKIT_HOST" build \
-      --frontend dockerfile.v0 \
-      --local context="$CI_WORKSPACE" \
-      --local dockerfile="$CI_WORKSPACE" \
-      --opt filename=Dockerfile \
-      --opt target=backend \
-      --opt build-arg:SERVICE=credit \
-      --output "type=image,name=$ZOT_REGISTRY/agents-im/credit:$CI_COMMIT_SHA,push=true,registry.insecure=true,oci-mediatypes=true"
+- name: build
+  image: moby/buildkit:v0.24.0
+  environment:
+    BUILDKIT_HOST: tcp://buildkitd.ci.svc:1234
+  commands:
+    - |
+      buildctl --addr "$BUILDKIT_HOST" build \
+        --progress plain \
+        --frontend dockerfile.v0 \
+        --local context="$CI_WORKSPACE" \
+        --local dockerfile="$CI_WORKSPACE" \
+        --opt filename=Dockerfile \
+        --opt target=backend \
+        --opt build-arg:SERVICE=credit
+```
+
+`push` step（Go 服务示例）：
+
+```yaml
+- name: push
+  image: moby/buildkit:v0.24.0
+  environment:
+    BUILDKIT_HOST: tcp://buildkitd.ci.svc:1234
+    ZOT_REGISTRY: zot.ci.svc.cluster.local:5000
+    ZOT_USER: { from_secret: zot_username }
+    ZOT_PASSWORD: { from_secret: zot_password }
+  commands:
+    - mkdir -p /tmp/.docker
+    - AUTH=$(printf '%s:%s' "$ZOT_USER" "$ZOT_PASSWORD" | base64 -w0)
+    - printf '{"auths":{"%s":{"auth":"%s"}}}' "$ZOT_REGISTRY" "$AUTH" > /tmp/.docker/config.json
+    - |
+      DOCKER_CONFIG=/tmp/.docker buildctl --addr "$BUILDKIT_HOST" build \
+        --frontend dockerfile.v0 \
+        --local context="$CI_WORKSPACE" \
+        --local dockerfile="$CI_WORKSPACE" \
+        --opt filename=Dockerfile \
+        --opt target=backend \
+        --opt build-arg:SERVICE=credit \
+        --output "type=image,name=$ZOT_REGISTRY/agents-im/credit:$CI_COMMIT_SHA,push=true,registry.insecure=true,oci-mediatypes=true"
 ```
 
 关键点：
 
+- 两个 step 的 `--local` / `--opt` 参数必须保持一致，否则 `push` 无法复用
+  `build` 的缓存。
 - `--local context` 直接使用 Woodpecker workspace，不需要 Kaniko 的
   `dir://`。
 - `--opt target=backend`：根 `Dockerfile` 的最后一个 stage 是 `web`，
   不加 target 会构建出 nginx web 镜像（原 Kaniko workflow 就缺少
   target，实际构建的是 web stage）。Go 服务必须显式 `backend`。
 - `--opt filename=web.Dockerfile` + `--local dockerfile=.../ci` 用于 web。
-- payment-bff 是单 stage，无 target。
 - `oci-mediatypes=true` 是必须的：当前 Zot v2.1.20 对本仓库的 Docker
   schema2 manifest 返回 `415 Unsupported Media Type` / `manifest invalid`；
   OCI manifest 可以正常接收（Kaniko 原本推的就是 OCI manifest）。
 - 认证只从 `zot_username` / `zot_password` secret 生成临时
-  `/tmp/.docker/config.json`，不写入仓库。
+  `/tmp/.docker/config.json`，只在 `push` step 使用，不写入仓库。
 - checkout / deploy / path filter / shared / migration / ci-config 全部保留。
-
 ## 4. 缓存与 GC
 
 - 缓存目录：PVC `buildkitd-cache` -> `/var/lib/buildkit`。
