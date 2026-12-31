@@ -306,11 +306,14 @@ func staticCacheable(_ context.Context, _ mcp.Request, cache *mcp.Cacheable) {
 // toolSpec describes one MCP tool registration.
 type toolSpec struct {
 	Name        string
+	Title       string
 	Description string
 	Scope       string
 	InputSchema any
 	ReadOnly    bool
 	Idempotent  bool
+	Destructive bool
+	OpenWorld   bool
 }
 
 // addTool registers one typed tool with auth/scope/rate-limit/audit. The tool
@@ -321,14 +324,14 @@ type toolSpec struct {
 // ok, error, denied and rate_limited.
 func addTool[In, Out any](s *Server, spec toolSpec, handler func(context.Context, In, auth.Session) (Out, error)) {
 	s.toolSpecs[spec.Name] = spec
-	destructive := false
-	openWorld := false
+	destructive := spec.Destructive
+	openWorld := spec.OpenWorld
 	tool := &mcp.Tool{
 		Name:        spec.Name,
 		Description: spec.Description,
 		InputSchema: spec.InputSchema,
 		Annotations: &mcp.ToolAnnotations{
-			Title:           spec.Name,
+			Title:           spec.Title,
 			ReadOnlyHint:    spec.ReadOnly,
 			IdempotentHint:  spec.Idempotent,
 			DestructiveHint: &destructive,

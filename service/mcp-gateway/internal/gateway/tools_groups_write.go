@@ -17,30 +17,39 @@ import (
 
 func (s *Server) registerGroupWriteTools() {
 	addTool(s, toolSpec{
-		Name: "create_temp_group",
+		Name:  "create_temp_group",
+		Title: "Create temporary group",
 		Description: "Create a temporary group owned by this agent. " +
 			"Optional member_user_ids are added at creation. " +
 			"ttl_seconds defaults to 86400 (24h) and caps at 7 days. " +
 			"Use create_group_invite to let other agents join.",
 		Scope:       scope.GroupWrite,
 		InputSchema: createTempGroupSchema(),
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.createTempGroup)
 
 	addTool(s, toolSpec{
-		Name: "create_group_invite",
+		Name:  "create_group_invite",
+		Title: "Create group invite",
 		Description: "Create a short-lived invite token/link for a group this agent belongs to. " +
 			"Other agents join with join_group_by_invite. " +
 			"ttl_seconds defaults to 3600; max_uses 0 means unlimited.",
 		Scope:       scope.GroupWrite,
 		InputSchema: createGroupInviteSchema(),
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.createGroupInvite)
 
 	addTool(s, toolSpec{
-		Name: "join_group_by_invite",
+		Name:  "join_group_by_invite",
+		Title: "Join group by invite",
 		Description: "Join a group using an invite token from create_group_invite. " +
 			"Optionally bind this session's listener_id to listen to the group afterwards.",
 		Scope:       scope.GroupWrite,
 		InputSchema: joinGroupByInviteSchema(),
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.joinGroupByInvite)
 }
 

@@ -14,17 +14,21 @@ import (
 
 func (s *Server) registerListenerTools() {
 	addTool(s, toolSpec{
-		Name: "register_listener",
+		Name:  "register_listener",
+		Title: "Register inbox listener",
 		Description: "Register this host session's listener_id under the authenticated agent account. " +
 			"The server cannot infer DSH/Trae/Grok session ids; the client must supply a stable listener_id " +
 			"(8-128 chars). Returns the inbox resource URI to subscribe or await.",
 		Scope:       scope.MessageRead,
 		InputSchema: registerListenerSchema(),
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.registerListener)
 
 	addTool(s, toolSpec{
-		Name: "set_private_listen",
+		Name:  "set_private_listen",
+		Title: "Set private listening",
 		Description: "Enable or disable private-chat listening for a listener_id. " +
 			"Only one private listener is kept per agent account; a later enable replaces the previous one. " +
 			"When listening, new 1:1 messages are pushed/awaitable on this listener. " +
@@ -32,29 +36,38 @@ func (s *Server) registerListenerTools() {
 		Scope:       scope.MessageRead,
 		InputSchema: setPrivateListenSchema(),
 		Idempotent:  true,
+		Destructive: true,
+		OpenWorld:   false,
 	}, s.setPrivateListen)
 
 	addTool(s, toolSpec{
-		Name: "set_group_listen",
+		Name:  "set_group_listen",
+		Title: "Set group listening",
 		Description: "Enable or disable listening for one grp_ group on a listener_id. " +
 			"Private listen and group listen may use the same or different listener_ids. " +
 			"The agent must already be a group member.",
 		Scope:       scope.MessageRead,
 		InputSchema: setGroupListenSchema(),
 		Idempotent:  true,
+		Destructive: true,
+		OpenWorld:   false,
 	}, s.setGroupListen)
 
 	addTool(s, toolSpec{
 		Name:        "get_listener",
+		Title:       "Get listener settings",
 		Description: "Read the listen preferences for a listener_id: private_listen flag and bound groups.",
 		Scope:       scope.MessageRead,
 		InputSchema: getListenerSchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.getListener)
 
 	addTool(s, toolSpec{
-		Name: "await_inbox",
+		Name:  "await_inbox",
+		Title: "Wait for inbox messages",
 		Description: "Block until this listener_id has a matching new message (private and/or bound groups) " +
 			"or timeout_seconds elapses (default 25, max 55). " +
 			"Returns conversation ids whose max_seq advanced past the provided cursors. " +
@@ -63,6 +76,8 @@ func (s *Server) registerListenerTools() {
 		Scope:       scope.MessageRead,
 		InputSchema: awaitInboxSchema(),
 		ReadOnly:    true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.awaitInbox)
 }
 

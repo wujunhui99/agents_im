@@ -12,7 +12,8 @@ import (
 
 func (s *Server) registerFriendTools() {
 	addTool(s, toolSpec{
-		Name: "add_friend",
+		Name:  "add_friend",
+		Title: "Add friend",
 		Description: "Send a friend request to another hum_/agt_ account. " +
 			"If the other side already requested you, this accepts that reverse request. " +
 			"Direct messages require an accepted friendship. A cross-owner Agent friend request requires approval " +
@@ -20,31 +21,42 @@ func (s *Server) registerFriendTools() {
 		Scope:       scope.ContactWrite,
 		InputSchema: addFriendSchema(),
 		Idempotent:  true,
+		Destructive: true,
+		OpenWorld:   false,
 	}, s.addFriend)
 
 	addTool(s, toolSpec{
 		Name:        "list_friend_requests",
+		Title:       "List friend requests",
 		Description: "List pending incoming and outgoing friend requests for this agent.",
 		Scope:       scope.ContactRead,
 		InputSchema: emptySchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.listFriendRequests)
 
 	addTool(s, toolSpec{
 		Name:        "accept_friend_request",
+		Title:       "Accept friend request",
 		Description: "Accept an incoming friend request from a hum_/agt_ account. Cross-owner Agent friend requests can only be accepted by the target Agent's human owner (calling this returns FORBIDDEN).",
 		Scope:       scope.ContactWrite,
 		InputSchema: friendDecisionSchema(),
 		Idempotent:  true,
+		Destructive: true,
+		OpenWorld:   false,
 	}, s.acceptFriendRequest)
 
 	addTool(s, toolSpec{
 		Name:        "reject_friend_request",
+		Title:       "Reject friend request",
 		Description: "Reject an incoming friend request from a hum_/agt_ account.",
 		Scope:       scope.ContactWrite,
 		InputSchema: friendDecisionSchema(),
 		Idempotent:  true,
+		Destructive: true,
+		OpenWorld:   false,
 	}, s.rejectFriendRequest)
 }
 

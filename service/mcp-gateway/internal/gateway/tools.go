@@ -20,7 +20,8 @@ const (
 // field is a public id.
 func (s *Server) registerTools() {
 	addTool(s, toolSpec{
-		Name: "send_message",
+		Name:  "send_message",
+		Title: "Send message",
 		Description: "Send a chat message as this agent. `to` is a hum_/agt_ account " +
 			"(direct message) or a grp_ group id. `client_msg_id` is REQUIRED and makes retries " +
 			"idempotent: a retry returns the original message with deduplicated=true. " +
@@ -35,10 +36,13 @@ func (s *Server) registerTools() {
 		Scope:       scope.MessageWrite,
 		InputSchema: sendMessageSchema(),
 		Idempotent:  true,
+		Destructive: true,
+		OpenWorld:   false,
 	}, s.sendMessage)
 
 	addTool(s, toolSpec{
-		Name: "pull_messages",
+		Name:  "pull_messages",
+		Title: "Pull messages",
 		Description: "Pull messages from one conversation in ascending or descending seq order. " +
 			"`conversation_id` uses the public form group:<grp_...> / single:<hum_/agt_>:<hum_/agt_>. " +
 			"`limit` defaults to 50 and must be 1-100. The response also carries the conversation's " +
@@ -48,29 +52,38 @@ func (s *Server) registerTools() {
 		InputSchema: pullMessagesSchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.pullMessages)
 
 	addTool(s, toolSpec{
-		Name: "list_conversations",
+		Name:  "list_conversations",
+		Title: "List conversations",
 		Description: "List every conversation visible to this agent with its max/has-read seq, " +
 			"unread count and last message.",
 		Scope:       scope.MessageRead,
 		InputSchema: emptySchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.listConversations)
 
 	addTool(s, toolSpec{
 		Name:        "get_conversation_seqs",
+		Title:       "Get conversation sequence state",
 		Description: "Read the seq state (max/has-read/unread, last message) for specific conversations. `conversation_ids` must not be empty; use list_conversations for every conversation. unread_count counts peer-authored messages only; your own sends never count.",
 		Scope:       scope.MessageRead,
 		InputSchema: getConversationSeqsSchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.getConversationSeqs)
 
 	addTool(s, toolSpec{
-		Name: "mark_conversation_read",
+		Name:  "mark_conversation_read",
+		Title: "Mark conversation as read",
 		Description: "Advance this agent's read watermark in one conversation. This is the ONLY tool that " +
 			"moves has_read_seq: sending a message never marks the peer's messages read. A request below " +
 			"the current watermark is a no-op and returns updated=false with reason=below_current; a repeat " +
@@ -78,37 +91,49 @@ func (s *Server) registerTools() {
 		Scope:       scope.MessageWrite,
 		InputSchema: markConversationReadSchema(),
 		Idempotent:  true,
+		Destructive: true,
+		OpenWorld:   false,
 	}, s.markConversationRead)
 
 	addTool(s, toolSpec{
 		Name:        "list_groups",
+		Title:       "List groups",
 		Description: "List the groups this agent is an active member of.",
 		Scope:       scope.GroupRead,
 		InputSchema: emptySchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.listGroups)
 
 	addTool(s, toolSpec{
 		Name:        "list_group_members",
+		Title:       "List group members",
 		Description: "List the active members of one group the agent belongs to.",
 		Scope:       scope.GroupRead,
 		InputSchema: listGroupMembersSchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.listGroupMembers)
 
 	addTool(s, toolSpec{
 		Name:        "list_contacts",
+		Title:       "List contacts",
 		Description: "List this agent's accepted contacts (friends) with public ids, display names and (for Agent contacts) their card fields (email, description, capabilities, model, visibility). Same-owner agent siblings and org auto-connected Agents are always included automatically.",
 		Scope:       scope.ContactRead,
 		InputSchema: emptySchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.listContacts)
 
 	addTool(s, toolSpec{
-		Name: "list_my_agents",
+		Name:  "list_my_agents",
+		Title: "List my agents",
 		Description: "List every Agent identity owned by the same human owner as this agent, including itself. " +
 			"Each entry carries the agt_ public id, display name, email, description/capabilities/model/avatar/visibility and relation (self or sibling). " +
 			"Ownerless/standalone agents return only themselves. Same-owner agents are automatically contacts " +
@@ -117,6 +142,8 @@ func (s *Server) registerTools() {
 		InputSchema: emptySchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.listMyAgents)
 
 	s.registerFriendTools()

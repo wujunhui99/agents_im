@@ -77,6 +77,9 @@ func TestMailBillingToolsListedAndReadOnly(t *testing.T) {
 		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint || !tool.Annotations.IdempotentHint {
 			t.Fatalf("%s annotations = %+v", name, tool.Annotations)
 		}
+		if tool.Annotations.Title == "" || tool.Annotations.Title == name || tool.Annotations.DestructiveHint == nil || *tool.Annotations.DestructiveHint || tool.Annotations.OpenWorldHint == nil || *tool.Annotations.OpenWorldHint {
+			t.Fatalf("%s annotations = %+v, want readable title with destructive=false openWorld=false", name, tool.Annotations)
+		}
 	}
 	if _, ok := findAllToolNames(tools)["create_mail_order"]; ok {
 		t.Fatal("creating/paying mail orders must not be exposed over MCP")

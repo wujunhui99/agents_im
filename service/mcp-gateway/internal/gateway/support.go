@@ -28,7 +28,8 @@ const (
 
 func (s *Server) registerSupportTools() {
 	addTool(s, toolSpec{
-		Name: feedbackSubmitToolName,
+		Name:  feedbackSubmitToolName,
+		Title: "Submit feedback",
 		Description: "Report a bug or submit a feature suggestion about Agents IM or Agent Mail to the " +
 			"product team. Records a ticket in the product feedback queue (status starts as new); it " +
 			"does not send email, open a live chat, or create a GitHub issue. Use when the user asks to " +
@@ -42,6 +43,8 @@ func (s *Server) registerSupportTools() {
 		Scope:       "",
 		InputSchema: submitFeedbackSchema(),
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.submitFeedback)
 }
 

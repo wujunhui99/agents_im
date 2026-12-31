@@ -28,6 +28,9 @@ func TestAgentCardToolsContract(t *testing.T) {
 	if update.Meta["agents_im/scope"] != "mcp:agent.manage" || update.Annotations.ReadOnlyHint || !update.Annotations.IdempotentHint {
 		t.Fatalf("update_agent_card = %+v", update)
 	}
+	if update.Annotations.Title != "Update agent card" || update.Annotations.DestructiveHint == nil || !*update.Annotations.DestructiveHint {
+		t.Fatalf("update_agent_card annotations = %+v, want title=Update agent card destructive=true", update.Annotations)
+	}
 	for _, field := range []string{"display_name", "email", "description", "capabilities", "model", "avatar_media_id"} {
 		property(t, update, field)
 	}

@@ -15,10 +15,11 @@ import (
 // structured errors.
 
 type toolAnnotations struct {
-	ReadOnlyHint    bool  `json:"readOnlyHint"`
-	IdempotentHint  bool  `json:"idempotentHint"`
-	DestructiveHint *bool `json:"destructiveHint"`
-	OpenWorldHint   *bool `json:"openWorldHint"`
+	Title           string `json:"title"`
+	ReadOnlyHint    bool   `json:"readOnlyHint"`
+	IdempotentHint  bool   `json:"idempotentHint"`
+	DestructiveHint *bool  `json:"destructiveHint"`
+	OpenWorldHint   *bool  `json:"openWorldHint"`
 }
 
 type toolDef struct {
@@ -219,8 +220,8 @@ func TestToolsExposeSchemaAnnotationsAndScope(t *testing.T) {
 	if send.Annotations == nil || send.Annotations.ReadOnlyHint || !send.Annotations.IdempotentHint {
 		t.Fatalf("send_message annotations = %+v, want readOnly=false idempotent=true", send.Annotations)
 	}
-	if send.Annotations.DestructiveHint == nil || *send.Annotations.DestructiveHint {
-		t.Fatalf("send_message destructiveHint = %v, want false", send.Annotations.DestructiveHint)
+	if send.Annotations.DestructiveHint == nil || !*send.Annotations.DestructiveHint {
+		t.Fatalf("send_message destructiveHint = %v, want true", send.Annotations.DestructiveHint)
 	}
 	if got := send.Meta["agents_im/scope"]; got != "mcp:message.write" {
 		t.Fatalf("send_message scope meta = %v", got)
@@ -248,8 +249,8 @@ func TestToolsExposeSchemaAnnotationsAndScope(t *testing.T) {
 	if mark.Annotations == nil || mark.Annotations.ReadOnlyHint || !mark.Annotations.IdempotentHint {
 		t.Fatalf("mark_conversation_read annotations = %+v, want readOnly=false idempotent=true", mark.Annotations)
 	}
-	if mark.Annotations.DestructiveHint == nil || *mark.Annotations.DestructiveHint {
-		t.Fatalf("mark_conversation_read destructiveHint = %v, want false", mark.Annotations.DestructiveHint)
+	if mark.Annotations.DestructiveHint == nil || !*mark.Annotations.DestructiveHint {
+		t.Fatalf("mark_conversation_read destructiveHint = %v, want true", mark.Annotations.DestructiveHint)
 	}
 
 	for _, name := range []string{"list_conversations", "list_groups", "list_group_members", "list_contacts", "list_my_agents"} {
@@ -257,6 +258,119 @@ func TestToolsExposeSchemaAnnotationsAndScope(t *testing.T) {
 		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 			t.Fatalf("%s annotations = %+v, want readOnly=true", name, tool.Annotations)
 		}
+	}
+}
+
+// TestAllToolsHaveReadableTitlesAndExplicitHints is the structural annotation
+// contract: every tool carries a human-readable title distinct from its raw
+// name and explicit boolean hints. Destructive writes are enumerated here so a
+// new delete/overwrite/send tool cannot silently ship as non-destructive, and
+// read-only tools can never claim destructiveHint=true.
+func TestAllToolsHaveReadableTitlesAndExplicitHints(t *testing.T) {
+	env := newTestEnv(t)
+	rec, response := env.mcpCall(t, env.accessToken(t, "mcp:message.read"), "tools/list", nil)
+	if rec.Code != http.StatusOK || response.Error != nil {
+		t.Fatalf("tools/list = %d %s", rec.Code, rec.Body.String())
+	}
+	var result struct {
+		Tools []struct {
+			Name        string         `json:"name"`
+			Annotations map[string]any `json:"annotations"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(response.Result, &result); err != nil {
+		t.Fatalf("decode tools/list: %v", err)
+	}
+	if len(result.Tools) != 58 {
+		t.Fatalf("full surface tool count = %d, want 58", len(result.Tools))
+	}
+	destructive := map[string]bool{
+		"accept_friend_request":       true,
+		"add_friend":                  true,
+		"assign_mailbox_organization": true,
+		"complete_upload":             true,
+		"delete_friend":               true,
+		"kick_group_member":           true,
+		"leave_group":                 true,
+		"mark_conversation_read":      true,
+		"read_email":                  true,
+		"reject_friend_request":       true,
+		"remove_mailbox_organization": true,
+		"send_message":                true,
+		"set_group_listen":            true,
+		"set_private_listen":          true,
+		"update_agent_card":           true,
+		"update_group":                true,
+		"update_my_avatar":            true,
+		"update_my_profile":           true,
+	}
+	wantTitles := map[string]string{
+		"await_inbox":     "Wait for inbox messages",
+		"delete_friend":   "Delete friendship",
+		"get_media_url":   "Get media download URL",
+		"submit_feedback": "Submit feedback",
+	}
+	seenDestructive := map[string]bool{}
+	foundMediaURL := false
+	for _, tool := range result.Tools {
+		if tool.Annotations == nil {
+			t.Fatalf("%s has no annotations", tool.Name)
+		}
+		ann := tool.Annotations
+		for _, key := range []string{"title", "readOnlyHint", "idempotentHint", "destructiveHint", "openWorldHint"} {
+			if _, ok := ann[key]; !ok {
+				t.Fatalf("%s annotations missing %q: %+v", tool.Name, key, ann)
+			}
+		}
+		title, ok := ann["title"].(string)
+		if !ok || strings.TrimSpace(title) == "" || title == tool.Name || strings.Contains(title, "_") {
+			t.Fatalf("%s title = %q, want a readable human title distinct from the raw tool name", tool.Name, title)
+		}
+		if want, ok := wantTitles[tool.Name]; ok && title != want {
+			t.Fatalf("%s title = %q, want %q", tool.Name, title, want)
+		}
+		readOnly, ok := ann["readOnlyHint"].(bool)
+		if !ok {
+			t.Fatalf("%s readOnlyHint = %v, want bool", tool.Name, ann["readOnlyHint"])
+		}
+		if _, ok := ann["idempotentHint"].(bool); !ok {
+			t.Fatalf("%s idempotentHint = %v, want bool", tool.Name, ann["idempotentHint"])
+		}
+		destructiveHint, ok := ann["destructiveHint"].(bool)
+		if !ok {
+			t.Fatalf("%s destructiveHint = %v, want bool", tool.Name, ann["destructiveHint"])
+		}
+		openWorld, ok := ann["openWorldHint"].(bool)
+		if !ok {
+			t.Fatalf("%s openWorldHint = %v, want bool", tool.Name, ann["openWorldHint"])
+		}
+		if readOnly && destructiveHint {
+			t.Fatalf("%s is readOnlyHint=true and destructiveHint=true", tool.Name)
+		}
+		if want, listed := destructive[tool.Name]; destructiveHint != (listed && want) {
+			t.Fatalf("%s destructiveHint = %v, want %v", tool.Name, destructiveHint, listed && want)
+		}
+		if destructiveHint {
+			seenDestructive[tool.Name] = true
+		}
+		if openWorld {
+			t.Fatalf("%s openWorldHint = true, want false (bounded Agents IM/Agent Mail service)", tool.Name)
+		}
+		if tool.Name == "get_media_url" {
+			foundMediaURL = true
+			if !readOnly {
+				t.Fatal("get_media_url readOnlyHint = false, want true")
+			}
+			if idempotent, _ := ann["idempotentHint"].(bool); !idempotent {
+				t.Fatal("get_media_url idempotentHint = false, want true")
+			}
+		}
+	}
+	if !foundMediaURL {
+		t.Fatal("get_media_url not found in tools/list")
+	}
+	if len(seenDestructive) != len(destructive) {
+		t.Fatalf("destructive tools = %v, want %v", seenDestructive, destructive)
 	}
 }
 

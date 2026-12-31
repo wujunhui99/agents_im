@@ -198,26 +198,27 @@ func TestUserCapabilityToolsListedWithScopesAndAnnotations(t *testing.T) {
 	env := newParityEnv(t)
 	tools := env.listTools(t, scope.AgentManage)
 	want := map[string]struct {
-		scope    string
-		readOnly bool
+		scope       string
+		readOnly    bool
+		destructive bool
 	}{
-		"get_my_profile":       {scope.AgentManage, true},
-		"update_my_profile":    {scope.AgentManage, false},
-		"update_my_avatar":     {scope.AgentManage, false},
-		"get_user_profile":     {scope.ContactRead, true},
-		"get_user_by_email":    {scope.ContactRead, true},
-		"list_my_agents":       {scope.ContactRead, true},
-		"get_friendship":       {scope.ContactRead, true},
-		"delete_friend":        {scope.ContactWrite, false},
-		"create_group":         {scope.GroupWrite, false},
-		"get_group":            {scope.GroupRead, true},
-		"update_group":         {scope.GroupWrite, false},
-		"add_group_member":     {scope.GroupWrite, false},
-		"leave_group":          {scope.GroupWrite, false},
-		"kick_group_member":    {scope.GroupWrite, false},
-		"create_upload_intent": {scope.MediaWrite, false},
-		"complete_upload":      {scope.MediaWrite, false},
-		"get_media_url":        {scope.MediaWrite, false},
+		"get_my_profile":       {scope.AgentManage, true, false},
+		"update_my_profile":    {scope.AgentManage, false, true},
+		"update_my_avatar":     {scope.AgentManage, false, true},
+		"get_user_profile":     {scope.ContactRead, true, false},
+		"get_user_by_email":    {scope.ContactRead, true, false},
+		"list_my_agents":       {scope.ContactRead, true, false},
+		"get_friendship":       {scope.ContactRead, true, false},
+		"delete_friend":        {scope.ContactWrite, false, true},
+		"create_group":         {scope.GroupWrite, false, false},
+		"get_group":            {scope.GroupRead, true, false},
+		"update_group":         {scope.GroupWrite, false, true},
+		"add_group_member":     {scope.GroupWrite, false, false},
+		"leave_group":          {scope.GroupWrite, false, true},
+		"kick_group_member":    {scope.GroupWrite, false, true},
+		"create_upload_intent": {scope.MediaWrite, false, false},
+		"complete_upload":      {scope.MediaWrite, false, true},
+		"get_media_url":        {scope.MediaWrite, true, false},
 	}
 	for name, wantSpec := range want {
 		tool := findTool(t, tools, name)
@@ -226,6 +227,9 @@ func TestUserCapabilityToolsListedWithScopesAndAnnotations(t *testing.T) {
 		}
 		if tool.Annotations == nil || tool.Annotations.ReadOnlyHint != wantSpec.readOnly {
 			t.Fatalf("%s annotations = %+v, want readOnly=%v", name, tool.Annotations, wantSpec.readOnly)
+		}
+		if tool.Annotations.DestructiveHint == nil || *tool.Annotations.DestructiveHint != wantSpec.destructive {
+			t.Fatalf("%s annotations = %+v, want destructive=%v", name, tool.Annotations, wantSpec.destructive)
 		}
 	}
 }

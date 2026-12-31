@@ -365,6 +365,9 @@ func TestMailToolContract(t *testing.T) {
 	if read.Meta["agents_im/scope"] != "mcp:mail.read" || read.Annotations.ReadOnlyHint || !read.Annotations.IdempotentHint {
 		t.Fatalf("read_email = %+v", read)
 	}
+	if read.Annotations.DestructiveHint == nil || !*read.Annotations.DestructiveHint {
+		t.Fatalf("read_email destructiveHint = %v, want true (it marks the message read)", read.Annotations.DestructiveHint)
+	}
 	if !requiredFields(t, read)["message_id"] {
 		t.Fatal("read_email.message_id must be required")
 	}

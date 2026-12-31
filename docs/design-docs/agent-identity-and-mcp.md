@@ -481,8 +481,9 @@ Access token 复用 `pkg/auth/token` 的 HS256 基础设施（与人类/Agent �
   端点只接受 Web session token，MCP access token 会被拒绝（`401 token session is
   not active`），Agent 必须调用 MCP tool 而不是该 REST 端点。
 - tool 定义显式声明 JSON Schema（`required`、enum、`minimum/maximum/default`）、
-  MCP annotations（`readOnlyHint`/`idempotentHint`/`destructiveHint:false`）和
-  `_meta["agents_im/scope"]`；`tools/list`、`server/discover` 可缓存 300s。
+  可读 `title` 与显式 MCP annotations（`readOnlyHint`/`idempotentHint`/
+  `destructiveHint`/`openWorldHint`）和 `_meta["agents_im/scope"]`；
+  `tools/list`、`server/discover` 可缓存 300s。
 - tool 错误保留 `<CODE>: <message>` 文本，同时返回
   `structuredContent.error{code,message,field}` 与 `_meta.trace_id`。
 

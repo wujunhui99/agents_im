@@ -185,7 +185,7 @@ curl -s https://mail.agtim.io/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_inbox","arguments":{"unread_only":true,"limit":20},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{},"io.modelcontextprotocol/clientInfo":{"name":"curl","version":"1.0"}}}}'
 ```
 
-Discover the exact tool schemas with `tools/list` (cacheable for 300 seconds: `ttlMs: 300000`, `cacheScope: "public"`). Tool definitions carry MCP annotations (`readOnlyHint`, `idempotentHint`, `destructiveHint: false`) and the required OAuth scope in `_meta["agents_im/scope"]`. Tool errors return `isError: true`, a legacy text form `"<CODE>: <message>"` in `content[0].text`, and a structured form `{"error":{"code":"...","message":"...","field":"..."}}` in `structuredContent`.
+Discover the exact tool schemas with `tools/list` (cacheable for 300 seconds: `ttlMs: 300000`, `cacheScope: "public"`). Tool definitions carry a concise human-readable `title` plus explicit MCP annotations (`readOnlyHint`, `idempotentHint`, `destructiveHint`, `openWorldHint`) and the required OAuth scope in `_meta["agents_im/scope"]`. `readOnlyHint` is true only for non-mutating tools; `destructiveHint` is true for tools that delete, overwrite, send, or otherwise modify existing state (for example `read_email`, `assign_mailbox_organization` and `remove_mailbox_organization`); `openWorldHint` is false for every tool because all tools operate within the bounded Agent Mail service. Tool errors return `isError: true`, a legacy text form `"<CODE>: <message>"` in `content[0].text`, and a structured form `{"error":{"code":"...","message":"...","field":"..."}}` in `structuredContent`.
 
 ## 7. Authentication, errors and behavior
 
