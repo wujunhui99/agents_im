@@ -7,6 +7,7 @@ import {
   type MyAgentsApi,
   type MyAgentsQuota,
   type OwnedAgent,
+  type UpdateAgentCardInput,
 } from '../api/myAgents';
 import { readStoredSession } from '../auth/session';
 import { useI18n } from '../i18n';
@@ -23,6 +24,7 @@ type MyAgentsCardProps = {
 
 type CardDraft = {
   displayName: string;
+  email: string;
   description: string;
   capabilities: string;
   model: string;
@@ -31,6 +33,7 @@ type CardDraft = {
 
 const emptyCardDraft: CardDraft = {
   displayName: '',
+  email: '',
   description: '',
   capabilities: '',
   model: '',
@@ -169,6 +172,7 @@ export function MyAgentsCard({ api }: MyAgentsCardProps) {
     setCardEditingId(agent.agent_id);
     setCardDraft({
       displayName: agentLabel(agent),
+      email: agent.email ?? '',
       description: agent.description ?? '',
       capabilities: (agent.capabilities ?? []).join(', '),
       model: agent.model ?? '',
@@ -203,14 +207,18 @@ export function MyAgentsCard({ api }: MyAgentsCardProps) {
     setCardError('');
     try {
       const capabilities = parseCapabilities(cardDraft.capabilities);
-      const result = await effectiveApi.updateAgentCard(agent.agent_id, {
+      const updateInput: UpdateAgentCardInput = {
         display_name: displayName,
         description,
         capabilities,
         model: cardDraft.model.trim(),
         avatar_media_id: agent.avatar_media_id ?? '',
         visibility: cardDraft.visibility,
-      });
+      };
+      if (!agent.email && cardDraft.email.trim()) {
+        updateInput.email = cardDraft.email.trim();
+      }
+      const result = await effectiveApi.updateAgentCard(agent.agent_id, updateInput);
       setAgents((current) =>
         current.map((item) =>
           item.agent_id === agent.agent_id
@@ -218,6 +226,7 @@ export function MyAgentsCard({ api }: MyAgentsCardProps) {
                 ...item,
                 ...(result?.agent ?? {}),
                 display_name: result?.agent?.display_name ?? displayName,
+                email: result?.agent?.email ?? agent.email ?? '',
                 description: result?.agent?.description ?? description,
                 capabilities: result?.agent?.capabilities ?? capabilities,
                 model: result?.agent?.model ?? cardDraft.model.trim(),
@@ -309,6 +318,26 @@ export function MyAgentsCard({ api }: MyAgentsCardProps) {
                         setCardDraft((current) => ({ ...current, displayName: event.target.value }));
                       }}
                     />
+                    {agent.email ? (
+                      <p className="my-agents-helper">
+                        {t('me.agents.emailLocked', { email: agent.email })}
+                      </p>
+                    ) : (
+                      <>
+                        <TextField
+                          label={t('me.agents.fieldEmail')}
+                          value={cardDraft.email}
+                          type="email"
+                          maxLength={254}
+                          autoComplete="off"
+                          onChange={(event) => {
+                            setCardError('');
+                            setCardDraft((current) => ({ ...current, email: event.target.value }));
+                          }}
+                        />
+                        <p className="my-agents-helper">{t('me.agents.emailSetOnce')}</p>
+                      </>
+                    )}
                     <TextField
                       label={t('me.agents.fieldDescription')}
                       value={cardDraft.description}
@@ -428,6 +457,11 @@ export function MyAgentsCard({ api }: MyAgentsCardProps) {
                       </ul>
                     ) : null}
                     <p className="my-agents-meta">
+                      <span>
+                        {agent.email
+                          ? t('me.agents.emailValue', { email: agent.email })
+                          : t('me.agents.emailUnset')}
+                      </span>
                       {agent.model ? <span>{t('me.agents.modelValue', { model: agent.model })}</span> : null}
                       <span>{t(`me.agents.visibility.${visibility}`)}</span>
                     </p>

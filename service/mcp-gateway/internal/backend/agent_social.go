@@ -15,6 +15,7 @@ type AgentCard struct {
 	OwnerUserID   string   `json:"owner_user_id,omitempty"`
 	DisplayName   string   `json:"display_name,omitempty"`
 	Name          string   `json:"name,omitempty"`
+	Email         string   `json:"email,omitempty"`
 	Description   string   `json:"description,omitempty"`
 	Capabilities  []string `json:"capabilities"`
 	Model         string   `json:"model,omitempty"`
@@ -32,6 +33,7 @@ type AgentCardPatch struct {
 	Capabilities  *[]string
 	Model         *string
 	AvatarMediaID *string
+	Email         *string
 }
 
 // OrgAgent is one org-visible Agent together with the orgs it is visible in.
@@ -67,6 +69,7 @@ func agentCardFromPB(item *agentownersv1.AgentCard) (*AgentCard, bool) {
 		OwnerUserID:   item.GetOwnerUserId(),
 		DisplayName:   item.GetDisplayName(),
 		Name:          item.GetName(),
+		Email:         item.GetEmail(),
 		Description:   item.GetDescription(),
 		Capabilities:  capabilities,
 		Model:         item.GetModel(),
@@ -118,6 +121,7 @@ func (b *RPCBackend) UpdateMyAgentCard(ctx context.Context, agentID string, patc
 		Description:   patch.Description,
 		Model:         patch.Model,
 		AvatarMediaId: patch.AvatarMediaID,
+		Email:         patch.Email,
 	}
 	if patch.Capabilities != nil {
 		req.Capabilities = &agentownersv1.CapabilitiesUpdate{Values: *patch.Capabilities}

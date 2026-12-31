@@ -127,6 +127,7 @@ type OrganizationAgent struct {
 	OwnerAccountID string   `json:"owner_account_id"`
 	DisplayName    string   `json:"display_name,optional"`
 	Name           string   `json:"name,optional"`
+	Email          string   `json:"email,optional"`
 	Description    string   `json:"description,optional"`
 	Capabilities   []string `json:"capabilities"`
 	Model          string   `json:"model,optional"`

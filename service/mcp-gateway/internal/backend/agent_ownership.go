@@ -14,6 +14,7 @@ type OwnedAgent struct {
 	AgentID       string   `json:"agent_id"`
 	DisplayName   string   `json:"display_name,omitempty"`
 	Name          string   `json:"name,omitempty"`
+	Email         string   `json:"email,omitempty"`
 	Description   string   `json:"description,omitempty"`
 	Capabilities  []string `json:"capabilities"`
 	Model         string   `json:"model,omitempty"`
@@ -71,6 +72,7 @@ func (b *RPCBackend) ListMyAgents(ctx context.Context, agentID string) (*MyAgent
 			AgentID:       agent.GetAgentId(),
 			DisplayName:   agent.GetDisplayName(),
 			Name:          agent.GetName(),
+			Email:         agent.GetEmail(),
 			Description:   agent.GetDescription(),
 			Capabilities:  capabilities,
 			Model:         agent.GetModel(),

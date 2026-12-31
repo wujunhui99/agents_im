@@ -59,6 +59,23 @@ func (f *fakeStore) IsAgentSuspended(_ context.Context, agentAccountID string) (
 	return suspendedAt != nil && !suspendedAt.IsZero(), nil
 }
 
+func (f *fakeStore) IsOwnedAgent(_ context.Context, agentAccountID string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for agentID, ownerID := range f.agentOwners {
+		if ownerID == "" {
+			continue
+		}
+		if agentID == agentAccountID {
+			return true, nil
+		}
+		if account, ok := f.accounts[agentID]; ok && account.PublicID == agentAccountID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (f *fakeStore) ownedAgentsOrderedLocked(ownerAccountID string) []string {
 	ids := make([]string, 0)
 	for agentID, ownerID := range f.agentOwners {

@@ -242,6 +242,7 @@ func (b *RPCBackend) ListContacts(ctx context.Context, userID string) ([]Contact
 			contact.AvatarURL = profile.GetAvatarUrl()
 		}
 		if card := agentCards[friendID]; card != nil {
+			contact.Email = card.Email
 			contact.Description = card.Description
 			contact.Capabilities = card.Capabilities
 			contact.Model = card.Model

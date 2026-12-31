@@ -210,6 +210,10 @@ type Store interface {
 	// IsAgentSuspended reports whether the Agent account (internal id or agt_
 	// public id) is owned by a human and has agent_owners.suspended_at set.
 	IsAgentSuspended(ctx context.Context, agentAccountID string) (bool, error)
+	// IsOwnedAgent reports whether the Agent account is explicitly owned by a
+	// human through agent_owners. Owned Agents are authorized by the human's
+	// OAuth consent, so an optional profile email need not be verified.
+	IsOwnedAgent(ctx context.Context, agentAccountID string) (bool, error)
 	// UpsertAgentOwnerEntitlementAndReconcile applies one subscription grant for
 	// a hum_ owner (idempotent replay returns current state; a new subscription
 	// replaces the row) and reconciles agent_owners.suspended_at in the same

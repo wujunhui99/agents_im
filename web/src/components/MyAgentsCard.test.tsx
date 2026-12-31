@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
-import type { MyAgentsApi, MyAgentsResponse } from '../api/myAgents';
+import type { MyAgentsApi, MyAgentsResponse, UpdateAgentCardInput } from '../api/myAgents';
 import { I18nProvider } from '../i18n';
 import { AGENTS_IM_MCP_INSTALL_PROMPT } from './AgentInstallPrompt';
 import { MyAgentsCard } from './MyAgentsCard';
@@ -212,5 +212,44 @@ describe('MyAgentsCard', () => {
     );
     expect(await screen.findByText('Updated intro')).toBeInTheDocument();
     expect(screen.getByText('组织可见')).toBeInTheDocument();
+  });
+
+  it('sets an Agent email once and shows it locked afterwards', async () => {
+    const user = userEvent.setup();
+    const updateAgentCard = vi.fn(async (_id: string, input: UpdateAgentCardInput) => ({
+      agent: {
+        ...response.agents[0],
+        display_name: input.display_name,
+        description: input.description,
+        capabilities: input.capabilities,
+        model: input.model,
+        visibility: input.visibility,
+        email: input.email ?? response.agents[0].email ?? '',
+      },
+    }));
+    const api: MyAgentsApi = {
+      listMyAgents: vi.fn(async () => response),
+      renameAgent: vi.fn(),
+      updateAgentCard,
+    };
+    renderCard(api);
+    await screen.findByText('Claude Code');
+    expect(screen.getAllByText('邮箱未设置')).toHaveLength(2);
+
+    await user.click(screen.getByRole('button', { name: '编辑 Claude Code 的卡片' }));
+    await user.type(screen.getByLabelText('邮箱（可选，只能设置一次）'), 'agent@example.test');
+    await user.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() =>
+      expect(updateAgentCard).toHaveBeenCalledWith(
+        'agt_AAAAAAAAAAAAAAAAAAAAAA',
+        expect.objectContaining({ email: 'agent@example.test' }),
+      ),
+    );
+    expect(await screen.findByText('邮箱：agent@example.test')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '编辑 Claude Code 的卡片' }));
+    expect(screen.getByText('邮箱：agent@example.test（已设置，不可修改）')).toBeInTheDocument();
+    expect(screen.queryByLabelText('邮箱（可选，只能设置一次）')).not.toBeInTheDocument();
   });
 });

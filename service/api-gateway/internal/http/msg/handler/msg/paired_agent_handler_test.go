@@ -5,10 +5,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/wujunhui99/agents_im/pkg/ctxuser"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/svc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 )
 
 type pairedAgentTestData struct {
@@ -19,7 +16,7 @@ type pairedAgentTestData struct {
 	} `json:"agent"`
 }
 
-func TestPairedAgentHandlerReturnsSameEmailPairedAgent(t *testing.T) {
+func TestPairedAgentHandlerReturnsOwnedAgent(t *testing.T) {
 	env := newAgentChatEnv()
 	handler := PairedAgentHandler(env.svc)
 	recorder := performAgentChat(
@@ -41,50 +38,38 @@ func TestPairedAgentHandlerReturnsSameEmailPairedAgent(t *testing.T) {
 	if data.Agent.Email != agentChatEmail || data.Agent.DisplayName != "Alice Agent" {
 		t.Fatalf("agent = %+v, want email=%q display_name=Alice Agent", data.Agent, agentChatEmail)
 	}
-	if len(env.users.calls) != 1 || env.users.calls[0] != agentChatHumanInternalID {
-		t.Fatalf("user lookups = %v, want authenticated human only", env.users.calls)
+	if len(env.users.calls) != 1 || env.users.calls[0] != agentChatAgentPublicID {
+		t.Fatalf("user lookups = %v, want owned agent public id only", env.users.calls)
 	}
 	if len(env.accounts.calls) != 1 {
-		t.Fatalf("account lookups = %d, want 1", len(env.accounts.calls))
+		t.Fatalf("owner lookups = %d, want 1", len(env.accounts.calls))
 	}
-	if got := env.accounts.calls[0].GetEmail(); got != agentChatEmail {
-		t.Fatalf("lookup email = %q, want %q", got, agentChatEmail)
-	}
-	if got := env.accounts.calls[0].GetAccountType(); got != ctxuser.AccountTypeAgent {
-		t.Fatalf("lookup account type = %q, want %q", got, ctxuser.AccountTypeAgent)
+	if got := env.accounts.calls[0].GetOwnerUserId(); got != agentChatHumanInternalID {
+		t.Fatalf("ListOwnedAgents owner = %q, want %q", got, agentChatHumanInternalID)
 	}
 }
 
-func TestPairedAgentHandlerReturnsNullWhenUnpaired(t *testing.T) {
-	for name, prepare := range map[string]func(env *agentChatEnv){
-		"empty lookup response": func(env *agentChatEnv) { env.accounts.agent = nil },
-		"not found": func(env *agentChatEnv) {
-			env.accounts.err = status.Error(codes.NotFound, "no same-email agent")
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			env := newAgentChatEnv()
-			prepare(env)
-			recorder := performAgentChat(
-				PairedAgentHandler(env.svc),
-				agentChatHumanRequest(http.MethodGet, "/me/paired-agent", "", nil),
-			)
+func TestPairedAgentHandlerReturnsNullWhenNoOwnedAgent(t *testing.T) {
+	env := newAgentChatEnv()
+	env.accounts.owned = nil
+	recorder := performAgentChat(
+		PairedAgentHandler(env.svc),
+		agentChatHumanRequest(http.MethodGet, "/me/paired-agent", "", nil),
+	)
 
-			envelope := requireAgentChatOK(t, recorder)
-			var data pairedAgentTestData
-			if err := json.Unmarshal(envelope.Data, &data); err != nil {
-				t.Fatalf("decode paired agent data: %v; data=%s", err, string(envelope.Data))
-			}
-			if data.Agent != nil {
-				t.Fatalf("paired agent = %+v, want null", data.Agent)
-			}
-			if string(envelope.Data) != `{"agent":null}` {
-				t.Fatalf("data = %s, want {\"agent\":null}", string(envelope.Data))
-			}
-			if len(env.accounts.calls) != 1 {
-				t.Fatalf("account lookups = %d, want 1", len(env.accounts.calls))
-			}
-		})
+	envelope := requireAgentChatOK(t, recorder)
+	var data pairedAgentTestData
+	if err := json.Unmarshal(envelope.Data, &data); err != nil {
+		t.Fatalf("decode paired agent data: %v; data=%s", err, string(envelope.Data))
+	}
+	if data.Agent != nil {
+		t.Fatalf("paired agent = %+v, want null", data.Agent)
+	}
+	if string(envelope.Data) != `{"agent":null}` {
+		t.Fatalf("data = %s, want {\"agent\":null}", string(envelope.Data))
+	}
+	if len(env.accounts.calls) != 1 {
+		t.Fatalf("owner lookups = %d, want 1", len(env.accounts.calls))
 	}
 }
 
@@ -97,7 +82,7 @@ func TestPairedAgentHandlerRejectsAgentTokens(t *testing.T) {
 
 	requireAgentChatError(t, recorder, http.StatusForbidden, "FORBIDDEN")
 	if len(env.users.calls) != 0 || len(env.accounts.calls) != 0 {
-		t.Fatalf("agent token reached identity: users=%v accounts=%d", env.users.calls, len(env.accounts.calls))
+		t.Fatalf("agent token reached identity: users=%v owners=%d", env.users.calls, len(env.accounts.calls))
 	}
 }
 

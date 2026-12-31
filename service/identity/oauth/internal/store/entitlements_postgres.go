@@ -81,6 +81,28 @@ select exists(
 	return suspended, nil
 }
 
+// IsOwnedAgent reports whether the Agent account belongs to a human through
+// agent_owners. The reference may be the internal account id or agt_ public id.
+func (p *Postgres) IsOwnedAgent(ctx context.Context, agentAccountID string) (bool, error) {
+	agentAccountID = strings.TrimSpace(agentAccountID)
+	if agentAccountID == "" {
+		return false, nil
+	}
+	var owned bool
+	err := p.db.QueryRowContext(ctx, `
+select exists(
+  select 1
+  from agent_owners o
+  join accounts a on a.account_id = o.agent_account_id
+  where (a.account_id = $1 or a.public_id = $1)
+    and a.account_type = 2
+)`, agentAccountID).Scan(&owned)
+	if err != nil {
+		return false, fmt.Errorf("oauth store: check agent ownership: %w", err)
+	}
+	return owned, nil
+}
+
 type ownedAgentForReconcile struct {
 	agentAccountID string
 	publicID       string

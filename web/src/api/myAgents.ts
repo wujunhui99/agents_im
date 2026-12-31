@@ -6,6 +6,7 @@ export type OwnedAgent = {
   agent_id: string;
   display_name: string;
   name?: string;
+  email?: string;
   description?: string;
   capabilities: string[];
   model?: string;
@@ -34,6 +35,7 @@ export type UpdateAgentCardInput = {
   model: string;
   avatar_media_id?: string;
   visibility: AgentVisibility;
+  email?: string;
 };
 
 export type MyAgentsApi = {

@@ -77,6 +77,7 @@ type OwnedAgent struct {
 	AgentID       string   `json:"agent_id"`
 	DisplayName   string   `json:"display_name"`
 	Name          string   `json:"name,optional"`
+	Email         string   `json:"email,optional"`
 	Description   string   `json:"description,optional"`
 	Capabilities  []string `json:"capabilities"`
 	Model         string   `json:"model,optional"`
@@ -120,6 +121,7 @@ type UpdateMyAgentCardReq struct {
 	Model         string   `json:"model,optional"`
 	AvatarMediaID string   `json:"avatar_media_id,optional"`
 	Visibility    string   `json:"visibility"`
+	Email         string   `json:"email,optional"`
 }
 
 type OwnedAgentData struct {

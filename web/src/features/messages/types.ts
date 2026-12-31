@@ -10,7 +10,7 @@ import type { MessageContentType } from '../../models/messages';
 export type MessagesPageProps = {
   currentUserId: string;
   messageApi?: MessageApi;
-  /** Main-site paired-Agent lookup (GET /me/paired-agent). */
+  /** Main-site owned-Agent lookup (GET /me/paired-agent, legacy path name). */
   pairedAgentApi?: PairedAgentApi;
   agentMessageApi?: MessageApi;
   mediaApi?: MediaApi;

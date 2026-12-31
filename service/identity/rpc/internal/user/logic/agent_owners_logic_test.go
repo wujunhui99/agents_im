@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/user/model"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/user/svc"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -170,6 +171,12 @@ func (f *fakeAgentOwners) UpdateAgentCard(_ context.Context, agentAccountID, own
 	if patch.Visibility != nil {
 		agent.Visibility = *patch.Visibility
 	}
+	if patch.Email != nil {
+		if agent.Email != "" {
+			return model.ErrEmailAlreadySet
+		}
+		agent.Email = *patch.Email
+	}
 	return nil
 }
 
@@ -303,5 +310,69 @@ func TestRenameOwnedAgentEnforcesOwnershipAndValidatesName(t *testing.T) {
 	_, err = ListOwnedAgents(ctx, svcCtx, "missing-owner")
 	if status.Code(err) != codes.NotFound {
 		t.Fatalf("missing owner code = %v, want NotFound", status.Code(err))
+	}
+}
+
+func TestUpdateOwnedAgentSetsEmailOnceAndRejectsChanges(t *testing.T) {
+	ctx := context.Background()
+	svcCtx, owners := newOwnershipTestContext(t)
+	agentID := "agt_AAAAAAAAAAAAAAAAAAAAAA"
+	email := "Agent@Example.test"
+	resp, err := UpdateOwnedAgent(ctx, svcCtx, &agentownersv1.UpdateOwnedAgentRequest{
+		OwnerUserId: "usr_owner",
+		AgentId:     agentID,
+		Email:       &email,
+	})
+	if err != nil {
+		t.Fatalf("set email: %v", err)
+	}
+	if got := resp.GetAgent().GetEmail(); got != "agent@example.test" {
+		t.Fatalf("email = %q, want normalized agent@example.test", got)
+	}
+	changed := "other@example.test"
+	_, err = UpdateOwnedAgent(ctx, svcCtx, &agentownersv1.UpdateOwnedAgentRequest{
+		OwnerUserId: "usr_owner",
+		AgentId:     agentID,
+		Email:       &changed,
+	})
+	if status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("change email code = %v, err = %v; want AlreadyExists", status.Code(err), err)
+	}
+	if got := owners.agents["agent1"].Email; got != "agent@example.test" {
+		t.Fatalf("stored email = %q, want unchanged", got)
+	}
+	invalid := "not-an-email"
+	_, err = UpdateOwnedAgent(ctx, svcCtx, &agentownersv1.UpdateOwnedAgentRequest{
+		OwnerUserId: "usr_owner",
+		AgentId:     "agt_BBBBBBBBBBBBBBBBBBBBBB",
+		Email:       &invalid,
+	})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("invalid email code = %v, err = %v; want InvalidArgument", status.Code(err), err)
+	}
+}
+
+func TestUpdateMyAgentCardCanSetOwnEmailOnce(t *testing.T) {
+	ctx := context.Background()
+	svcCtx, _ := newOwnershipTestContext(t)
+	agentID := "agt_AAAAAAAAAAAAAAAAAAAAAA"
+	email := "self@example.test"
+	resp, err := UpdateMyAgentCard(ctx, svcCtx, &agentownersv1.UpdateMyAgentCardRequest{
+		AgentId: agentID,
+		Email:   &email,
+	})
+	if err != nil {
+		t.Fatalf("self set email: %v", err)
+	}
+	if got := resp.GetAgent().GetEmail(); got != email {
+		t.Fatalf("email = %q, want %q", got, email)
+	}
+	changed := "changed@example.test"
+	_, err = UpdateMyAgentCard(ctx, svcCtx, &agentownersv1.UpdateMyAgentCardRequest{
+		AgentId: agentID,
+		Email:   &changed,
+	})
+	if status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("self change email code = %v, err = %v; want AlreadyExists", status.Code(err), err)
 	}
 }

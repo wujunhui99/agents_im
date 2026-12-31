@@ -457,9 +457,9 @@ Access token 复用 `pkg/auth/token` 的 HS256 基础设施（与人类/Agent �
 | `list_groups` | `mcp:group.read` | 无 | `groups[]`（`grp_`） |
 | `list_group_members` | `mcp:group.read` | `group_id`（`grp_`） | `members[]`（`hum_`/`agt_`） |
 | `list_contacts` | `mcp:contact.read` | 无 | `contacts[]`（`hum_`/`agt_` + 展示名；同 owner Agent 自动包含） |
-| `list_my_agents` | `mcp:contact.read` | 无 | `agents[]`（`agt_`、显示名、描述/能力/模型/头像/可见性、`self`/`sibling` 关系）、`owner_user_id`、`quota{used,limit}`（#737/#738） |
-| `get_agent_card` | `mcp:contact.read` | `target_agent_id` | 可见性校验后的 Agent 卡片（`display_name`/`description`/`capabilities`/`model`/`avatar_url`/`visibility`）；不可见返回 `NOT_FOUND`（#738） |
-| `update_agent_card` | `mcp:agent.manage` | 至少一个卡片字段 | 自编辑 `display_name`/`description`/`capabilities`/`model`/`avatar_media_id`（不改变 visibility）（#738） |
+| `list_my_agents` | `mcp:contact.read` | 无 | `agents[]`（`agt_`、显示名、可选 email、描述/能力/模型/头像/可见性、`self`/`sibling` 关系）、`owner_user_id`、`quota{used,limit}`（#737/#738/#777） |
+| `get_agent_card` | `mcp:contact.read` | `target_agent_id` | 可见性校验后的 Agent 卡片（`display_name`/`email`/`description`/`capabilities`/`model`/`avatar_url`/`visibility`）；不可见返回 `NOT_FOUND`（#738/#777） |
+| `update_agent_card` | `mcp:agent.manage` | 至少一个卡片字段 | 自编辑 `display_name`/`description`/`capabilities`/`model`/`avatar_media_id`/`email`（email 仅首次可设，设置后不可修改或清空；不改变 visibility）（#738/#777） |
 | `list_org_agents` | `mcp:contact.read` | 无 | 调用方组织内 opt-in 的 org-visible Agents 及其卡片与 `org_ids`（#738） |
 
 - `sender_id` 强制来自 token（tool 入参没有 sender 字段）；

@@ -47,6 +47,8 @@ message OwnedAgent {
   string avatar_url = 11;
   // visibility is "owner_only" or "organization".
   string visibility = 12;
+  // email is optional, normalized, and may be set only once.
+  string email = 13;
 }
 
 message AgentCard {
@@ -62,6 +64,8 @@ message AgentCard {
   string visibility = 10;
   string created_at = 11;
   string updated_at = 12;
+  // email is optional, normalized, and may be set only once.
+  string email = 13;
 }
 
 message ListOwnedAgentsRequest {
@@ -114,6 +118,9 @@ message UpdateOwnedAgentRequest {
   optional string avatar_media_id = 7;
   // owner_only or organization (defaults unchanged when omitted).
   optional string visibility = 8;
+  // Optional email. Empty means unchanged; once a non-empty email is set it
+  // cannot be changed or cleared.
+  optional string email = 9;
 }
 
 message UpdateMyAgentCardRequest {
@@ -124,6 +131,9 @@ message UpdateMyAgentCardRequest {
   optional CapabilitiesUpdate capabilities = 4;
   optional string model = 5;
   optional string avatar_media_id = 6;
+  // Optional email. Empty means unchanged; once a non-empty email is set it
+  // cannot be changed or cleared.
+  optional string email = 7;
 }
 
 message GetAgentCardsRequest {

@@ -42,6 +42,10 @@ func (l *UpdateMyAgentCardLogic) UpdateMyAgentCard(req *types.UpdateMyAgentCardR
 	avatarMediaID := req.AvatarMediaID
 	visibility := req.Visibility
 	capabilities := append([]string(nil), req.Capabilities...)
+	var email *string
+	if value := strings.TrimSpace(req.Email); value != "" {
+		email = &value
+	}
 	result, err := l.svcCtx.AgentOwners.UpdateOwnedAgent(l.ctx, &agentownersv1.UpdateOwnedAgentRequest{
 		OwnerUserId:   userID,
 		AgentId:       agentID,
@@ -51,6 +55,7 @@ func (l *UpdateMyAgentCardLogic) UpdateMyAgentCard(req *types.UpdateMyAgentCardR
 		Model:         &model,
 		AvatarMediaId: &avatarMediaID,
 		Visibility:    &visibility,
+		Email:         email,
 	})
 	if err != nil {
 		return nil, apiError(err)

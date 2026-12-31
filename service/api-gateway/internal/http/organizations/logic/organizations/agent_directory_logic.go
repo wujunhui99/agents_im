@@ -74,6 +74,7 @@ func (l *ListOrganizationAgentsLogic) ListOrganizationAgents(req *types.ListOrga
 		if card := cards[item.GetAgentId()]; card != nil {
 			agent.DisplayName = card.GetDisplayName()
 			agent.Name = card.GetName()
+			agent.Email = card.GetEmail()
 			agent.Description = card.GetDescription()
 			capabilities := append([]string(nil), card.GetCapabilities()...)
 			if capabilities == nil {

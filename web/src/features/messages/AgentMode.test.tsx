@@ -166,7 +166,7 @@ describe('Human / Agent chat mode switch', () => {
     await user.click(screen.getByRole('button', { name: 'Agent' }));
 
     expect(pairedAgentApi.getPairedAgent).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText(/配对 Agent：Alice Agent/)).toBeInTheDocument();
+    expect(await screen.findByText(/Agent：Alice Agent/)).toBeInTheDocument();
     expect(agentApi.getConversationSeqs).toHaveBeenCalledWith([]);
     const conversationButton = await screen.findByRole('button', { name: /hum_2/ });
     expect(within(conversationButton).getByText('Human')).toBeInTheDocument();
@@ -215,7 +215,7 @@ describe('Human / Agent chat mode switch', () => {
     expect(within(sentRow).getByText('Human')).toBeInTheDocument();
   });
 
-  it('shows an explicit no-paired-Agent state and disables Agent chat when no paired Agent exists', async () => {
+  it('shows an explicit no-Agent state and disables Agent chat when no owned Agent exists', async () => {
     const user = userEvent.setup();
     const agentApi = createAgentApi();
     const pairedAgentApi: PairedAgentApi = { getPairedAgent: vi.fn(async () => null) };
@@ -224,9 +224,9 @@ describe('Human / Agent chat mode switch', () => {
     await screen.findByText('暂无会话');
     await user.click(screen.getByRole('button', { name: 'Agent' }));
 
-    expect(await screen.findByText('尚未配对 Agent')).toBeInTheDocument();
+    expect(await screen.findByText('尚未获得 Agent')).toBeInTheDocument();
     expect(screen.getByText('Agent 模式不可用')).toBeInTheDocument();
-    expect(screen.getByText(/当前账号还没有配对的 Agent/)).toBeInTheDocument();
+    expect(screen.getByText(/当前账号还没有 Agent/)).toBeInTheDocument();
     expect(agentApi.getConversationSeqs).not.toHaveBeenCalled();
     expect(screen.queryByRole('textbox', { name: '输入消息' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '发送' })).not.toBeInTheDocument();
@@ -247,12 +247,12 @@ describe('Human / Agent chat mode switch', () => {
 
     await screen.findByText('暂无会话');
     await user.click(screen.getByRole('button', { name: 'Agent' }));
-    expect(await screen.findByText('正在查找配对的 Agent…')).toBeInTheDocument();
+    expect(await screen.findByText('正在查找你的 Agent…')).toBeInTheDocument();
 
     await act(async () => {
       resolveAgent(null);
     });
-    expect(await screen.findByText('尚未配对 Agent')).toBeInTheDocument();
+    expect(await screen.findByText('尚未获得 Agent')).toBeInTheDocument();
   });
 
   it('shows a retryable error when the paired-Agent lookup fails', async () => {
@@ -267,10 +267,10 @@ describe('Human / Agent chat mode switch', () => {
     await screen.findByText('暂无会话');
     await user.click(screen.getByRole('button', { name: 'Agent' }));
 
-    expect(await screen.findByText('加载配对 Agent 失败')).toBeInTheDocument();
+    expect(await screen.findByText('加载 Agent 失败')).toBeInTheDocument();
     expect(screen.getByText('network down')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '重试' }));
-    expect(await screen.findByText(/配对 Agent：Alice Agent/)).toBeInTheDocument();
+    expect(await screen.findByText(/Agent：Alice Agent/)).toBeInTheDocument();
   });
 
   it('keeps the human WebSocket connection only while Human mode is active', async () => {
@@ -289,7 +289,7 @@ describe('Human / Agent chat mode switch', () => {
     await waitFor(() => expect(sockets).toHaveLength(1));
 
     await user.click(screen.getByRole('button', { name: 'Agent' }));
-    await screen.findByText('尚未配对 Agent');
+    await screen.findByText('尚未获得 Agent');
     expect(sockets).toHaveLength(1);
     expect(sockets[0].readyState).toBe(3);
 
