@@ -12,12 +12,18 @@ const BOB_PUBLIC_ID = 'hum_BBBBBBBBBBBBBBBBBBBBBB';
 const ALICE_CONVERSATION_ID = `single:${ALICE_PUBLIC_ID}:${BOB_PUBLIC_ID}`;
 const GROUP_CONVERSATION_ID = 'group:grp_CCCCCCCCCCCCCCCCCCCCCC';
 
+const dashboardDailyNewHumanUsers = Array.from({ length: 30 }, (_, index) => ({
+  date: new Date(Date.UTC(2026, 11, 1) + index * 86_400_000).toISOString().slice(0, 10),
+  count: 2,
+}));
+
 const dashboard: AdminDashboard = {
   totals: {
     users: 3,
     conversations: 2,
     messages: 4,
   },
+  dailyNewHumanUsers: dashboardDailyNewHumanUsers,
   recentConversations: [
     {
       conversationId: ALICE_CONVERSATION_ID,
@@ -334,10 +340,40 @@ describe('AdminConsole', () => {
     expect(screen.queryByRole('button', { name: 'Observability' })).not.toBeInTheDocument();
     expect(screen.queryByText('LLM Traces')).not.toBeInTheDocument();
     expect(screen.queryByText('Failed AI runs')).not.toBeInTheDocument();
-    expect(screen.getByText('Total users')).toBeInTheDocument();
+    expect(screen.getByText('Total users (human)')).toBeInTheDocument();
     expect(screen.getByText('3')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Daily new users' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Human accounts only (agents excluded), by calendar day in Asia/Shanghai (UTC+8).'),
+    ).toBeInTheDocument();
     expect(await screen.findByRole('table', { name: 'Recent conversations' })).toBeInTheDocument();
     expect(screen.getByText(ALICE_CONVERSATION_ID)).toBeInTheDocument();
+  });
+
+  it('shows daily new human users and switches the chart range', async () => {
+    const user = userEvent.setup();
+    render(<AdminConsole adminApi={createAdminApi()} />);
+
+    const chart = await screen.findByRole('list', { name: 'Daily new human users bar chart' });
+    expect(within(chart).getAllByRole('img')).toHaveLength(14);
+    const todayStat = screen.getByText('New today').closest('div');
+    const rangeStat = screen.getByText('Range total').closest('div');
+    expect(todayStat).not.toBeNull();
+    expect(rangeStat).not.toBeNull();
+    expect(within(todayStat as HTMLElement).getByText('2')).toBeInTheDocument();
+    expect(within(rangeStat as HTMLElement).getByText('28')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '7 days' }));
+    expect(within(chart).getAllByRole('img')).toHaveLength(7);
+    expect(within(rangeStat as HTMLElement).getByText('14')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '7 days' })).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(screen.getByRole('button', { name: '30 days' }));
+    expect(within(chart).getAllByRole('img')).toHaveLength(30);
+    expect(within(rangeStat as HTMLElement).getByText('60')).toBeInTheDocument();
+    expect(
+      within(chart).getByRole('img', { name: `${dashboardDailyNewHumanUsers[29].date}: 2 new users` }),
+    ).toBeInTheDocument();
   });
 
   it('formats dashboard totals with Intl thousands separators', async () => {
@@ -738,7 +774,7 @@ describe('AdminConsole Agent Mail', () => {
 
     expect(await screen.findByText('Could not load Agent Mail: mail BFF unavailable')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Dashboard' }));
-    expect(await screen.findByText('Total users')).toBeInTheDocument();
+    expect(await screen.findByText('Total users (human)')).toBeInTheDocument();
   });
 
   it('opens the Agent Mail view directly for the /admin/mail SPA route', async () => {

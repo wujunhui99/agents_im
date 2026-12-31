@@ -43,6 +43,7 @@ function dashboardResponse() {
     message: 'ok',
     data: {
       totals: { users: 1, conversations: 0, messages: 0 },
+      dailyNewHumanUsers: [],
       recentConversations: [],
     },
   });
