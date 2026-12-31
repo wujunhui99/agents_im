@@ -35,7 +35,7 @@ Two cookie-backed endpoints on api-gateway complete the contract:
 
 | Method | Path | Auth | Behavior |
 | --- | --- | --- | --- |
-| `GET` | `/auth/session` | public (cookie itself is the credential) | Validates the cookie JWT signature + active Redis jti session + human account type, hydrates the profile through identity-rpc, and returns the same `data` shape as `/auth/login` including the token and `expires_at`. Missing/invalid cookies answer 401 and clear the shared cookies. |
+| `GET` | `/auth/session` | public (cookie or explicit Bearer session token is the credential) | Validates the JWT signature + active Redis jti session + human account type, hydrates the profile through identity-rpc, and returns the same `data` shape as `/auth/login` including the token and `expires_at`. With the cookie path, missing/invalid cookies answer 401 and clear the shared cookies. An explicit `Authorization: Bearer <session token>` takes precedence and, when valid, writes the shared session + hint cookies so a browser with a localStorage-only session can repair its shared cookie. |
 | `POST` | `/auth/logout` | public + same-origin guard | Reads the Bearer token or shared cookie, overwrites the active `(user, device)` jti with a random revoked value (only if the presented token is the currently active one), and clears both shared-domain and host-only session/hint cookies. Idempotent: a missing or already-stale token still clears the cookie and answers 200. Cross-origin `Origin` or non-same-origin `Sec-Fetch-Site` is rejected with 403. |
 
 Both SPAs keep their existing Bearer-token BFF calls and localStorage session
@@ -56,6 +56,14 @@ the OAuth flow already used `web`. On mount/focus/visibility/30-second poll:
 The server-side jti overwrite means all existing JWT/session protections still
 apply on HTTP and WebSocket; the positive session cache may accept a revoked
 jti for up to its configured 2 s (capped 3 s) window.
+
+When `/login?return_to=/oauth/authorize...` already has a localStorage session,
+the SPA calls `GET /auth/session` with that token before navigating back to
+`/oauth/authorize`. It only returns when the shared-session hint cookie is
+present after the sync; if the sync fails or the browser refuses the cookie, it
+renders the normal login form instead of bouncing between `/login` and
+`/oauth/authorize`. This prevents the redirect loop previously shown as a stuck
+loading page.
 
 `GET /auth/session` and `POST /auth/logout` are routed through the existing
 gateway route table in both `deploy/k8s/routes.yaml` and

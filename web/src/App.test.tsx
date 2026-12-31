@@ -173,6 +173,7 @@ describe('Auth flow', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    document.cookie = 'agents_im_sso=; Max-Age=0; path=/';
     fetchMock.mockReset();
     vi.mocked(navigateBackAfterLogin).mockReset();
     vi.stubGlobal('fetch', fetchMock);
@@ -182,6 +183,7 @@ describe('Auth flow', () => {
     vi.unstubAllGlobals();
     localStorage.clear();
     sessionStorage.clear();
+    document.cookie = 'agents_im_sso=; Max-Age=0; path=/';
     removeInstalledStyles();
     resetTestLocation();
   });
@@ -201,6 +203,7 @@ describe('Auth flow', () => {
         );
       }
       if (path === '/auth/login/with-email-code' && method === 'POST') {
+        document.cookie = 'agents_im_sso=1; path=/';
         return Promise.resolve(
           jsonResponse({
             code: 'OK',
@@ -268,6 +271,7 @@ describe('Auth flow', () => {
       const path = fetchPath(input);
       const method = fetchMethod(init);
       if (path === '/auth/login/with-email-code' && method === 'POST') {
+        document.cookie = 'agents_im_sso=1; path=/';
         return Promise.resolve(
           jsonResponse({
             code: 'OK',
@@ -297,16 +301,93 @@ describe('Auth flow', () => {
     });
   });
 
-  it('returns an already signed-in browser from /login to the OAuth authorize page', async () => {
+  it('syncs the shared cookie before returning an already signed-in browser to the OAuth authorize page', async () => {
     const authorize = 'https://agtim.io/oauth/authorize?client_id=mcp_1&state=s1';
     setTestLocation(`https://agtim.io/login?return_to=${encodeURIComponent(authorize)}`);
     storeSession();
     vi.mocked(navigateBackAfterLogin).mockReturnValue('/oauth/authorize?client_id=mcp_1&state=s1');
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      if (fetchPath(input) === '/auth/session') {
+        document.cookie = 'agents_im_sso=1; path=/';
+        return Promise.resolve(
+          jsonResponse({
+            code: 'OK',
+            message: 'ok',
+            data: {
+              user_id: '1001',
+              email: 'alice@example.test',
+              display_name: 'Alice Chen',
+              token: 'test-token',
+              expires_at: '2099-01-01T00:00:00Z',
+            },
+          }),
+        );
+      }
+      return Promise.resolve(emptySeqsResponse());
+    });
 
     render(<App />);
 
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/auth/session',
+        expect.objectContaining({
+          method: 'GET',
+          headers: expect.objectContaining({ Authorization: 'Bearer test-token' }),
+        }),
+      ),
+    );
     await waitFor(() => expect(navigateBackAfterLogin).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('tab', { name: /消息/i })).not.toBeInTheDocument();
+  });
+
+  it('shows the login form instead of redirecting when shared-cookie sync fails', async () => {
+    const authorize = 'https://agtim.io/oauth/authorize?client_id=mcp_1&state=s1';
+    setTestLocation(`https://agtim.io/login?return_to=${encodeURIComponent(authorize)}`);
+    storeSession();
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      if (fetchPath(input) === '/auth/session') {
+        return Promise.resolve(
+          new Response(JSON.stringify({ code: 'UNAUTHENTICATED', message: 'token session is not active', data: null }), {
+            status: 401,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      }
+      return Promise.resolve(emptySeqsResponse());
+    });
+
+    render(<App />);
+
+    expect(await screen.findByLabelText('邮箱')).toBeInTheDocument();
+    expect(navigateBackAfterLogin).not.toHaveBeenCalled();
+    expect(screen.queryByRole('tab', { name: /消息/i })).not.toBeInTheDocument();
+  });
+
+  it('does not redirect when the shared-session hint cookie is absent after sync', async () => {
+    const authorize = 'https://agtim.io/oauth/authorize?client_id=mcp_1&state=s1';
+    setTestLocation(`https://agtim.io/login?return_to=${encodeURIComponent(authorize)}`);
+    storeSession();
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(
+        jsonResponse({
+          code: 'OK',
+          message: 'ok',
+          data: {
+            user_id: '1001',
+            email: 'alice@example.test',
+            display_name: 'Alice Chen',
+            token: 'test-token',
+            expires_at: '2099-01-01T00:00:00Z',
+          },
+        }),
+      ),
+    );
+
+    render(<App />);
+
+    expect(await screen.findByLabelText('邮箱')).toBeInTheDocument();
+    expect(navigateBackAfterLogin).not.toHaveBeenCalled();
   });
 
   it('remembers the OAuth authorize target before starting Google/GitHub login', async () => {

@@ -198,3 +198,46 @@ func containsClearedCookie(cookies []*http.Cookie, name, domain string) bool {
 	}
 	return false
 }
+
+func TestSessionHandlerSyncsSharedCookieFromBearerSession(t *testing.T) {
+	t.Setenv("SSO_COOKIE_DOMAIN", "agtim.io")
+	manager := &fakeSessionManager{claims: token.Claims{
+		UserID:       "1001",
+		PublicUserID: "hum_PUBLIC00000000000000A",
+		AccountType:  "human",
+		ExpiresAt:    time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC),
+	}}
+	profiles := &fakeProfileLoader{user: &userclient.UserEntity{
+		UserId:       "1001",
+		PublicUserId: "hum_PUBLIC00000000000000A",
+		Email:        "owner@example.com",
+		DisplayName:  "Owner",
+		AccountType:  "user",
+	}}
+	req := httptest.NewRequest(http.MethodGet, "/auth/session", nil)
+	req.Header.Set("Authorization", "Bearer local-session-token")
+	// A stale cookie must not prevent a valid explicit bearer session from
+	// repairing the shared cookies.
+	req.AddCookie(&http.Cookie{Name: gatewayauth.HumanSessionCookieName, Value: "stale-token"})
+	rec := httptest.NewRecorder()
+	SessionHandler(sessionSvcCtx(manager, profiles)).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var sessionCookie, hintCookie *http.Cookie
+	for _, cookie := range rec.Result().Cookies() {
+		switch cookie.Name {
+		case gatewayauth.HumanSessionCookieName:
+			sessionCookie = cookie
+		case gatewayauth.HumanSessionHintCookieName:
+			hintCookie = cookie
+		}
+	}
+	if sessionCookie == nil || sessionCookie.Value != "local-session-token" || !sessionCookie.HttpOnly || !sessionCookie.Secure || sessionCookie.Domain != "agtim.io" || sessionCookie.MaxAge <= 0 {
+		t.Fatalf("session cookie = %+v", sessionCookie)
+	}
+	if hintCookie == nil || hintCookie.Value != "1" || hintCookie.Domain != "agtim.io" {
+		t.Fatalf("hint cookie = %+v", hintCookie)
+	}
+}
