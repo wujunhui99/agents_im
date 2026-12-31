@@ -59,7 +59,8 @@ npm run build      # 产物在 dist/，入口 index.html
 `agent-mail.html`、`faq.html`、`mcp-email.html` 为英文静态页（`lang="en"`），与法律页共用
 `legal.css` 与一致的顶部导航/页脚，并分别带 FAQPage / TechArticle / BreadcrumbList JSON-LD；
 法律与定价页保持无脚本，仅新增指向新页面的导航/页脚链接。所有对外文案只描述已实现能力：
-收件（inbound）邮箱、MCP/REST 读取、组织只读共享、2 个免费邮箱与额外容量年付规则；明确说明
+收件（inbound）邮箱、MCP/REST 读取、组织只读共享、3 个免费邮箱（按后缀分配：`@agtsi.xyz`、
+`@agenticim.xyz`、`@agtrsi.xyz` 各 1 个；`@agtim.io` 与同后缀额外邮箱需付费容量）与额外容量年付规则；明确说明
 外发/回复/转发与附件下载尚未实现，不宣称未验证的配额或支付状态。
 
 ## 认证与安全

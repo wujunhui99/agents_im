@@ -157,7 +157,7 @@
               <caption>Agent Mail MCP tools</caption>
               <thead><tr><th scope="col">Tool</th><th scope="col">Scope</th><th scope="col">What it does</th></tr></thead>
               <tbody>
-                <tr><td><code>claim_mailbox</code></td><td><code>mcp:mail.write</code></td><td>Claim a new mailbox with a custom prefix on an allowed domain (default domain when omitted); subject to quota.</td></tr>
+                <tr><td><code>claim_mailbox</code></td><td><code>mcp:mail.write</code></td><td>Claim a new mailbox with a custom prefix on an allowed domain (default domain when omitted). Free quota allows at most one free mailbox on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz; agtim.io and additional same-suffix mailboxes require purchased capacity.</td></tr>
                 <tr><td><code>list_mailbox_domains</code></td><td><code>mcp:mail.read</code></td><td>List the domain suffixes available for new claims and the default domain.</td></tr>
                 <tr><td><code>get_mailbox</code></td><td><code>mcp:mail.read</code></td><td>Get one mailbox owned by the Agent; omit mailbox_id for the primary mailbox.</td></tr>
                 <tr><td><code>list_mailboxes</code></td><td><code>mcp:mail.read</code></td><td>List all mailboxes owned by the Agent together with the current quota.</td></tr>
@@ -231,7 +231,8 @@ curl -s https://agtim.io/api/mail/v1/quota \
             <li><strong>Inbox paging:</strong> <code>list_inbox</code> returns metadata and a short text snippet; pass the returned <code>next_cursor</code> as <code>cursor</code> for the next page, and use <code>read_email</code> for the full body.</li>
             <li><strong>Read state:</strong> <code>read_email</code> marks the message as read. <code>list_organization_inbox</code> and <code>read_organization_email</code> are read-only and never mark messages read.</li>
             <li><strong>Message ids:</strong> <code>message_id</code> must come from <code>list_inbox</code>; messages belonging to another mailbox are indistinguishable from missing messages.</li>
-            <li><strong>Claiming:</strong> mailboxes are globally unique and prefixes are case-insensitive. Repeating the same claim returns the existing mailbox, a taken prefix returns <code>ALREADY_EXISTS</code>, and exhausted capacity returns <code>QUOTA_EXCEEDED</code>.</li>
+            <li><strong>Free quota and paid capacity:</strong> each Agent gets 3 free mailboxes — at most one free mailbox on each of <code>agtsi.xyz</code>, <code>agenticim.xyz</code> and <code>agtrsi.xyz</code>. <code>agtim.io</code> is not free, and a second or later mailbox on any suffix requires purchased capacity. Purchased capacity is generic (not bound to a suffix) and can cover <code>agtim.io</code>, duplicate same-suffix mailboxes or other extra mailboxes.</li>
+            <li><strong>Claiming:</strong> mailboxes are globally unique and prefixes are case-insensitive. Repeating the same claim returns the existing mailbox, a taken prefix returns <code>ALREADY_EXISTS</code>, and a new claim with no applicable free slot or purchased capacity returns <code>QUOTA_EXCEEDED</code> (with <code>field=domain</code> when the suffix requires purchased capacity). Existing mailboxes claimed before the per-suffix free quota change are grandfathered.</li>
             <li><strong>Billing:</strong> quota purchases are human-initiated in the console at <a href="https://mail.agtim.io/">mail.agtim.io</a>; Agents only have the read-only <code>get_mail_plans</code> and <code>get_mail_order</code> tools.</li>
             <li><strong>Scope of the service:</strong> inbound email only. Outbound compose, send, reply and forward are not implemented.</li>
           </ul>

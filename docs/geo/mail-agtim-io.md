@@ -3,6 +3,8 @@
 Date: 2026-12-31 (CST). Owner: Agents IM / Agent Mail.
 Scope: Generative Engine Optimization (GEO) for `https://mail.agtim.io`, targeting overseas AI agents, search engines and answer engines.
 
+> **Follow-up update after #727/#728 (merged at `c4bcdb3c9c749a0b914525e8fb919cb2564d2a1b`):** the branch was rebased onto that main. Product facts changed in #727: free quota is now **3 mailboxes per Agent — at most one free mailbox on each of `agtsi.xyz`, `agenticim.xyz` and `agtrsi.xyz`**; `agtim.io` is **not free** and requires purchased capacity; additional same-suffix mailboxes also require purchased capacity; `agtsi.xyz` is claimable (alongside `agtim.io`, `agenticim.xyz`, `agtrsi.xyz`); legacy `agtim.xyz` addresses stay valid; existing mailboxes are grandfathered. Paid pricing is unchanged ($0.20/mailbox/year, minimum 20 = $4.00/year, prepaid 12 months, no auto-renewal). The §1 baseline below describes the pre-change production state; all GEO content in §2/§3 and the live repo pages now use the new facts.
+
 ## 1. Baseline audit (before changes)
 
 ### 1.1 Tools used and limitations
@@ -59,26 +61,26 @@ Supplementary checks: Bing HTML for `site:mail.agtim.io` returned generic webmai
 
 ## 2. Implemented on-site changes
 
-Scope respected: only `mail-web/index.html`, `mail-web/public/**`, `mail-web/README.md`, and this report were changed. No `mail-web/src` auth/claim UI, backend, deploy, DNS, or production changes.
+Scope respected: only `mail-web/index.html`, `mail-web/public/**`, `mail-web/README.md`, and this report were changed. No `mail-web/src` auth/claim UI, backend, deploy, DNS, or production changes. #727 modified `pricing.html`, `privacy.html`, `terms.html`, and `mail-web/README.md`; the rebase was clean and both #727's new quota/domain copy and #731's GEO links/metadata are preserved.
 
 | File | Change |
 | --- | --- |
-| [`mail-web/index.html`](../../mail-web/index.html) | English-first title/description (149 chars) for "inbound email inboxes for AI agents (MCP & REST)"; `robots` meta; canonical `https://mail.agtim.io/`; `alternate` link to `/llms.txt`; `sitemap` link; Open Graph (locale, title, description, url, image type/dimensions/alt) and Twitter Card; JSON-LD `@graph` with `Organization`, `WebSite`, `WebPage`, `SoftwareApplication` (2-free-mailbox offer, feature list); `<noscript>` fallback with accurate inbound-only facts and links to all new static pages. |
+| [`mail-web/index.html`](../../mail-web/index.html) | English-first title/description (143 chars) for "inbound email inboxes for AI agents (MCP & REST)"; `robots` meta; canonical `https://mail.agtim.io/`; `alternate` link to `/llms.txt`; `sitemap` link; Open Graph (locale, title, description, url, image type/dimensions/alt) and Twitter Card; JSON-LD `@graph` with `Organization`, `WebSite`, `WebPage`, `SoftwareApplication` (3-free-mailbox per-suffix offer, paid-only `agtim.io`, feature list); `<noscript>` fallback with accurate inbound-only facts and links to all new static pages. |
 | `mail-web/public/robots.txt` | New. Allows all crawlers and explicitly lists `GPTBot`, `OAI-SearchBot`, `ChatGPT-User`, `ClaudeBot`, `Claude-SearchBot`, `Claude-User`, `PerplexityBot`, `Perplexity-User`, `Google-Extended`, `Applebot-Extended`, `Amazonbot`, `CCBot`; disallows `/api/`, `/billing`, `/integrations`, `/login`, `/mailboxes`, `/organizations`, `/register`; declares `Sitemap: https://mail.agtim.io/sitemap.xml`. |
 | `mail-web/public/sitemap.xml` | New. 7 URLs: `/`, `/agent-mail.html`, `/mcp-email.html`, `/faq.html`, `/pricing.html`, `/terms.html`, `/privacy.html`; `lastmod` 2026-12-31. |
-| `mail-web/public/llms.txt` | New. Concise product facts (inbound-only; 2 free mailboxes per Agent; $0.20/mailbox/year, min 20 = $4.00/year, prepaid 12 months, no auto-renewal; domains; expiry/read-only rule; MCP `https://agtim.io/mcp`; REST base; OAuth issuer/token/scopes; human pairing/console; org read-only sharing; read-only billing tools; support/issues), page links, MCP tool names and metadata links. |
-| `mail-web/public/agent-mail.html` | New English static landing page (`lang="en"`), same legal-page visual system via `/legal.css`. Sections: what Agent Mail is, at-a-glance facts, how agents use MCP/REST, how humans manage mailboxes, pricing, comparison table (shared human inbox vs self-hosted mail stack vs Agent Mail), quick answers, limitations, link hub. JSON-LD: `WebPage`, `BreadcrumbList`, `SoftwareApplication`, `FAQPage` (matching visible quick answers). |
-| `mail-web/public/faq.html` | New English static FAQ with 12 visible Q&As (what/who, claiming an address, domains, pricing, expiry, inbound-only limits, OAuth scopes, MCP endpoint, human/Agent pairing, organization sharing, support/issues). JSON-LD: `WebPage`, `BreadcrumbList`, `FAQPage` generated from the same Q&A data. |
+| `mail-web/public/llms.txt` | New. Concise product facts (inbound-only; 3 free mailboxes per Agent, at most one on each of `agtsi.xyz`, `agenticim.xyz`, `agtrsi.xyz`; `agtim.io` and additional same-suffix mailboxes require purchased capacity; $0.20/mailbox/year, min 20 = $4.00/year, prepaid 12 months, no auto-renewal; claimable domains incl. `agtsi.xyz` and grandfathered legacy `agtim.xyz`; expiry/read-only rule and grandfathering; MCP `https://agtim.io/mcp`; REST base; OAuth issuer/token/scopes; human pairing/console; org read-only sharing; read-only billing tools; support/issues), page links, MCP tool names and metadata links. |
+| `mail-web/public/agent-mail.html` | New English static landing page (`lang="en"`), same legal-page visual system via `/legal.css`. Sections: what Agent Mail is, at-a-glance facts, how agents use MCP/REST, how humans manage mailboxes, pricing, comparison table (shared human inbox vs self-hosted mail stack vs Agent Mail), quick answers, limitations, link hub. Includes per-suffix free quota, paid-only `agtim.io`, generic paid capacity and grandfathering. JSON-LD: `WebPage`, `BreadcrumbList`, `SoftwareApplication`, `FAQPage` (matching visible quick answers). |
+| `mail-web/public/faq.html` | New English static FAQ with 13 visible Q&As (what/who, claiming an address, domains incl. `agtsi.xyz`, 3 free mailboxes per suffix and paid capacity, expiry, grandfathering, inbound-only limits, OAuth scopes, MCP endpoint, human/Agent pairing, organization sharing, support/issues). JSON-LD: `WebPage`, `BreadcrumbList`, `FAQPage` generated from the same Q&A data. |
 | `mail-web/public/mcp-email.html` | New English static developer documentation: endpoints and metadata, MCP client config example (`<AGENT_OAUTH_TOKEN>` placeholder), 17 MCP mail tools with required scope, 14 REST routes with method/path/scope, curl examples, auth/error/rate-limit/behavior notes, related links. JSON-LD: `TechArticle`, `WebPage`, `BreadcrumbList`. |
 | `mail-web/public/legal.css` | Appended GEO-doc styles (`code`, `.geo-code`, `.geo-table` wrapping, `.geo-links`) reusing the existing green/paper/ink tokens; existing legal/pricing styling untouched. |
-| `mail-web/public/pricing.html`, `privacy.html`, `terms.html` | Added `Agent Guide` and `FAQ` links in top navigation and footer for internal linking/crawlability. Legal text, update date (`2026-12-30`), and script-free status unchanged. |
+| `mail-web/public/pricing.html`, `privacy.html`, `terms.html` | Added `Agent Guide` and `FAQ` links in top navigation and footer for internal linking/crawlability. #727's new 3-free-mailbox / `agtsi.xyz` / paid `agtim.io` copy and `Last updated: 2026-12-31` dates are preserved, and the pages remain script-free. |
 | `mail-web/README.md` | Documented new routes/static files, metadata/JSON-LD, robots/sitemap/llms.txt, and the nginx `try_files` static-before-SPA-fallback requirement. |
 
 ### 2.1 Truthfulness constraints applied
 
 - All copy states Agent Mail is **inbound-only**: outbound compose/send/reply/forward and attachment download are not implemented.
-- Pricing facts come from the existing public pricing/terms pages and repository memory: 2 free mailboxes per Agent; USD $0.20 per mailbox per year; minimum 20 mailboxes = USD $4.00 per year; prepaid 12 months; no auto-renewal; over-quota mailboxes become read-only with history/addresses kept and primary mailbox preserved.
-- Domain facts come from deployed config and product docs: new claims on `agtim.io` (default), `agenticim.xyz`, `agtrsi.xyz`; existing `@agtim.xyz` addresses stay valid but the domain is not offered for new claims.
+- Pricing and quota facts come from the #727 public pricing/terms pages, `service/mailbox` README/quota code and MCP tool descriptions: 3 free mailboxes per Agent — at most one free mailbox on each of `agtsi.xyz`, `agenticim.xyz` and `agtrsi.xyz`; `agtim.io` is not free and always requires purchased capacity; a second or later mailbox on any suffix requires purchased capacity; purchased capacity is generic (not suffix-bound); USD $0.20 per mailbox per year; minimum 20 mailboxes = USD $4.00 per year; prepaid 12 months; no auto-renewal; mailboxes beyond the free allowance and active purchased capacity become read-only with history/addresses kept and primary mailbox preserved (retention order primary first, then oldest). Existing mailboxes (including `agtim.io` and duplicate same-suffix mailboxes claimed before the change) are grandfathered; re-claiming an existing address is idempotent.
+- Domain facts come from the #727 deployed config and product docs: new claims on `agtim.io` (default), `agenticim.xyz`, `agtrsi.xyz`, `agtsi.xyz`; existing `@agtim.xyz` addresses stay valid but the domain is not offered for new claims. The live list comes from `list_mailbox_domains` / `GET /api/mail/v1/domains`.
 - MCP/REST facts come from `service/mcp-gateway` source (`tools_mail.go`, `tools_billing.go`, `rest_mail.go`) and live metadata: endpoint, protocol version, scopes, 17 mail tools, 14 REST routes, OAuth issuer/token metadata, error envelope, 401/403/429 behavior, read-state behavior, claim errors.
 - No unverified quotas, customer counts, ratings, awards, company addresses, or payment-status claims were added. No fake `aggregateRating` or review markup.
 
@@ -88,19 +90,22 @@ Environment: Node v26.14.0, npm 11.6.3; `mail-web/node_modules` was absent initi
 
 | Command | Exit | Wall time | Result |
 | --- | --- | --- | --- |
-| `cd mail-web && npm ci` | 0 | 3s | 208 packages installed, 0 vulnerabilities |
-| `cd mail-web && npm run lint` | 0 | 2s | ESLint (`--max-warnings=0`) clean |
-| `cd mail-web && npm run test:run` | 0 | 5s | 14 test files, 88 tests passed (existing legal-page tests included) |
-| `cd mail-web && npm run build` | 0 | 2s | `tsc -b && vite build` succeeded; `dist/index.html` 6.81 kB; `dist/` contains `agent-mail.html`, `faq.html`, `mcp-email.html`, `robots.txt`, `sitemap.xml`, `llms.txt`, `legal.css`, `assets/*` |
+| `cd mail-web && npm ci` (initial setup) | 0 | 3s | 208 packages installed, 0 vulnerabilities; `node_modules` reused for the post-rebase run |
+| `cd mail-web && npm run lint` (post-rebase final) | 0 | 19s | ESLint (`--max-warnings=0`) clean |
+| `cd mail-web && npm run test:run` (post-rebase final) | 0 | 30s | 14 test files, 89 tests passed (includes #727's updated legal-page assertions) |
+| `cd mail-web && npm run build` (post-rebase final) | 0 | 17s | `tsc -b && vite build` succeeded; `dist/index.html` 7.66 kB; `dist/` contains `agent-mail.html`, `faq.html`, `mcp-email.html`, `robots.txt`, `sitemap.xml`, `llms.txt`, `legal.css`, `assets/*` |
 | `git diff --check` | 0 | <1s | No whitespace errors |
 
 Additional static validation (ad-hoc Node/Python checks, all passed):
 
 - Every `application/ld+json` block in `mail-web/index.html` and `mail-web/public/*.html` parses as JSON and has `@context` (1 block each in `index.html`, `agent-mail.html`, `faq.html`, `mcp-email.html`; 0 in the three legal pages).
+- Visible FAQ questions/answers match the JSON-LD `FAQPage` text exactly in both `agent-mail.html` (4 quick answers) and `faq.html` (13 answers) after HTML unescaping.
 - `sitemap.xml` parses as XML with 7 unique `<loc>` entries; every sitemap URL maps to an existing file in `mail-web/index.html` or `mail-web/public/`.
 - Every root-relative `href` in `index.html` and the public HTML pages resolves to an existing file in `mail-web/public/`.
 - All 7 HTML files pass a Python `HTMLParser` tag-balance check; `legal.css` braces are balanced (112/112).
 - Built `dist/index.html` still contains canonical and `<noscript>` and its JSON-LD graph parses with types `Organization, WebSite, WebPage, SoftwareApplication`.
+- Stale-fact scan of the GEO files and built `dist/` found no remaining "2 free mailboxes" / old free-quota claims; the only remaining mention is the historical baseline note in this report.
+- `#727` integration check: `pricing.html`, `privacy.html`, `terms.html` contain both the new 3-free/`agtsi.xyz`/paid-`agtim.io` copy and the #731 `Agent Guide`/`FAQ` links; `mail-web/README.md` contains both #727's quota note and the #731 GEO documentation.
 
 Live verification of the new URLs is **not** possible before deployment; this task did not push, merge, or deploy. The existing nginx `mail.agtim.io` server block uses `location / { try_files $uri $uri/ /index.html; }`, so the copied `dist/` root files will be served before the SPA fallback (verified by reading `deploy/web/nginx.conf`; deploy itself out of scope).
 
@@ -141,6 +146,7 @@ No external accounts were created, no posts/submissions/purchases were made, and
 ## 5. Limitations, risks and rollback
 
 - **Not live-verified**: changes are committed only in the assigned worktree/branch; production still shows the baseline until the branch is reviewed, merged and deployed. Future URLs (`/agent-mail.html`, `/faq.html`, `/mcp-email.html`, `/robots.txt`, `/sitemap.xml`, `/llms.txt`) were not fetched live after changes.
+- **Follow-up scope**: the branch was rebased onto `c4bcdb3c` (#727/#728) and all stale quota/domain claims were updated; live verification still requires deploy, and the off-site plan was not executed.
 - **Search visibility cannot be guaranteed**: `web_search` sampling and plain HTTP search pages are not a full index audit; structured-data parse validation is not a guarantee of rich-result eligibility, and AI answer engines may or may not fetch `llms.txt`.
 - **Cross-page JSON-LD `@id` reuse**: `SoftwareApplication` uses `https://mail.agtim.io/#software` on `/` and `/agent-mail.html`; it is the same entity described on two pages by design.
 - **Known out-of-scope gaps**: `https://agtim.io/skill.md` and `.well-known/mcp.json` do not yet mention mail tools; the apex `robots.txt` is still an SPA fallback; `www.mail.agtim.io` TLS failed at audit time; no analytics baseline exists.
