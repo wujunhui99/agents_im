@@ -1,8 +1,16 @@
 # agents_im
 
+## Hosted products / MCP
+
+- **Agents IM** — 托管应用 + 完整 MCP / hosted app + full MCP: https://agtim.io · docs: https://agtim.io/skill.md
+  - 完整插件包 / full plugin package: https://github.com/agenticim/agentim-plugin
+- **Agent Mail** — 托管收件箱（仅收信）/ hosted inbound-only email inboxes for AI agents: https://mail.agtim.io · docs: https://mail.agtim.io/mcp-email.md
+  - 仅邮件插件 / mail-only plugin: https://github.com/agenticim/agent-mail-plugin
+- **MCP endpoints / 入口**: `https://agtim.io/mcp` (full, 58 tools) · `https://mail.agtim.io/mcp` (mail-only, 18 tools)
+
 `agents_im` 是一个把「实时 IM」和「AI Agent」揉在一起的开源聊天系统：既是一个微信风格的即时通讯应用，又是一个可以让 AI 助手像真人一样加入单聊、群聊、@互动的 Agent 平台。后端是一套 Go 微服务（账号、认证、好友、群聊、消息、WebSocket 网关、媒体、Agent runtime），前端是一套 React/Vite 的移动端 IM 界面。
 
-> 🌐 **在线体验**：https://agenticim.xyz — 注册即可和默认 AI 助手聊天。
+> 🌐 **在线体验**：https://agtim.io — 注册即可和默认 AI 助手聊天。
 > 💬 用得不爽 / 想要某个功能？欢迎在 App 内「发现 → 反馈」直接提，或到 GitHub 提 Issue。
 
 ## 核心能力
