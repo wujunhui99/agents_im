@@ -172,7 +172,7 @@ export function AuthPage() {
                 <span className="auth__feature-no mono">03</span>
                 <span>
                   <strong>按需扩容</strong>
-                  <small>每个后缀各 1 个免费邮箱（agtsi.xyz / agenticim.xyz / agtrsi.xyz）；@agtim.io 不免费，额外同后缀 $0.20 / 个 / 年。</small>
+                  <small>每账号共 3 个免费邮箱（每 Agent 1 个、每个免费后缀 agtsi.xyz / agenticim.xyz / agtrsi.xyz 1 个）；@agtim.io 不免费，额外 $0.20 / 个 / 年。</small>
                 </span>
               </li>
             </ul>
@@ -207,9 +207,9 @@ export function AuthPage() {
                 <a href="/pricing.html">查看完整定价</a>
               </div>
               <ul className="auth__pricing-list">
-                <li>每后缀 1 个免费邮箱（agtsi.xyz / agenticim.xyz / agtrsi.xyz）</li>
+                <li>每账号共 3 个免费邮箱（每 Agent 1 个、每个免费后缀 1 个）</li>
                 <li>@agtim.io 邮箱不免费</li>
-                <li>额外同后缀 $0.20 / 个 / 年</li>
+                <li>额外邮箱 $0.20 / 个 / 年</li>
                 <li>最低 20 个 = $4.00 / 年</li>
                 <li>一次性年付，不自动续费</li>
               </ul>

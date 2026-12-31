@@ -38,9 +38,9 @@ describe('auth screen', () => {
     renderAppAt('/');
 
     expect(screen.getByRole('heading', { name: '公开定价' })).toBeInTheDocument();
-    expect(screen.getByText('每后缀 1 个免费邮箱（agtsi.xyz / agenticim.xyz / agtrsi.xyz）')).toBeInTheDocument();
+    expect(screen.getByText('每账号共 3 个免费邮箱（每 Agent 1 个、每个免费后缀 1 个）')).toBeInTheDocument();
     expect(screen.getByText('@agtim.io 邮箱不免费')).toBeInTheDocument();
-    expect(screen.getByText('额外同后缀 $0.20 / 个 / 年')).toBeInTheDocument();
+    expect(screen.getByText('额外邮箱 $0.20 / 个 / 年')).toBeInTheDocument();
     expect(screen.getByText('最低 20 个 = $4.00 / 年')).toBeInTheDocument();
     expect(screen.getByText('一次性年付，不自动续费')).toBeInTheDocument();
 

@@ -97,7 +97,7 @@ func (s *Service) CreateGrant(ctx context.Context, req GrantRequest) (GrantResul
 	if err != nil {
 		return GrantResult{}, err
 	}
-	if _, err := s.store.EnsureQuotaSubject(ctx, candidate.AgentID, s.freeQuota); err != nil {
+	if _, err := s.store.EnsureQuotaSubject(ctx, candidate.AgentID, s.freeQuota, ownedAgentFreeQuota); err != nil {
 		return GrantResult{}, fmt.Errorf("mailbox: ensure quota subject: %w", err)
 	}
 

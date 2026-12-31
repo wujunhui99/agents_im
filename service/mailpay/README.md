@@ -1,6 +1,6 @@
 # mailpay — paid extra mailbox seats
 
-`service/mailpay` 是一个独立的 Go 服务（默认监听 `:8790`），负责 **Agent 额外邮箱名额** 的下单、Waffo/Creem 托管支付、webhook 验签与履约。它只卖额外名额：每个 Agent 的 3 个免费邮箱（@agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 各 1 个；@agtim.io 与同后缀额外邮箱需付费容量）仍由 mailbox 服务管理，mailpay 不创建免费邮箱、不管理人类登录/授权，也不做订阅。
+`service/mailpay` 是一个独立的 Go 服务（默认监听 `:8790`），负责 **Agent 额外邮箱名额** 的下单、Waffo/Creem 托管支付、webhook 验签与履约。它只卖额外名额：免费邮箱仍由 mailbox 服务管理（issue #740：每个免费人类账号最多 3 个 owned Agent，共 3 个免费邮箱；每个 owned Agent 最多 1 个，且 @agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 每个免费后缀在账号的 owned Agents 中最多 1 个；@agtim.io 与超额邮箱需付费容量，付费容量按 Agent 归属），mailpay 不创建免费邮箱、不管理人类登录/授权，也不做订阅。
 
 关键约束：
 

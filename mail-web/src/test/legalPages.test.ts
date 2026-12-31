@@ -90,6 +90,7 @@ describe('public legal and pricing pages', () => {
     const required = [
       '服务条款',
       '3 个邮箱',
+      '每个 Agent 最多 1 个',
       '@agtsi.xyz',
       '每个免费后缀最多 1 个',
       '既有邮箱继续保留',
@@ -124,7 +125,8 @@ describe('public legal and pricing pages', () => {
   it('pricing page publishes the free allowance, price floor and examples', () => {
     const html = readPublicPage('pricing.html');
     const required = [
-      '3 个免费邮箱 / Agent',
+      '每账号共 3 个免费邮箱',
+      '每个 Agent 最多 1 个',
       '@agtsi.xyz',
       '每个免费后缀',
       '额外 $0.20 / 个 / 年',

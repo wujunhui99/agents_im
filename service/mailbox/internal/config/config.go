@@ -12,18 +12,22 @@ import (
 )
 
 const (
-	EnvAddr            = "MAILBOX_ADDR"
-	EnvDatabaseURL     = "DATABASE_URL"
-	EnvDomain          = "MAILBOX_DOMAIN"
-	EnvAllowedDomains  = "MAILBOX_ALLOWED_DOMAINS"
-	EnvDefaultDomain   = "MAILBOX_DEFAULT_DOMAIN"
-	EnvFreeQuota       = "MAILBOX_FREE_QUOTA"
-	EnvInternalToken   = "MAILBOX_INTERNAL_TOKEN"
-	EnvInboundSecret   = "MAILBOX_INBOUND_SECRET"
-	EnvGrantToken      = "MAILBOX_GRANT_TOKEN"
-	EnvMaxRawBytes     = "MAILBOX_MAX_RAW_BYTES"
-	DefaultAddr        = ":8091"
-	DefaultDomain      = "agtim.xyz"
+	EnvAddr           = "MAILBOX_ADDR"
+	EnvDatabaseURL    = "DATABASE_URL"
+	EnvDomain         = "MAILBOX_DOMAIN"
+	EnvAllowedDomains = "MAILBOX_ALLOWED_DOMAINS"
+	EnvDefaultDomain  = "MAILBOX_DEFAULT_DOMAIN"
+	EnvFreeQuota      = "MAILBOX_FREE_QUOTA"
+	EnvInternalToken  = "MAILBOX_INTERNAL_TOKEN"
+	EnvInboundSecret  = "MAILBOX_INBOUND_SECRET"
+	EnvGrantToken     = "MAILBOX_GRANT_TOKEN"
+	EnvMaxRawBytes    = "MAILBOX_MAX_RAW_BYTES"
+	DefaultAddr       = ":8091"
+	DefaultDomain     = "agtim.xyz"
+	// DefaultFreeQuota is the legacy per-Agent free mailbox base for
+	// ownerless/standalone Agents. Owned Agents use the fixed user-level pool
+	// rules (1 free mailbox per owned Agent, at most 3 free total per human
+	// owner, one per free suffix; issue #740).
 	DefaultFreeQuota   = 3
 	DefaultMaxRawBytes = int64(10 << 20) // 10 MiB
 )

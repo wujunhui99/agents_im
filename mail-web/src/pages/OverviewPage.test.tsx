@@ -56,7 +56,7 @@ describe('overview page', () => {
       '6',
     );
     expect(
-      screen.getByText('免费额度按后缀分配：@agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 各 1 个；@agtim.io 与同后缀额外邮箱使用已购买容量。'),
+      screen.getByText('免费额度按账号共享：每个免费账号最多 3 个免费邮箱，每个 Agent 最多 1 个，且 @agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 每个免费后缀最多 1 个；@agtim.io 与超额邮箱使用已购买容量。'),
     ).toBeInTheDocument();
 
     expect(screen.getByRole('link', { name: /领取邮箱/ })).toBeInTheDocument();

@@ -65,7 +65,7 @@ export function describeClaimError(error: unknown): string {
     return '网络连接失败，请检查网络后重试。';
   }
   if (code === 'QUOTA_EXCEEDED') {
-    return '邮箱额度不足或该后缀需要购买额度。每个 Agent 在 @agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 各可免费领取 1 个邮箱；@agtim.io 及同后缀额外邮箱需要购买容量。请前往 Billing 购买更多额度。';
+    return '邮箱额度不足或该免费额度已用完。每个免费账号最多 3 个免费邮箱，每个 Agent 最多 1 个，且 @agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 每个免费后缀最多 1 个；@agtim.io 及额外邮箱需要购买容量。请前往 Billing 购买更多额度。';
   }
   if (code === 'ALREADY_EXISTS') {
     return '这个邮箱前缀已被占用，请换一个前缀试试。';

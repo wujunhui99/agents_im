@@ -4,6 +4,8 @@ Date: 2026-12-31 (CST). Owner: Agents IM / Agent Mail.
 Scope: Generative Engine Optimization (GEO) for `https://mail.agtim.io`, targeting overseas AI agents, search engines and answer engines.
 
 > **Follow-up update after #727/#728 (merged at `c4bcdb3c9c749a0b914525e8fb919cb2564d2a1b`):** the branch was rebased onto that main. Product facts changed in #727: free quota is now **3 mailboxes per Agent — at most one free mailbox on each of `agtsi.xyz`, `agenticim.xyz` and `agtrsi.xyz`**; `agtim.io` is **not free** and requires purchased capacity; additional same-suffix mailboxes also require purchased capacity; `agtsi.xyz` is claimable (alongside `agtim.io`, `agenticim.xyz`, `agtrsi.xyz`); legacy `agtim.xyz` addresses stay valid; existing mailboxes are grandfathered. Paid pricing is unchanged ($0.20/mailbox/year, minimum 20 = $4.00/year, prepaid 12 months, no auto-renewal). The §1 baseline below describes the pre-change production state; all GEO content in §2/§3 and the live repo pages now use the new facts.
+>
+> **Superseded free rule (#740, 2026-12-31):** free allocation moved to a user-level pool — a free human owner (at most 3 owned Agents) gets at most **3 free mailboxes total**, at most 1 free mailbox per owned Agent, and at most 1 free mailbox on each of `agtsi.xyz`, `agenticim.xyz` and `agtrsi.xyz` across their owned Agents; `agtim.io` remains paid-only; extra mailboxes require purchased (per-Agent) capacity; existing mailboxes are grandfathered and ownerless Agents keep the legacy rule. The #727 details below are retained as historical audit context.
 
 ## 1. Baseline audit (before changes)
 
