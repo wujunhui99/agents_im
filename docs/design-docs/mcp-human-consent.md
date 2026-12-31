@@ -92,6 +92,7 @@ MCP 客户端                        浏览器 / agtim.io                      o
 - POST 阶段会话失效时，从 form 参数重建 GET authorize URL，再跳登录页；
 - 验证失败/无 Cookie/Cookie 对应账号不是人类，一律视为未登录，**不**返回 OAuth 错误，
   避免把内部原因泄露给 MCP 客户端。
+- 登录完成后的返回（#765）：浏览器已有会话（localStorage 或共享 SSO cookie）时，`/login?return_to=...` 不再渲染主页，而是直接回到安全的 `/oauth/authorize...`；Google/GitHub 全页跳转前由当前标签页 sessionStorage 暂存同一安全目标，`/auth/<provider>/complete` 换取会话后跳回；每次使用前都经 `safeReturnTo` 重新校验，缺失或不安全时保持原有落地页行为。
 
 ### 3.2 已登录：授权页
 

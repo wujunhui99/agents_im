@@ -1,5 +1,13 @@
-import { describe, expect, it, vi } from 'vitest';
-import { AUTHORIZE_PATH, loginReturnTo, navigateBackAfterLogin, safeReturnTo } from './returnTo';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  AUTHORIZE_PATH,
+  PENDING_LOGIN_RETURN_KEY,
+  consumePendingLoginReturnTo,
+  loginReturnTo,
+  navigateBackAfterLogin,
+  rememberLoginReturnTo,
+  safeReturnTo,
+} from './returnTo';
 
 const origin = 'https://agtim.xyz';
 
@@ -71,5 +79,49 @@ describe('return_to safety', () => {
 
   it('exports the canonical authorize path', () => {
     expect(AUTHORIZE_PATH).toBe('/oauth/authorize');
+  });
+});
+
+describe('social login return_to persistence', () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    sessionStorage.clear();
+  });
+
+  it('remembers a safe return_to across the provider redirect and consumes it once', () => {
+    expect(
+      rememberLoginReturnTo(sessionStorage, '?return_to=%2Foauth%2Fauthorize%3Fclient_id%3Dmcp_1', origin),
+    ).toBe('/oauth/authorize?client_id=mcp_1');
+    expect(sessionStorage.getItem(PENDING_LOGIN_RETURN_KEY)).toBe('/oauth/authorize?client_id=mcp_1');
+    expect(consumePendingLoginReturnTo(sessionStorage, origin)).toBe('/oauth/authorize?client_id=mcp_1');
+    expect(consumePendingLoginReturnTo(sessionStorage, origin)).toBeNull();
+  });
+
+  it('re-validates the remembered value and rejects tampering', () => {
+    sessionStorage.setItem(PENDING_LOGIN_RETURN_KEY, 'https://evil.example/oauth/authorize');
+    expect(consumePendingLoginReturnTo(sessionStorage, origin)).toBeNull();
+    expect(sessionStorage.getItem(PENDING_LOGIN_RETURN_KEY)).toBeNull();
+
+    sessionStorage.setItem(PENDING_LOGIN_RETURN_KEY, '/not-authorize');
+    expect(consumePendingLoginReturnTo(sessionStorage, origin)).toBeNull();
+  });
+
+  it('clears a stale value when a later login page has no safe return_to', () => {
+    rememberLoginReturnTo(sessionStorage, '?return_to=%2Foauth%2Fauthorize%3Fclient_id%3Dmcp_1', origin);
+    expect(rememberLoginReturnTo(sessionStorage, '', origin)).toBeNull();
+    expect(consumePendingLoginReturnTo(sessionStorage, origin)).toBeNull();
+  });
+
+  it('navigates to the pending target when the completion URL has no return_to', () => {
+    rememberLoginReturnTo(sessionStorage, '?return_to=%2Foauth%2Fauthorize%3Fclient_id%3Dmcp_1', origin);
+    const assign = vi.fn();
+    expect(navigateBackAfterLogin({ origin, assign }, '?code=login-code')).toBe(
+      '/oauth/authorize?client_id=mcp_1',
+    );
+    expect(assign).toHaveBeenCalledWith('/oauth/authorize?client_id=mcp_1');
+    expect(sessionStorage.getItem(PENDING_LOGIN_RETURN_KEY)).toBeNull();
   });
 });
