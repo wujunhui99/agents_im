@@ -131,6 +131,7 @@ Prefix 规则与 web 的 history fallback，路由识别在 `App.tsx` 里做了�
 | 无 identity，按 `email + human` 找到人类账号，本地**未**验证 | 用 Google verified email 调 `SetAccountEmailVerified` 自动验证（记录日志），绑定 identity，登录 |
 | 无 identity，且只有同邮箱 Agent | 新建人类账号（`account_type=user`、`email_verified_at=now()`），写 identity；**不触碰 Agent** |
 | 无 identity，也没有任何同邮箱账号 | 新建人类账号（同上），写 identity |
+| 无 identity，也没有同邮箱账号，但邮箱域为产品自有域（`agtsi.xyz`/`agenticim.xyz`/`agtim.io`/`agtrsi.xyz`，精确匹配） | 拒绝新建人类账号：回调错误码 `email_domain_blocked`（共享策略 `service/identity/accountpolicy`，#728）；已有账号/已绑定 identity 命中上方分支仍可登录 |
 | 人类账号已绑定另一个 Google `sub` | 拒绝：`account_conflict`（不会静默改绑） |
 | 同一邮箱并发建号 | `CreateUser` 返回 `AlreadyExists` 时回查人类账号再绑定 |
 | 同一 `(provider, subject)` 并发绑定 | identity 唯一冲突时回查；同账号视为成功，不同账号视为冲突 |

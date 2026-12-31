@@ -151,6 +151,11 @@ func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 		Picture:  user.Picture,
 	})
 	if err != nil {
+		if errors.Is(err, errSocialEmailDomainBlocked) {
+			s.logGitHub(r.Context(), "blocked registration domain for github subject %q", user.Subject)
+			s.redirectGitHubError(w, r, "email_domain_blocked")
+			return
+		}
 		if errors.Is(err, errSocialAccountLinked) || errors.Is(err, errSocialAccountKind) {
 			s.logGitHub(r.Context(), "account conflict for github subject %q: %v", user.Subject, err)
 			s.redirectGitHubError(w, r, "account_conflict")

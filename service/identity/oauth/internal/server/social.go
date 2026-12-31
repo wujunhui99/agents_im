@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	sharemodel "github.com/wujunhui99/agents_im/pkg/model"
+	"github.com/wujunhui99/agents_im/service/identity/accountpolicy"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/store"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 )
@@ -31,6 +32,9 @@ type socialIdentity struct {
 var (
 	errSocialAccountLinked = errors.New("social identity is already linked to another account")
 	errSocialAccountKind   = errors.New("social identity resolves to a non-human account")
+	// errSocialEmailDomainBlocked keeps the shared registration-domain policy
+	// (#728) visible to the callbacks so they can surface a distinct error.
+	errSocialEmailDomainBlocked = errors.New("email domain is not allowed for registration")
 )
 
 // resolveSocialAccount applies the account-linking rules in order:
@@ -87,6 +91,11 @@ func (s *Server) resolveSocialAccount(ctx context.Context, identity socialIdenti
 		return "", err
 	}
 
+	// Only the account-creation branch is restricted: bound identities and
+	// existing accounts (above) must keep logging in even on blocked domains.
+	if accountpolicy.IsBlockedHumanRegistrationEmail(identity.Email) {
+		return "", errSocialEmailDomainBlocked
+	}
 	created, err := s.users.CreateUser(ctx, &userclient.CreateUserRequest{
 		Email:           identity.Email,
 		DisplayName:     displayNameFor(identity.Name, identity.Email),

@@ -63,6 +63,7 @@
 - [passkey-login.md](./passkey-login.md)：Passkey/WebAuthn 登录 — RP 配置、服务端 challenge、discoverable 登录、多凭证管理、最后凭证保护、限流/统一失败/签名计数与回滚（`feat/passkey-login`）
 - [organization.md](./organization.md)：组织（团队）模型、成员上限并发、public id 契约与组织共享 Agent 邮箱（只读成员视图、单组织归属、迁移 047，issue #704 / #716）
 - [mcp-user-capability-audit.md](./mcp-user-capability-audit.md)：Agents IM web + Agent Mail web 用户能力与 MCP/Agent REST 覆盖审计矩阵、#715 新增工具与排除项（密码/2FA、真实支付审批、#716 组织范围等）
+- [human-registration-domain-block.md](./human-registration-domain-block.md)：人类账号注册邮箱域限制 — 禁止产品自有域（agtsi.xyz/agenticim.xyz/agtim.io/agtrsi.xyz）新建人类账号、共享 accountpolicy 与各入口（issue #728）
 
 - [backend-mvp-contract.md](./backend-mvp-contract.md)：前端开工前后端 MVP 接口契约、WebSocket 命令和投递语义
 - [rust-ws-fanout.md](./rust-ws-fanout.md)：Rust WebSocket fanout Phase 1 原型（ws.v1 二进制、gateway.v1 推送、10ms 合并、jti 鉴权、与 Go gateway 的边界及 Phase 2 方案）

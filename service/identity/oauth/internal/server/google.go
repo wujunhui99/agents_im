@@ -177,6 +177,11 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 		Picture:  claims.Picture,
 	})
 	if err != nil {
+		if errors.Is(err, errSocialEmailDomainBlocked) {
+			s.logger.Printf("google oauth: blocked registration domain for google subject %q", claims.Subject)
+			s.redirectGoogleError(w, r, "email_domain_blocked")
+			return
+		}
 		if errors.Is(err, errSocialAccountLinked) || errors.Is(err, errSocialAccountKind) {
 			s.logger.Printf("google oauth: account conflict for google subject %q: %v", claims.Subject, err)
 			s.redirectGoogleError(w, r, "account_conflict")

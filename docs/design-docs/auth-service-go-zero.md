@@ -93,6 +93,13 @@ Auth 的认证业务、模型、repository 仍放在 `internal/auth/...`。REST 
 6. 保存 auth credential。
 7. 签发 token 并返回。
 
+共享注册域策略（#728）：`auth` 注册与注册验证码发码前调用
+`service/identity/accountpolicy.ValidateHumanRegistrationEmail`，拒绝产品自有邮箱域
+（`agtsi.xyz`/`agenticim.xyz`/`agtim.io`/`agtrsi.xyz`，精确匹配、大小写不敏感）新建人类账号，
+返回 `INVALID_ARGUMENT`；已存在账号登录不受影响，详见
+[human-registration-domain-block.md](./human-registration-domain-block.md)。`user-rpc CreateUser`
+也对人类账号创建执行同一策略兜底。
+
 当前 adapter 实现：
 
 - `internal/auth/useradapter.LogicClient` 包装 `internal/logic.UserLogic` / Account compatibility logic。
