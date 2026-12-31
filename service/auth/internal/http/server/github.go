@@ -98,7 +98,7 @@ func (s *Server) handleGitHubExchange(w http.ResponseWriter, r *http.Request) {
 		s.writeSocialError(w, err)
 		return
 	}
-	_, ok, err := s.githubStates.ConsumeState(r.Context(), request.State)
+	stateData, ok, err := s.githubStates.ConsumeState(r.Context(), request.State)
 	if err != nil {
 		s.logGitHub(r.Context(), "exchange: consume state: %v", err)
 		s.writeSocialError(w, apperror.Internal("login state could not be consumed"))
@@ -166,7 +166,7 @@ func (s *Server) handleGitHubExchange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	payload, err := s.issueSocialLogin(r.Context(), accountID, githubProvider, clientIP(r))
+	payload, err := s.issueSocialLogin(r.Context(), accountID, githubProvider, clientIP(r), stateData.ReturnOrigin)
 	if err != nil {
 		s.logGitHub(r.Context(), "issue login for %s: %v", accountID, err)
 		s.writeSocialError(w, apperror.Internal("login_failed"))

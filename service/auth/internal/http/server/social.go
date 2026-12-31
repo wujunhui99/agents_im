@@ -216,7 +216,7 @@ func (s *Server) maybeSetSocialAvatar(ctx context.Context, accountID, picture st
 
 // issueSocialLogin signs a normal human JWT (with auth_provider set), records
 // the active session, and serializes the /auth/login/with-email-code-compatible payload.
-func (s *Server) issueSocialLogin(ctx context.Context, accountID, authProvider, loginIP string) ([]byte, error) {
+func (s *Server) issueSocialLogin(ctx context.Context, accountID, authProvider, loginIP, returnOrigin string) ([]byte, error) {
 	user, err := s.loadHumanUser(ctx, accountID)
 	if err != nil {
 		return nil, err
@@ -256,6 +256,7 @@ func (s *Server) issueSocialLogin(ctx context.Context, accountID, authProvider, 
 		AvatarURL:     user.GetAvatarUrl(),
 		Token:         rawToken,
 		ExpiresAt:     tokenClaims.ExpiresAt.UTC().Format(time.RFC3339),
+		ReturnOrigin:  returnOrigin,
 	}
 	return json.Marshal(payload)
 }

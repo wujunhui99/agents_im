@@ -45,6 +45,10 @@ type authData struct {
 	AvatarURL     string `json:"avatar_url,optional"`
 	Token         string `json:"token"`
 	ExpiresAt     string `json:"expires_at"`
+	// ReturnOrigin is only populated by the social login exchange; it lets the
+	// SPA completion page return to the origin that started the login (for
+	// example mail.agtim.io) after the shared SSO cookie is issued.
+	ReturnOrigin string `json:"return_origin,optional"`
 }
 
 func (s *Server) googleReady(w http.ResponseWriter) bool {
@@ -195,7 +199,7 @@ func (s *Server) handleGoogleExchange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	payload, err := s.issueSocialLogin(r.Context(), accountID, googleProvider, clientIP(r))
+	payload, err := s.issueSocialLogin(r.Context(), accountID, googleProvider, clientIP(r), loginState.ReturnOrigin)
 	if err != nil {
 		s.logGoogle(r.Context(), "issue login for %s: %v", accountID, err)
 		s.writeSocialError(w, apperror.Internal("login_failed"))
