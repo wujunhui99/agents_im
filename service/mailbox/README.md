@@ -303,6 +303,15 @@ list returns `INVALID_ARGUMENT` (`field: "domain"`). Re-claiming an existing
 same-Agent address remains idempotent even after its domain is removed from the
 allowed list.
 
+**Reserved-prefix policy.** The only publicly listed reserved local parts are
+Gmail's publicly named reserved usernames: `abuse` and `postmaster`.
+Additional internal/system names are reserved as private anti-abuse rules and
+are not enumerated publicly. Validation rejects the union of the public and
+private sets with `INVALID_ARGUMENT` (`field: "prefix"`, message
+`prefix is reserved`), after trimming and the existing lowercase/shape checks.
+The database CHECK constraint and the exact operator-provisioned
+`admin@agenticim.xyz` exception (migration 053) are unchanged.
+
 Semantics:
 
 - Same Agent + same full address: idempotent, returns the original mailbox

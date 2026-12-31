@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"math"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -79,12 +80,158 @@ func TestNormalizePrefixRejectsInvalidPrefixes(t *testing.T) {
 		"a..b..c",
 		"aéé",
 	}
-	for reserved := range reservedPrefixes {
-		invalid = append(invalid, reserved)
-	}
 	for _, input := range invalid {
 		_, err := NormalizePrefix(input)
 		requireServiceError(t, err, CodeInvalidArgument, "prefix")
+	}
+}
+
+func TestPublicReservedPrefixesAreExactlyAbuseAndPostmaster(t *testing.T) {
+	want := []string{"abuse", "postmaster"}
+	if len(publicReservedPrefixes) != len(want) {
+		t.Fatalf("public reserved prefix count = %d, want %d (%v)", len(publicReservedPrefixes), len(want), want)
+	}
+	for _, prefix := range want {
+		if _, ok := publicReservedPrefixes[prefix]; !ok {
+			t.Errorf("public reserved prefixes missing %q", prefix)
+		}
+	}
+	for prefix := range privateReservedPrefixes {
+		if _, ok := publicReservedPrefixes[prefix]; ok {
+			t.Errorf("private reserved prefix %q must not be in the public set", prefix)
+		}
+	}
+}
+
+func TestPrivateReservedPrefixesRetainExistingSystemNames(t *testing.T) {
+	want := map[string]struct{}{
+		"admin":         {},
+		"administrator": {},
+		"noreply":       {},
+		"no-reply":      {},
+		"root":          {},
+		"support":       {},
+		"mailer-daemon": {},
+		"security":      {},
+		"hostmaster":    {},
+		"webmaster":     {},
+		"www":           {},
+		"mail":          {},
+		"system":        {},
+		"daemon":        {},
+	}
+	if len(privateReservedPrefixes) != len(want) {
+		t.Fatalf("private reserved prefix count = %d, want %d", len(privateReservedPrefixes), len(want))
+	}
+	for prefix := range want {
+		if _, ok := privateReservedPrefixes[prefix]; !ok {
+			t.Errorf("private reserved prefixes missing existing system name %q", prefix)
+		}
+	}
+	for prefix := range privateReservedPrefixes {
+		if _, ok := want[prefix]; !ok {
+			t.Errorf("unexpected private reserved prefix %q", prefix)
+		}
+	}
+}
+
+func TestNormalizePrefixRejectsPublicAndPrivateReservedPrefixes(t *testing.T) {
+	for prefix := range publicReservedPrefixes {
+		_, err := NormalizePrefix(prefix)
+		domainErr := requireServiceError(t, err, CodeInvalidArgument, "prefix")
+		if domainErr.Message != "prefix is reserved" {
+			t.Errorf("NormalizePrefix(%q) message = %q, want %q", prefix, domainErr.Message, "prefix is reserved")
+		}
+	}
+	for prefix := range privateReservedPrefixes {
+		_, err := NormalizePrefix(prefix)
+		domainErr := requireServiceError(t, err, CodeInvalidArgument, "prefix")
+		if domainErr.Message != "prefix is reserved" {
+			t.Errorf("NormalizePrefix(%q) message = %q, want %q", prefix, domainErr.Message, "prefix is reserved")
+		}
+	}
+	// Trimming still happens before the reserved check, and case or separator
+	// variants keep their existing semantics: uppercase is rejected by shape,
+	// while other separators are ordinary characters that never alias a
+	// reserved name.
+	_, err := NormalizePrefix("  postmaster  ")
+	domainErr := requireServiceError(t, err, CodeInvalidArgument, "prefix")
+	if domainErr.Message != "prefix is reserved" {
+		t.Errorf("trimmed reserved prefix message = %q, want %q", domainErr.Message, "prefix is reserved")
+	}
+	for _, input := range []string{"Abuse", "Postmaster", "ADMIN"} {
+		domainErr := requireServiceError(t, normalizePrefixErr(input), CodeInvalidArgument, "prefix")
+		if domainErr.Message == "prefix is reserved" {
+			t.Errorf("NormalizePrefix(%q) should still reject uppercase by its shape rule", input)
+		}
+	}
+	for _, accepted := range []string{"post-master", "post.master", "post_master", "no.reply", "no_reply", "abuse1", "my-postmaster"} {
+		got, err := NormalizePrefix(accepted)
+		if err != nil {
+			t.Errorf("NormalizePrefix(%q) unexpectedly rejected: %v", accepted, err)
+			continue
+		}
+		if got != accepted {
+			t.Errorf("NormalizePrefix(%q) = %q, want %q", accepted, got, accepted)
+		}
+	}
+	for _, reserved := range []string{"noreply", "no-reply"} {
+		domainErr := requireServiceError(t, normalizePrefixErr(reserved), CodeInvalidArgument, "prefix")
+		if domainErr.Message != "prefix is reserved" {
+			t.Errorf("NormalizePrefix(%q) message = %q, want %q", reserved, domainErr.Message, "prefix is reserved")
+		}
+	}
+}
+
+func TestNoCountryOrBrandNamesWereAddedAsReservedPrefixes(t *testing.T) {
+	for _, name := range []string{
+		"usa", "chn", "china", "google", "gmail", "microsoft", "apple",
+		"amazon", "meta", "alibaba", "tencent", "facebook",
+	} {
+		if _, ok := publicReservedPrefixes[name]; ok {
+			t.Errorf("country/brand name %q must not be in public reserved prefixes", name)
+		}
+		if _, ok := privateReservedPrefixes[name]; ok {
+			t.Errorf("country/brand name %q must not be in private reserved prefixes", name)
+		}
+		if got, err := NormalizePrefix(name); err != nil || got != name {
+			t.Errorf("NormalizePrefix(%q) = %q, %v; want accepted", name, got, err)
+		}
+	}
+}
+
+func normalizePrefixErr(raw string) error {
+	_, err := NormalizePrefix(raw)
+	return err
+}
+
+func TestREADMEOnlyPublishesPublicReservedPrefixes(t *testing.T) {
+	readme, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatalf("read mailbox README: %v", err)
+	}
+	content := string(readme)
+	const marker = "**Reserved-prefix policy.**"
+	start := strings.Index(content, marker)
+	if start < 0 {
+		t.Fatal("mailbox README is missing the reserved-prefix policy section")
+	}
+	section := content[start:]
+	if end := strings.Index(section, "\n\n"); end >= 0 {
+		section = section[:end]
+	}
+	for _, public := range []string{"`abuse`", "`postmaster`"} {
+		if !strings.Contains(section, public) {
+			t.Errorf("README reserved-prefix policy must publish %s", public)
+		}
+	}
+	if !strings.Contains(section, "Additional internal/system names") {
+		t.Error("README reserved-prefix policy must mention additional internal/system names may be reserved")
+	}
+	for private := range privateReservedPrefixes {
+		if strings.Contains(section, "`"+private+"`") {
+			t.Errorf("README reserved-prefix policy must not enumerate private reserved prefix %q", private)
+		}
 	}
 }
 
