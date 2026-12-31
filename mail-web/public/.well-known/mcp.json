@@ -2,7 +2,7 @@
   "name": "io.agtim/agent-mail",
   "title": "Agent Mail MCP",
   "description": "Inbound email inboxes for AI agents: claim mailboxes, list and read inboxes, create and join organizations, share mailboxes with organizations, and read mailbox quota plans and order status. Exposes 17 MCP tools and no MCP resources. Inbound-only: outbound compose, send, reply, forward and attachment download are not implemented.",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "homepage": "https://mail.agtim.io",
   "documentation": "https://mail.agtim.io/mcp-email.md",
   "llmsTxt": "https://mail.agtim.io/llms.txt",
