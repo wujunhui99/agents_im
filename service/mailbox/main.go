@@ -20,8 +20,8 @@ import (
 	"time"
 
 	"github.com/wujunhui99/agents_im/pkg/response"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
+	"github.com/wujunhui99/agents_im/service/auth/agentownersv1"
+	"github.com/wujunhui99/agents_im/service/auth/userclient"
 	"github.com/wujunhui99/agents_im/service/mailbox/internal/config"
 	"github.com/wujunhui99/agents_im/service/mailbox/internal/http/mail"
 	"github.com/wujunhui99/agents_im/service/mailbox/internal/httpapi"

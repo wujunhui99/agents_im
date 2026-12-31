@@ -57,7 +57,7 @@ func TestLoadOverridesAndNormalizes(t *testing.T) {
 	values[EnvAddr] = "127.0.0.1:18091"
 	values[EnvDomain] = "  Example.TEST. "
 	values[EnvMaxRawBytes] = "2048"
-	values[EnvIdentityRPC] = " identity-rpc:9090 "
+	values[EnvIdentityRPC] = " auth:9090 "
 	values[EnvSocialRPC] = "social-rpc:9092"
 	c, err := Load(env(values))
 	if err != nil {
@@ -78,7 +78,7 @@ func TestLoadOverridesAndNormalizes(t *testing.T) {
 	if c.DefaultDomain != "example.test" {
 		t.Errorf("DefaultDomain = %q, want example.test", c.DefaultDomain)
 	}
-	if c.IdentityRPCEndpoint != "identity-rpc:9090" {
+	if c.IdentityRPCEndpoint != "auth:9090" {
 		t.Errorf("IdentityRPCEndpoint = %q", c.IdentityRPCEndpoint)
 	}
 	if c.SocialRPCEndpoint != "social-rpc:9092" {

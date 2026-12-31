@@ -14,8 +14,8 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/ctxuser"
 	"github.com/wujunhui99/agents_im/pkg/response"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
+	"github.com/wujunhui99/agents_im/service/auth/agentownersv1"
+	"github.com/wujunhui99/agents_im/service/auth/userclient"
 	"github.com/wujunhui99/agents_im/service/social/organizationsclient"
 	orgpb "github.com/wujunhui99/agents_im_protocol/org/v1"
 	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"

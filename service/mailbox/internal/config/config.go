@@ -52,7 +52,7 @@ type Config struct {
 	GrantToken     string
 	MaxRawBytes    int64
 	// IdentityRPCEndpoint and SocialRPCEndpoint back the human BFF routes
-	// under /c/mailbox (identity-rpc user/agent-owners and social
+	// under /c/mailbox (auth user/agent-owners and social
 	// organizations membership).
 	IdentityRPCEndpoint string
 	SocialRPCEndpoint   string

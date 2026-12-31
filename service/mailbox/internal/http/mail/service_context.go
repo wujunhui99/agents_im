@@ -1,7 +1,7 @@
 // Package mail implements the human-authenticated BFF for mail.agtim.io.
 //
 // The browser only ever talks to this package's public routes. The package
-// resolves the current human's paired Agent through identity-rpc and then calls
+// resolves the current human's paired Agent through auth and then calls
 // the cluster-internal mailbox/mailpay APIs with server-held tokens. The
 // client-supplied X-Agent-ID and buyer fields are never trusted.
 package mail
@@ -10,8 +10,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
+	"github.com/wujunhui99/agents_im/service/auth/agentownersv1"
+	"github.com/wujunhui99/agents_im/service/auth/userclient"
 	"github.com/wujunhui99/agents_im/service/social/organizationsclient"
 )
 

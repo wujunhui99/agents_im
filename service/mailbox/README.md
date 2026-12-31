@@ -55,7 +55,7 @@ mailbox resolved from the authenticated Agent.
 | `MAILBOX_INBOUND_SECRET` | required | HMAC-SHA256 secret for `/internal/inbound`. Never logged. |
 | `MAILBOX_GRANT_TOKEN` | required | Separate bearer token for `POST /internal/grants` and `POST /internal/owner-plan`. Must be distinct from `MAILBOX_INTERNAL_TOKEN`. Never logged. |
 | `MAILBOX_MAX_RAW_BYTES` | `10485760` (10 MiB) | Maximum raw MIME request body. |
-| `IDENTITY_RPC_ENDPOINT` | `127.0.0.1:9090` | identity-rpc endpoint used by `/c/mailbox` BFF handlers (`user.v1.User` and `agentownersv1.AgentOwners`). Non-blocking client; outages surface as 503. |
+| `IDENTITY_RPC_ENDPOINT` | `127.0.0.1:9090` | auth endpoint used by `/c/mailbox` BFF handlers (`user.v1.User` and `agentownersv1.AgentOwners`). Non-blocking client; outages surface as 503. |
 | `SOCIAL_RPC_ENDPOINT` | `127.0.0.1:9092` | social RPC endpoint used by `/c/mailbox` organization BFF handlers (`organizationsclient.Organizations`). Non-blocking client; outages surface as 503. |
 | `MAILBOX_URL` | `http://mailbox:8091` | Internal mailbox HTTP base URL called by the `/c/mailbox` BFF. Must point at a reachable mailbox `/internal/*` endpoint (local runs can set `http://127.0.0.1:8091`). |
 | `MAILPAY_URL` | `http://payment:8788` | Payment service internal base URL used by the `/c/mailbox` plans/orders BFF (`/internal/mailpay/catalog`, `/internal/mailpay/orders*`). |

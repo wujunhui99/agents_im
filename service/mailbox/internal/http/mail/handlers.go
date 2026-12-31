@@ -13,7 +13,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/ctxuser"
 	"github.com/wujunhui99/agents_im/pkg/response"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
+	"github.com/wujunhui99/agents_im/service/auth/agentownersv1"
 	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"
 	"github.com/zeromicro/go-zero/rest/httpx"
 	"github.com/zeromicro/go-zero/rest/pathvar"
@@ -419,7 +419,7 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-// identityError maps gRPC status codes from identity-rpc to the gateway's
+// identityError maps gRPC status codes from auth to the gateway's
 // apperror vocabulary without double-wrapping existing app errors.
 func identityError(err error) error {
 	if err == nil {
