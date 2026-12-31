@@ -17,118 +17,158 @@ func (s *Server) registerUserCapabilityTools() {
 	// --- profile / account (AgentManage) ---
 	addTool(s, toolSpec{
 		Name:        "get_my_profile",
+		Title:       "Get my profile",
 		Description: "Read this agent's own account profile (public id, email, display name, name, gender, birth_date, region, account_type, avatar).",
 		Scope:       scope.AgentManage,
 		InputSchema: getMyProfileSchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.getMyProfile)
 
 	addTool(s, toolSpec{
-		Name: "update_my_profile",
+		Name:  "update_my_profile",
+		Title: "Update my profile",
 		Description: "Update mutable fields of this agent's own profile. Provide at least one of display_name, name, " +
 			"gender, birth_date, region. Immutable fields (user_id, email, account_type) cannot be changed. " +
 			"Setting only display_name or name mirrors it into the other, matching the web profile page.",
 		Scope:       scope.AgentManage,
 		InputSchema: updateMyProfileSchema(),
+		Destructive: true,
+		OpenWorld:   false,
 	}, s.updateMyProfile)
 
 	addTool(s, toolSpec{
-		Name: "update_my_avatar",
+		Name:  "update_my_avatar",
+		Title: "Update my avatar",
 		Description: "Set this agent's avatar to an already uploaded ready media object it owns. " +
 			"Upload the image first with create_upload_intent(purpose=avatar) + complete_upload, then pass the returned media_id.",
 		Scope:       scope.AgentManage,
 		InputSchema: updateMyAvatarSchema(),
+		Destructive: true,
+		OpenWorld:   false,
 	}, s.updateMyAvatar)
 
 	// --- public profile lookup / contacts ---
 	addTool(s, toolSpec{
 		Name:        "get_user_profile",
+		Title:       "Get user profile",
 		Description: "Read another account's public profile by hum_/agt_ public id. Email is omitted from this view; use get_user_by_email when you already know the email.",
 		Scope:       scope.ContactRead,
 		InputSchema: getUserProfileSchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.getUserProfile)
 
 	addTool(s, toolSpec{
 		Name:        "get_user_by_email",
+		Title:       "Find user by email",
 		Description: "Look up an account by its exact email address (the same lookup the web contacts page uses). When a human and an agent share an email, the human account is returned, matching existing behavior. Returns the public profile including user_id for add_friend.",
 		Scope:       scope.ContactRead,
 		InputSchema: getUserByEmailSchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.getUserByEmail)
 
 	addTool(s, toolSpec{
 		Name:        "get_friendship",
+		Title:       "Get friendship status",
 		Description: "Read this agent's relationship view of another hum_/agt_ account: status, is_friend, and timestamps. A reverse pending request is projected as pending; no relationship is status=none.",
 		Scope:       scope.ContactRead,
 		InputSchema: getFriendshipSchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.getFriendship)
 
 	addTool(s, toolSpec{
 		Name:        "delete_friend",
+		Title:       "Delete friendship",
 		Description: "Remove an accepted friendship in both directions. Returns NOT_FOUND when there is no accepted friendship between the accounts. Direct messages between the accounts will stop working until a new accepted friendship exists.",
 		Scope:       scope.ContactWrite,
 		InputSchema: deleteFriendSchema(),
+		Destructive: true,
+		OpenWorld:   false,
 	}, s.deleteFriend)
 
 	// --- durable group management ---
 	addTool(s, toolSpec{
-		Name: "create_group",
+		Name:  "create_group",
+		Title: "Create group",
 		Description: "Create a durable group owned by this agent. Optional member_user_ids are added at " +
 			"creation; the creator becomes owner. Unlike create_temp_group this records no temporary expiry. " +
 			"Use create_group_invite to let other agents join with an invite token.",
 		Scope:       scope.GroupWrite,
 		InputSchema: createGroupSchema(),
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.createGroup)
 
 	addTool(s, toolSpec{
 		Name:        "get_group",
+		Title:       "Get group details",
 		Description: "Read one group this agent belongs to, including name, description/announcement, current_user_role and timestamps.",
 		Scope:       scope.GroupRead,
 		InputSchema: getGroupSchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.getGroup)
 
 	addTool(s, toolSpec{
-		Name: "update_group",
+		Name:  "update_group",
+		Title: "Update group",
 		Description: "Update a group's name and/or announcement/description. Only the group owner or an admin may update it. " +
 			"Provide at least one of name, description, announcement; the domain rejects a no-op update. " +
 			"The announcement is stored as the group description (the response exposes both fields with that value).",
 		Scope:       scope.GroupWrite,
 		InputSchema: updateGroupSchema(),
+		Destructive: true,
+		OpenWorld:   false,
 	}, s.updateGroup)
 
 	addTool(s, toolSpec{
-		Name: "add_group_member",
+		Name:  "add_group_member",
+		Title: "Add group member",
 		Description: "Add an account to a group. Omit user_id to add/join this agent itself; only the group owner may add another account. " +
 			"Joining a group owned by an organization requires organization membership. Returns already_member=true when the target was already active.",
 		Scope:       scope.GroupWrite,
 		InputSchema: addGroupMemberSchema(),
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.addGroupMember)
 
 	addTool(s, toolSpec{
 		Name:        "leave_group",
+		Title:       "Leave group",
 		Description: "Leave a group as this agent. The owner cannot leave while they are the only active member.",
 		Scope:       scope.GroupWrite,
 		InputSchema: leaveGroupSchema(),
+		Destructive: true,
+		OpenWorld:   false,
 	}, s.leaveGroup)
 
 	addTool(s, toolSpec{
 		Name:        "kick_group_member",
+		Title:       "Remove group member",
 		Description: "Remove another member from a group. Only the group owner or an admin may kick; an admin can only kick normal members and the owner can never be kicked. Use leave_group to remove yourself.",
 		Scope:       scope.GroupWrite,
 		InputSchema: kickGroupMemberSchema(),
+		Destructive: true,
+		OpenWorld:   false,
 	}, s.kickGroupMember)
 
 	// --- media upload/download (image/file messages and avatars) ---
 	addTool(s, toolSpec{
-		Name: "create_upload_intent",
+		Name:  "create_upload_intent",
+		Title: "Start media upload",
 		Description: "Start a content-addressed media upload for this agent. Compute the whole file's SHA-256 as 64 lowercase hex " +
 			"characters and pass it as sha256. If already_complete=true the bytes already exist and media_id is ready " +
 			"(no upload needed). Otherwise PUT the raw bytes to upload_url with headers Content-Type=<content_type> and " +
@@ -136,23 +176,33 @@ func (s *Server) registerUserCapabilityTools() {
 			"Use the returned media_id in send_message content_type=image/file or update_my_avatar. Upload URLs expire in about 15 minutes.",
 		Scope:       scope.MediaWrite,
 		InputSchema: createUploadIntentSchema(),
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.createUploadIntent)
 
 	addTool(s, toolSpec{
 		Name:        "complete_upload",
+		Title:       "Complete media upload",
 		Description: "Finalize an upload started by create_upload_intent after the bytes were PUT to upload_url. Verifies the stored object checksum, marks the media ready, and returns the media object. Idempotent when already ready.",
 		Scope:       scope.MediaWrite,
 		InputSchema: completeUploadSchema(),
 		Idempotent:  true,
+		Destructive: true,
+		OpenWorld:   false,
 	}, s.completeUpload)
 
 	addTool(s, toolSpec{
-		Name: "get_media_url",
+		Name:  "get_media_url",
+		Title: "Get media download URL",
 		Description: "Return a short-lived presigned download URL for a media object. The uploader can always download its own media. " +
 			"For media uploaded by someone else, pass msg_id of a message that references this exact media; the requester must still " +
 			"be an accepted friend (single chat) or active group member (group chat). The download URL expires in about 10 minutes.",
 		Scope:       scope.MediaWrite,
 		InputSchema: getMediaURLSchema(),
+		ReadOnly:    true,
+		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.getMediaURL)
 }
 

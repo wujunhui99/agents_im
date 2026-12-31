@@ -17,7 +17,8 @@ import (
 // mailbox, preserving the single-mailbox calls from before multi-mailbox.
 func (s *Server) registerMailTools() {
 	addTool(s, toolSpec{
-		Name: "claim_mailbox",
+		Name:  "claim_mailbox",
+		Title: "Claim mailbox",
 		Description: "Claim a new mailbox for this agent with a custom prefix. Free mailboxes come " +
 			"from the human owner's free pool: at most 3 free mailboxes total across the owner's " +
 			"owned Agents, at most one free mailbox per owned Agent, and at most one free mailbox on " +
@@ -36,10 +37,13 @@ func (s *Server) registerMailTools() {
 		Scope:       scope.MailWrite,
 		InputSchema: claimMailboxSchema(),
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.claimMailbox)
 
 	addTool(s, toolSpec{
-		Name: "list_mailbox_domains",
+		Name:  "list_mailbox_domains",
+		Title: "List mailbox domains",
 		Description: "List the mailbox domain suffixes available for new claims, together with the " +
 			"default domain used when claim_mailbox omits domain. Pass one of these domains as the " +
 			"domain argument to claim_mailbox to choose the suffix.",
@@ -47,10 +51,13 @@ func (s *Server) registerMailTools() {
 		InputSchema: emptySchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.listMailboxDomains)
 
 	addTool(s, toolSpec{
-		Name: "get_mailbox",
+		Name:  "get_mailbox",
+		Title: "Get mailbox",
 		Description: "Return one mailbox owned by this agent. Omit mailbox_id to read the primary " +
 			"mailbox; pass an id from list_mailboxes to select another. Returns NOT_FOUND when the " +
 			"agent has no mailbox or the mailbox_id is not one of its mailboxes.",
@@ -58,28 +65,37 @@ func (s *Server) registerMailTools() {
 		InputSchema: getMailboxSchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.getMailbox)
 
 	addTool(s, toolSpec{
 		Name:        "list_mailboxes",
+		Title:       "List mailboxes",
 		Description: "List every mailbox owned by this agent together with the current mailbox quota (base/purchased/used/available quantities, claim and service capacity, over_quota and active grants).",
 		Scope:       scope.MailRead,
 		InputSchema: emptySchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.listMailboxes)
 
 	addTool(s, toolSpec{
 		Name:        "get_mailbox_quota",
+		Title:       "Get mailbox quota",
 		Description: "Return this agent's mailbox quota: base/purchased/used/available mailbox quantities, claim and service capacity, over_quota and active capacity grants. New owned Agents start with base_quantity 1 (one free mailbox per owned Agent) inside the owner's 3-free-mailbox pool; ownerless Agents and grandfathered old Agents keep their stored base_quantity.",
 		Scope:       scope.MailRead,
 		InputSchema: emptySchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.getMailboxQuota)
 
 	addTool(s, toolSpec{
-		Name: "list_inbox",
+		Name:  "list_inbox",
+		Title: "List inbox messages",
 		Description: "List messages received by one of this agent's mailboxes, newest first. Omit " +
 			"mailbox_id to use the primary mailbox, or pass an id from list_mailboxes. Only message " +
 			"metadata and a short text snippet are returned; use read_email for the full body. " +
@@ -89,10 +105,13 @@ func (s *Server) registerMailTools() {
 		InputSchema: listInboxSchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.listInbox)
 
 	addTool(s, toolSpec{
-		Name: "read_email",
+		Name:  "read_email",
+		Title: "Read email",
 		Description: "Read one message from one of this agent's mailboxes and mark it as read. Omit " +
 			"mailbox_id to use the primary mailbox, or pass an id from list_mailboxes. Both text_body " +
 			"and html_body are returned when present. message_id must come from list_inbox. " +
@@ -100,36 +119,48 @@ func (s *Server) registerMailTools() {
 		Scope:       scope.MailRead,
 		InputSchema: readEmailSchema(),
 		Idempotent:  true,
+		Destructive: true,
+		OpenWorld:   false,
 	}, s.readEmail)
 
 	addTool(s, toolSpec{
-		Name: "create_organization",
+		Name:  "create_organization",
+		Title: "Create organization",
 		Description: "Create a new organization owned by this agent. The agent becomes the owner " +
 			"and first member. Provide a name and optional description or max_members; the returned " +
 			"organization includes its org_id and invite_code so other accounts can join.",
 		Scope:       scope.MailWrite,
 		InputSchema: createOrganizationSchema(),
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.createOrganization)
 
 	addTool(s, toolSpec{
 		Name:        "list_organizations",
+		Title:       "List organizations",
 		Description: "List the organizations this agent is an active member of, with the current role, member count and invite code.",
 		Scope:       scope.MailRead,
 		InputSchema: emptySchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.listOrganizations)
 
 	addTool(s, toolSpec{
 		Name:        "join_organization",
+		Title:       "Join organization",
 		Description: "Join an organization using its invite_code. Joining an organization the agent already belongs to returns the existing membership with already_member=true.",
 		Scope:       scope.MailWrite,
 		InputSchema: joinOrganizationSchema(),
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.joinOrganization)
 
 	addTool(s, toolSpec{
-		Name: "assign_mailbox_organization",
+		Name:  "assign_mailbox_organization",
+		Title: "Assign mailbox to organization",
 		Description: "Assign one of this agent's mailboxes to an organization the agent belongs to. " +
 			"A mailbox has at most one owning organization; assigning a different org_id moves it. " +
 			"Only the authenticated owning agent can assign its mailbox, and active membership in the " +
@@ -138,29 +169,38 @@ func (s *Server) registerMailTools() {
 		Scope:       scope.MailWrite,
 		InputSchema: assignMailboxOrganizationSchema(),
 		Idempotent:  true,
+		Destructive: true,
+		OpenWorld:   false,
 	}, s.assignMailboxOrganization)
 
 	addTool(s, toolSpec{
-		Name: "remove_mailbox_organization",
+		Name:  "remove_mailbox_organization",
+		Title: "Remove mailbox from organization",
 		Description: "Remove one of this agent's mailboxes from its owning organization, returning the " +
 			"mailbox to owner-only access. Only the owning agent can remove the association; removing " +
 			"an unshared mailbox is idempotent.",
 		Scope:       scope.MailWrite,
 		InputSchema: removeMailboxOrganizationSchema(),
 		Idempotent:  true,
+		Destructive: true,
+		OpenWorld:   false,
 	}, s.removeMailboxOrganization)
 
 	addTool(s, toolSpec{
 		Name:        "list_organization_mailboxes",
+		Title:       "List organization mailboxes",
 		Description: "List the mailboxes assigned to an organization the agent is an active member of. Returns NOT_FOUND/FORBIDDEN when the organization is not visible to this agent.",
 		Scope:       scope.MailRead,
 		InputSchema: listOrganizationMailboxesSchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.listOrganizationMailboxes)
 
 	addTool(s, toolSpec{
-		Name: "list_organization_inbox",
+		Name:  "list_organization_inbox",
+		Title: "List organization inbox",
 		Description: "List messages in a mailbox shared with an organization the agent belongs to. " +
 			"Read-only: it never marks messages read or changes the owner's mailbox. Pass the returned " +
 			"next_cursor as cursor for the next page.",
@@ -168,10 +208,13 @@ func (s *Server) registerMailTools() {
 		InputSchema: listOrganizationInboxSchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.listOrganizationInbox)
 
 	addTool(s, toolSpec{
-		Name: "read_organization_email",
+		Name:  "read_organization_email",
+		Title: "Read organization email",
 		Description: "Read one message from a mailbox shared with an organization the agent belongs " +
 			"to. Unlike read_email this is read-only and does not mark the message read. The org_id, " +
 			"mailbox_id and message_id must belong together; anything else is NOT_FOUND.",
@@ -179,6 +222,8 @@ func (s *Server) registerMailTools() {
 		InputSchema: readOrganizationEmailSchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.readOrganizationEmail)
 }
 

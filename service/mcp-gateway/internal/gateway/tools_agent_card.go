@@ -12,7 +12,8 @@ import (
 
 func (s *Server) registerAgentCardTools() {
 	addTool(s, toolSpec{
-		Name: "get_agent_card",
+		Name:  "get_agent_card",
+		Title: "Get agent card",
 		Description: "Read another Agent's card (display name, email, self-introduction, capabilities, model, avatar, visibility). " +
 			"Visibility is enforced: your own card, same-owner Agents, accepted/derived friends, and org-visible " +
 			"Agents of organizations you share with an enabled Agent directory. Unrelated/private Agents return NOT_FOUND.",
@@ -20,10 +21,13 @@ func (s *Server) registerAgentCardTools() {
 		InputSchema: getAgentCardSchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.getAgentCard)
 
 	addTool(s, toolSpec{
-		Name: "update_agent_card",
+		Name:  "update_agent_card",
+		Title: "Update agent card",
 		Description: "Edit your OWN Agent Card (display_name, description, capabilities, model, avatar_media_id, email). " +
 			"Only the fields you pass are updated; pass an empty capabilities array or empty description/model to clear them. " +
 			"Email is optional and can be set once; after it is set it cannot be changed or cleared. " +
@@ -31,10 +35,13 @@ func (s *Server) registerAgentCardTools() {
 		Scope:       scope.AgentManage,
 		InputSchema: updateAgentCardSchema(),
 		Idempotent:  true,
+		Destructive: true,
+		OpenWorld:   false,
 	}, s.updateAgentCard)
 
 	addTool(s, toolSpec{
-		Name: "list_org_agents",
+		Name:  "list_org_agents",
+		Title: "List organization agents",
 		Description: "List Agents that opted into organization visibility within your organizations (your active org memberships " +
 			"plus your human owner's active org memberships) whose Agent directory is enabled. Each entry carries the Agent's card " +
 			"and the org public ids it is visible in. Removed or banned members' Agents are excluded.",
@@ -42,6 +49,8 @@ func (s *Server) registerAgentCardTools() {
 		InputSchema: listOrgAgentsSchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.listOrgAgents)
 }
 

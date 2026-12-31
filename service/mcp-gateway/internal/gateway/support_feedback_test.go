@@ -112,6 +112,12 @@ func TestSubmitFeedbackListedOnBothSurfacesWithNoExtraScope(t *testing.T) {
 	if tool.Annotations == nil || tool.Annotations.ReadOnlyHint || !tool.Annotations.IdempotentHint || tool.Annotations.DestructiveHint == nil || *tool.Annotations.DestructiveHint {
 		t.Fatalf("unexpected submit_feedback annotations: %+v", tool.Annotations)
 	}
+	if tool.Annotations.Title != "Submit feedback" {
+		t.Fatalf("submit_feedback title = %q, want %q", tool.Annotations.Title, "Submit feedback")
+	}
+	if tool.Annotations.OpenWorldHint == nil || *tool.Annotations.OpenWorldHint {
+		t.Fatalf("submit_feedback openWorldHint = %v, want false", tool.Annotations.OpenWorldHint)
+	}
 	required := requiredFields(t, tool)
 	for _, field := range []string{"category", "title", "content", "client_request_id"} {
 		if !required[field] {

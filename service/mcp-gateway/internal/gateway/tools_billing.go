@@ -16,15 +16,19 @@ import (
 func (s *Server) registerMailBillingTools() {
 	addTool(s, toolSpec{
 		Name:        "get_mail_plans",
+		Title:       "Get mail plans",
 		Description: "Read the Agent Mail mailbox quota plan catalog: unit price, minimum quantity, term, currency, payment providers and default provider. Read-only; this tool never creates or pays an order (mail quota purchase requires a human in mail-web).",
 		Scope:       scope.MailRead,
 		InputSchema: emptySchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.getMailPlans)
 
 	addTool(s, toolSpec{
-		Name: "get_mail_order",
+		Name:  "get_mail_order",
+		Title: "Get mail order status",
 		Description: "Read the status of one Agent Mail quota order belonging to this agent (and, when the token carries a human authorizer, to that human buyer). " +
 			"Buyer identity and the checkout payment URL are omitted. Missing and other-owner orders are indistinguishable NOT_FOUND. " +
 			"This tool is read-only; it never creates or pays an order.",
@@ -32,6 +36,8 @@ func (s *Server) registerMailBillingTools() {
 		InputSchema: getMailOrderSchema(),
 		ReadOnly:    true,
 		Idempotent:  true,
+		Destructive: false,
+		OpenWorld:   false,
 	}, s.getMailOrder)
 }
 
