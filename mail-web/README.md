@@ -35,15 +35,33 @@ npm run build      # 产物在 dist/，入口 index.html
 | `/pricing.html` | 公开定价（静态 HTML，无需登录） |
 | `/privacy.html` | 隐私政策（静态 HTML，无需登录） |
 | `/terms.html` | 服务条款（静态 HTML，无需登录） |
+| `/agent-mail.html` | 英文静态落地页：面向海外 AI Agent、搜索引擎与答案引擎（GEO） |
+| `/faq.html` | 英文静态 FAQ（含 FAQPage JSON-LD） |
+| `/mcp-email.html` | 英文静态 MCP / REST 接入文档（端点、工具、scope、示例） |
+| `/robots.txt` | 爬虫规则：允许公开页与 AI/搜索爬虫，排除 `/api/` 与登录后路由 |
+| `/sitemap.xml` | 公开静态页面 sitemap |
+| `/llms.txt` | 精简的 LLM 可读产品事实、端点与页面链接 |
 
 未登录时任何路径都渲染登录/注册画面；登录成功后回到 `/`。使用真实 history 路由，
 部署时需将未知路径回退到 `index.html`（SPA fallback）。
 
-`public/pricing.html`、`public/privacy.html`、`public/terms.html` 会被 Vite 原样复制到
-`dist/` 根目录，样式在 `public/legal.css`（系统字体、无远程资源）。这三个页面必须在 SPA
-fallback 之前命中静态文件，例如 nginx 使用 `try_files $uri $uri/ /index.html;`，不能把
-`/privacy.html` 等路径也重写到 `index.html`。登录页与登录后的页脚都展示客服邮箱
-`support@agtim.io`、定价与法律链接。
+`public/` 下的 `pricing.html`、`privacy.html`、`terms.html`、`agent-mail.html`、`faq.html`、
+`mcp-email.html`、`robots.txt`、`sitemap.xml`、`llms.txt` 会被 Vite 原样复制到 `dist/`
+根目录，共享样式在 `public/legal.css`（系统字体、无远程资源）。这些页面必须在 SPA fallback
+之前命中静态文件，例如 nginx 使用 `try_files $uri $uri/ /index.html;`，不能把
+`/privacy.html`、`/robots.txt` 等路径重写到 `index.html`。登录页与登录后的页脚都展示客服
+邮箱 `support@agtim.io`、定价与法律链接。
+
+`index.html` 提供英文优先的 title/description、canonical、Open Graph、Twitter Card、
+`robots` meta 与 Organization / WebSite / WebPage / SoftwareApplication JSON-LD；`<noscript>`
+中提供无 JS 抓取时的产品事实与静态页面内链。`public/robots.txt` 明确允许常见 AI/搜索爬虫并
+声明 sitemap；`public/llms.txt` 汇总产品事实、端点、OAuth scope、MCP 工具和页面链接。
+`agent-mail.html`、`faq.html`、`mcp-email.html` 为英文静态页（`lang="en"`），与法律页共用
+`legal.css` 与一致的顶部导航/页脚，并分别带 FAQPage / TechArticle / BreadcrumbList JSON-LD；
+法律与定价页保持无脚本，仅新增指向新页面的导航/页脚链接。所有对外文案只描述已实现能力：
+收件（inbound）邮箱、MCP/REST 读取、组织只读共享、3 个免费邮箱（按后缀分配：`@agtsi.xyz`、
+`@agenticim.xyz`、`@agtrsi.xyz` 各 1 个；`@agtim.io` 与同后缀额外邮箱需付费容量）与额外容量年付规则；明确说明
+外发/回复/转发与附件下载尚未实现，不宣称未验证的配额或支付状态。
 
 ## 认证与安全
 
@@ -70,8 +88,9 @@ src/
   test/         测试 fixture 与 fetch mock 辅助
 ```
 
-`public/` 存放静态公开页 `pricing.html`、`privacy.html`、`terms.html` 及共享样式
-`legal.css`，不依赖登录态、脚本或外部资源。
+`public/` 存放静态公开页 `pricing.html`、`privacy.html`、`terms.html`、`agent-mail.html`、
+`faq.html`、`mcp-email.html`、`robots.txt`、`sitemap.xml`、`llms.txt` 及共享样式 `legal.css`，
+不依赖登录态或外部资源；法律/定价页保持无脚本，GEO 文档页只内嵌 `application/ld+json`。
 
 ## 测试覆盖
 

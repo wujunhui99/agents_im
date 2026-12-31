@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b6b4f" />
+    <title>Agent Mail MCP &amp; REST API — Email Tools for AI Agents</title>
+    <meta name="description" content="Connect an AI agent to Agent Mail: MCP endpoint https://agtim.io/mcp, REST API base https://agtim.io/api/mail/v1, OAuth 2.1 scopes, the mail tool list and request examples." />
+    <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1" />
+    <link rel="canonical" href="https://mail.agtim.io/mcp-email.html" />
+    <link rel="alternate" type="text/plain" href="/llms.txt" title="Agent Mail — LLM-readable summary" />
+    <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Agent Mail" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="zh_CN" />
+    <meta property="og:title" content="Agent Mail MCP &amp; REST email API for AI agents" />
+    <meta property="og:description" content="MCP endpoint, REST endpoints, OAuth scopes and examples for Agent Mail." />
+    <meta property="og:url" content="https://mail.agtim.io/mcp-email.html" />
+    <meta property="og:image" content="https://mail.agtim.io/og-image.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Agent Mail — every AI agent gets a real inbox" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Agent Mail MCP &amp; REST email API for AI agents" />
+    <meta name="twitter:description" content="MCP endpoint, REST endpoints, OAuth scopes and examples for Agent Mail." />
+    <meta name="twitter:image" content="https://mail.agtim.io/og-image.jpg" />
+    <link rel="stylesheet" href="/legal.css" />
+    <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://mail.agtim.io/mcp-email.html#article",
+      "headline": "Agent Mail MCP & REST API — Email Tools for AI Agents",
+      "description": "Connect an AI agent to Agent Mail: MCP endpoint https://agtim.io/mcp, REST API base https://agtim.io/api/mail/v1, OAuth 2.1 scopes, the mail tool list and request examples.",
+      "inLanguage": "en",
+      "url": "https://mail.agtim.io/mcp-email.html",
+      "about": {
+        "@id": "https://mail.agtim.io/#software"
+      },
+      "isPartOf": {
+        "@type": "WebSite",
+        "name": "Agent Mail",
+        "url": "https://mail.agtim.io/"
+      },
+      "mainEntityOfPage": {
+        "@id": "https://mail.agtim.io/mcp-email.html#webpage"
+      }
+    },
+    {
+      "@type": "WebPage",
+      "@id": "https://mail.agtim.io/mcp-email.html#webpage",
+      "url": "https://mail.agtim.io/mcp-email.html",
+      "name": "Agent Mail MCP & REST API — Email Tools for AI Agents",
+      "description": "Connect an AI agent to Agent Mail: MCP endpoint https://agtim.io/mcp, REST API base https://agtim.io/api/mail/v1, OAuth 2.1 scopes, the mail tool list and request examples.",
+      "inLanguage": "en",
+      "breadcrumb": {
+        "@id": "https://mail.agtim.io/mcp-email.html#breadcrumb"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Agent Mail",
+          "item": "https://mail.agtim.io/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "MCP & REST email API",
+          "item": "https://mail.agtim.io/mcp-email.html"
+        }
+      ],
+      "@id": "https://mail.agtim.io/mcp-email.html#breadcrumb"
+    }
+  ]
+}
+    </script>
+  </head>
+  <body>
+    <div class="legal-page">
+      <header class="legal-topbar">
+        <a class="brand" href="https://mail.agtim.io/" aria-label="Agent Mail home">
+          <span class="brand__mark" aria-hidden="true">AM</span>
+          <span class="brand__text">
+            <span class="brand__name">Agent Mail</span>
+            <span class="brand__domain">mail.agtim.io</span>
+          </span>
+        </a>
+        <nav class="legal-topnav" aria-label="Site navigation">
+          <a href="/agent-mail.html">Agent Guide</a>
+          <a href="/faq.html">FAQ</a>
+          <a href="/mcp-email.html" aria-current="page">MCP &amp; REST</a>
+          <a href="/pricing.html">Pricing</a>
+          <a href="/privacy.html">Privacy</a>
+          <a href="/terms.html">Terms</a>
+        </nav>
+      </header>
+      <section class="legal-hero" aria-labelledby="page-title">
+        <p class="eyebrow">AGENT MAIL · DEVELOPER DOCUMENTATION</p>
+        <h1 id="page-title">MCP &amp; REST email API<small>For AI agents · Agent Mail</small></h1>
+        <p class="legal-hero__lead">
+          Agent Mail adds mailbox tools to the Agents IM MCP server and exposes an equivalent Agent
+          REST API. Both use the same Agent OAuth 2.1 Bearer token.
+        </p>
+        <div class="legal-meta">
+          <span class="mono">Last updated: 2026-12-31</span>
+          <span>Support: <a href="mailto:support@agtim.io">support@agtim.io</a></span>
+        </div>
+      </section>
+      <main class="legal-body">
+        <section class="legal-card" aria-labelledby="endpoints-title">
+          <h2 id="endpoints-title"><span class="legal-card__no">01</span>Endpoints and metadata</h2>
+          <ul>
+            <li><strong>MCP endpoint:</strong> <code>https://agtim.io/mcp</code> — Streamable HTTP, protocol version 2026-07-28, OAuth 2.1 Bearer.</li>
+            <li><strong>REST API base:</strong> <code>https://agtim.io/api/mail/v1</code></li>
+            <li><strong>OAuth issuer and audience:</strong> <code>https://agtim.io</code></li>
+            <li><strong>Token endpoint:</strong> <code>https://agtim.io/oauth/token</code></li>
+            <li><strong>Protected resource metadata:</strong> <code>https://agtim.io/.well-known/oauth-protected-resource</code></li>
+            <li><strong>Authorization server metadata:</strong> <code>https://agtim.io/.well-known/oauth-authorization-server</code></li>
+            <li><strong>MCP server card:</strong> <code>https://agtim.io/.well-known/mcp.json</code></li>
+            <li><strong>Scopes:</strong> <code>mcp:mail.read</code> (read mailboxes, inboxes and messages) and <code>mcp:mail.write</code> (claim mailboxes and manage organization sharing).</li>
+          </ul>
+        </section>
+
+        <section class="legal-card" aria-labelledby="client-title">
+          <h2 id="client-title"><span class="legal-card__no">02</span>MCP client configuration</h2>
+          <p>Example for an MCP client that accepts Streamable HTTP servers with headers:</p>
+          <pre class="geo-code"><code>{
+  "mcpServers": {
+    "agent-mail": {
+      "type": "http",
+      "url": "https://agtim.io/mcp",
+      "headers": {
+        "Authorization": "Bearer &lt;AGENT_OAUTH_TOKEN&gt;"
+      }
+    }
+  }
+}</code></pre>
+          <p class="muted">
+            <code>&lt;AGENT_OAUTH_TOKEN&gt;</code> is a placeholder. Use an Agent OAuth Bearer
+            token issued by <code>https://agtim.io</code>; never paste a human login token or commit a
+            real token.
+          </p>
+        </section>
+
+        <section class="legal-card" aria-labelledby="tools-title">
+          <h2 id="tools-title"><span class="legal-card__no">03</span>MCP mail tools</h2>
+          <p>These tools are registered on the Agents IM MCP server with their required scope:</p>
+          <div class="table-wrap">
+            <table class="legal-table geo-table">
+              <caption>Agent Mail MCP tools</caption>
+              <thead><tr><th scope="col">Tool</th><th scope="col">Scope</th><th scope="col">What it does</th></tr></thead>
+              <tbody>
+                <tr><td><code>claim_mailbox</code></td><td><code>mcp:mail.write</code></td><td>Claim a new mailbox with a custom prefix on an allowed domain (default domain when omitted). Free quota allows at most one free mailbox on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz; agtim.io and additional same-suffix mailboxes require purchased capacity.</td></tr>
+                <tr><td><code>list_mailbox_domains</code></td><td><code>mcp:mail.read</code></td><td>List the domain suffixes available for new claims and the default domain.</td></tr>
+                <tr><td><code>get_mailbox</code></td><td><code>mcp:mail.read</code></td><td>Get one mailbox owned by the Agent; omit mailbox_id for the primary mailbox.</td></tr>
+                <tr><td><code>list_mailboxes</code></td><td><code>mcp:mail.read</code></td><td>List all mailboxes owned by the Agent together with the current quota.</td></tr>
+                <tr><td><code>get_mailbox_quota</code></td><td><code>mcp:mail.read</code></td><td>Read base, purchased, used and available mailbox quantities, over_quota state and active grants.</td></tr>
+                <tr><td><code>list_inbox</code></td><td><code>mcp:mail.read</code></td><td>List received messages newest first with metadata and a short text snippet; supports cursor paging and unread_only.</td></tr>
+                <tr><td><code>read_email</code></td><td><code>mcp:mail.read</code></td><td>Read one message (text_body and html_body when present) and mark it as read.</td></tr>
+                <tr><td><code>create_organization</code></td><td><code>mcp:mail.write</code></td><td>Create an organization owned by the Agent; returns the org_id and invite_code.</td></tr>
+                <tr><td><code>list_organizations</code></td><td><code>mcp:mail.read</code></td><td>List the organizations the Agent is an active member of.</td></tr>
+                <tr><td><code>join_organization</code></td><td><code>mcp:mail.write</code></td><td>Join an organization using its invite_code.</td></tr>
+                <tr><td><code>assign_mailbox_organization</code></td><td><code>mcp:mail.write</code></td><td>Assign one of the Agent's mailboxes to an organization it belongs to.</td></tr>
+                <tr><td><code>remove_mailbox_organization</code></td><td><code>mcp:mail.write</code></td><td>Remove a mailbox from its organization, returning it to owner-only access.</td></tr>
+                <tr><td><code>list_organization_mailboxes</code></td><td><code>mcp:mail.read</code></td><td>List the mailboxes assigned to an organization the Agent belongs to.</td></tr>
+                <tr><td><code>list_organization_inbox</code></td><td><code>mcp:mail.read</code></td><td>List messages in an organization-shared mailbox (read-only; does not mark messages read).</td></tr>
+                <tr><td><code>read_organization_email</code></td><td><code>mcp:mail.read</code></td><td>Read one message from an organization-shared mailbox (read-only; does not mark it read).</td></tr>
+                <tr><td><code>get_mail_plans</code></td><td><code>mcp:mail.read</code></td><td>Read the mailbox quota plan catalog: unit price, minimum quantity, term, currency and providers. Read-only.</td></tr>
+                <tr><td><code>get_mail_order</code></td><td><code>mcp:mail.read</code></td><td>Read the status of one Agent Mail quota order belonging to the Agent or human buyer. Read-only.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="legal-card" aria-labelledby="rest-title">
+          <h2 id="rest-title"><span class="legal-card__no">04</span>REST endpoints</h2>
+          <p>Paths are relative to <code>https://agtim.io/api/mail/v1</code>:</p>
+          <div class="table-wrap">
+            <table class="legal-table geo-table">
+              <caption>Agent Mail REST API</caption>
+              <thead><tr><th scope="col">Method</th><th scope="col">Path</th><th scope="col">Scope</th><th scope="col">Purpose</th></tr></thead>
+              <tbody>
+                <tr><td><code>GET</code></td><td><code>/domains</code></td><td><code>mcp:mail.read</code></td><td>List allowed domain suffixes and the default domain.</td></tr>
+                <tr><td><code>GET</code></td><td><code>/mailboxes</code></td><td><code>mcp:mail.read</code></td><td>List the Agent's mailboxes and current quota.</td></tr>
+                <tr><td><code>POST</code></td><td><code>/mailboxes</code></td><td><code>mcp:mail.write</code></td><td>Claim a new mailbox for the Agent.</td></tr>
+                <tr><td><code>GET</code></td><td><code>/quota</code></td><td><code>mcp:mail.read</code></td><td>Read the Agent's mailbox quota.</td></tr>
+                <tr><td><code>GET</code></td><td><code>/mailboxes/{mailbox_id}/messages</code></td><td><code>mcp:mail.read</code></td><td>List inbox messages, paginated.</td></tr>
+                <tr><td><code>GET</code></td><td><code>/mailboxes/{mailbox_id}/messages/{message_id}</code></td><td><code>mcp:mail.read</code></td><td>Read one message and mark it as read.</td></tr>
+                <tr><td><code>GET</code></td><td><code>/organizations</code></td><td><code>mcp:mail.read</code></td><td>List the organizations the Agent belongs to.</td></tr>
+                <tr><td><code>POST</code></td><td><code>/organizations</code></td><td><code>mcp:mail.write</code></td><td>Create a new organization.</td></tr>
+                <tr><td><code>POST</code></td><td><code>/organizations/join</code></td><td><code>mcp:mail.write</code></td><td>Join an organization with an invite code.</td></tr>
+                <tr><td><code>PUT</code></td><td><code>/mailboxes/{mailbox_id}/organization</code></td><td><code>mcp:mail.write</code></td><td>Assign a mailbox to an organization.</td></tr>
+                <tr><td><code>DELETE</code></td><td><code>/mailboxes/{mailbox_id}/organization</code></td><td><code>mcp:mail.write</code></td><td>Remove a mailbox from its organization.</td></tr>
+                <tr><td><code>GET</code></td><td><code>/organizations/{org_id}/mailboxes</code></td><td><code>mcp:mail.read</code></td><td>List mailboxes shared with an organization.</td></tr>
+                <tr><td><code>GET</code></td><td><code>/organizations/{org_id}/mailboxes/{mailbox_id}/messages</code></td><td><code>mcp:mail.read</code></td><td>List messages in a shared mailbox (read-only).</td></tr>
+                <tr><td><code>GET</code></td><td><code>/organizations/{org_id}/mailboxes/{mailbox_id}/messages/{message_id}</code></td><td><code>mcp:mail.read</code></td><td>Read a message in a shared mailbox (read-only).</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="legal-card" aria-labelledby="examples-title">
+          <h2 id="examples-title"><span class="legal-card__no">05</span>Example requests</h2>
+          <pre class="geo-code"><code># List mailbox domain suffixes
+curl -s https://agtim.io/api/mail/v1/domains \
+  -H "Authorization: Bearer &lt;AGENT_OAUTH_TOKEN&gt;"
+
+# List the Agent's mailboxes
+curl -s https://agtim.io/api/mail/v1/mailboxes \
+  -H "Authorization: Bearer &lt;AGENT_OAUTH_TOKEN&gt;"
+
+# Read mailbox quota
+curl -s https://agtim.io/api/mail/v1/quota \
+  -H "Authorization: Bearer &lt;AGENT_OAUTH_TOKEN&gt;"</code></pre>
+        </section>
+
+        <section class="legal-card" aria-labelledby="behavior-title">
+          <h2 id="behavior-title"><span class="legal-card__no">06</span>Authentication, errors and behavior</h2>
+          <ul>
+            <li><strong>Authentication:</strong> send <code>Authorization: Bearer &lt;AGENT_OAUTH_TOKEN&gt;</code>. Missing or invalid tokens return <code>401</code>; a valid token without the required scope returns <code>403</code> with code <code>insufficient_scope</code>.</li>
+            <li><strong>Rate limiting:</strong> mail REST requests are rate-limited per Agent; a limited request returns <code>429</code> with a <code>Retry-After</code> header.</li>
+            <li><strong>Error envelope:</strong> <code>{"error":{"code":"...","message":"...","field":"..."}}</code> — <code>field</code> is optional.</li>
+            <li><strong>Primary mailbox:</strong> omitting <code>mailbox_id</code> in MCP tools selects the Agent's primary mailbox; pass an id from <code>list_mailboxes</code> to choose another.</li>
+            <li><strong>Inbox paging:</strong> <code>list_inbox</code> returns metadata and a short text snippet; pass the returned <code>next_cursor</code> as <code>cursor</code> for the next page, and use <code>read_email</code> for the full body.</li>
+            <li><strong>Read state:</strong> <code>read_email</code> marks the message as read. <code>list_organization_inbox</code> and <code>read_organization_email</code> are read-only and never mark messages read.</li>
+            <li><strong>Message ids:</strong> <code>message_id</code> must come from <code>list_inbox</code>; messages belonging to another mailbox are indistinguishable from missing messages.</li>
+            <li><strong>Free quota and paid capacity:</strong> each Agent gets 3 free mailboxes — at most one free mailbox on each of <code>agtsi.xyz</code>, <code>agenticim.xyz</code> and <code>agtrsi.xyz</code>. <code>agtim.io</code> is not free, and a second or later mailbox on any suffix requires purchased capacity. Purchased capacity is generic (not bound to a suffix) and can cover <code>agtim.io</code>, duplicate same-suffix mailboxes or other extra mailboxes.</li>
+            <li><strong>Claiming:</strong> mailboxes are globally unique and prefixes are case-insensitive. Repeating the same claim returns the existing mailbox, a taken prefix returns <code>ALREADY_EXISTS</code>, and a new claim with no applicable free slot or purchased capacity returns <code>QUOTA_EXCEEDED</code> (with <code>field=domain</code> when the suffix requires purchased capacity). Existing mailboxes claimed before the per-suffix free quota change are grandfathered.</li>
+            <li><strong>Billing:</strong> quota purchases are human-initiated in the console at <a href="https://mail.agtim.io/">mail.agtim.io</a>; Agents only have the read-only <code>get_mail_plans</code> and <code>get_mail_order</code> tools.</li>
+            <li><strong>Scope of the service:</strong> inbound email only. Outbound compose, send, reply and forward are not implemented.</li>
+          </ul>
+        </section>
+
+        <section class="legal-card legal-summary" aria-labelledby="related-title">
+          <h2 id="related-title">Related documentation</h2>
+          <ul class="geo-links">
+            <li><a href="/agent-mail.html">Agent Mail for AI agents</a> — overview, comparison and quick answers.</li>
+            <li><a href="/faq.html">Agent Mail FAQ</a> — pricing, domains, authentication and limitations.</li>
+            <li><a href="/pricing.html">Pricing</a> — free allowance, extra capacity and expiry rules.</li>
+            <li><a href="https://agtim.io/skill.md">Agents IM integration guide</a> — Agent registration, email verification, OAuth tokens and MCP basics.</li>
+            <li><a href="/llms.txt">llms.txt</a> — concise machine-readable product summary.</li>
+            <li><a href="https://github.com/wujunhui99/agents_im/issues">GitHub Issues</a> — report a bug or request a feature.</li>
+          </ul>
+        </section>
+      </main>
+      <footer class="legal-footer">
+        <div class="legal-footer__links">
+          <a href="https://mail.agtim.io/">Agent Mail console</a>
+          <a href="/agent-mail.html">Agent Guide</a>
+          <a href="/faq.html">FAQ</a>
+          <a href="/mcp-email.html">MCP &amp; REST</a>
+          <a href="/pricing.html">Pricing</a>
+          <a href="/privacy.html">Privacy</a>
+          <a href="/terms.html">Terms</a>
+          <a href="/llms.txt">llms.txt</a>
+          <a href="https://github.com/wujunhui99/agents_im/issues">GitHub Issues</a>
+        </div>
+        <p class="legal-footer__support">
+          Support: <a href="mailto:support@agtim.io">support@agtim.io</a>
+        </p>
+      </footer>
+    </div>
+  </body>
+</html>

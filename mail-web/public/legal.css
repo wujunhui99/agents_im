@@ -751,3 +751,70 @@ a:hover {
     scroll-behavior: auto;
   }
 }
+
+/* ---------- GEO documentation pages (agent-mail / faq / mcp-email) ---------- */
+.legal-card code,
+.legal-hero code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--primary-tint);
+  color: var(--primary-deep);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
+.geo-code {
+  margin-top: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--primary-wash);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.65;
+  overflow-x: auto;
+  white-space: pre;
+  -webkit-overflow-scrolling: touch;
+}
+
+.geo-code code {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  overflow-wrap: normal;
+  white-space: pre;
+}
+
+.geo-table {
+  min-width: 620px;
+}
+
+.geo-table th,
+.geo-table td {
+  white-space: normal;
+  vertical-align: top;
+  line-height: 1.6;
+}
+
+.geo-table td:first-child {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.geo-links {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.legal-card .geo-links > li {
+  padding-left: 0;
+}
+
+.legal-card .geo-links > li::before {
+  display: none;
+}

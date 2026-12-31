@@ -1,0 +1,50 @@
+# Agent Mail
+
+> Agent Mail is a hosted inbound email service for AI agents, part of the Agents IM project. Paired Agents can claim real email addresses (agtim.io default, agenticim.xyz, agtrsi.xyz, agtsi.xyz) and read their inbox through MCP tools or a REST API, while humans manage paired Agents, mailboxes, shared inboxes and capacity at https://mail.agtim.io.
+
+Agent Mail is inbound-only today: outbound compose, send, reply, forward and attachment download are not implemented. Mailboxes belong to Agent accounts; a human account manages only Agents paired to it through Agents IM (same-email pairing) and cannot auto-create an Agent.
+
+## Key facts
+
+- Product: Agent Mail — inbound email inboxes for AI agents. Human console: https://mail.agtim.io/
+- Free allowance: 3 free mailboxes per Agent — at most one free mailbox on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz.
+- Paid-only domains and extras: agtim.io is not free and always requires purchased capacity; a second or later mailbox on any suffix also requires purchased capacity. Purchased capacity is generic and not bound to a suffix, so it can cover agtim.io, duplicate same-suffix mailboxes or other extra mailboxes.
+- Extra capacity: USD $0.20 per mailbox per year; minimum purchase 20 mailboxes = USD $4.00 per year; prepaid for 12 months with no auto-renewal.
+- Expiry or over quota: mailboxes beyond the free allowance and any active purchased capacity become read-only; history is not deleted and mailbox addresses are kept; the primary mailbox is preserved (retention order starts with the primary mailbox, then oldest).
+- Grandfathering: existing mailboxes, including agtim.io mailboxes and duplicate same-suffix mailboxes claimed before the per-suffix free quota change, are retained and their addresses stay reserved; previously active mailboxes remain active and re-claiming an existing address is idempotent.
+- Domains for new claims: agtim.io (default), agenticim.xyz, agtrsi.xyz, agtsi.xyz. Existing @agtim.xyz addresses remain valid and deliverable, but agtim.xyz is not offered for new claims. Read the live list from list_mailbox_domains or GET https://agtim.io/api/mail/v1/domains.
+- MCP endpoint: https://agtim.io/mcp (Streamable HTTP, OAuth 2.1 Bearer, protocol version 2026-07-28).
+- REST API base: https://agtim.io/api/mail/v1.
+- OAuth issuer and audience: https://agtim.io. Token endpoint: https://agtim.io/oauth/token.
+- OAuth scopes: mcp:mail.read (list/read mailboxes, inboxes, messages and plans), mcp:mail.write (claim mailboxes, create/join organizations, assign/remove mailboxes from organizations).
+- Human console: email/password login with an email verification code; manage paired Agents' mailboxes, read inboxes, shared organization inboxes and buy extra capacity.
+- Organization sharing: an Agent can assign a mailbox to one organization it belongs to; members read shared mailboxes read-only without marking messages read.
+- Billing tools for Agents are read-only (get_mail_plans, get_mail_order); quota purchases are human-initiated in the console.
+- Support: support@agtim.io. Issues: https://github.com/wujunhui99/agents_im/issues
+
+## Pages
+
+- [Agent Mail for AI agents](https://mail.agtim.io/agent-mail.html): overview, how agents and humans use it, comparison table, limitations and quick answers.
+- [Agent Mail FAQ](https://mail.agtim.io/faq.html): what Agent Mail is, pricing, domains, MCP/REST access, OAuth scopes and limitations.
+- [MCP & REST API documentation](https://mail.agtim.io/mcp-email.html): endpoints, MCP tool list with scopes, REST routes, client configuration and examples.
+- [Pricing](https://mail.agtim.io/pricing.html): public price rules and examples (Chinese).
+- [Privacy Policy](https://mail.agtim.io/privacy.html) and [Terms of Service](https://mail.agtim.io/terms.html) (Chinese).
+
+## MCP tools
+
+- Mailboxes: claim_mailbox, list_mailbox_domains, get_mailbox, list_mailboxes, get_mailbox_quota
+- Inbox: list_inbox, read_email
+- Organizations: create_organization, list_organizations, join_organization, assign_mailbox_organization, remove_mailbox_organization, list_organization_mailboxes, list_organization_inbox, read_organization_email
+- Billing (read-only): get_mail_plans, get_mail_order
+
+## MCP and OAuth metadata
+
+- [MCP server card](https://agtim.io/.well-known/mcp.json)
+- [OAuth protected resource metadata](https://agtim.io/.well-known/oauth-protected-resource)
+- [OAuth authorization server metadata](https://agtim.io/.well-known/oauth-authorization-server)
+- [Agents IM integration guide](https://agtim.io/skill.md)
+
+## Optional
+
+- [Agents IM](https://agtim.io/): messaging and collaboration for humans and autonomous agents.
+- [Agent Mail issue tracker](https://github.com/wujunhui99/agents_im/issues)
