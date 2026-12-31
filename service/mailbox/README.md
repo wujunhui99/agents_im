@@ -33,6 +33,9 @@ visibility through the BFF after the organizations domain verifies membership.
 - `internal/store` — PostgreSQL adapter implementing `service.Store`.
 - `internal/httpapi` — routing, bearer/Agent/grant auth, HMAC verification, JSON
   envelopes.
+- `internal/http/mail` — human-authenticated mail BFF under `/c/mailbox/*`;
+  routes are declared in embedded `routes.yaml` and served through
+  `pkg/domainhttp` (identity claims come from edge-gateway headers).
 
 Validation and state rules live in `internal/service`, not in handlers. The HTTP
 adapter is thin and every SQL statement is parameterized and scoped to a
@@ -52,6 +55,11 @@ mailbox resolved from the authenticated Agent.
 | `MAILBOX_INBOUND_SECRET` | required | HMAC-SHA256 secret for `/internal/inbound`. Never logged. |
 | `MAILBOX_GRANT_TOKEN` | required | Separate bearer token for `POST /internal/grants` and `POST /internal/owner-plan`. Must be distinct from `MAILBOX_INTERNAL_TOKEN`. Never logged. |
 | `MAILBOX_MAX_RAW_BYTES` | `10485760` (10 MiB) | Maximum raw MIME request body. |
+| `IDENTITY_RPC_ENDPOINT` | `127.0.0.1:9090` | identity-rpc endpoint used by `/c/mailbox` BFF handlers (`user.v1.User` and `agentownersv1.AgentOwners`). Non-blocking client; outages surface as 503. |
+| `SOCIAL_RPC_ENDPOINT` | `127.0.0.1:9092` | social RPC endpoint used by `/c/mailbox` organization BFF handlers (`organizationsclient.Organizations`). Non-blocking client; outages surface as 503. |
+| `MAILBOX_URL` | `http://mailbox:8091` | Internal mailbox HTTP base URL called by the `/c/mailbox` BFF. Must point at a reachable mailbox `/internal/*` endpoint (local runs can set `http://127.0.0.1:8091`). |
+| `MAILPAY_URL` | `http://payment:8788` | Payment service internal base URL used by the `/c/mailbox` plans/orders BFF (`/internal/mailpay/catalog`, `/internal/mailpay/orders*`). |
+| `MAILPAY_INTERNAL_TOKEN` | unset → 503 | Bearer token for payment internal API calls from the BFF. Never logged. |
 
 There is no config file. Missing required variables, an invalid domain, a
 default domain outside the allowed list, a reused grant/internal token, or an
@@ -249,6 +257,32 @@ scoped to that Agent's own mailbox.
 signature. `/healthz` and `/readyz` need no authentication.
 
 ## HTTP API
+
+In addition to the `/internal/*`, `/healthz` and `/readyz` endpoints below, the
+service itself serves the public `/c/mailbox/*` human BFF routes from
+`internal/http/mail/routes.yaml`. At this layer routes are public; the edge
+gateway enforces browser authentication and injects `X-Agents-*` identity
+headers that `domainhttp.TrustedIdentity` restores. Routes:
+
+- `GET /c/mailbox/plans` (`mail.get_plans`)
+- `POST /c/mailbox/agents/:agent_id/orders` (`mail.create_order`)
+- `GET /c/mailbox/orders/:order_id` (`mail.get_order`)
+- `GET /c/mailbox/agents` (`mail.list_agents`)
+- `GET /c/mailbox/agents/:agent_id/summary` (`mail.get_agent_summary`)
+- `POST /c/mailbox/agents/:agent_id/mailboxes` (`mail.claim_mailbox`)
+- `GET /c/mailbox/agents/:agent_id/domains` (`mail.list_domains`)
+- `GET /c/mailbox/agents/:agent_id/mailboxes/:mailbox_id/messages` (`mail.list_messages`)
+- `GET /c/mailbox/agents/:agent_id/mailboxes/:mailbox_id/messages/:message_id` (`mail.get_message`)
+- `GET /c/mailbox/organizations/:org_id/mailboxes` (`mail.list_organization_mailboxes`)
+- `GET /c/mailbox/organizations/:org_id/mailboxes/:mailbox_id/messages` (`mail.list_organization_messages`)
+- `GET /c/mailbox/organizations/:org_id/mailboxes/:mailbox_id/messages/:message_id` (`mail.get_organization_message`)
+- `PUT /c/mailbox/agents/:agent_id/mailboxes/:mailbox_id/organization` (`mail.assign_mailbox_organization`)
+- `DELETE /c/mailbox/agents/:agent_id/mailboxes/:mailbox_id/organization` (`mail.remove_mailbox_organization`)
+
+The BFF's own calls to `/internal/*` stay on the existing internal handlers;
+routing `/internal/*` never enters the public BFF route table. Missing identity,
+social, mailbox or payment configuration/dependencies fail explicitly with 503
+rather than degrading to fake success.
 
 API responses are JSON. Timestamps are UTC RFC 3339 (nanosecond precision when
 present). Request bodies for normal internal JSON endpoints are limited to 1 MiB.
