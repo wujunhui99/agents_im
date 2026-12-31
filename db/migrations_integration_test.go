@@ -458,3 +458,93 @@ insert into groups (group_id, name, creator_account_id, org_id) values ($1, 'IT 
 		t.Fatalf("group org_id = %d after organization delete, want NULL", groupOrgID.Int64)
 	}
 }
+
+// 053 migration (issue #743) allows ONLY the exact operator-provisioned
+// admin@agenticim.xyz mailbox while every other reserved prefix/address stays
+// blocked. Re-running the migration is idempotent.
+//
+// Requires DATABASE_URL / AGENTS_IM_POSTGRES_DSN pointing at a database with
+// migrations 001..052 applied.
+func TestMailboxAdminReservedExceptionMigrationIsIdempotent(t *testing.T) {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		dsn = os.Getenv("AGENTS_IM_POSTGRES_DSN")
+	}
+	if dsn == "" {
+		t.Skip("DATABASE_URL or AGENTS_IM_POSTGRES_DSN is required for migration integration tests")
+	}
+	content, err := os.ReadFile("migrations/053_mailbox_admin_reserved_exception.sql")
+	if err != nil {
+		t.Fatalf("read migration: %v", err)
+	}
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	ctx := context.Background()
+	// Run inside a transaction and always roll back: the constraint swap and
+	// test inserts never persist in the shared integration database.
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("begin tx: %v", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	apply := func(attempt string) {
+		t.Helper()
+		if _, err := tx.ExecContext(ctx, string(content)); err != nil {
+			t.Fatalf("apply migration (%s): %v", attempt, err)
+		}
+	}
+	apply("first")
+	apply("second")
+
+	uniq := time.Now().UnixNano()
+	insert := func(savepoint, agentID, address, prefix, domain string) error {
+		t.Helper()
+		if _, err := tx.ExecContext(ctx, "savepoint "+savepoint); err != nil {
+			t.Fatalf("savepoint %s: %v", savepoint, err)
+		}
+		_, err := tx.ExecContext(ctx, `
+insert into mail.mailboxes (agent_id, address, prefix, domain)
+values ($1, $2, $3, $4)`, agentID, address, prefix, domain)
+		if _, rbErr := tx.ExecContext(ctx, "rollback to savepoint "+savepoint); rbErr != nil {
+			t.Fatalf("rollback to savepoint %s: %v", savepoint, rbErr)
+		}
+		return err
+	}
+
+	if err := insert(
+		"admin_exact",
+		fmt.Sprintf("agt_it_admin_exact_%d", uniq),
+		"admin@agenticim.xyz", "admin", "agenticim.xyz",
+	); err != nil {
+		t.Fatalf("exact operator-provisioned admin@agenticim.xyz was rejected: %v", err)
+	}
+	if err := insert(
+		"normal_mailbox",
+		fmt.Sprintf("agt_it_normal_%d", uniq),
+		"normal@agenticim.xyz", "normal", "agenticim.xyz",
+	); err != nil {
+		t.Fatalf("ordinary non-reserved mailbox was rejected: %v", err)
+	}
+	for i, tc := range []struct {
+		name    string
+		address string
+		prefix  string
+		domain  string
+	}{
+		{"admin_other_domain", "admin@agtim.io", "admin", "agtim.io"},
+		{"administrator", "administrator@agenticim.xyz", "administrator", "agenticim.xyz"},
+		{"postmaster", "postmaster@agenticim.xyz", "postmaster", "agenticim.xyz"},
+		{"root", "root@agenticim.xyz", "root", "agenticim.xyz"},
+	} {
+		if err := insert(
+			fmt.Sprintf("rejected_%d", i),
+			fmt.Sprintf("agt_it_reject_%d_%d", i, uniq),
+			tc.address, tc.prefix, tc.domain,
+		); err == nil {
+			t.Fatalf("%s (%s) was accepted; reserved prefix constraint is too wide", tc.name, tc.address)
+		}
+	}
+}

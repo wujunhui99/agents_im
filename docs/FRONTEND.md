@@ -154,8 +154,10 @@ make status
 
 ## Management System 约定
 
-- `ms.agenticim.xyz` 是 **AgenticIM Management** 入口，不再使用 `Admin Console` 作为面向用户的主品牌。
-- MS 只保留当前有数据源的功能：`Dashboard / Conversation / Users / Feedback`。
+- 管理后台入口是 `https://console.agtim.io/`（issue #743）；旧 `ms.agenticim.xyz`、`ms.agtim.xyz`、`admin.agtim.xyz`、`admin.agenticim.xyz` 已退役，本地/兜底仍可用 `/admin` 路径进入；不再使用 `Admin Console` 作为面向用户的主品牌。
+- 管理后台登录保留邮箱验证码，并展示 Google/GitHub 登录（`return_to` 为当前 origin，例如 `https://console.agtim.io`）；`adminMode` 不提供注册入口，非 admin 账号仍被管理员闸拒绝。
+- 管理后台导航包含 Agent Mail 视图：通过同源 `/api` 调用 `GET /mail/agents` 与 `GET /mail/agents/{agent_id}/summary`，展示当前管理员配对 Agent 的邮箱地址、域名、状态、主邮箱/免费标记、创建时间与配额（base/purchased/used/available），并提供 `https://mail.agtim.io` 收件箱入口；mail BFF 失败只在该视图显示错误，不影响其他管理页。
+- MS 只保留当前有数据源的功能：`Dashboard / Conversation / Users / Agent Mail / Feedback / Config`。
   Observability 跳转（Grafana/Loki/Tempo/Prometheus/Langfuse）已随
   `deploy/k8s/observability-logs.yaml` 的 Loki-only 收缩删除，不要重新加入死链接；
   详见 `docs/design-docs/admin-alignment.md`。

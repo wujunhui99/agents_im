@@ -33,6 +33,15 @@ describe('paired Agent API', () => {
     expect(calls).toEqual([{ url: '/mail/agents', method: 'GET', body: undefined }]);
   });
 
+  it('loads a paired Agent mailbox summary through GET /mail/agents/:id/summary', async () => {
+    const { calls, fetchImpl } = createFetchRecorder();
+    const api = createMailApi(createApiClient({ fetchImpl: fetchImpl as typeof fetch }));
+
+    await api.getAgentSummary('agt_admin');
+
+    expect(calls).toEqual([{ url: '/mail/agents/agt_admin/summary', method: 'GET', body: undefined }]);
+  });
+
   it('selects a deterministic paired Agent, preferring a primary entry', () => {
     expect(selectPairedAgent([])).toBeNull();
     expect(selectPairedAgent(undefined)).toBeNull();

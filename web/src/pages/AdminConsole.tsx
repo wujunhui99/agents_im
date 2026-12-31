@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
-import { Copy, Database, Filter, Inbox, KeyRound, MessageSquareText, RefreshCw, Search, Settings2, ShieldAlert, Users, MessageCircle } from 'lucide-react';
+import { Copy, Database, Filter, Inbox, KeyRound, Mail, MessageSquareText, RefreshCw, Search, Settings2, ShieldAlert, Users, MessageCircle } from 'lucide-react';
 import {
   createAdminApi,
   type AdminApi,
@@ -19,12 +19,19 @@ import {
   type AdminUserSearchResponse,
 } from '../api/admin';
 import {
+  createMailApi,
+  selectPairedAgent,
+  type MailAgent,
+  type MailAgentSummaryResponse,
+  type MailApi,
+} from '../api/agents';
+import {
   createMediaApi,
   type MediaApi,
 } from '../api/media';
 import { getLocale, useI18n, type TFunction } from '../i18n';
 
-type AdminView = 'dashboard' | 'conversation' | 'users' | 'feedback' | 'config';
+type AdminView = 'dashboard' | 'conversation' | 'users' | 'mail' | 'feedback' | 'config';
 
 type FeedbackAttachment = {
   mediaId: string;
@@ -36,6 +43,7 @@ type FeedbackAttachment = {
 type AdminConsoleProps = {
   adminApi?: AdminApi;
   mediaApi?: MediaApi;
+  mailApi?: MailApi;
   /** 已登录管理员邮箱；仅用于侧栏账号展示。 */
   adminEmail?: string;
 };
@@ -44,16 +52,18 @@ const navItems: Array<{ key: AdminView; labelKey: string }> = [
   { key: 'dashboard', labelKey: 'admin.nav.dashboard' },
   { key: 'conversation', labelKey: 'admin.nav.conversation' },
   { key: 'users', labelKey: 'admin.nav.users' },
+  { key: 'mail', labelKey: 'admin.nav.mail' },
   { key: 'feedback', labelKey: 'admin.nav.feedback' },
   { key: 'config', labelKey: 'admin.nav.config' },
 ];
 
 const CONVERSATION_ID_PLACEHOLDER = 'group:grp_... 或 single:hum_...:hum_...';
 
-export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsoleProps) {
+export function AdminConsole({ adminApi, mediaApi, mailApi, adminEmail }: AdminConsoleProps) {
   const { t } = useI18n();
   const api = useMemo(() => adminApi ?? createAdminApi(), [adminApi]);
   const media = useMemo(() => mediaApi ?? createMediaApi(), [mediaApi]);
+  const mail = useMemo(() => mailApi ?? createMailApi(), [mailApi]);
   const [activeView, setActiveView] = useState<AdminView>(() => initialAdminViewFromPath());
   const [dashboard, setDashboard] = useState<AdminDashboard | null>(null);
   const [dashboardLoading, setDashboardLoading] = useState(true);
@@ -96,6 +106,12 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
   const [configDetailError, setConfigDetailError] = useState('');
   const [configLoaded, setConfigLoaded] = useState(false);
   const [configNotice, setConfigNotice] = useState('');
+  const [mailAgents, setMailAgents] = useState<MailAgent[]>([]);
+  const [mailSelectedAgentId, setMailSelectedAgentId] = useState('');
+  const [mailSummary, setMailSummary] = useState<MailAgentSummaryResponse | null>(null);
+  const [mailLoading, setMailLoading] = useState(false);
+  const [mailError, setMailError] = useState('');
+  const [mailLoaded, setMailLoaded] = useState(false);
   const configDetailRef = useRef<HTMLElement | null>(null);
 
   // 页面标题跟随当前管理页，便于浏览器多标签与自动化区分。
@@ -182,6 +198,13 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
   useEffect(() => {
     if (activeView === 'config' && !configLoaded && !configLoading) {
       void loadConfig();
+    }
+    // 只在首屏按 URL 直达时触发；后续切 tab 由 switchView 懒加载。
+  }, []);
+
+  useEffect(() => {
+    if (activeView === 'mail') {
+      void loadMail();
     }
     // 只在首屏按 URL 直达时触发；后续切 tab 由 switchView 懒加载。
   }, []);
@@ -339,6 +362,9 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
     if (view === 'users' && userResults === null && !userLoading) {
       void loadUsers('');
     }
+    if (view === 'mail' && !mailLoaded && !mailLoading) {
+      void loadMail();
+    }
     if (view === 'feedback' && !feedbackLoaded && !feedbackLoading) {
       void loadFeedback(feedbackStatusFilter);
     }
@@ -360,6 +386,34 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
       setConfigError(errorMessage(error, 'Could not load configuration'));
     } finally {
       setConfigLoading(false);
+    }
+  }
+
+  async function loadMail() {
+    setMailLoading(true);
+    setMailError('');
+    try {
+      const data = await mail.listAgents();
+      const agents = Array.isArray(data.agents) ? data.agents : [];
+      setMailAgents(agents);
+      const paired = selectPairedAgent(agents);
+      if (!paired) {
+        setMailSelectedAgentId('');
+        setMailSummary(null);
+        setMailLoaded(true);
+        return;
+      }
+      setMailSelectedAgentId(paired.agent_id);
+      const summary = await mail.getAgentSummary(paired.agent_id);
+      setMailSummary(summary);
+      setMailLoaded(true);
+    } catch (error) {
+      setMailAgents([]);
+      setMailSelectedAgentId('');
+      setMailSummary(null);
+      setMailError(errorMessage(error, t('admin.error.loadMail')));
+    } finally {
+      setMailLoading(false);
     }
   }
 
@@ -475,6 +529,17 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
             testAccountLoading,
             onCreateTestAccount: createTestAccount,
           })}
+        {activeView === 'mail' &&
+          renderMail({
+            t,
+            loading: mailLoading,
+            error: mailError,
+            loaded: mailLoaded,
+            agents: mailAgents,
+            selectedAgentId: mailSelectedAgentId,
+            summary: mailSummary,
+            onReload: loadMail,
+          })}
         {activeView === 'config' &&
           renderConfig({
             tab: configTab,
@@ -531,6 +596,9 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
 
 function initialAdminViewFromPath(): AdminView {
   const { pathname } = window.location;
+  if (pathname === '/admin/mail' || pathname.startsWith('/admin/mail/')) {
+    return 'mail';
+  }
   if (pathname === '/admin/feedback' || pathname.startsWith('/admin/feedback/')) {
     return 'feedback';
   }
@@ -1202,6 +1270,132 @@ function formatAdminTimestamp(value?: number) {
     hour: '2-digit',
     minute: '2-digit',
   }).format(date);
+}
+
+function renderMail({
+  t,
+  loading,
+  error,
+  loaded,
+  agents,
+  selectedAgentId,
+  summary,
+  onReload,
+}: {
+  t: TFunction;
+  loading: boolean;
+  error: string;
+  loaded: boolean;
+  agents: MailAgent[];
+  selectedAgentId: string;
+  summary: MailAgentSummaryResponse | null;
+  onReload: () => void;
+}) {
+  const selectedAgent = agents.find((agent) => agent.agent_id === selectedAgentId) ?? null;
+  const mailboxes = summary?.mailboxes ?? [];
+  const quota = summary?.quota ?? null;
+
+  return (
+    <div className="admin-page admin-mail-page">
+      <header className="admin-page-header">
+        <div>
+          <h2>{t('admin.page.mail')}</h2>
+          <p className="admin-page-copy">{t('admin.mail.copy')}</p>
+        </div>
+        <div className="admin-mail-actions">
+          <a className="admin-link" href="https://mail.agtim.io" target="_blank" rel="noreferrer">
+            {t('admin.mail.openInbox')}
+          </a>
+          <button type="button" className="admin-secondary-button" onClick={() => void onReload()} disabled={loading}>
+            <RefreshCw aria-hidden="true" size={16} />
+            {t('admin.mail.refresh')}
+          </button>
+        </div>
+      </header>
+      {loading ? <p className="admin-status">{t('admin.mail.loading')}</p> : null}
+      {error ? <p className="admin-error" role="alert">{error}</p> : null}
+      {!loading && !error && loaded && agents.length === 0 ? (
+        <section className="admin-empty admin-feedback-empty" aria-label={t('admin.mail.emptyAria')}>
+          <Inbox aria-hidden="true" size={24} />
+          <div>
+            <h3>{t('admin.mail.emptyTitle')}</h3>
+            <p>{t('admin.mail.emptyDescription')}</p>
+          </div>
+        </section>
+      ) : null}
+      {!loading && loaded && selectedAgent ? (
+        <section className="admin-detail-panel" aria-label={t('admin.mail.agentSummaryAria')}>
+          <h3>
+            <Mail aria-hidden="true" size={18} />
+            {' '}
+            {selectedAgent.display_name || selectedAgent.email || selectedAgent.agent_id}
+          </h3>
+          <p className="admin-page-copy">
+            {selectedAgent.email ? `${selectedAgent.email} · ` : ''}
+            <code>{selectedAgent.agent_id}</code>
+          </p>
+          {mailboxes.length === 0 ? (
+            <p className="admin-empty">{t('admin.mail.emptyMailboxes')}</p>
+          ) : (
+            <div className="admin-table" role="table" aria-label={t('admin.mail.mailboxesAria')}>
+              <TableHeader
+                className="admin-row-mailbox"
+                labels={[
+                  t('admin.mail.colAddress'),
+                  t('admin.mail.colDomain'),
+                  t('admin.mail.colStatus'),
+                  t('admin.mail.colPrimary'),
+                  t('admin.mail.colFree'),
+                  t('admin.mail.colCreated'),
+                ]}
+              />
+              {mailboxes.map((mailbox, index) => (
+                <div
+                  className="admin-row-static admin-row-mailbox"
+                  role="row"
+                  key={mailbox.id || mailbox.address || String(index)}
+                >
+                  <span role="cell">{mailbox.address || '—'}</span>
+                  <span role="cell">{mailbox.domain || '—'}</span>
+                  <span role="cell">{mailbox.status || '—'}</span>
+                  <span role="cell">{booleanText(mailbox.is_primary, t)}</span>
+                  <span role="cell">{booleanText(mailbox.is_free, t)}</span>
+                  <span role="cell">{mailbox.created_at || '—'}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="admin-mail-quota" role="region" aria-label={t('admin.mail.quotaAria')}>
+            <h4>{t('admin.mail.quotaTitle')}</h4>
+            {quota ? (
+              <dl className="admin-definition-grid">
+                <dt>{t('admin.mail.quotaBase')}</dt>
+                <dd>{formatCount(quota.base_quantity ?? 0)}</dd>
+                <dt>{t('admin.mail.quotaPurchased')}</dt>
+                <dd>{formatCount(quota.purchased_quantity ?? 0)}</dd>
+                <dt>{t('admin.mail.quotaUsed')}</dt>
+                <dd>{formatCount(quota.used_quantity ?? 0)}</dd>
+                <dt>{t('admin.mail.quotaAvailable')}</dt>
+                <dd>{formatCount(quota.available_quantity ?? 0)}</dd>
+              </dl>
+            ) : (
+              <p className="admin-empty">{t('admin.mail.quotaEmpty')}</p>
+            )}
+          </div>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function booleanText(value: boolean | undefined, t: TFunction) {
+  if (value === true) {
+    return t('admin.mail.yes');
+  }
+  if (value === false) {
+    return t('admin.mail.no');
+  }
+  return '—';
 }
 
 export default AdminConsole;

@@ -212,7 +212,7 @@ admin_config_audit {"admin_user":"usr_...","action":"get","resource":"secrets","
   若需要合规级审计，应单独建表/接审计系统。
 - **本地开发无配置页数据**：没有 in-cluster 挂载时接口明确 503；本地要看配置需
   使用 mock/fake 或 `kubectl port-forward`（本次不提供）。
-- **Ingress**：已给 `agenticim.xyz`、`ms.agenticim.xyz`、`admin.agtim.xyz` 增加
+- **Ingress**：管理台主机已迁移到 `console.agtim.io`（issue #743），与 `agtim.io` 复用同一套 web 路由；旧 `ms.agenticim.xyz`、`ms.agtim.xyz`、`admin.agtim.xyz`、`admin.agenticim.xyz` 已退役。该规则覆盖
   `/admin/config/configmaps` 与 `/admin/config/secrets` 两个前缀；SPA 页面本身
   `/admin/config` 仍由 `web` 的 catch-all 提供（不要把整个 `/admin/config` 指到
   api-gateway，否则深链会 404）。部署前需确认证书/中间件不影响新路径。

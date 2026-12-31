@@ -1,9 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../i18n';
 import { AdminConsole } from './AdminConsole';
 import type { AdminApi, AdminConversationMessagesResponse, AdminDashboard, AdminUserSearchResponse } from '../api/admin';
+import type { MailAgentsResponse, MailApi } from '../api/agents';
 import type { MediaApi } from '../api/media';
 
 const ALICE_PUBLIC_ID = 'hum_AAAAAAAAAAAAAAAAAAAAAA';
@@ -258,6 +259,42 @@ function createAdminApi(overrides?: Partial<AdminApi>): AdminApi {
   };
 }
 
+function createMailApi(overrides?: Partial<MailApi>): MailApi {
+  return {
+    listAgents: vi.fn(async () => ({
+      agents: [
+        {
+          agent_id: 'agt_admin',
+          email: 'admin@agenticim.xyz',
+          display_name: 'Admin Agent',
+          is_primary: true,
+        },
+      ],
+    })),
+    getAgentSummary: vi.fn(async () => ({
+      mailboxes: [
+        {
+          id: 'mbx_1',
+          address: 'admin@agenticim.xyz',
+          prefix: 'admin',
+          domain: 'agenticim.xyz',
+          status: 'active',
+          is_primary: true,
+          is_free: false,
+          created_at: '2026-12-31T00:00:00Z',
+        },
+      ],
+      quota: {
+        base_quantity: 2,
+        purchased_quantity: 20,
+        used_quantity: 1,
+        available_quantity: 21,
+      },
+    })),
+    ...overrides,
+  };
+}
+
 describe('AdminConsole', () => {
   // 管理台原本文案以英文为主；显式固定 en-US，避免默认 zh-CN 协商改变既有断言。
   beforeEach(() => {
@@ -277,6 +314,7 @@ describe('AdminConsole', () => {
     expect(screen.getByRole('button', { name: 'Dashboard' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Conversation' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Users' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Agent Mail' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Feedback' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Config' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '集群配置' })).not.toBeInTheDocument();
@@ -541,6 +579,116 @@ describe('AdminConsole', () => {
     render(<AdminConsole adminApi={adminApi} />);
 
     expect(await screen.findByText('Could not load admin dashboard: gateway returned 502')).toBeInTheDocument();
+  });
+});
+
+describe('AdminConsole Agent Mail', () => {
+  beforeEach(() => {
+    setLocale('en-US');
+  });
+
+  afterEach(() => {
+    setLocale('zh-CN');
+    window.history.pushState({}, '', '/');
+  });
+
+  it('shows loading, then renders mailbox fields, quota, and the inbox link', async () => {
+    const user = userEvent.setup();
+    let resolveAgents!: (value: Awaited<ReturnType<MailApi['listAgents']>>) => void;
+    const mailApi = createMailApi({
+      listAgents: vi.fn(
+        () =>
+          new Promise<MailAgentsResponse>((resolve) => {
+            resolveAgents = resolve;
+          }),
+      ),
+    });
+
+    render(<AdminConsole adminApi={createAdminApi()} mailApi={mailApi} />);
+    await user.click(await screen.findByRole('button', { name: 'Agent Mail' }));
+    expect(screen.getByText('Loading Agent Mail')).toBeInTheDocument();
+
+    await act(async () => {
+      resolveAgents({
+        agents: [
+          {
+            agent_id: 'agt_admin',
+            email: 'admin@agenticim.xyz',
+            display_name: 'Admin Agent',
+            is_primary: true,
+          },
+        ],
+      });
+    });
+
+    const table = await screen.findByRole('table', { name: 'Agent mailboxes' });
+    expect(within(table).getByText('admin@agenticim.xyz')).toBeInTheDocument();
+    expect(within(table).getByText('agenticim.xyz')).toBeInTheDocument();
+    expect(within(table).getByText('active')).toBeInTheDocument();
+    expect(within(table).getByText('Yes')).toBeInTheDocument();
+    expect(within(table).getByText('No')).toBeInTheDocument();
+    expect(within(table).getByText('2026-12-31T00:00:00Z')).toBeInTheDocument();
+    expect(mailApi.getAgentSummary).toHaveBeenCalledWith('agt_admin');
+
+    const quota = screen.getByRole('region', { name: 'Mailbox quota' });
+    expect(within(quota).getByText('Base')).toBeInTheDocument();
+    expect(within(quota).getByText('2')).toBeInTheDocument();
+    expect(within(quota).getByText('20')).toBeInTheDocument();
+    expect(within(quota).getByText('1')).toBeInTheDocument();
+    expect(within(quota).getByText('21')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open inbox' })).toHaveAttribute('href', 'https://mail.agtim.io');
+  });
+
+  it('shows an empty state when the admin account has no paired Agent', async () => {
+    const user = userEvent.setup();
+    const mailApi = createMailApi({ listAgents: vi.fn(async () => ({ agents: [] })) });
+
+    render(<AdminConsole adminApi={createAdminApi()} mailApi={mailApi} />);
+    await user.click(await screen.findByRole('button', { name: 'Agent Mail' }));
+
+    const emptyState = await screen.findByRole('region', { name: 'Empty Agent Mail state' });
+    expect(within(emptyState).getByText('No paired Agent mailbox')).toBeInTheDocument();
+    expect(mailApi.getAgentSummary).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Could not load Agent Mail/)).not.toBeInTheDocument();
+  });
+
+  it('shows empty mailbox and quota states when the summary has none', async () => {
+    const user = userEvent.setup();
+    const mailApi = createMailApi({
+      getAgentSummary: vi.fn(async () => ({ mailboxes: [], quota: null })),
+    });
+
+    render(<AdminConsole adminApi={createAdminApi()} mailApi={mailApi} />);
+    await user.click(await screen.findByRole('button', { name: 'Agent Mail' }));
+
+    expect(await screen.findByText('No mailboxes yet')).toBeInTheDocument();
+    expect(screen.getByText('No quota data')).toBeInTheDocument();
+  });
+
+  it('shows the mail API error without breaking other admin tabs', async () => {
+    const user = userEvent.setup();
+    const mailApi = createMailApi({
+      listAgents: vi.fn(async (): Promise<MailAgentsResponse> => {
+        throw new Error('mail BFF unavailable');
+      }),
+    });
+
+    render(<AdminConsole adminApi={createAdminApi()} mailApi={mailApi} />);
+    await user.click(await screen.findByRole('button', { name: 'Agent Mail' }));
+
+    expect(await screen.findByText('Could not load Agent Mail: mail BFF unavailable')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Dashboard' }));
+    expect(await screen.findByText('Total users')).toBeInTheDocument();
+  });
+
+  it('opens the Agent Mail view directly for the /admin/mail SPA route', async () => {
+    window.history.pushState({}, '', '/admin/mail');
+    const mailApi = createMailApi();
+
+    render(<AdminConsole adminApi={createAdminApi()} mailApi={mailApi} />);
+
+    expect(await screen.findByRole('heading', { name: 'Agent Mail' })).toBeInTheDocument();
+    expect(await screen.findByRole('table', { name: 'Agent mailboxes' })).toBeInTheDocument();
   });
 });
 

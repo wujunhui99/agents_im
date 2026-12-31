@@ -17,7 +17,6 @@ resources:
   - wsfanout.yaml
   - ingress.yaml
   - ingress-agtim.yaml
-  - ingress-agtim-admin.yaml
   - ingress-legacy-redirect.yaml
   - ingress-mcp-agtim.yaml
   - ingress-mail-agtim-io.yaml

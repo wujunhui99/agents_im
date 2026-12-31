@@ -211,6 +211,25 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(80px, 0.4fr) minmax(0, 0.8fr) minmax(0, 1fr);
 }
 
+.admin-row-mailbox {
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.8fr) minmax(70px, 0.45fr) minmax(60px, 0.4fr) minmax(50px, 0.35fr) minmax(0, 1fr);
+}
+
+.admin-mail-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.admin-mail-quota {
+  margin-top: 20px;
+}
+
+.admin-mail-quota h4 {
+  margin: 0 0 12px;
+}
+
 .admin-inline-form {
   display: flex;
   gap: 10px;

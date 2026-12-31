@@ -80,6 +80,7 @@ assert_present "-q" deploy/k8s/configmap.yaml -- 'SSO_COOKIE_DOMAIN: "\.agtim\.i
 # OAuth/MCP public base config (issue #719): the old mcp.agtim.xyz host is retired.
 assert_present "-q" deploy/k8s/etc/mcp-gateway.yaml -- 'PublicURL: https://agtim\.io' 'IssuerURL: https://agtim\.io'
 assert_present "-q" deploy/k8s/etc/oauth.yaml -- 'IssuerURL: https://agtim\.io' 'ResourceURL: https://agtim\.io' 'WebBaseURL: https://agtim\.io'
+assert_present "-q" deploy/k8s/etc/oauth.yaml -- 'ExtraReturnOrigins:' 'https://console\.agtim\.io'
 assert_present "-q" deploy/cloudflare/mail-inbound-worker/wrangler.toml -- 'MAILBOX_INBOUND_URL = "https://agtim\.io/internal/inbound"'
 if rg -q 'GATEWAY_WS_ALLOWED_ORIGINS:\s*""' deploy/k8s/configmap.yaml; then
   echo "production k8s websocket origins must not be empty" >&2
@@ -358,7 +359,6 @@ for _ingress_file in (
     "deploy/k8s/api-host-prod.yaml",
     "deploy/k8s/ingress-legacy-redirect.yaml",
     "deploy/k8s/ingress-mail-agtim-io.yaml",
-    "deploy/k8s/ingress-agtim-admin.yaml",
     "deploy/k8s/payment.yaml",
 ):
     with open(_ingress_file, encoding="utf-8") as f:
@@ -390,23 +390,23 @@ def middleware_by_name(name):
     return None
 
 
-main_ingress = next(
+agtim_ingress = next(
     (
         doc
         for doc in docs
-        if doc.get("kind") == "Ingress" and doc.get("metadata", {}).get("name") == "agents-im"
+        if doc.get("kind") == "Ingress" and doc.get("metadata", {}).get("name") == "agents-im-agtim"
     ),
     None,
 )
-if not main_ingress:
-    print("deploy/k8s/ingress.yaml: missing main agents-im ingress", file=sys.stderr)
+if not agtim_ingress:
+    print("deploy/k8s/ingress-agtim.yaml: missing agents-im-agtim ingress", file=sys.stderr)
     sys.exit(1)
-main_middlewares = main_ingress.get("metadata", {}).get("annotations", {}).get(
+agtim_middlewares = agtim_ingress.get("metadata", {}).get("annotations", {}).get(
     "traefik.ingress.kubernetes.io/router.middlewares",
     "",
 )
-if "agents-im-public-web-chain@kubernetescrd" not in main_middlewares:
-    print("deploy/k8s/ingress.yaml: main ingress must force HTTPS for browser WebSocket safety", file=sys.stderr)
+if "agents-im-public-web-chain@kubernetescrd" not in agtim_middlewares:
+    print("deploy/k8s/ingress-agtim.yaml: public web ingress must force HTTPS for browser WebSocket safety", file=sys.stderr)
     sys.exit(1)
 
 force_https = middleware_by_name("force-https")
@@ -454,29 +454,6 @@ def backend_for_host_path(host, path):
     return None, None, None
 
 
-for retired_path in ("/observability/traces", "/observability/llm", "/observability/metrics"):
-    retired_ingress, _, _ = backend_for_host_path("ms.agenticim.xyz", retired_path)
-    if retired_ingress:
-        print(f"deploy/k8s/ingress.yaml: {retired_path} ingress must be retired (logs-only observability)", file=sys.stderr)
-        sys.exit(1)
-
-retired_logs_ingress, _, _ = backend_for_host_path("ms.agenticim.xyz", "/observability/logs")
-if retired_logs_ingress:
-    print("deploy/k8s/ingress.yaml: /observability/logs redirect must be retired (no Grafana)", file=sys.stderr)
-    sys.exit(1)
-
-ms_media_expectations = {
-    "/media": ("api-gateway", 8080),
-}
-for path, expected_backend in ms_media_expectations.items():
-    _, service_name, service_port = backend_for_host_path("ms.agenticim.xyz", path)
-    if (service_name, service_port) != expected_backend:
-        print(
-            f"deploy/k8s/ingress.yaml: ms.agenticim.xyz{path} routes to {(service_name, service_port)}, want {expected_backend}",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-
 # Edge split routing on the new public host agtim.io (issue #719).
 edge_expectations = {
     "agtim.io": {
@@ -508,6 +485,38 @@ for host, expectations in edge_expectations.items():
                 file=sys.stderr,
             )
             sys.exit(1)
+
+# Admin console host (issue #743) reuses the full agtim.io web route set.
+def rule_signature(host):
+    _, rule = ingress_by_host(host)
+    if not rule:
+        return None
+    return [
+        (
+            item.get("path"),
+            item.get("backend", {}).get("service", {}).get("name"),
+            item.get("backend", {}).get("service", {}).get("port", {}).get("number"),
+        )
+        for item in rule.get("http", {}).get("paths", []) or []
+    ]
+
+
+agtim_rule = rule_signature("agtim.io")
+console_rule = rule_signature("console.agtim.io")
+if not console_rule or console_rule != agtim_rule:
+    print("deploy/k8s/ingress-agtim.yaml: console.agtim.io must mirror the agtim.io web route set", file=sys.stderr)
+    sys.exit(1)
+for path, expected_backend in (
+    ("/api/credit", ("credit", 8092)),
+    ("/api", ("api-gateway", 8080)),
+):
+    _, service_name, service_port = backend_for_host_path("console.agtim.io", path)
+    if (service_name, service_port) != expected_backend:
+        print(
+            f"deploy/k8s: console.agtim.io{path} routes to {(service_name, service_port)}, want {expected_backend}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
 # The old public web hosts must only redirect to agtim.io (nginx Host-based 301,
 # routed to the shared web Service). No backend split rules may remain on them.
@@ -552,6 +561,7 @@ for doc in docs:
         ingress_hosts.add(rule.get("host"))
 for host, secret in (
     ("agtim.io", "agtim-io-tls"),
+    ("console.agtim.io", "console-agtim-io-tls"),
     ("agtim.xyz", "agtim-xyz-tls"),
     ("www.agtim.xyz", "agtim-xyz-tls"),
     ("agenticim.xyz", "agenticim-xyz-tls"),
@@ -563,6 +573,15 @@ for host, secret in (
             f"deploy/k8s: TLS for {host} = {tls_hosts.get(host)!r}, want {secret!r}",
             file=sys.stderr,
         )
+        sys.exit(1)
+
+# Retired management hosts (issue #743) must not keep ingress rules or TLS.
+for host in ("ms.agenticim.xyz", "ms.agtim.xyz", "admin.agtim.xyz", "admin.agenticim.xyz"):
+    if host in ingress_hosts:
+        print(f"deploy/k8s: retired host {host} ingress rule must be removed", file=sys.stderr)
+        sys.exit(1)
+    if host in tls_hosts:
+        print(f"deploy/k8s: retired host {host} TLS entry must be removed", file=sys.stderr)
         sys.exit(1)
 for doc in docs:
     if doc.get("kind") != "Ingress":
@@ -627,6 +646,12 @@ for resource in ("api-host-prod.yaml", "ingress-legacy-redirect.yaml", "ingress-
     if resource not in kustomization_resources:
         print(f"deploy/k8s/kustomization.yaml: {resource} must be a resource", file=sys.stderr)
         sys.exit(1)
+if "ingress-agtim.yaml" not in kustomization_resources:
+    print("deploy/k8s/kustomization.yaml: ingress-agtim.yaml must be a resource", file=sys.stderr)
+    sys.exit(1)
+if "ingress-agtim-admin.yaml" in kustomization_resources:
+    print("deploy/k8s/kustomization.yaml: retired ingress-agtim-admin.yaml must be removed", file=sys.stderr)
+    sys.exit(1)
 
 # --- /metrics must stay private (issue #704 L6) ---
 # No ingress rule may route /metrics to a backend: the public hosts must 404,
@@ -705,6 +730,26 @@ assert_present "-qF" web/nginx/default.conf -- \
   "server_name agtim.xyz www.agtim.xyz agenticim.xyz www.agenticim.xyz;" "return 301 https://agtim.io\$request_uri;"
 if grep -q 'server_name.*mcp\.agtim\.xyz' deploy/web/nginx.conf; then
   echo "deploy/web/nginx.conf: retired mcp.agtim.xyz must not remain" >&2
+  exit 1
+fi
+
+# --- admin console host migration (issue #743) ---
+# The admin console lives at console.agtim.io; retired admin/ms hosts must be
+# absent from active ingress/TLS manifests and frontend host detection.
+if [ -e deploy/k8s/ingress-agtim-admin.yaml ]; then
+  echo "deploy/k8s/ingress-agtim-admin.yaml: retired admin ingress file must be removed" >&2
+  exit 1
+fi
+if rg -q 'ms\.agenticim\.xyz|ms\.agtim\.xyz|admin\.agtim\.xyz|admin\.agenticim\.xyz' deploy/k8s; then
+  echo "deploy/k8s: retired admin/ms hosts must be removed from active manifests" >&2
+  exit 1
+fi
+if rg -q 'ms\.agenticim\.xyz|ms\.agtim\.xyz|admin\.agtim\.xyz|admin\.agenticim\.xyz' web/src/App.tsx; then
+  echo "web/src/App.tsx: retired admin/ms hosts must be removed from host detection" >&2
+  exit 1
+fi
+if ! rg -q 'console\.agtim\.io' web/src/App.tsx; then
+  echo "web/src/App.tsx: console.agtim.io admin host detection is required" >&2
   exit 1
 fi
 

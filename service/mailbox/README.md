@@ -710,6 +710,16 @@ issue #740:
   ignores the column but would restore the #727 per-Agent rule, so prefer
   forward-fix.
 
+Migration `053_mailbox_admin_reserved_exception.sql` (issue #743) narrows
+`mailboxes_prefix_not_reserved` to allow ONLY the exact operator-provisioned
+admin console address `admin@agenticim.xyz` (`prefix=admin`,
+`domain=agenticim.xyz`); every other reserved prefix/address stays blocked.
+Service-side prefix validation and the global reserved-prefix policy are
+unchanged, so this address is not claimable through the normal flow. The
+migration drops and re-adds the constraint idempotently and does not insert
+any row; the operator provisions the mailbox explicitly. Rollback requires
+deleting that mailbox row first, then restoring the 044 check constraint.
+
 Rollback: stop the mailbox service first. Full cleanup is
 `drop schema if exists mail cascade;` (destroys mailboxes, messages, quota
 subjects and grants). Keeping data requires leaving the new schema/tables in
