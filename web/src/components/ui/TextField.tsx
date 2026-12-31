@@ -1,6 +1,4 @@
-import { useId, useState, type InputHTMLAttributes, type ReactNode, type Ref } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
-import { useI18n } from '../../i18n';
+import { useId, type InputHTMLAttributes, type ReactNode, type Ref } from 'react';
 
 type TextFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> & {
   label: string;
@@ -58,37 +56,5 @@ export function TextField({
         </span>
       ) : null}
     </div>
-  );
-}
-
-type PasswordFieldProps = Omit<TextFieldProps, 'type' | 'trailing'>;
-
-/**
- * Password input with a 44px visibility toggle. The accessible label flips
- * between show/hide so screen-reader users always know the next action.
- */
-export function PasswordField({ label, ...props }: PasswordFieldProps) {
-  const { t } = useI18n();
-  const [visible, setVisible] = useState(false);
-
-  return (
-    <TextField
-      {...props}
-      label={label}
-      type={visible ? 'text' : 'password'}
-      autoCapitalize={props.autoCapitalize ?? 'none'}
-      spellCheck={props.spellCheck ?? false}
-      trailing={
-        <button
-          type="button"
-          className="password-visibility-toggle icon-touch-target"
-          aria-label={visible ? t('auth.field.hidePassword') : t('auth.field.showPassword')}
-          aria-pressed={visible}
-          onClick={() => setVisible((current) => !current)}
-        >
-          {visible ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
-        </button>
-      }
-    />
   );
 }

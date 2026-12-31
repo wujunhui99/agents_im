@@ -141,7 +141,6 @@ function createAdminApi(overrides?: Partial<AdminApi>): AdminApi {
         createdAt: '2026-06-10T00:00:00Z',
         updatedAt: '2026-06-10T00:00:00Z',
       },
-      password: 'GeneratedPw99',
       alreadyExisted: false,
     })),
     getUserDetail: vi.fn(async () => ({ user: userSearch.users[0] })),
@@ -410,7 +409,7 @@ describe('AdminConsole', () => {
     expect(within(searchList).getByText(BOB_PUBLIC_ID)).toBeInTheDocument();
   });
 
-  it('creates a test account by email and shows the one-time password', async () => {
+  it('creates a test account by email and shows its details', async () => {
     const user = userEvent.setup();
     const adminApi = createAdminApi();
     render(<AdminConsole adminApi={adminApi} />);
@@ -419,12 +418,10 @@ describe('AdminConsole', () => {
     await user.type(screen.getByLabelText('Email or name'), 'Test_User1');
     await user.click(screen.getByRole('button', { name: 'Create test account' }));
 
-    expect(await screen.findByText('GeneratedPw99')).toBeInTheDocument();
     expect(screen.getByText('hum_DDDDDDDDDDDDDDDDDDDDDD')).toBeInTheDocument();
     expect(adminApi.createTestAccount).toHaveBeenCalledWith({
       email: 'test_user1@test.local',
       displayName: undefined,
-      password: undefined,
     });
     expect(adminApi.searchUsers).toHaveBeenCalled();
   });

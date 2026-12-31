@@ -43,7 +43,7 @@ if (!wsUrlRaw) {
 if (!token) {
   skip(
     "token",
-    "WEB_TOKEN is not set — the WebSocket handshake needs a QA user JWT; obtain one from POST /auth/login and export WEB_TOKEN",
+    "WEB_TOKEN is not set — the WebSocket handshake needs a QA user JWT; obtain one from POST /auth/login/email-code + /auth/login/with-email-code and export WEB_TOKEN",
   );
 }
 if (typeof WebSocket !== "function") {

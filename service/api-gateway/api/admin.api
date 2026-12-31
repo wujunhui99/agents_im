@@ -33,8 +33,6 @@ type AdminTestAccountCreateReq {
 	// Email 是测试账号的唯一标识；为空时由 DisplayName 生成 "<name>@test.local"。
 	Email       string `json:"email,optional"`
 	DisplayName string `json:"displayName,optional"`
-	// Password 缺省时由 BFF 自动生成，并在响应中一次性返回。
-	Password string `json:"password,optional"`
 }
 
 type AdminFeedbackListReq {
@@ -207,9 +205,7 @@ type AdminUserDetailData {
 
 type AdminTestAccountData {
 	User AdminUser `json:"user"`
-	// Password 是生效的登录密码，仅本次响应返回（不落库明文，请妥善保存）。
-	Password string `json:"password"`
-	// AlreadyExisted=true 表示 email 已是 test 账户，本次操作为重置其密码。
+	// AlreadyExisted=true 表示 email 已是 test 账户，本次直接返回已有账户。
 	AlreadyExisted bool `json:"alreadyExisted"`
 }
 
@@ -363,4 +359,3 @@ service admin-api {
 	@handler getSecret
 	get /admin/config/secrets/:name (AdminSecretReq) returns (AdminSecretDetailResp)
 }
-

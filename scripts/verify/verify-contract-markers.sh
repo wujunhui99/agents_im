@@ -11,7 +11,8 @@ assert_present "-q" service/api-gateway/api/user.api -- \
   "get /me" "patch /me" "post /users" "post /accounts" \
   "get /users/exists" "get /accounts/exists" "get /users/:email" "get /accounts/:email"
 assert_present "-q" service/api-gateway/api/auth.api -- \
-  "post /auth/register" "post /auth/login" "post /auth/validate"
+  "post /auth/register" "post /auth/register/email-code" \
+  "post /auth/login/email-code" "post /auth/login/with-email-code" "post /auth/validate"
 assert_present "-q" service/api-gateway/api/friends.api -- \
   "post /friends" "delete /friends/:user_id" "get /friends" "get /friends/:user_id"
 assert_present "-q" service/api-gateway/api/groups.api -- \
@@ -85,7 +86,7 @@ done
 # 所有域路由都在唯一的 api-gateway 进程里注册（原 8 个 *-api 已合并）。
 api_register_patterns=(
   "service/api-gateway/http_routes.go:user.get_me"
-  "service/api-gateway/http_routes.go:auth.login"
+  "service/api-gateway/http_routes.go:auth.login_with_email_code"
   "service/api-gateway/http_routes.go:friends.add_friend"
   "service/api-gateway/http_routes.go:groups.create_group"
   "service/api-gateway/http_routes.go:organizations.create_organization"
@@ -158,7 +159,7 @@ assert_present "-q" service/msg-gateway/internal/ws -- \
 assert_present "-q" service/api-gateway/internal/http/msg/logic/msg -- \
   "message sender did not use token user" "TestSendMessageUsesJWTUser" "TestSendMessageRejectsSenderMismatch"
 # auth-rpc 注册/登录直调下游 user-rpc（去 adapter，#563）；凭据数据层落 goctl model。
-rg -q "FindAuthByEmail" service/identity/rpc/internal/auth/logic
+rg -q "FindAuthByEmailAndKind" service/identity/rpc/internal/auth/logic
 rg -q "CreateUser" service/identity/rpc/internal/auth/logic
 rg -q "PasswordHash" service/identity/rpc/internal/auth/model/auth_credentials_model.go
 

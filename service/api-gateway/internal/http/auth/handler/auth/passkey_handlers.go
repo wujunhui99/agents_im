@@ -37,8 +37,8 @@ func PasskeyLoginFinishHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 			httpx.ErrorCtx(ctx, w, err)
 			return
 		}
-		// 与密码登录一致：同一 JWT 写入 host-only HttpOnly cookie，供
-		// /oauth/authorize 浏览器会话使用。
+		// 同一 JWT 写入 host-only HttpOnly cookie，供 /oauth/authorize
+		// 浏览器会话使用。
 		gatewayauth.SetSessionToken(w, resp.Data.Token, parseSessionExpiry(resp.Data.ExpiresAt))
 		httpx.OkJsonCtx(ctx, w, resp)
 	}

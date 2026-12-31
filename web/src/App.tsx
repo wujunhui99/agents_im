@@ -34,7 +34,6 @@ import { DesktopRail } from './components/DesktopRail';
 import { WorkspaceSwitcher } from './components/WorkspaceSwitcher';
 import { Avatar } from './components/ui/Avatar';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
-import { PasswordField } from './components/ui/TextField';
 import { Button } from './components/ui/Button';
 import { TabBar, type TabDefinition } from './components/ui/TabBar';
 import { TopBar } from './components/ui/TopBar';
@@ -644,26 +643,22 @@ function renderFullPage({
 
 // ── Authentication page ────────────────────────────────────────────────────
 
-type AuthMode = 'login' | 'register' | 'reset';
-type AuthFieldErrors = Partial<Record<'email' | 'code' | 'displayName' | 'password' | 'confirmPassword' | 'terms', string>>;
+type AuthMode = 'login' | 'register';
+type AuthFieldErrors = Partial<Record<'email' | 'code' | 'displayName' | 'terms', string>>;
 
 export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMode?: boolean }) {
   const { t, translateError } = useI18n();
-  const { showToast } = useToast();
   const {
-    login,
     register,
     requestRegistrationEmailCode,
     sendLoginEmailCode,
+    loginWithEmailCode,
     loginWithPasskey,
-    resetPasswordWithEmailCode,
   } = useAuth();
   const [mode, setMode] = useState<AuthMode>('login');
   const [email, setEmail] = useState('');
   const [emailVerificationCode, setEmailVerificationCode] = useState('');
   const [displayName, setDisplayName] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<AuthFieldErrors>({});
@@ -673,55 +668,25 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
   const [resendIn, setResendIn] = useState(0);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [passkeyEnabled, setPasskeyEnabled] = useState(false);
-  const [resetSuccess, setResetSuccess] = useState(false);
-  const [resetRequested] = useState(() => {
-    try {
-      return window.sessionStorage.getItem('agents-im.auth.reset-requested') === '1';
-    } catch {
-      return false;
-    }
-  });
-  useEffect(() => {
-    if (!resetRequested) {
-      return;
-    }
-    try {
-      window.sessionStorage.removeItem('agents-im.auth.reset-requested');
-    } catch {
-      // Ignore storage failures; the reset page still opened once.
-    }
-    setMode('reset');
-  }, [resetRequested]);
   const isRegister = !adminMode && mode === 'register';
-  const isReset = !adminMode && mode === 'reset';
-  const canSubmitRegister =
-    email.trim() !== '' &&
-    emailVerificationCode.trim().length === 6 &&
-    displayName.trim() !== '' &&
-    password !== '';
-  const canSubmitEmailCodeLogin = email.trim() !== '' && /^\d{6}$/.test(emailVerificationCode.trim());
+  const canSubmitEmailCode = email.trim() !== '' && /^\d{6}$/.test(emailVerificationCode.trim());
+  const canSubmitRegister = canSubmitEmailCode && displayName.trim() !== '';
   const isSubmitDisabled =
-    submitting ||
-    (isRegister && (!canSubmitRegister || !acceptedTerms)) ||
-    (isReset && (!canSubmitEmailCodeLogin || !password || !confirmPassword));
+    submitting || (isRegister && (!canSubmitRegister || !acceptedTerms));
   const codeButtonLabel = sendingEmailCode
     ? t('auth.action.sending')
     : resendIn > 0
       ? t('auth.action.resendIn', { seconds: resendIn })
-      : isReset
-        ? t('auth.reset.sendCode')
-        : t('auth.action.sendCode');
+      : t('auth.action.sendCode');
 
   useEffect(() => {
     const titleKey = adminMode
       ? 'auth.admin.title'
-      : isReset
-        ? 'auth.reset.title'
-        : isRegister
-          ? 'auth.register.title'
-          : 'auth.login.title';
+      : isRegister
+        ? 'auth.register.title'
+        : 'auth.login.title';
     document.title = t(titleKey);
-  }, [adminMode, isRegister, isReset, t]);
+  }, [adminMode, isRegister, t]);
 
   // 验证码重发倒计时：归零后按钮恢复可点。
   useEffect(() => {
@@ -735,7 +700,7 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
   // 仅当浏览器支持 WebAuthn 时才查询/展示 Passkey，避免在不支持的浏览器里
   // 多一次请求，也避免把不可用入口显示给用户。
   useEffect(() => {
-    if (adminMode || isRegister || isReset || !isPasskeySupported()) {
+    if (adminMode || isRegister || !isPasskeySupported()) {
       setPasskeyEnabled(false);
       return;
     }
@@ -754,7 +719,7 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
     return () => {
       cancelled = true;
     };
-  }, [adminMode, isRegister, isReset]);
+  }, [adminMode, isRegister]);
 
   async function handlePasskeyLogin() {
     if (passkeyBusy || submitting) {
@@ -779,8 +744,6 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
       ['email', 'auth-email'],
       ['code', 'auth-email-code'],
       ['displayName', 'auth-display-name'],
-      ['password', 'auth-password'],
-      ['confirmPassword', 'auth-confirm-password'],
       ['terms', 'auth-terms'],
     ];
     for (const [key, elementId] of order) {
@@ -792,29 +755,19 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
     }
   }
 
-  function validateLoginFields(): AuthFieldErrors {
+  function validateFields(): AuthFieldErrors {
     const next: AuthFieldErrors = {};
     if (!email.trim()) {
       next.email = t('auth.error.emailRequired');
     } else if (!isLikelyEmail(email)) {
       next.email = t('auth.error.emailInvalid');
     }
+    if (!/^\d{6}$/.test(emailVerificationCode.trim())) {
+      next.code = t('auth.error.codeFormat');
+    }
     if (isRegister) {
-      if (emailVerificationCode.trim().length !== 6) {
-        next.code = t('auth.error.codeFormat');
-      }
       if (!displayName.trim()) {
         next.displayName = t('auth.error.requiredAll');
-      }
-    }
-    if (!isRegister) {
-      if (!password) {
-        next.password = t('auth.error.passwordRequired');
-      }
-    }
-    if (isRegister) {
-      if (!password) {
-        next.password = t('auth.error.passwordRequired');
       }
       if (!acceptedTerms) {
         next.terms = t('auth.register.termsRequired');
@@ -828,41 +781,7 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
     setError('');
     setFieldErrors({});
 
-    if (isReset) {
-      const next: AuthFieldErrors = {};
-      if (!email.trim()) {
-        next.email = t('auth.error.emailRequired');
-      } else if (!isLikelyEmail(email)) {
-        next.email = t('auth.error.emailInvalid');
-      }
-      if (!/^\d{6}$/.test(emailVerificationCode.trim())) {
-        next.code = t('auth.error.codeFormat');
-      }
-      if (password.length < 8) {
-        next.password = t('auth.reset.passwordTooShort');
-      }
-      if (confirmPassword !== password) {
-        next.confirmPassword = t('auth.reset.mismatch');
-      }
-      if (Object.keys(next).length > 0) {
-        setFieldErrors(next);
-        focusFirstError(next);
-        return;
-      }
-      setSubmitting(true);
-      try {
-        await resetPasswordWithEmailCode(email.trim(), emailVerificationCode.trim(), password);
-        setResetSuccess(true);
-        showToast({ message: t('auth.reset.success'), tone: 'success' });
-      } catch (caughtError) {
-        setError(translateError(caughtError, 'auth.reset.failed', 'auth'));
-      } finally {
-        setSubmitting(false);
-      }
-      return;
-    }
-
-    const nextErrors = validateLoginFields();
+    const nextErrors = validateFields();
     if (Object.keys(nextErrors).length > 0) {
       setFieldErrors(nextErrors);
       focusFirstError(nextErrors);
@@ -877,13 +796,9 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
           email: email.trim(),
           emailVerificationCode: emailVerificationCode.trim(),
           displayName: displayName.trim(),
-          password,
         });
       } else {
-        await login({
-          email: email.trim(),
-          password,
-        });
+        await loginWithEmailCode(email.trim(), emailVerificationCode.trim());
         if (navigateBackAfterLogin()) {
           return;
         }
@@ -902,8 +817,6 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
     setEmailCodeFeedback(null);
     setSendingEmailCode(false);
     setResendIn(0);
-    setPassword('');
-    setConfirmPassword('');
     setEmailVerificationCode('');
   }
 
@@ -920,7 +833,7 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
     setFieldErrors((current) => ({ ...current, code: undefined }));
   }
 
-  async function handleSendRegistrationEmailCode() {
+  async function handleSendEmailCode() {
     setError('');
     setEmailCodeFeedback(null);
     const trimmedEmail = email.trim();
@@ -935,45 +848,26 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
 
     setSendingEmailCode(true);
     try {
-      const result = await requestRegistrationEmailCode(trimmedEmail);
+      const result = isRegister
+        ? await requestRegistrationEmailCode(trimmedEmail)
+        : await sendLoginEmailCode(trimmedEmail);
       setEmailCodeFeedback({
         kind: 'success',
-        message: t('auth.code.sentMasked', { email: maskEmail(result.email), minutes: result.expire_minutes }),
-      });
-      setResendIn(60);
-    } catch (caughtError) {
-      setEmailCodeFeedback({ kind: 'error', message: translateError(caughtError, 'auth.error.requestFailed', 'auth') });
-    } finally {
-      setSendingEmailCode(false);
-    }
-  }
-
-  async function handleSendLoginEmailCode() {
-    setError('');
-    setEmailCodeFeedback(null);
-    const trimmedEmail = email.trim();
-    if (!trimmedEmail) {
-      setEmailCodeFeedback({ kind: 'error', message: t('auth.error.emailRequiredForCode') });
-      return;
-    }
-    if (!isLikelyEmail(trimmedEmail)) {
-      setEmailCodeFeedback({ kind: 'error', message: t('auth.error.emailInvalid') });
-      return;
-    }
-
-    setSendingEmailCode(true);
-    try {
-      const result = await sendLoginEmailCode(trimmedEmail);
-      setEmailCodeFeedback({
-        kind: 'success',
-        message: t(isReset ? 'auth.reset.codeSent' : 'auth.code.loginSentMasked', {
+        message: t(isRegister ? 'auth.code.sentMasked' : 'auth.code.loginSentMasked', {
           email: maskEmail(result.email),
           minutes: result.expire_minutes,
         }),
       });
       setResendIn(60);
     } catch (caughtError) {
-      setEmailCodeFeedback({ kind: 'error', message: translateError(caughtError, 'auth.error.codeSendFailed', 'auth') });
+      setEmailCodeFeedback({
+        kind: 'error',
+        message: translateError(
+          caughtError,
+          isRegister ? 'auth.error.requestFailed' : 'auth.error.codeSendFailed',
+          'auth',
+        ),
+      });
     } finally {
       setSendingEmailCode(false);
     }
@@ -982,7 +876,7 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
   const codeField = (id: string) => (
     <TextField
       id={id}
-      label={isReset ? t('auth.reset.codeLabel') : t('auth.field.code')}
+      label={t('auth.field.code')}
       value={emailVerificationCode}
       onChange={(event) => handleCodeChange(event.target.value)}
       autoComplete="one-time-code"
@@ -1002,136 +896,54 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
           <Avatar label={<ShieldCheck size={30} />} color="green" size="large" />
           <div className="auth-hero-copy">
             <p className="auth-kicker">
-              {adminMode ? t('auth.admin.kicker') : isReset ? t('auth.reset.kicker') : t('auth.brand.kicker')}
+              {adminMode ? t('auth.admin.kicker') : t('auth.brand.kicker')}
             </p>
             <h1>
               {adminMode
                 ? t('auth.admin.title')
-                : isReset
-                  ? t('auth.reset.title')
-                  : isRegister
-                    ? t('auth.register.title')
-                    : t('auth.login.title')}
+                : isRegister
+                  ? t('auth.register.title')
+                  : t('auth.login.title')}
             </h1>
-            {isReset ? (
-              <p className="auth-hint">{t('auth.reset.description')}</p>
-            ) : adminMode ? null : (
+            {adminMode ? null : (
               <p className="auth-hint auth-hero-description">{t('auth.hero.description')}</p>
             )}
           </div>
         </div>
 
         <form className="auth-form" onSubmit={handleSubmit} noValidate>
-          {isReset ? (
-            <>
-              <TextField
-                id="auth-email"
-                label={t('auth.field.email')}
-                value={email}
-                onChange={handleEmailChange}
-                type="email"
-                autoComplete="email"
-                required
-                error={fieldErrors.email}
-                fieldClassName="auth-field"
-              />
-              <Button
-                className="auth-code-button"
-                type="button"
-                variant="tonal"
-                onClick={handleSendLoginEmailCode}
-                disabled={sendingEmailCode || resendIn > 0}
-              >
-                {codeButtonLabel}
-              </Button>
-              {emailCodeFeedback ? (
-                <p
-                  className={emailCodeFeedback.kind === 'error' ? 'auth-error' : 'auth-success'}
-                  role={emailCodeFeedback.kind === 'error' ? 'alert' : 'status'}
-                >
-                  {emailCodeFeedback.message}
-                </p>
-              ) : null}
-              {codeField('auth-email-code')}
-              <PasswordField
-                id="auth-password"
-                label={t('auth.reset.newPassword')}
-                value={password}
-                onChange={(event) => {
-                  setPassword(event.target.value);
-                  setFieldErrors((current) => ({ ...current, password: undefined }));
-                }}
-                autoComplete="new-password"
-                required
-                error={fieldErrors.password}
-                fieldClassName="auth-field"
-              />
-              <PasswordField
-                id="auth-confirm-password"
-                label={t('auth.reset.confirmPassword')}
-                value={confirmPassword}
-                onChange={(event) => {
-                  setConfirmPassword(event.target.value);
-                  setFieldErrors((current) => ({ ...current, confirmPassword: undefined }));
-                }}
-                autoComplete="new-password"
-                required
-                error={fieldErrors.confirmPassword}
-                fieldClassName="auth-field"
-              />
-              <p className="auth-hint">{t('auth.reset.emailStepHint')}</p>
-            </>
-          ) : isRegister ? (
-            <>
-              <TextField
-                id="auth-email"
-                label={t('auth.field.email')}
-                value={email}
-                onChange={handleEmailChange}
-                type="email"
-                autoComplete="email"
-                required
-                error={fieldErrors.email}
-                fieldClassName="auth-field"
-              />
+          <TextField
+            id="auth-email"
+            label={t('auth.field.email')}
+            value={email}
+            onChange={handleEmailChange}
+            type="email"
+            autoComplete="email"
+            required
+            error={fieldErrors.email}
+            fieldClassName="auth-field"
+          />
 
-              <Button
-                className="auth-code-button"
-                type="button"
-                variant="tonal"
-                onClick={handleSendRegistrationEmailCode}
-                disabled={sendingEmailCode || resendIn > 0}
-              >
-                {codeButtonLabel}
-              </Button>
+          <Button
+            className="auth-code-button"
+            type="button"
+            variant="tonal"
+            onClick={handleSendEmailCode}
+            disabled={sendingEmailCode || resendIn > 0}
+          >
+            {codeButtonLabel}
+          </Button>
 
-              {emailCodeFeedback ? (
-                <p
-                  className={emailCodeFeedback.kind === 'error' ? 'auth-error' : 'auth-success'}
-                  role={emailCodeFeedback.kind === 'error' ? 'alert' : 'status'}
-                >
-                  {emailCodeFeedback.message}
-                </p>
-              ) : null}
+          {emailCodeFeedback ? (
+            <p
+              className={emailCodeFeedback.kind === 'error' ? 'auth-error' : 'auth-success'}
+              role={emailCodeFeedback.kind === 'error' ? 'alert' : 'status'}
+            >
+              {emailCodeFeedback.message}
+            </p>
+          ) : null}
 
-              {codeField('auth-email-code')}
-            </>
-          ) : (
-            <>
-              <TextField
-                id="auth-email"
-                label={t('auth.field.email')}
-                value={email}
-                onChange={handleEmailChange}
-                type="email"
-                autoComplete="email"
-                required
-                error={fieldErrors.email}
-                fieldClassName="auth-field"
-              />
-
-            </>
-          )}
+          {codeField('auth-email-code')}
 
           {isRegister ? (
             <TextField
@@ -1147,29 +959,6 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
               error={fieldErrors.displayName}
               fieldClassName="auth-field"
             />
-          ) : null}
-
-          {!isReset ? (
-            <>
-              <PasswordField
-                id="auth-password"
-                label={t('auth.field.password')}
-                value={password}
-                onChange={(event) => {
-                  setPassword(event.target.value);
-                  setFieldErrors((current) => ({ ...current, password: undefined }));
-                }}
-                autoComplete={isRegister ? 'new-password' : 'current-password'}
-                required
-                error={fieldErrors.password}
-                fieldClassName="auth-field"
-              />
-              {!adminMode && !isRegister ? (
-                <Button variant="text" className="auth-forgot" onClick={() => switchMode('reset')}>
-                  {t('auth.login.forgotPassword')}
-                </Button>
-              ) : null}
-            </>
           ) : null}
 
           {isRegister ? (
@@ -1209,16 +998,7 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
             <div className="auth-kicked" role="alert">
               <p>{prompt === KICKED_SESSION_MESSAGE ? t('auth.session.kicked') : prompt}</p>
               <p className="auth-hint">{t('auth.session.kickedNext')}</p>
-              <Button variant="tonal" size="small" onClick={() => switchMode('reset')}>
-                {t('auth.session.resetAction')}
-              </Button>
             </div>
-          ) : null}
-
-          {resetSuccess ? (
-            <p className="auth-success" role="status">
-              {t('auth.reset.success')}
-            </p>
           ) : null}
 
           {error ? (
@@ -1229,24 +1009,14 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
 
           <Button className="auth-submit" type="submit" loading={submitting} disabled={isSubmitDisabled || passkeyBusy}>
             {submitting
-              ? isReset
-                ? t('auth.reset.submitting')
-                : t('auth.action.pleaseWait')
-              : isReset
-                ? t('auth.reset.submit')
-                : isRegister
-                  ? t('auth.action.register')
-                  : t('auth.action.login')}
+              ? t('auth.action.pleaseWait')
+              : isRegister
+                ? t('auth.action.register')
+                : t('auth.action.login')}
           </Button>
-
-          {isReset ? (
-            <Button variant="text" onClick={() => switchMode('login')}>
-              {t('auth.reset.backToLogin')}
-            </Button>
-          ) : null}
         </form>
 
-        {!adminMode && !isRegister && !isReset && passkeyEnabled ? (
+        {!adminMode && !isRegister && passkeyEnabled ? (
           <div className="auth-passkey">
             <span className="auth-oauth-label">{t('auth.passkey.or')}</span>
             <Button
@@ -1271,7 +1041,7 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
 
         {!adminMode ? (
           <div className="auth-switch">
-            {isRegister || isReset ? (
+            {isRegister ? (
               <Button variant="text" onClick={() => switchMode('login')}>
                 {t('auth.switch.toLogin')}
               </Button>
@@ -1386,10 +1156,6 @@ function renderPage(args: RenderPageArgs) {
       onUploadAvatar={args.uploadAvatar}
       onOpenFeedback={() => navigateTo('/feedback')}
       onOpenCredit={() => navigateTo('/me/credit')}
-      onOpenPasswordReset={() => {
-        window.sessionStorage.setItem('agents-im.auth.reset-requested', '1');
-        args.handleLogout();
-      }}
       creditApi={args.creditApi}
       onTopUp={args.creditTopUp.topUp}
       topUpBusy={args.creditTopUp.busy}

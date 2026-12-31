@@ -152,7 +152,6 @@ describe('auth API adapter', () => {
     await api.register({
       email: 'alice@example.com',
       emailVerificationCode: '123456',
-      password: 'test-password',
       displayName: 'Alice',
     });
 
@@ -166,7 +165,6 @@ describe('auth API adapter', () => {
         body: JSON.stringify({
           email: 'alice@example.com',
           email_verification_code: '123456',
-          password: 'test-password',
           display_name: 'Alice',
         }),
       }),

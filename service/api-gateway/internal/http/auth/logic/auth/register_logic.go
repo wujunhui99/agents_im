@@ -40,7 +40,6 @@ func (l *RegisterLogic) Register(req *types.RegisterReq) (resp *types.AuthResp, 
 	result, err := l.svcCtx.AuthRPC.Register(l.ctx, &authpb.RegisterRequest{
 		Email:                 req.Email,
 		EmailVerificationCode: req.EmailVerificationCode,
-		Password:              req.Password,
 		DisplayName:           req.DisplayName,
 		Name:                  req.Name,
 		Gender:                req.Gender,

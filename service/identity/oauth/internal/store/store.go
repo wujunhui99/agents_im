@@ -187,7 +187,7 @@ type Store interface {
 	EnsureAgentClient(ctx context.Context, credential Credential) error
 	FindCredential(ctx context.Context, clientID string) (*Credential, error)
 	FindAccount(ctx context.Context, accountID string) (*Account, error)
-	// FindHumanAccountByPublicID resolves the human behind the /auth/login
+	// FindHumanAccountByPublicID resolves the human behind the human login session
 	// session cookie. Agent accounts never match.
 	FindHumanAccountByPublicID(ctx context.Context, publicID string) (*Account, error)
 	// FindAgentByEmail finds the paired Agent account for a normalized email.

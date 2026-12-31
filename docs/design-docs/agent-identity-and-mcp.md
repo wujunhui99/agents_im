@@ -36,9 +36,13 @@ accounts
 ### 人类（不变）
 
 ```
+POST /auth/register/email-code
 POST /auth/register
-POST /auth/login
+POST /auth/login/email-code
+POST /auth/login/with-email-code
 ```
+
+> #729 起人类账号不再使用密码注册/登录；仍保留 Google、GitHub、Passkey 与邮箱验证码登录。
 
 ### Agent
 

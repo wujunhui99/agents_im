@@ -38,17 +38,10 @@ type ServiceContext struct {
 	LoginAuthRPC authclient.LoginAuth
 	AgentAuthRPC authclient.AgentAuth
 	PasskeyAuth  authclient.PasskeyAuth
-	PasswordAuth authclient.PasswordAuth
-
 	// Shared browser session (issue #730): cookie-backed /auth/session and
 	// /auth/logout. Both are wired in main; tests may inject fakes.
 	SessionManager SessionManager
 	UserProfiles   UserProfileLoader
-
-	// PasswordChangeLimiter throttles POST /auth/password per authenticated
-	// account (10/minute by default). Always non-nil in production; tests that
-	// build a ServiceContext literal may leave it nil to skip throttling.
-	PasswordChangeLimiter PasswordChangeLimiter
 }
 
 func NewServiceContext(c config.Config) (*ServiceContext, error) {
@@ -60,14 +53,12 @@ func NewServiceContext(c config.Config) (*ServiceContext, error) {
 		return nil, err
 	}
 	return &ServiceContext{
-		AuthConn:              cli.Conn(),
-		Config:                c,
-		AuthRPC:               authclient.NewAuth(cli),
-		LoginAuthRPC:          authclient.NewLoginAuth(cli),
-		AgentAuthRPC:          authclient.NewAgentAuth(cli),
-		PasskeyAuth:           authclient.NewPasskeyAuth(cli),
-		PasswordAuth:          authclient.NewPasswordAuth(cli),
-		PasswordChangeLimiter: NewFixedWindowPasswordChangeLimiter(PasswordChangeLimit, PasswordChangeWindow),
+		AuthConn:     cli.Conn(),
+		Config:       c,
+		AuthRPC:      authclient.NewAuth(cli),
+		LoginAuthRPC: authclient.NewLoginAuth(cli),
+		AgentAuthRPC: authclient.NewAgentAuth(cli),
+		PasskeyAuth:  authclient.NewPasskeyAuth(cli),
 	}, nil
 }
 

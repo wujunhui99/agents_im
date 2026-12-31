@@ -10,11 +10,12 @@ import (
 type Config struct {
 	// AdminRPC：admin-api 改纯 BFF 后，所有 DB 访问都走 admin-rpc（admin 域唯一碰 DB 的服务）。
 	AdminRPC zrpc.RpcClientConf
-	// UserRPC / AuthRPC：BFF 编排「创建测试账户」——user-rpc 建号（type=test），
-	// auth-rpc 设登录凭据；跨域写不进 admin-rpc。
+	// UserRPC：BFF 编排「创建测试账户」——仅 user-rpc 建号（type=test），
+	// 人类密码登录移除后不再调用 auth-rpc 写密码凭据。
 	UserRPC zrpc.RpcClientConf
+	// AuthRPC：保留给 gateway readiness 检查 identity 依赖；admin 不再用它写凭据。
 	AuthRPC zrpc.RpcClientConf
-	// AdminBootstrap：admin-api 启动时幂等确保后台管理员账号和首次登录凭据（#663：本域属主）。
+	// AdminBootstrap：admin-api 启动时幂等确保后台管理员账号（不再写密码凭据，#729）。
 	// #664：不标 optional，让 go-zero 在 yaml 缺整块时仍下钻填子字段 tag 默认值（env 裸名覆盖）。
 	AdminBootstrap AdminBootstrapConfig
 }

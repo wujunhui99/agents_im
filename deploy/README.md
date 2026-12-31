@@ -21,10 +21,11 @@
 
 ```bash
 # 先把第三方凭据写入 /opt/agents-im/creds.env（0600），键名见脚本头注释
-ADMIN_BOOTSTRAP_PASSWORD='[REDACTED]' ./scripts/bootstrap-server.sh
+# ADMIN_BOOTSTRAP_EMAIL 必须是可收信的真实邮箱（管理员用邮箱验证码登录，密码登录已移除）
+ADMIN_BOOTSTRAP_EMAIL='admin@example.com' ./scripts/bootstrap-server.sh
 
 # 中间件用云服务时（跳过 deploy/k8s/middleware/*，DATABASE_URL 由 secrets.env 提供）：
-EXTERNAL_MIDDLEWARE=1 ADMIN_BOOTSTRAP_PASSWORD='[REDACTED]' ./scripts/bootstrap-server.sh
+EXTERNAL_MIDDLEWARE=1 ADMIN_BOOTSTRAP_EMAIL='admin@example.com' ./scripts/bootstrap-server.sh
 ```
 
 脚本完成：生成 `/opt/agents-im/secrets.env`（全新随机密码）、cert-manager + Let's Encrypt issuer、

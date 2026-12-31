@@ -47,7 +47,7 @@ IM 后端 MVP 范围和前端对接契约见 [`docs/product-specs/backend-mvp.md
 
 ### Auth Service
 
-负责认证和登录注册。第一阶段支持账号密码注册/登录，密码和认证秘密只归 `auth` 管理；注册时依赖 Account Service 查询账号是否存在，并协作创建账号资料。手机号验证码、微信扫码等能力作为后续扩展，当前不实现。
+负责认证和登录注册。人类账号使用邮箱验证码、Google、GitHub 与 Passkey 登录（#729 起不再支持密码认证）；Agent 账号保留独立 Agent 认证与 client credentials。认证秘密只归 `auth` 管理；注册时依赖 Account Service 查询账号是否存在，并协作创建账号资料。手机号验证码、微信扫码等能力作为后续扩展，当前不实现。
 
 ### Friends Service
 

@@ -16,19 +16,17 @@ const (
 )
 
 // AccountsGuardModel 是跨域鉴权读（keystone 例外）：accounts 是 user 域的表，
-// 这里只读 account_type，用于 EnsureTestCredential 的访问控制（防止该 rpc 被误用
-// 于覆盖非 test 账户的密码）。参照 media #433「跨域鉴权读暂留 owner rpc」例外；
-// 待 auth 域整体重构（退役 internal/auth）时统一处理。
+// 这里只读 account_type，用于 Agent 凭证轮换/撤销时的管理员鉴权。参照 media
+// #433「跨域鉴权读暂留 owner rpc」例外；待 auth 域整体重构时统一处理。
 type AccountsGuardModel interface {
 	// FindAccountTypeByID 返回 account_id 对应的 account_type；不存在返回 ErrNotFound。
 	FindAccountTypeByID(ctx context.Context, accountID string) (int64, error)
 }
 
-// AccountLoginStateModel 是 Passkey 独立使用的只读账号状态接口。与
-// AccountsGuardModel 分开，避免给既有 fake/实现增加方法而破坏兼容。
+// AccountLoginStateModel 是 Passkey 独立使用的只读账号状态接口。
 type AccountLoginStateModel interface {
 	// FindAccountLoginState 返回 Passkey 鉴权需要的账号状态投影（账号是否存在、
-	// 类型、邮箱、是否有密码、是否有 profile）。不存在返回 ErrNotFound。
+	// 类型、邮箱、邮箱是否已验证、是否有 profile）。不存在返回 ErrNotFound。
 	FindAccountLoginState(ctx context.Context, accountID string) (*AccountLoginState, error)
 }
 
@@ -55,9 +53,8 @@ func (m *defaultAccountsGuardModel) FindAccountTypeByID(ctx context.Context, acc
 	return accountType, nil
 }
 
-// FindAccountLoginState 只读 accounts 的登录相关列，并用 EXISTS 判断 auth_credentials
-// 是否有密码、profiles 是否存在。Passkey 用它做「统一失败」的账号资格检查，以及
-// 「删除最后一个凭证」时的 fallback 判定。
+// FindAccountLoginState 只读 accounts 的登录相关列与 profiles 是否存在。Passkey 用它
+// 做「统一失败」的账号资格检查，以及「删除最后一个凭证」时的邮箱验证码 fallback 判定。
 func (m *defaultAccountsGuardModel) FindAccountLoginState(ctx context.Context, accountID string) (*AccountLoginState, error) {
 	var state AccountLoginState
 	err := m.conn.QueryRowCtx(ctx, &state, `
@@ -65,7 +62,6 @@ select a.account_id,
        a.account_type,
        a.email_normalized,
        a.email_verified_at,
-       exists(select 1 from "auth_credentials" c where c.account_id = a.account_id) as has_password,
        exists(select 1 from "profiles" p where p.account_id = a.account_id) as has_profile
 from "accounts" a
 where a.account_id = $1

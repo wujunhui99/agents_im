@@ -71,13 +71,12 @@ type PasskeyCredential struct {
 }
 
 // AccountLoginState 是 Passkey 鉴权所需的账号状态最小投影。属于 auth 域跨域鉴权
-// 读（keystone 例外），只读 accounts 的登录相关列与 auth_credentials 是否存在密码。
+// 读（keystone 例外），只读 accounts 的登录相关列。
 type AccountLoginState struct {
 	AccountID       string       `db:"account_id"`
 	AccountType     int64        `db:"account_type"`
 	EmailNormalized string       `db:"email_normalized"`
 	EmailVerifiedAt sql.NullTime `db:"email_verified_at"`
-	HasPassword     bool         `db:"has_password"`
 	HasProfile      bool         `db:"has_profile"`
 }
 

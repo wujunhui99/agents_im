@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/auth/model"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 	auth "github.com/wujunhui99/agents_im_protocol/auth/v1"
 
@@ -73,23 +72,6 @@ func TestRequestRegistrationEmailCodeStillSendsForPublicDomain(t *testing.T) {
 	}
 	if resp.GetEmail() != "alice@example.test" || len(mailer.sent) != 1 {
 		t.Fatalf("public domain response = %+v, sent=%d", resp, len(mailer.sent))
-	}
-}
-
-// Existing accounts on blocked domains must keep logging in: the policy only
-// guards account creation, never authentication.
-func TestLoginExistingBlockedDomainAccountStillWorks(t *testing.T) {
-	creds := newStubCredentials()
-	creds.byEmail["alice@agtim.io"] = model.CredentialAuth{AccountID: "usr_1", PasswordHash: mustBcrypt(t, "correct-horse"), PasswordAlgo: model.PasswordAlgoBcrypt}
-	users := &stubUserRPC{byID: &userclient.UserResponse{User: &userclient.UserEntity{UserId: "usr_1", Email: "alice@agtim.io", DisplayName: "Alice"}}}
-	l := NewLoginLogic(context.Background(), newFlowSvc(creds, &stubEmailVerifications{}, users))
-
-	resp, err := l.Login(&auth.LoginRequest{Email: "Alice@AgTim.IO", Password: "correct-horse", Device: "web"})
-	if err != nil {
-		t.Fatalf("Login: %v", err)
-	}
-	if resp.GetToken() == "" || resp.GetEmail() != "alice@agtim.io" {
-		t.Fatalf("login response = %+v", resp)
 	}
 }
 

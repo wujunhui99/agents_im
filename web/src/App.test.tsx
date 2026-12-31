@@ -186,22 +186,37 @@ describe('Auth flow', () => {
 
   it('shows a WeChat-style login page before authentication and saves the login token', async () => {
     const user = userEvent.setup();
-    fetchMock.mockResolvedValue(emptySeqsResponse());
-    fetchMock.mockResolvedValueOnce(
-      jsonResponse({
-        code: 'OK',
-        message: 'ok',
-        data: {
-          user_id: '1001',
-          email: 'alice@example.test',
-          display_name: 'Alice Chen',
-          avatar_media_id: 'med_avatar_1',
-          avatar_url: '/media/avatars/med_avatar_1',
-          token: 'login-token',
-          expires_at: '2026-04-30T12:00:00Z',
-        },
-      }),
-    );
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const path = fetchPath(input);
+      const method = fetchMethod(init);
+      if (path === '/auth/login/email-code' && method === 'POST') {
+        return Promise.resolve(
+          jsonResponse({
+            code: 'OK',
+            message: 'ok',
+            data: { email: 'alice@example.test', expire_minutes: 10 },
+          }),
+        );
+      }
+      if (path === '/auth/login/with-email-code' && method === 'POST') {
+        return Promise.resolve(
+          jsonResponse({
+            code: 'OK',
+            message: 'ok',
+            data: {
+              user_id: '1001',
+              email: 'alice@example.test',
+              display_name: 'Alice Chen',
+              avatar_media_id: 'med_avatar_1',
+              avatar_url: '/media/avatars/med_avatar_1',
+              token: 'login-token',
+              expires_at: '2026-04-30T12:00:00Z',
+            },
+          }),
+        );
+      }
+      return Promise.resolve(emptySeqsResponse());
+    });
 
     render(<App />);
 
@@ -209,19 +224,22 @@ describe('Auth flow', () => {
     expect(screen.queryByRole('tab', { name: /消息/i })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: '使用 Google 登录' })).toHaveAttribute('href', '/auth/google/start');
     expect(screen.getByRole('link', { name: '使用 GitHub 登录' })).toHaveAttribute('href', '/auth/github/start');
+    expect(screen.queryByLabelText('密码')).not.toBeInTheDocument();
 
     await user.type(screen.getByLabelText('邮箱'), 'alice@example.test');
-    await user.type(screen.getByLabelText('密码'), 'test-password');
+    await user.click(screen.getByRole('button', { name: '发送验证码' }));
+    expect(await screen.findByText('如果该邮箱已注册，验证码已发送至 a***e@example.test，10 分钟内有效')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('验证码'), '123456');
     await user.click(screen.getByRole('button', { name: '登录' }));
 
     expect(await screen.findByRole('tabpanel', { name: '消息' })).toBeInTheDocument();
     // 登录前不再探测账号是否存在：避免向客户端泄露“邮箱已注册”。
     expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/users/exists'), expect.anything());
     expect(fetchMock).toHaveBeenCalledWith(
-      '/auth/login',
+      '/auth/login/with-email-code',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ email: 'alice@example.test', password: 'test-password' }),
+        body: JSON.stringify({ email: 'alice@example.test', code: '123456' }),
       }),
     );
     expect(JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) ?? '{}')).toMatchObject({
@@ -244,25 +262,31 @@ describe('Auth flow', () => {
       'https://agenticim.xyz/login?return_to=%2Foauth%2Fauthorize%3Fclient_id%3Dmcp_1%26state%3Ds1',
     );
     vi.mocked(navigateBackAfterLogin).mockReturnValue('/oauth/authorize?client_id=mcp_1&state=s1');
-    fetchMock.mockResolvedValue(emptySeqsResponse());
-    fetchMock.mockResolvedValueOnce(
-      jsonResponse({
-        code: 'OK',
-        message: 'ok',
-        data: {
-          user_id: '1001',
-          email: 'alice@example.test',
-          display_name: 'Alice Chen',
-          token: 'login-token',
-          expires_at: '2026-04-30T12:00:00Z',
-        },
-      }),
-    );
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const path = fetchPath(input);
+      const method = fetchMethod(init);
+      if (path === '/auth/login/with-email-code' && method === 'POST') {
+        return Promise.resolve(
+          jsonResponse({
+            code: 'OK',
+            message: 'ok',
+            data: {
+              user_id: '1001',
+              email: 'alice@example.test',
+              display_name: 'Alice Chen',
+              token: 'login-token',
+              expires_at: '2026-04-30T12:00:00Z',
+            },
+          }),
+        );
+      }
+      return Promise.resolve(emptySeqsResponse());
+    });
 
     render(<App />);
 
     await user.type(screen.getByLabelText('邮箱'), 'alice@example.test');
-    await user.type(screen.getByLabelText('密码'), 'test-password');
+    await user.type(screen.getByLabelText('验证码'), '123456');
     await user.click(screen.getByRole('button', { name: '登录' }));
 
     await waitFor(() => expect(navigateBackAfterLogin).toHaveBeenCalledTimes(1));
@@ -277,10 +301,10 @@ describe('Auth flow', () => {
     fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const path = fetchPath(input);
       const method = fetchMethod(init);
-      if (path === '/auth/login' && method === 'POST') {
+      if (path === '/auth/login/with-email-code' && method === 'POST') {
         return Promise.resolve(
           new Response(
-            JSON.stringify({ code: 'UNAUTHENTICATED', message: 'invalid email or password', data: null }),
+            JSON.stringify({ code: 'UNAUTHENTICATED', message: 'email verification code is invalid or expired', data: null }),
             { status: 401, headers: { 'Content-Type': 'application/json' } },
           ),
         );
@@ -294,11 +318,11 @@ describe('Auth flow', () => {
     expect(screen.queryByRole('heading', { name: 'Agents IM Admin' })).not.toBeInTheDocument();
 
     await user.type(screen.getByLabelText('邮箱'), 'missing@example.test');
-    await user.type(screen.getByLabelText('密码'), 'wrong-password');
+    await user.type(screen.getByLabelText('验证码'), '000000');
     await user.click(screen.getByRole('button', { name: '登录' }));
 
-    expect(await screen.findByText('邮箱或密码错误')).toBeInTheDocument();
-    expect(screen.queryByText('invalid email or password')).not.toBeInTheDocument();
+    expect(await screen.findByText('邮箱或验证码错误')).toBeInTheDocument();
+    expect(screen.queryByText('email verification code is invalid or expired')).not.toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/users/exists'), expect.anything());
   });
 
@@ -346,7 +370,6 @@ describe('Auth flow', () => {
 
     await user.type(screen.getByLabelText('邮箱'), 'new_user@example.com');
     await user.type(screen.getByLabelText('昵称'), 'New User');
-    await user.type(screen.getByLabelText('密码'), 'test-password');
     await user.click(screen.getByRole('button', { name: '发送验证码' }));
     expect(await screen.findByText('验证码已发送至 n***r@example.com，10 分钟内有效')).toBeInTheDocument();
     await user.type(screen.getByLabelText('验证码'), '123456');
@@ -369,7 +392,6 @@ describe('Auth flow', () => {
         body: JSON.stringify({
           email: 'new_user@example.com',
           email_verification_code: '123456',
-          password: 'test-password',
           display_name: 'New User',
         }),
       }),
@@ -380,24 +402,17 @@ describe('Auth flow', () => {
     });
   });
 
-  it('keeps password/OAuth login and the reset entry without an email-code login tab', async () => {
-    const user = userEvent.setup();
+  it('offers email-code/OAuth login without any password or reset entry', () => {
     render(<App />);
 
-    expect(screen.getByLabelText('密码')).toBeInTheDocument();
-    // The passwordless verification endpoints exist only for the reset flow;
-    // they must not surface as a login method.
-    expect(screen.queryByRole('button', { name: '邮箱验证码登录' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('邮箱')).toBeInTheDocument();
+    expect(screen.getByLabelText('验证码')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '发送验证码' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('密码')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: '使用 Google 登录' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '使用 GitHub 登录' })).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: '忘记密码？' }));
-    expect(screen.getByRole('heading', { name: '重置密码' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '发送登录验证码' })).toBeInTheDocument();
-    expect(screen.getByLabelText('新密码')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: '返回登录' }));
-    expect(screen.getByLabelText('密码')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '忘记密码？' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '重置密码' })).not.toBeInTheDocument();
   });
 
   it('renders the isolated admin console for an authenticated admin route', async () => {
@@ -600,7 +615,6 @@ describe('Auth flow', () => {
     expect(submitButton).toBeDisabled();
 
     await user.type(screen.getByLabelText('昵称'), 'New User');
-    await user.type(screen.getByLabelText('密码'), 'test-password');
 
     expect(submitButton).toBeDisabled();
 
@@ -698,7 +712,6 @@ describe('Auth flow', () => {
     await user.clear(screen.getByLabelText('邮箱'));
     await user.type(screen.getByLabelText('邮箱'), 'new_user@example.com');
     await user.type(screen.getByLabelText('昵称'), 'New User');
-    await user.type(screen.getByLabelText('密码'), 'test-password');
     await user.type(screen.getByLabelText('验证码'), '999999');
     await user.click(screen.getByRole('checkbox'));
     await user.click(screen.getByRole('button', { name: '注册并登录' }));

@@ -139,7 +139,6 @@ type AdminMessage struct {
 type AdminTestAccountCreateReq struct {
 	Email       string `json:"email,optional"`
 	DisplayName string `json:"displayName,optional"`
-	Password    string `json:"password,optional"`
 }
 
 type AdminTestAccountCreateResp struct {
@@ -150,7 +149,6 @@ type AdminTestAccountCreateResp struct {
 
 type AdminTestAccountData struct {
 	User           AdminUser `json:"user"`
-	Password       string    `json:"password"`
 	AlreadyExisted bool      `json:"alreadyExisted"`
 }
 

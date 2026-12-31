@@ -19,7 +19,6 @@ import (
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/bootstrap"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/config"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/kube"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/authclient"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 	adminpb "github.com/wujunhui99/agents_im_protocol/admin/v1"
 	"github.com/zeromicro/go-zero/rest"
@@ -32,16 +31,14 @@ import (
 var (
 	ErrAdminRPCConfigRequired = errors.New("admin rpc client config is required")
 	ErrUserRPCConfigRequired  = errors.New("user rpc client config is required")
-	ErrAuthRPCConfigRequired  = errors.New("auth rpc client config is required")
 )
 
 type ServiceContext struct {
 	Config    config.Config
 	AdminConn *grpc.ClientConn
 	AdminRPC  adminclient.Admin
-	// UserRPC / AuthRPC：BFF 编排「创建测试账户」（user-rpc 建号 + auth-rpc 设凭据）。
+	// UserRPC：BFF 编排「创建测试账户」（仅 user-rpc 建号；不再写密码凭据）。
 	UserRPC userclient.User
-	AuthRPC authclient.Auth
 	// DeviceAuth：admin 路由组中间件。先走 gateway/internal/auth 的 JWT + 活跃会话校验，
 	// 再过 admin 账号闸（经 admin-rpc 校验请求者是 admin）。健康检查/metrics 不挂此中间件。
 	DeviceAuth rest.Middleware
@@ -71,20 +68,12 @@ func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceCon
 		return nil, err
 	}
 	userRPC := userclient.NewUser(userCli)
-	if !hasRPCClientConfig(c.AuthRPC) {
-		return nil, ErrAuthRPCConfigRequired
-	}
-	authCli, err := zrpc.NewClient(c.AuthRPC)
-	if err != nil {
-		return nil, err
-	}
-	authRPC := authclient.NewAuth(authCli)
 	configReader, configReaderErr := kube.NewInClusterReader()
 	if configReaderErr != nil {
 		log.Printf("admin config viewer unavailable (not running in-cluster with agents-im-admin): %v", configReaderErr)
 	}
 
-	if created, err := bootstrap.EnsureAdminAccount(context.Background(), c.AdminBootstrap, userRPC, authRPC); err != nil {
+	if created, err := bootstrap.EnsureAdminAccount(context.Background(), c.AdminBootstrap, userRPC); err != nil {
 		return nil, fmt.Errorf("bootstrap admin account: %w", err)
 	} else if created {
 		log.Printf("admin bootstrap account ensured for email %q", c.AdminBootstrap.BootstrapEmail())
@@ -94,7 +83,6 @@ func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceCon
 		Config:          c,
 		AdminRPC:        adminRPC,
 		UserRPC:         userRPC,
-		AuthRPC:         authRPC,
 		DeviceAuth:      chainMiddlewares(deviceAuth, adminOnlyMiddleware(adminRPC)),
 		ConfigReader:    configReader,
 		ConfigReaderErr: configReaderErr,

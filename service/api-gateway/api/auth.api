@@ -30,7 +30,6 @@ type RegisterReq {
 	Identifier            string `json:"identifier,optional"`
 	Email                 string `json:"email,optional"`
 	EmailVerificationCode string `json:"email_verification_code"`
-	Password              string `json:"password"`
 	DisplayName           string `json:"display_name,optional"`
 	Name                  string `json:"name,optional"`
 	Gender                string `json:"gender,optional"`
@@ -40,6 +39,8 @@ type RegisterReq {
 }
 
 type LoginReq {
+	// Agent 密码登录请求；人类账号密码登录已移除（使用 /auth/login/email-code
+	// 与 /auth/login/with-email-code、Passkey、Google/GitHub OAuth）。
 	// Deprecated: 传了会被拒绝（400）；登录只接受 email。
 	Identifier string `json:"identifier,optional"`
 	Email      string `json:"email,optional"`
@@ -107,23 +108,6 @@ type ValidateTokenResp {
 	Code    string            `json:"code"`
 	Message string            `json:"message"`
 	Data    ValidateTokenData `json:"data"`
-}
-
-// ---- 忘记密码（已登录重置密码）----
-
-// ChangePasswordReq 只有新密码；账号由 Bearer JWT 决定。
-type ChangePasswordReq {
-	Password string `json:"password"`
-}
-
-type ChangePasswordData {
-	Changed bool `json:"changed"`
-}
-
-type ChangePasswordResp {
-	Code    string             `json:"code"`
-	Message string             `json:"message"`
-	Data    ChangePasswordData `json:"data"`
 }
 
 type AgentRegisterReq {
@@ -332,9 +316,6 @@ service auth-api {
 	@handler register
 	post /auth/register (RegisterReq) returns (AuthResp)
 
-	@handler login
-	post /auth/login (LoginReq) returns (AuthResp)
-
 	@handler sendLoginEmailCode
 	post /auth/login/email-code (LoginEmailCodeReq) returns (LoginEmailCodeResp)
 
@@ -343,9 +324,6 @@ service auth-api {
 
 	@handler validateToken
 	post /auth/validate (ValidateTokenReq) returns (ValidateTokenResp)
-
-	@handler changePassword
-	post /auth/password (ChangePasswordReq) returns (ChangePasswordResp)
 
 	@handler agentRegister
 	post /agent/auth/register (AgentRegisterReq) returns (AgentRegisterResp)

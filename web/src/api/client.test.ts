@@ -113,7 +113,7 @@ describe('REST API client', () => {
       jsonResponse(
         {
           code: 'UNAUTHENTICATED',
-          message: 'invalid email or password',
+          message: 'email verification code is invalid or expired',
           data: null,
         },
         { status: 401 },
@@ -122,7 +122,7 @@ describe('REST API client', () => {
 
     const client = createApiClient({ onAuthFailure });
 
-    await expect(client.post('/auth/login', { email: 'alice@example.test', password: 'wrong-password' }, { auth: false })).rejects.toMatchObject({
+    await expect(client.post('/auth/login/with-email-code', { email: 'alice@example.test', code: '000000' }, { auth: false })).rejects.toMatchObject({
       code: 'UNAUTHENTICATED',
       status: 401,
     });

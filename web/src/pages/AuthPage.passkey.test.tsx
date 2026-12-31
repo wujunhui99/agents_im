@@ -97,7 +97,7 @@ describe('AuthPage passkey login', () => {
     expect(screen.queryByRole('button', { name: '使用通行密钥登录' })).not.toBeInTheDocument();
   });
 
-  it('logs in with a passkey and keeps the password fallback available', async () => {
+  it('logs in with a passkey and keeps the email-code fallback available', async () => {
     const user = userEvent.setup();
     passkeyMocks.login.mockResolvedValue(authResponse);
     renderPage();
@@ -107,12 +107,13 @@ describe('AuthPage passkey login', () => {
     expect(passkeyMocks.login).toHaveBeenCalledTimes(1);
     const stored = localStorage.getItem(AUTH_STORAGE_KEY);
     expect(stored).toContain('passkey-token');
-    // 邮箱/密码表单仍在，下一次仍可用另一条路径登录。
+    // 邮箱验证码表单仍在，下一次仍可用另一条路径登录。
     expect(screen.getByLabelText('邮箱')).toBeInTheDocument();
-    expect(screen.getByLabelText('密码')).toBeInTheDocument();
+    expect(screen.getByLabelText('验证码')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '发送验证码' })).toBeInTheDocument();
   });
 
-  it('shows a cancellation message and keeps email/password fallback', async () => {
+  it('shows a cancellation message and keeps email-code fallback', async () => {
     const user = userEvent.setup();
     const cancelled = new Error('cancelled');
     cancelled.name = 'NotAllowedError';
@@ -122,21 +123,20 @@ describe('AuthPage passkey login', () => {
 
     await user.click(await screen.findByRole('button', { name: '使用通行密钥登录' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('已取消通行密钥登录');
+    expect(await screen.findByRole('alert')).toHaveTextContent('已取消通行密钥登录，仍可使用邮箱验证码登录');
     expect(screen.getByLabelText('邮箱')).toBeInTheDocument();
     expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
   });
 
-  it('shows a failure message without submitting the password form', async () => {
+  it('shows a failure message without submitting the email-code form', async () => {
     const user = userEvent.setup();
     passkeyMocks.login.mockRejectedValue(new Error('verification failed'));
     renderPage();
     await user.type(screen.getByLabelText('邮箱'), 'alice@example.test');
-    await user.type(screen.getByLabelText('密码'), 'secret');
 
     await user.click(await screen.findByRole('button', { name: '使用通行密钥登录' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('通行密钥登录失败');
+    expect(await screen.findByRole('alert')).toHaveTextContent('通行密钥登录失败，请使用邮箱验证码登录');
     expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
   });
 });

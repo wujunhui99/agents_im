@@ -216,7 +216,7 @@ TEST_DB_MIGRATE=1 DATABASE_URL=... bash scripts/test/run.sh --layer l2
 
 凭据获取（只放环境变量，不写仓库）：
 
-- `WEB_TOKEN`：走正常登录流程，取 `POST /auth/login` 的 `data.token`；临时 QA 账号用一次性邮箱；
+- `WEB_TOKEN`：走正常登录流程，取 `POST /auth/login/with-email-code`（先 `POST /auth/login/email-code` 收信）的 `data.token`；临时 QA 账号用可收信的一次性邮箱；
 - `MCP_TOKEN`：走 OAuth（agent client_credentials 或授权码），参考 [`oauth-dcr-cimd.md`](./oauth-dcr-cimd.md)；
 - WS 使用 `?token=` 查询参数，需要服务端 `GATEWAY_WS_ALLOW_QUERY_TOKEN=1`（仓库 dev/prod 配置已开启）。
 

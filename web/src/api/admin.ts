@@ -84,15 +84,11 @@ export type AdminUserDetailResponse = {
 export type AdminTestAccountCreateRequest = {
   email: string;
   displayName?: string;
-  /** 缺省时由服务端生成，并在响应中一次性返回。 */
-  password?: string;
 };
 
 export type AdminTestAccountCreateResponse = {
   user: AdminUser;
-  /** 生效的登录密码，仅本次响应返回。 */
-  password: string;
-  /** email 已是 test 账户，本次操作为重置其密码。 */
+  /** email 已是 test 账户，本次直接返回已有账户。 */
   alreadyExisted: boolean;
 };
 

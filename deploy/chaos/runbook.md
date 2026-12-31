@@ -293,6 +293,13 @@ readyz
 
 ### 6.3 造数（合成账号，不碰生产）
 
+```text
+注意（#729）：人类密码登录已移除，POST /auth/login 与 /auth/password 不再存在，
+/admin/test-accounts 不再接受或返回 password。管理员需用 ADMIN_BOOTSTRAP_EMAIL 对应真实邮箱
+的邮箱验证码登录（/auth/login/email-code -> /auth/login/with-email-code）；合成 @chaos.test
+账号无法收信，无法通过公开流程登录。在提供非公开测试会话签发机制前，下方基于密码的造数流程不可用。
+```
+
 ```bash
 API=http://127.0.0.1:18080
 ADMIN_TOKEN=$(curl -sS -X POST "$API/auth/login" \

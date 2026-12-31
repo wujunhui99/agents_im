@@ -215,7 +215,7 @@ func (s *Server) maybeSetSocialAvatar(ctx context.Context, accountID, picture st
 }
 
 // issueSocialLogin signs a normal human JWT (with auth_provider set), records
-// the active session, and serializes the /auth/login-compatible payload.
+// the active session, and serializes the /auth/login/with-email-code-compatible payload.
 func (s *Server) issueSocialLogin(ctx context.Context, accountID, authProvider, loginIP string) ([]byte, error) {
 	user, err := s.loadHumanUser(ctx, accountID)
 	if err != nil {

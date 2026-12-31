@@ -1,5 +1,5 @@
 import { ChangeEvent, FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { KeyRound, Laptop, Mail, MessageSquareWarning, Settings, ShieldCheck } from 'lucide-react';
+import { Laptop, Mail, MessageSquareWarning, Settings, ShieldCheck } from 'lucide-react';
 import type { UserProfile, UserProfilePatch } from '../api/user';
 import { createApiClient } from '../api/client';
 import { createCreditApi, type CreditApi } from '../api/credit';
@@ -65,8 +65,6 @@ type MePageProps = {
   topUpError?: string;
   /** 退出登录按钮随页面一起滚动，避免固定在列表下方遮住「收藏/设置」。 */
   onLogout?: () => void;
-  /** 打开重置密码流程（由 App 统一处理登出与认证页路由）。 */
-  onOpenPasswordReset?: () => void;
 };
 
 export function MePage({
@@ -81,7 +79,6 @@ export function MePage({
   topUpBusy,
   topUpError,
   onLogout,
-  onOpenPasswordReset,
 }: MePageProps) {
   const { locale, t, translateError } = useI18n();
   const [isEditing, setIsEditing] = useState(false);
@@ -281,18 +278,6 @@ export function MePage({
           </div>
         </header>
         <ul className="account-security-list">
-          <li>
-            <span className="account-security-row-icon" aria-hidden="true"><KeyRound size={17} /></span>
-            <span className="account-security-copy">
-              <strong>{t('me.security.password')}</strong>
-              <span>{t('me.security.passwordValue')}</span>
-            </span>
-            {onOpenPasswordReset ? (
-              <Button variant="outlined" size="small" onClick={onOpenPasswordReset}>
-                {t('me.security.resetPassword')}
-              </Button>
-            ) : null}
-          </li>
           <li>
             <span className="account-security-row-icon" aria-hidden="true"><Mail size={17} /></span>
             <span className="account-security-copy">

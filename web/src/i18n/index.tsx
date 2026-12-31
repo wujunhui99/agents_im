@@ -176,7 +176,7 @@ export function hasTranslation(key: string): boolean {
 
 /**
  * 认证场景下同一 code 需要更贴近上下文的文案：例如登录失败与「会话失效」
- * 都是 UNAUTHENTICATED，但登录页应提示邮箱/密码错误。
+ * 都是 UNAUTHENTICATED，但登录页应提示邮箱/验证码错误。
  */
 const authErrorKeys: Record<string, string> = {
   UNAUTHENTICATED: 'error.auth.invalidCredentials',

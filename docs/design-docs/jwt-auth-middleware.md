@@ -41,7 +41,9 @@ Auth:
 Public endpoints:
 
 - `POST /auth/register`
-- `POST /auth/login`
+- `POST /auth/register/email-code`
+- `POST /auth/login/email-code`
+- `POST /auth/login/with-email-code`
 - `POST /auth/validate`
 - `POST /users`
 - `GET /users/exists`
