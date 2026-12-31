@@ -550,6 +550,17 @@ POST /agent/messages
 POST /agent/conversations/:conversation_id/read
 ```
 
+The main-site Agent mode resolves its paired Agent through the main-site API
+`GET /me/paired-agent` (issue #761), not through the mail-web BFF URI
+`GET /mail/agents`. It requires a human bearer token, uses the same same-email
+pairing lookup, never auto-creates an Agent, and returns
+`data.agent = { "agent_id", "email", "display_name" }` or `data.agent = null`
+when the human has no paired Agent. The mail-web BFF keeps `/mail/agents` for
+its own browser app; the main web must not call `/mail/*` directly. The
+main-site ingress (`agtim.io` and `console.agtim.io`) routes the `/agent`
+prefix to api-gateway alongside `/me`, so `/agent/*` cannot fall through to
+the web SPA.
+
 - Query, request and response shapes are identical to the corresponding human route
   (`GET /conversations/seqs`, `GET /conversations/:conversation_id/messages`,
   `POST /messages`, `POST /conversations/:conversation_id/read`).

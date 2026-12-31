@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createAgentMessageApi, createMailApi, agentDisplayName, selectPairedAgent } from './agents';
+import {
+  createAgentMessageApi,
+  createMailApi,
+  createPairedAgentApi,
+  agentDisplayName,
+  selectPairedAgent,
+} from './agents';
 import { createApiClient } from './client';
 
 function okEnvelope(data: unknown) {
@@ -24,6 +30,41 @@ function createFetchRecorder() {
 }
 
 describe('paired Agent API', () => {
+  it('main-site paired Agent lookup uses GET /me/paired-agent', async () => {
+    const { calls, fetchImpl } = createFetchRecorder();
+    const api = createPairedAgentApi(createApiClient({ fetchImpl: fetchImpl as typeof fetch }));
+
+    await api.getPairedAgent();
+
+    expect(calls).toEqual([{ url: '/me/paired-agent', method: 'GET', body: undefined }]);
+  });
+
+  it('main-site paired Agent lookup unwraps a paired agent and maps null when unpaired', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(
+        okEnvelope({ agent: { agent_id: ' agt_1 ', email: 'a@example.test', display_name: 'Alice Agent' } }),
+      )
+      .mockResolvedValueOnce(okEnvelope({ agent: null }));
+    const api = createPairedAgentApi(createApiClient({ fetchImpl: fetchImpl as typeof fetch }));
+
+    await expect(api.getPairedAgent()).resolves.toEqual({
+      agent_id: 'agt_1',
+      email: 'a@example.test',
+      display_name: 'Alice Agent',
+    });
+    await expect(api.getPairedAgent()).resolves.toBeNull();
+  });
+
+  it('admin console mail API uses the shared /api browser prefix', async () => {
+    const { calls, fetchImpl } = createFetchRecorder();
+    const api = createMailApi(createApiClient({ baseUrl: '/api', fetchImpl: fetchImpl as typeof fetch }));
+
+    await api.listAgents();
+
+    expect(calls).toEqual([{ url: '/api/mail/agents', method: 'GET', body: undefined }]);
+  });
+
   it('lists paired Agents through GET /mail/agents', async () => {
     const { calls, fetchImpl } = createFetchRecorder();
     const api = createMailApi(createApiClient({ fetchImpl: fetchImpl as typeof fetch }));

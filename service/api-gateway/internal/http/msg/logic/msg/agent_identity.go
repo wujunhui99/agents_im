@@ -13,12 +13,11 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// resolvePairedAgent resolves the authenticated human's paired Agent through
+// lookupPairedAgent resolves the authenticated human's paired Agent through
 // identity-rpc using the existing same-email pairing rule (the same lookup the
 // mail BFF uses). Agent tokens are rejected outright and a client-supplied agent
-// id is never trusted. A human without a paired Agent gets an explicit error
-// instead of an empty fake result.
-func resolvePairedAgent(ctx context.Context, svcCtx *svc.ServiceContext) (*userpb.UserEntity, error) {
+// id is never trusted. A human without a paired Agent returns (nil, nil).
+func lookupPairedAgent(ctx context.Context, svcCtx *svc.ServiceContext) (*userpb.UserEntity, error) {
 	if ctxuser.IsAgent(ctx) {
 		return nil, apperror.Forbidden("human account required")
 	}
@@ -50,12 +49,12 @@ func resolvePairedAgent(ctx context.Context, svcCtx *svc.ServiceContext) (*userp
 	})
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
-			return nil, apperror.Forbidden("no paired agent found for this human account")
+			return nil, nil
 		}
 		return nil, rpcerror.FromStatus(err)
 	}
 	if agentResp == nil || agentResp.GetUser() == nil {
-		return nil, apperror.Forbidden("no paired agent found for this human account")
+		return nil, nil
 	}
 	agent := agentResp.GetUser()
 	if strings.TrimSpace(agent.GetUserId()) == "" {
@@ -63,6 +62,19 @@ func resolvePairedAgent(ctx context.Context, svcCtx *svc.ServiceContext) (*userp
 	}
 	if kind := strings.TrimSpace(agent.GetAccountType()); kind != "" && !strings.EqualFold(kind, ctxuser.AccountTypeAgent) {
 		return nil, apperror.ServiceUnavailable("identity service returned a non-agent account for the paired agent")
+	}
+	return agent, nil
+}
+
+// resolvePairedAgent requires a paired Agent and fails visibly when the human
+// has none (paired-Agent chat routes must not run unpaired).
+func resolvePairedAgent(ctx context.Context, svcCtx *svc.ServiceContext) (*userpb.UserEntity, error) {
+	agent, err := lookupPairedAgent(ctx, svcCtx)
+	if err != nil {
+		return nil, err
+	}
+	if agent == nil {
+		return nil, apperror.Forbidden("no paired agent found for this human account")
 	}
 	return agent, nil
 }

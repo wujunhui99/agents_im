@@ -181,6 +181,7 @@ var expectedEndpoints = []string{
 	"GET /agent/conversations/:conversation_id/messages",
 	"POST /agent/messages",
 	"POST /agent/conversations/:conversation_id/read",
+	"GET /me/paired-agent",
 	"POST /media/uploads",
 	"POST /media/uploads/:media_id/complete",
 	"GET /media/:media_id/download-url",
@@ -413,5 +414,22 @@ func TestAgentChatRoutesRequireAuthAndUseRegisteredHandlers(t *testing.T) {
 		if !route.Auth.Required || len(route.Auth.Roles) != 0 {
 			t.Fatalf("route %s auth = %+v, want authenticated without role restriction", id, route.Auth)
 		}
+	}
+}
+
+func TestPairedAgentRouteRequiresAuthAndUsesRegisteredHandler(t *testing.T) {
+	table := loadDefaultTable(t)
+	route, ok := table.Route("agent-paired-agent")
+	if !ok {
+		t.Fatal("route agent-paired-agent missing")
+	}
+	if route.Method != http.MethodGet || route.Path != "/me/paired-agent" {
+		t.Fatalf("route = %s %s, want GET /me/paired-agent", route.Method, route.Path)
+	}
+	if route.Kind != routes.KindHandler || route.Handler != "msg.get_paired_agent" {
+		t.Fatalf("route kind/handler = %s/%s, want handler/msg.get_paired_agent", route.Kind, route.Handler)
+	}
+	if !route.Auth.Required || len(route.Auth.Roles) != 0 {
+		t.Fatalf("route auth = %+v, want authenticated without role restriction", route.Auth)
 	}
 }

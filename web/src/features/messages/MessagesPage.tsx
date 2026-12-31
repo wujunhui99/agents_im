@@ -3,10 +3,9 @@ import { Bot, MessageCircle, RefreshCw, UserRound } from 'lucide-react';
 import {
   agentDisplayName,
   createAgentMessageApi,
-  createMailApi,
-  selectPairedAgent,
+  createPairedAgentApi,
   type MailAgent,
-  type MailApi,
+  type PairedAgentApi,
 } from '../../api/agents';
 import { createContactsApi } from '../../api/contacts';
 import type { Group, GroupMember } from '../../api/groups';
@@ -93,7 +92,7 @@ export function MessagesPage({
   conversationId: conversationIdProp,
   onConversationSelect,
   workspaceSwitcher,
-  mailApi: mailApiProp,
+  pairedAgentApi: pairedAgentApiProp,
   agentMessageApi: agentMessageApiProp,
 }: MessagesPageProps & {
   conversationId?: string | null;
@@ -107,7 +106,10 @@ export function MessagesPage({
   const contactsApi = useMemo(() => contactsApiProp ?? createContactsApi(), [contactsApiProp]);
   const groupsApi = useMemo(() => groupsApiProp ?? createGroupsApi(), [groupsApiProp]);
   const userApi = useMemo(() => userApiProp ?? createUserApi(), [userApiProp]);
-  const mailApi: MailApi = useMemo(() => mailApiProp ?? createMailApi(), [mailApiProp]);
+  const pairedAgentApi: PairedAgentApi = useMemo(
+    () => pairedAgentApiProp ?? createPairedAgentApi(),
+    [pairedAgentApiProp],
+  );
   const agentMessageApi = useMemo(
     () => agentMessageApiProp ?? createAgentMessageApi(),
     [agentMessageApiProp],
@@ -183,9 +185,8 @@ export function MessagesPage({
     setPairingState('loading');
     setPairingError('');
     try {
-      const response = await mailApi.listAgents();
+      const agent = await pairedAgentApi.getPairedAgent();
       if (requestId !== pairingRequestRef.current) return;
-      const agent = selectPairedAgent(response?.agents);
       setPairedAgent(agent);
       setPairingState(agent ? 'ready' : 'empty');
     } catch (error) {
@@ -194,7 +195,7 @@ export function MessagesPage({
       setPairingError(translateError(error, 'messages.agent.loadFailed'));
       setPairingState('error');
     }
-  }, [mailApi, translateError]);
+  }, [pairedAgentApi, translateError]);
 
   const switchMode = useCallback(
     (nextMode: ChatMode) => {
