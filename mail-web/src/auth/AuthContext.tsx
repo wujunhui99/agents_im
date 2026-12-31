@@ -9,12 +9,14 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  createApiClient,
+  createAuthApi,
   createMailApiBundle,
   isAuthFailureError,
   type ApiError,
   type EmailCodeResponse,
   type MailApiBundle,
-  type RegisterInput,
+  type OAuthProvider,
 } from '../api';
 import { useNavigate } from '../router';
 import {
@@ -26,6 +28,7 @@ import {
   writeStoredSession,
   type MailSession,
 } from './session';
+import { hasSsoHint } from './sso';
 
 type AuthContextValue = {
   session: MailSession | null;
@@ -33,11 +36,9 @@ type AuthContextValue = {
   /** One-off message shown on the auth screen (e.g. expired session). */
   notice: string | null;
   clearNotice: () => void;
-  passwordLogin: (email: string, password: string) => Promise<void>;
   requestLoginCode: (email: string) => Promise<EmailCodeResponse>;
   codeLogin: (email: string, code: string) => Promise<void>;
-  requestRegisterCode: (email: string) => Promise<EmailCodeResponse>;
-  register: (input: RegisterInput) => Promise<void>;
+  completeOAuthLogin: (provider: OAuthProvider, code: string) => Promise<void>;
   logout: () => void;
 };
 
@@ -62,6 +63,7 @@ export function AuthProvider({
   const [notice, setNotice] = useState<string | null>(null);
   const navigate = useNavigate();
   const sessionRef = useRef<MailSession | null>(session);
+  const suppressSsoSyncRef = useRef(false);
   sessionRef.current = session;
 
   const expireSession = useCallback((message: string | null = '登录已过期，请重新登录。') => {
@@ -96,6 +98,13 @@ export function AuthProvider({
     });
   }, [injectedApi, onAuthFailure]);
 
+  // OAuth start/exchange live on the same origin (not under the /api prefix):
+  // mail.agtim.io ingresses /auth/{google,github}/{start,exchange} to oauth.
+  const oauthApi = useMemo(
+    () => createAuthApi(createApiClient({ baseUrl: '', getToken: () => null })),
+    [],
+  );
+
   // Expire on the exact deadline instead of waiting for the next request.
   useEffect(() => {
     if (!session?.expiresAt) {
@@ -128,27 +137,90 @@ export function AuthProvider({
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  const finishAuthentication = useCallback(
-    (response: Parameters<typeof createSessionFromAuth>[0]) => {
-      const next = createSessionFromAuth(response);
+  const adoptSession = useCallback(
+    (next: MailSession, options: { navigateHome?: boolean } = {}) => {
+      suppressSsoSyncRef.current = false;
       writeStoredSession(next);
       sessionRef.current = next;
       setSession(next);
       setNotice(null);
-      // Spec: after a successful login leave for `/` unless already there.
-      if (window.location.pathname !== '/') {
+      if (options.navigateHome && window.location.pathname !== '/') {
         navigate('/', { replace: true });
       }
     },
     [navigate],
   );
 
-  const passwordLogin = useCallback(
-    async (email: string, password: string) => {
-      const response = await api.auth.login(email, password);
-      finishAuthentication(response);
+  // Shared SSO: adopt a session created on agtim.io (or a re-login there) from
+  // the HttpOnly agtim.io cookie; clear the local session when that cookie's
+  // marker disappears after a logout on the sibling origin.
+  const hadSsoHintRef = useRef(false);
+  const syncingSharedRef = useRef(false);
+  const syncPendingRef = useRef(false);
+  const syncSharedSession = useCallback(async () => {
+    if (suppressSsoSyncRef.current) {
+      return;
+    }
+    if (syncingSharedRef.current) {
+      syncPendingRef.current = true;
+      return;
+    }
+    if (hasSsoHint()) {
+      hadSsoHintRef.current = true;
+      syncingSharedRef.current = true;
+      try {
+        const response = await api.auth.getSharedSession();
+        const next = createSessionFromAuth(response);
+        if (!sessionRef.current || sessionRef.current.token !== next.token) {
+          adoptSession(next);
+        }
+      } catch (error) {
+        if (isAuthFailureError(error) && sessionRef.current) {
+          clearStoredSession();
+          sessionRef.current = null;
+          setSession(null);
+          setNotice('登录状态已变更，请重新登录。');
+        }
+      } finally {
+        syncingSharedRef.current = false;
+        if (syncPendingRef.current) {
+          syncPendingRef.current = false;
+          void syncSharedSession();
+        }
+      }
+      return;
+    }
+    if (hadSsoHintRef.current && sessionRef.current) {
+      clearStoredSession();
+      sessionRef.current = null;
+      setSession(null);
+      setNotice('已退出登录。');
+    }
+  }, [adoptSession, api]);
+
+  useEffect(() => {
+    void syncSharedSession();
+    const onFocus = () => void syncSharedSession();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void syncSharedSession();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    const timer = window.setInterval(onFocus, 30_000);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.clearInterval(timer);
+    };
+  }, [syncSharedSession]);
+
+  const finishAuthentication = useCallback(
+    (next: MailSession) => {
+      adoptSession(next, { navigateHome: true });
     },
-    [api, finishAuthentication],
+    [adoptSession],
   );
 
   const requestLoginCode = useCallback(
@@ -159,30 +231,40 @@ export function AuthProvider({
   const codeLogin = useCallback(
     async (email: string, code: string) => {
       const response = await api.auth.loginWithEmailCode(email, code);
-      finishAuthentication(response);
+      finishAuthentication(createSessionFromAuth(response));
     },
     [api, finishAuthentication],
   );
 
-  const requestRegisterCode = useCallback(
-    (email: string) => api.auth.requestRegisterCode(email),
-    [api],
-  );
-
-  const register = useCallback(
-    async (input: RegisterInput) => {
-      const response = await api.auth.register(input);
-      finishAuthentication(response);
+  const completeOAuthLogin = useCallback(
+    async (provider: OAuthProvider, code: string) => {
+      const response =
+        provider === 'google'
+          ? await oauthApi.exchangeGoogle(code)
+          : await oauthApi.exchangeGitHub(code);
+      finishAuthentication(createSessionFromAuth(response));
     },
-    [api, finishAuthentication],
+    [oauthApi, finishAuthentication],
   );
 
   const logout = useCallback(() => {
+    const token = sessionRef.current?.token ?? null;
+    // Do not let the SSO poll re-adopt the session while the revoke request is
+    // in flight (the cookie is cleared by the server response).
+    suppressSsoSyncRef.current = true;
     clearStoredSession();
     sessionRef.current = null;
     setSession(null);
     setNotice(null);
-  }, []);
+    // Revoke the shared browser session and clear the agtim.io cookies so
+    // agtim.io signs out too. Local logout already succeeded; ignore failures.
+    void api.auth
+      .logout(token)
+      .then(() => {
+        suppressSsoSyncRef.current = false;
+      })
+      .catch(() => undefined);
+  }, [api]);
 
   const clearNotice = useCallback(() => setNotice(null), []);
 
@@ -192,11 +274,9 @@ export function AuthProvider({
       api,
       notice,
       clearNotice,
-      passwordLogin,
       requestLoginCode,
       codeLogin,
-      requestRegisterCode,
-      register,
+      completeOAuthLogin,
       logout,
     }),
     [
@@ -204,11 +284,9 @@ export function AuthProvider({
       api,
       notice,
       clearNotice,
-      passwordLogin,
       requestLoginCode,
       codeLogin,
-      requestRegisterCode,
-      register,
+      completeOAuthLogin,
       logout,
     ],
   );

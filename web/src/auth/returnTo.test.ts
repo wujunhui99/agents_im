@@ -30,6 +30,15 @@ describe('return_to safety', () => {
     expect(safeReturnTo(`${origin}/admin`, origin)).toBeNull();
   });
 
+  it('accepts only the mail.agtim.io home page for shared SSO login returns', () => {
+    expect(safeReturnTo('https://mail.agtim.io/', origin)).toBe('https://mail.agtim.io/');
+    expect(safeReturnTo('https://mail.agtim.io', origin)).toBe('https://mail.agtim.io/');
+    expect(safeReturnTo('https://mail.agtim.io/mailboxes', origin)).toBeNull();
+    expect(safeReturnTo('https://mail.agtim.io/?next=/x', origin)).toBeNull();
+    expect(safeReturnTo('https://mail.agtim.io.evil.example/', origin)).toBeNull();
+    expect(safeReturnTo('https://evil@mail.agtim.io/', origin)).toBeNull();
+  });
+
   it('rejects empty values', () => {
     expect(safeReturnTo('', origin)).toBeNull();
     expect(safeReturnTo(null, origin)).toBeNull();

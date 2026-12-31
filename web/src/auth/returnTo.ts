@@ -1,11 +1,14 @@
 export const AUTHORIZE_PATH = '/oauth/authorize';
+export const MAIL_WEB_ORIGIN = 'https://mail.agtim.io';
 
 /**
  * Validates a `return_to` value from the login page.
  *
  * Only same-origin URLs whose path is the MCP authorization endpoint are
- * accepted, so a crafted link cannot turn the login page into an open redirect
- * (e.g. `https://evil.example`, `//evil.example`, `/oauth/authorize-evil`).
+ * accepted, plus the mail.agtim.io home page for the shared SSO return flow
+ * (issue #730: mail-web sends passkey login to agtim.io). Crafted links cannot
+ * turn the login page into an open redirect (e.g. `https://evil.example`,
+ * `//evil.example`, `/oauth/authorize-evil`, `https://mail.agtim.io.evil.example`).
  * Returns the same-origin path + query + hash to navigate to, or null.
  */
 export function safeReturnTo(raw: string | null | undefined, origin: string): string | null {
@@ -28,6 +31,15 @@ export function safeReturnTo(raw: string | null | undefined, origin: string): st
     return null;
   }
 
+  if (parsed.username || parsed.password) {
+    return null;
+  }
+  if (parsed.origin === MAIL_WEB_ORIGIN) {
+    if (parsed.pathname !== '/' || parsed.search || parsed.hash) {
+      return null;
+    }
+    return `${parsed.origin}/`;
+  }
   if (parsed.origin !== origin) {
     return null;
   }

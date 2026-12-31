@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/zeromicro/go-zero/rest"
 	"github.com/zeromicro/go-zero/rest/httpx"
 
@@ -80,6 +82,33 @@ func (a *Authenticator) ValidateSession(ctx context.Context, userID, device, jti
 		return nil
 	}
 	return a.sessions.Validate(ctx, userID, device, jti)
+}
+
+// Logout revokes the active browser session carried by rawToken. Only the
+// currently-active token for its (user, device) can revoke that session: an
+// already-stale or malformed token is a no-op so it cannot sign out a newer
+// login. The jti is overwritten with a fresh random value, which invalidates
+// the token everywhere (HTTP and WebSocket) through the shared session store.
+func (a *Authenticator) Logout(ctx context.Context, rawToken string) error {
+	if a == nil || a.sessions == nil {
+		return nil
+	}
+	rawToken = strings.TrimSpace(rawToken)
+	if rawToken == "" {
+		return nil
+	}
+	claims, err := a.ValidateToken(rawToken)
+	if err != nil {
+		return nil
+	}
+	if err := a.ValidateSession(ctx, claims.UserID, claims.Device, claims.JTI); err != nil {
+		return nil
+	}
+	ttl := time.Until(claims.ExpiresAt)
+	if ttl <= 0 {
+		ttl = time.Hour
+	}
+	return a.sessions.SetActive(ctx, claims.UserID, claims.Device, "revoked-"+uuid.NewString(), ttl)
 }
 
 // Authenticate validates the raw token end to end: signature/expiry, required

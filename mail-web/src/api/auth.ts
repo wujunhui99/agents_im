@@ -1,6 +1,7 @@
 import type { ApiClient } from './client';
 
-export const AUTH_DEVICE = 'mail-web';
+/** Shared browser-session device slot (same JWT session as agtim.io). */
+export const AUTH_DEVICE = 'web';
 
 export type AuthResponse = {
   user_id: string;
@@ -17,22 +18,10 @@ export type EmailCodeResponse = {
   expire_minutes: number;
 };
 
-export type RegisterInput = {
-  email: string;
-  email_verification_code: string;
-  password: string;
-  display_name: string;
-};
+export type OAuthProvider = 'google' | 'github';
 
 export function createAuthApi(client: ApiClient) {
   return {
-    login(email: string, password: string): Promise<AuthResponse> {
-      return client.post<AuthResponse>(
-        '/auth/login',
-        { email, password, device: AUTH_DEVICE },
-        { auth: false },
-      );
-    },
     requestLoginCode(email: string): Promise<EmailCodeResponse> {
       return client.post<EmailCodeResponse>('/auth/login/email-code', { email }, { auth: false });
     },
@@ -43,21 +32,20 @@ export function createAuthApi(client: ApiClient) {
         { auth: false },
       );
     },
-    requestRegisterCode(email: string): Promise<EmailCodeResponse> {
-      return client.post<EmailCodeResponse>('/auth/register/email-code', { email }, { auth: false });
+    /** Exchanges the one-time code issued by the agtim.io OAuth callback. */
+    exchangeGoogle(code: string): Promise<AuthResponse> {
+      return client.post<AuthResponse>('/auth/google/exchange', { code }, { auth: false });
     },
-    register(input: RegisterInput): Promise<AuthResponse> {
-      return client.post<AuthResponse>(
-        '/auth/register',
-        {
-          email: input.email,
-          email_verification_code: input.email_verification_code,
-          password: input.password,
-          display_name: input.display_name,
-          device: AUTH_DEVICE,
-        },
-        { auth: false },
-      );
+    exchangeGitHub(code: string): Promise<AuthResponse> {
+      return client.post<AuthResponse>('/auth/github/exchange', { code }, { auth: false });
+    },
+    /** Reads the shared HttpOnly SSO cookie (agtim.io / mail.agtim.io). */
+    getSharedSession(): Promise<AuthResponse> {
+      return client.get<AuthResponse>('/auth/session', { auth: false });
+    },
+    /** Revokes the active session and clears the shared SSO cookies. */
+    logout(token?: string | null): Promise<unknown> {
+      return client.post('/auth/logout', {}, { auth: false, token: token ?? null });
     },
   };
 }

@@ -8,6 +8,7 @@ import { BillingSuccessPage } from './pages/BillingSuccessPage';
 import { IntegrationsPage } from './pages/IntegrationsPage';
 import { MailboxesPage } from './pages/MailboxesPage';
 import { OrganizationPage } from './pages/OrganizationPage';
+import { OAuthCompletePage } from './pages/OAuthCompletePage';
 import { OverviewPage } from './pages/OverviewPage';
 import { RouterProvider, useLocation, useNavigate } from './router';
 
@@ -24,8 +25,17 @@ function AppRoutes() {
   const { pathname } = useLocation();
   const path = pathname.replace(/\/+$/, '') || '/';
 
+  // OAuth completion runs before the session gate: it exchanges the one-time
+  // code for a session and then lands on the dashboard.
+  if (path === '/auth/google/complete') {
+    return <OAuthCompletePage provider="google" />;
+  }
+  if (path === '/auth/github/complete') {
+    return <OAuthCompletePage provider="github" />;
+  }
+
   // Unauthenticated visitors always see the auth screen (login by default,
-  // register when they explicitly navigated to /register).
+  // with email code, Google/GitHub, and a shared-login link for Passkey).
   if (!session) {
     return <AuthPage />;
   }

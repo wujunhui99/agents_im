@@ -14,8 +14,11 @@ DataSource: ${DATABASE_URL}
 # 也指到本服务；旧的 mcp.agtim.xyz 已退役。
 IssuerURL: https://agtim.io
 ResourceURL: https://agtim.io
-# 人类登录页与 /auth、/oauth 同源（host-only Cookie 依赖同源）。
+# 人类登录页与 /auth、/oauth 同源；SSO_COOKIE_DOMAIN=agtim.io 时浏览器会话
+# Cookie 由 agtim.io 与 mail.agtim.io 共享（issue #730）。
 WebBaseURL: https://agtim.io
+# mail-web 生产 origin；OAuth return_to 只接受该 origin 与 WebBaseURL。
+MailWebBaseURL: ${MAIL_WEB_BASE_URL}
 
 AccessTokenTTL: 3600
 RefreshTokenTTL: 2592000

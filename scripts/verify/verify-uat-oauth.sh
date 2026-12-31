@@ -144,6 +144,9 @@ uat_expected = {
     "GOOGLE_COMPLETE_URL": "https://uat.agtim.xyz/auth/google/complete",
     "GITHUB_REDIRECT_URL": "https://uat.agtim.xyz/auth/github/callback",
     "GITHUB_COMPLETE_URL": "https://uat.agtim.xyz/auth/github/complete",
+    # UAT is not a .agtim.io subdomain: keep host-only cookies and no mail return.
+    "SSO_COOKIE_DOMAIN": "",
+    "MAIL_WEB_BASE_URL": "",
     # Seoul 集群直连 Google OIDC；cimd.agtim.xyz 已无公网 DNS 记录，配置
     # fetch proxy 会让 /auth/google/start 在 discovery 阶段 503。
     "GOOGLE_FETCH_PROXY": "",
@@ -166,4 +169,3 @@ for key, value in configmap.items():
 
 print("verify-uat-oauth: ok")
 PY
-

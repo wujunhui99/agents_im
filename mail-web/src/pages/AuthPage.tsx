@@ -1,29 +1,15 @@
-import {
-  ArrowRight,
-  CircleAlert,
-  Clock,
-  Eye,
-  EyeOff,
-  KeyRound,
-  Lock,
-  Mail,
-  ShieldCheck,
-  UserRound,
-} from 'lucide-react';
+import { ArrowRight, CircleAlert, Clock, KeyRound, Mail, ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useAuth } from '../auth/AuthContext';
+import { AGENTS_IM_WEB_ORIGIN, oauthStartHref, sharedLoginHref } from '../auth/sso';
 import { Brand } from '../components/Brand';
 import { Field, TextInput } from '../components/Field';
 import { SiteLegal } from '../components/SiteLegal';
-import { Link, useLocation, useNavigate } from '../router';
 import { describeAuthError } from '../utils/errors';
 import { isValidEmail } from '../utils/validation';
 
-type LoginMethod = 'password' | 'code';
 type FieldErrors = {
   email?: string;
-  password?: string;
-  displayName?: string;
   code?: string;
 };
 
@@ -43,26 +29,10 @@ function formatCountdown(seconds: number): string {
 }
 
 export function AuthPage() {
-  const {
-    notice,
-    clearNotice,
-    passwordLogin,
-    requestLoginCode,
-    codeLogin,
-    requestRegisterCode,
-    register,
-  } = useAuth();
-  const { pathname } = useLocation();
-  const navigate = useNavigate();
-  const mode: 'login' | 'register' =
-    pathname.replace(/\/+$/, '') === '/register' ? 'register' : 'login';
+  const { notice, clearNotice, requestLoginCode, codeLogin } = useAuth();
 
-  const [method, setMethod] = useState<LoginMethod>('password');
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [displayName, setDisplayName] = useState('');
   const [code, setCode] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [sendingCode, setSendingCode] = useState(false);
   const [cooldown, setCooldown] = useState(0);
@@ -79,22 +49,6 @@ export function AuthPage() {
     return () => window.clearTimeout(timer);
   }, [cooldown]);
 
-  const resetForModeSwitch = () => {
-    if (submitting) {
-      return;
-    }
-    setMethod('password');
-    setPassword('');
-    setCode('');
-    setCooldown(0);
-    setCodeNotice(null);
-    setFormError(null);
-    setFieldErrors({});
-    setShowPassword(false);
-    codeEmailRef.current = '';
-    clearNotice();
-  };
-
   const sendCode = async () => {
     if (sendingCode || cooldown > 0) {
       return;
@@ -110,8 +64,7 @@ export function AuthPage() {
     setFieldErrors((previous) => ({ ...previous, email: undefined, code: undefined }));
     clearNotice();
     try {
-      const result =
-        mode === 'register' ? await requestRegisterCode(trimmed) : await requestLoginCode(trimmed);
+      const result = await requestLoginCode(trimmed);
       const minutes = Number(result.expire_minutes) > 0 ? Number(result.expire_minutes) : 10;
       codeEmailRef.current = trimmed;
       setCooldown(Math.max(1, Math.round(minutes * 60)));
@@ -119,9 +72,7 @@ export function AuthPage() {
         `验证码已发送至 ${result.email || trimmed}，${minutes} 分钟内有效。请查收邮箱（包括垃圾邮件箱）。`,
       );
     } catch (error) {
-      setFormError(
-        describeAuthError(error, mode === 'register' ? 'registerCode' : 'requestLoginCode'),
-      );
+      setFormError(describeAuthError(error, 'requestLoginCode'));
     } finally {
       setSendingCode(false);
     }
@@ -138,21 +89,7 @@ export function AuthPage() {
     if (emailProblem) {
       nextErrors.email = emailProblem;
     }
-    if (mode === 'register') {
-      if (!displayName.trim()) {
-        nextErrors.displayName = '请输入显示名称。';
-      }
-      if (!code.trim()) {
-        nextErrors.code = '请输入邮箱验证码。';
-      }
-      if (!password) {
-        nextErrors.password = '请设置登录密码。';
-      }
-    } else if (method === 'password') {
-      if (!password) {
-        nextErrors.password = '请输入密码。';
-      }
-    } else if (!code.trim()) {
+    if (!code.trim()) {
       nextErrors.code = '请输入邮箱验证码。';
     }
     if (Object.keys(nextErrors).length > 0) {
@@ -160,8 +97,7 @@ export function AuthPage() {
       setFormError(null);
       return;
     }
-    const usesCode = mode === 'register' || method === 'code';
-    if (usesCode && codeEmailRef.current && codeEmailRef.current !== trimmedEmail) {
+    if (codeEmailRef.current && codeEmailRef.current !== trimmedEmail) {
       setFieldErrors({ ...nextErrors, code: '邮箱已变更，请重新获取验证码。' });
       return;
     }
@@ -170,24 +106,11 @@ export function AuthPage() {
     clearNotice();
     setSubmitting(true);
     try {
-      if (mode === 'register') {
-        await register({
-          email: trimmedEmail,
-          email_verification_code: code.trim(),
-          password,
-          display_name: displayName.trim(),
-        });
-      } else if (method === 'code') {
-        await codeLogin(trimmedEmail, code.trim());
-      } else {
-        await passwordLogin(trimmedEmail, password);
-      }
+      await codeLogin(trimmedEmail, code.trim());
       // On success AuthProvider stores the session and the app switches to
       // the dashboard; auth pages always land on `/` after login.
     } catch (error) {
-      const context =
-        mode === 'register' ? 'register' : method === 'password' ? 'password' : 'code';
-      setFormError(describeAuthError(error, context));
+      setFormError(describeAuthError(error, 'code'));
     } finally {
       setSubmitting(false);
     }
@@ -249,7 +172,7 @@ export function AuthPage() {
                 <span className="auth__feature-no mono">03</span>
                 <span>
                   <strong>按需扩容</strong>
-                  <small>每 Agent 免费 2 个；额外 $0.20 / 个 / 年，一次性年付。</small>
+                  <small>每个后缀各 1 个免费邮箱（agtsi.xyz / agenticim.xyz / agtrsi.xyz）；@agtim.io 不免费，额外同后缀 $0.20 / 个 / 年。</small>
                 </span>
               </li>
             </ul>
@@ -273,13 +196,9 @@ export function AuthPage() {
 
           <div className="auth__form-wrap">
             <div className="auth__heading">
-              <p className="eyebrow">{mode === 'login' ? 'WELCOME BACK' : 'CREATE ACCOUNT'}</p>
-              <h2>{mode === 'login' ? '欢迎回来' : '创建你的账号'}</h2>
-              <p>
-                {mode === 'login'
-                  ? '登录后管理你配对的 Agent 邮箱。'
-                  : '用邮箱注册，随后即可管理 Agent 邮箱。'}
-              </p>
+              <p className="eyebrow">WELCOME BACK</p>
+              <h2>欢迎回来</h2>
+              <p>登录后管理你配对的 Agent 邮箱。</p>
             </div>
 
             <section className="auth__pricing" aria-labelledby="auth-pricing-title">
@@ -288,62 +207,13 @@ export function AuthPage() {
                 <a href="/pricing.html">查看完整定价</a>
               </div>
               <ul className="auth__pricing-list">
-                <li>2 个免费邮箱 / Agent</li>
-                <li>额外 $0.20 / 个 / 年</li>
+                <li>每后缀 1 个免费邮箱（agtsi.xyz / agenticim.xyz / agtrsi.xyz）</li>
+                <li>@agtim.io 邮箱不免费</li>
+                <li>额外同后缀 $0.20 / 个 / 年</li>
                 <li>最低 20 个 = $4.00 / 年</li>
                 <li>一次性年付，不自动续费</li>
               </ul>
             </section>
-
-            <nav className="segmented" aria-label="登录或注册">
-              <Link
-                to="/login"
-                className={`segmented__item${mode === 'login' ? ' segmented__item--active' : ''}`}
-                aria-current={mode === 'login' ? 'page' : undefined}
-                onClick={resetForModeSwitch}
-              >
-                登录
-              </Link>
-              <Link
-                to="/register"
-                className={`segmented__item${mode === 'register' ? ' segmented__item--active' : ''}`}
-                aria-current={mode === 'register' ? 'page' : undefined}
-                onClick={resetForModeSwitch}
-              >
-                注册
-              </Link>
-            </nav>
-
-            {mode === 'login' ? (
-              <div className="auth__methods" role="group" aria-label="登录方式">
-                <button
-                  type="button"
-                  className={`auth__method${method === 'password' ? ' auth__method--active' : ''}`}
-                  aria-pressed={method === 'password'}
-                  onClick={() => {
-                    setMethod('password');
-                    setFormError(null);
-                    setFieldErrors({});
-                    clearNotice();
-                  }}
-                >
-                  密码登录
-                </button>
-                <button
-                  type="button"
-                  className={`auth__method${method === 'code' ? ' auth__method--active' : ''}`}
-                  aria-pressed={method === 'code'}
-                  onClick={() => {
-                    setMethod('code');
-                    setFormError(null);
-                    setFieldErrors({});
-                    clearNotice();
-                  }}
-                >
-                  验证码登录
-                </button>
-              </div>
-            ) : null}
 
             <form className="auth__form" onSubmit={(event) => void submit(event)} noValidate>
               {notice ? (
@@ -357,22 +227,6 @@ export function AuthPage() {
                   <CircleAlert size={16} aria-hidden="true" />
                   <span>{formError}</span>
                 </div>
-              ) : null}
-
-              {mode === 'register' ? (
-                <Field id="display_name" label="显示名称" error={fieldErrors.displayName}>
-                  <TextInput
-                    id="display_name"
-                    name="display_name"
-                    autoComplete="nickname"
-                    placeholder="例如：Junhui"
-                    value={displayName}
-                    onChange={(event) => setDisplayName(event.target.value)}
-                    icon={UserRound}
-                    invalid={Boolean(fieldErrors.displayName)}
-                    aria-describedby={fieldErrors.displayName ? 'display_name-error' : undefined}
-                  />
-                </Field>
               ) : null}
 
               <Field id="email" label="邮箱地址" error={fieldErrors.email}>
@@ -391,83 +245,38 @@ export function AuthPage() {
                 />
               </Field>
 
-              {mode === 'register' || method === 'code' ? (
-                <Field id="code" label="邮箱验证码" error={fieldErrors.code} hint={codeNotice ?? undefined}>
-                  <div className="auth__code-row">
-                    <TextInput
-                      id="code"
-                      name="code"
-                      inputMode="numeric"
-                      autoComplete="one-time-code"
-                      placeholder="输入邮箱收到的验证码"
-                      value={code}
-                      onChange={(event) => setCode(event.target.value)}
-                      icon={KeyRound}
-                      invalid={Boolean(fieldErrors.code)}
-                      className="input--code"
-                      aria-describedby={
-                        fieldErrors.code ? 'code-error' : codeNotice ? 'code-hint' : undefined
-                      }
-                    />
-                    <button
-                      type="button"
-                      className="btn btn--secondary auth__code-btn"
-                      onClick={() => void sendCode()}
-                      disabled={sendingCode || cooldown > 0}
-                    >
-                      {sendingCode ? <span className="spinner" aria-hidden="true" /> : null}
-                      {sendingCode
-                        ? '发送中…'
-                        : cooldown > 0
-                          ? formatCountdown(cooldown)
-                          : '获取验证码'}
-                    </button>
-                  </div>
-                </Field>
-              ) : null}
-
-              {mode === 'register' || method === 'password' ? (
-                <Field
-                  id="password"
-                  label={mode === 'register' ? '设置密码' : '密码'}
-                  error={fieldErrors.password}
-                  hint={mode === 'register' ? '请妥善保存密码，它仅用于登录 Agent Mail。' : undefined}
-                >
-                  <div className="password-field">
-                    <TextInput
-                      id="password"
-                      name="password"
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                      placeholder="输入密码"
-                      value={password}
-                      onChange={(event) => setPassword(event.target.value)}
-                      icon={Lock}
-                      invalid={Boolean(fieldErrors.password)}
-                      aria-describedby={
-                        fieldErrors.password
-                          ? 'password-error'
-                          : mode === 'register'
-                            ? 'password-hint'
-                            : undefined
-                      }
-                    />
-                    <button
-                      type="button"
-                      className="password-field__toggle"
-                      onClick={() => setShowPassword((value) => !value)}
-                      aria-label={showPassword ? '隐藏密码' : '显示密码'}
-                      aria-pressed={showPassword}
-                    >
-                      {showPassword ? (
-                        <EyeOff size={16} aria-hidden="true" />
-                      ) : (
-                        <Eye size={16} aria-hidden="true" />
-                      )}
-                    </button>
-                  </div>
-                </Field>
-              ) : null}
+              <Field id="code" label="邮箱验证码" error={fieldErrors.code} hint={codeNotice ?? undefined}>
+                <div className="auth__code-row">
+                  <TextInput
+                    id="code"
+                    name="code"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    placeholder="输入邮箱收到的验证码"
+                    value={code}
+                    onChange={(event) => setCode(event.target.value)}
+                    icon={KeyRound}
+                    invalid={Boolean(fieldErrors.code)}
+                    className="input--code"
+                    aria-describedby={
+                      fieldErrors.code ? 'code-error' : codeNotice ? 'code-hint' : undefined
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="btn btn--secondary auth__code-btn"
+                    onClick={() => void sendCode()}
+                    disabled={sendingCode || cooldown > 0}
+                  >
+                    {sendingCode ? <span className="spinner" aria-hidden="true" /> : null}
+                    {sendingCode
+                      ? '发送中…'
+                      : cooldown > 0
+                        ? formatCountdown(cooldown)
+                        : '获取验证码'}
+                  </button>
+                </div>
+              </Field>
 
               <button
                 type="submit"
@@ -477,39 +286,44 @@ export function AuthPage() {
                 {submitting ? (
                   <>
                     <span className="spinner" aria-hidden="true" />
-                    {mode === 'register' ? '正在创建账号…' : '正在登录…'}
+                    正在登录…
                   </>
                 ) : (
                   <>
-                    {mode === 'register' ? '创建账号' : '登录'}
+                    登录
                     <ArrowRight size={16} aria-hidden="true" />
                   </>
                 )}
               </button>
             </form>
 
+            <div className="auth__oauth" aria-label="其他登录方式">
+              <div className="auth__divider" role="separator">
+                或使用
+              </div>
+              <a className="auth__oauth-button" href={oauthStartHref('google')}>
+                使用 Google 登录
+              </a>
+              <a className="auth__oauth-button" href={oauthStartHref('github')}>
+                使用 GitHub 登录
+              </a>
+              <a className="auth__oauth-button auth__oauth-button--passkey" href={sharedLoginHref()}>
+                使用 Passkey 登录（agtim.io 共享登录）
+              </a>
+            </div>
+
             <p className="auth__switch">
-              {mode === 'login' ? '还没有账号？' : '已经有账号？'}
-              <button
-                type="button"
-                className="text-link"
-                onClick={() => {
-                  if (submitting) {
-                    return;
-                  }
-                  resetForModeSwitch();
-                  navigate(mode === 'login' ? '/register' : '/login');
-                }}
-              >
-                {mode === 'login' ? '立即注册' : '返回登录'}
-              </button>
+              还没有账号？
+              <a className="text-link" href={`${AGENTS_IM_WEB_ORIGIN}/register`}>
+                前往 agtim.io 注册
+              </a>
             </p>
           </div>
 
           <footer className="auth__footer">
             <p className="auth__legal">
               <ShieldCheck size={14} aria-hidden="true" />
-              <span>仅支持人类邮箱账号登录 · 登录态只保存在此浏览器的独立存储中</span>
+              <span>仅支持人类邮箱账号登录 · 登录状态在 agtim.io 与 mail.agtim.io 之间共享</span>
             </p>
             <SiteLegal />
           </footer>

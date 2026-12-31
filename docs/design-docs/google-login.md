@@ -275,6 +275,13 @@ JWKS / token endpoint），覆盖新邮箱建号、已有人类绑定、未验�
   旧 `agtim.xyz` / `www.agtim.xyz` / `agenticim.xyz` / `www.agenticim.xyz` 只做 301 跳转。上线时需在 Google Cloud
   Console 的 OAuth client 把 Authorized redirect URI 更新为
   `https://agtim.io/auth/google/callback`（JavaScript origin 同步为 `https://agtim.io`）。
+- **mail.agtim.io 返回（issue #730）**：同一 Google client 回调仍固定在
+  `https://agtim.io/auth/google/callback`（无需新增回调 URI）。`/auth/google/start?return_to=...`
+  只接受 allowlist 内的 http(s) origin（`WebBaseURL`、`MailWebBaseURL`、
+  `CompleteURL` origin、`ExtraReturnOrigins`），并把 origin 存入服务端一次性 state；
+  callback 重定向到 `<origin>/auth/google/complete?code=...`，由 mail-web 在
+  `mail.agtim.io` 上用 `/auth/google/exchange` 交换并写入 `.agtim.io` 共享会话。
+  详见 [shared-login-sso.md](./shared-login-sso.md)。
 - **JWKS 缓存**：key rotation 依赖未知 `kid` 触发刷新；Google 同时保留旧 key，
   正常登录不会中断。
 - **/auth/google/start 无独立限流**：每条请求会写一条 10 分钟 TTL 的 Redis state，

@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MAIL_AUTH_STORAGE_KEY, readStoredSession } from '../auth/session';
@@ -38,8 +38,9 @@ describe('auth screen', () => {
     renderAppAt('/');
 
     expect(screen.getByRole('heading', { name: '公开定价' })).toBeInTheDocument();
-    expect(screen.getByText('2 个免费邮箱 / Agent')).toBeInTheDocument();
-    expect(screen.getByText('额外 $0.20 / 个 / 年')).toBeInTheDocument();
+    expect(screen.getByText('每后缀 1 个免费邮箱（agtsi.xyz / agenticim.xyz / agtrsi.xyz）')).toBeInTheDocument();
+    expect(screen.getByText('@agtim.io 邮箱不免费')).toBeInTheDocument();
+    expect(screen.getByText('额外同后缀 $0.20 / 个 / 年')).toBeInTheDocument();
     expect(screen.getByText('最低 20 个 = $4.00 / 年')).toBeInTheDocument();
     expect(screen.getByText('一次性年付，不自动续费')).toBeInTheDocument();
 
@@ -62,60 +63,34 @@ describe('auth screen', () => {
     expect(window.localStorage.getItem(MAIL_AUTH_STORAGE_KEY)).toBeNull();
   });
 
-  it('logs in with email/password, sends device=mail-web, stores its own session and lands on the dashboard', async () => {
-    const user = userEvent.setup();
-    const fetchMock = installFetch(
-      routes({
-        'POST /api/auth/login': ok(AUTH_USER),
-        'GET /api/mail/agents': ok({ agents: [] }),
-      }),
+  it('removes password login and register UI and offers Google, GitHub, email code and Passkey', () => {
+    renderAppAt('/');
+
+    expect(screen.queryByLabelText('密码')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('设置密码')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '密码登录' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '立即注册' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '注册' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('邮箱验证码')).toBeInTheDocument();
+
+    const origin = window.location.origin;
+    const returnTo = encodeURIComponent(`${origin}/`);
+    expect(screen.getByRole('link', { name: '使用 Google 登录' })).toHaveAttribute(
+      'href',
+      `/auth/google/start?return_to=${returnTo}`,
     );
-    renderAppAt('/login');
-
-    await user.type(screen.getByLabelText('邮箱地址'), 'owner@example.com');
-    await user.type(screen.getByLabelText('密码'), 'correct-horse');
-    await user.click(screen.getByRole('button', { name: '登录' }));
-
-    await waitFor(() => {
-      expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/auth/login')).toBe(true);
-    });
-    const loginCall = fetchMock.mock.calls.find(([url]) => String(url) === '/api/auth/login');
-    const init = loginCall?.[1];
-    expect(init?.method).toBe('POST');
-    expect(JSON.parse(String(init?.body))).toEqual({
-      email: 'owner@example.com',
-      password: 'correct-horse',
-      device: 'mail-web',
-    });
-
-    expect(await screen.findByText(EMPTY_AGENT_COPY)).toBeInTheDocument();
-    expect(window.location.pathname).toBe('/');
-    expect(readStoredSession(window.localStorage)?.token).toBe('tok_new');
-    expect(JSON.parse(window.localStorage.getItem(MAIL_AUTH_STORAGE_KEY) ?? '{}')).toMatchObject({
-      token: 'tok_new',
-      user: { userId: 'usr_1', email: 'owner@example.com', displayName: 'Junhui' },
-    });
-    // Never reuse the Agents IM session key.
-    expect(window.localStorage.getItem('agents_im.auth.v1')).toBeNull();
-  });
-
-  it('shows a friendly error and stays on the login screen when credentials are rejected', async () => {
-    const user = userEvent.setup();
-    installFetch(
-      routes({
-        'POST /api/auth/login': fail(401, 'UNAUTHENTICATED', 'invalid credentials'),
-      }),
+    expect(screen.getByRole('link', { name: '使用 GitHub 登录' })).toHaveAttribute(
+      'href',
+      `/auth/github/start?return_to=${returnTo}`,
     );
-    renderAppAt('/login');
-
-    await user.type(screen.getByLabelText('邮箱地址'), 'owner@example.com');
-    await user.type(screen.getByLabelText('密码'), 'wrong-password');
-    await user.click(screen.getByRole('button', { name: '登录' }));
-
-    expect(await screen.findByText('邮箱或密码不正确，请检查后重试。')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '登录' })).toBeEnabled();
-    expect(window.localStorage.getItem(MAIL_AUTH_STORAGE_KEY)).toBeNull();
-    expect(window.location.pathname).toBe('/login');
+    expect(screen.getByRole('link', { name: '使用 Passkey 登录（agtim.io 共享登录）' })).toHaveAttribute(
+      'href',
+      `https://agtim.io/login?return_to=${returnTo}`,
+    );
+    expect(screen.getByRole('link', { name: '前往 agtim.io 注册' })).toHaveAttribute(
+      'href',
+      'https://agtim.io/register',
+    );
   });
 
   it('validates required fields before calling the API', async () => {
@@ -124,11 +99,11 @@ describe('auth screen', () => {
     renderAppAt('/login');
     await user.click(screen.getByRole('button', { name: '登录' }));
     expect(await screen.findByText('请输入邮箱地址。')).toBeInTheDocument();
-    expect(screen.getByText('请输入密码。')).toBeInTheDocument();
+    expect(screen.getByText('请输入邮箱验证码。')).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('requests an email code, then logs in with the code', async () => {
+  it('requests an email code, then logs in with the code and shared device slot', async () => {
     const user = userEvent.setup();
     const fetchMock = installFetch(
       routes({
@@ -139,7 +114,6 @@ describe('auth screen', () => {
     );
     renderAppAt('/login');
 
-    await user.click(screen.getByRole('button', { name: '验证码登录' }));
     await user.type(screen.getByLabelText('邮箱地址'), 'owner@example.com');
     await user.click(screen.getByRole('button', { name: '获取验证码' }));
     expect(await screen.findByText(/验证码已发送至 owner@example.com/)).toBeInTheDocument();
@@ -155,39 +129,34 @@ describe('auth screen', () => {
     expect(JSON.parse(String(codeCall?.[1]?.body))).toEqual({
       email: 'owner@example.com',
       code: '123456',
-      device: 'mail-web',
-    });
-  });
-
-  it('registers with display name, email code and password', async () => {
-    const user = userEvent.setup();
-    const fetchMock = installFetch(
-      routes({
-        'POST /api/auth/register/email-code': ok({ email: 'new@example.com', expire_minutes: 5 }),
-        'POST /api/auth/register': ok({ ...AUTH_USER, email: 'new@example.com' }),
-        'GET /api/mail/agents': ok({ agents: [] }),
-      }),
-    );
-    renderAppAt('/register');
-
-    expect(screen.getByRole('heading', { name: '创建你的账号' })).toBeInTheDocument();
-    await user.type(screen.getByLabelText('显示名称'), 'New User');
-    await user.type(screen.getByLabelText('邮箱地址'), 'new@example.com');
-    await user.click(screen.getByRole('button', { name: '获取验证码' }));
-    expect(await screen.findByText(/验证码已发送至 new@example.com/)).toBeInTheDocument();
-    await user.type(screen.getByLabelText('邮箱验证码'), '654321');
-    await user.type(screen.getByLabelText('设置密码'), 'secret-pass');
-    await user.click(screen.getByRole('button', { name: '创建账号' }));
-
-    expect(await screen.findByText(EMPTY_AGENT_COPY)).toBeInTheDocument();
-    const registerCall = fetchMock.mock.calls.find(([url]) => String(url) === '/api/auth/register');
-    expect(JSON.parse(String(registerCall?.[1]?.body))).toEqual({
-      email: 'new@example.com',
-      email_verification_code: '654321',
-      password: 'secret-pass',
-      display_name: 'New User',
-      device: 'mail-web',
+      device: 'web',
     });
     expect(window.location.pathname).toBe('/');
+    expect(readStoredSession(window.localStorage)?.token).toBe('tok_new');
+    expect(JSON.parse(window.localStorage.getItem(MAIL_AUTH_STORAGE_KEY) ?? '{}')).toMatchObject({
+      token: 'tok_new',
+      user: { userId: 'usr_1', email: 'owner@example.com', displayName: 'Junhui' },
+    });
+    // Never reuse the Agents IM session key; SSO travels through the cookie.
+    expect(window.localStorage.getItem('agents_im.auth.v1')).toBeNull();
+  });
+
+  it('shows a friendly error and stays on the login screen when the code is rejected', async () => {
+    const user = userEvent.setup();
+    installFetch(
+      routes({
+        'POST /api/auth/login/with-email-code': fail(401, 'UNAUTHENTICATED', 'invalid code'),
+      }),
+    );
+    renderAppAt('/login');
+
+    await user.type(screen.getByLabelText('邮箱地址'), 'owner@example.com');
+    await user.type(screen.getByLabelText('邮箱验证码'), '000000');
+    await user.click(screen.getByRole('button', { name: '登录' }));
+
+    expect(await screen.findByText('验证码不正确或已过期，请重新获取。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '登录' })).toBeEnabled();
+    expect(window.localStorage.getItem(MAIL_AUTH_STORAGE_KEY)).toBeNull();
+    expect(window.location.pathname).toBe('/login');
   });
 });

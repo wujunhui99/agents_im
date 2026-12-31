@@ -30,6 +30,9 @@ const (
 type LoginState struct {
 	Nonce        string `json:"nonce"`
 	CodeVerifier string `json:"code_verifier"`
+	// ReturnOrigin is the validated web origin (main web or mail web) whose
+	// completion page receives the one-time login code (issue #730).
+	ReturnOrigin string `json:"return_origin,omitempty"`
 }
 
 // StateStore keeps one-time OAuth login state and one-time login codes. Consume

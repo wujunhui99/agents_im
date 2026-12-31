@@ -13,6 +13,7 @@ import { ApiError, createApiClient } from '../api/client';
 import { clearStoredSession, readStoredSession, writeStoredSession, type AuthSession, type AuthUser } from './session';
 import { emailHandle } from '../utils/profileDisplay';
 import { runPasskeyLogin } from '../utils/passkey';
+import { hasSsoHint } from './sso';
 
 type LoginInput = {
   email: string;
@@ -77,6 +78,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [session?.token],
   );
   const passkeyApi = useMemo(() => createPasskeyApi(createApiClient()), []);
+  // Stable client for the shared-cookie endpoints (no bearer token attached).
+  const ssoApi = useMemo(() => createAuthApi(createApiClient()), []);
   const agentApi = useMemo(
     () =>
       createAgentAuthApi(
@@ -90,6 +93,75 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     sessionRef.current = session;
   }, [session]);
+
+  const hadSsoHintRef = useRef(false);
+  const syncingSharedRef = useRef(false);
+  const syncPendingRef = useRef(false);
+  const suppressSsoSyncRef = useRef(false);
+
+  const syncSharedSession = useCallback(async () => {
+    if (suppressSsoSyncRef.current) {
+      return;
+    }
+    if (syncingSharedRef.current) {
+      syncPendingRef.current = true;
+      return;
+    }
+    if (hasSsoHint()) {
+      hadSsoHintRef.current = true;
+      syncingSharedRef.current = true;
+      try {
+        const response = await ssoApi.getSharedSession();
+        const next = toSession(response);
+        if (!sessionRef.current || sessionRef.current.token !== next.token) {
+          // SSO bootstrap / re-login on the sibling origin: adopt without the
+          // post-login passkey prompt or navigation.
+          writeStoredSession(next);
+          sessionRef.current = next;
+          setAuthPrompt('');
+          setSession(next);
+        }
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+          // The shared browser session is gone (logout elsewhere or expired).
+          clearStoredSession();
+          sessionRef.current = null;
+          setSession(null);
+        }
+      } finally {
+        syncingSharedRef.current = false;
+        if (syncPendingRef.current) {
+          syncPendingRef.current = false;
+          void syncSharedSession();
+        }
+      }
+      return;
+    }
+    if (hadSsoHintRef.current && sessionRef.current) {
+      // The marker cookie disappeared after a logout on the other origin.
+      clearStoredSession();
+      sessionRef.current = null;
+      setSession(null);
+    }
+  }, [ssoApi]);
+
+  useEffect(() => {
+    void syncSharedSession();
+    const onFocus = () => void syncSharedSession();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void syncSharedSession();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    const timer = window.setInterval(onFocus, 30_000);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.clearInterval(timer);
+    };
+  }, [syncSharedSession]);
 
   async function login(input: LoginInput) {
     const response = await api.login(input);
@@ -161,10 +233,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   function logout() {
+    const token = sessionRef.current?.token ?? null;
+    // Do not let the SSO poll re-adopt the session while the revoke request is
+    // in flight (the cookie is cleared by the server response).
+    suppressSsoSyncRef.current = true;
     clearStoredSession();
     sessionRef.current = null;
     setAuthPrompt('');
     setSession(null);
+    // Revoke the browser session and clear the shared agtim.io cookies so the
+    // sibling origin signs out too. Best-effort: local logout already happened.
+    void ssoApi
+      .logout(token)
+      .then(() => {
+        suppressSsoSyncRef.current = false;
+      })
+      .catch(() => undefined);
   }
 
   const handleAuthFailure = useCallback((input: AuthFailureInput = {}) => {
@@ -204,6 +288,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (options.promptPasskey !== false) {
       sessionStorage.setItem('agents-im.passkey.prompt.pending.v1', '1');
     }
+    suppressSsoSyncRef.current = false;
     writeStoredSession(nextSession);
     sessionRef.current = nextSession;
     setAuthPrompt('');

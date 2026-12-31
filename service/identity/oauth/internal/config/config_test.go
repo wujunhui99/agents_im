@@ -76,6 +76,33 @@ func TestGoogleDefaultsAndDisabledByDefault(t *testing.T) {
 	}
 }
 
+func TestMailWebBaseURLAndExtraReturnOriginsValidation(t *testing.T) {
+	c := Config{
+		DataSource: "postgres://test", IssuerURL: "https://issuer.example", ResourceURL: "https://mcp.example",
+		WebBaseURL: "https://agtim.io/", MailWebBaseURL: " https://mail.agtim.io/ ",
+		ExtraReturnOrigins: []string{"http://localhost:5174/"},
+	}
+	c.TokenAuth.AccessSecret = "secret"
+	c = c.Normalize()
+	if err := c.Validate(); err != nil {
+		t.Fatalf("valid mail web config rejected: %v", err)
+	}
+	if c.MailWebBaseURL != "https://mail.agtim.io" || c.ExtraReturnOrigins[0] != "http://localhost:5174" {
+		t.Fatalf("normalized = %+v", c)
+	}
+	for _, bad := range []string{"https://mail.agtim.io/path", "mail.agtim.io", "javascript:alert(1)", "https://user@mail.agtim.io"} {
+		c.MailWebBaseURL = bad
+		if err := c.Validate(); err == nil {
+			t.Fatalf("MailWebBaseURL %q should be rejected", bad)
+		}
+	}
+	c.MailWebBaseURL = "https://mail.agtim.io"
+	c.ExtraReturnOrigins = []string{"https://evil.example/path"}
+	if err := c.Validate(); err == nil {
+		t.Fatal("invalid ExtraReturnOrigins should be rejected")
+	}
+}
+
 func TestGoogleEnabledRequiresRedisAndUserRPC(t *testing.T) {
 	c := Config{DataSource: "postgres://test", IssuerURL: "https://issuer.example", ResourceURL: "https://mcp.example"}
 	c.TokenAuth.AccessSecret = "secret"

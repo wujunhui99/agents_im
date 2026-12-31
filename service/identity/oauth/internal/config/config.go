@@ -39,6 +39,17 @@ type Config struct {
 	// is sent back to /oauth/authorize.
 	WebBaseURL string
 
+	// MailWebBaseURL is the mail-web origin (https://mail.agtim.io). A social
+	// login started from mail.agtim.io passes return_to=<this origin>/; the
+	// callback sends the one-time login code back to that origin's complete page.
+	// Empty disables mail-web returns (host-only deployments, UAT).
+	MailWebBaseURL string `json:",optional"`
+
+	// ExtraReturnOrigins lists additional exact http(s) origins accepted for the
+	// OAuth return_to parameter. WebBaseURL, MailWebBaseURL and the configured
+	// CompleteURL origins are always accepted; this is for local dev hosts.
+	ExtraReturnOrigins []string `json:",optional"`
+
 	// AllTokenTTL values are seconds.
 	AccessTokenTTL  int64 `json:",default=3600"`
 	RefreshTokenTTL int64 `json:",default=2592000"`
@@ -132,6 +143,10 @@ func (c Config) Normalize() Config {
 		c.WebBaseURL = "https://agtim.io"
 	}
 	c.WebBaseURL = strings.TrimRight(strings.TrimSpace(c.WebBaseURL), "/")
+	c.MailWebBaseURL = strings.TrimRight(strings.TrimSpace(c.MailWebBaseURL), "/")
+	for i, origin := range c.ExtraReturnOrigins {
+		c.ExtraReturnOrigins[i] = strings.TrimRight(strings.TrimSpace(origin), "/")
+	}
 	if c.AccessTokenTTL <= 0 {
 		c.AccessTokenTTL = 3600
 	}
@@ -206,6 +221,16 @@ func (c Config) Validate() error {
 			return err
 		}
 	}
+	if c.MailWebBaseURL != "" {
+		if err := validateOriginURL("MailWebBaseURL", c.MailWebBaseURL); err != nil {
+			return err
+		}
+	}
+	for _, origin := range c.ExtraReturnOrigins {
+		if err := validateOriginURL("ExtraReturnOrigins", origin); err != nil {
+			return err
+		}
+	}
 	if c.Google.Enabled() || c.GitHub.Enabled() {
 		// Both login flows resolve accounts through identity-rpc and record the
 		// active session in Redis.
@@ -226,6 +251,20 @@ func validateSocialProvider(name, redirectURL, completeURL string) error {
 	complete, err := url.Parse(completeURL)
 	if err != nil || !complete.IsAbs() {
 		return errors.New("oauth: " + name + ".CompleteURL must be an absolute URL")
+	}
+	return nil
+}
+
+func validateOriginURL(name, raw string) error {
+	parsed, err := url.Parse(raw)
+	if err != nil || !parsed.IsAbs() || parsed.Host == "" || parsed.User != nil {
+		return errors.New("oauth: " + name + " must be an absolute origin")
+	}
+	if parsed.Scheme != "https" && parsed.Scheme != "http" {
+		return errors.New("oauth: " + name + " must use http or https")
+	}
+	if (parsed.Path != "" && parsed.Path != "/") || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return errors.New("oauth: " + name + " must be an origin without path, query or fragment")
 	}
 	return nil
 }

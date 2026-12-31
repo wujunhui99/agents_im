@@ -74,7 +74,9 @@ assert_present "-q" deploy/k8s/configmap.yaml -- 'GATEWAY_WS_ALLOW_QUERY_TOKEN: 
 assert_present "-q" deploy/k8s/configmap.yaml -- 'GATEWAY_WS_ALLOWED_ORIGINS: "https://agtim\.io"'
 assert_present "-q" deploy/k8s/configmap.yaml -- 'GOOGLE_REDIRECT_URL: "https://agtim\.io/auth/google/callback"' 'GOOGLE_COMPLETE_URL: "https://agtim\.io/auth/google/complete"'
 assert_present "-q" deploy/k8s/configmap.yaml -- 'GITHUB_REDIRECT_URL: "https://agtim\.io/auth/github/callback"' 'GITHUB_COMPLETE_URL: "https://agtim\.io/auth/github/complete"'
-assert_present "-q" deploy/k8s/configmap.yaml -- 'PASSKEY_RP_ID: "agtim\.io"' 'PASSKEY_ORIGINS: "https://agtim\.io"'
+assert_present "-q" deploy/k8s/configmap.yaml -- 'PASSKEY_RP_ID: "agtim\.io"' 'PASSKEY_ORIGINS: "https://agtim\.io,https://mail\.agtim\.io"'
+# Shared login SSO (issue #730): cookie scoped to agtim.io + mail return origin.
+assert_present "-q" deploy/k8s/configmap.yaml -- 'SSO_COOKIE_DOMAIN: "\.agtim\.io"' 'MAIL_WEB_BASE_URL: "https://mail\.agtim\.io"'
 # OAuth/MCP public base config (issue #719): the old mcp.agtim.xyz host is retired.
 assert_present "-q" deploy/k8s/etc/mcp-gateway.yaml -- 'PublicURL: https://agtim\.io' 'IssuerURL: https://agtim\.io'
 assert_present "-q" deploy/k8s/etc/oauth.yaml -- 'IssuerURL: https://agtim\.io' 'ResourceURL: https://agtim\.io' 'WebBaseURL: https://agtim\.io'

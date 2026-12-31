@@ -45,6 +45,10 @@ export type AuthApi = {
   resetPassword(password: string, token: string): Promise<unknown>;
   exchangeGoogle(code: string): Promise<AuthResponse>;
   exchangeGitHub(code: string): Promise<AuthResponse>;
+  /** Reads the shared HttpOnly SSO cookie (agtim.io / mail.agtim.io). */
+  getSharedSession(): Promise<AuthResponse>;
+  /** Revokes the active session and clears the shared SSO cookies. */
+  logout(token?: string | null): Promise<unknown>;
 };
 
 export function createAuthApi(api: ApiClient = createApiClient()): AuthApi {
@@ -89,6 +93,12 @@ export function createAuthApi(api: ApiClient = createApiClient()): AuthApi {
     },
     exchangeGitHub(code) {
       return api.post<AuthResponse>('/auth/github/exchange', { code }, { auth: false });
+    },
+    getSharedSession() {
+      return api.get<AuthResponse>('/auth/session', { auth: false });
+    },
+    logout(token) {
+      return api.post('/auth/logout', {}, { auth: false, token: token ?? null });
     },
   };
 }

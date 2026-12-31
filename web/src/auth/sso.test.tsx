@@ -1,0 +1,156 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthProvider, useAuth } from './AuthContext';
+import { AUTH_STORAGE_KEY, readStoredSession } from './session';
+import { hasSsoHint, SSO_HINT_COOKIE } from './sso';
+
+function jsonResponse(body: unknown) {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function Probe() {
+  const { session, logout } = useAuth();
+  return (
+    <div>
+      <span>{session ? session.user.email || session.user.userId : 'anonymous'}</span>
+      <button type="button" onClick={logout}>
+        sign out
+      </button>
+    </div>
+  );
+}
+
+const SHARED_AUTH = {
+  user_id: 'hum_shared',
+  email: 'shared@example.com',
+  display_name: 'Shared User',
+  account_type: 'user',
+  token: 'shared-token',
+  expires_at: '2099-01-01T00:00:00Z',
+};
+
+beforeEach(() => {
+  localStorage.clear();
+  document.cookie = `${SSO_HINT_COOKIE}=; Max-Age=0; path=/`;
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  localStorage.clear();
+  document.cookie = `${SSO_HINT_COOKIE}=; Max-Age=0; path=/`;
+});
+
+describe('web shared SSO session', () => {
+  it('detects the exact hint cookie only', () => {
+    expect(hasSsoHint('agents_im_sso=1')).toBe(true);
+    expect(hasSsoHint('agents_im_sso=0')).toBe(false);
+    expect(hasSsoHint('xagents_im_sso=1')).toBe(false);
+  });
+
+  it('adopts a session created on mail.agtim.io from the shared cookie', async () => {
+    document.cookie = `${SSO_HINT_COOKIE}=1; path=/`;
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      jsonResponse({ code: 'OK', message: 'ok', data: SHARED_AUTH }),
+    );
+    vi.stubGlobal('fetch', fetcher);
+
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+
+    expect(await screen.findByText('shared@example.com')).toBeInTheDocument();
+    expect(readStoredSession()?.token).toBe('shared-token');
+    expect(fetcher).toHaveBeenCalledWith('/auth/session', expect.objectContaining({ method: 'GET' }));
+    for (const [input] of fetcher.mock.calls) {
+      expect(String(input)).toBe('/auth/session');
+    }
+  });
+
+  it('does not probe the shared session without the hint cookie', () => {
+    const fetcher = vi.fn<typeof fetch>();
+    vi.stubGlobal('fetch', fetcher);
+    localStorage.setItem(
+      AUTH_STORAGE_KEY,
+      JSON.stringify({
+        token: 'local-token',
+        user: { userId: '1001', email: 'local@example.com', displayName: 'Local' },
+      }),
+    );
+
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+
+    expect(screen.getByText('local@example.com')).toBeInTheDocument();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('clears the local session when the shared hint disappears', async () => {
+    localStorage.setItem(
+      AUTH_STORAGE_KEY,
+      JSON.stringify({
+        token: 'local-token',
+        user: { userId: '1001', email: 'local@example.com', displayName: 'Local' },
+      }),
+    );
+    document.cookie = `${SSO_HINT_COOKIE}=1; path=/`;
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      jsonResponse({ code: 'OK', message: 'ok', data: { ...SHARED_AUTH, token: 'local-token', email: 'local@example.com' } }),
+    );
+    vi.stubGlobal('fetch', fetcher);
+
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+    expect(screen.getByText('local@example.com')).toBeInTheDocument();
+
+    document.cookie = `${SSO_HINT_COOKIE}=; Max-Age=0; path=/`;
+    window.dispatchEvent(new Event('focus'));
+
+    expect(await screen.findByText('anonymous')).toBeInTheDocument();
+    expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+  });
+
+  it('logout clears local state and posts to /auth/logout with the current token', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(
+      AUTH_STORAGE_KEY,
+      JSON.stringify({
+        token: 'local-token',
+        user: { userId: '1001', email: 'local@example.com', displayName: 'Local' },
+      }),
+    );
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      jsonResponse({ code: 'OK', message: 'ok', data: { logged_out: true } }),
+    );
+    vi.stubGlobal('fetch', fetcher);
+
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'sign out' }));
+
+    expect(screen.getByText('anonymous')).toBeInTheDocument();
+    expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+    await waitFor(() => expect(fetcher).toHaveBeenCalled());
+    expect(fetcher).toHaveBeenCalledWith(
+      '/auth/logout',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ Authorization: 'Bearer local-token' }),
+      }),
+    );
+  });
+});

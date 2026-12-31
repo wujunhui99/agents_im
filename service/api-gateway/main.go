@@ -59,6 +59,9 @@ func main() {
 func run(configFile string) {
 	observability.InstallRedactingLogger()
 	observability.StartPProfFromEnv("PPROF_ADDR")
+	if err := gatewayauth.ValidateSessionCookieConfig(); err != nil {
+		log.Fatalf("gateway session cookie config: %v", err)
+	}
 	var c config.Config
 	conf.MustLoad(configFile, &c, conf.UseEnv())
 
@@ -98,6 +101,10 @@ func run(configFile string) {
 	if err != nil {
 		log.Fatalf("build auth api context: %v", err)
 	}
+	// Shared browser session (issue #730): cookie-backed /auth/session and
+	// /auth/logout reuse the same JWT/session validator and identity profile RPC.
+	authCtx.SessionManager = authenticator
+	authCtx.UserProfiles = userCtx.UserRPC
 	friendsCtx, err := friendssvc.NewServiceContext(c.Friends, httpAuth)
 	if err != nil {
 		log.Fatalf("build friends api context: %v", err)

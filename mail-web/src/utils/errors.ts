@@ -1,11 +1,9 @@
 import { ApiError } from '../api/client';
 
 export type AuthErrorContext =
-  | 'password'
   | 'code'
   | 'requestLoginCode'
-  | 'register'
-  | 'registerCode';
+  | 'oauth';
 
 export function asApiError(error: unknown): ApiError {
   if (error instanceof ApiError) {
@@ -39,13 +37,13 @@ export function describeAuthError(error: unknown, context: AuthErrorContext): st
   if (code === 'TOO_MANY_REQUESTS' || code === 'RATE_LIMITED' || api.status === 429) {
     return '操作过于频繁，请稍后再试。';
   }
-  if (context === 'password') {
-    if (api.status === 401 || CREDENTIAL_CODES.has(code)) {
-      return '邮箱或密码不正确，请检查后重试。';
-    }
-  } else if (context === 'code') {
+  if (context === 'code') {
     if (api.status === 401 || CREDENTIAL_CODES.has(code)) {
       return '验证码不正确或已过期，请重新获取。';
+    }
+  } else if (context === 'oauth') {
+    if (api.status === 401 || CREDENTIAL_CODES.has(code)) {
+      return '登录凭证无效或已过期，请重新登录。';
     }
   }
   if (code === 'ALREADY_EXISTS' || code === 'USER_EXISTS' || code === 'EMAIL_EXISTS') {
@@ -54,12 +52,6 @@ export function describeAuthError(error: unknown, context: AuthErrorContext): st
   if (code === 'INVALID_ARGUMENT') {
     if (context === 'code') {
       return '验证码不正确或已过期，请重新获取。';
-    }
-    if (context === 'password') {
-      return '登录信息不完整或格式有误，请检查邮箱和密码。';
-    }
-    if (context === 'register') {
-      return '注册信息有误，请检查邮箱、验证码和密码。';
     }
     return '提交的信息有误，请检查后重试。';
   }

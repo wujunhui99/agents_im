@@ -20,13 +20,16 @@ npm run build      # 产物在 dist/，入口 index.html
 | --- | --- | --- |
 | `VITE_API_BASE_URL` | `/api` | 人类网页 API 前缀；测试/预览可覆盖为绝对地址 |
 | `MAIL_DEV_PROXY_TARGET` | `http://127.0.0.1:8080` | 仅 `npm run dev` 使用的 `/api` 代理目标 |
+| `MAIL_DEV_OAUTH_TARGET` | `http://127.0.0.1:8089` | 仅 `npm run dev` 使用的 OAuth 代理目标 |
+| `VITE_AGENTS_IM_WEB_ORIGIN` | `https://agtim.io` | 共享 Passkey / 注册登录跳转的主站 origin |
 
 ## 路由
 
 | 路径 | 页面 |
 | --- | --- |
 | `/` | Overview：额度进度、邮箱卡片、领取 / 购买入口 |
-| `/login`、`/register` | 登录（密码 / 邮箱验证码）与注册（邮箱验证码） |
+| `/login` | 登录（邮箱验证码 / Google / GitHub；Passkey 经 agtim.io 共享登录） |
+| `/auth/google/complete`、`/auth/github/complete` | OAuth 一次性 code 交换并进入控制台 |
 | `/mailboxes` | 全部邮箱 + 领取表单 |
 | `/organizations` | 创建/加入组织、查看组织共享邮箱（只读收件箱）、把自己的 Agent 邮箱共享/移出所选组织 |
 | `/integrations` | MCP / REST API 接入说明 |
@@ -36,7 +39,7 @@ npm run build      # 产物在 dist/，入口 index.html
 | `/privacy.html` | 隐私政策（静态 HTML，无需登录） |
 | `/terms.html` | 服务条款（静态 HTML，无需登录） |
 
-未登录时任何路径都渲染登录/注册画面；登录成功后回到 `/`。使用真实 history 路由，
+未登录时任何路径都渲染登录画面；登录成功后回到 `/`。使用真实 history 路由，
 部署时需将未知路径回退到 `index.html`（SPA fallback）。
 
 `public/pricing.html`、`public/privacy.html`、`public/terms.html` 会被 Vite 原样复制到
@@ -47,9 +50,9 @@ fallback 之前命中静态文件，例如 nginx 使用 `try_files $uri $uri/ /i
 
 ## 认证与安全
 
-- 登录态保存在独立 key `agents_im.mail.auth.v1`，与 Agents IM 的 `agents_im.auth.v1` 完全隔离。
-- 401 或本地过期时间到达时自动清空登录态并回到登录画面；API 请求只使用人类登录 Bearer token。
-- AuthResponse 请求一律带 `device: "mail-web"`；不调用 Passkey / Google / GitHub 接口。
+- 登录态仍缓存在独立 key `agents_im.mail.auth.v1`（不写 `agents_im.auth.v1`），但浏览器登录态与 agtim.io 共享：后端写入 `.agtim.io` HttpOnly `agents_im_session` Cookie 和非敏感标记 Cookie `agents_im_sso`，mail-web 在加载/focus/可见性/30 秒内通过 `GET /api/auth/session` 采纳共享会话，在标记消失时清理本地会话。
+- 退出登录会清本地并 `POST /api/auth/logout` 吊销服务端会话、清理共享 Cookie，agtim.io 随之退出；401 或本地过期时间到达时自动清空登录态并回到登录画面。API 请求仍只使用人类登录 Bearer token。
+- AuthResponse 请求带 `device: "web"`，与主站 OAuth 会话槽一致；登录页提供邮箱验证码、Google、GitHub，以及跳转 `agtim.io/login?return_to=...` 的 Passkey 共享登录，不再提供密码登录/注册/重置 UI 或调用密码接口。
 - 领取邮箱只提交 `{prefix, domain}`；创建订单只提交 `{quantity, provider}`，金额/买家/Agent 均由后端决定。
 - 组织创建/加入复用现有 `/organizations` 接口；共享邮箱只提交 `{org_id}`，Agent/成员资格/邮箱归属均由后端根据登录态校验，前端不传也不信任其他账号或 Agent ID。
 - 组织共享邮箱以只读方式打开：调用 `/mail/organizations/:org_id/...` 接口，阅读不会标记为已读，也不会改变邮箱所有者状态；组织页不新增任何登录存储 key，仍只使用 `agents_im.mail.auth.v1`。
@@ -94,7 +97,7 @@ Vitest + jsdom（全部通过 `fetch` mock，不依赖真实网络）：
 ## 已知边界
 
 - 订单历史列表未实现（非必需）；Billing 只展示规则、目录价格与本次购买。
-- 人类端不提供 OAuth / Passkey / 社交登录；Agent 配对需先在 Agents IM 中连接一次 MCP。
+- Passkey WebAuthn 仪式本身不在 mail-web 实现，通过 agtim.io 共享登录完成；Agent 配对需先在 Agents IM 中连接一次 MCP。
 - 不实现附件下载、邮件撰写/回复：契约只提供读取与领取接口。
 - 组织页通过邀请码加入，不提供成员列表/角色管理/移除成员等组织管理 UI；一个邮箱同一时间只属于一个组织，共享对组织成员只读。
 - 不使用 MUI、外部 UI 库、外部图片或远程字体；图标来自 `lucide-react`。

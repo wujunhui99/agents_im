@@ -23,6 +23,51 @@ spec:
     - host: mail.agtim.io
       http:
         paths:
+          # Shared login (issue #730): OAuth start/exchange are served by the
+          # oauth service on this origin; the complete pages are mail-web SPA
+          # routes. The provider callback stays on https://agtim.io/auth/*/callback.
+          - path: /auth/google/start
+            pathType: Exact
+            backend:
+              service:
+                name: oauth
+                port:
+                  number: 8089
+          - path: /auth/google/exchange
+            pathType: Exact
+            backend:
+              service:
+                name: oauth
+                port:
+                  number: 8089
+          - path: /auth/google/complete
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 80
+          - path: /auth/github/start
+            pathType: Exact
+            backend:
+              service:
+                name: oauth
+                port:
+                  number: 8089
+          - path: /auth/github/exchange
+            pathType: Exact
+            backend:
+              service:
+                name: oauth
+                port:
+                  number: 8089
+          - path: /auth/github/complete
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 80
           - path: /api/mailpay
             pathType: Prefix
             backend:

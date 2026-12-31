@@ -147,6 +147,23 @@ routes:
     handler: auth.validate_token
     auth: public
 
+  # ---- shared SSO session across agtim.io and mail.agtim.io (issue #730) ----
+  # Both endpoints authenticate from the HttpOnly agtim.io site cookie; logout
+  # additionally enforces same-origin and clears the cookie.
+  - id: auth-session
+    method: GET
+    path: /auth/session
+    kind: handler
+    handler: auth.session
+    auth: public
+
+  - id: auth-logout
+    method: POST
+    path: /auth/logout
+    kind: handler
+    handler: auth.logout
+    auth: public
+
   # 忘记密码第二步：用户先用邮箱验证码登录拿到 JWT，再带 Bearer token
   # 设置新密码。账号由 token 决定，body 只有 {"password": "..."}。
   # 限流在 handler 内按账号固定窗口 10/分钟（见 auth/svc/password_change_limiter.go）。

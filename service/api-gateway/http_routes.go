@@ -113,6 +113,10 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 		{"auth.register", auth.RegisterHandler(authCtx)},
 		{"auth.request_registration_email_code", auth.RequestRegistrationEmailCodeHandler(authCtx)},
 		{"auth.validate_token", auth.ValidateTokenHandler(authCtx)},
+		// shared SSO session (issue #730): the browser sends only the HttpOnly
+		// agtim.io site cookie; logout is same-origin and clears it.
+		{"auth.session", auth.SessionHandler(authCtx)},
+		{"auth.logout", auth.LogoutHandler(authCtx)},
 		// 忘记密码第二步：已登录用户带 JWT 设置新密码。
 		{"auth.change_password", auth.ChangePasswordHandler(authCtx)},
 		// passkey: 登录 begin/finish 公开（服务端 ceremony/限流），管理接口需登录。

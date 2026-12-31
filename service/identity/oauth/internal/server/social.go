@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	gatewayauth "github.com/wujunhui99/agents_im/pkg/gateway/auth"
 	sharemodel "github.com/wujunhui99/agents_im/pkg/model"
 	"github.com/wujunhui99/agents_im/service/identity/accountpolicy"
 	"github.com/wujunhui99/agents_im/service/identity/oauth/internal/store"
@@ -296,4 +297,27 @@ func publicOrInternal(public, internal string) string {
 		return value
 	}
 	return strings.TrimSpace(internal)
+}
+
+// setSocialSessionCookie writes the shared HttpOnly browser session cookie (and
+// its non-secret SSO hint) from the freshly issued login payload. It returns
+// false when the payload cannot yield a usable token so callers fail closed.
+func (s *Server) setSocialSessionCookie(w http.ResponseWriter, payload []byte) bool {
+	var data struct {
+		Token     string `json:"token"`
+		ExpiresAt string `json:"expires_at"`
+	}
+	if err := json.Unmarshal(payload, &data); err != nil || strings.TrimSpace(data.Token) == "" {
+		return false
+	}
+	expiresAt := time.Time{}
+	if strings.TrimSpace(data.ExpiresAt) != "" {
+		parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(data.ExpiresAt))
+		if err != nil {
+			return false
+		}
+		expiresAt = parsed
+	}
+	gatewayauth.SetSessionToken(w, data.Token, expiresAt)
+	return true
 }
