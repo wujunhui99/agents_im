@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import agentMailHtml from '../../public/agent-mail.html?raw';
+import faqHtml from '../../public/faq.html?raw';
+import llmsTxt from '../../public/llms.txt?raw';
+import mcpEmailHtml from '../../public/mcp-email.html?raw';
 import privacyHtml from '../../public/privacy.html?raw';
 import pricingHtml from '../../public/pricing.html?raw';
 import termsHtml from '../../public/terms.html?raw';
@@ -144,6 +148,69 @@ describe('public legal and pricing pages', () => {
     ];
     for (const phrase of required) {
       expect(html).toContain(phrase);
+    }
+  });
+});
+
+describe('public reserved-prefix policy copy', () => {
+  const privateReservedPrefixes = [
+    'admin',
+    'administrator',
+    'root',
+    'support',
+    'security',
+    'hostmaster',
+    'webmaster',
+    'mailer-daemon',
+    'noreply',
+    'no-reply',
+  ];
+
+  function expectOnlyPublicNames(snippet: string, page: string) {
+    expect(snippet, page).toContain('abuse');
+    expect(snippet, page).toContain('postmaster');
+    for (const name of privateReservedPrefixes) {
+      expect(snippet, `${page} must not publish private prefix ${name}`).not.toMatch(
+        new RegExp(`(^|[^a-z0-9-])${name}([^a-z0-9-]|$)`),
+      );
+    }
+  }
+
+  it('public English pages publish abuse and postmaster with the internal-names caveat only', () => {
+    const pages: Record<string, string> = {
+      'faq.html': faqHtml,
+      'agent-mail.html': agentMailHtml,
+      'mcp-email.html': mcpEmailHtml,
+      'llms.txt': llmsTxt,
+    };
+    for (const [page, html] of Object.entries(pages)) {
+      const snippets =
+        html.match(
+          /(?:the )?publicly listed reserved local parts[\s\S]{0,240}?additional internal\/system names may also be reserved/gi,
+        ) ?? [];
+      expect(snippets.length, page).toBeGreaterThan(0);
+      for (const snippet of snippets) {
+        expectOnlyPublicNames(snippet, page);
+      }
+    }
+    expect(
+      faqHtml.match(/(?:the )?publicly listed reserved local parts/gi) ?? [],
+      'FAQ JSON-LD and HTML both carry the policy',
+    ).toHaveLength(2);
+  });
+
+  it('terms of service publishes only the public reserved prefixes', () => {
+    const snippets =
+      termsHtml.match(/公开列出的保留邮箱前缀[\s\S]{0,160}?不逐一公开。/g) ?? [];
+    expect(snippets.length).toBeGreaterThan(0);
+    for (const snippet of snippets) {
+      expect(snippet).toContain('abuse');
+      expect(snippet).toContain('postmaster');
+      for (const name of privateReservedPrefixes) {
+        expect(snippet, `terms must not publish private prefix ${name}`).not.toMatch(
+          new RegExp(`(^|[^a-z0-9-])${name}([^a-z0-9-]|$)`),
+        );
+      }
     }
   });
 });

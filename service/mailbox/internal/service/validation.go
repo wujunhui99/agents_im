@@ -18,13 +18,20 @@ const (
 	maxDomainLength  = 253
 )
 
-// Reserved prefixes cannot be claimed. They are compared after the prefix has
-// been trimmed and validated as lowercase.
-var reservedPrefixes = map[string]struct{}{
+// publicReservedPrefixes are the only reserved mailbox local parts published
+// publicly. They match Gmail's publicly named reserved usernames and are
+// compared after the prefix has been trimmed and validated as lowercase.
+var publicReservedPrefixes = map[string]struct{}{
+	"abuse":      {},
+	"postmaster": {},
+}
+
+// privateReservedPrefixes are internal/system names reserved as private
+// anti-abuse rules. They are not published as a public list, but validation
+// rejects them alongside the public set.
+var privateReservedPrefixes = map[string]struct{}{
 	"admin":         {},
 	"administrator": {},
-	"postmaster":    {},
-	"abuse":         {},
 	"noreply":       {},
 	"no-reply":      {},
 	"root":          {},
@@ -37,6 +44,16 @@ var reservedPrefixes = map[string]struct{}{
 	"mail":          {},
 	"system":        {},
 	"daemon":        {},
+}
+
+// isReservedPrefix reports whether prefix belongs to the public or private
+// reserved set.
+func isReservedPrefix(prefix string) bool {
+	if _, reserved := publicReservedPrefixes[prefix]; reserved {
+		return true
+	}
+	_, reserved := privateReservedPrefixes[prefix]
+	return reserved
 }
 
 // NormalizePrefix trims and validates a requested mailbox prefix.
@@ -57,7 +74,7 @@ func NormalizePrefix(raw string) (string, error) {
 	if strings.Contains(prefix, "..") {
 		return "", invalidArgument("prefix", "prefix must not contain consecutive dots")
 	}
-	if _, reserved := reservedPrefixes[prefix]; reserved {
+	if isReservedPrefix(prefix) {
 		return "", invalidArgument("prefix", "prefix is reserved")
 	}
 	return prefix, nil
