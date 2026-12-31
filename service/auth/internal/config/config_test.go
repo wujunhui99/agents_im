@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/zeromicro/go-zero/core/conf"
+	"github.com/zeromicro/go-zero/zrpc"
 )
 
 func TestLoadShippedMergedConfig(t *testing.T) {
@@ -48,6 +49,11 @@ func TestLoadShippedMergedConfig(t *testing.T) {
 	}
 	if c.SessionRedis.Addr != "localhost:6379" {
 		t.Fatalf("SessionRedis = %+v", c.SessionRedis)
+	}
+	for name, rpc := range map[string]zrpc.RpcClientConf{"BFF.AuthRPC": c.BFF.AuthRPC, "BFF.UserRPC": c.BFF.UserRPC} {
+		if len(rpc.Endpoints) != 1 || rpc.Endpoints[0] != "127.0.0.1:9090" || !rpc.NonBlock || rpc.Timeout != 5000 {
+			t.Fatalf("%s = %+v, want loopback 127.0.0.1:9090 non-blocking timeout 5000", name, rpc)
+		}
 	}
 	if c.AgentOwnerFreeQuota != 3 {
 		t.Fatalf("quota = %d, want 3", c.AgentOwnerFreeQuota)
@@ -154,6 +160,39 @@ func TestNormalizeDefaultsAndValidate(t *testing.T) {
 	c.ResourceRPC.Endpoints = nil
 	if err := c.Validate(); err == nil {
 		t.Fatal("missing ResourceRPC must be rejected")
+	}
+}
+
+func TestBFFLoopbackDefaultsAndOverrides(t *testing.T) {
+	base := Config{
+		DataSource:  "postgres://test",
+		ResourceRPC: zrpc.RpcClientConf{Endpoints: []string{"resource-rpc:9096"}},
+		RPC:         zrpc.RpcServerConf{ListenOn: "0.0.0.0:19090"},
+		HTTP: HTTPConfig{
+			IssuerURL:   "https://issuer.example",
+			ResourceURL: "https://mcp.example",
+		},
+	}
+	c := base.Normalize()
+	if err := c.Validate(); err != nil {
+		t.Fatalf("normalized config rejected: %v", err)
+	}
+	for name, rpc := range map[string]zrpc.RpcClientConf{"BFF.AuthRPC": c.BFF.AuthRPC, "BFF.UserRPC": c.BFF.UserRPC} {
+		if len(rpc.Endpoints) != 1 || rpc.Endpoints[0] != "127.0.0.1:19090" || !rpc.NonBlock || rpc.Timeout != 5000 {
+			t.Fatalf("%s = %+v, want derived loopback 127.0.0.1:19090", name, rpc)
+		}
+	}
+
+	// Explicit endpoints are kept; NonBlock is still forced on so building the
+	// HTTP handler before the gRPC listener cannot deadlock.
+	c.BFF.AuthRPC = zrpc.RpcClientConf{Endpoints: []string{"127.0.0.1:19999"}, Timeout: 1234, NonBlock: false}
+	c.BFF.UserRPC = zrpc.RpcClientConf{Target: "127.0.0.1:19998"}
+	c = c.Normalize()
+	if len(c.BFF.AuthRPC.Endpoints) != 1 || c.BFF.AuthRPC.Endpoints[0] != "127.0.0.1:19999" || c.BFF.AuthRPC.Timeout != 1234 || !c.BFF.AuthRPC.NonBlock {
+		t.Fatalf("explicit BFF.AuthRPC = %+v", c.BFF.AuthRPC)
+	}
+	if c.BFF.UserRPC.Target != "127.0.0.1:19998" || c.BFF.UserRPC.Timeout != 5000 || !c.BFF.UserRPC.NonBlock {
+		t.Fatalf("explicit BFF.UserRPC = %+v", c.BFF.UserRPC)
 	}
 }
 

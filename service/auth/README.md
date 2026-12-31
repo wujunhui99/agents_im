@@ -5,6 +5,7 @@
 
 - gRPC 监听 `0.0.0.0:9090`：注册 `user.v1.User`、`auth.v1.Auth`、`agentowners.v1.AgentOwners`。
 - HTTP 监听 `0.0.0.0:8089`：OAuth 2.1 授权服务器、Google/GitHub 人类登录、内部权益 API、
+  迁入的 auth / agent / user HTTP BFF（`pkg/domainhttp` 静态路由表 `internal/httpapi/routes.yaml`）、
   `/healthz`、`/readyz`、`/metrics`。
 - 入口：`service/auth/main.go`，默认 `-f etc/auth.yaml`（可用 `-f service/auth/etc/auth.yaml`）。
 - 收到 `SIGINT/SIGTERM` 时同时优雅关闭 gRPC（GracefulStop）与 HTTP（Shutdown），
@@ -17,6 +18,7 @@
 | `service/auth/internal/config` | 合并配置（共享字段 + `RPC` 段 + `HTTP` 段） |
 | `service/auth/internal/rpc` | 原 auth 的 `user` / `auth` 域（config/logic/model/passkey/server/svc） |
 | `service/auth/internal/http` | 原 identity/oauth 的 `config/server/store/google/github` |
+| `service/auth/internal/httpapi` | 迁入的 auth / agent / user BFF handler（`auth` / `user` 子目录）与 `routes.yaml` 静态路由表 |
 | `service/auth/internal/app` | 进程装配与生命周期（gRPC + HTTP + 本地 user adapter） |
 | `service/auth/internal/egress` | Google/GitHub 出站 fetch-proxy HTTP client |
 | `service/auth/agentownersv1` `authclient` `userclient` | 迁移后的 gRPC pb / 客户端 |
@@ -43,7 +45,17 @@
 | `AgentOwnerFreeQuota` | 每个人类可拥有的免费 Agent 数 | `3`，`AGENT_OWNER_FREE_QUOTA` 环境变量优先 |
 | `IdentityInternalToken` | `/internal/entitlements/agents` bearer secret | 空时该接口返回 503；`${IDENTITY_INTERNAL_TOKEN}` |
 | `Log.Level` | 日志级别 | `error` |
-| `Tracing` | HTTP 侧 observability Tracing 配置（可选） | |
+| `Tracing` | HTTP 侧 observability Tracing 配置（可选） |
+
+`BFF` 段（迁入的 auth/user BFF handler 调本进程 gRPC 的客户端；可选）：
+
+| 键 | 说明 | 默认/备注 |
+| --- | --- | --- |
+| `BFF.AuthRPC` | auth BFF 的 auth-rpc 客户端（`Endpoints/Target/Timeout`） | 空时由 `RPC.ListenOn` 推导为 `127.0.0.1:<port>`；`Timeout=5000` |
+| `BFF.UserRPC` | user BFF 的 user-rpc 客户端 | 同上 |
+
+`BFF.*.NonBlock` 在启动时强制为 `true`，避免 HTTP handler 在 gRPC 监听就绪前构建时自连接死锁；
+`app.Start()` 也会先等待 gRPC 监听可用再开始服务 HTTP。 |
 
 `RPC` 段（go-zero `zrpc.RpcServerConf`）：
 
@@ -96,7 +108,30 @@ Authorized redirect URI 与 GitHub OAuth App callback 改为 SPA 页面
 
 旧的无前缀 OAuth 路由（`/oauth/*`）与后端 provider 回调路由
 （`/auth/google/callback`、`/auth/github/callback`）已删除（404）。
-session/logout/register/login/passkey 等 API 仍由 api-gateway 提供，不在本服务中。
+
+### 迁入的 auth / agent / user BFF
+
+`service/auth/internal/httpapi/routes.yaml` 通过 `pkg/domainhttp` 挂载，全部路由默认
+`auth: public`、无 `rate_limit`（鉴权/限流/角色由边缘 api-gateway 负责）。
+`pkg/domainhttp` 把网关注入的 `X-Agents-*` headers 还原为 `ctxuser` claims。
+路由 id/method/path/timeout 对齐 `deploy/k8s/routes.yaml`，handler 名沿用旧 api-gateway：
+
+- `auth.*`：`/c/auth/*`（register、login/email-code、login/with-email-code、
+  login/admin-password、validate、session、logout、passkey/*）。
+- `agent.*`：路径保持 `/agent/auth/*` 与 `/agent/credentials/*`。
+- `user.*`：`/c/auth/me`、`/c/auth/me/avatar`、`/c/auth/me/agents...`、
+  `/c/auth/users`、`/c/auth/accounts`、`/c/auth/users/exists`、`/c/auth/accounts/exists`、
+  `/c/auth/users/:email`、`/c/auth/accounts/:email`。
+- 旧路径 `/auth/*`、`/me`、`/users`、`/accounts` 等不再由本服务提供（404）。
+
+OAuth/social（`/c/auth/oauth/*`、`/c/auth/google/*`、`/c/auth/github/*`）、`/.well-known/*`、
+`/internal/entitlements/*`、`/healthz`、`/readyz`、`/metrics` 由现有 OAuth mux 优先处理，
+不会被 BFF 路由表抢走。错误响应使用 `response.GoZeroErrorHandlerCtx`，与旧 BFF 契约一致。
+
+BFF 的 ServiceContext 通过 loopback（`127.0.0.1:<RPC port>`）调用本进程自身 gRPC 的
+`auth.v1.Auth` / `user.v1.User` 服务；`authCtx.SessionManager` 绑定真实的
+`pkg/gateway/auth` JWT + Redis session 校验器，`UserProfiles = userCtx.UserRPC`。
+认证缺失/内部 RPC 不可用时返回明确的 401/5xx，不伪造成功。
 
 ## 社交登录（start / exchange）
 

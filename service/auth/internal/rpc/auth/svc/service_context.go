@@ -11,7 +11,7 @@ import (
 	"github.com/wujunhui99/agents_im/service/auth/internal/rpc/auth/model"
 	"github.com/wujunhui99/agents_im/service/auth/internal/rpc/auth/passkey"
 	"github.com/wujunhui99/agents_im/service/auth/userclient"
-	"github.com/wujunhui99/agents_im/service/resource/rpc/mailclient"
+	"github.com/wujunhui99/agents_im/service/resource/mailclient"
 
 	"github.com/zeromicro/go-zero/core/stores/postgres"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"

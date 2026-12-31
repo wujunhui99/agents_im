@@ -6,6 +6,7 @@ package config
 
 import (
 	"errors"
+	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -54,12 +55,25 @@ type Config struct {
 	// RPC is the gRPC server section (listen address, mode, telemetry, ...).
 	RPC zrpc.RpcServerConf
 
+	// BFF holds the loopback gRPC clients used by the auth/user BFF handlers
+	// hosted inside this process. Empty configs default to this process's own
+	// gRPC listener on 127.0.0.1:<RPC port> with NonBlock=true (no self-dial
+	// deadlock before the gRPC server starts).
+	BFF BFFConfig `json:",optional"`
+
 	// HTTP is the HTTP server section (listen address, OAuth issuer, social
 	// login providers).
 	HTTP HTTPConfig
 
 	Log     oauthconfig.LogConfig       `json:",optional"`
 	Tracing observability.TracingConfig `json:",optional"`
+}
+
+// BFFConfig carries the RPC client configs for the moved auth and user BFF
+// ServiceContexts. Both point at the auth service's own gRPC listener.
+type BFFConfig struct {
+	AuthRPC zrpc.RpcClientConf `json:",optional"`
+	UserRPC zrpc.RpcClientConf `json:",optional"`
 }
 
 // HTTPConfig is the nested HTTP section of the merged auth config.
@@ -169,6 +183,25 @@ func (c Config) Normalize() Config {
 	if c.RPC.Timeout == 0 {
 		c.RPC.Timeout = 2000
 	}
+
+	// BFF handlers call this process's own gRPC listener over loopback.
+	// Defaulting both clients from RPC.ListenOn keeps deployment configs that
+	// predate the BFF section working; NonBlock is forced on so the HTTP
+	// handler can be assembled before the gRPC listener is up.
+	if !hasRPCClientConfig(c.BFF.AuthRPC) {
+		c.BFF.AuthRPC = loopbackRPCClientConf(c.RPC.ListenOn)
+	}
+	if !hasRPCClientConfig(c.BFF.UserRPC) {
+		c.BFF.UserRPC = loopbackRPCClientConf(c.RPC.ListenOn)
+	}
+	c.BFF.AuthRPC.NonBlock = true
+	c.BFF.UserRPC.NonBlock = true
+	if c.BFF.AuthRPC.Timeout <= 0 {
+		c.BFF.AuthRPC.Timeout = defaultBFFRPCTimeout
+	}
+	if c.BFF.UserRPC.Timeout <= 0 {
+		c.BFF.UserRPC.Timeout = defaultBFFRPCTimeout
+	}
 	return c
 }
 
@@ -182,6 +215,9 @@ func (c Config) Validate() error {
 	}
 	if strings.TrimSpace(c.RPC.ListenOn) == "" {
 		return errors.New("auth: RPC.ListenOn is required")
+	}
+	if !hasRPCClientConfig(c.BFF.AuthRPC) || !hasRPCClientConfig(c.BFF.UserRPC) {
+		return errors.New("auth: BFF loopback RPC config is required")
 	}
 	if strings.TrimSpace(c.TokenAuth.AccessSecret) == "" {
 		return errors.New("auth: TokenAuth.AccessSecret is required")
@@ -209,4 +245,29 @@ func (c Config) HTTPAddr() string {
 
 func hasRPCClientConfig(conf zrpc.RpcClientConf) bool {
 	return conf.Target != "" || len(conf.Endpoints) > 0 || (len(conf.Etcd.Hosts) > 0 && conf.Etcd.Key != "")
+}
+
+const defaultBFFRPCTimeout = 5000
+
+// loopbackRPCClientConf points a BFF RPC client at the auth process's own gRPC
+// listener. Wildcard listen hosts (0.0.0.0 / ::) become 127.0.0.1; an explicit
+// host (for example 127.0.0.1 in tests) is kept.
+func loopbackRPCClientConf(listenOn string) zrpc.RpcClientConf {
+	return zrpc.RpcClientConf{
+		Endpoints: []string{loopbackEndpoint(listenOn)},
+		NonBlock:  true,
+		Timeout:   defaultBFFRPCTimeout,
+	}
+}
+
+func loopbackEndpoint(listenOn string) string {
+	listenOn = strings.TrimSpace(listenOn)
+	host, port, err := net.SplitHostPort(listenOn)
+	if err != nil || port == "" {
+		return listenOn
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	return net.JoinHostPort(host, port)
 }
