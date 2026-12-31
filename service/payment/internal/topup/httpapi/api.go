@@ -56,6 +56,16 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/payments/webhook/alipay", a.webhookHandler(provider.NameAlipay))
 	mux.HandleFunc("GET /api/payments/alipay/pay/{id}", a.handleAlipayPayPage)
 	mux.HandleFunc("GET /payment/success", a.handleSuccessPage)
+
+	// New public gateway paths (deploy/k8s/routes.yaml proxy.payment). Body and
+	// response semantics are identical to the legacy /api/payments routes.
+	mux.HandleFunc("POST /c/payment/topups", a.handleCheckout)
+	mux.HandleFunc("GET /c/payment/topups/{topup_id}", a.handleGetTopup)
+	mux.HandleFunc("POST /c/payment/topups/{topup_id}/sync", a.handleSyncTopup)
+	mux.HandleFunc("GET /c/payment/alipay/pay/{topup_id}", a.handleAlipayPayPage)
+	mux.HandleFunc("POST /c/payment/webhook/topup/waffo", a.webhookHandler(provider.NameWaffo))
+	mux.HandleFunc("POST /c/payment/webhook/topup/creem", a.webhookHandler(provider.NameCreem))
+	mux.HandleFunc("POST /c/payment/webhook/topup/alipay", a.webhookHandler(provider.NameAlipay))
 }
 
 // Handler returns the standalone HTTP handler. It accepts both the externally
@@ -295,7 +305,7 @@ func topupJSON(t *store.Topup) TopupJSON {
 }
 
 func (a *API) handleGetTopup(w http.ResponseWriter, r *http.Request) {
-	topup, svcErr := a.svc.GetTopup(r.Context(), r.PathValue("id"))
+	topup, svcErr := a.svc.GetTopup(r.Context(), topupPathID(r))
 	if svcErr != nil {
 		writeServiceError(w, svcErr)
 		return
@@ -304,7 +314,7 @@ func (a *API) handleGetTopup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handleSyncTopup(w http.ResponseWriter, r *http.Request) {
-	topup, svcErr := a.svc.SyncAlipayTopup(r.Context(), r.PathValue("id"))
+	topup, svcErr := a.svc.SyncAlipayTopup(r.Context(), topupPathID(r))
 	if svcErr != nil {
 		writeServiceError(w, svcErr)
 		return
@@ -352,7 +362,7 @@ func writeAlipayText(w http.ResponseWriter, text string) {
 }
 
 func (a *API) handleAlipayPayPage(w http.ResponseWriter, r *http.Request) {
-	topup, svcErr := a.svc.GetTopup(r.Context(), r.PathValue("id"))
+	topup, svcErr := a.svc.GetTopup(r.Context(), topupPathID(r))
 	if svcErr != nil {
 		http.Error(w, "payment not found", http.StatusNotFound)
 		return
@@ -390,6 +400,15 @@ func (a *API) handleAlipayPayPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = io.WriteString(w, form)
+}
+
+// topupPathID reads the top-up id parameter from either the legacy {id}
+// patterns or the new /c/payment {topup_id} routes.
+func topupPathID(r *http.Request) string {
+	if id := r.PathValue("id"); id != "" {
+		return id
+	}
+	return r.PathValue("topup_id")
 }
 
 func (a *API) handleSuccessPage(w http.ResponseWriter, _ *http.Request) {
