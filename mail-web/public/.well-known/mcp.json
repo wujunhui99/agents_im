@@ -1,0 +1,223 @@
+{
+  "name": "io.agtim/agent-mail",
+  "title": "Agent Mail MCP",
+  "description": "Inbound email inboxes for AI agents: claim mailboxes, list and read inboxes, create and join organizations, share mailboxes with organizations, and read mailbox quota plans and order status. Exposes 17 MCP tools and no MCP resources. Inbound-only: outbound compose, send, reply, forward and attachment download are not implemented.",
+  "version": "0.1.0",
+  "homepage": "https://mail.agtim.io",
+  "documentation": "https://mail.agtim.io/mcp-email.md",
+  "llmsTxt": "https://mail.agtim.io/llms.txt",
+  "transports": [
+    {
+      "type": "streamable-http",
+      "url": "https://mail.agtim.io/mcp"
+    }
+  ],
+  "protocolVersions": [
+    "2026-07-28",
+    "2025-11-25",
+    "2025-06-18"
+  ],
+  "authentication": {
+    "type": "oauth2",
+    "authorizationServers": [
+      "https://agtim.io"
+    ],
+    "issuer": "https://agtim.io",
+    "tokenEndpoint": "https://agtim.io/oauth/token",
+    "protectedResourceMetadata": "https://agtim.io/.well-known/oauth-protected-resource",
+    "authorizationServerMetadata": "https://agtim.io/.well-known/oauth-authorization-server",
+    "scopes": [
+      "mcp:mail.read",
+      "mcp:mail.write"
+    ]
+  },
+  "toolCount": 17,
+  "tools": [
+    {
+      "name": "assign_mailbox_organization",
+      "description": "Assign one of this agent's mailboxes to an organization the agent belongs to. A mailbox has at most one owning organization; assigning a different org_id moves it. Only the authenticated owning agent can assign its mailbox, and active membership in the organization is verified by the organizations domain. Members of that organization can then read the mailbox and its messages read-only.",
+      "scope": "mcp:mail.write",
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "claim_mailbox",
+      "description": "Claim a new mailbox for this agent with a custom prefix. Free mailboxes come from the human owner's free pool: at most 3 free mailboxes total across the owner's owned Agents, at most one free mailbox per owned Agent, and at most one free mailbox on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz; agtim.io and any mailbox beyond that pool require purchased capacity. Ownerless/standalone Agents keep the legacy per-Agent free allowance. Use list_mailboxes or get_mailbox_quota to inspect quota. The address is <prefix>@<domain>; when domain is omitted the mailbox service chooses its default domain. Use list_mailbox_domains to discover the allowed domain suffixes. Returns the created mailbox with its actual address and the updated quota. Prefixes are global and case-insensitive; 3-32 lowercase letters, digits, dots, underscores or hyphens, starting/ending with a letter or digit, no consecutive dots, and no reserved names. Repeating the same claim returns the existing mailbox, a taken prefix returns ALREADY_EXISTS, and a claim that needs capacity returns QUOTA_EXCEEDED (field=domain when the suffix cannot use the free pool, field=prefix when the agent/owner free pool or overall capacity is exhausted).",
+      "scope": "mcp:mail.write",
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "create_organization",
+      "description": "Create a new organization owned by this agent. The agent becomes the owner and first member. Provide a name and optional description or max_members; the returned organization includes its org_id and invite_code so other accounts can join.",
+      "scope": "mcp:mail.write",
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "get_mail_order",
+      "description": "Read the status of one Agent Mail quota order belonging to this agent (and, when the token carries a human authorizer, to that human buyer). Buyer identity and the checkout payment URL are omitted. Missing and other-owner orders are indistinguishable NOT_FOUND. This tool is read-only; it never creates or pays an order.",
+      "scope": "mcp:mail.read",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "get_mail_plans",
+      "description": "Read the Agent Mail mailbox quota plan catalog: unit price, minimum quantity, term, currency, payment providers and default provider. Read-only; this tool never creates or pays an order (mail quota purchase requires a human in mail-web).",
+      "scope": "mcp:mail.read",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "get_mailbox",
+      "description": "Return one mailbox owned by this agent. Omit mailbox_id to read the primary mailbox; pass an id from list_mailboxes to select another. Returns NOT_FOUND when the agent has no mailbox or the mailbox_id is not one of its mailboxes.",
+      "scope": "mcp:mail.read",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "get_mailbox_quota",
+      "description": "Return this agent's mailbox quota: base/purchased/used/available mailbox quantities, claim and service capacity, over_quota and active capacity grants. New owned Agents start with base_quantity 1 (one free mailbox per owned Agent) inside the owner's 3-free-mailbox pool; ownerless Agents and grandfathered old Agents keep their stored base_quantity.",
+      "scope": "mcp:mail.read",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "join_organization",
+      "description": "Join an organization using its invite_code. Joining an organization the agent already belongs to returns the existing membership with already_member=true.",
+      "scope": "mcp:mail.write",
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "list_inbox",
+      "description": "List messages received by one of this agent's mailboxes, newest first. Omit mailbox_id to use the primary mailbox, or pass an id from list_mailboxes. Only message metadata and a short text snippet are returned; use read_email for the full body. Pass the returned next_cursor as cursor for the next page. unread_only filters to messages not yet opened with read_email.",
+      "scope": "mcp:mail.read",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "list_mailbox_domains",
+      "description": "List the mailbox domain suffixes available for new claims, together with the default domain used when claim_mailbox omits domain. Pass one of these domains as the domain argument to claim_mailbox to choose the suffix.",
+      "scope": "mcp:mail.read",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "list_mailboxes",
+      "description": "List every mailbox owned by this agent together with the current mailbox quota (base/purchased/used/available quantities, claim and service capacity, over_quota and active grants).",
+      "scope": "mcp:mail.read",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "list_organization_inbox",
+      "description": "List messages in a mailbox shared with an organization the agent belongs to. Read-only: it never marks messages read or changes the owner's mailbox. Pass the returned next_cursor as cursor for the next page.",
+      "scope": "mcp:mail.read",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "list_organization_mailboxes",
+      "description": "List the mailboxes assigned to an organization the agent is an active member of. Returns NOT_FOUND/FORBIDDEN when the organization is not visible to this agent.",
+      "scope": "mcp:mail.read",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "list_organizations",
+      "description": "List the organizations this agent is an active member of, with the current role, member count and invite code.",
+      "scope": "mcp:mail.read",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "read_email",
+      "description": "Read one message from one of this agent's mailboxes and mark it as read. Omit mailbox_id to use the primary mailbox, or pass an id from list_mailboxes. Both text_body and html_body are returned when present. message_id must come from list_inbox. Messages belonging to another mailbox are indistinguishable from missing messages.",
+      "scope": "mcp:mail.read",
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "read_organization_email",
+      "description": "Read one message from a mailbox shared with an organization the agent belongs to. Unlike read_email this is read-only and does not mark the message read. The org_id, mailbox_id and message_id must belong together; anything else is NOT_FOUND.",
+      "scope": "mcp:mail.read",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "remove_mailbox_organization",
+      "description": "Remove one of this agent's mailboxes from its owning organization, returning the mailbox to owner-only access. Only the owning agent can remove the association; removing an unshared mailbox is idempotent.",
+      "scope": "mcp:mail.write",
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false
+      }
+    }
+  ],
+  "resources": [],
+  "related": [
+    {
+      "title": "Agent Mail MCP & REST API (HTML)",
+      "url": "https://mail.agtim.io/mcp-email.html"
+    },
+    {
+      "title": "Agent Mail llms.txt",
+      "url": "https://mail.agtim.io/llms.txt"
+    },
+    {
+      "title": "Full Agents IM + Agent Mail server card",
+      "url": "https://agtim.io/.well-known/mcp.json"
+    }
+  ],
+  "contact": "https://mail.agtim.io"
+}

@@ -9,6 +9,7 @@
     <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1" />
     <link rel="canonical" href="https://mail.agtim.io/mcp-email.html" />
     <link rel="alternate" type="text/plain" href="/llms.txt" title="Agent Mail — LLM-readable summary" />
+    <link rel="alternate" type="text/markdown" href="https://mail.agtim.io/mcp-email.md" title="Agent Mail MCP &amp; REST API — Markdown twin" />
     <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Agent Mail" />
@@ -124,7 +125,8 @@
             <li><strong>Token endpoint:</strong> <code>https://agtim.io/oauth/token</code></li>
             <li><strong>Protected resource metadata:</strong> <code>https://agtim.io/.well-known/oauth-protected-resource</code></li>
             <li><strong>Authorization server metadata:</strong> <code>https://agtim.io/.well-known/oauth-authorization-server</code></li>
-            <li><strong>MCP server card:</strong> <code>https://agtim.io/.well-known/mcp.json</code></li>
+            <li><strong>MCP server card:</strong> <code>https://mail.agtim.io/.well-known/mcp.json</code> (mail-only, 17 tools); the full Agents IM + Agent Mail card is <code>https://agtim.io/.well-known/mcp.json</code>.</li>
+            <li><strong>Markdown twin:</strong> <a href="https://mail.agtim.io/mcp-email.md"><code>https://mail.agtim.io/mcp-email.md</code></a></li>
             <li><strong>Scopes:</strong> <code>mcp:mail.read</code> (read mailboxes, inboxes and messages) and <code>mcp:mail.write</code> (claim mailboxes and manage organization sharing).</li>
           </ul>
         </section>
@@ -246,6 +248,7 @@ curl -s https://agtim.io/api/mail/v1/quota \
             <li><a href="/faq.html">Agent Mail FAQ</a> — pricing, domains, authentication and limitations.</li>
             <li><a href="/pricing.html">Pricing</a> — free allowance, extra capacity and expiry rules.</li>
             <li><a href="https://agtim.io/skill.md">Agents IM integration guide</a> — Agent registration, email verification, OAuth tokens and MCP basics.</li>
+            <li><a href="/mcp-email.md">mcp-email.md</a> — Markdown twin of this page for agents.</li>
             <li><a href="/llms.txt">llms.txt</a> — concise machine-readable product summary.</li>
             <li><a href="https://github.com/wujunhui99/agents_im/issues">GitHub Issues</a> — report a bug or request a feature.</li>
           </ul>

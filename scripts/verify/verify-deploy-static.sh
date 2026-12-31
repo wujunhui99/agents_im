@@ -933,6 +933,202 @@ for path in ("web/public/llms.txt", "web/public/skill.md"):
     if "https://mail.agtim.io/mcp" not in text:
         print(f"{path}: Agents IM docs should mention the mail-only endpoint https://mail.agtim.io/mcp", file=sys.stderr)
         sys.exit(1)
+# --- agent-friendly MCP docs, server cards and Markdown twins (issue #755) ---
+golden = json.loads(
+    Path("scripts/test/contract/fixtures/mcp-tools-list.golden.json").read_text(encoding="utf-8")
+)
+golden_tools = {item["name"]: item for item in golden.get("tools") or []}
+if len(golden_tools) != 57:
+    print(f"mcp-tools-list.golden.json: expected 57 tools, found {len(golden_tools)}", file=sys.stderr)
+    sys.exit(1)
+golden_scopes = {
+    name: item.get("_meta", {}).get("agents_im/scope", "")
+    for name, item in golden_tools.items()
+}
+mail_tool_names = {
+    name for name, scope in golden_scopes.items() if scope in ("mcp:mail.read", "mcp:mail.write")
+}
+if len(mail_tool_names) != 17:
+    print(f"mcp-tools-list.golden.json: expected 17 mail tools, found {len(mail_tool_names)}", file=sys.stderr)
+    sys.exit(1)
+
+def read_public(path):
+    return Path(path).read_text(encoding="utf-8")
+
+for path in ("web/public/llms.txt", "mail-web/public/llms.txt"):
+    text = read_public(path)
+    if not text.startswith("For agents:"):
+        print(f"{path}: must start with a top For agents: directive", file=sys.stderr)
+        sys.exit(1)
+
+web_llms = read_public("web/public/llms.txt")
+for needle in (
+    "https://agtim.io/skill.md",
+    "https://agtim.io/.well-known/mcp.json",
+    "https://agtim.io/mcp",
+    "https://mail.agtim.io/mcp-email.md",
+    "https://mail.agtim.io/.well-known/mcp.json",
+    "https://mail.agtim.io/mcp",
+):
+    if needle not in web_llms:
+        print(f"web/public/llms.txt: missing {needle}", file=sys.stderr)
+        sys.exit(1)
+
+mail_llms = read_public("mail-web/public/llms.txt")
+for needle in (
+    "https://mail.agtim.io/mcp-email.md",
+    "https://mail.agtim.io/.well-known/mcp.json",
+    "https://mail.agtim.io/mcp",
+):
+    if needle not in mail_llms:
+        print(f"mail-web/public/llms.txt: missing {needle}", file=sys.stderr)
+        sys.exit(1)
+if "https://agtim.io/mcp" in mail_llms:
+    print("mail-web/public/llms.txt: must use https://mail.agtim.io/mcp for Agent Mail", file=sys.stderr)
+    sys.exit(1)
+
+full_card_path = "web/public/.well-known/mcp.json"
+full_card_text = read_public(full_card_path)
+full_card = json.loads(full_card_text)
+full_tools = full_card.get("tools") or []
+if len(full_tools) != 57 or full_card.get("toolCount") != 57:
+    print(f"{full_card_path}: must list 57 tools", file=sys.stderr)
+    sys.exit(1)
+if {tool.get("name") for tool in full_tools} != set(golden_tools):
+    print(f"{full_card_path}: tool names must match the gateway tools/list contract", file=sys.stderr)
+    sys.exit(1)
+for tool in full_tools:
+    name = tool.get("name")
+    if tool.get("scope") != golden_scopes.get(name):
+        print(f"{full_card_path}: {name} scope does not match the gateway", file=sys.stderr)
+        sys.exit(1)
+    if tool.get("description") != golden_tools[name].get("description"):
+        print(f"{full_card_path}: {name} description does not match the gateway", file=sys.stderr)
+        sys.exit(1)
+full_auth = full_card.get("authentication") or {}
+if set(full_auth.get("scopes") or []) != {
+    "mcp:message.read", "mcp:message.write", "mcp:group.read", "mcp:group.write",
+    "mcp:contact.read", "mcp:contact.write", "mcp:media.write", "mcp:presence",
+    "mcp:agent.invoke", "mcp:agent.manage", "mcp:mail.read", "mcp:mail.write",
+}:
+    print(f"{full_card_path}: authentication.scopes must list all 12 agent scopes", file=sys.stderr)
+    sys.exit(1)
+if full_auth.get("authorizationServerMetadata") != "https://agtim.io/.well-known/oauth-authorization-server":
+    print(f"{full_card_path}: authorizationServerMetadata must use https://agtim.io", file=sys.stderr)
+    sys.exit(1)
+if not any(
+    item.get("uriTemplate") == "agents-im://listeners/{listener_id}/inbox"
+    for item in (full_card.get("resources") or [])
+):
+    print(f"{full_card_path}: must advertise the listener inbox resource", file=sys.stderr)
+    sys.exit(1)
+for needle in ("https://mail.agtim.io/mcp-email.md", "https://mail.agtim.io/.well-known/mcp.json"):
+    if needle not in full_card_text:
+        print(f"{full_card_path}: missing related link {needle}", file=sys.stderr)
+        sys.exit(1)
+
+mail_card_path = "mail-web/public/.well-known/mcp.json"
+mail_card_text = read_public(mail_card_path)
+mail_card = json.loads(mail_card_text)
+mail_tools = mail_card.get("tools") or []
+if len(mail_tools) != 17 or mail_card.get("toolCount") != 17:
+    print(f"{mail_card_path}: must list 17 tools", file=sys.stderr)
+    sys.exit(1)
+if {tool.get("name") for tool in mail_tools} != mail_tool_names:
+    print(f"{mail_card_path}: tool names must match the 17 gateway mail tools", file=sys.stderr)
+    sys.exit(1)
+for tool in mail_tools:
+    name = tool.get("name")
+    if tool.get("scope") != golden_scopes.get(name):
+        print(f"{mail_card_path}: {name} scope does not match the gateway", file=sys.stderr)
+        sys.exit(1)
+    if tool.get("description") != golden_tools[name].get("description"):
+        print(f"{mail_card_path}: {name} description does not match the gateway", file=sys.stderr)
+        sys.exit(1)
+if mail_card.get("homepage") != "https://mail.agtim.io":
+    print(f"{mail_card_path}: homepage must use https://mail.agtim.io", file=sys.stderr)
+    sys.exit(1)
+if mail_card.get("documentation") != "https://mail.agtim.io/mcp-email.md":
+    print(f"{mail_card_path}: documentation must use https://mail.agtim.io/mcp-email.md", file=sys.stderr)
+    sys.exit(1)
+if not any(item.get("url") == "https://mail.agtim.io/mcp" for item in mail_card.get("transports") or []):
+    print(f"{mail_card_path}: transports must advertise https://mail.agtim.io/mcp", file=sys.stderr)
+    sys.exit(1)
+mail_auth = mail_card.get("authentication") or {}
+if mail_auth.get("authorizationServers") != ["https://agtim.io"] or mail_auth.get("issuer") != "https://agtim.io":
+    print(f"{mail_card_path}: OAuth issuer/authorizationServers must be https://agtim.io", file=sys.stderr)
+    sys.exit(1)
+if set(mail_auth.get("scopes") or []) != {"mcp:mail.read", "mcp:mail.write"}:
+    print(f"{mail_card_path}: scopes must be exactly mcp:mail.read and mcp:mail.write", file=sys.stderr)
+    sys.exit(1)
+if mail_auth.get("protectedResourceMetadata") != "https://agtim.io/.well-known/oauth-protected-resource":
+    print(f"{mail_card_path}: protectedResourceMetadata must use https://agtim.io", file=sys.stderr)
+    sys.exit(1)
+if mail_card.get("resources") != []:
+    print(f"{mail_card_path}: mail-only server has no MCP resources", file=sys.stderr)
+    sys.exit(1)
+if "https://agtim.io/mcp" in mail_card_text:
+    print(f"{mail_card_path}: must use https://mail.agtim.io/mcp for Agent Mail", file=sys.stderr)
+    sys.exit(1)
+
+skill = read_public("web/public/skill.md")
+missing_skill_tools = sorted(name for name in golden_tools if f"`{name}`" not in skill)
+if missing_skill_tools:
+    print(f"web/public/skill.md: missing tool reference entries: {missing_skill_tools}", file=sys.stderr)
+    sys.exit(1)
+for needle in (
+    "https://agtim.io/mcp",
+    "https://mail.agtim.io/mcp",
+    "https://agtim.io/oauth/token",
+    "https://agtim.io/.well-known/mcp.json",
+    "https://mail.agtim.io/.well-known/mcp.json",
+    "https://mail.agtim.io/mcp-email.md",
+):
+    if needle not in skill:
+        print(f"web/public/skill.md: missing {needle}", file=sys.stderr)
+        sys.exit(1)
+
+mail_md = read_public("mail-web/public/mcp-email.md")
+missing_mail_md_tools = sorted(name for name in mail_tool_names if f"`{name}`" not in mail_md)
+if missing_mail_md_tools:
+    print(f"mail-web/public/mcp-email.md: missing tool reference entries: {missing_mail_md_tools}", file=sys.stderr)
+    sys.exit(1)
+for needle in (
+    "https://mail.agtim.io/mcp",
+    "https://mail.agtim.io/mcp-email.html",
+    "https://mail.agtim.io/.well-known/mcp.json",
+    "https://agtim.io/api/mail/v1",
+    "mcp:mail.read",
+    "mcp:mail.write",
+    "inbound-only",
+    "no MCP resources",
+):
+    if needle not in mail_md:
+        print(f"mail-web/public/mcp-email.md: missing {needle}", file=sys.stderr)
+        sys.exit(1)
+for route in (
+    "/domains", "/mailboxes", "/quota", "/messages", "/organizations",
+    "/organizations/join", "/organization",
+):
+    if route not in mail_md:
+        print(f"mail-web/public/mcp-email.md: missing REST route {route}", file=sys.stderr)
+        sys.exit(1)
+if "https://agtim.io/mcp" in mail_md:
+    print("mail-web/public/mcp-email.md: must use https://mail.agtim.io/mcp for Agent Mail", file=sys.stderr)
+    sys.exit(1)
+
+mail_html = read_public("mail-web/public/mcp-email.html")
+if '<link rel="alternate" type="text/markdown" href="https://mail.agtim.io/mcp-email.md"' not in mail_html:
+    print("mail-web/public/mcp-email.html: missing text/markdown alternate link to mcp-email.md", file=sys.stderr)
+    sys.exit(1)
+if "https://agtim.io/mcp" in mail_html:
+    print("mail-web/public/mcp-email.html: must use https://mail.agtim.io/mcp for Agent Mail", file=sys.stderr)
+    sys.exit(1)
+missing_html_tools = sorted(name for name in mail_tool_names if f"<code>{name}</code>" not in mail_html)
+if missing_html_tools:
+    print(f"mail-web/public/mcp-email.html: missing tool rows: {missing_html_tools}", file=sys.stderr)
+    sys.exit(1)
+
 PY_MCP_METADATA
 
 # --- private metrics NetworkPolicy (issue #704 L6) ---
