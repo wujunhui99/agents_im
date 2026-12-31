@@ -8,6 +8,7 @@ import (
 	sharemodel "github.com/wujunhui99/agents_im/pkg/model"
 	"github.com/wujunhui99/agents_im/pkg/publicid"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
+	"github.com/wujunhui99/agents_im/service/identity/accountpolicy"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/user/model"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/user/svc"
 	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"
@@ -50,6 +51,13 @@ func (l *CreateUserLogic) CreateUser(in *userpb.CreateUserRequest) (*userpb.User
 	accountTypeDB, err := accountTypeToDB(in.GetAccountType())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
+	}
+	// 人类账号创建的统一出口：拒绝我们自己的邮件域新建人类账号（#728）。
+	// 登录路径不经过这里，因此已存在的账号仍可正常登录。
+	if sharemodel.AccountKindForDB(accountTypeDB) == sharemodel.AccountKindHuman {
+		if err := accountpolicy.ValidateHumanRegistrationEmail(email); err != nil {
+			return nil, rpcerror.ToStatus(err)
+		}
 	}
 
 	accountID, err := idgen.NewAccountString(facetForAccountType(accountTypeDB))

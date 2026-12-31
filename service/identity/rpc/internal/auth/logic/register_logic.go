@@ -8,6 +8,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
+	"github.com/wujunhui99/agents_im/service/identity/accountpolicy"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/auth/model"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/auth/svc"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
@@ -40,6 +41,9 @@ func (l *RegisterLogic) Register(in *auth.RegisterRequest) (*auth.AuthResponse, 
 	}
 	if isSyntheticEmail(email) {
 		return nil, rpcerror.ToStatus(apperror.InvalidArgument("email domain is reserved"))
+	}
+	if err := accountpolicy.ValidateHumanRegistrationEmail(email); err != nil {
+		return nil, rpcerror.ToStatus(err)
 	}
 	code := strings.TrimSpace(in.GetEmailVerificationCode())
 	if code == "" {
