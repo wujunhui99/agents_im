@@ -1,4 +1,4 @@
-# Browser same-origin API: https://agtim.io/api/* and admin hosts (issue #719).
+# Browser same-origin API: https://agtim.io/api/* and https://console.agtim.io/api/* (issue #719, #743).
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
@@ -22,38 +22,21 @@ spec:
   tls:
     - hosts: [agtim.io]
       secretName: agtim-io-tls
-    - hosts: [ms.agtim.xyz]
-      secretName: ms-agtim-xyz-tls
-    - hosts: [admin.agtim.xyz]
-      secretName: admin-agtim-xyz-tls
+    - hosts: [console.agtim.io]
+      secretName: console-agtim-io-tls
   rules:
     - host: agtim.io
       http:
-        paths:
+        paths: &browser-api-paths
           - path: /api/credit
             pathType: Prefix
             backend: {service: {name: credit, port: {number: 8092}}}
           - path: /api
             pathType: Prefix
             backend: {service: {name: api-gateway, port: {number: 8080}}}
-    - host: ms.agtim.xyz
+    - host: console.agtim.io
       http:
-        paths:
-          - path: /api/credit
-            pathType: Prefix
-            backend: {service: {name: credit, port: {number: 8092}}}
-          - path: /api
-            pathType: Prefix
-            backend: {service: {name: api-gateway, port: {number: 8080}}}
-    - host: admin.agtim.xyz
-      http:
-        paths:
-          - path: /api/credit
-            pathType: Prefix
-            backend: {service: {name: credit, port: {number: 8092}}}
-          - path: /api
-            pathType: Prefix
-            backend: {service: {name: api-gateway, port: {number: 8080}}}
+        paths: *browser-api-paths
 ---
 # Machine/public API: https://api.agtim.xyz/*
 apiVersion: networking.k8s.io/v1

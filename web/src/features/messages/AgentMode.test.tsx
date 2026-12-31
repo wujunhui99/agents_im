@@ -155,6 +155,7 @@ describe('Human / Agent chat mode switch', () => {
       listAgents: vi.fn(async () => ({
         agents: [{ agent_id: agentId, email: 'agent@example.test', display_name: 'Alice Agent' }],
       })),
+      getAgentSummary: vi.fn(async () => ({})),
     };
     renderPage({ mailApi, agentApi, humanApi });
 
@@ -216,7 +217,7 @@ describe('Human / Agent chat mode switch', () => {
   it('shows an explicit no-paired-Agent state and disables Agent chat when /mail/agents is empty', async () => {
     const user = userEvent.setup();
     const agentApi = createAgentApi();
-    const mailApi: MailApi = { listAgents: vi.fn(async () => ({ agents: [] })) };
+    const mailApi: MailApi = { listAgents: vi.fn(async () => ({ agents: [] })), getAgentSummary: vi.fn(async () => ({})) };
     renderPage({ mailApi, agentApi });
 
     await screen.findByText('暂无会话');
@@ -240,7 +241,7 @@ describe('Human / Agent chat mode switch', () => {
           resolveAgents = resolve;
         }),
     );
-    const mailApi: MailApi = { listAgents };
+    const mailApi: MailApi = { listAgents, getAgentSummary: vi.fn(async () => ({})) };
     renderPage({ mailApi });
 
     await screen.findByText('暂无会话');
@@ -262,6 +263,7 @@ describe('Human / Agent chat mode switch', () => {
         .mockResolvedValueOnce({
           agents: [{ agent_id: agentId, email: 'agent@example.test', display_name: 'Alice Agent' }],
         }),
+      getAgentSummary: vi.fn(async () => ({})),
     };
     renderPage({ mailApi: errorApi });
     await screen.findByText('暂无会话');
@@ -282,7 +284,7 @@ describe('Human / Agent chat mode switch', () => {
       return socket;
     };
     renderPage({
-      mailApi: { listAgents: vi.fn(async () => ({ agents: [] })) },
+      mailApi: { listAgents: vi.fn(async () => ({ agents: [] })), getAgentSummary: vi.fn(async () => ({})) },
       webSocketFactory: factory,
     });
 

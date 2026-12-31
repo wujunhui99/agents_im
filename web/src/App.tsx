@@ -110,6 +110,7 @@ function AuthGate(props: AppProps) {
   );
   const adminApi = useMemo(() => createAdminApi(adminApiClient), [adminApiClient]);
   const adminMediaApi = useMemo(() => createMediaApi(adminApiClient), [adminApiClient]);
+  const adminMailApi = useMemo(() => createMailApi(adminApiClient), [adminApiClient]);
 
   if (isAdminRoute()) {
     if (!session || session.user.accountType !== 'admin') {
@@ -117,7 +118,12 @@ function AuthGate(props: AppProps) {
     }
     return (
       <Suspense fallback={<RouteFallback />}>
-        <AdminConsole adminApi={adminApi} mediaApi={adminMediaApi} adminEmail={session.user.email} />
+        <AdminConsole
+          adminApi={adminApi}
+          mediaApi={adminMediaApi}
+          mailApi={adminMailApi}
+          adminEmail={session.user.email}
+        />
       </Suspense>
     );
   }
@@ -427,7 +433,7 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   if (isAdminRoute()) {
     return (
       <Suspense fallback={<RouteFallback />}>
-        <AdminConsole adminApi={adminApi} adminEmail={session?.user.email} />
+        <AdminConsole adminApi={adminApi} mediaApi={mediaApi} mailApi={mailApi} adminEmail={session?.user.email} />
       </Suspense>
     );
   }
@@ -1034,13 +1040,19 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
           </div>
         ) : null}
 
-        {!adminMode ? (
-          <div className="auth-oauth">
-            <span className="auth-oauth-label">{t('auth.oauth.other')}</span>
-            <OAuthButton href="/auth/google/start" label={t('auth.oauth.google')} provider="google" />
-            <OAuthButton href="/auth/github/start" label={t('auth.oauth.github')} provider="github" />
-          </div>
-        ) : null}
+        <div className="auth-oauth">
+          <span className="auth-oauth-label">{t('auth.oauth.other')}</span>
+          <OAuthButton
+            href={adminMode ? adminOAuthStartHref('google') : '/auth/google/start'}
+            label={t('auth.oauth.google')}
+            provider="google"
+          />
+          <OAuthButton
+            href={adminMode ? adminOAuthStartHref('github') : '/auth/github/start'}
+            label={t('auth.oauth.github')}
+            provider="github"
+          />
+        </div>
 
         {!adminMode ? (
           <div className="auth-switch">
@@ -1190,8 +1202,12 @@ function isGitHubCompleteRoute() {
 
 function isAdminRoute() {
   const { hostname, pathname } = window.location;
-  const adminHosts = new Set(['ms.agenticim.xyz', 'ms.agtim.xyz', 'admin.agtim.xyz']);
-  return adminHosts.has(hostname) || pathname === '/admin' || pathname.startsWith('/admin/');
+  const adminHosts = new Set(['console.agtim.io']);
+  return adminHosts.has(hostname.toLowerCase()) || pathname === '/admin' || pathname.startsWith('/admin/');
+}
+
+function adminOAuthStartHref(provider: 'google' | 'github') {
+  return `/auth/${provider}/start?return_to=${encodeURIComponent(window.location.origin)}`;
 }
 
 function readOrganizationContext(): OrganizationContext | null {

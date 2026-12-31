@@ -455,7 +455,7 @@ describe('Auth flow', () => {
   });
 
   it('requires login at the management system host root before loading admin APIs', async () => {
-    setTestLocation('https://ms.agenticim.xyz/');
+    setTestLocation('https://console.agtim.io/');
 
     render(<App />);
 
@@ -465,8 +465,51 @@ describe('Auth flow', () => {
     expect(fetchMock).not.toHaveBeenCalledWith('/admin/dashboard', expect.anything());
   });
 
-  it('does not use the deprecated admin host as an in-app admin route', () => {
-    setTestLocation('https://admin.agenticim.xyz/');
+  it('shows Google/GitHub admin login with console return_to and keeps the admin gate', () => {
+    setTestLocation('https://console.agtim.io/');
+
+    render(<App />);
+
+    expect(screen.getByRole('heading', { name: '登录 Agents IM Admin' })).toBeInTheDocument();
+    const returnTo = encodeURIComponent('https://console.agtim.io');
+    expect(screen.getByRole('link', { name: '使用 Google 登录' })).toHaveAttribute(
+      'href',
+      `/auth/google/start?return_to=${returnTo}`,
+    );
+    expect(screen.getByRole('link', { name: '使用 GitHub 登录' })).toHaveAttribute(
+      'href',
+      `/auth/github/start?return_to=${returnTo}`,
+    );
+    expect(screen.queryByRole('button', { name: '注册账号' })).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalledWith('/admin/dashboard', expect.anything());
+  });
+
+  it('keeps the admin-only gate for non-admin sessions on the console host', () => {
+    setTestLocation('https://console.agtim.io/');
+    storeSession({
+      user: {
+        userId: '1001',
+        email: 'alice@example.test',
+        displayName: 'Alice',
+        accountType: 'user',
+      },
+    });
+
+    render(<App />);
+
+    expect(screen.getByRole('heading', { name: '登录 Agents IM Admin' })).toBeInTheDocument();
+    expect(screen.getByText('请使用管理员账号登录管理后台')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Agents IM Admin' })).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalledWith('/admin/dashboard', expect.anything());
+  });
+
+  it.each([
+    'ms.agenticim.xyz',
+    'ms.agtim.xyz',
+    'admin.agtim.xyz',
+    'admin.agenticim.xyz',
+  ])('does not use the retired host %s as an in-app admin route', (host) => {
+    setTestLocation(`https://${host}/`);
 
     render(<App />);
 
@@ -476,7 +519,7 @@ describe('Auth flow', () => {
   });
 
   it('renders the isolated admin console for the management system host root', async () => {
-    setTestLocation('https://ms.agenticim.xyz/');
+    setTestLocation('https://console.agtim.io/');
     storeSession({
       user: {
         userId: '9001',
@@ -526,7 +569,7 @@ describe('Auth flow', () => {
     // 管理台导航/标题已 i18n；该用例断言英文文案，显式固定 en-US。
     setLocale('en-US');
     const user = userEvent.setup();
-    setTestLocation('https://ms.agenticim.xyz/');
+    setTestLocation('https://console.agtim.io/');
     storeSession({
       user: {
         userId: '9001',

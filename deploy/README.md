@@ -80,22 +80,23 @@ EXTERNAL_MIDDLEWARE=1 ADMIN_BOOTSTRAP_EMAIL='admin@example.com' ./scripts/bootst
 - Agent Mail REST：`https://agtim.io/api/mail/v1`
 - OAuth issuer：`https://agtim.io`；protected resource metadata：`https://agtim.io/.well-known/oauth-protected-resource`
 - 旧 MCP host `mcp.agtim.xyz` 已退役（不再配置 TLS/路由）
-- Management System：`https://ms.agenticim.xyz/`
-- Grafana：`https://grafana.agenticim.xyz/`（仅 Loki 日志查询）
-- 日志入口：`https://ms.agenticim.xyz/observability/logs`（302 到 Grafana Explore）
+- Management System（Agent Mail 管理台也在此）：`https://console.agtim.io/`（issue #743；旧 `ms.agenticim.xyz`、`ms.agtim.xyz`、`admin.agtim.xyz`、`admin.agenticim.xyz` 已退役）
+- Grafana / 日志入口：旧 `ms.agenticim.xyz` 观测入口已随 #743 退役；日志仅保留集群内 Loki/Alloy（见 `deploy/k8s/observability-logs.yaml`），不提供公网 host
 - RustFS Console：`https://rustfs.agenticim.xyz/rustfs/console/`（集群内 RustFS 保留时；迁 COS 后该入口可删除）
 
-Ingress 路由要点（issue #719）：
+Ingress 路由要点（issue #719、#743）：
 
 路由事实源是 `deploy/k8s/ingress.yaml`、`ingress-agtim.yaml`、`ingress-mcp-agtim.yaml`、
 `api-host-prod.yaml`、`ingress-legacy-redirect.yaml` 与 `ingress-mail-agtim-io.yaml`；下列内容只作排查入口概览。
 
 - 所有公网 HTTP 入口必须永久跳转到 HTTPS，并对浏览器响应 HSTS。浏览器 WebSocket 使用 query token，禁止让用户页面停留在 `http://agtim.io` 后生成明文 `ws://agtim.io/ws?token=[REDACTED]`。
 - `agtim.io`：`/` -> `web`；`/ws` -> `msg-gateway`；`/mcp`、`/api/mail/v1`、`/.well-known/oauth-protected-resource` -> `mcp-gateway`；`/internal/inbound` -> `mailbox`；`/oauth`、`/.well-known/oauth-authorization-server`、`/auth/{google,github}/*` -> `oauth`；其余 `/auth`、`/me`、`/users`、`/friends`、`/groups`、`/messages`、`/conversations`、`/organizations`、`/media`、`/admin/*`、`/healthz`、`/readyz`、`/features` -> `api-gateway`；`/credit` -> `credit`。
+- `console.agtim.io`（管理员后台）：复用 `ingress-agtim.yaml` 中 `agtim.io` 的完整 web 路由集（SPA、`/auth/*`、OAuth、`/admin/*`、`/ws` 等），TLS 为 `console-agtim-io-tls`；`/api` 走 `api-host-prod.yaml` 的 `strip-api`，OAuth `return_to` allowlist 包含 `https://console.agtim.io`。
 - `agtim.io/api`（`strip-api` 中间件）-> `api-gateway`；`/api/credit` -> `credit`；`/payment-api` -> `payment-bff`。
+- `console.agtim.io/api`（`strip-api` 中间件）-> `api-gateway`；`/api/credit` -> `credit`。
 - `mail.agtim.io`：`/` -> `web`（mail SPA）、`/api` -> `api-gateway`、`/api/mailpay` -> `mailpay`（保留不变）。
 - 旧 web host `agtim.xyz` / `www.agtim.xyz` / `agenticim.xyz` / `www.agenticim.xyz`：ingress 全部落到 `web`，由 nginx Host 分支返回 `301 https://agtim.io$request_uri`；TLS 证书继续由 cert-manager 维护。
-- 管理/旧 admin host（`ms.agtim.xyz`、`ms.agenticim.xyz`、`admin.agtim.xyz`、`admin.agenticim.xyz`、`api.agtim.xyz`、`uat.agtim.xyz`）保持原有入口。
+- 旧管理 admin host（`ms.agtim.xyz`、`ms.agenticim.xyz`、`admin.agtim.xyz`、`admin.agenticim.xyz`）已退役（ingress/TLS 均删除）；`api.agtim.xyz`、`uat.agtim.xyz` 保持原有入口。
 
 Observability：
 

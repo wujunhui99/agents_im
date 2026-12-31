@@ -502,3 +502,59 @@ func TestMailboxFreeQuotaMigrationBumpsTwoToThreeIdempotently(t *testing.T) {
 		}
 	}
 }
+
+// 053 narrows mailboxes_prefix_not_reserved to allow ONLY the exact
+// operator-provisioned admin@agenticim.xyz address (issue #743) while keeping
+// every other reserved prefix/domain blocked. Service-side validation is not
+// relaxed.
+func TestMailboxAdminReservedExceptionMigrationIsNarrowAndIdempotent(t *testing.T) {
+	migration := readMigration(t, "053_mailbox_admin_reserved_exception.sql")
+	lower := strings.ToLower(migration)
+
+	dropConstraint := regexp.MustCompile(`(?is)alter\s+table\s+mail\.mailboxes\s+drop\s+constraint\s+if\s+exists\s+mailboxes_prefix_not_reserved`)
+	if !dropConstraint.MatchString(migration) {
+		t.Fatal("migration 053 must drop mailboxes_prefix_not_reserved idempotently")
+	}
+	addConstraint := regexp.MustCompile(`(?is)alter\s+table\s+mail\.mailboxes\s+add\s+constraint\s+mailboxes_prefix_not_reserved\s+check\s*\(`)
+	if !addConstraint.MatchString(migration) {
+		t.Fatal("migration 053 must re-add the mailboxes_prefix_not_reserved check constraint")
+	}
+
+	// Every reserved prefix from 044 must remain blocked in the narrowed check.
+	original := strings.ToLower(readMigration(t, "044_mailbox.sql"))
+	reservedBlock := regexp.MustCompile(`(?is)mailboxes_prefix_not_reserved\s+check\s*\(\s*prefix\s+not\s+in\s*\((.*?)\)\s*\)`).FindStringSubmatch(original)
+	if len(reservedBlock) != 2 {
+		t.Fatal("could not parse reserved prefix list from migration 044")
+	}
+	for _, match := range regexp.MustCompile(`'([^']+)'`).FindAllStringSubmatch(reservedBlock[1], -1) {
+		prefix := match[1]
+		if !strings.Contains(lower, "'"+prefix+"'") {
+			t.Fatalf("migration 053 dropped reserved prefix %q from the check constraint", prefix)
+		}
+	}
+
+	// The exception must be limited to prefix=admin AND domain=agenticim.xyz.
+	exception := regexp.MustCompile(`(?is)\(\s*prefix\s*=\s*'admin'\s+and\s+domain\s*=\s*'agenticim\.xyz'\s*\)`)
+	if !exception.MatchString(migration) {
+		t.Fatal("migration 053 must allow only prefix='admin' with domain='agenticim.xyz'")
+	}
+	if regexp.MustCompile(`(?is)\(\s*domain\s*=\s*'agenticim\.xyz'\s*\)`).MatchString(migration) ||
+		regexp.MustCompile(`(?is)\(\s*prefix\s*=\s*'admin'\s*\)`).MatchString(migration) {
+		t.Fatal("migration 053 exception must require both prefix='admin' and domain='agenticim.xyz'")
+	}
+	for _, forbidden := range []string{
+		"drop table",
+		"drop column",
+		"delete from",
+		"truncate",
+		"update mail.mailboxes",
+	} {
+		if strings.Contains(lower, forbidden) {
+			t.Fatalf("migration 053 must not contain %q", forbidden)
+		}
+	}
+	if !strings.Contains(lower, "comment on constraint mailboxes_prefix_not_reserved on mail.mailboxes") ||
+		!strings.Contains(lower, "admin@agenticim.xyz") {
+		t.Fatal("migration 053 must document the exact operator-provisioned exception on the constraint")
+	}
+}
