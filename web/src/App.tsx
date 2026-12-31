@@ -222,7 +222,22 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   const groupsApi = useMemo(() => createGroupsApi(authedApiClient), [authedApiClient]);
   const organizationsApi = useMemo(() => createOrganizationsApi(authedApiClient), [authedApiClient]);
   const creditApi = useMemo(() => createCreditApi(authedApiClient), [authedApiClient]);
-  const subscriptionApi = useMemo(() => createSubscriptionApi(authedApiClient), [authedApiClient]);
+  const subscriptionApiClient = useMemo(
+    () =>
+      createApiClient({
+        // Subscription BFF routes live behind the same-origin /api ingress
+        // (Traefik strips /api before api-gateway). Without this base the
+        // browser requests /subscription and nginx answers with the SPA HTML.
+        baseUrl: '/api',
+        getToken: () => session?.token,
+        onAuthFailure: handleAuthFailure,
+      }),
+    [handleAuthFailure, session?.token],
+  );
+  const subscriptionApi = useMemo(
+    () => createSubscriptionApi(subscriptionApiClient),
+    [subscriptionApiClient],
+  );
   const myAgentsApi = useMemo(() => createMyAgentsApi(authedApiClient), [authedApiClient]);
   const creditTopUp = useCreditTopUp({ profile: currentUser });
   const activeWebSocketToken = webSocketToken ?? session?.token;
