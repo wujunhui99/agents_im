@@ -180,10 +180,14 @@ export function AuthPage() {
           <figure className="auth__postcard" aria-hidden="true">
             <img
               src="/agent-mail-hero.webp"
+              srcSet="/agent-mail-hero-256.webp 256w, /agent-mail-hero-512.webp 512w, /agent-mail-hero.webp 1024w"
+              sizes="(max-width: 640px) 0px, 122px"
               alt=""
               width={1024}
               height={1024}
               decoding="async"
+              loading="lazy"
+              fetchPriority="low"
             />
           </figure>
         </section>

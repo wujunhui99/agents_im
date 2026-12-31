@@ -64,7 +64,7 @@
 .inbox-head__meta p {
   margin-top: 2px;
   color: var(--mail-muted);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.3;
 }
 
@@ -232,7 +232,7 @@
   flex: none;
   color: var(--mail-faint);
   font-family: var(--mail-font-mono);
-  font-size: 10.5px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -262,7 +262,7 @@
   align-items: center;
   gap: 4px;
   color: var(--mail-muted);
-  font-size: 10.5px;
+  font-size: 12px;
 }
 
 .message-item--unread .message-item__sender {
@@ -355,7 +355,7 @@
 
 .mail__from-address {
   color: var(--mail-muted);
-  font-size: 11.5px;
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
 
@@ -373,7 +373,7 @@
   flex: none;
   color: var(--mail-faint);
   font-family: var(--mail-font-mono);
-  font-size: 9.5px;
+  font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -387,7 +387,7 @@
   flex: none;
   color: var(--mail-muted);
   font-family: var(--mail-font-mono);
-  font-size: 10.5px;
+  font-size: 12px;
   line-height: 1.5;
   white-space: nowrap;
 }
@@ -409,7 +409,7 @@
 .mail__section-title span {
   color: var(--mail-faint);
   font-family: var(--mail-font-mono);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -462,7 +462,7 @@
 
 .attachment-chip__meta {
   color: var(--mail-muted);
-  font-size: 9.5px;
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
 
