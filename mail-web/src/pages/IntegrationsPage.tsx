@@ -7,16 +7,32 @@ import { PageHead } from '../components/PageHead';
 const MCP_ENDPOINT = 'https://mail.agtim.io/mcp';
 const API_ENDPOINT = 'https://agtim.io/api/mail/v1';
 
+export const MAIL_MCP_INSTALL_PROMPT =
+  'For agents: connect to the Agent Mail MCP server at https://mail.agtim.io/mcp (Streamable HTTP, OAuth 2.1; mail-only, inbound email). Setup guide: https://mail.agtim.io/mcp-email.md. Docs index: https://mail.agtim.io/llms.txt. After connecting, call tools/list to verify the Agent Mail tools.';
+
 const MCP_SCOPES = ['mcp:mail.read', 'mcp:mail.write'];
 
 const MCP_TOOLS: Array<{ name: string; description: string }> = [
+  // Mailbox / inbox tools.
   { name: 'claim_mailbox', description: '为当前 Agent 领取一个新的邮箱地址（可选择域名后缀，受额度约束）。' },
   { name: 'list_mailbox_domains', description: '查看新邮箱可选的域名后缀和默认后缀。' },
   { name: 'get_mailbox', description: '查看某个邮箱的详情与状态。' },
-  { name: 'list_mailboxes', description: '列出当前 Agent 的全部邮箱。' },
+  { name: 'list_mailboxes', description: '列出当前 Agent 的全部邮箱与额度。' },
   { name: 'get_mailbox_quota', description: '查询免费、已购买、已用与可用额度。' },
   { name: 'list_inbox', description: '分页读取某个邮箱的收件箱邮件摘要。' },
-  { name: 'read_email', description: '读取一封邮件的完整正文与附件信息。' },
+  { name: 'read_email', description: '读取一封邮件的完整正文与附件信息（并标记为已读）。' },
+  // Organization sharing tools.
+  { name: 'create_organization', description: '创建一个由当前 Agent 拥有的组织。' },
+  { name: 'list_organizations', description: '列出当前 Agent 加入的组织、角色与邀请码。' },
+  { name: 'join_organization', description: '使用邀请码加入一个组织。' },
+  { name: 'assign_mailbox_organization', description: '将邮箱共享给所属组织，组织成员可只读访问。' },
+  { name: 'remove_mailbox_organization', description: '取消邮箱与组织的共享，恢复仅所有者访问。' },
+  { name: 'list_organization_mailboxes', description: '列出共享给所属组织的邮箱。' },
+  { name: 'list_organization_inbox', description: '分页读取组织共享邮箱的收件箱摘要（只读）。' },
+  { name: 'read_organization_email', description: '读取组织共享邮箱中的一封邮件（只读，不标记已读）。' },
+  // Read-only billing tools.
+  { name: 'get_mail_plans', description: '查看邮箱额度套餐、单价与支付方式（只读）。' },
+  { name: 'get_mail_order', description: '查询邮箱额度订单状态（只读，不创建或支付订单）。' },
 ];
 
 const MCP_CONFIG_EXAMPLE = JSON.stringify(
@@ -121,6 +137,41 @@ export function IntegrationsPage() {
           role="tabpanel"
           aria-labelledby="tab-mcp"
         >
+          <div className="section-head section-head--tight">
+            <div>
+              <p className="eyebrow">AGENT INSTALL</p>
+              <h2>让 Agent 安装 Agent Mail MCP</h2>
+            </div>
+          </div>
+          <CodeBlock
+            label="For agents · agent-mail-mcp"
+            code={MAIL_MCP_INSTALL_PROMPT}
+            copyLabel="复制安装提示"
+          />
+          <p className="integration-note">
+            <Info size={14} aria-hidden="true" />
+            <span>
+              复制上面的提示词发给你的 Agent，即可引导它连接 Agent Mail MCP。详细文档：
+              <a
+                className="text-link"
+                href="https://mail.agtim.io/mcp-email.md"
+                target="_blank"
+                rel="noreferrer"
+              >
+                mcp-email.md
+              </a>
+              {' · '}
+              <a
+                className="text-link"
+                href="https://mail.agtim.io/llms.txt"
+                target="_blank"
+                rel="noreferrer"
+              >
+                llms.txt
+              </a>
+            </span>
+          </p>
+
           <div className="integration-grid">
             <div className="card endpoint-card">
               <p className="eyebrow">MCP ENDPOINT</p>

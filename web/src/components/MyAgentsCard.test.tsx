@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
 import type { MyAgentsApi, MyAgentsResponse } from '../api/myAgents';
 import { I18nProvider } from '../i18n';
+import { AGENTS_IM_MCP_INSTALL_PROMPT } from './AgentInstallPrompt';
 import { MyAgentsCard } from './MyAgentsCard';
 
 const response: MyAgentsResponse = {
@@ -68,7 +69,13 @@ describe('MyAgentsCard', () => {
     expect(listMyAgents).toHaveBeenCalledTimes(2);
   });
 
-  it('shows an empty state when the owner has no agents', async () => {
+  it('shows an empty state with the install prompt CTA when the owner has no agents', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
     const api: MyAgentsApi = {
       listMyAgents: vi.fn(async () => ({ agents: [], quota: { used: 0, limit: 3, remaining: 3 } })),
       renameAgent: vi.fn(),
@@ -78,6 +85,41 @@ describe('MyAgentsCard', () => {
 
     expect(await screen.findByText('还没有归属于你的 Agent')).toBeInTheDocument();
     expect(screen.getByText('已使用 0/3')).toBeInTheDocument();
+    expect(screen.getByText(AGENTS_IM_MCP_INSTALL_PROMPT)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '查看安装提示' })).toHaveAttribute(
+      'href',
+      '#agent-install-prompt',
+    );
+
+    await user.click(screen.getByRole('button', { name: '复制安装提示' }));
+    expect(writeText).toHaveBeenCalledWith(AGENTS_IM_MCP_INSTALL_PROMPT);
+    expect(await screen.findByText('已复制')).toBeInTheDocument();
+  });
+
+  it('localizes the install prompt labels while keeping the prompt canonical', async () => {
+    const api: MyAgentsApi = {
+      listMyAgents: vi.fn(async () => response),
+      renameAgent: vi.fn(),
+      updateAgentCard: vi.fn(),
+    };
+    render(
+      <I18nProvider initialLocale="en-US">
+        <MyAgentsCard api={api} />
+      </I18nProvider>,
+    );
+    await screen.findByText('Claude Code');
+
+    expect(screen.getByText('Install with your Agent')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy install prompt' })).toBeInTheDocument();
+    expect(screen.getByText(AGENTS_IM_MCP_INSTALL_PROMPT)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Setup guide' })).toHaveAttribute(
+      'href',
+      'https://agtim.io/skill.md',
+    );
+    expect(screen.getByRole('link', { name: 'Docs index' })).toHaveAttribute(
+      'href',
+      'https://agtim.io/llms.txt',
+    );
   });
 
   it('renames an agent inline and updates the list', async () => {

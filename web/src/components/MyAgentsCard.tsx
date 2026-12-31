@@ -10,6 +10,7 @@ import {
 } from '../api/myAgents';
 import { readStoredSession } from '../auth/session';
 import { useI18n } from '../i18n';
+import { AgentInstallPrompt } from './AgentInstallPrompt';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
 import { EmptyState, ErrorState } from './ui/ErrorState';
@@ -276,6 +277,11 @@ export function MyAgentsCard({ api }: MyAgentsCardProps) {
           title={t('me.agents.empty')}
           description={t('me.agents.emptyHelper')}
           icon={<Bot size={26} />}
+          action={
+            <a className="md-button md-button-tonal md-button-small" href="#agent-install-prompt">
+              {t('me.agents.installPrompt.emptyCta')}
+            </a>
+          }
         />
       ) : (
         <ul className="my-agents-list" aria-label={t('me.agents.listAria')}>
@@ -432,6 +438,8 @@ export function MyAgentsCard({ api }: MyAgentsCardProps) {
           })}
         </ul>
       )}
+
+      <AgentInstallPrompt />
     </Card>
   );
 }
