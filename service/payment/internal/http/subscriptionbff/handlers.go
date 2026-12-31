@@ -12,7 +12,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/ctxuser"
 	"github.com/wujunhui99/agents_im/pkg/response"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
-	agentownersv1 "github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
+	agentownersv1 "github.com/wujunhui99/agents_im/service/auth/agentownersv1"
 	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"
 	"google.golang.org/grpc/status"
 )

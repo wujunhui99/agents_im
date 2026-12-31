@@ -17,8 +17,8 @@ import (
 
 	"github.com/zeromicro/go-zero/zrpc"
 
-	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
+	"github.com/wujunhui99/agents_im/service/auth/agentownersv1"
+	"github.com/wujunhui99/agents_im/service/auth/userclient"
 )
 
 const (

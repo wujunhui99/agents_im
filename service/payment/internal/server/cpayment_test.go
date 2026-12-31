@@ -14,8 +14,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
+	"github.com/wujunhui99/agents_im/service/auth/agentownersv1"
+	"github.com/wujunhui99/agents_im/service/auth/userclient"
 	subscriptionbff "github.com/wujunhui99/agents_im/service/payment/internal/http/subscriptionbff"
 	mailpayhttp "github.com/wujunhui99/agents_im/service/payment/internal/mailpay/httpapi"
 	subscriptionhttp "github.com/wujunhui99/agents_im/service/payment/internal/subscription/httpapi"

@@ -124,6 +124,8 @@ spec:
               value: "9095"
             - name: PAYMENT_CREDIT_GRPC_TARGET
               value: "credit:9099"
+            - name: IDENTITY_RPC_ENDPOINT
+              value: "auth:9090"
             - name: PAYMENT_PUBLIC_BASE_PATH
               value: "/c/payment"
             - name: CORS_ORIGIN
