@@ -74,8 +74,7 @@ data:
   AGENT_OWNER_FREE_QUOTA: "3"
   PASSKEY_RESIDENT_KEY: "preferred"
   # Account subscriptions (issue #767): non-secret subscription service config.
-  # Product IDs are placeholders and must be replaced with the Creem "Agent IM"
-  # store's recurring/monthly product IDs before deploying; the API key and
+  # Product IDs point at the Creem "Agent IM" store's recurring/monthly products; the API key and
   # webhook secret live in the subscription-prod Secret, and the shared
   # IDENTITY_INTERNAL_TOKEN / SUBSCRIPTION_INTERNAL_TOKEN / MAILBOX_GRANT_TOKEN
   # keys live in agents-im-secrets.
@@ -85,7 +84,9 @@ data:
   SUBSCRIPTION_RECONCILE_INTERVAL: "60s"
   CREEM_API_BASE_URL: "https://api.creem.io"
   CREEM_ENV: "production"
-  SUBSCRIPTION_PRODUCT_STARTER: "prod_replace_with_agent_im_starter_product_id"
-  SUBSCRIPTION_PRODUCT_PLUS: "prod_replace_with_agent_im_plus_product_id"
-  SUBSCRIPTION_PRODUCT_PRO: "prod_replace_with_agent_im_pro_product_id"
-  SUBSCRIPTION_PRODUCT_MAX: "prod_replace_with_agent_im_max_product_id"
+  SUBSCRIPTION_PRODUCT_STARTER: "prod_gVMJ9jW7LVC492qMh2esj"
+  SUBSCRIPTION_PRODUCT_PLUS: "prod_GAf1DfO59zSkuQv9Ms1uo"
+  SUBSCRIPTION_PRODUCT_PRO: "prod_3bQqSqLllWw3295Pg9lfYX"
+  SUBSCRIPTION_PRODUCT_MAX: "prod_3cgffN6wDQBjFKl4ewkYbv"
+  # api-gateway BFF calls the internal subscription service (envFrom this ConfigMap).
+  SUBSCRIPTION_URL: "http://subscription:8792"

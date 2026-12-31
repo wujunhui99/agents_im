@@ -33,14 +33,23 @@ func TestPostgresAuditAndRevocation(t *testing.T) {
 
 	uniq := time.Now().UnixNano()
 	accountID := fmt.Sprintf("it-mcp-%d", uniq)
+	ownerID := fmt.Sprintf("it-mcp-owner-%d", uniq)
 	clientID := fmt.Sprintf("agt_%022d", uniq%1_000_000_000_000_000_000)
 	email := fmt.Sprintf("it-mcp-%d@example.test", uniq)
+	ownerEmail := fmt.Sprintf("it-mcp-owner-%d@example.test", uniq)
 	tokenHash := fmt.Sprintf("it-mcp-token-%d", uniq)
 
 	t.Cleanup(func() {
 		_, _ = db.ExecContext(context.Background(), `delete from mcp_tool_calls where account_id = $1`, clientID)
+		_, _ = db.ExecContext(context.Background(), `delete from agent_owners where agent_account_id = $1`, accountID)
 		_, _ = db.ExecContext(context.Background(), `delete from accounts where account_id = $1`, accountID)
+		_, _ = db.ExecContext(context.Background(), `delete from accounts where account_id = $1`, ownerID)
 	})
+	if _, err := db.ExecContext(ctx, `
+insert into accounts (account_id, account_type, email_normalized, email_verified_at, public_id)
+values ($1, 1, $2, now(), $3)`, ownerID, ownerEmail, fmt.Sprintf("hum_%022d", uniq%1_000_000_000_000_000_000)); err != nil {
+		t.Fatalf("seed owner account: %v", err)
+	}
 	if _, err := db.ExecContext(ctx, `
 insert into accounts (account_id, account_type, email_normalized, email_verified_at, public_id)
 values ($1, 2, $2, now(), $3)`, accountID, email, clientID); err != nil {
@@ -72,6 +81,26 @@ values ($1, 'access', $2, $3, 'mcp:message.write', 'https://mcp.example', now() 
 	active, err := st.IsAccessTokenActive(ctx, tokenHash)
 	if err != nil || !active {
 		t.Fatalf("access token active = %v err=%v", active, err)
+	}
+	if _, err := db.ExecContext(ctx, `
+insert into agent_owners (agent_account_id, owner_account_id) values ($1, $2)`, accountID, ownerID); err != nil {
+		t.Fatalf("seed agent owner: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `
+update agent_owners set suspended_at = now() where agent_account_id = $1`, accountID); err != nil {
+		t.Fatalf("suspend agent: %v", err)
+	}
+	active, err = st.IsAccessTokenActive(ctx, tokenHash)
+	if err != nil || active {
+		t.Fatalf("suspended agent token active = %v err=%v", active, err)
+	}
+	if _, err := db.ExecContext(ctx, `
+update agent_owners set suspended_at = null where agent_account_id = $1`, accountID); err != nil {
+		t.Fatalf("unsuspend agent: %v", err)
+	}
+	active, err = st.IsAccessTokenActive(ctx, tokenHash)
+	if err != nil || !active {
+		t.Fatalf("unsuspended agent token active = %v err=%v", active, err)
 	}
 	if _, err := db.ExecContext(ctx, `update oauth_tokens set revoked_at = now() where token_hash = $1`, tokenHash); err != nil {
 		t.Fatalf("revoke: %v", err)
