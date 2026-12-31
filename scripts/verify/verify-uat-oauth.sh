@@ -54,17 +54,15 @@ for rule in rules:
         routes[path.get("path")] = (path.get("pathType"), backend.get("name"), port)
 
 expected = {
-    "/auth/google/start": ("Exact", "auth-uat", 8089),
-    "/auth/google/callback": ("Exact", "auth-uat", 8089),
-    "/auth/google/exchange": ("Exact", "auth-uat", 8089),
-    "/auth/google/complete": ("Prefix", "web-uat", 80),
-    "/auth/github/start": ("Exact", "auth-uat", 8089),
-    "/auth/github/callback": ("Exact", "auth-uat", 8089),
-    "/auth/github/exchange": ("Exact", "auth-uat", 8089),
-    "/auth/github/complete": ("Prefix", "web-uat", 80),
-    "/auth": ("Prefix", "api-gateway-uat", 8080),
-    "/credit": ("Prefix", "credit-uat", 8092),
+    "/c/auth/google/complete": ("Prefix", "web-uat", 80),
+    "/c/auth/github/complete": ("Prefix", "web-uat", 80),
+    "/c": ("Prefix", "api-gateway-uat", 8080),
+    "/agent/auth": ("Prefix", "api-gateway-uat", 8080),
+    "/agent/credentials": ("Prefix", "api-gateway-uat", 8080),
+    "/agent/messages": ("Prefix", "api-gateway-uat", 8080),
     "/ws": ("Prefix", "msg-gateway-uat", 8084),
+    "/.well-known/oauth-authorization-server": ("Exact", "auth-uat", 8089),
+    "/.well-known/oauth-protected-resource": ("Exact", "auth-uat", 8089),
     "/": ("Prefix", "web-uat", 80),
 }
 for path, want in expected.items():
@@ -82,7 +80,7 @@ for manifest in glob.glob("deploy/k8s/*.yaml"):
         for rule in doc.get("spec", {}).get("rules") or []:
             for path in (rule.get("http") or {}).get("paths") or []:
                 service = ((path.get("backend") or {}).get("service") or {}).get("name") or ""
-                if str(path.get("path", "")).endswith("/complete") and service.startswith("oauth"):
+                if str(path.get("path", "")).endswith("/complete") and not service.startswith("web"):
                     fail(f"{manifest}: {path.get('path')} must go to web, not {service}")
 
 # A second Ingress with the same name would replace this one when
@@ -119,7 +117,7 @@ for doc in uat_docs:
         if env.get("AGENTS_IM_ENV") != "uat":
             fail(f"{name}: AGENTS_IM_ENV = {env.get('AGENTS_IM_ENV')!r}, want 'uat'")
         session_owners.add(name)
-for required in ("auth-uat", "auth-uat"):
+for required in ("auth-uat",):
     if required not in session_owners:
         fail(f"{required} must declare AGENTS_IM_ENV=uat and REDIS_DB=1")
 
@@ -140,10 +138,10 @@ for item in ((oauth.get("spec", {}).get("template", {}).get("spec", {}) or {}).g
 uat_expected = {
     "AGENTS_IM_ENV": "uat",
     "REDIS_DB": "1",
-    "GOOGLE_REDIRECT_URL": "https://uat.agtim.xyz/auth/google/callback",
-    "GOOGLE_COMPLETE_URL": "https://uat.agtim.xyz/auth/google/complete",
-    "GITHUB_REDIRECT_URL": "https://uat.agtim.xyz/auth/github/callback",
-    "GITHUB_COMPLETE_URL": "https://uat.agtim.xyz/auth/github/complete",
+    "GOOGLE_REDIRECT_URL": "https://uat.agtim.xyz/c/auth/google/complete",
+    "GOOGLE_COMPLETE_URL": "https://uat.agtim.xyz/c/auth/google/complete",
+    "GITHUB_REDIRECT_URL": "https://uat.agtim.xyz/c/auth/github/complete",
+    "GITHUB_COMPLETE_URL": "https://uat.agtim.xyz/c/auth/github/complete",
     # UAT is not a .agtim.io subdomain: keep host-only cookies and no mail return.
     "SSO_COOKIE_DOMAIN": "",
     "MAIL_WEB_BASE_URL": "",
@@ -159,9 +157,9 @@ for key, want in uat_expected.items():
 # The shared configmap still carries the production defaults; UAT must override
 # every OAuth URL above, and production must never point at UAT.
 configmap = (load_all("deploy/k8s/configmap.yaml")[0].get("data") or {})
-if configmap.get("GOOGLE_REDIRECT_URL") != "https://agtim.io/auth/google/callback":
+if configmap.get("GOOGLE_REDIRECT_URL") != "https://agtim.io/c/auth/google/complete":
     fail("production configmap GOOGLE_REDIRECT_URL changed")
-if configmap.get("GOOGLE_COMPLETE_URL") != "https://agtim.io/auth/google/complete":
+if configmap.get("GOOGLE_COMPLETE_URL") != "https://agtim.io/c/auth/google/complete":
     fail("production configmap GOOGLE_COMPLETE_URL changed")
 for key, value in configmap.items():
     if isinstance(value, str) and "uat.agtim.xyz" in value:

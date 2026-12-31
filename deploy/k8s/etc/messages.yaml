@@ -193,3 +193,16 @@ Storage:
 # redis 后端时 /readyz 会 PING Redis。
 Probe:
   ListenOn: ""
+
+HTTPPort: 8094
+
+UserRPC:
+  Endpoints:
+    - auth:9090
+  Timeout: 5000
+MsgRPC:
+  Target: dns:///messages:9098
+  Timeout: 5000
+AdminRPC:
+  Target: dns:///admin:9097
+  Timeout: 5000

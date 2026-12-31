@@ -995,7 +995,7 @@ const file_agentsocial_v1_agentsocial_proto_rawDesc = "" +
 	"\x1dUpdateOrganizationAgentPolicy\x124.agentsocial.v1.UpdateOrganizationAgentPolicyRequest\x1a/.agentsocial.v1.OrganizationAgentPolicyResponse\x12w\n" +
 	"\x16ListOrganizationAgents\x12-.agentsocial.v1.ListOrganizationAgentsRequest\x1a..agentsocial.v1.ListOrganizationAgentsResponse\x12w\n" +
 	"\x16ListDiscoverableAgents\x12-.agentsocial.v1.ListDiscoverableAgentsRequest\x1a..agentsocial.v1.ListDiscoverableAgentsResponse\x12e\n" +
-	"\x10CanViewAgentCard\x12'.agentsocial.v1.CanViewAgentCardRequest\x1a(.agentsocial.v1.CanViewAgentCardResponseBPZNgithub.com/wujunhui99/agents_im/service/social/rpc/agentsocialv1;agentsocialv1b\x06proto3"
+	"\x10CanViewAgentCard\x12'.agentsocial.v1.CanViewAgentCardRequest\x1a(.agentsocial.v1.CanViewAgentCardResponseBPZNgithub.com/wujunhui99/agents_im/service/social/agentsocialv1;agentsocialv1b\x06proto3"
 
 var (
 	file_agentsocial_v1_agentsocial_proto_rawDescOnce sync.Once

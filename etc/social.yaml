@@ -14,3 +14,33 @@ Telemetry:
 Organization:
   DefaultMaxMembers: 200
   MaxMembersHardCap: 1000
+
+HTTPPort: 8093
+
+Friends:
+  FriendsRPC:
+    Endpoints:
+      - 127.0.0.1:9092
+    Timeout: 5000
+  UserRPC:
+    Endpoints:
+      - 127.0.0.1:9090
+    Timeout: 5000
+Groups:
+  GroupsRPC:
+    Endpoints:
+      - 127.0.0.1:9092
+    Timeout: 5000
+  UserRPC:
+    Endpoints:
+      - 127.0.0.1:9090
+    Timeout: 5000
+Organizations:
+  OrganizationsRPC:
+    Endpoints:
+      - 127.0.0.1:9092
+    Timeout: 5000
+  UserRPC:
+    Endpoints:
+      - 127.0.0.1:9090
+    Timeout: 5000

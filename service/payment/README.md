@@ -187,7 +187,7 @@ via `secretKeyRef` (or create one combined Secret with renamed keys):
 | `CREEM_*`, `WAFFO_*`, `ALIPAY_*` (bare) | existing top-up/payment ConfigMap/Secret |
 | `MAILPAY_INTERNAL_TOKEN`, `SUBSCRIPTION_INTERNAL_TOKEN`, `IDENTITY_INTERNAL_TOKEN`, `MAILBOX_GRANT_TOKEN`, `CREDIT_INTERNAL_TOKEN`, `DATABASE_URL` | `agents-im-secrets` |
 | `MAILBOX_INTERNAL_TOKEN` | mailbox internal read token for the subscription BFF (keep distinct from `MAILBOX_GRANT_TOKEN`) |
-| `IDENTITY_RPC_ENDPOINT` (or `AUTH_RPC_ENDPOINT`) | identity/auth RPC Service address, e.g. `identity-rpc:9090`; default `127.0.0.1:9090` |
+| `IDENTITY_RPC_ENDPOINT` (or `AUTH_RPC_ENDPOINT`) | identity/auth RPC Service address, e.g. `auth:9090`; default `127.0.0.1:9090` |
 | `SUBSCRIPTION_URL` | optional; leave empty to self-call `http://127.0.0.1:${PAYMENT_HTTP_PORT:-8788}` (do not keep the retired `http://subscription:8792`) |
 | `MAILBOX_URL`, `IDENTITY_INTERNAL_URL`, `SUBSCRIPTION_PUBLIC_BASE_URL`, `SUBSCRIPTION_PRODUCT_*`, `SUBSCRIPTION_RECONCILE_INTERVAL`, `MAILPAY_*` pricing/public URLs | ConfigMap / existing mailpay env |
 | `PAYMENT_HTTP_PORT` | `8788` (falls back to `PORT`, default 8788) |

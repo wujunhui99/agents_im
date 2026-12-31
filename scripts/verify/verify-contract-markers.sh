@@ -7,26 +7,9 @@ source "${SCRIPT_DIR}/lib.sh"
 cd "$(git rev-parse --show-toplevel)"
 
 # --- REST API route surface ---
-assert_present "-q" service/api-gateway/api/user.api -- \
-  "get /me" "patch /me" "post /users" "post /accounts" \
-  "get /users/exists" "get /accounts/exists" "get /users/:email" "get /accounts/:email"
-assert_present "-q" service/api-gateway/api/auth.api -- \
-  "post /auth/register" "post /auth/register/email-code" \
-  "post /auth/login/email-code" "post /auth/login/with-email-code" "post /auth/validate"
-assert_present "-q" service/api-gateway/api/friends.api -- \
-  "post /friends" "delete /friends/:user_id" "get /friends" "get /friends/:user_id"
-assert_present "-q" service/api-gateway/api/groups.api -- \
-  "post /groups" "get /groups/:group_id" "post /groups/:group_id/members" \
-  "delete /groups/:group_id/members/me" "get /groups/:group_id/members"
-assert_present "-q" service/api-gateway/api/organizations.api -- \
-  "post /organizations" "get /organizations" "post /organizations/join" \
-  "get /organizations/:org_id" "patch /organizations/:org_id" \
-  "post /organizations/:org_id/members" "get /organizations/:org_id/members" \
-  "delete /organizations/:org_id/members/:account_id" "post /organizations/:org_id/leave"
-assert_present "-q" service/api-gateway/api/msg.api -- \
-  "post /messages" "get /conversations/:conversation_id/messages" \
-  "get /conversations/seqs" "post /conversations/:conversation_id/read" \
-  "post /api/feedback"
+# Domain HTTP API contracts are asserted by each service's own embedded route table
+# and the edge gateway routes file (deploy/k8s/routes.yaml) instead of the retired
+# api-gateway *.api specs.
 
 # --- message ordering contract (schema + code + tests, backend & web) ---
 assert_present "-q" db/migrations/001_init_postgres.sql -- \
@@ -48,12 +31,12 @@ assert_present "-q" service/messages/internal/logic/roundtrip_integration_test.g
 # --- agent conversation hosting contract ---
 assert_present "-q" db/migrations/003_agent_conversation_hosting.sql service/messages/internal/model/messages_model.go -- \
   "message_origin" "agent_account_id" "trigger_server_msg_id" "agent_run_id" "allow_recursive_trigger"
-assert_present "-q" service/api-gateway/api/msg.api web/src/api/messages.ts web/src/models/messages.ts web/src/features/messages/MessagesPage.tsx -- \
+assert_present "-q" web/src/api/messages.ts web/src/models/messages.ts web/src/features/messages/MessagesPage.tsx -- \
   "messageOrigin" "agentAccountId" "triggerServerMsgId" "agentRunId" "allowRecursiveTrigger"
 # --- generated rpc/proto artifacts present and correct ---
 rpc_generated_servers=(
-  "service/auth/internal/user/server/userserver.go:UserServer"
-  "service/auth/internal/auth/server/authserver.go:AuthServer"
+  "service/auth/internal/rpc/user/server/userserver.go:UserServer"
+  "service/auth/internal/rpc/auth/server/authserver.go:AuthServer"
   "service/social/internal/friends/server/friendsserver.go:FriendsServer"
   "service/social/internal/groups/server/groupsserver.go:GroupsServer"
   "service/social/internal/organizations/server/organizationsserver.go:OrganizationsServer"
@@ -70,8 +53,8 @@ for server_spec in "${rpc_generated_servers[@]}"; do
 done
 
 rpc_generated_entrypoints=(
-  "service/auth/identity.go:RegisterUserServer"
-  "service/auth/identity.go:RegisterAuthServer"
+  "service/auth/internal/app/app.go:RegisterUserServer"
+  "service/auth/internal/app/app.go:RegisterAuthServer"
   "service/social/social.go:RegisterFriendsServer"
   "service/social/social.go:RegisterGroupsServer"
   "service/social/social.go:RegisterOrganizationsServer"
@@ -83,20 +66,12 @@ for entrypoint_spec in "${rpc_generated_entrypoints[@]}"; do
   rg -q "${entrypoint_spec##*:}" "${entrypoint_spec%%:*}"
 done
 
-# 所有域路由都在唯一的 api-gateway 进程里注册（原 8 个 *-api 已合并）。
-api_register_patterns=(
-  "service/api-gateway/http_routes.go:user.get_me"
-  "service/api-gateway/http_routes.go:auth.login_with_email_code"
-  "service/api-gateway/http_routes.go:friends.add_friend"
-  "service/api-gateway/http_routes.go:groups.create_group"
-  "service/api-gateway/http_routes.go:organizations.create_organization"
-  "service/api-gateway/http_routes.go:msg.send_message"
-  "service/api-gateway/http_routes.go:media.create_upload_intent"
-  "service/api-gateway/http_routes.go:admin.dashboard"
-)
-for entry_spec in "${api_register_patterns[@]}"; do
-  rg -q "${entry_spec##*:}" "${entry_spec%%:*}"
-done
+# 每个领域服务自己注册 /c/<domain> HTTP 路由；边缘网关只做反向代理。
+rg -q "friends.add_friend" service/social/routes.yaml
+rg -q "msg.send_message" service/messages/internal/http/routes.yaml
+rg -q "media.create_upload_intent" service/resource/internal/http/routes.yaml
+rg -q "admin.dashboard" service/admin/internal/httpapi/routes.yaml
+rg -q "mail.get_plans" service/mailbox/internal/http/mail/routes.yaml
 
 
 
@@ -139,9 +114,6 @@ rg -q "REDIS_ADDR is required.*skip|t\.Skip" pkg/presence/redis_integration_test
 
 # --- messaging event schema ---
 # --- JWT auth contract ---
-for file in service/api-gateway/api/user.api service/api-gateway/api/friends.api service/api-gateway/api/groups.api service/api-gateway/api/organizations.api service/api-gateway/api/msg.api service/api-gateway/api/media.api; do
-  rg -q "jwt:\s+Auth" "$file"
-done
 for file in service/api-gateway/etc/api-gateway.yaml service/msg-gateway/etc/msg-gateway.yaml etc/auth.yaml; do
   rg -q "AccessSecret" "$file"
   rg -q "AccessExpire" "$file"
@@ -150,18 +122,18 @@ rg -q "type JWTAuthConfig" pkg/config/config.go
 rg -q "AccessSecret" pkg/config/config.go service/auth/internal/config/config.go
 rg -q "AccessExpire" pkg/config/config.go service/auth/internal/config/config.go
 rg -q "user_id" pkg/ctxuser/user.go
-rg -q "ctxuser\.UserID" service/api-gateway/internal/http/msg/logic/msg
-rg -q "sender_id must match authenticated user" service/api-gateway/internal/http/msg/logic/msg/send_message_logic.go
+rg -q "ctxuser\.UserID" service/messages/internal/http/msg/logic/msg
+rg -q "sender_id must match authenticated user" service/messages/internal/http/msg/logic/msg/send_message_logic.go
 # JWT 鉴权契约由各 owner service 测试独立钉住（下方 service/msg/api + service/msg-gateway，
 # 及 service/auth/rpc auth_flow_test 的 Issue/ValidateToken）；legacy monolith tests/ HTTP helper 已退役（#620）。
 assert_present "-q" service/msg-gateway/internal/ws -- \
   "invalid token status"
-assert_present "-q" service/api-gateway/internal/http/msg/logic/msg -- \
+assert_present "-q" service/messages/internal/http/msg/logic/msg -- \
   "message sender did not use token user" "TestSendMessageUsesJWTUser" "TestSendMessageRejectsSenderMismatch"
 # auth-rpc 注册/登录直调下游 user-rpc（去 adapter，#563）；凭据数据层落 goctl model。
-rg -q "FindAuthByEmailAndKind" service/auth/internal/auth/logic
-rg -q "CreateUser" service/auth/internal/auth/logic
-rg -q "PasswordHash" service/auth/internal/auth/model/auth_credentials_model.go
+rg -q "FindAuthByEmailAndKind" service/auth/internal/rpc/auth/logic
+rg -q "CreateUser" service/auth/internal/rpc/auth/logic
+rg -q "PasswordHash" service/auth/internal/rpc/auth/model/auth_credentials_model.go
 
 # --- social MVP authorization contract（#617/#618：发送/群鉴权迁 messages/groups-rpc，脱 internal；
 #     群发活跃成员 recipient/visibility 覆盖由 messages + msgtransfer fanout 单测承接）---
@@ -203,7 +175,9 @@ assert_present "-q" pkg/health pkg/observability -- \
   "MetricWebSocketCurrent" "TraceMiddleware" "HeaderTraceID"
 # 两个边缘服务各自暴露健康/指标面：REST 在 api-gateway，WS/push 在 msg-gateway。
 assert_present "-q" service/api-gateway/main.go -- \
-  "/readyz" "/metrics" "ReadinessHandler" "MetricsHandler"
+  "ReadinessHandler" "MetricsHandler"
+assert_present "-q" deploy/k8s/routes.yaml -- \
+  "/readyz" "/metrics"
 # msg-gateway 独立持有 WS/下行健康面。
 assert_present "-q" service/msg-gateway/main.go -- \
   "/readyz" "/metrics" "ReadinessHandler" "MetricsHandler"

@@ -283,6 +283,12 @@ spec:
               value: "agtim.io"
             - name: MAILBOX_FREE_QUOTA
               value: "3"
+            - name: IDENTITY_RPC_ENDPOINT
+              value: auth:9090
+            - name: SOCIAL_RPC_ENDPOINT
+              value: social:9092
+            - name: MAILPAY_URL
+              value: http://payment:8788
           envFrom:
             - configMapRef:
                 name: agents-im-config
@@ -357,14 +363,18 @@ spec:
           ports:
             - name: grpc
               containerPort: 9092
+            - name: http
+              containerPort: 8093
           livenessProbe:
-            tcpSocket:
-              port: grpc
+            httpGet:
+              path: /healthz
+              port: http
             initialDelaySeconds: 10
             periodSeconds: 10
           readinessProbe:
-            tcpSocket:
-              port: grpc
+            httpGet:
+              path: /healthz
+              port: http
             initialDelaySeconds: 5
             periodSeconds: 10
       volumes:
@@ -440,14 +450,18 @@ spec:
           ports:
             - name: grpc
               containerPort: 9098
+            - name: http
+              containerPort: 8094
           livenessProbe:
-            tcpSocket:
-              port: grpc
+            httpGet:
+              path: /healthz
+              port: http
             initialDelaySeconds: 10
             periodSeconds: 10
           readinessProbe:
-            tcpSocket:
-              port: grpc
+            httpGet:
+              path: /healthz
+              port: http
             initialDelaySeconds: 5
             periodSeconds: 10
       volumes:
@@ -555,6 +569,7 @@ spec:
       labels:
         app: admin
     spec:
+      serviceAccountName: agents-im-admin
       # 给 Service/Ingress 摘除 endpoint 的时间，避免请求打到正在退出的 Pod。
       terminationGracePeriodSeconds: 30
       containers:
@@ -585,14 +600,18 @@ spec:
           ports:
             - name: grpc
               containerPort: 9097
+            - name: http
+              containerPort: 8096
           livenessProbe:
-            tcpSocket:
-              port: grpc
+            httpGet:
+              path: /healthz
+              port: http
             initialDelaySeconds: 10
             periodSeconds: 10
           readinessProbe:
-            tcpSocket:
-              port: grpc
+            httpGet:
+              path: /healthz
+              port: http
             initialDelaySeconds: 5
             periodSeconds: 10
       volumes:
@@ -662,14 +681,18 @@ spec:
           ports:
             - name: grpc
               containerPort: 9096
+            - name: http
+              containerPort: 8095
           livenessProbe:
-            tcpSocket:
-              port: grpc
+            httpGet:
+              path: /healthz
+              port: http
             initialDelaySeconds: 10
             periodSeconds: 10
           readinessProbe:
-            tcpSocket:
-              port: grpc
+            httpGet:
+              path: /healthz
+              port: http
             initialDelaySeconds: 5
             periodSeconds: 10
       volumes:

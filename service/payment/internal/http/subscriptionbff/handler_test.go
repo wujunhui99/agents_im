@@ -909,13 +909,13 @@ func TestConfigFromEnvReadsSubscriptionAndMailboxSettings(t *testing.T) {
 	t.Setenv("SUBSCRIPTION_INTERNAL_TOKEN", " sub-token ")
 	t.Setenv("MAILBOX_URL", " http://mailbox.test:8091 ")
 	t.Setenv("MAILBOX_INTERNAL_TOKEN", " mb-token ")
-	t.Setenv("IDENTITY_RPC_ENDPOINT", " identity-rpc.test:9090 ")
+	t.Setenv("IDENTITY_RPC_ENDPOINT", " auth.test:9090 ")
 	cfg := ConfigFromEnv()
 	if cfg.SubscriptionURL != "http://subscription.test:8792" ||
 		cfg.SubscriptionToken != "sub-token" ||
 		cfg.MailboxURL != "http://mailbox.test:8091" ||
 		cfg.MailboxToken != "mb-token" ||
-		cfg.IdentityRPCEndpoint != "identity-rpc.test:9090" {
+		cfg.IdentityRPCEndpoint != "auth.test:9090" {
 		t.Fatalf("ConfigFromEnv() = %+v", cfg)
 	}
 	t.Setenv("SUBSCRIPTION_URL", "")

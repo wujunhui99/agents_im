@@ -26,6 +26,9 @@ services:
     path: service/resource/**
     deploy: resource-uat
     container: resource
+  admin:
+    path: service/admin/**
+    container: admin
   api-gateway:
     path: service/api-gateway/**
     deploy: api-gateway-uat
@@ -34,14 +37,19 @@ services:
     path: service/msg-gateway/**
     deploy: msg-gateway-uat
     container: msg-gateway
-  oauth:
-    path: service/auth/**
-    deploy: auth-uat
-    container: oauth
+  mcp-gateway:
+    path: service/mcp-gateway/**
+    container: mcp-gateway
   credit:
     path: service/credit/**
     deploy: credit-uat
     container: credit
+  mailbox:
+    path: service/mailbox/**
+    container: mailbox
+  payment:
+    path: service/payment/**
+    container: payment
   web:
     path: web/**
     additional_paths:

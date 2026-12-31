@@ -19,3 +19,19 @@ Telemetry:
   Endpoint: ${AGENTS_IM_OTLP_ENDPOINT}
   Sampler: 1.0
   Batcher: otlpgrpc
+
+HTTPPort: 8095
+
+Media:
+  ResourceRPC:
+    Target: dns:///resource:9096
+    Timeout: 5000
+  MsgRPC:
+    Target: dns:///messages:9098
+    Timeout: 5000
+  FriendsRPC:
+    Target: dns:///social:9092
+    Timeout: 5000
+  GroupsRPC:
+    Target: dns:///social:9092
+    Timeout: 5000

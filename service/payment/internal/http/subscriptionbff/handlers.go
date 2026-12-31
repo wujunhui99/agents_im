@@ -387,7 +387,7 @@ func humanPublicID(ctx context.Context) (string, error) {
 	return publicID, nil
 }
 
-// identityError maps gRPC status codes from identity-rpc to the gateway's
+// identityError maps gRPC status codes from auth to the gateway's
 // apperror vocabulary without double-wrapping existing app errors.
 func identityError(err error) error {
 	if err == nil {

@@ -7,7 +7,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/publicid/pg"
 	"github.com/wujunhui99/agents_im/service/auth/internal/rpc/user/config"
 	"github.com/wujunhui99/agents_im/service/auth/internal/rpc/user/model"
-	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
+	"github.com/wujunhui99/agents_im/service/resource/mediaclient"
 
 	"github.com/zeromicro/go-zero/core/stores/postgres"
 	"github.com/zeromicro/go-zero/zrpc"

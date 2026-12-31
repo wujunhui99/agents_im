@@ -45,19 +45,19 @@ fi
 check_rpc_scaffold() {
   local dir="$1"; shift
   for sub in "$@"; do
-    if [[ ! -d "$dir/internal/$sub" ]]; then
-      echo "missing goctl rpc generated scaffold under: $dir/internal/$sub" >&2
+    if [[ ! -d "$dir/internal/$sub" && ! -d "$dir/$sub" ]]; then
+      echo "missing goctl rpc generated scaffold under: $dir/internal/$sub or $dir/$sub" >&2
       exit 1
     fi
   done
 }
-check_rpc_scaffold service/auth user/server user/logic user/svc auth/server auth/logic auth/svc
+check_rpc_scaffold service/auth internal/rpc/user/server internal/rpc/user/logic internal/rpc/user/svc internal/rpc/auth/server internal/rpc/auth/logic internal/rpc/auth/svc
 check_rpc_scaffold service/social friends/server friends/logic friends/svc groups/server groups/logic groups/svc organizations/server organizations/logic organizations/svc
 check_rpc_scaffold service/messages server logic svc
 check_rpc_scaffold service/resource media/server media/logic media/svc mail/server mail/logic mail/svc
 
 # rpc mains must not re-import the old handwritten rpc wrapper.
-for main_file in service/auth/identity.go service/social/social.go service/resource/resource.go service/messages/msg.go; do
+for main_file in service/auth/main.go service/social/social.go service/resource/resource.go service/messages/msg.go; do
   if rg -n '"github.com/wujunhui99/agents_im/internal/(auth/)?rpc"' "$main_file"; then
     echo "rpc entrypoint imports old handwritten rpc wrapper: $main_file" >&2
     exit 1
@@ -67,37 +67,17 @@ done
 # rpc mains must not own business wiring (deps stay behind generated rpc service contexts).
 forbid_match "rpc service mains must not own business wiring; keep dependencies behind generated rpc service contexts" \
   -n '"github.com/wujunhui99/agents_im/internal/(logic|repository|auth/logic|auth/repository)"' \
-  service/messages/msg.go service/auth/identity.go service/social/social.go service/resource/resource.go
-
-# api services own no data access — they call rpc/BFF instead.
-for api_spec in \
-  "service/api-gateway/internal/http/user:(repository|model|objectstorage|servicecontext/user)" \
-  "service/api-gateway/internal/http/auth:(repository|model|objectstorage|auth/repository|servicecontext/auth)" \
-  "service/api-gateway/internal/http/groups:(repository|model|objectstorage|servicecontext/groups)" \
-  "service/api-gateway/internal/http/friends:(repository|model|objectstorage|servicecontext/friends)"; do
-  api_dir="${api_spec%%:*}"
-  api_pkgs="${api_spec##*:}"
-  forbid_match "${api_dir} must not own data access; use RPC/BFF calls" \
-    -n "\"github.com/wujunhui99/agents_im/internal/${api_pkgs}\"|DataSource|StorageDriver|New.*Repository" \
-    "${api_dir}" --glob '*.go' --glob '!*_test.go'
-done
+  service/messages/msg.go service/auth/main.go service/social/social.go service/resource/resource.go
 
 # Generated api/rpc logic must not still contain empty scaffold behavior.
-for logic_dir in \
-  service/api-gateway/internal/http/user/logic \
-  service/api-gateway/internal/http/auth/logic \
-  service/api-gateway/internal/http/friends/logic; do
-  forbid_match "generated API logic still contains empty scaffold behavior: ${logic_dir}" \
-    -n "todo: add your logic here|return &.*Response\{\}, nil" "${logic_dir}"
-done
 forbid_match "generated rpc logic still contains empty scaffold behavior" \
   -n "todo: add your logic here|return &.*Response\{\}, nil" \
-  service/auth/internal/user/logic service/auth/internal/auth/logic service/resource/internal/mail/logic
+  service/auth/internal/rpc/user/logic service/auth/internal/rpc/auth/logic service/resource/internal/mail/logic
 
 # rpc logic must be wired through svcCtx markers (logic talks to model/provider via svcCtx).
 rpc_logic_markers=(
-  "service/auth/internal/user/logic:Accounts"
-  "service/auth/internal/auth/logic:Credentials"
+  "service/auth/internal/rpc/user/logic:Accounts"
+  "service/auth/internal/rpc/auth/logic:Credentials"
   "service/social/internal/friends/logic:FriendshipModel"
   "service/messages/internal/logic:Messages"
   "service/resource/internal/mail/logic:MailProvider"
