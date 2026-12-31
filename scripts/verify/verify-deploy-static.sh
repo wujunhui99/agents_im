@@ -849,6 +849,15 @@ assert_present "-qF" deploy/web/nginx.conf -- \
 assert_present "-qF" web/nginx/default.conf -- \
   "server_name agtim.io _;" "server_name mail.agtim.io;" "root /usr/share/nginx/mail;" \
   "server_name agtim.xyz www.agtim.xyz agenticim.xyz www.agenticim.xyz;" "return 301 https://agtim.io\$request_uri;"
+# Creem/payment review requires the public pricing, terms, and privacy pages to
+# be readable without an account, including extensionless links. The nginx
+# server must serve the static HTML instead of falling through to the SPA.
+for nginx_conf in deploy/web/nginx.conf web/nginx/default.conf; do
+  assert_present "-qF" "$nginx_conf" -- \
+    "location = /terms" "try_files /terms.html =404;" \
+    "location = /privacy" "try_files /privacy.html =404;" \
+    "location = /pricing" "try_files /pricing.html =404;"
+done
 if grep -q 'server_name.*mcp\.agtim\.xyz' deploy/web/nginx.conf; then
   echo "deploy/web/nginx.conf: retired mcp.agtim.xyz must not remain" >&2
   exit 1

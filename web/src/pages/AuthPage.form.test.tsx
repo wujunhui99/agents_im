@@ -39,6 +39,17 @@ describe('auth form accessibility', () => {
     expect(screen.getByRole('link', { name: '套餐价格' })).toHaveAttribute('href', '/pricing.html');
     expect(screen.getByRole('link', { name: '服务条款' })).toHaveAttribute('href', '/terms.html');
     expect(screen.getByRole('link', { name: '隐私政策' })).toHaveAttribute('href', '/privacy.html');
-    expect(screen.getByRole('link', { name: '技术支持' })).toHaveAttribute('href', 'mailto:support@agtim.io');
+    expect(screen.getAllByRole('link', { name: 'support@agtim.io' }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByRole('link', { name: '查看套餐与包含的功能' })[0]).toHaveAttribute('href', '/pricing.html');
+  });
+
+  it('shows the public plans link and support email on the register screen too', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: '注册账号' }));
+    expect(screen.getAllByRole('link', { name: '服务条款' }).every((link) => link.getAttribute('href') === '/terms.html')).toBe(true);
+    expect(screen.getAllByRole('link', { name: '隐私政策' }).every((link) => link.getAttribute('href') === '/privacy.html')).toBe(true);
+    expect(screen.getAllByRole('link', { name: '查看套餐与包含的功能' })[0]).toHaveAttribute('href', '/pricing.html');
+    expect(screen.getAllByRole('link', { name: 'support@agtim.io' }).length).toBeGreaterThanOrEqual(1);
   });
 });
