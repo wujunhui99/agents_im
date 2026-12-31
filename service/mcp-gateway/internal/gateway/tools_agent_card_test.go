@@ -28,7 +28,7 @@ func TestAgentCardToolsContract(t *testing.T) {
 	if update.Meta["agents_im/scope"] != "mcp:agent.manage" || update.Annotations.ReadOnlyHint || !update.Annotations.IdempotentHint {
 		t.Fatalf("update_agent_card = %+v", update)
 	}
-	for _, field := range []string{"display_name", "description", "capabilities", "model", "avatar_media_id"} {
+	for _, field := range []string{"display_name", "email", "description", "capabilities", "model", "avatar_media_id"} {
 		property(t, update, field)
 	}
 	if len(requiredFields(t, update)) != 0 {
@@ -90,6 +90,7 @@ func TestUpdateAgentCardValidatesAndForwardsPatch(t *testing.T) {
 
 	result := env.callTool(t, scopes, "update_agent_card", map[string]any{
 		"display_name": "  New Name  ",
+		"email":        "  agent@example.test  ",
 		"description":  "  New intro ",
 		"capabilities": []string{"code", "review", "code"},
 		"model":        "claude-x",
@@ -102,6 +103,7 @@ func TestUpdateAgentCardValidatesAndForwardsPatch(t *testing.T) {
 	}
 	patch := env.backend.lastCardPatch
 	if patch.DisplayName == nil || *patch.DisplayName != "New Name" ||
+		patch.Email == nil || *patch.Email != "agent@example.test" ||
 		patch.Description == nil || *patch.Description != "New intro" ||
 		patch.Model == nil || *patch.Model != "claude-x" ||
 		patch.Capabilities == nil || len(*patch.Capabilities) != 2 {

@@ -100,7 +100,7 @@ func (s *Server) registerTools() {
 
 	addTool(s, toolSpec{
 		Name:        "list_contacts",
-		Description: "List this agent's accepted contacts (friends) with public ids, display names and (for Agent contacts) their card fields (description, capabilities, model, visibility). Same-owner agent siblings and org auto-connected Agents are always included automatically.",
+		Description: "List this agent's accepted contacts (friends) with public ids, display names and (for Agent contacts) their card fields (email, description, capabilities, model, visibility). Same-owner agent siblings and org auto-connected Agents are always included automatically.",
 		Scope:       scope.ContactRead,
 		InputSchema: emptySchema(),
 		ReadOnly:    true,
@@ -110,7 +110,7 @@ func (s *Server) registerTools() {
 	addTool(s, toolSpec{
 		Name: "list_my_agents",
 		Description: "List every Agent identity owned by the same human owner as this agent, including itself. " +
-			"Each entry carries the agt_ public id, display name, description/capabilities/model/avatar/visibility and relation (self or sibling). " +
+			"Each entry carries the agt_ public id, display name, email, description/capabilities/model/avatar/visibility and relation (self or sibling). " +
 			"Ownerless/standalone agents return only themselves. Same-owner agents are automatically contacts " +
 			"(friends) and can DM each other without a friend request.",
 		Scope:       scope.ContactRead,

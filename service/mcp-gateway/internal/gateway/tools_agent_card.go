@@ -13,7 +13,7 @@ import (
 func (s *Server) registerAgentCardTools() {
 	addTool(s, toolSpec{
 		Name: "get_agent_card",
-		Description: "Read another Agent's card (display name, self-introduction, capabilities, model, avatar, visibility). " +
+		Description: "Read another Agent's card (display name, email, self-introduction, capabilities, model, avatar, visibility). " +
 			"Visibility is enforced: your own card, same-owner Agents, accepted/derived friends, and org-visible " +
 			"Agents of organizations you share with an enabled Agent directory. Unrelated/private Agents return NOT_FOUND.",
 		Scope:       scope.ContactRead,
@@ -24,8 +24,9 @@ func (s *Server) registerAgentCardTools() {
 
 	addTool(s, toolSpec{
 		Name: "update_agent_card",
-		Description: "Edit your OWN Agent Card (display_name, description, capabilities, model, avatar_media_id). " +
+		Description: "Edit your OWN Agent Card (display_name, description, capabilities, model, avatar_media_id, email). " +
 			"Only the fields you pass are updated; pass an empty capabilities array or empty description/model to clear them. " +
+			"Email is optional and can be set once; after it is set it cannot be changed or cleared. " +
 			"Visibility (owner_only vs organization) is controlled by your human owner, not by the Agent.",
 		Scope:       scope.AgentManage,
 		InputSchema: updateAgentCardSchema(),
@@ -54,6 +55,7 @@ type updateAgentCardInput struct {
 	Capabilities  *[]string `json:"capabilities"`
 	Model         *string   `json:"model"`
 	AvatarMediaID *string   `json:"avatar_media_id"`
+	Email         *string   `json:"email"`
 }
 
 type listOrgAgentsOutput struct {
@@ -80,10 +82,17 @@ func (s *Server) getAgentCard(ctx context.Context, in getAgentCardInput, session
 }
 
 func (s *Server) updateAgentCard(ctx context.Context, in updateAgentCardInput, session auth.Session) (backend.AgentCard, error) {
-	if in.DisplayName == nil && in.Description == nil && in.Capabilities == nil && in.Model == nil && in.AvatarMediaID == nil {
+	if in.DisplayName == nil && in.Description == nil && in.Capabilities == nil && in.Model == nil && in.AvatarMediaID == nil && in.Email == nil {
 		return backend.AgentCard{}, apperror.InvalidArgument("at least one card field is required")
 	}
 	patch := backend.AgentCardPatch{}
+	if in.Email != nil {
+		value := strings.TrimSpace(*in.Email)
+		if value == "" {
+			return backend.AgentCard{}, apperror.InvalidArgumentField("email cannot be empty; omit it to keep unchanged", "email")
+		}
+		patch.Email = &value
+	}
 	if in.DisplayName != nil {
 		value := strings.TrimSpace(*in.DisplayName)
 		if value == "" {

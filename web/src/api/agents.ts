@@ -10,9 +10,9 @@ import type {
 } from './messages';
 
 /**
- * One existing human ↔ Agent pairing as returned by GET /mail/agents.
- * The mail BFF currently returns at most one paired Agent (same-email pairing);
- * the optional primary flags keep selection deterministic if that changes.
+ * One explicitly owned Agent identity as returned by GET /mail/agents.
+ * The optional primary flags keep selection deterministic when a human owns
+ * more than one Agent.
  */
 export type MailAgent = {
   agent_id: string;
@@ -27,7 +27,7 @@ export type MailAgentsResponse = {
   agents?: MailAgent[];
 };
 
-/** Main-site paired-Agent response from GET /me/paired-agent. */
+/** Main-site owned-Agent response from GET /me/paired-agent (legacy path name). */
 export type PairedAgentResponse = {
   agent?: MailAgent | null;
 };
@@ -36,7 +36,7 @@ export type PairedAgentApi = {
   getPairedAgent: () => Promise<MailAgent | null>;
 };
 
-/** Main-site paired-Agent lookup; independent of the mail-web BFF URI. */
+/** Main-site owned-Agent lookup; independent of the mail-web BFF URI. */
 export function createPairedAgentApi(api: ApiClient = createApiClient()): PairedAgentApi {
   return {
     async getPairedAgent() {
@@ -89,7 +89,7 @@ export function createMailApi(api: ApiClient = createApiClient()): MailApi {
   };
 }
 
-/** Deterministic paired Agent choice: prefer a primary flag, else the first valid entry. */
+/** Deterministic owned Agent choice: prefer a primary flag, else the first valid entry. */
 export function selectPairedAgent(agents: readonly MailAgent[] | undefined | null): MailAgent | null {
   const list = Array.isArray(agents) ? agents : [];
   const valid = list.filter(
@@ -110,7 +110,7 @@ export function agentDisplayName(agent: MailAgent): string {
 /**
  * Agent-mode message surface. Responses mirror the human /conversations and
  * /messages shape, but every path lives under /agent/... and the human token
- * identifies the caller; the server resolves the paired Agent as sender.
+ * identifies the caller; the server resolves the human's owned Agent as sender.
  */
 export function createAgentMessageApi(api: ApiClient = createApiClient()): MessageApi {
   return {

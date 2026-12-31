@@ -2,7 +2,7 @@ import { Bot, Plug, RefreshCw } from 'lucide-react';
 import { Link } from '../router';
 
 export const EMPTY_AGENT_COPY =
-  '还没有关联的 Agent。请先通过 Agents IM MCP（完整功能）或 Agent Mail MCP（仅邮件）连接一次，系统会为该账号创建/配对 Agent，然后回来刷新。';
+  '还没有归属于你的 Agent。请先通过 Agents IM MCP（完整功能）或 Agent Mail MCP（仅邮件）连接并完成授权，系统会为该账号创建一个 Agent 身份，然后回来刷新。';
 
 export function EmptyAgentState({
   onRefresh,
@@ -21,7 +21,7 @@ export function EmptyAgentState({
         </span>
       </div>
       <p className="eyebrow">NO AGENT PAIRED</p>
-      <h2 id="empty-agent-title">尚未配对 Agent</h2>
+      <h2 id="empty-agent-title">尚未获得 Agent</h2>
       <p className="empty-agent__copy">{EMPTY_AGENT_COPY}</p>
       <div className="empty-agent__actions">
         <Link to="/integrations" className="btn btn--secondary">

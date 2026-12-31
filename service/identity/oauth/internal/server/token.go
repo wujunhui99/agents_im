@@ -255,7 +255,14 @@ func (s *Server) agentAccount(r *http.Request, accountID string) (*store.Account
 		return nil, errUnauthorizedClient("client is not an agent account")
 	}
 	if strings.TrimSpace(account.Email) != "" && !account.EmailVerified {
-		return nil, errUnauthorizedClient("agent email is not verified")
+		owned, err := s.store.IsOwnedAgent(r.Context(), account.AccountID)
+		if err != nil {
+			s.logger.Printf("oauth: check agent ownership: %v", err)
+			return nil, errServerError()
+		}
+		if !owned {
+			return nil, errUnauthorizedClient("agent email is not verified")
+		}
 	}
 	if strings.TrimSpace(account.PublicID) == "" {
 		return nil, errUnauthorizedClient("agent has no public id")

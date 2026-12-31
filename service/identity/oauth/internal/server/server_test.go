@@ -784,6 +784,19 @@ func TestClientCredentialsRejectsWrongSecretAndUnverifiedAgent(t *testing.T) {
 	}
 }
 
+func TestClientCredentialsAllowsOwnedAgentWithUnverifiedOptionalEmail(t *testing.T) {
+	env := newTestEnv(t)
+	agent := env.store.accounts[testAccountID]
+	agent.Email = "owned-agent@example.test"
+	agent.EmailVerified = false
+	env.store.agentOwners[testAccountID] = "owner-1"
+
+	rec := env.tokenRequest(t, env.clientCredentialsForm(), false)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("owned agent with optional unverified email = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestClientCredentialsRejectsScopeOutsideGrant(t *testing.T) {
 	env := newTestEnv(t)
 	form := env.clientCredentialsForm()

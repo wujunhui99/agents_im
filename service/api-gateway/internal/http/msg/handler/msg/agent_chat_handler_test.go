@@ -13,6 +13,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/ctxuser"
 	"github.com/wujunhui99/agents_im/pkg/response"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/svc"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
 	msgpb "github.com/wujunhui99/agents_im_protocol/msg/v1"
@@ -59,7 +60,7 @@ func agentChatAgentEntity() *userpb.UserEntity {
 
 type fakeAgentChatUsers struct {
 	userclient.User
-	user  *userpb.UserEntity
+	users map[string]*userpb.UserEntity
 	err   error
 	calls []string
 }
@@ -69,28 +70,25 @@ func (f *fakeAgentChatUsers) GetUserByID(_ context.Context, in *userpb.GetUserBy
 	if f.err != nil {
 		return nil, f.err
 	}
-	if f.user == nil {
-		return &userpb.UserResponse{}, nil
+	if user := f.users[in.GetUserId()]; user != nil {
+		return &userpb.UserResponse{User: user}, nil
 	}
-	return &userpb.UserResponse{User: f.user}, nil
+	return &userpb.UserResponse{}, nil
 }
 
-type fakeAgentChatAccounts struct {
-	userclient.AccountDirectory
-	agent *userpb.UserEntity
+type fakeAgentChatOwners struct {
+	agentownersv1.AgentOwnersClient
+	owned []*agentownersv1.OwnedAgent
 	err   error
-	calls []*userpb.GetAccountByEmailRequest
+	calls []*agentownersv1.ListOwnedAgentsRequest
 }
 
-func (f *fakeAgentChatAccounts) GetAccountByEmail(_ context.Context, in *userpb.GetAccountByEmailRequest, _ ...grpc.CallOption) (*userpb.UserResponse, error) {
+func (f *fakeAgentChatOwners) ListOwnedAgents(_ context.Context, in *agentownersv1.ListOwnedAgentsRequest, _ ...grpc.CallOption) (*agentownersv1.ListOwnedAgentsResponse, error) {
 	f.calls = append(f.calls, in)
 	if f.err != nil {
 		return nil, f.err
 	}
-	if f.agent == nil {
-		return &userpb.UserResponse{}, nil
-	}
-	return &userpb.UserResponse{User: f.agent}, nil
+	return &agentownersv1.ListOwnedAgentsResponse{Agents: f.owned}, nil
 }
 
 type fakeAgentChatMsgRPC struct {
@@ -141,16 +139,22 @@ func (f *fakeAgentChatMsgRPC) MarkConversationAsRead(ctx context.Context, in *ms
 type agentChatEnv struct {
 	svc      *svc.ServiceContext
 	users    *fakeAgentChatUsers
-	accounts *fakeAgentChatAccounts
+	accounts *fakeAgentChatOwners
 	msg      *fakeAgentChatMsgRPC
 }
 
 func newAgentChatEnv() *agentChatEnv {
-	users := &fakeAgentChatUsers{user: agentChatHumanEntity()}
-	accounts := &fakeAgentChatAccounts{agent: agentChatAgentEntity()}
+	users := &fakeAgentChatUsers{users: map[string]*userpb.UserEntity{
+		agentChatAgentPublicID: agentChatAgentEntity(),
+	}}
+	accounts := &fakeAgentChatOwners{owned: []*agentownersv1.OwnedAgent{{
+		AgentId:     agentChatAgentPublicID,
+		DisplayName: "Alice Agent",
+		Email:       agentChatEmail,
+	}}}
 	msg := &fakeAgentChatMsgRPC{}
 	return &agentChatEnv{
-		svc:      &svc.ServiceContext{MsgRPC: msg, Users: users, Accounts: accounts},
+		svc:      &svc.ServiceContext{MsgRPC: msg, Users: users, AgentOwners: accounts},
 		users:    users,
 		accounts: accounts,
 		msg:      msg,
@@ -263,15 +267,14 @@ func TestAgentGetConversationSeqsResolvesPairedAgent(t *testing.T) {
 	if !strings.Contains(string(envelope.Data), `"maxSeq":7`) {
 		t.Fatalf("data = %s", envelope.Data)
 	}
-	if len(env.users.calls) != 1 || env.users.calls[0] != agentChatHumanInternalID {
-		t.Fatalf("identity user calls = %v, want human internal id", env.users.calls)
+	if len(env.users.calls) != 1 || env.users.calls[0] != agentChatAgentPublicID {
+		t.Fatalf("identity user calls = %v, want owned agent public id", env.users.calls)
 	}
 	if len(env.accounts.calls) != 1 {
-		t.Fatalf("account lookup calls = %d, want 1", len(env.accounts.calls))
+		t.Fatalf("owner lookup calls = %d, want 1", len(env.accounts.calls))
 	}
-	gotLookup := env.accounts.calls[0]
-	if gotLookup.GetEmail() != agentChatEmail || gotLookup.GetAccountType() != ctxuser.AccountTypeAgent {
-		t.Fatalf("paired agent lookup = %+v, want same-email agent lookup", gotLookup)
+	if got := env.accounts.calls[0].GetOwnerUserId(); got != agentChatHumanInternalID {
+		t.Fatalf("ListOwnedAgents owner = %q, want human internal id", got)
 	}
 	if len(env.msg.seqsCalls) != 1 {
 		t.Fatalf("msg rpc calls = %d, want 1", len(env.msg.seqsCalls))
@@ -316,7 +319,7 @@ func TestAgentGetConversationSeqsEmptyQueryListsAllReadableStates(t *testing.T) 
 				t.Fatalf("data = %s, want all readable states from msg-rpc", envelope.Data)
 			}
 			if len(env.accounts.calls) != 1 {
-				t.Fatalf("empty query must still resolve pairing; account calls = %d", len(env.accounts.calls))
+				t.Fatalf("empty query must still resolve the owned agent; owner calls = %d", len(env.accounts.calls))
 			}
 			if len(env.msg.seqsCalls) != 1 {
 				t.Fatalf("empty query msg rpc calls = %d, want 1", len(env.msg.seqsCalls))
@@ -333,7 +336,7 @@ func TestAgentGetConversationSeqsEmptyQueryListsAllReadableStates(t *testing.T) 
 	// The same empty query without a paired Agent must fail visibly instead of
 	// returning a fake empty list.
 	unpaired := newAgentChatEnv()
-	unpaired.accounts.agent = nil
+	unpaired.accounts.owned = nil
 	recorder := performAgentChat(
 		AgentGetConversationSeqsHandler(unpaired.svc),
 		agentChatHumanRequest(http.MethodGet, "/agent/conversations/seqs", "", nil),
@@ -561,7 +564,7 @@ func TestAgentSendMessagePersistsPairedAgentAndHumanOrigin(t *testing.T) {
 				t.Fatalf("send request = %+v", got)
 			}
 			if len(env.users.calls) != 1 || len(env.accounts.calls) != 1 {
-				t.Fatalf("pairing lookup calls = users:%d accounts:%d, want 1/1", len(env.users.calls), len(env.accounts.calls))
+				t.Fatalf("ownership lookup calls = owners:%d users:%d, want 1/1", len(env.accounts.calls), len(env.users.calls))
 			}
 		})
 	}
@@ -675,24 +678,21 @@ func TestAgentChatHandlersRejectAgentTokensAndUnpairedHumans(t *testing.T) {
 			}
 			assertNoAgentChatMsgCalls(t, env.msg)
 		})
-		t.Run(tc.name+"/missing pairing", func(t *testing.T) {
+		t.Run(tc.name+"/missing agent", func(t *testing.T) {
 			env := newAgentChatEnv()
-			env.accounts.agent = nil
+			env.accounts.owned = nil
 			recorder := performAgentChat(tc.handler(env.svc), agentChatHumanRequest(tc.method, tc.target, tc.body, tc.vars))
 			envelope := requireAgentChatError(t, recorder, http.StatusForbidden, "FORBIDDEN")
-			if !strings.Contains(envelope.Message, "paired agent") {
+			if !strings.Contains(envelope.Message, "no owned agent") {
 				t.Fatalf("error message = %q", envelope.Message)
 			}
 			assertNoAgentChatMsgCalls(t, env.msg)
 		})
-		t.Run(tc.name+"/identity notfound", func(t *testing.T) {
+		t.Run(tc.name+"/ownership unavailable", func(t *testing.T) {
 			env := newAgentChatEnv()
-			env.accounts.err = status.Error(codes.NotFound, "account not found")
+			env.accounts.err = status.Error(codes.Unavailable, "identity down")
 			recorder := performAgentChat(tc.handler(env.svc), agentChatHumanRequest(tc.method, tc.target, tc.body, tc.vars))
-			envelope := requireAgentChatError(t, recorder, http.StatusForbidden, "FORBIDDEN")
-			if !strings.Contains(envelope.Message, "paired agent") {
-				t.Fatalf("error message = %q", envelope.Message)
-			}
+			requireAgentChatError(t, recorder, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
 			assertNoAgentChatMsgCalls(t, env.msg)
 		})
 	}
@@ -712,16 +712,6 @@ func TestAgentChatIdentityGuardCases(t *testing.T) {
 		req := agentChatRequest(http.MethodGet, "/agent/conversations/seqs", "", nil, "", "", "")
 		recorder := performAgentChat(AgentGetConversationSeqsHandler(env.svc), req)
 		requireAgentChatError(t, recorder, http.StatusUnauthorized, "UNAUTHENTICATED")
-		assertNoAgentChatMsgCalls(t, env.msg)
-	})
-	t.Run("agent account returned for human token", func(t *testing.T) {
-		env := newAgentChatEnv()
-		env.users.user = agentChatAgentEntity()
-		recorder := performAgentChat(
-			AgentGetConversationSeqsHandler(env.svc),
-			agentChatHumanRequest(http.MethodGet, "/agent/conversations/seqs", "", nil),
-		)
-		requireAgentChatError(t, recorder, http.StatusForbidden, "FORBIDDEN")
 		assertNoAgentChatMsgCalls(t, env.msg)
 	})
 	t.Run("identity unavailable", func(t *testing.T) {
@@ -746,7 +736,7 @@ func TestAgentChatIdentityGuardCases(t *testing.T) {
 		env := newAgentChatEnv()
 		wrong := agentChatAgentEntity()
 		wrong.AccountType = ctxuser.AccountTypeHuman
-		env.accounts.agent = wrong
+		env.users.users[agentChatAgentPublicID] = wrong
 		recorder := performAgentChat(
 			AgentGetConversationSeqsHandler(env.svc),
 			agentChatHumanRequest(http.MethodGet, "/agent/conversations/seqs", "", nil),
@@ -779,6 +769,6 @@ func TestExistingHumanSendStillUsesTokenUserAndDefaultOrigin(t *testing.T) {
 		t.Fatalf("existing human send origin = %q, want empty (msg-rpc default human)", got.GetMessageOrigin())
 	}
 	if len(env.users.calls) != 0 || len(env.accounts.calls) != 0 {
-		t.Fatalf("existing human send must not resolve paired agent: users=%v accounts=%d", env.users.calls, len(env.accounts.calls))
+		t.Fatalf("existing human send must not resolve owned agent: users=%v owners=%d", env.users.calls, len(env.accounts.calls))
 	}
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/service/admin/rpc/adminclient"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/config"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
 	"github.com/zeromicro/go-zero/rest"
@@ -29,11 +30,11 @@ type ServiceContext struct {
 	MsgRPC     msgclient.Msg
 	AdminRPC   adminclient.Admin
 	DeviceAuth rest.Middleware
-	// Users/Accounts back the paired-Agent chat routes (issue #720): the human
-	// is authenticated by JWT, then identity-rpc resolves the same-email Agent
-	// server-side. Wired in main from the existing user BFF context.
-	Users    userclient.User
-	Accounts userclient.AccountDirectory
+	// Users/AgentOwners back the Agent chat routes (issue #720/#777): the human
+	// is authenticated by JWT, then identity-rpc resolves the human's explicitly
+	// owned Agent server-side. Wired in main from the existing user BFF context.
+	Users       userclient.User
+	AgentOwners agentownersv1.AgentOwnersClient
 }
 
 func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceContext, error) {

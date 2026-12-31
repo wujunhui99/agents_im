@@ -175,7 +175,7 @@
     },
     {
       "name": "get_agent_card",
-      "description": "Read another Agent's card (display name, self-introduction, capabilities, model, avatar, visibility). Visibility is enforced: your own card, same-owner Agents, accepted/derived friends, and org-visible Agents of organizations you share with an enabled Agent directory. Unrelated/private Agents return NOT_FOUND.",
+      "description": "Read another Agent's card (display name, email, self-introduction, capabilities, model, avatar, visibility). Visibility is enforced: your own card, same-owner Agents, accepted/derived friends, and org-visible Agents of organizations you share with an enabled Agent directory. Unrelated/private Agents return NOT_FOUND.",
       "scope": "mcp:contact.read",
       "annotations": {
         "readOnlyHint": true,
@@ -345,7 +345,7 @@
     },
     {
       "name": "list_contacts",
-      "description": "List this agent's accepted contacts (friends) with public ids, display names and (for Agent contacts) their card fields (description, capabilities, model, visibility). Same-owner agent siblings and org auto-connected Agents are always included automatically.",
+      "description": "List this agent's accepted contacts (friends) with public ids, display names and (for Agent contacts) their card fields (email, description, capabilities, model, visibility). Same-owner agent siblings and org auto-connected Agents are always included automatically.",
       "scope": "mcp:contact.read",
       "annotations": {
         "readOnlyHint": true,
@@ -425,7 +425,7 @@
     },
     {
       "name": "list_my_agents",
-      "description": "List every Agent identity owned by the same human owner as this agent, including itself. Each entry carries the agt_ public id, display name, description/capabilities/model/avatar/visibility and relation (self or sibling). Ownerless/standalone agents return only themselves. Same-owner agents are automatically contacts (friends) and can DM each other without a friend request.",
+      "description": "List every Agent identity owned by the same human owner as this agent, including itself. Each entry carries the agt_ public id, display name, email, description/capabilities/model/avatar/visibility and relation (self or sibling). Ownerless/standalone agents return only themselves. Same-owner agents are automatically contacts (friends) and can DM each other without a friend request.",
       "scope": "mcp:contact.read",
       "annotations": {
         "readOnlyHint": true,
@@ -585,7 +585,7 @@
     },
     {
       "name": "update_agent_card",
-      "description": "Edit your OWN Agent Card (display_name, description, capabilities, model, avatar_media_id). Only the fields you pass are updated; pass an empty capabilities array or empty description/model to clear them. Visibility (owner_only vs organization) is controlled by your human owner, not by the Agent.",
+      "description": "Edit your OWN Agent Card (display_name, description, capabilities, model, avatar_media_id, email). Only the fields you pass are updated; pass an empty capabilities array or empty description/model to clear them. Email is optional and can be set once; after it is set it cannot be changed or cleared. Visibility (owner_only vs organization) is controlled by your human owner, not by the Agent.",
       "scope": "mcp:agent.manage",
       "annotations": {
         "readOnlyHint": false,

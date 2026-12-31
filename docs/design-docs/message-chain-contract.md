@@ -533,15 +533,16 @@ Response:
 }
 ```
 
-### Paired-Agent chat API (issue #720)
+### Owned-Agent chat API (issue #720, ownership since #777)
 
-The human BFF exposes the paired Agent's conversations for the web app's Agent mode.
-All four routes require a human bearer token (Agent tokens are rejected with 403
-`FORBIDDEN` / `human account required`) and resolve the paired Agent server-side from
-the authenticated human's account email through identity-rpc, using the same same-email
-pairing rule as the mail BFF. A client-supplied Agent id is never trusted, and a human
-with no paired Agent gets an explicit 403 `FORBIDDEN` (`no paired agent found for this
-human account`) instead of an empty fake result.
+The human BFF exposes the explicitly owned Agent's conversations for the web app's
+Agent mode. All four routes require a human bearer token (Agent tokens are rejected
+with 403 `FORBIDDEN` / `human account required`) and resolve the Agent server-side
+from identity-rpc `ListOwnedAgents` for the authenticated human through
+`agent_owners`; email is never used to match or pair an Agent. A client-supplied
+Agent id is never trusted, and a human with no owned Agent gets an explicit 403
+`FORBIDDEN` (`no owned agent found for this human account`) instead of an empty fake
+result.
 
 ```text
 GET  /agent/conversations/seqs
@@ -550,13 +551,14 @@ POST /agent/messages
 POST /agent/conversations/:conversation_id/read
 ```
 
-The main-site Agent mode resolves its paired Agent through the main-site API
-`GET /me/paired-agent` (issue #761), not through the mail-web BFF URI
-`GET /mail/agents`. It requires a human bearer token, uses the same same-email
-pairing lookup, never auto-creates an Agent, and returns
+The main-site Agent mode resolves its owned Agent through the main-site API
+`GET /me/paired-agent` (issue #761, legacy path name), not through the mail-web BFF
+URI `GET /mail/agents`. It requires a human bearer token, uses the ownership
+lookup (never email matching), never auto-creates an Agent, and returns
 `data.agent = { "agent_id", "email", "display_name" }` or `data.agent = null`
-when the human has no paired Agent. The mail-web BFF keeps `/mail/agents` for
-its own browser app; the main web must not call `/mail/*` directly. The
+when the human has no owned Agent. `email` may be empty. The mail-web BFF keeps
+`/mail/agents` and returns all owned Agents with `is_primary` on the first;
+the main web must not call `/mail/*` directly. The
 main-site ingress (`agtim.io` and `console.agtim.io`) routes the explicit
 API prefixes `/agent/conversations`, `/agent/messages`, `/agent/auth` and
 `/agent/credentials` to api-gateway; do **not** route a broad `/agent`

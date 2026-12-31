@@ -80,7 +80,9 @@ type OwnedAgent struct {
 	AvatarMediaId string `protobuf:"bytes,10,opt,name=avatar_media_id,json=avatarMediaId,proto3" json:"avatar_media_id,omitempty"`
 	AvatarUrl     string `protobuf:"bytes,11,opt,name=avatar_url,json=avatarUrl,proto3" json:"avatar_url,omitempty"`
 	// visibility is "owner_only" or "organization".
-	Visibility    string `protobuf:"bytes,12,opt,name=visibility,proto3" json:"visibility,omitempty"`
+	Visibility string `protobuf:"bytes,12,opt,name=visibility,proto3" json:"visibility,omitempty"`
+	// email is optional, normalized, and may be set only once.
+	Email         string `protobuf:"bytes,13,opt,name=email,proto3" json:"email,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -199,6 +201,13 @@ func (x *OwnedAgent) GetVisibility() string {
 	return ""
 }
 
+func (x *OwnedAgent) GetEmail() string {
+	if x != nil {
+		return x.Email
+	}
+	return ""
+}
+
 type AgentCard struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AgentId       string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
@@ -213,6 +222,8 @@ type AgentCard struct {
 	Visibility    string                 `protobuf:"bytes,10,opt,name=visibility,proto3" json:"visibility,omitempty"`
 	CreatedAt     string                 `protobuf:"bytes,11,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	UpdatedAt     string                 `protobuf:"bytes,12,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	// email is optional, normalized, and may be set only once.
+	Email         string `protobuf:"bytes,13,opt,name=email,proto3" json:"email,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -327,6 +338,13 @@ func (x *AgentCard) GetCreatedAt() string {
 func (x *AgentCard) GetUpdatedAt() string {
 	if x != nil {
 		return x.UpdatedAt
+	}
+	return ""
+}
+
+func (x *AgentCard) GetEmail() string {
+	if x != nil {
+		return x.Email
 	}
 	return ""
 }
@@ -677,7 +695,10 @@ type UpdateOwnedAgentRequest struct {
 	// avatar-purpose media object owned by the Agent.
 	AvatarMediaId *string `protobuf:"bytes,7,opt,name=avatar_media_id,json=avatarMediaId,proto3,oneof" json:"avatar_media_id,omitempty"`
 	// owner_only or organization (defaults unchanged when omitted).
-	Visibility    *string `protobuf:"bytes,8,opt,name=visibility,proto3,oneof" json:"visibility,omitempty"`
+	Visibility *string `protobuf:"bytes,8,opt,name=visibility,proto3,oneof" json:"visibility,omitempty"`
+	// Optional email. Empty means unchanged; once a non-empty email is set it
+	// cannot be changed or cleared.
+	Email         *string `protobuf:"bytes,9,opt,name=email,proto3,oneof" json:"email,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -768,6 +789,13 @@ func (x *UpdateOwnedAgentRequest) GetVisibility() string {
 	return ""
 }
 
+func (x *UpdateOwnedAgentRequest) GetEmail() string {
+	if x != nil && x.Email != nil {
+		return *x.Email
+	}
+	return ""
+}
+
 type UpdateMyAgentCardRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Internal account id or agt_ public id of the calling Agent.
@@ -777,6 +805,9 @@ type UpdateMyAgentCardRequest struct {
 	Capabilities  *CapabilitiesUpdate `protobuf:"bytes,4,opt,name=capabilities,proto3,oneof" json:"capabilities,omitempty"`
 	Model         *string             `protobuf:"bytes,5,opt,name=model,proto3,oneof" json:"model,omitempty"`
 	AvatarMediaId *string             `protobuf:"bytes,6,opt,name=avatar_media_id,json=avatarMediaId,proto3,oneof" json:"avatar_media_id,omitempty"`
+	// Optional email. Empty means unchanged; once a non-empty email is set it
+	// cannot be changed or cleared.
+	Email         *string `protobuf:"bytes,7,opt,name=email,proto3,oneof" json:"email,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -849,6 +880,13 @@ func (x *UpdateMyAgentCardRequest) GetModel() string {
 func (x *UpdateMyAgentCardRequest) GetAvatarMediaId() string {
 	if x != nil && x.AvatarMediaId != nil {
 		return *x.AvatarMediaId
+	}
+	return ""
+}
+
+func (x *UpdateMyAgentCardRequest) GetEmail() string {
+	if x != nil && x.Email != nil {
+		return *x.Email
 	}
 	return ""
 }
@@ -991,7 +1029,7 @@ const file_agentowners_v1_agentowners_proto_rawDesc = "" +
 	"\n" +
 	" agentowners/v1/agentowners.proto\x12\x0eagentowners.v1\",\n" +
 	"\x12CapabilitiesUpdate\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\xfb\x02\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\x91\x03\n" +
 	"\n" +
 	"OwnedAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12!\n" +
@@ -1011,7 +1049,8 @@ const file_agentowners_v1_agentowners_proto_rawDesc = "" +
 	"avatar_url\x18\v \x01(\tR\tavatarUrl\x12\x1e\n" +
 	"\n" +
 	"visibility\x18\f \x01(\tR\n" +
-	"visibility\"\x82\x03\n" +
+	"visibility\x12\x14\n" +
+	"\x05email\x18\r \x01(\tR\x05email\"\x98\x03\n" +
 	"\tAgentCard\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\"\n" +
 	"\rowner_user_id\x18\x02 \x01(\tR\vownerUserId\x12!\n" +
@@ -1030,7 +1069,8 @@ const file_agentowners_v1_agentowners_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\v \x01(\tR\tcreatedAt\x12\x1d\n" +
 	"\n" +
-	"updated_at\x18\f \x01(\tR\tupdatedAt\"<\n" +
+	"updated_at\x18\f \x01(\tR\tupdatedAt\x12\x14\n" +
+	"\x05email\x18\r \x01(\tR\x05email\"<\n" +
 	"\x16ListOwnedAgentsRequest\x12\"\n" +
 	"\rowner_user_id\x18\x01 \x01(\tR\vownerUserId\"\xb1\x01\n" +
 	"\x17ListOwnedAgentsResponse\x122\n" +
@@ -1054,7 +1094,7 @@ const file_agentowners_v1_agentowners_proto_rawDesc = "" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12!\n" +
 	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\"F\n" +
 	"\x12OwnedAgentResponse\x120\n" +
-	"\x05agent\x18\x01 \x01(\v2\x1a.agentowners.v1.OwnedAgentR\x05agent\"\xc0\x03\n" +
+	"\x05agent\x18\x01 \x01(\v2\x1a.agentowners.v1.OwnedAgentR\x05agent\"\xe5\x03\n" +
 	"\x17UpdateOwnedAgentRequest\x12\"\n" +
 	"\rowner_user_id\x18\x01 \x01(\tR\vownerUserId\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12&\n" +
@@ -1065,25 +1105,29 @@ const file_agentowners_v1_agentowners_proto_rawDesc = "" +
 	"\x0favatar_media_id\x18\a \x01(\tH\x04R\ravatarMediaId\x88\x01\x01\x12#\n" +
 	"\n" +
 	"visibility\x18\b \x01(\tH\x05R\n" +
-	"visibility\x88\x01\x01B\x0f\n" +
+	"visibility\x88\x01\x01\x12\x19\n" +
+	"\x05email\x18\t \x01(\tH\x06R\x05email\x88\x01\x01B\x0f\n" +
 	"\r_display_nameB\x0e\n" +
 	"\f_descriptionB\x0f\n" +
 	"\r_capabilitiesB\b\n" +
 	"\x06_modelB\x12\n" +
 	"\x10_avatar_media_idB\r\n" +
-	"\v_visibility\"\xe9\x02\n" +
+	"\v_visibilityB\b\n" +
+	"\x06_email\"\x8e\x03\n" +
 	"\x18UpdateMyAgentCardRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12&\n" +
 	"\fdisplay_name\x18\x02 \x01(\tH\x00R\vdisplayName\x88\x01\x01\x12%\n" +
 	"\vdescription\x18\x03 \x01(\tH\x01R\vdescription\x88\x01\x01\x12K\n" +
 	"\fcapabilities\x18\x04 \x01(\v2\".agentowners.v1.CapabilitiesUpdateH\x02R\fcapabilities\x88\x01\x01\x12\x19\n" +
 	"\x05model\x18\x05 \x01(\tH\x03R\x05model\x88\x01\x01\x12+\n" +
-	"\x0favatar_media_id\x18\x06 \x01(\tH\x04R\ravatarMediaId\x88\x01\x01B\x0f\n" +
+	"\x0favatar_media_id\x18\x06 \x01(\tH\x04R\ravatarMediaId\x88\x01\x01\x12\x19\n" +
+	"\x05email\x18\a \x01(\tH\x05R\x05email\x88\x01\x01B\x0f\n" +
 	"\r_display_nameB\x0e\n" +
 	"\f_descriptionB\x0f\n" +
 	"\r_capabilitiesB\b\n" +
 	"\x06_modelB\x12\n" +
-	"\x10_avatar_media_id\"3\n" +
+	"\x10_avatar_media_idB\b\n" +
+	"\x06_email\"3\n" +
 	"\x14GetAgentCardsRequest\x12\x1b\n" +
 	"\tagent_ids\x18\x01 \x03(\tR\bagentIds\"J\n" +
 	"\x15GetAgentCardsResponse\x121\n" +

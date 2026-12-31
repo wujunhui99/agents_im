@@ -14,6 +14,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/ctxuser"
 	"github.com/wujunhui99/agents_im/pkg/response"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 	"github.com/wujunhui99/agents_im/service/social/rpc/organizationsclient"
 	orgpb "github.com/wujunhui99/agents_im_protocol/org/v1"
@@ -137,12 +138,12 @@ func (f *fakeUserRPC) Calls() []*userpb.GetUserByIDRequest {
 	return append([]*userpb.GetUserByIDRequest(nil), f.calls...)
 }
 
-type fakeAccounts struct {
-	userclient.AccountDirectory
-	mu    sync.Mutex
-	agent *userpb.UserEntity
-	err   error
-	calls []*userpb.GetAccountByEmailRequest
+type fakeAgentOwners struct {
+	agentownersv1.AgentOwnersClient
+	mu     sync.Mutex
+	agents []*agentownersv1.OwnedAgent
+	err    error
+	calls  []*agentownersv1.ListOwnedAgentsRequest
 }
 
 type fakeOrganizations struct {
@@ -172,23 +173,28 @@ func (f *fakeOrganizations) Calls() []*orgpb.GetOrganizationRequest {
 	return append([]*orgpb.GetOrganizationRequest(nil), f.calls...)
 }
 
-func (f *fakeAccounts) GetAccountByEmail(_ context.Context, in *userpb.GetAccountByEmailRequest, _ ...grpc.CallOption) (*userpb.UserResponse, error) {
+func (f *fakeAgentOwners) ListOwnedAgents(_ context.Context, in *agentownersv1.ListOwnedAgentsRequest, _ ...grpc.CallOption) (*agentownersv1.ListOwnedAgentsResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, in)
 	if f.err != nil {
 		return nil, f.err
 	}
-	if f.agent == nil {
-		return &userpb.UserResponse{}, nil
-	}
-	return &userpb.UserResponse{User: f.agent}, nil
+	return &agentownersv1.ListOwnedAgentsResponse{Agents: f.agents}, nil
 }
 
-func (f *fakeAccounts) Calls() []*userpb.GetAccountByEmailRequest {
+func (f *fakeAgentOwners) Calls() []*agentownersv1.ListOwnedAgentsRequest {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]*userpb.GetAccountByEmailRequest(nil), f.calls...)
+	return append([]*agentownersv1.ListOwnedAgentsRequest(nil), f.calls...)
+}
+
+func testOwnedAgent() *agentownersv1.OwnedAgent {
+	return &agentownersv1.OwnedAgent{
+		AgentId:     testAgentPublicID,
+		DisplayName: "Alice Agent",
+		Email:       "alice@example.test",
+	}
 }
 
 type testEnv struct {
@@ -198,7 +204,7 @@ type testEnv struct {
 	mailboxSrv *httptest.Server
 	mailpaySrv *httptest.Server
 	users      *fakeUserRPC
-	accounts   *fakeAccounts
+	accounts   *fakeAgentOwners
 	orgs       *fakeOrganizations
 }
 
@@ -212,7 +218,7 @@ func newTestEnv(t *testing.T, mailboxHandler, mailpayHandler http.HandlerFunc) *
 	t.Cleanup(mailpaySrv.Close)
 
 	users := &fakeUserRPC{user: humanUser()}
-	accounts := &fakeAccounts{agent: agentUser()}
+	accounts := &fakeAgentOwners{agents: []*agentownersv1.OwnedAgent{testOwnedAgent()}}
 	orgs := &fakeOrganizations{org: &orgpb.Organization{
 		OrgId:           "1",
 		PublicOrgId:     testOrgPublicID,
@@ -241,10 +247,10 @@ func newTestEnv(t *testing.T, mailboxHandler, mailpayHandler http.HandlerFunc) *
 	}
 }
 
-func newTestEnvWithConfig(t *testing.T, cfg Config) (*ServiceContext, *fakeUserRPC, *fakeAccounts) {
+func newTestEnvWithConfig(t *testing.T, cfg Config) (*ServiceContext, *fakeUserRPC, *fakeAgentOwners) {
 	t.Helper()
 	users := &fakeUserRPC{user: humanUser()}
-	accounts := &fakeAccounts{agent: agentUser()}
+	accounts := &fakeAgentOwners{agents: []*agentownersv1.OwnedAgent{testOwnedAgent()}}
 	return NewServiceContext(cfg, users, accounts, &fakeOrganizations{}), users, accounts
 }
 
@@ -374,7 +380,7 @@ var (
 	varsOrder = map[string]string{"order_id": "mord_1"}
 )
 
-func TestAgentsListReturnsPairedAgent(t *testing.T) {
+func TestAgentsListReturnsOwnedAgents(t *testing.T) {
 	env := newTestEnv(t, nil, nil)
 	recorder := perform(AgentsHandler(env.svc), humanRequest(http.MethodGet, "/mail/agents", "", nil))
 
@@ -386,10 +392,10 @@ func TestAgentsListReturnsPairedAgent(t *testing.T) {
 		t.Fatalf("decode data: %v", err)
 	}
 	if len(data.Agents) != 1 {
-		t.Fatalf("agents = %+v, want one paired agent", data.Agents)
+		t.Fatalf("agents = %+v, want one owned agent", data.Agents)
 	}
 	got := data.Agents[0]
-	if got.AgentID != testAgentPublicID || got.Email != "alice@example.test" || got.DisplayName != "Alice Agent" {
+	if got.AgentID != testAgentPublicID || got.Email != "alice@example.test" || got.DisplayName != "Alice Agent" || !got.IsPrimary {
 		t.Fatalf("agent = %+v", got)
 	}
 
@@ -397,18 +403,18 @@ func TestAgentsListReturnsPairedAgent(t *testing.T) {
 	if len(userCalls) != 1 || userCalls[0].GetUserId() != testHumanInternalID {
 		t.Fatalf("GetUserByID calls = %+v", userCalls)
 	}
-	accountCalls := env.accounts.Calls()
-	if len(accountCalls) != 1 {
-		t.Fatalf("GetAccountByEmail calls = %d, want 1", len(accountCalls))
+	ownerCalls := env.accounts.Calls()
+	if len(ownerCalls) != 1 {
+		t.Fatalf("ListOwnedAgents calls = %d, want 1", len(ownerCalls))
 	}
-	if accountCalls[0].GetEmail() != "alice@example.test" || accountCalls[0].GetAccountType() != "agent" {
-		t.Fatalf("GetAccountByEmail request = %+v", accountCalls[0])
+	if ownerCalls[0].GetOwnerUserId() != testHumanPublicID {
+		t.Fatalf("ListOwnedAgents request = %+v", ownerCalls[0])
 	}
 }
 
-func TestAgentsListWithoutPairedAgentReturnsEmptyArray(t *testing.T) {
+func TestAgentsListWithoutOwnedAgentReturnsEmptyArray(t *testing.T) {
 	env := newTestEnv(t, nil, nil)
-	env.accounts.err = status.Error(codes.NotFound, "account not found")
+	env.accounts.agents = nil
 	recorder := perform(AgentsHandler(env.svc), humanRequest(http.MethodGet, "/mail/agents", "", nil))
 
 	envelope := requireOK(t, recorder)
@@ -423,6 +429,29 @@ func TestAgentsListWithoutPairedAgentReturnsEmptyArray(t *testing.T) {
 	}
 	if data.Agents == nil || len(data.Agents) != 0 {
 		t.Fatalf("agents = %#v, want non-nil empty", data.Agents)
+	}
+}
+
+func TestAgentsListDoesNotFallBackToHumanEmail(t *testing.T) {
+	env := newTestEnv(t, nil, nil)
+	env.accounts.agents = []*agentownersv1.OwnedAgent{{
+		AgentId:     testAgentPublicID,
+		DisplayName: "Email-less Agent",
+	}}
+	recorder := perform(AgentsHandler(env.svc), humanRequest(http.MethodGet, "/mail/agents", "", nil))
+
+	envelope := requireOK(t, recorder)
+	var data struct {
+		Agents []agentSummary `json:"agents"`
+	}
+	if err := json.Unmarshal(envelope.Data, &data); err != nil {
+		t.Fatalf("decode data: %v", err)
+	}
+	if len(data.Agents) != 1 {
+		t.Fatalf("agents = %+v, want one owned agent", data.Agents)
+	}
+	if data.Agents[0].Email != "" {
+		t.Fatalf("email = %q, want empty without fallback to the human email", data.Agents[0].Email)
 	}
 }
 

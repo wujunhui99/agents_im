@@ -124,6 +124,7 @@ func ownedAgentFromPB(item *agentownersv1.OwnedAgent) (types.OwnedAgent, bool) {
 		AgentID:       item.GetAgentId(),
 		DisplayName:   item.GetDisplayName(),
 		Name:          item.GetName(),
+		Email:         item.GetEmail(),
 		Description:   item.GetDescription(),
 		Capabilities:  capabilities,
 		Model:         item.GetModel(),

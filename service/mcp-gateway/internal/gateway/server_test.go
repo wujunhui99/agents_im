@@ -168,6 +168,9 @@ func (f *fakeBackend) UpdateMyAgentCard(_ context.Context, agentID string, patch
 	if patch.Description != nil {
 		card.Description = *patch.Description
 	}
+	if patch.Email != nil {
+		card.Email = *patch.Email
+	}
 	if patch.Capabilities != nil {
 		card.Capabilities = append([]string(nil), (*patch.Capabilities)...)
 	}

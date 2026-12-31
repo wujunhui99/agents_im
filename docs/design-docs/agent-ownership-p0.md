@@ -112,15 +112,24 @@ DCR/CIMD 客户端是跨人类共享的标识（尤其是 CIMD 文档 URL 或共
 
 ### 4.2 邮箱语义
 
-- owner-provisioned Agent 的 `accounts.email_normalized = ''`、
-  `email_verified_at = NULL`，不写 `auth_credentials` / `agent_credentials`：
+- owner-provisioned Agent 初始 `accounts.email_normalized = ''`、
+  `email_verified_at = NULL`（之后可通过下方的一次性设置补充邮箱），不写
+  `auth_credentials` / `agent_credentials`：
   它们只能经人类 OAuth consent 获得 MCP token，不能走
   `/agent/auth/login`（按 agent 类型 + 邮箱 + 密码）也不能触发 Agent 注册邮箱
   唯一冲突；同一人类可拥有多个 Agent。
+- 邮箱是 Agent 身份上的可选资料，不是身份标识或配对键（issue #777）。owner 在
+  My Agents 或 Agent 自己通过 `update_agent_card` 可设置一次邮箱；设置后不可修改
+  或清空，数据库 trigger `accounts_agent_email_immutable_trg`（迁移 057）强制这一
+  约束。主站 Agent 模式、mail BFF 和 `list_contacts` 等读取均按 `agent_owners`
+  解析，不按邮箱匹配。迁移 057 还会把迁移时已存在的同邮箱人类/Agent 历史配对一次性
+  回填进 `agent_owners`（已拥有 Agent 跳过），用于保留存量用户访问；运行时不再按
+  邮箱查找。新 Agent 仍只由 MCP OAuth consent 创建。
 - 独立注册 Agent 仍要求合法邮箱、邮箱唯一（同类型内）、验证后才能登录 /
   `client_credentials`；行为未变。
-- OAuth token 端点对 Agent 的校验改为：有邮箱时仍必须已验证；邮箱为空
-  （owner-provisioned）时放行，因为已由人类同意授权。
+- OAuth token 端点对 Agent 的校验：独立注册 Agent 的非空邮箱仍必须已验证；
+  owned Agent（`agent_owners` 有记录）即使后来设置了未验证的可选邮箱，也因人类
+  OAuth consent 而放行；邮箱为空时同样放行。
 - `FindAgentByEmail` 仍保留兼容，但 authorize 不再用它按邮箱复用 Agent。
 
 ## 5. Same-owner 好友、发现与消息授权

@@ -40,6 +40,7 @@ type AgentCardPatch struct {
 	AvatarMediaID *int64
 	AvatarURL     *string
 	Visibility    *string
+	Email         *string
 }
 
 // AgentOwnerRecord resolves one Agent account and, when owned, its human owner.
@@ -432,6 +433,24 @@ limit 1`, agentAccountID, ownerAccountID)
 				return ErrNotFound
 			default:
 				return err
+			}
+		}
+
+		if patch.Email != nil {
+			res, err := conn.ExecCtx(ctx, `
+update accounts
+set email_normalized = $2, email_verified_at = null, updated_at = now()
+where account_id = $1 and account_type = 2
+  and coalesce(email_normalized, '') = ''`, accountID, *patch.Email)
+			if err != nil {
+				return err
+			}
+			affected, err := res.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if affected == 0 {
+				return ErrEmailAlreadySet
 			}
 		}
 

@@ -13,10 +13,10 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/ctxuser"
 	"github.com/wujunhui99/agents_im/pkg/response"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
 	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"
 	"github.com/zeromicro/go-zero/rest/httpx"
 	"github.com/zeromicro/go-zero/rest/pathvar"
-	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
@@ -30,6 +30,7 @@ type agentSummary struct {
 	AgentID     string `json:"agent_id"`
 	Email       string `json:"email"`
 	DisplayName string `json:"display_name"`
+	IsPrimary   bool   `json:"is_primary,omitempty"`
 }
 
 type agentsData struct {
@@ -40,9 +41,9 @@ type orderData struct {
 	Order *Order `json:"order"`
 }
 
-// AgentsHandler lists the Agent paired with the authenticated human account.
-// There is at most one paired Agent today and no auto-creation: an account with
-// no paired Agent gets an empty array.
+// AgentsHandler lists the Agent identities explicitly owned by the
+// authenticated human account. Email is never used to pair an Agent and the
+// Agent's email may be empty.
 func AgentsHandler(svcCtx *ServiceContext) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -51,18 +52,10 @@ func AgentsHandler(svcCtx *ServiceContext) http.HandlerFunc {
 			writeHandlerError(w, r, err)
 			return
 		}
-		agents := make([]agentSummary, 0, 1)
-		agent, err := svcCtx.pairedAgent(ctx, human)
+		agents, err := svcCtx.ownedAgentSummaries(ctx, human)
 		if err != nil {
 			writeHandlerError(w, r, err)
 			return
-		}
-		if agent != nil {
-			agents = append(agents, agentSummary{
-				AgentID:     agentPublicID(agent),
-				Email:       firstNonEmpty(agent.GetEmail(), human.GetEmail()),
-				DisplayName: agent.GetDisplayName(),
-			})
 		}
 		response.WriteOK(w, &agentsData{Agents: agents})
 	}
@@ -364,26 +357,32 @@ func humanPublicID(ctx context.Context) (string, error) {
 	return publicID, nil
 }
 
-// pairedAgent looks up the single Agent sharing the human's email. NotFound is
-// not an error here: it means the human has no paired Agent yet.
-func (s *ServiceContext) pairedAgent(ctx context.Context, human *userpb.UserEntity) (*userpb.UserEntity, error) {
-	if s == nil || s.Accounts == nil {
+// ownedAgentSummaries lists every Agent identity explicitly owned by human.
+func (s *ServiceContext) ownedAgentSummaries(ctx context.Context, human *userpb.UserEntity) ([]agentSummary, error) {
+	if s == nil || s.AgentOwners == nil {
 		return nil, apperror.ServiceUnavailable("identity service is unavailable")
 	}
-	resp, err := s.Accounts.GetAccountByEmail(ctx, &userpb.GetAccountByEmailRequest{
-		Email:       strings.TrimSpace(human.GetEmail()),
-		AccountType: ctxuser.AccountTypeAgent,
-	})
+	ownerRef := strings.TrimSpace(human.GetPublicUserId())
+	if ownerRef == "" {
+		ownerRef = strings.TrimSpace(human.GetUserId())
+	}
+	resp, err := s.AgentOwners.ListOwnedAgents(ctx, &agentownersv1.ListOwnedAgentsRequest{OwnerUserId: ownerRef})
 	if err != nil {
-		if status.Code(err) == codes.NotFound {
-			return nil, nil
-		}
 		return nil, identityError(err)
 	}
-	if resp == nil || resp.GetUser() == nil {
-		return nil, nil
+	agents := make([]agentSummary, 0, len(resp.GetAgents()))
+	for index, agent := range resp.GetAgents() {
+		if agent == nil || strings.TrimSpace(agent.GetAgentId()) == "" {
+			continue
+		}
+		agents = append(agents, agentSummary{
+			AgentID:     strings.TrimSpace(agent.GetAgentId()),
+			Email:       strings.TrimSpace(agent.GetEmail()),
+			DisplayName: firstNonEmpty(agent.GetDisplayName(), agent.GetName()),
+			IsPrimary:   index == 0,
+		})
 	}
-	return resp.GetUser(), nil
+	return agents, nil
 }
 
 func (s *ServiceContext) requireOwnedAgent(ctx context.Context, human *userpb.UserEntity, requestedID string) (*agentSummary, error) {
@@ -391,18 +390,17 @@ func (s *ServiceContext) requireOwnedAgent(ctx context.Context, human *userpb.Us
 	if requestedID == "" {
 		return nil, apperror.InvalidArgumentField("agent_id is required", "agent_id")
 	}
-	agent, err := s.pairedAgent(ctx, human)
+	agents, err := s.ownedAgentSummaries(ctx, human)
 	if err != nil {
 		return nil, err
 	}
-	if agent == nil || agentPublicID(agent) != requestedID {
-		return nil, apperror.NotFound("agent not found")
+	for index := range agents {
+		if agents[index].AgentID == requestedID {
+			selected := agents[index]
+			return &selected, nil
+		}
 	}
-	return &agentSummary{
-		AgentID:     agentPublicID(agent),
-		Email:       firstNonEmpty(agent.GetEmail(), human.GetEmail()),
-		DisplayName: agent.GetDisplayName(),
-	}, nil
+	return nil, apperror.NotFound("agent not found")
 }
 
 func agentPublicID(agent *userpb.UserEntity) string {

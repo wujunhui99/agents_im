@@ -8,15 +8,15 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/ctxuser"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/svc"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
 	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 )
 
-// lookupPairedAgent resolves the authenticated human's paired Agent through
-// identity-rpc using the existing same-email pairing rule (the same lookup the
-// mail BFF uses). Agent tokens are rejected outright and a client-supplied agent
-// id is never trusted. A human without a paired Agent returns (nil, nil).
+// lookupPairedAgent resolves the authenticated human's explicitly owned Agent
+// through identity-rpc. The route name is kept for API compatibility; email is
+// never used to pair an Agent. Agent tokens are rejected outright and a
+// client-supplied agent id is never trusted. A human without an owned Agent
+// returns (nil, nil).
 func lookupPairedAgent(ctx context.Context, svcCtx *svc.ServiceContext) (*userpb.UserEntity, error) {
 	if ctxuser.IsAgent(ctx) {
 		return nil, apperror.Forbidden("human account required")
@@ -25,38 +25,28 @@ func lookupPairedAgent(ctx context.Context, svcCtx *svc.ServiceContext) (*userpb
 	if err != nil {
 		return nil, err
 	}
-	if svcCtx == nil || svcCtx.Users == nil || svcCtx.Accounts == nil {
+	if svcCtx == nil || svcCtx.Users == nil || svcCtx.AgentOwners == nil {
 		return nil, apperror.ServiceUnavailable("identity service is unavailable")
 	}
-	resp, err := svcCtx.Users.GetUserByID(ctx, &userpb.GetUserByIDRequest{UserId: userID})
+	ownedResp, err := svcCtx.AgentOwners.ListOwnedAgents(ctx, &agentownersv1.ListOwnedAgentsRequest{OwnerUserId: userID})
+	if err != nil {
+		return nil, rpcerror.FromStatus(err)
+	}
+	if ownedResp == nil || len(ownedResp.GetAgents()) == 0 {
+		return nil, nil
+	}
+	agentPublicID := strings.TrimSpace(ownedResp.GetAgents()[0].GetAgentId())
+	if agentPublicID == "" {
+		return nil, apperror.ServiceUnavailable("identity service returned an invalid owned agent")
+	}
+	resp, err := svcCtx.Users.GetUserByID(ctx, &userpb.GetUserByIDRequest{UserId: agentPublicID})
 	if err != nil {
 		return nil, rpcerror.FromStatus(err)
 	}
 	if resp == nil || resp.GetUser() == nil {
 		return nil, apperror.ServiceUnavailable("identity service returned an invalid response")
 	}
-	human := resp.GetUser()
-	if strings.EqualFold(strings.TrimSpace(human.GetAccountType()), ctxuser.AccountTypeAgent) {
-		return nil, apperror.Forbidden("human account required")
-	}
-	email := strings.TrimSpace(human.GetEmail())
-	if email == "" {
-		return nil, apperror.Internal("account email is unavailable")
-	}
-	agentResp, err := svcCtx.Accounts.GetAccountByEmail(ctx, &userpb.GetAccountByEmailRequest{
-		Email:       email,
-		AccountType: ctxuser.AccountTypeAgent,
-	})
-	if err != nil {
-		if status.Code(err) == codes.NotFound {
-			return nil, nil
-		}
-		return nil, rpcerror.FromStatus(err)
-	}
-	if agentResp == nil || agentResp.GetUser() == nil {
-		return nil, nil
-	}
-	agent := agentResp.GetUser()
+	agent := resp.GetUser()
 	if strings.TrimSpace(agent.GetUserId()) == "" {
 		return nil, apperror.ServiceUnavailable("identity service returned an invalid agent account")
 	}
@@ -66,15 +56,15 @@ func lookupPairedAgent(ctx context.Context, svcCtx *svc.ServiceContext) (*userpb
 	return agent, nil
 }
 
-// resolvePairedAgent requires a paired Agent and fails visibly when the human
-// has none (paired-Agent chat routes must not run unpaired).
+// resolvePairedAgent requires an owned Agent and fails visibly when the human
+// has none (Agent chat routes must not run without an Agent identity).
 func resolvePairedAgent(ctx context.Context, svcCtx *svc.ServiceContext) (*userpb.UserEntity, error) {
 	agent, err := lookupPairedAgent(ctx, svcCtx)
 	if err != nil {
 		return nil, err
 	}
 	if agent == nil {
-		return nil, apperror.Forbidden("no paired agent found for this human account")
+		return nil, apperror.Forbidden("no owned agent found for this human account")
 	}
 	return agent, nil
 }

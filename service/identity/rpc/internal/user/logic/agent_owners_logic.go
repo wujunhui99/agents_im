@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	stdmail "net/mail"
 	"strings"
 	"time"
 
@@ -168,6 +169,7 @@ type cardPatchInput struct {
 	avatar       *string
 	visibility   *string
 	capabilities *[]string
+	email        *string
 }
 
 // UpdateOwnedAgent edits an owned Agent's card (and owner-controlled visibility).
@@ -198,11 +200,17 @@ func UpdateOwnedAgent(ctx context.Context, svcCtx *svc.ServiceContext, in *agent
 		return nil, rpcerror.ToStatus(err)
 	}
 	input := cardInputFromUpdateOwned(in)
-	patch, err := buildAgentCardPatch(ctx, svcCtx, existing.AccountID, input)
+	patch, err := buildAgentCardPatch(ctx, svcCtx, existing.AccountID, existing.Email, input)
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
 	if err := svcCtx.AgentOwners.UpdateAgentCard(ctx, existing.AccountID, ownerID, patch); err != nil {
+		if errors.Is(err, model.ErrEmailAlreadySet) {
+			return nil, rpcerror.ToStatus(apperror.AlreadyExists("agent email is already set and cannot be changed"))
+		}
+		if model.IsUniqueViolation(err) {
+			return nil, rpcerror.ToStatus(apperror.AlreadyExists("email already exists"))
+		}
 		if errors.Is(err, model.ErrNotFound) {
 			return nil, rpcerror.ToStatus(apperror.NotFound("owned agent not found"))
 		}
@@ -232,11 +240,17 @@ func UpdateMyAgentCard(ctx context.Context, svcCtx *svc.ServiceContext, in *agen
 		return nil, rpcerror.ToStatus(err)
 	}
 	input := cardInputFromUpdateMy(in)
-	patch, err := buildAgentCardPatch(ctx, svcCtx, profile.AccountID, input)
+	patch, err := buildAgentCardPatch(ctx, svcCtx, profile.AccountID, profile.Email, input)
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
 	if err := svcCtx.AgentOwners.UpdateAgentCard(ctx, profile.AccountID, "", patch); err != nil {
+		if errors.Is(err, model.ErrEmailAlreadySet) {
+			return nil, rpcerror.ToStatus(apperror.AlreadyExists("agent email is already set and cannot be changed"))
+		}
+		if model.IsUniqueViolation(err) {
+			return nil, rpcerror.ToStatus(apperror.AlreadyExists("email already exists"))
+		}
 		if errors.Is(err, model.ErrNotFound) {
 			return nil, rpcerror.ToStatus(apperror.NotFound("agent account not found"))
 		}
@@ -290,6 +304,7 @@ func cardInputFromUpdateOwned(in *agentownersv1.UpdateOwnedAgentRequest) cardPat
 		avatar:       in.AvatarMediaId,
 		visibility:   in.Visibility,
 		capabilities: capabilities,
+		email:        in.Email,
 	}
 }
 
@@ -305,15 +320,59 @@ func cardInputFromUpdateMy(in *agentownersv1.UpdateMyAgentCardRequest) cardPatch
 		model:        in.Model,
 		avatar:       in.AvatarMediaId,
 		capabilities: capabilities,
+		email:        in.Email,
 	}
 }
 
-func buildAgentCardPatch(ctx context.Context, svcCtx *svc.ServiceContext, agentAccountID string, in cardPatchInput) (model.AgentCardPatch, error) {
+func normalizeAgentEmail(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", apperror.InvalidArgumentField("email is required", "email")
+	}
+	address, err := stdmail.ParseAddress(value)
+	if err != nil || strings.TrimSpace(address.Address) == "" {
+		return "", apperror.InvalidArgumentField("email is invalid", "email")
+	}
+	normalized := strings.ToLower(strings.TrimSpace(address.Address))
+	if !strings.Contains(normalized, "@") || len(normalized) > 254 {
+		return "", apperror.InvalidArgumentField("email is invalid", "email")
+	}
+	return normalized, nil
+}
+
+func buildAgentCardPatch(ctx context.Context, svcCtx *svc.ServiceContext, agentAccountID, existingEmail string, in cardPatchInput) (model.AgentCardPatch, error) {
 	if in.displayName == nil && in.description == nil && in.model == nil &&
-		in.avatar == nil && in.visibility == nil && in.capabilities == nil {
+		in.avatar == nil && in.visibility == nil && in.capabilities == nil && in.email == nil {
 		return model.AgentCardPatch{}, apperror.InvalidArgument("at least one card field is required")
 	}
 	patch := model.AgentCardPatch{}
+	emailChanged := false
+	if in.email != nil {
+		raw := strings.TrimSpace(*in.email)
+		existing := strings.ToLower(strings.TrimSpace(existingEmail))
+		if raw == "" {
+			if existing != "" {
+				return model.AgentCardPatch{}, apperror.InvalidArgumentField("agent email cannot be cleared once set", "email")
+			}
+		} else {
+			normalized, err := normalizeAgentEmail(raw)
+			if err != nil {
+				return model.AgentCardPatch{}, err
+			}
+			if existing != "" {
+				if existing != normalized {
+					return model.AgentCardPatch{}, apperror.AlreadyExists("agent email is already set and cannot be changed")
+				}
+			} else {
+				patch.Email = &normalized
+				emailChanged = true
+			}
+		}
+	}
+	if !emailChanged && in.displayName == nil && in.description == nil && in.model == nil &&
+		in.avatar == nil && in.visibility == nil && in.capabilities == nil {
+		return model.AgentCardPatch{}, apperror.InvalidArgument("at least one card field is required")
+	}
 	if in.displayName != nil {
 		value := strings.TrimSpace(*in.displayName)
 		if value == "" {
@@ -450,6 +509,7 @@ func ownedAgentPB(agent *model.OwnedAgentProfile, selfAccountID string) *agentow
 		AgentId:       agent.PublicID,
 		DisplayName:   agent.DisplayName,
 		Name:          agent.Name,
+		Email:         agent.Email,
 		Description:   agent.Description,
 		Capabilities:  capabilities,
 		Model:         agent.Model,
@@ -479,6 +539,7 @@ func agentCardPB(agent *model.OwnedAgentProfile) *agentownersv1.AgentCard {
 		OwnerUserId:   agent.OwnerPublicID,
 		DisplayName:   displayName,
 		Name:          agent.Name,
+		Email:         agent.Email,
 		Description:   agent.Description,
 		Capabilities:  capabilities,
 		Model:         agent.Model,

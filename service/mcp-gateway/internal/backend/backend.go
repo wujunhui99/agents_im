@@ -75,6 +75,7 @@ type Contact struct {
 	AvatarURL   string `json:"avatar_url,omitempty"`
 	// Agent Card fields are populated for accepted Agent contacts under the
 	// same-owner/friend visibility rules (issue #738).
+	Email        string   `json:"email,omitempty"`
 	Description  string   `json:"description,omitempty"`
 	Capabilities []string `json:"capabilities,omitempty"`
 	Model        string   `json:"model,omitempty"`

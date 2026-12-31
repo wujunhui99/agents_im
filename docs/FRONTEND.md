@@ -177,7 +177,7 @@ make status
 
 ## REST Adapter 约定
 
-- `web/src/api/agents.ts`：主站 Agent 模式通过 `GET /me/paired-agent` 获取同一邮箱配对的 Agent（响应 `data.agent`，未配对为 `null`），聊天与会话读取使用 `/agent/*`；不得在主站直接复用 mail-web 的 `/mail/*` URI。管理后台 Agent Mail 视图保留 `createMailApi`，但传入 `baseUrl: '/api'` 的 client，即 `/api/mail/agents` 与 `/api/mail/agents/:id/summary`（与 mail-web 共用 `agents-im-browser-api` 的 strip-api 入口）。
+- `web/src/api/agents.ts`：主站 Agent 模式通过 `GET /me/paired-agent`（路径名为兼容保留）获取当前人类**拥有的** Agent（按 `agent_owners` 解析，邮箱不参与匹配；响应 `data.agent`，没有 Agent 时为 `null`），聊天与会话读取使用 `/agent/*`；不得在主站直接复用 mail-web 的 `/mail/*` URI。管理后台 Agent Mail 视图保留 `createMailApi`，但传入 `baseUrl: '/api'` 的 client，即 `/api/mail/agents` 与 `/api/mail/agents/:id/summary`（与 mail-web 共用 `agents-im-browser-api` 的 strip-api 入口）。My Agents 卡片展示/编辑 Agent 的 `name`、`description`、`email` 等卡片字段；邮箱可选且保存一次后不可修改或清空。
 - `web/src/api/contacts.ts`：`listFriends` -> `GET /friends`，`addFriend` -> `POST /friends`，`deleteFriend` -> `DELETE /friends/:user_id`。
 - `web/src/api/groups.ts`：`listGroups` -> `GET /groups`，`getGroup` -> `GET /groups/:group_id`，`createGroup` -> `POST /groups`（支持 `member_user_ids`），`joinGroup` -> `POST /groups/:group_id/members`，`leaveGroup` -> `DELETE /groups/:group_id/members/me`，`listMembers` -> `GET /groups/:group_id/members`。
 - `web/src/api/messages.ts`：`sendMessage` -> `POST /messages`，`pullMessages` -> `GET /conversations/:conversation_id/messages`，`getConversationSeqs` -> `GET /conversations/seqs`，`markRead` -> `POST /conversations/:conversation_id/read`，`getAIHosting` -> `GET /conversations/:conversation_id/ai-hosting`，`updateAIHosting` -> `PUT /conversations/:conversation_id/ai-hosting`。

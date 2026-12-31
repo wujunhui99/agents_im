@@ -122,10 +122,10 @@ func run(configFile string) {
 	if err != nil {
 		log.Fatalf("build msg api context: %v", err)
 	}
-	// Agent-scoped chat resolves the human's paired Agent through identity-rpc
-	// (same-email pairing); reuse the already-built identity clients.
+	// Agent-scoped chat resolves the human's owned Agent through identity-rpc;
+	// reuse the already-built identity clients.
 	msgCtx.Users = userCtx.UserRPC
-	msgCtx.Accounts = userCtx.AccountDirectory
+	msgCtx.AgentOwners = userCtx.AgentOwners
 	adminCtx, err := adminsvc.NewServiceContext(c.Admin, httpAuth)
 	if err != nil {
 		log.Fatalf("build admin api context: %v", err)
@@ -134,7 +134,7 @@ func run(configFile string) {
 	if err != nil {
 		log.Fatalf("build media api context: %v", err)
 	}
-	mailCtx := mailbff.NewServiceContext(mailbff.ConfigFromEnv(), userCtx.UserRPC, userCtx.AccountDirectory, organizationsCtx.OrganizationsRPC)
+	mailCtx := mailbff.NewServiceContext(mailbff.ConfigFromEnv(), userCtx.UserRPC, userCtx.AgentOwners, organizationsCtx.OrganizationsRPC)
 	// Subscription BFF (issue #767): human-authenticated plan/checkout routes.
 	// Internal endpoints and tokens come from the gateway Deployment env; a
 	// missing token surfaces as 503 instead of a fake success.
