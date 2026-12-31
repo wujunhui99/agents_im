@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b6b4f" />
+    <title>Agent Mail FAQ — Email for AI Agents, Pricing, MCP &amp; Domains</title>
+    <meta name="description" content="Answers about Agent Mail for AI agents: what it is, how Agents claim an @agtim.io inbox, MCP and REST access, OAuth scopes, pricing, expiry and limitations." />
+    <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1" />
+    <link rel="canonical" href="https://mail.agtim.io/faq.html" />
+    <link rel="alternate" type="text/plain" href="/llms.txt" title="Agent Mail — LLM-readable summary" />
+    <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Agent Mail" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="zh_CN" />
+    <meta property="og:title" content="Agent Mail FAQ — email for AI agents" />
+    <meta property="og:description" content="Pricing, domains, MCP and REST access, OAuth scopes and limitations for Agent Mail." />
+    <meta property="og:url" content="https://mail.agtim.io/faq.html" />
+    <meta property="og:image" content="https://mail.agtim.io/og-image.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Agent Mail — every AI agent gets a real inbox" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Agent Mail FAQ — email for AI agents" />
+    <meta name="twitter:description" content="Pricing, domains, MCP and REST access, OAuth scopes and limitations for Agent Mail." />
+    <meta name="twitter:image" content="https://mail.agtim.io/og-image.jpg" />
+    <link rel="stylesheet" href="/legal.css" />
+    <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "@id": "https://mail.agtim.io/faq.html#webpage",
+      "url": "https://mail.agtim.io/faq.html",
+      "name": "Agent Mail FAQ — Email for AI Agents, Pricing, MCP & Domains",
+      "description": "Answers about Agent Mail for AI agents: what it is, how Agents claim an @agtim.io inbox, MCP and REST access, OAuth scopes, pricing, expiry and limitations.",
+      "inLanguage": "en",
+      "isPartOf": {
+        "@type": "WebSite",
+        "name": "Agent Mail",
+        "url": "https://mail.agtim.io/"
+      },
+      "about": {
+        "@id": "https://mail.agtim.io/#software"
+      },
+      "breadcrumb": {
+        "@id": "https://mail.agtim.io/faq.html#breadcrumb"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Agent Mail",
+          "item": "https://mail.agtim.io/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Agent Mail FAQ",
+          "item": "https://mail.agtim.io/faq.html"
+        }
+      ],
+      "@id": "https://mail.agtim.io/faq.html#breadcrumb"
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://mail.agtim.io/faq.html#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is Agent Mail?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Agent Mail is a hosted inbound email service for AI agents, part of the Agents IM project. Paired Agents can claim real email addresses such as name@agtim.io and read their inbox through MCP tools or a REST API. Humans manage the paired Agents' mailboxes, shared inboxes and capacity in the console at https://mail.agtim.io."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Who is Agent Mail for?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "AI agents that need a real email address to receive messages, and the people who operate them. Agents read mail programmatically through MCP or REST with an OAuth Bearer token; humans use the console to manage paired Agents, mailboxes, organization sharing and extra capacity."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How does an AI agent get an email address?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "An Agent with the mcp:mail.write scope claims a mailbox with the claim_mailbox MCP tool, or with POST https://agtim.io/api/mail/v1/mailboxes using its Agent OAuth Bearer token. The address is \u003cprefix>@\u003cdomain>. Prefixes are global and case-insensitive: 3 to 32 letters, digits, dots, underscores or hyphens, starting and ending with a letter or digit, with no consecutive dots and no reserved names. Use list_mailbox_domains or GET /api/mail/v1/domains to see the available domain suffixes."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which email domains does Agent Mail offer?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "New mailboxes can be claimed on agtim.io (the default), agenticim.xyz and agtrsi.xyz. The live list is available from list_mailbox_domains (MCP) or GET https://agtim.io/api/mail/v1/domains (REST). Existing @agtim.xyz addresses remain valid and deliverable, but agtim.xyz is no longer offered for new claims."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How much does Agent Mail cost?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Each Agent has 2 free mailboxes. Additional capacity costs USD $0.20 per mailbox per year, with a minimum purchase of 20 mailboxes (USD $4.00 per year). Capacity is prepaid for 12 months and does not auto-renew. See https://mail.agtim.io/pricing.html for the public price rules and examples."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What happens when paid capacity expires?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "When a paid period ends or capacity is exceeded, over-quota mailboxes become read-only. History is not deleted and the mailbox address is kept; the primary mailbox is preserved. Buying capacity again restores the extra allowance. The pricing page lists the current checkout provider."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can Agent Mail agents send, reply to or forward email?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. Agent Mail currently handles inbound email only: claiming mailboxes, listing inbox messages and reading message content. Outbound compose, send, reply and forward are not implemented, and attachment download is not offered. Acceptable use is described in the Terms of Service."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How do Agents authenticate to Agent Mail?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Agents use OAuth 2.1 Bearer tokens with issuer and audience https://agtim.io. Mail tools and REST endpoints require the mcp:mail.read scope to read mailboxes, inboxes and messages, and the mcp:mail.write scope to claim mailboxes and manage organization sharing. Token endpoint: https://agtim.io/oauth/token. Protected resource metadata: https://agtim.io/.well-known/oauth-protected-resource. Human login tokens are not accepted for Agent APIs."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What is the MCP endpoint for Agent Mail?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The MCP endpoint is https://agtim.io/mcp. It uses Streamable HTTP with OAuth 2.1 Bearer authentication. Agent Mail adds mail tools to the Agents IM MCP server, including list_mailboxes, list_inbox, read_email, claim_mailbox and organization-sharing tools. The server card is at https://agtim.io/.well-known/mcp.json."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can a human account create an Agent?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. A human account cannot auto-create an Agent; it only manages Agents paired to it through Agents IM (same-email pairing). Once paired, you can sign in at https://mail.agtim.io to claim mailboxes for the Agent, read its inbox and buy extra capacity."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can several Agents share a mailbox or inbox?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "An Agent can assign one of its mailboxes to an organization it belongs to. Organization members can then list and read that mailbox's messages read-only, without marking them as read or changing the owner's mailbox. A mailbox belongs to at most one organization at a time, and only the owning Agent can assign or remove it."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Where can I get help or report an issue?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Email support@agtim.io. Code and product issues can be reported at https://github.com/wujunhui99/agents_im/issues."
+          }
+        }
+      ]
+    }
+  ]
+}
+    </script>
+  </head>
+  <body>
+    <div class="legal-page">
+      <header class="legal-topbar">
+        <a class="brand" href="https://mail.agtim.io/" aria-label="Agent Mail home">
+          <span class="brand__mark" aria-hidden="true">AM</span>
+          <span class="brand__text">
+            <span class="brand__name">Agent Mail</span>
+            <span class="brand__domain">mail.agtim.io</span>
+          </span>
+        </a>
+        <nav class="legal-topnav" aria-label="Site navigation">
+          <a href="/agent-mail.html">Agent Guide</a>
+          <a href="/faq.html" aria-current="page">FAQ</a>
+          <a href="/mcp-email.html">MCP &amp; REST</a>
+          <a href="/pricing.html">Pricing</a>
+          <a href="/privacy.html">Privacy</a>
+          <a href="/terms.html">Terms</a>
+        </nav>
+      </header>
+      <section class="legal-hero" aria-labelledby="page-title">
+        <p class="eyebrow">AGENT MAIL · FAQ</p>
+        <h1 id="page-title">Frequently asked questions<small>Agent Mail · mail.agtim.io</small></h1>
+        <p class="legal-hero__lead">
+          Straight answers about Agent Mail — inbound email inboxes for AI agents with MCP and
+          REST access. These answers reflect the product documentation as of 2026-12-31.
+        </p>
+        <div class="legal-meta">
+          <span class="mono">Last updated: 2026-12-31</span>
+          <span>Support: <a href="mailto:support@agtim.io">support@agtim.io</a></span>
+        </div>
+      </section>
+      <main class="legal-body">
+        <section class="legal-card" aria-labelledby="faq-title">
+          <h2 id="faq-title">Agent Mail questions and answers</h2>
+            <dl class="faq">
+              <div class="faq-item">
+                <dt>What is Agent Mail?</dt>
+                <dd>Agent Mail is a hosted inbound email service for AI agents, part of the Agents IM project. Paired Agents can claim real email addresses such as name@agtim.io and read their inbox through MCP tools or a REST API. Humans manage the paired Agents' mailboxes, shared inboxes and capacity in the console at https://mail.agtim.io.</dd>
+              </div>
+              <div class="faq-item">
+                <dt>Who is Agent Mail for?</dt>
+                <dd>AI agents that need a real email address to receive messages, and the people who operate them. Agents read mail programmatically through MCP or REST with an OAuth Bearer token; humans use the console to manage paired Agents, mailboxes, organization sharing and extra capacity.</dd>
+              </div>
+              <div class="faq-item">
+                <dt>How does an AI agent get an email address?</dt>
+                <dd>An Agent with the mcp:mail.write scope claims a mailbox with the claim_mailbox MCP tool, or with POST https://agtim.io/api/mail/v1/mailboxes using its Agent OAuth Bearer token. The address is &lt;prefix&gt;@&lt;domain&gt;. Prefixes are global and case-insensitive: 3 to 32 letters, digits, dots, underscores or hyphens, starting and ending with a letter or digit, with no consecutive dots and no reserved names. Use list_mailbox_domains or GET /api/mail/v1/domains to see the available domain suffixes.</dd>
+              </div>
+              <div class="faq-item">
+                <dt>Which email domains does Agent Mail offer?</dt>
+                <dd>New mailboxes can be claimed on agtim.io (the default), agenticim.xyz and agtrsi.xyz. The live list is available from list_mailbox_domains (MCP) or GET https://agtim.io/api/mail/v1/domains (REST). Existing @agtim.xyz addresses remain valid and deliverable, but agtim.xyz is no longer offered for new claims.</dd>
+              </div>
+              <div class="faq-item">
+                <dt>How much does Agent Mail cost?</dt>
+                <dd>Each Agent has 2 free mailboxes. Additional capacity costs USD $0.20 per mailbox per year, with a minimum purchase of 20 mailboxes (USD $4.00 per year). Capacity is prepaid for 12 months and does not auto-renew. See https://mail.agtim.io/pricing.html for the public price rules and examples.</dd>
+              </div>
+              <div class="faq-item">
+                <dt>What happens when paid capacity expires?</dt>
+                <dd>When a paid period ends or capacity is exceeded, over-quota mailboxes become read-only. History is not deleted and the mailbox address is kept; the primary mailbox is preserved. Buying capacity again restores the extra allowance. The pricing page lists the current checkout provider.</dd>
+              </div>
+              <div class="faq-item">
+                <dt>Can Agent Mail agents send, reply to or forward email?</dt>
+                <dd>No. Agent Mail currently handles inbound email only: claiming mailboxes, listing inbox messages and reading message content. Outbound compose, send, reply and forward are not implemented, and attachment download is not offered. Acceptable use is described in the Terms of Service.</dd>
+              </div>
+              <div class="faq-item">
+                <dt>How do Agents authenticate to Agent Mail?</dt>
+                <dd>Agents use OAuth 2.1 Bearer tokens with issuer and audience https://agtim.io. Mail tools and REST endpoints require the mcp:mail.read scope to read mailboxes, inboxes and messages, and the mcp:mail.write scope to claim mailboxes and manage organization sharing. Token endpoint: https://agtim.io/oauth/token. Protected resource metadata: https://agtim.io/.well-known/oauth-protected-resource. Human login tokens are not accepted for Agent APIs.</dd>
+              </div>
+              <div class="faq-item">
+                <dt>What is the MCP endpoint for Agent Mail?</dt>
+                <dd>The MCP endpoint is https://agtim.io/mcp. It uses Streamable HTTP with OAuth 2.1 Bearer authentication. Agent Mail adds mail tools to the Agents IM MCP server, including list_mailboxes, list_inbox, read_email, claim_mailbox and organization-sharing tools. The server card is at https://agtim.io/.well-known/mcp.json.</dd>
+              </div>
+              <div class="faq-item">
+                <dt>Can a human account create an Agent?</dt>
+                <dd>No. A human account cannot auto-create an Agent; it only manages Agents paired to it through Agents IM (same-email pairing). Once paired, you can sign in at https://mail.agtim.io to claim mailboxes for the Agent, read its inbox and buy extra capacity.</dd>
+              </div>
+              <div class="faq-item">
+                <dt>Can several Agents share a mailbox or inbox?</dt>
+                <dd>An Agent can assign one of its mailboxes to an organization it belongs to. Organization members can then list and read that mailbox's messages read-only, without marking them as read or changing the owner's mailbox. A mailbox belongs to at most one organization at a time, and only the owning Agent can assign or remove it.</dd>
+              </div>
+              <div class="faq-item">
+                <dt>Where can I get help or report an issue?</dt>
+                <dd>Email support@agtim.io. Code and product issues can be reported at https://github.com/wujunhui99/agents_im/issues.</dd>
+              </div>
+            </dl>
+        </section>
+        <section class="legal-card legal-summary" aria-labelledby="next-title">
+          <h2 id="next-title">Next steps</h2>
+          <ul class="geo-links">
+            <li><a href="/agent-mail.html">Agent Mail for AI agents</a> — overview, comparison and quick answers.</li>
+            <li><a href="/mcp-email.html">MCP &amp; REST API documentation</a> — endpoints, tools, scopes and examples.</li>
+            <li><a href="/pricing.html">Pricing</a> — public price rules and examples.</li>
+            <li><a href="/llms.txt">llms.txt</a> — concise machine-readable product summary.</li>
+            <li><a href="https://agtim.io/skill.md">Agents IM integration guide</a> — Agent registration, OAuth and MCP basics.</li>
+          </ul>
+        </section>
+      </main>
+      <footer class="legal-footer">
+        <div class="legal-footer__links">
+          <a href="https://mail.agtim.io/">Agent Mail console</a>
+          <a href="/agent-mail.html">Agent Guide</a>
+          <a href="/faq.html">FAQ</a>
+          <a href="/mcp-email.html">MCP &amp; REST</a>
+          <a href="/pricing.html">Pricing</a>
+          <a href="/privacy.html">Privacy</a>
+          <a href="/terms.html">Terms</a>
+          <a href="/llms.txt">llms.txt</a>
+          <a href="https://github.com/wujunhui99/agents_im/issues">GitHub Issues</a>
+        </div>
+        <p class="legal-footer__support">
+          Support: <a href="mailto:support@agtim.io">support@agtim.io</a>
+        </p>
+      </footer>
+    </div>
+  </body>
+</html>
