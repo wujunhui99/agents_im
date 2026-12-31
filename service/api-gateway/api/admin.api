@@ -70,6 +70,11 @@ type AdminDashboardTotals {
 	Messages      int64 `json:"messages"`
 }
 
+type AdminDailyNewHumanUsers {
+	Date  string `json:"date"`
+	Count int64  `json:"count"`
+}
+
 type AdminMessage {
 	ServerMsgID           string `json:"serverMsgId"`
 	ClientMsgID           string `json:"clientMsgId"`
@@ -184,8 +189,9 @@ type AdminSecretDetail {
 
 // ---- data + 响应包封 ----
 type AdminDashboardData {
-	Totals              AdminDashboardTotals `json:"totals"`
-	RecentConversations []AdminConversation  `json:"recentConversations"`
+	Totals              AdminDashboardTotals       `json:"totals"`
+	DailyNewHumanUsers  []AdminDailyNewHumanUsers  `json:"dailyNewHumanUsers"`
+	RecentConversations []AdminConversation        `json:"recentConversations"`
 }
 
 type AdminConversationMessagesData {

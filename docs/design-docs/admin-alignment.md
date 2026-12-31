@@ -19,7 +19,7 @@ Grafana/Loki/Tempo/Langfuse 路由的 Observability 菜单。
 
 | 功能 | 处理 | 理由 / 数据来源 |
 | --- | --- | --- |
-| Dashboard（用户/会话/消息总量 + 最近会话） | **保留** | `admin.v1.Admin/GetDashboard` → user-rpc `CountAccounts` + msg-rpc `AdminGetMessageStats` / `AdminListRecentConversations`，全部有数据源 |
+| Dashboard（human 用户/会话/消息总量 + 每日新增 human 用户 + 最近会话） | **保留** | `admin.v1.Admin/GetDashboard` → user-rpc `GetAccountStats`（human = `account_type <> 2`，Agent 归属于 human 不单独计数）+ msg-rpc `AdminGetMessageStats` / `AdminListRecentConversations`，全部有数据源 |
 | Conversation Inspector（按 conversation id 看消息） | **保留并修复** | `admin.v1.Admin/GetConversationMessages` → msg-rpc `AdminGetConversationMessages`；原先 ingress 缺 `/admin/conversations`，生产实际 404，本次补齐 |
 | Users（搜索/详情/好友/会话 + 创建测试账号） | **保留并对齐** | user-rpc `SearchAccounts` / `GetUserByID` / friends-rpc `ListFriends` / msg-rpc `GetConversationsSeqState`；搜索已支持 email 与 `hum_` |
 | Feedback（列表 / 详情 / 状态与备注 / 图片） | **保留** | admin 自有 `feedback` 表（`feedbackstore`，goctl model）；用户侧 `POST /api/feedback` 仍在用，不能删 |
@@ -104,7 +104,8 @@ admin-rpc 的 proto 由独立契约仓（`agents_im_protocol`）定义，`ListTa
 
 | UI | RPC / 表 |
 | --- | --- |
-| Dashboard totals | user-rpc `CountAccounts`；msg-rpc `AdminGetMessageStats` |
+| Dashboard totals | user-rpc `GetAccountStats`（human_total，排除 Agent）；msg-rpc `AdminGetMessageStats` |
+| Daily new human users | user-rpc `GetAccountStats`（Asia/Shanghai 自然日，最近 30 天连续补零） |
 | Recent conversations | msg-rpc `AdminListRecentConversations`（public conversation id + public message refs） |
 | Conversation messages | msg-rpc `AdminGetConversationMessages`（无成员裁剪 + public 投影） |
 | User search/detail | user-rpc `SearchAccounts` / `GetUserByID` |

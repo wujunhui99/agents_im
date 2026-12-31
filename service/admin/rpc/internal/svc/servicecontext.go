@@ -26,6 +26,7 @@ type ServiceContext struct {
 	Config config.Config
 
 	UserRPC    userclient.User
+	UserStats  userclient.AccountStats
 	MsgRPC     msgclient.Msg
 	FriendsRPC friendsclient.Friends
 	Feedback   feedbackstore.Store
@@ -37,11 +38,13 @@ type ServiceContext struct {
 
 func NewServiceContext(c config.Config) *ServiceContext {
 	conn := postgres.New(c.DataSource)
+	userRPCClient := mustRPCClient(c.UserRPC, "UserRPC")
 
 	return &ServiceContext{
 		Config:     c,
 		Directory:  publicidpg.New(conn),
-		UserRPC:    userclient.NewUser(mustRPCClient(c.UserRPC, "UserRPC")),
+		UserRPC:    userclient.NewUser(userRPCClient),
+		UserStats:  userclient.NewAccountStats(userRPCClient),
 		MsgRPC:     msgclient.NewMsg(mustRPCClient(c.MsgRPC, "MsgRPC")),
 		FriendsRPC: friendsclient.NewFriends(mustRPCClient(c.FriendsRPC, "FriendsRPC")),
 		Feedback:   feedbackstore.NewModelStore(c.DataSource),

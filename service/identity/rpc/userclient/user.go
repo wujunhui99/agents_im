@@ -18,6 +18,9 @@ type (
 	CreateTestAccountResponse      = user.CreateTestAccountResponse
 	CountAccountsRequest           = user.CountAccountsRequest
 	CountAccountsResponse          = user.CountAccountsResponse
+	GetAccountStatsRequest         = user.GetAccountStatsRequest
+	GetAccountStatsResponse        = user.GetAccountStatsResponse
+	DailyNewHumanAccounts          = user.DailyNewHumanAccounts
 	CreateUserRequest              = user.CreateUserRequest
 	ExistsByEmailRequest           = user.ExistsByEmailRequest
 	ExistsByEmailResponse          = user.ExistsByEmailResponse
@@ -65,6 +68,12 @@ type AccountDirectory interface {
 	SetAccountEmailVerified(ctx context.Context, in *SetAccountEmailVerifiedRequest, opts ...grpc.CallOption) (*UserResponse, error)
 }
 
+// AccountStats 是管理后台 dashboard 的账号统计接口。单独声明，避免给既有
+// User 接口的 fake/实现增加方法而破坏兼容；*defaultUser 同时实现两者。
+type AccountStats interface {
+	GetAccountStats(ctx context.Context, in *GetAccountStatsRequest, opts ...grpc.CallOption) (*GetAccountStatsResponse, error)
+}
+
 func NewUser(cli zrpc.Client) User {
 	return &defaultUser{
 		cli: cli,
@@ -73,6 +82,11 @@ func NewUser(cli zrpc.Client) User {
 
 // NewAccountDirectory returns the typed lookup surface over the same connection.
 func NewAccountDirectory(cli zrpc.Client) AccountDirectory {
+	return &defaultUser{cli: cli}
+}
+
+// NewAccountStats returns the admin dashboard account statistics surface over the same connection.
+func NewAccountStats(cli zrpc.Client) AccountStats {
 	return &defaultUser{cli: cli}
 }
 
@@ -124,6 +138,11 @@ func (m *defaultUser) SearchAccounts(ctx context.Context, in *SearchAccountsRequ
 func (m *defaultUser) CountAccounts(ctx context.Context, in *CountAccountsRequest, opts ...grpc.CallOption) (*CountAccountsResponse, error) {
 	client := user.NewUserClient(m.cli.Conn())
 	return client.CountAccounts(ctx, in, opts...)
+}
+
+func (m *defaultUser) GetAccountStats(ctx context.Context, in *GetAccountStatsRequest, opts ...grpc.CallOption) (*GetAccountStatsResponse, error) {
+	client := user.NewUserClient(m.cli.Conn())
+	return client.GetAccountStats(ctx, in, opts...)
 }
 
 func (m *defaultUser) UpdateUserProfile(ctx context.Context, in *UpdateUserProfileRequest, opts ...grpc.CallOption) (*UserResponse, error) {

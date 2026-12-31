@@ -34,6 +34,12 @@ type AccountProfile struct {
 	ProfileUpdatedAt time.Time    `db:"profile_updated_at"`
 }
 
+// DailyNewHumanAccounts 是后台看板按自然日聚合的新增 human 账号数。
+type DailyNewHumanAccounts struct {
+	Date         string `db:"date"`
+	AccountCount int64  `db:"account_count"`
+}
+
 type (
 	// AccountsModel is an interface to be customized, add more methods here,
 	// and implement the added methods in customAccountsModel.
@@ -75,6 +81,11 @@ type (
 		SearchAccountProfiles(ctx context.Context, query string, limit int) ([]*AccountProfile, error)
 		// CountAccounts 统计账号总数。
 		CountAccounts(ctx context.Context) (int64, error)
+		// CountHumanAccounts 统计 human 账号总数（admin/user/test；不含 agent）。
+		CountHumanAccounts(ctx context.Context) (int64, error)
+		// ListDailyNewHumanAccounts 按 Asia/Shanghai 自然日统计最近 days 天
+		// （含今天）新增的 human 账号；返回连续日期（含零值），按日期升序。
+		ListDailyNewHumanAccounts(ctx context.Context, days int) ([]DailyNewHumanAccounts, error)
 	}
 
 	customAccountsModel struct {
@@ -248,4 +259,40 @@ func (m *customAccountsModel) CountAccounts(ctx context.Context) (int64, error) 
 	var count int64
 	err := m.conn.QueryRowCtx(ctx, &count, "select count(*) from accounts")
 	return count, err
+}
+
+// CountHumanAccounts 统计 human 账号（admin/user/test）；account_type=2 的 Agent
+// 归属于 human，不计入用户数。
+func (m *customAccountsModel) CountHumanAccounts(ctx context.Context) (int64, error) {
+	var count int64
+	err := m.conn.QueryRowCtx(ctx, &count, "select count(*) from accounts where account_type <> $1", sharemodel.AccountTypeDBAgent)
+	return count, err
+}
+
+// ListDailyNewHumanAccounts 使用数据库时钟按 Asia/Shanghai 自然日聚合，日期连续补零，
+// 避免控制端时区/客户端时钟导致「今天」边界不一致。
+func (m *customAccountsModel) ListDailyNewHumanAccounts(ctx context.Context, days int) ([]DailyNewHumanAccounts, error) {
+	const query = `
+with days as (
+  select generate_series(
+    date_trunc('day', now() at time zone 'Asia/Shanghai') - make_interval(days => $2::int - 1),
+    date_trunc('day', now() at time zone 'Asia/Shanghai'),
+    interval '1 day'
+  ) as day_local
+)
+select
+  to_char(d.day_local, 'YYYY-MM-DD') as date,
+  count(a.account_id) as account_count
+from days d
+left join accounts a
+  on a.account_type <> $1
+ and a.created_at >= d.day_local at time zone 'Asia/Shanghai'
+ and a.created_at < (d.day_local + interval '1 day') at time zone 'Asia/Shanghai'
+group by d.day_local
+order by d.day_local`
+	resp := make([]DailyNewHumanAccounts, 0, days)
+	if err := m.conn.QueryRowsCtx(ctx, &resp, query, sharemodel.AccountTypeDBAgent, days); err != nil {
+		return nil, err
+	}
+	return resp, nil
 }

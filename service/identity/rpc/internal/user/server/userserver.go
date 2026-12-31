@@ -90,6 +90,11 @@ func (s *UserServer) CountAccounts(ctx context.Context, in *user.CountAccountsRe
 	return l.CountAccounts(in)
 }
 
+func (s *UserServer) GetAccountStats(ctx context.Context, in *user.GetAccountStatsRequest) (*user.GetAccountStatsResponse, error) {
+	l := logic.NewGetAccountStatsLogic(ctx, s.svcCtx)
+	return l.GetAccountStats(in)
+}
+
 func (s *UserServer) UpdateUserProfile(ctx context.Context, in *user.UpdateUserProfileRequest) (*user.UserResponse, error) {
 	l := logic.NewUpdateUserProfileLogic(ctx, s.svcCtx)
 	return l.UpdateUserProfile(in)

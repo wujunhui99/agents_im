@@ -34,8 +34,14 @@ type AdminConversationMessagesResp struct {
 }
 
 type AdminDashboardData struct {
-	Totals              AdminDashboardTotals `json:"totals"`
-	RecentConversations []AdminConversation  `json:"recentConversations"`
+	Totals              AdminDashboardTotals      `json:"totals"`
+	DailyNewHumanUsers  []AdminDailyNewHumanUsers `json:"dailyNewHumanUsers"`
+	RecentConversations []AdminConversation       `json:"recentConversations"`
+}
+
+type AdminDailyNewHumanUsers struct {
+	Date  string `json:"date"`
+	Count int64  `json:"count"`
 }
 
 type AdminDashboardReq struct {
