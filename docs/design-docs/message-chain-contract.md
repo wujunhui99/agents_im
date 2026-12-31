@@ -538,7 +538,7 @@ Response:
 The human BFF exposes the explicitly owned Agent's conversations for the web app's
 Agent mode. All four routes require a human bearer token (Agent tokens are rejected
 with 403 `FORBIDDEN` / `human account required`) and resolve the Agent server-side
-from identity-rpc `ListOwnedAgents` for the authenticated human through
+from auth `ListOwnedAgents` for the authenticated human through
 `agent_owners`; email is never used to match or pair an Agent. A client-supplied
 Agent id is never trusted, and a human with no owned Agent gets an explicit 403
 `FORBIDDEN` (`no owned agent found for this human account`) instead of an empty fake

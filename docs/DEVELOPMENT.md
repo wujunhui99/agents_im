@@ -165,7 +165,7 @@ Message API responses include `messageOrigin=human|ai|system` and Agent metadata
 ## Agent Ownership Quota
 
 Each human account may own at most 3 free Agent identities by default. Override with
-`AGENT_OWNER_FREE_QUOTA` (positive integer, read by both `oauth` and `identity-rpc`;
+`AGENT_OWNER_FREE_QUOTA` (positive integer, read by both `oauth` and `auth`;
 an invalid value fails service startup). MCP clients create/bind one owned Agent per
 client installation via OAuth; standalone Agents keep their own email login. See
 [`design-docs/agent-ownership-p0.md`](./design-docs/agent-ownership-p0.md).

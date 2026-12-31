@@ -2,13 +2,14 @@ when:
   - event: push
     path:
       include:
-        - "service/identity/oauth/**"
+        - "service/auth/**"
         - "pkg/**"
         - "go.mod"
         - "go.sum"
         - "Dockerfile"
         - "deploy/k8s/deployments.yaml"
         - "deploy/k8s/uat.yaml"
+        - "deploy/k8s/services.yaml"
         - "deploy/k8s/etc/**"
         - "scripts/services.json"
 
@@ -42,13 +43,11 @@ steps:
           --local dockerfile="$CI_WORKSPACE" \
           --opt filename=Dockerfile \
           --opt target=backend \
-          --opt build-arg:SERVICE=oauth \
-          --output "type=image,name=$ZOT_REGISTRY/agents-im/oauth:$CI_COMMIT_SHA,push=true,registry.insecure=true,oci-mediatypes=true"
+          --opt build-arg:SERVICE=auth \
+          --output "type=image,name=$ZOT_REGISTRY/agents-im/auth:$CI_COMMIT_SHA,push=true,registry.insecure=true,oci-mediatypes=true"
     backend_options:
       kubernetes:
         resources:
-          # buildctl is a thin client; the daemon does the build work and
-          # has its own 1.5 CPU / 1.5 GiB limits.
           requests:
             cpu: 100m
             memory: 128Mi
@@ -62,11 +61,11 @@ steps:
         from_secret: kubeconfig
     commands:
       - printf '%s' "$KUBECONFIG_B64" | base64 -d > /tmp/kubeconfig
-      - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im set image deploy/oauth oauth=127.0.0.1:30500/agents-im/oauth:$CI_COMMIT_SHA
-      - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im rollout status deploy/oauth --timeout=180s
+      - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im set image deploy/auth auth=127.0.0.1:30500/agents-im/auth:$CI_COMMIT_SHA
+      - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im rollout status deploy/auth --timeout=180s
     when:
       - event: [push, manual]
-        branch: main
+        branch: [main]
 
 depends_on:
   - name: shared

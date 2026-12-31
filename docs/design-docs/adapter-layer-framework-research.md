@@ -125,7 +125,7 @@ infrastructure (出站适配) ──▶ 实现 application/domain 定义的 port
 |---|---:|---:|---:|
 | `service/gateway` | 180 | 17,819 | 5,727 |
 | `service/msg` | 59 | 12,502 | 6,079 |
-| `service/identity` | 56 | 4,615 | 1,172 |
+| `service/auth` | 56 | 4,615 | 1,172 |
 | `service/social` | 44 | 2,982 | 522 |
 | `service/resource` | 34 | 3,268 | 912 |
 | `service/admin` | 23 | 2,348 | 306 |
@@ -548,7 +548,7 @@ Phase D  清理：logx → slog、pkg/config 去 zrpc、删除 go-zero
 
 内部 RPC：
 
-1. 新二进制监听**备用端口**（如 identity 9090 → 9190），部署为 `identity-rpc-next`：**必须用独立 label + 独立 Service**，否则旧 Service 会把流量打到新 Pod 的 9090 上（hostNetwork 下端口不同即可共存）。
+1. 新二进制监听**备用端口**（如 identity 9090 → 9190），部署为 `auth-next`：**必须用独立 label + 独立 Service**，否则旧 Service 会把流量打到新 Pod 的 9090 上（hostNetwork 下端口不同即可共存）。
 2. 选一个低风险调用方（如 admin）把 `AdminRPC.Endpoints` 指到 `nodeIP:9190`；观察 30 分钟错误率/p99。
 3. 逐个调用方切换；全量后删除旧 Deployment。
 4. **回滚**：把 ConfigMap 的 Endpoints 改回 9090，重启调用方；旧实例一直在。

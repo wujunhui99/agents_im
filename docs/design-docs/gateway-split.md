@@ -164,7 +164,7 @@ pkg/gateway/
    会占住节点上的 8080/8084/9101。`scripts/deploy-k3s.sh` 的
    `cleanup_obsolete_resources` 会先删除 `deployment/gateway`、
    `service/gateway`、`service/gateway-headless`，再 apply 新清单。
-4. **按依赖顺序滚动**：provider RPC → identity-rpc → 其余应用。
+4. **按依赖顺序滚动**：provider RPC → auth → 其余应用。
    `msg-gateway` 与 `api-gateway` 属于应用波次；`messages` 启动时对
    `msg-gateway-headless` 有 30×2s 的重试等待，短暂 NXDOMAIN 不会 crashloop。
 5. **验证**：

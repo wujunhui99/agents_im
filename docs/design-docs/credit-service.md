@@ -519,7 +519,7 @@ GET /credit/ledger?owner_type=user&owner_id=hum_...&currency=USD&limit=50&cursor
 
 ### 9.2 业务：现有 JWT / internal token
 
-- Bearer JWT 使用 `pkg/gateway/auth` 和与 identity-rpc 相同的 `Auth.AccessSecret`
+- Bearer JWT 使用 `pkg/gateway/auth` 和与 auth 相同的 `Auth.AccessSecret`
   验签 + 过期校验；通过后把 claims 注入 context。
 - **本服务不连 Redis，因此不校验 jti 会话**。jti 撤销仍由 api-gateway 在边缘完成；
   直连 `/credit/*` 的已撤销 token 在过期前仍可能被接受。这是为了满足「不新增

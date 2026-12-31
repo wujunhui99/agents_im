@@ -29,13 +29,13 @@ configMapGenerator:
   - name: agents-im-etc
     namespace: agents-im-chaos
     files:
-      - ../../k8s/etc/identity-rpc.yaml
+      - ../../k8s/etc/auth.yaml
       - ../../k8s/etc/social.yaml
       - ../../k8s/etc/api-gateway.yaml
       - ../../k8s/etc/msg-gateway.yaml
       - etc/messages.yaml
       - ../../k8s/etc/mcp-gateway.yaml
-      - ../../k8s/etc/oauth.yaml
+      - ../../k8s/etc/auth.yaml
       - ../../k8s/etc/resource.yaml
       - ../../k8s/etc/admin.yaml
       - ../../k8s/etc/credit.yaml
@@ -55,7 +55,7 @@ images:
     newTag: ${CHAOS_IMAGE_TAG}
   - name: ghcr.io/wujunhui99/agents_im/mcp-gateway
     newTag: ${CHAOS_IMAGE_TAG}
-  - name: ghcr.io/wujunhui99/agents_im/identity-rpc
+  - name: ghcr.io/wujunhui99/agents_im/auth
     newTag: ${CHAOS_IMAGE_TAG}
   - name: ghcr.io/wujunhui99/agents_im/social
     newTag: ${CHAOS_IMAGE_TAG}

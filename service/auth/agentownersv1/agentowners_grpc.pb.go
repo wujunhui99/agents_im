@@ -36,7 +36,7 @@ const (
 // Card + visibility fields added by issue #738. The contract lives in this
 // repository for now (the external agents_im_protocol module has no ownership
 // RPC yet); the service is registered alongside user.v1.User and auth.v1.Auth
-// on the identity-rpc port.
+// on the auth port.
 type AgentOwnersClient interface {
 	// ListOwnedAgents lists every Agent identity owned by a human account.
 	ListOwnedAgents(ctx context.Context, in *ListOwnedAgentsRequest, opts ...grpc.CallOption) (*ListOwnedAgentsResponse, error)
@@ -132,7 +132,7 @@ func (c *agentOwnersClient) GetAgentCards(ctx context.Context, in *GetAgentCards
 // Card + visibility fields added by issue #738. The contract lives in this
 // repository for now (the external agents_im_protocol module has no ownership
 // RPC yet); the service is registered alongside user.v1.User and auth.v1.Auth
-// on the identity-rpc port.
+// on the auth port.
 type AgentOwnersServer interface {
 	// ListOwnedAgents lists every Agent identity owned by a human account.
 	ListOwnedAgents(context.Context, *ListOwnedAgentsRequest) (*ListOwnedAgentsResponse, error)

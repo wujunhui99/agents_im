@@ -22,7 +22,7 @@ kubectl apply -f deploy/k8s/ingress-uat.yaml
 `deploy/k8s/ingress-uat.yaml` is the **only** Ingress that defines
 `agents-im-uat`. `deploy/k8s/uat.yaml` used to contain a second Ingress with the
 same name whose `/auth/google` and `/auth/github` prefixes sent
-`/auth/{google,github}/complete` to `oauth-uat`; because the two manifests owned
+`/auth/{google,github}/complete` to `auth-uat`; because the two manifests owned
 the same object, applying `uat.yaml` after a routing fix silently restored the
 broken 404 route. Do not reintroduce an Ingress into `uat.yaml`; the static gate
 `scripts/verify/verify-uat-oauth.sh` fails if a second owner appears.
@@ -31,9 +31,9 @@ UAT social-login routing:
 
 | Path | Backend |
 | --- | --- |
-| `/auth/google/start`, `/callback`, `/exchange` | `oauth-uat:8089` |
+| `/auth/google/start`, `/callback`, `/exchange` | `auth-uat:8089` |
 | `/auth/google/complete` | `web:80` (SPA completion page) |
-| `/auth/github/start`, `/callback`, `/exchange` | `oauth-uat:8089` |
+| `/auth/github/start`, `/callback`, `/exchange` | `auth-uat:8089` |
 | `/auth/github/complete` | `web:80` (SPA completion page) |
 | other `/auth/*` | `api-gateway-uat:8080` |
 | `/credit/*` | `credit-uat:8092` |
@@ -146,7 +146,7 @@ every `/auth/google/start` fail during OIDC discovery with
 Check the live Deployments after applying manifests:
 
 ```bash
-kubectl -n agents-im get deploy oauth oauth-uat \
+kubectl -n agents-im get deploy oauth auth-uat \
   -o jsonpath='{range .items[*]}{.metadata.name}: {range .spec.template.spec.containers[0].env[?(@.name=="GOOGLE_FETCH_PROXY")]}{.value}{end}{"\n"}{end}'
 ```
 
@@ -155,7 +155,7 @@ If either Deployment still has the old proxy env, the deploy owner removes it
 
 ```bash
 kubectl -n agents-im set env deploy/oauth GOOGLE_FETCH_PROXY- GOOGLE_FETCH_SECRET-
-kubectl -n agents-im set env deploy/oauth-uat GOOGLE_FETCH_PROXY- GOOGLE_FETCH_SECRET-
+kubectl -n agents-im set env deploy/auth-uat GOOGLE_FETCH_PROXY- GOOGLE_FETCH_SECRET-
 ```
 
 Production uses its own OAuth client

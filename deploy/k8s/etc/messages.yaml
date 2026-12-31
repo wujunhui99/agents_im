@@ -31,7 +31,7 @@ FriendsRPC:
 # CacheRedis：群成员集合缓存 + 单聊好友关系缓存共用一条连接。未配置/连不上时缓存
 # 自动禁用并 fail-open 回源 RPC（绝不因为缓存故障拒绝消息）。
 # 键名刻意不用 `Redis`：zrpc.RpcServerConf 里 go-zero 自带同名缓存配置，会因缺 Host
-# 校验失败（identity-rpc 用 SessionRedis 同理）。
+# 校验失败（auth 用 SessionRedis 同理）。
 CacheRedis:
   Addr: ${REDIS_ADDR}
   Password: ${REDIS_PASSWORD}

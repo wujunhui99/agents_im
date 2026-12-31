@@ -1,10 +1,4 @@
-# MCP 公网入口（issue #704 引入，issue #719 迁到 https://agtim.io）。
-#
-# 旧 mcp.agtim.xyz 已退役：不再为它配置 TLS 或路由，Traefik 对该 host 返回 404。
-# 只暴露 MCP / Agent REST / RFC 9728 元数据路径，不使用 `/` catch-all：
-# mcp-gateway 进程还提供 /metrics（供集群内 Prometheus 直接抓取），catch-all 会把
-# 指标一起带到公网。这里没有 /metrics 规则，Traefik 对 agtim.io/metrics 直接返回
-# 404；进程内 observability.PrivateMetricsHandler 再做一层「非集群来源一律 404」。
+# MCP public entry on agtim.io plus Agent Mail REST and RFC 9728 metadata.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -31,17 +25,15 @@ spec:
                 port:
                   number: 8090
           # Agent REST surface for mailboxes (same Agent OAuth audience/scopes
-          # as MCP). The longer prefix takes priority over the browser /api
-          # router, so Traefik must not strip /api here.
-          - path: /api/mail/v1
+          # as MCP).
+          - path: /agent/mailbox/v1
             pathType: Prefix
             backend:
               service:
                 name: mcp-gateway
                 port:
                   number: 8090
-          # RFC 9728 protected-resource metadata 由 mcp-gateway 自己提供，
-          # MCP 客户端在授权前会拉取。
+          # RFC 9728 protected-resource metadata 由 mcp-gateway 自己提供。
           - path: /.well-known/oauth-protected-resource
             pathType: Exact
             backend:
@@ -49,8 +41,7 @@ spec:
                 name: mcp-gateway
                 port:
                   number: 8090
-          # Cloudflare Email Worker 入站 webhook。不是 MCP 路由：由 mailbox
-          # 服务校验时间戳 + HMAC-SHA256，签名无效或过期的请求直接 401。
+          # Cloudflare Email Worker 入站 webhook.
           - path: /internal/inbound
             pathType: Exact
             backend:

@@ -8,13 +8,13 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/model"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
 	commonconfig "github.com/wujunhui99/agents_im/service/admin/internal/http/admin/config"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
+	"github.com/wujunhui99/agents_im/service/auth/userclient"
 	authpb "github.com/wujunhui99/agents_im_protocol/auth/v1"
 	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"
 	"google.golang.org/grpc"
 )
 
-// AdminCredentialEnsurer is the narrow identity-rpc surface used to set the
+// AdminCredentialEnsurer is the narrow auth surface used to set the
 // administrator password credential during bootstrap.
 type AdminCredentialEnsurer interface {
 	EnsureAdminCredential(ctx context.Context, in *authpb.EnsureAdminCredentialRequest, opts ...grpc.CallOption) (*authpb.EnsureAdminCredentialResponse, error)

@@ -5,7 +5,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
+	"github.com/wujunhui99/agents_im/service/auth/agentownersv1"
 )
 
 // OwnedAgent is the public projection of one Agent identity owned by the same
@@ -39,7 +39,7 @@ type OwnershipBackend interface {
 	ListMyAgents(ctx context.Context, agentID string) (*MyAgentsResult, error)
 }
 
-// WithAgentOwners attaches the identity-rpc AgentOwners client.
+// WithAgentOwners attaches the auth AgentOwners client.
 func (b *RPCBackend) WithAgentOwners(client agentownersv1.AgentOwnersClient) *RPCBackend {
 	b.agentOwners = client
 	return b

@@ -34,7 +34,7 @@ const (
 
 	DefaultCreemAPIBaseURL   = "https://api.creem.io"
 	DefaultPublicBaseURL     = "https://agtim.io"
-	DefaultIdentityURL       = "http://oauth:8089"
+	DefaultIdentityURL       = "http://auth:8089"
 	DefaultMailboxURL        = "http://mailbox:8091"
 	DefaultReconcileInterval = 60 * time.Second
 	SuccessPath              = "/me/subscription?checkout=success"

@@ -74,7 +74,7 @@ type Config struct {
 	//
 	// 注意不能叫 `Redis`：zrpc.RpcServerConf → service.ServiceConf 里已有同名的
 	// go-zero 缓存配置（redis.RedisKeyConf，要求 Host），同名字段会被它的校验拦下
-	// （`field "redis.Host" is not set`）。identity-rpc 的 SessionRedis 同理。
+	// （`field "redis.Host" is not set`）。auth 的 SessionRedis 同理。
 	CacheRedis appconfig.RedisConfig `json:",optional"`
 
 	// GroupMemberCache 配置 SendMessage 的群成员校验缓存（issue #704 P0-2）。

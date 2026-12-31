@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
+	"github.com/wujunhui99/agents_im/service/auth/userclient"
 	"github.com/wujunhui99/agents_im/service/messages/msgclient"
 	"github.com/wujunhui99/agents_im/service/resource/mediaclient"
 	"github.com/wujunhui99/agents_im/service/social/friendsclient"

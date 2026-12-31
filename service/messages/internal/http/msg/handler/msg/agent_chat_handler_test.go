@@ -12,8 +12,8 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/ctxuser"
 	"github.com/wujunhui99/agents_im/pkg/response"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
+	"github.com/wujunhui99/agents_im/service/auth/agentownersv1"
+	"github.com/wujunhui99/agents_im/service/auth/userclient"
 	"github.com/wujunhui99/agents_im/service/messages/internal/http/msg/svc"
 	"github.com/wujunhui99/agents_im/service/messages/msgclient"
 	msgpb "github.com/wujunhui99/agents_im_protocol/msg/v1"

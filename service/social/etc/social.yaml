@@ -12,7 +12,7 @@ Telemetry:
   Batcher: otlpgrpc
 
 # 领域 HTTP handler 的 RPC 客户端配置（本地占位地址）：
-# friends/groups/organizations 回连本进程 gRPC 9092；用户资料聚合走 identity-rpc 9090。
+# friends/groups/organizations 回连本进程 gRPC 9092；用户资料聚合走 auth 9090。
 Friends:
   FriendsRPC:
     Endpoints:

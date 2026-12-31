@@ -5,7 +5,7 @@
 ## 背景
 
 OAuth 授权服务器已支持 Client ID Metadata Document（CIMD，见
-`service/identity/oauth/internal/server/cimd.go`）：`client_id` 是一个 HTTPS
+`service/auth/internal/server/cimd.go`）：`client_id` 是一个 HTTPS
 URL，授权服务器抓取该 URL 上的 JSON 作为客户端注册元数据。
 
 服务器部署在腾讯云，直连 `chatgpt.com` 被阻断，Codex 的 CIMD 文档取不到。
@@ -219,7 +219,7 @@ function secretMatches(provided, expected) {
 
 ## 测试
 
-`service/identity/oauth/internal/server/cimd_test.go`：
+`service/auth/internal/server/cimd_test.go`：
 
 - `TestCIMDFetchThroughProxy`：httptest TLS 代理，验证请求方法/路径、
   `url` 参数、`X-CIMD-Secret`、解析结果与 5 分钟缓存命中；
@@ -240,7 +240,7 @@ function secretMatches(provided, expected) {
 
 ```bash
 go build ./...
-go test ./service/identity/oauth/... -count=1
+go test ./service/auth/... -count=1
 go test ./... -count=1
 bash scripts/verify-static.sh
 ```

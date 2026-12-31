@@ -112,7 +112,7 @@ func LoadPasskeyConfigFromEnv(getenv func(string) string) (PasskeyConfig, error)
 }
 
 // Validate 检查 RP ID / Origin 的一致性与安全边界。功能关闭时只校验可解析，
-// 避免一个未启用的实验配置阻塞整个 identity-rpc 启动。
+// 避免一个未启用的实验配置阻塞整个 auth 启动。
 func (c PasskeyConfig) Validate() error {
 	if strings.TrimSpace(c.RPID) == "" {
 		return fmt.Errorf("passkey RP ID is required")

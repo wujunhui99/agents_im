@@ -9,7 +9,7 @@ import (
 )
 
 // AgentOwnersServer adapts the identity user ownership logic to the local
-// agentowners.v1 gRPC service registered on the identity-rpc port.
+// agentowners.v1 gRPC service registered on the auth port.
 type AgentOwnersServer struct {
 	svcCtx *svc.ServiceContext
 	agentownersv1.UnimplementedAgentOwnersServer

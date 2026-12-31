@@ -84,10 +84,10 @@ assert_present "-q" deploy/k8s/etc/mcp-gateway.yaml -- 'PublicURL: https://agtim
 # Dual MCP surface (issue #751): mail.agtim.io/mcp is mail-only, agtim.io/mcp stays full.
 assert_present "-q" deploy/k8s/etc/mcp-gateway.yaml -- 'MailOnlyHosts:' '  - mail\.agtim\.io'
 assert_present "-qF" service/mcp-gateway/main.go -- "gateway.NewSurfaces("
-assert_present "-q" deploy/k8s/etc/oauth.yaml -- 'IssuerURL: https://agtim\.io' 'ResourceURL: https://agtim\.io' 'WebBaseURL: https://agtim\.io'
+assert_present "-q" deploy/k8s/etc/auth.yaml -- 'IssuerURL: https://agtim\.io' 'ResourceURL: https://agtim\.io' 'WebBaseURL: https://agtim\.io'
 # Standalone admin console uses email-code login only (issue #749): no OAuth return origin.
-if rg -q 'console\.agtim\.io' deploy/k8s/etc/oauth.yaml; then
-  echo "deploy/k8s/etc/oauth.yaml: console.agtim.io must not be an OAuth return origin" >&2
+if rg -q 'console\.agtim\.io' deploy/k8s/etc/auth.yaml; then
+  echo "deploy/k8s/etc/auth.yaml: console.agtim.io must not be an OAuth return origin" >&2
   exit 1
 fi
 assert_present "-q" deploy/cloudflare/mail-inbound-worker/wrangler.toml -- 'MAILBOX_INBOUND_URL = "https://agtim\.io/internal/inbound"'
@@ -141,7 +141,7 @@ if ! grep -A2 '^GatewayGRPC:' deploy/k8s/etc/msg-gateway.yaml | grep -q 'ListenO
   exit 1
 fi
 
-# --- api-gateway 装配了 AuthRPC（登录/注册）与 identity-rpc 的 ResourceRPC（验证码邮件） ---
+# --- api-gateway 装配了 AuthRPC（登录/注册）与 auth 的 ResourceRPC（验证码邮件） ---
 python3 - <<'PY2'
 import sys
 import yaml
@@ -160,8 +160,8 @@ if not isinstance(endpoints, list) or not endpoints:
     sys.exit(1)
 
 for path in (
-    "deploy/k8s/etc/identity-rpc.yaml",
-    "etc/identity-rpc.yaml",
+    "deploy/k8s/etc/auth.yaml",
+    "etc/auth.yaml",
 ):
     with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f) or {}
@@ -1514,13 +1514,13 @@ uat_deployments = {
     if doc.get("kind") == "Deployment"
 }
 expected_uat = {
-    "identity-rpc-uat",
+    "auth-uat",
     "social-uat",
     "messages-uat",
     "resource-uat",
     "api-gateway-uat",
     "msg-gateway-uat",
-    "oauth-uat",
+    "auth-uat",
     "credit-uat",
 }
 missing_uat = expected_uat - set(uat_deployments)

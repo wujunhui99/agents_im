@@ -35,7 +35,7 @@ Two cookie-backed endpoints on api-gateway complete the contract:
 
 | Method | Path | Auth | Behavior |
 | --- | --- | --- | --- |
-| `GET` | `/auth/session` | public (cookie itself is the credential) | Validates the cookie JWT signature + active Redis jti session + human account type, hydrates the profile through identity-rpc, and returns the same `data` shape as `/auth/login` including the token and `expires_at`. Missing/invalid cookies answer 401 and clear the shared cookies. |
+| `GET` | `/auth/session` | public (cookie itself is the credential) | Validates the cookie JWT signature + active Redis jti session + human account type, hydrates the profile through auth, and returns the same `data` shape as `/auth/login` including the token and `expires_at`. Missing/invalid cookies answer 401 and clear the shared cookies. |
 | `POST` | `/auth/logout` | public + same-origin guard | Reads the Bearer token or shared cookie, overwrites the active `(user, device)` jti with a random revoked value (only if the presented token is the currently active one), and clears both shared-domain and host-only session/hint cookies. Idempotent: a missing or already-stale token still clears the cookie and answers 200. Cross-origin `Origin` or non-same-origin `Sec-Fetch-Site` is rejected with 403. |
 
 Both SPAs keep their existing Bearer-token BFF calls and localStorage session
@@ -118,10 +118,10 @@ code) login the browser returns to mail-web and is already signed in via SSO.
 - `deploy/k8s/configmap.yaml` (production): `SSO_COOKIE_DOMAIN: ".agtim.io"`,
   `MAIL_WEB_BASE_URL: "https://mail.agtim.io"`, `PASSKEY_ORIGINS` includes
   `https://mail.agtim.io`.
-- `deploy/k8s/uat.yaml`: `api-gateway-uat` and `oauth-uat` override
+- `deploy/k8s/uat.yaml`: `api-gateway-uat` and `auth-uat` override
   `SSO_COOKIE_DOMAIN=""` and `MAIL_WEB_BASE_URL=""` because UAT serves
   `uat.agtim.xyz`, not a `.agtim.io` subdomain.
-- `etc/oauth.yaml` (local): `MailWebBaseURL: http://127.0.0.1:5174` and
+- `etc/auth.yaml` (local): `MailWebBaseURL: http://127.0.0.1:5174` and
   loopback `ExtraReturnOrigins`; `SSO_COOKIE_DOMAIN` stays empty locally.
 - Invalid `SSO_COOKIE_DOMAIN` fails gateway/oauth startup;
   invalid `MailWebBaseURL`/`ExtraReturnOrigins` fail oauth config validation.

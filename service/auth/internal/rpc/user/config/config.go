@@ -1,4 +1,4 @@
-// Package config 定义 identity-rpc 内 user 域的配置。
+// Package config 定义 auth 内 user 域的配置。
 // 只声明 user 域实际使用的字段，由 internal/config 聚合后注入；不再单独加载
 // yaml，也不再嵌入 zrpc.RpcServerConf（端口与 Telemetry 属于进程级配置）。
 package config

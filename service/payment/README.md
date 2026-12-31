@@ -13,7 +13,7 @@ machines, tables and internal tokens isolated:
 Shared infrastructure: `internal/config` (namespaced env loading),
 `internal/server` (route composition + readiness aggregation),
 `pkg/health`, and the same PostgreSQL DSN. The
-`service/mailpay`, `service/subscription`, `service/identity`, Node
+`service/mailpay`, `service/subscription`, `service/auth`, Node
 `payment/` and other old directories are intentionally left in place for the
 main agent to remove/migrate; this service never imports them.
 

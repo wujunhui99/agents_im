@@ -6,8 +6,8 @@ package svc
 import (
 	"errors"
 
-	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
+	"github.com/wujunhui99/agents_im/service/auth/agentownersv1"
+	"github.com/wujunhui99/agents_im/service/auth/userclient"
 	"github.com/wujunhui99/agents_im/service/social/agentsocialv1"
 	"github.com/wujunhui99/agents_im/service/social/internal/http/organizations/config"
 	"github.com/wujunhui99/agents_im/service/social/organizationsclient"

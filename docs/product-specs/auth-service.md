@@ -4,7 +4,7 @@
 
 ## 背景
 
-`auth`（identity-rpc 的 auth 域）是认证边界，负责人账号注册、人类登录（邮箱验证码 / Google / GitHub / Passkey）、Agent 认证、token 签发与校验。Account Service 提供账号资料权威能力，注册流程通过 `user-rpc` 创建/读取账号资料；密码哈希、验证码哈希、第三方登录凭据等认证秘密只存在于 auth 域，不写入 Account profile 模型或响应。
+`auth`（auth 的 auth 域）是认证边界，负责人账号注册、人类登录（邮箱验证码 / Google / GitHub / Passkey）、Agent 认证、token 签发与校验。Account Service 提供账号资料权威能力，注册流程通过 `user-rpc` 创建/读取账号资料；密码哈希、验证码哈希、第三方登录凭据等认证秘密只存在于 auth 域，不写入 Account profile 模型或响应。
 
 ## 目标与允许的登录方式
 
@@ -21,7 +21,7 @@
 
 - 移除公开端点：`POST /auth/login`、`POST /auth/password`。
 - `POST /auth/register` 不再接受或保存密码。
-- identity-rpc 的通用 `Login` 仅接受 admin 账号（普通用户/test/Agent 拒绝）；`ChangePassword` / `EnsureTestCredential` 仍不可用，`EnsureAdminCredential` 仅用于 admin 密码 bootstrap。
+- auth 的通用 `Login` 仅接受 admin 账号（普通用户/test/Agent 拒绝）；`ChangePassword` / `EnsureTestCredential` 仍不可用，`EnsureAdminCredential` 仅用于 admin 密码 bootstrap。
 - `auth_credentials` 表中的普通用户/test 历史密码行保留但休眠，不做破坏性迁移；admin 密码行由 `ADMIN_BOOTSTRAP_PASSWORD` 引导。
 - Agent 账号（`account_type=agent`）仍使用独立的 Agent 注册/密码登录/密码重置与 client credential 流程（`/agent/auth/*`），不属于人类密码认证。
 
@@ -99,7 +99,7 @@
 
 ### Google / GitHub OAuth
 
-由 `service/identity/oauth` 提供：`GET /auth/google/start`、`GET /auth/google/callback`、`POST /auth/google/exchange`；GitHub 同理。登录成功写入与邮箱验证码登录相同的活跃会话与 JWT，并设置 `/oauth/authorize` 使用的 host-only HttpOnly 会话 cookie。
+由 `service/auth` 提供：`GET /auth/google/start`、`GET /auth/google/callback`、`POST /auth/google/exchange`；GitHub 同理。登录成功写入与邮箱验证码登录相同的活跃会话与 JWT，并设置 `/oauth/authorize` 使用的 host-only HttpOnly 会话 cookie。
 
 ### 已移除端点（#729）
 

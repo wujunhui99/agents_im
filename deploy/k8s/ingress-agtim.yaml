@@ -1,12 +1,7 @@
-# Main public web host (issue #719): https://agtim.io serves the chat SPA,
-# browser API /auth routes, OAuth authorize/token routes (`/oauth`), RFC 8414
-# metadata and WebSocket. The standalone admin console host
-# https://console.agtim.io (issue #749) serves only the console-web SPA from
-# the shared web service root /; it deliberately has no OAuth routes.
-# Protected-resource metadata (RFC 9728), /mcp and /api/mail/v1 live in
-# ingress-mcp-agtim.yaml; browser /api lives in api-host-prod.yaml (strip-api).
-# Old apex hosts redirect via ingress-legacy-redirect.yaml. Retired legacy
-# management hosts are gone (issue #743).
+# Main public web host serves the chat SPA. Domain APIs live under /c/<domain>
+# and Agent REST under /agent/<domain> (api-gateway). OAuth discovery stays at
+# the standard root well-known URL. MCP/mail-agent REST live in the dedicated
+# ingress files.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -27,84 +22,7 @@ spec:
   rules:
   - host: agtim.io
     http:
-      paths: &agtim-paths
-      - path: /auth/google/start
-        pathType: Exact
-        backend:
-          service:
-            name: oauth
-            port:
-              number: 8089
-      - path: /auth/google/callback
-        pathType: Exact
-        backend:
-          service:
-            name: oauth
-            port:
-              number: 8089
-      - path: /auth/google/exchange
-        pathType: Exact
-        backend:
-          service:
-            name: oauth
-            port:
-              number: 8089
-      - path: /auth/google/complete
-        pathType: Prefix
-        backend:
-          service:
-            name: web
-            port:
-              number: 80
-      - path: /auth/github/start
-        pathType: Exact
-        backend:
-          service:
-            name: oauth
-            port:
-              number: 8089
-      - path: /auth/github/callback
-        pathType: Exact
-        backend:
-          service:
-            name: oauth
-            port:
-              number: 8089
-      - path: /auth/github/exchange
-        pathType: Exact
-        backend:
-          service:
-            name: oauth
-            port:
-              number: 8089
-      - path: /auth/github/complete
-        pathType: Prefix
-        backend:
-          service:
-            name: web
-            port:
-              number: 80
-      - path: /auth
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway
-            port:
-              number: 8080
-      - path: /auth/google
-        pathType: Prefix
-        backend:
-          service:
-            name: oauth
-            port:
-              number: 8089
-      - path: /auth/github
-        pathType: Prefix
-        backend:
-          service:
-            name: oauth
-            port:
-              number: 8089
+      paths:
       - path: /agent/auth
         pathType: Prefix
         backend:
@@ -119,90 +37,7 @@ spec:
             name: api-gateway
             port:
               number: 8080
-      # Main-site paired-Agent chat API (issue #761). Route explicit API
-      # prefixes only: /agent and /agent/register are main-web SPA pages
-      # (Agent login/register) and must fall through to the `/` -> web rule.
-      # /agent/auth and /agent/credentials are listed above.
-      - path: /agent/conversations
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway
-            port:
-              number: 8080
       - path: /agent/messages
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway
-            port:
-              number: 8080
-      - path: /me/credit
-        pathType: Prefix
-        backend:
-          service:
-            name: web
-            port:
-              number: 80
-      # Account subscription page is a main-web SPA route like /me/credit;
-      # keep it on web so the /me API prefix cannot intercept browser navigation.
-      - path: /me/subscription
-        pathType: Prefix
-        backend:
-          service:
-            name: web
-            port:
-              number: 80
-      - path: /me
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway
-            port:
-              number: 8080
-      - path: /users
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway
-            port:
-              number: 8080
-      - path: /friends
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway
-            port:
-              number: 8080
-      - path: /messages
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway
-            port:
-              number: 8080
-      - path: /conversations
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway
-            port:
-              number: 8080
-      - path: /credit
-        pathType: Prefix
-        backend:
-          service:
-            name: credit
-            port:
-              number: 8092
-      - path: /groups
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway
-            port:
-              number: 8080
-      - path: /media
         pathType: Prefix
         backend:
           service:
@@ -220,23 +55,9 @@ spec:
         pathType: Exact
         backend:
           service:
-            name: oauth
+            name: auth
             port:
               number: 8089
-      - path: /oauth
-        pathType: Prefix
-        backend:
-          service:
-            name: oauth
-            port:
-              number: 8089
-      - path: /organizations
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway
-            port:
-              number: 8080
       - path: /healthz
         pathType: Prefix
         backend:

@@ -52,8 +52,8 @@ assert_present "-q" service/api-gateway/api/msg.api web/src/api/messages.ts web/
   "messageOrigin" "agentAccountId" "triggerServerMsgId" "agentRunId" "allowRecursiveTrigger"
 # --- generated rpc/proto artifacts present and correct ---
 rpc_generated_servers=(
-  "service/identity/rpc/internal/user/server/userserver.go:UserServer"
-  "service/identity/rpc/internal/auth/server/authserver.go:AuthServer"
+  "service/auth/internal/user/server/userserver.go:UserServer"
+  "service/auth/internal/auth/server/authserver.go:AuthServer"
   "service/social/internal/friends/server/friendsserver.go:FriendsServer"
   "service/social/internal/groups/server/groupsserver.go:GroupsServer"
   "service/social/internal/organizations/server/organizationsserver.go:OrganizationsServer"
@@ -70,8 +70,8 @@ for server_spec in "${rpc_generated_servers[@]}"; do
 done
 
 rpc_generated_entrypoints=(
-  "service/identity/rpc/identity.go:RegisterUserServer"
-  "service/identity/rpc/identity.go:RegisterAuthServer"
+  "service/auth/identity.go:RegisterUserServer"
+  "service/auth/identity.go:RegisterAuthServer"
   "service/social/social.go:RegisterFriendsServer"
   "service/social/social.go:RegisterGroupsServer"
   "service/social/social.go:RegisterOrganizationsServer"
@@ -142,13 +142,13 @@ rg -q "REDIS_ADDR is required.*skip|t\.Skip" pkg/presence/redis_integration_test
 for file in service/api-gateway/api/user.api service/api-gateway/api/friends.api service/api-gateway/api/groups.api service/api-gateway/api/organizations.api service/api-gateway/api/msg.api service/api-gateway/api/media.api; do
   rg -q "jwt:\s+Auth" "$file"
 done
-for file in service/api-gateway/etc/api-gateway.yaml service/msg-gateway/etc/msg-gateway.yaml etc/identity-rpc.yaml; do
+for file in service/api-gateway/etc/api-gateway.yaml service/msg-gateway/etc/msg-gateway.yaml etc/auth.yaml; do
   rg -q "AccessSecret" "$file"
   rg -q "AccessExpire" "$file"
 done
 rg -q "type JWTAuthConfig" pkg/config/config.go
-rg -q "AccessSecret" pkg/config/config.go service/identity/rpc/internal/config/config.go
-rg -q "AccessExpire" pkg/config/config.go service/identity/rpc/internal/config/config.go
+rg -q "AccessSecret" pkg/config/config.go service/auth/internal/config/config.go
+rg -q "AccessExpire" pkg/config/config.go service/auth/internal/config/config.go
 rg -q "user_id" pkg/ctxuser/user.go
 rg -q "ctxuser\.UserID" service/api-gateway/internal/http/msg/logic/msg
 rg -q "sender_id must match authenticated user" service/api-gateway/internal/http/msg/logic/msg/send_message_logic.go
@@ -159,9 +159,9 @@ assert_present "-q" service/msg-gateway/internal/ws -- \
 assert_present "-q" service/api-gateway/internal/http/msg/logic/msg -- \
   "message sender did not use token user" "TestSendMessageUsesJWTUser" "TestSendMessageRejectsSenderMismatch"
 # auth-rpc 注册/登录直调下游 user-rpc（去 adapter，#563）；凭据数据层落 goctl model。
-rg -q "FindAuthByEmailAndKind" service/identity/rpc/internal/auth/logic
-rg -q "CreateUser" service/identity/rpc/internal/auth/logic
-rg -q "PasswordHash" service/identity/rpc/internal/auth/model/auth_credentials_model.go
+rg -q "FindAuthByEmailAndKind" service/auth/internal/auth/logic
+rg -q "CreateUser" service/auth/internal/auth/logic
+rg -q "PasswordHash" service/auth/internal/auth/model/auth_credentials_model.go
 
 # --- social MVP authorization contract（#617/#618：发送/群鉴权迁 messages/groups-rpc，脱 internal；
 #     群发活跃成员 recipient/visibility 覆盖由 messages + msgtransfer fanout 单测承接）---

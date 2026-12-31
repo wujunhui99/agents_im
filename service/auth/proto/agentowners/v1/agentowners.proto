@@ -9,7 +9,7 @@ option go_package = "github.com/wujunhui99/agents_im/service/auth/agentownersv1;
 // Card + visibility fields added by issue #738. The contract lives in this
 // repository for now (the external agents_im_protocol module has no ownership
 // RPC yet); the service is registered alongside user.v1.User and auth.v1.Auth
-// on the identity-rpc port.
+// on the auth port.
 service AgentOwners {
   // ListOwnedAgents lists every Agent identity owned by a human account.
   rpc ListOwnedAgents(ListOwnedAgentsRequest) returns (ListOwnedAgentsResponse);

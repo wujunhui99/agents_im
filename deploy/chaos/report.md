@@ -106,7 +106,7 @@ $ nc -z -G 5 207.57.131.50 22     # exit 1
 ## 4. 静态代码审查发现（演练要验证/记录的预期）
 
 1. **`/readyz` 依赖覆盖不均**：只有 `mcp-gateway` 与 `oauth` 检查 PostgreSQL；
-   `api-gateway`/`msg-gateway`/`identity-rpc`/`social`/`messages` 不检查
+   `api-gateway`/`msg-gateway`/`auth`/`social`/`messages` 不检查
    PG/Redis，故障时仍 Ready。PG 断时后三者不会被摘流，调用方收到 gRPC 错误。
 2. **Redis 断是边缘 fail-closed**：`SessionStore.Validate` 读失败返回
    `Internal`，认证请求 5xx；2s 正向缓存过期后全面失败。`api-gateway` 的

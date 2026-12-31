@@ -32,7 +32,7 @@
                        agents-im-chaos (quota 1C/1Gi req, 4C/3Gi lim, 0 PVC)
   ┌──────────────────────────────────────────────────────────────────────┐
   │  api-gateway / msg-gateway / mcp-gateway / oauth                      │
-  │  identity-rpc / social / messages / admin                     │
+  │  auth / social / messages / admin                     │
   │        │                                                             │
   │        │  DATABASE_URL=toxiproxy:15432   REDIS_ADDR=toxiproxy:16379  │
   │        ▼                                                             │
@@ -68,7 +68,7 @@
 | `msg-gateway` | WS server ready、backend 非空、presence store 非空 | 保持 Ready | 保持 Ready |
 | `mcp-gateway` | `st.Ping()` PG + backend 非空 | **NotReady** | 不受影响 |
 | `oauth` | `st.Ping()` PG | **NotReady** | 不受影响（Google/GitHub 在演练中禁用） |
-| `identity-rpc` / `social` / `messages` | 仅 TCP 端口 | 保持 Ready（进程还活着） | 保持 Ready |
+| `auth` / `social` / `messages` | 仅 TCP 端口 | 保持 Ready（进程还活着） | 保持 Ready |
 | `credit` | `/healthz` | 不参与演练（replicas=0） | — |
 
 结论：**只有 `mcp-gateway` 和 `oauth` 会因 PG 故障被摘流**。`api-gateway` /
@@ -238,11 +238,11 @@ kubectl apply -f /tmp/chaos-app.yaml
 没有 `nodePort`、没有 Ingress/ClusterIssuer/DaemonSet/PVC、没有生产 Service DNS。
 任何一条不满足都会拒绝输出。
 
-等待就绪（`api-gateway` 可能在 identity-rpc 就绪前重启几次，直到 admin bootstrap
+等待就绪（`api-gateway` 可能在 auth 就绪前重启几次，直到 admin bootstrap
 成功；这是预期）：
 
 ```bash
-kubectl -n agents-im-chaos rollout status deploy/identity-rpc
+kubectl -n agents-im-chaos rollout status deploy/auth
 kubectl -n agents-im-chaos rollout status deploy/social
 kubectl -n agents-im-chaos rollout status deploy/messages
 kubectl -n agents-im-chaos rollout status deploy/admin
@@ -450,7 +450,7 @@ mcp_tools_list
 | `api-gateway` / `msg-gateway` `/readyz` | 保持 200（不感知 PG） |
 | `POST /messages` | 5xx（messages 无法写库），无新行 |
 | MCP `tools/list` | **503**，body 含 `token revocation check is unavailable`（fail-closed） |
-| `identity-rpc` / `social` / `messages`、pod | 保持 Running/Ready（TCP 探针） |
+| `auth` / `social` / `messages`、pod | 保持 Running/Ready（TCP 探针） |
 
 **恢复**：等 30s，或立即手动：
 

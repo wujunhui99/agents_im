@@ -3,7 +3,7 @@
 状态：Implemented（issue #704）
 > 更新（#729）：普通用户的人类密码登录已移除；普通用户登录方式为邮箱验证码、Google、GitHub、Passkey。独立管理控制台保留仅限 admin 的密码登录（#749）。
 > 下文提及“密码登录”的段落仅描述本设计落地时的背景，现有替代为邮箱验证码登录。
-范围：`service/identity/oauth`（浏览器认证服务，端口 8089）、迁移 `036_account_identities.sql`、Web 登录页。
+范围：`service/auth`（浏览器认证服务，端口 8089）、迁移 `036_account_identities.sql`、Web 登录页。
 
 ## 1. 背景与目标
 
@@ -30,7 +30,7 @@
 2. **Credentials → Create credentials → OAuth client ID → Web application**：
    - Authorized redirect URIs（逐字节匹配，含协议/端口/路径）：
      - 生产：`https://agtim.io/auth/google/callback`
-     - 本地：`http://localhost:5173/auth/google/callback`（`npm run dev` 代理到 oauth:8089）
+     - 本地：`http://localhost:5173/auth/google/callback`（`npm run dev` 代理到 auth:8089）
    - 不需要 Authorized JavaScript origins（服务端 Authorization Code flow）。
 3. 把 client ID / secret 注入部署：
    - `GOOGLE_CLIENT_ID` → `deploy/k8s/configmap.yaml`（公开配置）；
@@ -47,7 +47,7 @@
 ## 3. 流程
 
 ```
-浏览器                      oauth:8089                         Google
+浏览器                      auth:8089                         Google
   | GET /auth/google/start       |                                 |
   |----------------------------->| state+nonce+PKCE 存 Redis 10m    |
   | 302 authorization_endpoint  |-------------------------------->|
@@ -133,7 +133,7 @@ Prefix 规则与 web 的 history fallback，路由识别在 `App.tsx` 里做了�
 | 无 identity，按 `email + human` 找到人类账号，本地**未**验证 | 用 Google verified email 调 `SetAccountEmailVerified` 自动验证（记录日志），绑定 identity，登录 |
 | 无 identity，且只有同邮箱 Agent | 新建人类账号（`account_type=user`、`email_verified_at=now()`），写 identity；**不触碰 Agent** |
 | 无 identity，也没有任何同邮箱账号 | 新建人类账号（同上），写 identity |
-| 无 identity，也没有同邮箱账号，但邮箱域为产品自有域（`agtsi.xyz`/`agenticim.xyz`/`agtim.io`/`agtrsi.xyz`，精确匹配） | 拒绝新建人类账号：回调错误码 `email_domain_blocked`（共享策略 `service/identity/accountpolicy`，#728）；已有账号/已绑定 identity 命中上方分支仍可登录 |
+| 无 identity，也没有同邮箱账号，但邮箱域为产品自有域（`agtsi.xyz`/`agenticim.xyz`/`agtim.io`/`agtrsi.xyz`，精确匹配） | 拒绝新建人类账号：回调错误码 `email_domain_blocked`（共享策略 `service/auth/accountpolicy`，#728）；已有账号/已绑定 identity 命中上方分支仍可登录 |
 | 人类账号已绑定另一个 Google `sub` | 拒绝：`account_conflict`（不会静默改绑） |
 | 同一邮箱并发建号 | `CreateUser` 返回 `AlreadyExists` 时回查人类账号再绑定 |
 | 同一 `(provider, subject)` 并发绑定 | identity 唯一冲突时回查；同账号视为成功，不同账号视为冲突 |
@@ -183,14 +183,14 @@ password 语义处理，网关鉴权不依赖它。
 
 ## 7. 配置与部署
 
-`deploy/k8s/etc/oauth.yaml`：
+`deploy/k8s/etc/auth.yaml`：
 
 ```yaml
 TokenAuth:
   AccessSecret: ${JWT_ACCESS_SECRET}
   AccessExpire: 86400       # 人类登录 JWT TTL（MCP token 仍用 AccessTokenTTL）
 UserRPC:
-  Endpoints: [identity-rpc:9090]
+  Endpoints: [auth:9090]
 SessionRedis:
   Addr: ${REDIS_ADDR}
   Password: ${REDIS_PASSWORD}
@@ -205,14 +205,14 @@ Google:
 
 Ingress（`agtim.io` 主 host 提供；旧 `agtim.xyz` / `www.agtim.xyz` / `agenticim.xyz` / `www.agenticim.xyz` 只做 301 跳转到 `agtim.io`）：
 
-- `/auth/google/start`、`/auth/google/callback`、`/auth/google/exchange`（Exact）→ `oauth:8089`
+- `/auth/google/start`、`/auth/google/callback`、`/auth/google/exchange`（Exact）→ `auth:8089`
 - `/auth/google/complete`（Prefix）→ `web:80`
 - 其余 `/auth` 仍 → `api-gateway:8080`
 
 UAT（`uat.agtim.xyz`，`deploy/k8s/ingress-uat.yaml`）同一套规则，后端换成
-`oauth-uat:8089` / `web:80` / `api-gateway-uat:8080`。`complete` 必须落在 web
+`auth-uat:8089` / `web:80` / `api-gateway-uat:8080`。`complete` 必须落在 web
 （SPA），落到 oauth 会得到 `404 page not found`。UAT 的 OAuth URL 只写在
-`deploy/k8s/uat.yaml` 的 `oauth-uat` Deployment 环境变量里：
+`deploy/k8s/uat.yaml` 的 `auth-uat` Deployment 环境变量里：
 
 ```yaml
 GOOGLE_REDIRECT_URL: https://uat.agtim.xyz/auth/google/callback
@@ -228,7 +228,7 @@ Seoul 集群可直连 `accounts.google.com` / `oauth2.googleapis.com` /
 discovery 阶段返回 503（日志 `reason=oidc_discovery`，错误为
 `lookup cimd.agtim.xyz ... no such host`）。
 
-`oauth-uat` 覆盖共享 configmap 里的生产默认值；`ingress-uat.yaml` 是
+`auth-uat` 覆盖共享 configmap 里的生产默认值；`ingress-uat.yaml` 是
 `agents-im-uat` 的唯一 Ingress 定义（此前 `uat.yaml` 里有一份同名 Ingress，
 重新 apply 工作负载会把 `/auth/google/complete` 改回 oauth，造成 404 回归）。
 `scripts/verify/verify-uat-oauth.sh` 在静态门禁里钉住这两点。
@@ -253,7 +253,7 @@ discovery 阶段返回 503（日志 `reason=oidc_discovery`，错误为
 ```bash
 go build ./...
 go test ./... -count=1
-go test -tags integration ./db ./service/identity/... -count=1   # 需本地 PG
+go test -tags integration ./db ./service/auth/... -count=1   # 需本地 PG
 npm --prefix web run test:run
 npm --prefix web run build
 bash scripts/verify-static.sh

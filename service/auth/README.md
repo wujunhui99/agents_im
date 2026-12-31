@@ -15,7 +15,7 @@
 | 路径 | 内容 |
 | --- | --- |
 | `service/auth/internal/config` | 合并配置（共享字段 + `RPC` 段 + `HTTP` 段） |
-| `service/auth/internal/rpc` | 原 identity-rpc 的 `user` / `auth` 域（config/logic/model/passkey/server/svc） |
+| `service/auth/internal/rpc` | 原 auth 的 `user` / `auth` 域（config/logic/model/passkey/server/svc） |
 | `service/auth/internal/http` | 原 identity/oauth 的 `config/server/store/google/github` |
 | `service/auth/internal/app` | 进程装配与生命周期（gRPC + HTTP + 本地 user adapter） |
 | `service/auth/internal/egress` | Google/GitHub 出站 fetch-proxy HTTP client |
@@ -23,7 +23,7 @@
 | `service/auth/accountpolicy` | 人类注册域名策略（auth / oauth 共用） |
 | `service/auth/etc/auth.yaml` | 合并配置示例（仅占位值，无真实 secret） |
 
-旧 `service/identity/**` 暂时保留，由主 agent 后续全局清理/改名；本服务不依赖它。
+旧 `service/auth/**` 暂时保留，由主 agent 后续全局清理/改名；本服务不依赖它。
 
 ## 配置
 

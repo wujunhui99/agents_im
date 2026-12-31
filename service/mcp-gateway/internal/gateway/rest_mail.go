@@ -20,7 +20,7 @@ import (
 // auth.Validator). These routes never write mcp_tool_calls: that table audits
 // MCP tools/call only. Message bodies are never logged.
 func (s *Server) registerMailREST(mux *http.ServeMux) {
-	const base = "/api/mail/v1"
+	const base = "/agent/mailbox/v1"
 	mux.Handle("GET "+base+"/mailboxes", s.mailREST(scope.MailRead, s.restListMailboxes))
 	mux.Handle("POST "+base+"/mailboxes", s.mailREST(scope.MailWrite, s.restClaimMailbox))
 	mux.Handle("GET "+base+"/domains", s.mailREST(scope.MailRead, s.restListDomains))

@@ -7,8 +7,8 @@ import (
 	"errors"
 
 	"github.com/wujunhui99/agents_im/service/admin/adminclient"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
+	"github.com/wujunhui99/agents_im/service/auth/agentownersv1"
+	"github.com/wujunhui99/agents_im/service/auth/userclient"
 	"github.com/wujunhui99/agents_im/service/messages/internal/http/msg/config"
 	"github.com/wujunhui99/agents_im/service/messages/msgclient"
 	"github.com/zeromicro/go-zero/rest"
@@ -31,7 +31,7 @@ type ServiceContext struct {
 	AdminRPC   adminclient.Admin
 	DeviceAuth rest.Middleware
 	// Users/AgentOwners back the Agent chat routes (issue #720/#777): the human
-	// is authenticated by JWT, then identity-rpc resolves the human's explicitly
+	// is authenticated by JWT, then auth resolves the human's explicitly
 	// owned Agent server-side. Wired in main from the existing user BFF context.
 	Users       userclient.User
 	AgentOwners agentownersv1.AgentOwnersClient

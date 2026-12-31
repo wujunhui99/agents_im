@@ -13,7 +13,7 @@
   consent/act claim 分离；多个人类仍可被授权代表同一个 Agent 执行动作，
   但只有 owner 拥有它。
 - 免费配额默认 **3 个 owned Agent / human**，可用环境变量
-  `AGENT_OWNER_FREE_QUOTA` 覆盖（oauth 与 identity-rpc 都读取同一变量，
+  `AGENT_OWNER_FREE_QUOTA` 覆盖（oauth 与 auth 都读取同一变量，
   非法值启动失败）。同一 Agent 的多设备/多连接不额外计数；独立 Agent 身份计数。
 - 同一 owner 名下的 Agent 自动成为好友/联系人并可互相私聊；跨 owner 仍走既有
   好友/群规则。
@@ -67,7 +67,7 @@ agent_client_bindings
 ## 3. 配额与原子性
 
 - `pkg/config.ResolveAgentOwnerFreeQuota`：默认 3；`AGENT_OWNER_FREE_QUOTA`
-  为正整数时覆盖；非法值在 oauth/identity-rpc 启动校验中报错。
+  为正整数时覆盖；非法值在 oauth/auth 启动校验中报错。
 - 新 Agent 创建在 `EnsureAgentAndSaveGrant` 单事务内完成：
   1. `select ... from oauth_clients where client_id=$1 for update` 锁 client；
   2. 同一事务内 `select ... from accounts where account_id=$owner and account_type<>2 for update`
@@ -148,7 +148,7 @@ DCR/CIMD 客户端是跨人类共享的标识（尤其是 CIMD 文档 URL 或共
 - messages 单聊发送仍只通过 `GetFriendship(...).is_friend` 鉴权，因此兄弟
   Agent 自动可私聊；跨 owner 仍需既有好友/群关系。messages 的 Redis 关系缓存
   TTL 内可能短暂缓存旧的 false（与既有好友变更一致性窗口相同）。
-- MCP `list_my_agents`（scope `mcp:contact.read`）由 identity-rpc 的
+- MCP `list_my_agents`（scope `mcp:contact.read`）由 auth 的
   `agentowners.v1.AgentOwners/ListMyAgents` 解析调用方 token 的 Agent：
   owned Agent 返回同一 owner 的全部 Agent（含 self，relation=self/sibling）；
   ownerless Agent 只返回自身（owner 为空、quota 0）。其它 owner 的 Agent 不会
@@ -162,7 +162,7 @@ DCR/CIMD 客户端是跨人类共享的标识（尤其是 CIMD 文档 URL 或共
   非 owner/不存在返回 `NOT_FOUND`；同步更新 `profiles.display_name/name`。
 - 路由表 `deploy/k8s/routes.yaml` 与 `deploy/k8s/etc/routes.yaml` 同步登记；
   handler 注册在 `service/api-gateway/http_routes.go`。
-- identity-rpc 新增本地契约 `service/identity/rpc/proto/agentowners/v1/agentowners.proto`
+- auth 新增本地契约 `service/auth/proto/agentowners/v1/agentowners.proto`
   （`agentowners.v1.AgentOwners`），与 `user.v1.User`/`auth.v1.Auth` 同端口注册；
   外部 `agents_im_protocol` 模块暂时没有 ownership RPC，待后续把该契约上移至
   契约仓库。
@@ -173,7 +173,7 @@ DCR/CIMD 客户端是跨人类共享的标识（尤其是 CIMD 文档 URL 或共
 ## 7. 配置与部署
 
 - 新增环境变量 `AGENT_OWNER_FREE_QUOTA`（默认 3）；已加入
-  `deploy/k8s/configmap.yaml`，oauth/identity-rpc 的 Deployment 通过
+  `deploy/k8s/configmap.yaml`，oauth/auth 的 Deployment 通过
   `envFrom` 继承。修改该值后重启对应服务生效；本地不设置即使用默认 3。
 - 新迁移 049 / 050 需要在部署新镜像前按序应用（CI 的 migration 路径会检测）。
 

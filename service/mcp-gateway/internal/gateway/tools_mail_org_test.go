@@ -317,16 +317,16 @@ func TestMailRESTOrganizationFlowAndScopes(t *testing.T) {
 	allToken := env.accessToken(t, "mcp:mail.read mcp:mail.write")
 
 	// Scope enforcement for the new REST routes.
-	rec := env.restCall(t, http.MethodGet, "/api/mail/v1/organizations", writeToken, "")
+	rec := env.restCall(t, http.MethodGet, "/agent/mailbox/v1/organizations", writeToken, "")
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("GET organizations with write-only = %d %s", rec.Code, rec.Body.String())
 	}
-	rec = env.restCall(t, http.MethodPost, "/api/mail/v1/organizations", readToken, `{"name":"Acme"}`)
+	rec = env.restCall(t, http.MethodPost, "/agent/mailbox/v1/organizations", readToken, `{"name":"Acme"}`)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("POST organizations with read-only = %d %s", rec.Code, rec.Body.String())
 	}
 
-	rec = env.restCall(t, http.MethodPost, "/api/mail/v1/organizations", allToken, `{"name":"Acme Org","description":"Shared"}`)
+	rec = env.restCall(t, http.MethodPost, "/agent/mailbox/v1/organizations", allToken, `{"name":"Acme Org","description":"Shared"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("create organization = %d %s", rec.Code, rec.Body.String())
 	}
@@ -340,7 +340,7 @@ func TestMailRESTOrganizationFlowAndScopes(t *testing.T) {
 		t.Fatalf("REST create response = %s, %v", rec.Body.String(), err)
 	}
 
-	rec = env.restCall(t, http.MethodGet, "/api/mail/v1/organizations", readToken, "")
+	rec = env.restCall(t, http.MethodGet, "/agent/mailbox/v1/organizations", readToken, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list organizations = %d %s", rec.Code, rec.Body.String())
 	}
@@ -351,7 +351,7 @@ func TestMailRESTOrganizationFlowAndScopes(t *testing.T) {
 		t.Fatalf("REST list organizations = %s, %v", rec.Body.String(), err)
 	}
 
-	rec = env.restCall(t, http.MethodPost, "/api/mail/v1/organizations/join", writeToken, `{"invite_code":"INVITE123"}`)
+	rec = env.restCall(t, http.MethodPost, "/agent/mailbox/v1/organizations/join", writeToken, `{"invite_code":"INVITE123"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("join organization = %d %s", rec.Code, rec.Body.String())
 	}
@@ -359,7 +359,7 @@ func TestMailRESTOrganizationFlowAndScopes(t *testing.T) {
 		t.Fatalf("REST join invite = %q", env.orgs.lastInviteCode)
 	}
 
-	rec = env.restCall(t, http.MethodPut, "/api/mail/v1/mailboxes/mbx_1/organization", writeToken, `{"org_id":"1"}`)
+	rec = env.restCall(t, http.MethodPut, "/agent/mailbox/v1/mailboxes/mbx_1/organization", writeToken, `{"org_id":"1"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("assign organization = %d %s", rec.Code, rec.Body.String())
 	}
@@ -367,13 +367,13 @@ func TestMailRESTOrganizationFlowAndScopes(t *testing.T) {
 		t.Fatalf("REST assign args = org:%q mailbox:%q agent:%q", env.mail.lastOrgID, env.mail.lastMailboxID, env.mail.lastAgentID)
 	}
 
-	rec = env.restCall(t, http.MethodDelete, "/api/mail/v1/mailboxes/mbx_1/organization", writeToken, "")
+	rec = env.restCall(t, http.MethodDelete, "/agent/mailbox/v1/mailboxes/mbx_1/organization", writeToken, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("remove organization = %d %s", rec.Code, rec.Body.String())
 	}
 
 	env.mail.orgMailboxes = []backend.Mailbox{{ID: "mbx_1", Address: "clink-test@agtim.io", OrgID: testOrgID, Status: "active"}}
-	rec = env.restCall(t, http.MethodGet, "/api/mail/v1/organizations/"+testOrgID+"/mailboxes", readToken, "")
+	rec = env.restCall(t, http.MethodGet, "/agent/mailbox/v1/organizations/"+testOrgID+"/mailboxes", readToken, "")
 	if rec.Code != http.StatusOK || env.mail.lastOrgID != testOrgID {
 		t.Fatalf("REST org mailboxes = %d %s org=%q", rec.Code, rec.Body.String(), env.mail.lastOrgID)
 	}
@@ -382,7 +382,7 @@ func TestMailRESTOrganizationFlowAndScopes(t *testing.T) {
 		Messages:   []backend.MailSummary{{ID: "msg_1", From: "digest@example.com", To: []string{"clink-test@agtim.io"}, Subject: "Shared"}},
 		NextCursor: "cursor_2",
 	}
-	rec = env.restCall(t, http.MethodGet, "/api/mail/v1/organizations/"+testOrgID+"/mailboxes/mbx_1/messages?limit=10&cursor=cursor_1&unread_only=true", readToken, "")
+	rec = env.restCall(t, http.MethodGet, "/agent/mailbox/v1/organizations/"+testOrgID+"/mailboxes/mbx_1/messages?limit=10&cursor=cursor_1&unread_only=true", readToken, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("REST org inbox = %d %s", rec.Code, rec.Body.String())
 	}
@@ -398,7 +398,7 @@ func TestMailRESTOrganizationFlowAndScopes(t *testing.T) {
 	}
 
 	env.mail.orgMessage = &backend.MailMessage{ID: "msg_1", From: "digest@example.com", To: []string{"clink-test@agtim.io"}, Subject: "Shared", TextBody: "body", CC: []string{}, Attachments: []backend.MailAttachment{}}
-	rec = env.restCall(t, http.MethodGet, "/api/mail/v1/organizations/"+testOrgID+"/mailboxes/mbx_1/messages/msg_1", readToken, "")
+	rec = env.restCall(t, http.MethodGet, "/agent/mailbox/v1/organizations/"+testOrgID+"/mailboxes/mbx_1/messages/msg_1", readToken, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("REST org read = %d %s", rec.Code, rec.Body.String())
 	}
@@ -411,7 +411,7 @@ func TestMailRESTOrganizationFlowAndScopes(t *testing.T) {
 
 	// Non-member organization access stays 403 and never reaches the mailbox backend.
 	env.orgs.err = apperror.Forbidden("requester is not an organization member")
-	rec = env.restCall(t, http.MethodGet, "/api/mail/v1/organizations/"+testOrgID+"/mailboxes", readToken, "")
+	rec = env.restCall(t, http.MethodGet, "/agent/mailbox/v1/organizations/"+testOrgID+"/mailboxes", readToken, "")
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("REST non-member org mailboxes = %d %s", rec.Code, rec.Body.String())
 	}

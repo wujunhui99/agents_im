@@ -81,7 +81,7 @@ func WithSessions(sessions middleware.SessionStore) Option {
 	return func(s *Server) { s.sessions = sessions }
 }
 
-// WithUsers supplies the identity-rpc user client used for typed account lookup,
+// WithUsers supplies the auth user client used for typed account lookup,
 // human account creation and profile hydration.
 func WithUsers(users userclient.User, accounts userclient.AccountDirectory) Option {
 	return func(s *Server) {

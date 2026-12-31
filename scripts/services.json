@@ -23,12 +23,8 @@
       "package": "./service/resource"
     },
     {
-      "name": "identity-rpc",
-      "package": "./service/identity/rpc"
-    },
-    {
-      "name": "oauth",
-      "package": "./service/identity/oauth"
+      "name": "auth",
+      "package": "./service/auth"
     },
     {
       "name": "social",

@@ -9,83 +9,27 @@ spec:
   - host: uat.agtim.xyz
     http:
       paths:
-      - path: /auth/google/start
-        pathType: Exact
-        backend:
-          service:
-            name: oauth-uat
-            port:
-              number: 8089
-      - path: /auth/google/callback
-        pathType: Exact
-        backend:
-          service:
-            name: oauth-uat
-            port:
-              number: 8089
-      - path: /auth/google/exchange
-        pathType: Exact
-        backend:
-          service:
-            name: oauth-uat
-            port:
-              number: 8089
-      - path: /auth/google/complete
+      - path: /c/auth/google/complete
         pathType: Prefix
         backend:
           service:
             name: web-uat
             port:
               number: 80
-      - path: /auth/github/start
-        pathType: Exact
-        backend:
-          service:
-            name: oauth-uat
-            port:
-              number: 8089
-      - path: /auth/github/callback
-        pathType: Exact
-        backend:
-          service:
-            name: oauth-uat
-            port:
-              number: 8089
-      - path: /auth/github/exchange
-        pathType: Exact
-        backend:
-          service:
-            name: oauth-uat
-            port:
-              number: 8089
-      - path: /auth/github/complete
+      - path: /c/auth/github/complete
         pathType: Prefix
         backend:
           service:
             name: web-uat
             port:
               number: 80
-      - path: /auth
+      - path: /c
         pathType: Prefix
         backend:
           service:
             name: api-gateway-uat
             port:
               number: 8080
-      - path: /auth/google
-        pathType: Prefix
-        backend:
-          service:
-            name: oauth-uat
-            port:
-              number: 8089
-      - path: /auth/github
-        pathType: Prefix
-        backend:
-          service:
-            name: oauth-uat
-            port:
-              number: 8089
       - path: /agent/auth
         pathType: Prefix
         backend:
@@ -100,98 +44,7 @@ spec:
             name: api-gateway-uat
             port:
               number: 8080
-      - path: /me/credit
-        pathType: Prefix
-        backend:
-          service:
-            name: web-uat
-            port:
-              number: 80
-      - path: /me
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway-uat
-            port:
-              number: 8080
-      - path: /users
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway-uat
-            port:
-              number: 8080
-      - path: /friends
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway-uat
-            port:
-              number: 8080
-      - path: /messages
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway-uat
-            port:
-              number: 8080
-      - path: /conversations
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway-uat
-            port:
-              number: 8080
-      - path: /admin/dashboard
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway-uat
-            port:
-              number: 8080
-      - path: /admin/conversations
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway-uat
-            port:
-              number: 8080
-      - path: /admin/users
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway-uat
-            port:
-              number: 8080
-      - path: /admin/test-accounts
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway-uat
-            port:
-              number: 8080
-      - path: /api/admin/feedback
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway-uat
-            port:
-              number: 8080
-      - path: /api/feedback
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway-uat
-            port:
-              number: 8080
-      - path: /groups
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway-uat
-            port:
-              number: 8080
-      - path: /media
+      - path: /agent/messages
         pathType: Prefix
         backend:
           service:
@@ -209,30 +62,16 @@ spec:
         pathType: Exact
         backend:
           service:
-            name: oauth-uat
+            name: auth-uat
             port:
               number: 8089
       - path: /.well-known/oauth-protected-resource
         pathType: Exact
         backend:
           service:
-            name: oauth-uat
+            name: auth-uat
             port:
               number: 8089
-      - path: /oauth
-        pathType: Prefix
-        backend:
-          service:
-            name: oauth-uat
-            port:
-              number: 8089
-      - path: /organizations
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway-uat
-            port:
-              number: 8080
       - path: /healthz
         pathType: Prefix
         backend:
@@ -247,13 +86,6 @@ spec:
             name: api-gateway-uat
             port:
               number: 8080
-      - path: /credit
-        pathType: Prefix
-        backend:
-          service:
-            name: credit-uat
-            port:
-              number: 8092
       - path: /features
         pathType: Prefix
         backend:

@@ -7,7 +7,7 @@
 //     Bearer 校验 + aud/typ/scope 校验；oauth_tokens 行用于即时撤销。
 //   - 每个 tools/call 逐 tool scope、per (agent, tool) token bucket 限流，并写
 //     mcp_tool_calls 审计（只存参数摘要）。
-//   - 业务能力复用现有 messages / social / identity-rpc，不新增通信通道。
+//   - 业务能力复用现有 messages / social / auth，不新增通信通道。
 package main
 
 import (
@@ -28,8 +28,8 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/health"
 	"github.com/wujunhui99/agents_im/pkg/observability"
 	"github.com/wujunhui99/agents_im/service/admin/adminclient"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
+	"github.com/wujunhui99/agents_im/service/auth/agentownersv1"
+	"github.com/wujunhui99/agents_im/service/auth/userclient"
 	"github.com/wujunhui99/agents_im/service/mcp-gateway/internal/auth"
 	"github.com/wujunhui99/agents_im/service/mcp-gateway/internal/backend"
 	"github.com/wujunhui99/agents_im/service/mcp-gateway/internal/config"

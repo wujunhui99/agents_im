@@ -66,7 +66,7 @@ describe('standalone console deployment contract', () => {
   });
 
   it('removes console.agtim.io from OAuth return origins', () => {
-    const oauth = read('deploy/k8s/etc/oauth.yaml');
+    const oauth = read('deploy/k8s/etc/auth.yaml');
     expect(oauth).not.toContain('console.agtim.io');
   });
 

@@ -1,46 +1,28 @@
-
-# agents-im 业务 Deployments。
-#
-# 零停机姿态（issue #704）：
-#   - 所有业务 Deployment 都是 rollingUpdate(maxUnavailable=0, maxSurge=1,
-#     minReadySeconds>=10) + preStop(sleep 5) + terminationGracePeriodSeconds 30；
-#   - 不使用 hostNetwork：进程只监听 Pod 网络，Service/Ingress 通过 ClusterIP
-#     DNS 访问。新 Pod 可以先启动、Ready 后才被加入 endpoints，旧 Pod 继续服务；
-#   - replicas 保持 1：单节点 2C4G 上滚动期只多一个 Pod；发布脚本
-#     (scripts/deploy-k3s.sh) 默认逐个 Deployment 滚动，不会同时翻倍；
-#   - strategy 必须写在各 Deployment 里，不要在 kustomization.yaml patch
-#     /spec/strategy（会在渲染期覆盖这里的值）。
-# agents-im-minio-proxy 已彻底删除（MinIO 已迁入 k8s，agents-im-minio Service
-# 直接指向 app: minio）。
-
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: identity-rpc
+  name: auth
   namespace: agents-im
 spec:
   replicas: 1
-  # 零停机滚动：新 Pod 先起来并 Ready，再摘掉旧 Pod；单节点同一时刻只多一个 Pod。
   strategy:
     type: RollingUpdate
     rollingUpdate:
       maxUnavailable: 0
       maxSurge: 1
-  # Ready 后至少稳定 10s 才算 Available，避免刚 Ready 又崩的 Pod 成为唯一后端。
   minReadySeconds: 10
   selector:
     matchLabels:
-      app: identity-rpc
+      app: auth
   template:
     metadata:
       labels:
-        app: identity-rpc
+        app: auth
     spec:
-      # 给 Service/Ingress 摘除 endpoint 的时间，避免请求打到正在退出的 Pod。
       terminationGracePeriodSeconds: 30
       containers:
-        - name: identity-rpc
-          image: ghcr.io/wujunhui99/agents_im/identity-rpc:__IMAGE_TAG_REQUIRED__
+        - name: auth
+          image: ghcr.io/wujunhui99/agents_im/auth:__IMAGE_TAG_REQUIRED__
           imagePullPolicy: IfNotPresent
           lifecycle:
             preStop:
@@ -48,32 +30,44 @@ spec:
                 command: ["sleep", "5"]
           resources:
             requests:
-              cpu: 20m
-              memory: 48Mi
+              cpu: 30m
+              memory: 64Mi
             limits:
-              cpu: 300m
-              memory: 256Mi
-          args: ["-f", "/config/identity-rpc.yaml"]
+              cpu: 400m
+              memory: 320Mi
+          args: ["-f", "/config/auth.yaml"]
           envFrom:
             - configMapRef:
                 name: agents-im-config
             - secretRef:
                 name: agents-im-secrets
+          env:
+            - name: GOOGLE_FETCH_PROXY
+              value: ""
+            - name: IDENTITY_INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: agents-im-secrets
+                  key: IDENTITY_INTERNAL_TOKEN
           volumeMounts:
             - name: etc-config
               mountPath: /config
               readOnly: true
           ports:
+            - name: http
+              containerPort: 8089
             - name: grpc
               containerPort: 9090
           livenessProbe:
-            tcpSocket:
-              port: grpc
+            httpGet:
+              path: /healthz
+              port: http
             initialDelaySeconds: 10
             periodSeconds: 10
           readinessProbe:
-            tcpSocket:
-              port: grpc
+            httpGet:
+              path: /readyz
+              port: http
             initialDelaySeconds: 5
             periodSeconds: 10
       volumes:
@@ -836,91 +830,6 @@ spec:
               containerPort: 8084
             - name: grpc
               containerPort: 9101
-          livenessProbe:
-            httpGet:
-              path: /healthz
-              port: http
-            initialDelaySeconds: 10
-            periodSeconds: 10
-          readinessProbe:
-            httpGet:
-              path: /readyz
-              port: http
-            initialDelaySeconds: 5
-            periodSeconds: 10
-      volumes:
-        - name: etc-config
-          configMap:
-            name: agents-im-etc
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: oauth
-  namespace: agents-im
-spec:
-  # 无状态 HTTP 服务；单实例即可（OAuth token 表在 PG）。
-  replicas: 1
-  # 零停机滚动：新 Pod 先起来并 Ready，再摘掉旧 Pod；单节点同一时刻只多一个 Pod。
-  strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxUnavailable: 0
-      maxSurge: 1
-  # Ready 后至少稳定 10s 才算 Available，避免刚 Ready 又崩的 Pod 成为唯一后端。
-  minReadySeconds: 10
-  selector:
-    matchLabels:
-      app: oauth
-  template:
-    metadata:
-      labels:
-        app: oauth
-    spec:
-      # 给 Service/Ingress 摘除 endpoint 的时间，避免请求打到正在退出的 Pod。
-      terminationGracePeriodSeconds: 30
-      containers:
-        - name: oauth
-          image: ghcr.io/wujunhui99/agents_im/oauth:__IMAGE_TAG_REQUIRED__
-          imagePullPolicy: IfNotPresent
-          lifecycle:
-            preStop:
-              exec:
-                command: ["sleep", "5"]
-          resources:
-            requests:
-              cpu: 20m
-              memory: 48Mi
-            limits:
-              cpu: 300m
-              memory: 256Mi
-          args: ["-f", "/config/oauth.yaml"]
-          envFrom:
-            - configMapRef:
-                name: agents-im-config
-            - secretRef:
-                name: agents-im-secrets
-          env:
-            # Seoul 集群可直连 Google OIDC。cimd.agtim.xyz 已无公网 DNS 记录
-            # (NXDOMAIN)，设置 GOOGLE_FETCH_PROXY 后 /auth/google/start 会在
-            # discovery 阶段返回 503（2026-12 生产/UAT 同时故障的根因）。
-            # 显式置空也覆盖上游 ConfigMap 的漂移值。
-            - name: GOOGLE_FETCH_PROXY
-              value: ""
-            # 订阅服务调用 identity 内部权益 API 的共享 token（issue #767）。
-            # 显式 secretKeyRef：缺失 key 时 Pod 启动失败，避免内部 API 静默 401。
-            - name: IDENTITY_INTERNAL_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: agents-im-secrets
-                  key: IDENTITY_INTERNAL_TOKEN
-          volumeMounts:
-            - name: etc-config
-              mountPath: /config
-              readOnly: true
-          ports:
-            - name: http
-              containerPort: 8089
           livenessProbe:
             httpGet:
               path: /healthz

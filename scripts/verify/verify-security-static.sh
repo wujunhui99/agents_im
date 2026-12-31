@@ -55,11 +55,11 @@ forbid_match "forbidden auth secret field found in service source" \
   -n "password|password_hash|verification_code|oauth_token|credential" \
   service/api-gateway/api/user.api \
   service/api-gateway/main.go service/msg-gateway/main.go \
-  service/identity/rpc/internal/user service/identity/rpc/userclient
+  service/auth/internal/user service/auth/userclient
 
 forbid_match "forbidden auth secret field found in data-layer source" \
   -n "password|password_hash|verification_code|oauth_token|credential" \
-  service/identity/rpc/internal/user/model service/messages/internal/model
+  service/auth/internal/user/model service/messages/internal/model
 
 forbid_match "forbidden auth secret field found in message contract source" \
   -n "password|password_hash|verification_code|oauth_token|credential" \

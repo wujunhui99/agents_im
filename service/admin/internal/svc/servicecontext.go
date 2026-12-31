@@ -6,7 +6,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/publicid/pg"
 	"github.com/wujunhui99/agents_im/service/admin/internal/config"
 	"github.com/wujunhui99/agents_im/service/admin/internal/feedbackstore"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
+	"github.com/wujunhui99/agents_im/service/auth/userclient"
 	"github.com/wujunhui99/agents_im/service/messages/msgclient"
 	"github.com/wujunhui99/agents_im/service/social/friendsclient"
 	"github.com/zeromicro/go-zero/core/stores/postgres"

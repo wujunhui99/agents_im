@@ -4,11 +4,11 @@
 
 ## 背景
 
-`identity-rpc` 同时承载 `user.v1.User` 与 `auth.v1.Auth` 两个域；auth 域数据模型位于 `service/identity/rpc/internal/auth/model`，逻辑位于 `service/identity/rpc/internal/auth/logic`，Passkey 能力位于 `internal/auth/passkey`，BFF 位于 `service/api-gateway/internal/http/auth`。普通人类用户登录方式为邮箱验证码、Google、GitHub、Passkey（无密码）；管理员（仅 `account_type=admin`）另可在独立 console 使用邮箱+密码登录。Agent 账号保留独立的 Agent 认证与 client credential 流程。
+`auth` 同时承载 `user.v1.User` 与 `auth.v1.Auth` 两个域；auth 域数据模型位于 `service/auth/internal/auth/model`，逻辑位于 `service/auth/internal/auth/logic`，Passkey 能力位于 `internal/auth/passkey`，BFF 位于 `service/api-gateway/internal/http/auth`。普通人类用户登录方式为邮箱验证码、Google、GitHub、Passkey（无密码）；管理员（仅 `account_type=admin`）另可在独立 console 使用邮箱+密码登录。Agent 账号保留独立的 Agent 认证与 client credential 流程。
 
 ## 服务组成
 
-### identity-rpc（auth.v1.Auth）
+### auth（auth.v1.Auth）
 
 职责：
 
@@ -41,7 +41,7 @@ RPC 方法（当前）：
 - 已移除：通用人类密码登录 `POST /auth/login`、`POST /auth/password`（路由表 `deploy/k8s/routes.yaml` 与本地副本同步删除）；管理员独立密码入口为新端点 `/auth/login/admin-password`。
 - Agent：`/agent/auth/register|login|verify-email|resend-verification|forgot-password|reset-password`。
 
-Google/GitHub OAuth 由 `service/identity/oauth` 提供（`/auth/google/*`、`/auth/github/*`），登录成功签发与邮箱验证码登录相同的 JWT/活跃会话并写 host-only HttpOnly 会话 cookie。
+Google/GitHub OAuth 由 `service/auth` 提供（`/auth/google/*`、`/auth/github/*`），登录成功签发与邮箱验证码登录相同的 JWT/活跃会话并写 host-only HttpOnly 会话 cookie。
 
 ## 数据模型
 
@@ -66,7 +66,7 @@ Google/GitHub OAuth 由 `service/identity/oauth` 提供（`/auth/google/*`、`/a
 2. `LoginWithEmailCode` 统一失败文案，消费验证码后签发 token 与活跃会话。
 
 共享注册域策略（#728）：`auth` 注册与注册验证码发码前调用
-`service/identity/accountpolicy.ValidateHumanRegistrationEmail`，拒绝产品自有邮箱域
+`service/auth/accountpolicy.ValidateHumanRegistrationEmail`，拒绝产品自有邮箱域
 （`agtsi.xyz`/`agenticim.xyz`/`agtim.io`/`agtrsi.xyz`，精确匹配、大小写不敏感）新建人类账号，
 返回 `INVALID_ARGUMENT`；已存在账号登录不受影响，详见
 [human-registration-domain-block.md](./human-registration-domain-block.md)。`user-rpc CreateUser`
@@ -101,7 +101,7 @@ Google/GitHub OAuth 由 `service/identity/oauth` 提供（`/auth/google/*`、`/a
 验证命令：
 
 ```bash
-go test ./service/identity/rpc/internal/auth/...
+go test ./service/auth/internal/auth/...
 go test ./service/api-gateway/...
 npm --prefix web run test:run
 npm --prefix web run lint

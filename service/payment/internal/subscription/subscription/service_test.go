@@ -819,7 +819,7 @@ func TestEntitlementClientBodiesHeadersAndValidation(t *testing.T) {
 	if _, err := NewEntitlementClient("ftp://oauth", "a", "http://mailbox", "b", nil); err == nil {
 		t.Fatal("invalid identity URL must fail")
 	}
-	if _, err := NewEntitlementClient("http://oauth", "", "http://mailbox", "b", nil); err == nil {
+	if _, err := NewEntitlementClient("http://auth", "", "http://mailbox", "b", nil); err == nil {
 		t.Fatal("missing identity token must fail")
 	}
 }

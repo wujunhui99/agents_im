@@ -7,13 +7,13 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/ctxuser"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
+	"github.com/wujunhui99/agents_im/service/auth/agentownersv1"
 	"github.com/wujunhui99/agents_im/service/messages/internal/http/msg/svc"
 	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"
 )
 
 // lookupPairedAgent resolves the authenticated human's explicitly owned Agent
-// through identity-rpc. The route name is kept for API compatibility; email is
+// through auth. The route name is kept for API compatibility; email is
 // never used to pair an Agent. Agent tokens are rejected outright and a
 // client-supplied agent id is never trusted. A human without an owned Agent
 // returns (nil, nil).

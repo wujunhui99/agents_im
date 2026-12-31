@@ -25,7 +25,7 @@ type Config struct {
 	DataSource string
 
 	// Auth is the shared JWT config used to validate Agent/human tokens issued by
-	// identity-rpc. Session (jti) revocation is enforced at the edge, not here.
+	// auth. Session (jti) revocation is enforced at the edge, not here.
 	Auth appconfig.JWTAuthConfig
 
 	// Admin.Token is the service-to-service admin shared secret checked as

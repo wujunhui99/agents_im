@@ -51,13 +51,13 @@ check_rpc_scaffold() {
     fi
   done
 }
-check_rpc_scaffold service/identity/rpc user/server user/logic user/svc auth/server auth/logic auth/svc
+check_rpc_scaffold service/auth user/server user/logic user/svc auth/server auth/logic auth/svc
 check_rpc_scaffold service/social friends/server friends/logic friends/svc groups/server groups/logic groups/svc organizations/server organizations/logic organizations/svc
 check_rpc_scaffold service/messages server logic svc
 check_rpc_scaffold service/resource media/server media/logic media/svc mail/server mail/logic mail/svc
 
 # rpc mains must not re-import the old handwritten rpc wrapper.
-for main_file in service/identity/rpc/identity.go service/social/social.go service/resource/resource.go service/messages/msg.go; do
+for main_file in service/auth/identity.go service/social/social.go service/resource/resource.go service/messages/msg.go; do
   if rg -n '"github.com/wujunhui99/agents_im/internal/(auth/)?rpc"' "$main_file"; then
     echo "rpc entrypoint imports old handwritten rpc wrapper: $main_file" >&2
     exit 1
@@ -67,7 +67,7 @@ done
 # rpc mains must not own business wiring (deps stay behind generated rpc service contexts).
 forbid_match "rpc service mains must not own business wiring; keep dependencies behind generated rpc service contexts" \
   -n '"github.com/wujunhui99/agents_im/internal/(logic|repository|auth/logic|auth/repository)"' \
-  service/messages/msg.go service/identity/rpc/identity.go service/social/social.go service/resource/resource.go
+  service/messages/msg.go service/auth/identity.go service/social/social.go service/resource/resource.go
 
 # api services own no data access — they call rpc/BFF instead.
 for api_spec in \
@@ -92,12 +92,12 @@ for logic_dir in \
 done
 forbid_match "generated rpc logic still contains empty scaffold behavior" \
   -n "todo: add your logic here|return &.*Response\{\}, nil" \
-  service/identity/rpc/internal/user/logic service/identity/rpc/internal/auth/logic service/resource/internal/mail/logic
+  service/auth/internal/user/logic service/auth/internal/auth/logic service/resource/internal/mail/logic
 
 # rpc logic must be wired through svcCtx markers (logic talks to model/provider via svcCtx).
 rpc_logic_markers=(
-  "service/identity/rpc/internal/user/logic:Accounts"
-  "service/identity/rpc/internal/auth/logic:Credentials"
+  "service/auth/internal/user/logic:Accounts"
+  "service/auth/internal/auth/logic:Credentials"
   "service/social/internal/friends/logic:FriendshipModel"
   "service/messages/internal/logic:Messages"
   "service/resource/internal/mail/logic:MailProvider"

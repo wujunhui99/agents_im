@@ -4,7 +4,7 @@ Port: 8090
 
 # MCP 资源 origin：RFC 9728 `resource` 与 access token 的 aud。
 PublicURL: https://agtim.io
-# 授权服务器：access token 的 iss，与 deploy/k8s/etc/oauth.yaml 的 IssuerURL 一致。
+# 授权服务器：access token 的 iss，与 deploy/k8s/etc/auth.yaml 的 IssuerURL 一致。
 IssuerURL: https://agtim.io
 
 # Mail-only MCP host allowlist (issue #751): POST /mcp on this host exposes only
@@ -30,7 +30,7 @@ SocialRPC:
 
 IdentityRPC:
   Endpoints:
-    - identity-rpc:9090
+    - auth:9090
   Timeout: 5000
 
 # Feedback owner (admin): submit_feedback writes into the existing feedback

@@ -1,7 +1,7 @@
 # MCP 人类授权（Human Consent）与 Agent 自动配对
 
 > 状态：Implemented（issue #704，MCP OAuth human consent）
-> 范围：`service/identity/oauth`、`service/api-gateway`（/auth/login）、
+> 范围：`service/auth`、`service/api-gateway`（/auth/login）、
 > `pkg/gateway/auth`、`pkg/auth/token`、`web`（登录页 return_to）、
 > `db/migrations/037_oauth_human_consent.sql`。
 > 关联文档：[agent-identity-and-mcp.md](agent-identity-and-mcp.md)、
@@ -270,7 +270,7 @@ WebBaseURL: https://agtim.io
 
 ## 11. 测试
 
-单元/HTTP（`go test ./service/identity/oauth/...`）：
+单元/HTTP（`go test ./service/auth/...`）：
 
 - 无 Cookie → 302 `/login?return_to=...`，return_to 是站内 authorize URL；
 - 已登录人类 + 无 Agent → 自动创建 `agt_`，code/token `sub=agt_`、`act.sub=hum_`；
@@ -281,7 +281,7 @@ WebBaseURL: https://agtim.io
 - 拒绝 → `error=access_denied`；
 - 既有 DCR / CIMD / `client_credentials` 回归。
 
-集成（`go test -tags integration ./db ./service/identity/...`）：
+集成（`go test -tags integration ./db ./service/auth/...`）：
 
 - 037 可重复执行、列可空、索引存在；
 - 真实 Postgres 上 cookie 授权 → code → token → refresh → revoke 全链路，`act` 保留。

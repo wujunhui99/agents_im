@@ -1,0 +1,56 @@
+Name: auth
+
+DataSource: ${DATABASE_URL}
+
+TokenAuth:
+  AccessSecret: ${JWT_ACCESS_SECRET}
+  AccessExpire: 86400
+
+SessionRedis:
+  Addr: ${REDIS_ADDR}
+  Password: ${REDIS_PASSWORD}
+  DB: ${REDIS_DB}
+
+ResourceRPC:
+  Endpoints:
+    - resource:9096
+  Timeout: 5000
+
+AgentOwnerFreeQuota: 3
+IdentityInternalToken: ${IDENTITY_INTERNAL_TOKEN}
+
+RPC:
+  Name: auth
+  ListenOn: 0.0.0.0:9090
+  Mode: pro
+  Timeout: 2000
+  Telemetry:
+    Name: auth
+    Endpoint: ${AGENTS_IM_OTLP_ENDPOINT}
+    Sampler: 1.0
+    Batcher: otlpgrpc
+
+HTTP:
+  Host: 0.0.0.0
+  Port: 8089
+  IssuerURL: https://agtim.io
+  ResourceURL: https://agtim.io
+  WebBaseURL: https://agtim.io
+  MailWebBaseURL: ${MAIL_WEB_BASE_URL}
+  AccessTokenTTL: 3600
+  RefreshTokenTTL: 2592000
+  AuthCodeTTL: 300
+  Google:
+    ClientID: ${GOOGLE_CLIENT_ID}
+    ClientSecret: ${GOOGLE_CLIENT_SECRET}
+    RedirectURL: ${GOOGLE_REDIRECT_URL}
+    Issuer: https://accounts.google.com
+    CompleteURL: ${GOOGLE_COMPLETE_URL}
+  GitHub:
+    ClientID: ${GITHUB_CLIENT_ID}
+    ClientSecret: ${GITHUB_CLIENT_SECRET}
+    RedirectURL: ${GITHUB_REDIRECT_URL}
+    CompleteURL: ${GITHUB_COMPLETE_URL}
+
+Log:
+  Level: error

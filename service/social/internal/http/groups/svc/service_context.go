@@ -6,7 +6,7 @@ package svc
 import (
 	"errors"
 
-	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
+	"github.com/wujunhui99/agents_im/service/auth/userclient"
 	"github.com/wujunhui99/agents_im/service/social/groupsclient"
 	"github.com/wujunhui99/agents_im/service/social/internal/http/groups/config"
 	"github.com/zeromicro/go-zero/rest"

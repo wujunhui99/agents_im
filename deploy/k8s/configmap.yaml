@@ -53,14 +53,14 @@ data:
   # Google 人类登录（issue #704）：Client ID 与回调地址是公开配置；client secret
   # 在 agents-im-secrets。两项都空时 oauth 的 /auth/google/* 返回 503。
   GOOGLE_CLIENT_ID: "771247481758-l3p445ff8pb0o9vmqn9ngpbra3vth4tu.apps.googleusercontent.com"
-  GOOGLE_REDIRECT_URL: "https://agtim.io/auth/google/callback"
-  GOOGLE_COMPLETE_URL: "https://agtim.io/auth/google/complete"
+  GOOGLE_REDIRECT_URL: "https://agtim.io/c/auth/google/complete"
+  GOOGLE_COMPLETE_URL: "https://agtim.io/c/auth/google/complete"
   GITHUB_CLIENT_ID: "Ov23liAPgfdAaWo882ra"
-  GITHUB_REDIRECT_URL: "https://agtim.io/auth/github/callback"
-  GITHUB_COMPLETE_URL: "https://agtim.io/auth/github/complete"
+  GITHUB_REDIRECT_URL: "https://agtim.io/c/auth/github/complete"
+  GITHUB_COMPLETE_URL: "https://agtim.io/c/auth/github/complete"
   # Passkey / WebAuthn：默认关闭（功能开发中，未验证环境不得默认开启）。
   # RP ID / Origin 必须按环境覆盖；production 只信任 https://agtim.io。
-  # UAT 在 deploy/k8s/uat.yaml 的 identity-rpc-uat / api-gateway-uat 覆盖为
+  # UAT 在 deploy/k8s/uat.yaml 的 auth-uat / api-gateway-uat 覆盖为
   # uat.agtim.xyz + https://uat.agtim.xyz，避免跨环境混用 credential。
   PASSKEY_ENABLED: "true"
   PASSKEY_RP_ID: "agtim.io"
@@ -70,7 +70,7 @@ data:
   PASSKEY_CHALLENGE_TTL: "5m"
   PASSKEY_REQUIRE_USER_VERIFICATION: "preferred"
   # Free owned-Agent identities per human (issue #737); read by oauth and
-  # identity-rpc. Default 3 in code when unset; invalid values fail startup.
+  # auth. Default 3 in code when unset; invalid values fail startup.
   AGENT_OWNER_FREE_QUOTA: "3"
   PASSKEY_RESIDENT_KEY: "preferred"
   # Account subscriptions (issue #767): non-secret subscription service config.

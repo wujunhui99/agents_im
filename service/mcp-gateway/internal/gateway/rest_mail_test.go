@@ -54,7 +54,7 @@ func decodeRESTError(t *testing.T, rec *httptest.ResponseRecorder) restErrorBody
 func TestMailRESTAuthenticationAndScopes(t *testing.T) {
 	env := newTestEnv(t)
 
-	rec := env.restCall(t, http.MethodGet, "/api/mail/v1/mailboxes", "", "")
+	rec := env.restCall(t, http.MethodGet, "/agent/mailbox/v1/mailboxes", "", "")
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("no token = %d %s", rec.Code, rec.Body.String())
 	}
@@ -65,7 +65,7 @@ func TestMailRESTAuthenticationAndScopes(t *testing.T) {
 		t.Fatalf("no-token error = %+v", body)
 	}
 
-	rec = env.restCall(t, http.MethodGet, "/api/mail/v1/mailboxes", "not-a-jwt", "")
+	rec = env.restCall(t, http.MethodGet, "/agent/mailbox/v1/mailboxes", "not-a-jwt", "")
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("garbage token = %d %s", rec.Code, rec.Body.String())
 	}
@@ -77,19 +77,19 @@ func TestMailRESTAuthenticationAndScopes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("issue token: %v", err)
 	}
-	rec = env.restCall(t, http.MethodGet, "/api/mail/v1/mailboxes", wrongAudience, "")
+	rec = env.restCall(t, http.MethodGet, "/agent/mailbox/v1/mailboxes", wrongAudience, "")
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("wrong audience = %d %s", rec.Code, rec.Body.String())
 	}
 
 	revoked := newTestEnvWithRevocation(t, revocationFake{active: false})
-	rec = revoked.restCall(t, http.MethodGet, "/api/mail/v1/mailboxes", revoked.accessToken(t, "mcp:mail.read"), "")
+	rec = revoked.restCall(t, http.MethodGet, "/agent/mailbox/v1/mailboxes", revoked.accessToken(t, "mcp:mail.read"), "")
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("revoked token = %d %s", rec.Code, rec.Body.String())
 	}
 
 	readToken := env.accessToken(t, "mcp:mail.read")
-	rec = env.restCall(t, http.MethodPost, "/api/mail/v1/mailboxes", readToken, `{"prefix":"fresh-box"}`)
+	rec = env.restCall(t, http.MethodPost, "/agent/mailbox/v1/mailboxes", readToken, `{"prefix":"fresh-box"}`)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("claim with read scope = %d %s", rec.Code, rec.Body.String())
 	}
@@ -102,7 +102,7 @@ func TestMailRESTAuthenticationAndScopes(t *testing.T) {
 	}
 
 	writeToken := env.accessToken(t, "mcp:mail.write")
-	for _, path := range []string{"/api/mail/v1/mailboxes", "/api/mail/v1/domains", "/api/mail/v1/quota", "/api/mail/v1/mailboxes/mbx_1/messages", "/api/mail/v1/mailboxes/mbx_1/messages/msg_1"} {
+	for _, path := range []string{"/agent/mailbox/v1/mailboxes", "/agent/mailbox/v1/domains", "/agent/mailbox/v1/quota", "/agent/mailbox/v1/mailboxes/mbx_1/messages", "/agent/mailbox/v1/mailboxes/mbx_1/messages/msg_1"} {
 		rec = env.restCall(t, http.MethodGet, path, writeToken, "")
 		if rec.Code != http.StatusForbidden {
 			t.Fatalf("GET %s with write-only scope = %d %s", path, rec.Code, rec.Body.String())
@@ -132,7 +132,7 @@ func TestMailRESTListsMailboxesAndQuota(t *testing.T) {
 	}
 	tokenValue := env.accessToken(t, "mcp:mail.read")
 
-	rec := env.restCall(t, http.MethodGet, "/api/mail/v1/mailboxes", tokenValue, "")
+	rec := env.restCall(t, http.MethodGet, "/agent/mailbox/v1/mailboxes", tokenValue, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list mailboxes = %d %s", rec.Code, rec.Body.String())
 	}
@@ -159,7 +159,7 @@ func TestMailRESTListsMailboxesAndQuota(t *testing.T) {
 		t.Fatalf("list mailboxes agent = %q", env.mail.lastAgentID)
 	}
 
-	rec = env.restCall(t, http.MethodGet, "/api/mail/v1/domains", tokenValue, "")
+	rec = env.restCall(t, http.MethodGet, "/agent/mailbox/v1/domains", tokenValue, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("domains = %d %s", rec.Code, rec.Body.String())
 	}
@@ -174,7 +174,7 @@ func TestMailRESTListsMailboxesAndQuota(t *testing.T) {
 		t.Fatalf("domains = %+v", domains)
 	}
 
-	rec = env.restCall(t, http.MethodGet, "/api/mail/v1/quota", tokenValue, "")
+	rec = env.restCall(t, http.MethodGet, "/agent/mailbox/v1/quota", tokenValue, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("quota = %d %s", rec.Code, rec.Body.String())
 	}
@@ -197,7 +197,7 @@ func TestMailRESTClaimsMailbox(t *testing.T) {
 	env := newTestEnv(t)
 	tokenValue := env.accessToken(t, "mcp:mail.write")
 
-	rec := env.restCall(t, http.MethodPost, "/api/mail/v1/mailboxes", tokenValue, `{"prefix":"fresh-box","domain":"mail.example"}`)
+	rec := env.restCall(t, http.MethodPost, "/agent/mailbox/v1/mailboxes", tokenValue, `{"prefix":"fresh-box","domain":"mail.example"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("claim = %d %s", rec.Code, rec.Body.String())
 	}
@@ -219,7 +219,7 @@ func TestMailRESTClaimsMailbox(t *testing.T) {
 	}
 
 	// Omitting domain passes an empty domain so the mailbox service picks its default.
-	rec = env.restCall(t, http.MethodPost, "/api/mail/v1/mailboxes", tokenValue, `{"prefix":"fresh-box"}`)
+	rec = env.restCall(t, http.MethodPost, "/agent/mailbox/v1/mailboxes", tokenValue, `{"prefix":"fresh-box"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("claim without domain = %d %s", rec.Code, rec.Body.String())
 	}
@@ -227,7 +227,7 @@ func TestMailRESTClaimsMailbox(t *testing.T) {
 		t.Fatalf("omitted domain = %q, want empty", env.mail.lastDomain)
 	}
 
-	rec = env.restCall(t, http.MethodPost, "/api/mail/v1/mailboxes", tokenValue, `{"prefix":`)
+	rec = env.restCall(t, http.MethodPost, "/agent/mailbox/v1/mailboxes", tokenValue, `{"prefix":`)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("malformed body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -235,7 +235,7 @@ func TestMailRESTClaimsMailbox(t *testing.T) {
 		t.Fatalf("malformed body error = %+v", body)
 	}
 
-	rec = env.restCall(t, http.MethodPost, "/api/mail/v1/mailboxes", tokenValue, `{"prefix":"  "}`)
+	rec = env.restCall(t, http.MethodPost, "/agent/mailbox/v1/mailboxes", tokenValue, `{"prefix":"  "}`)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("blank prefix = %d %s", rec.Code, rec.Body.String())
 	}
@@ -244,7 +244,7 @@ func TestMailRESTClaimsMailbox(t *testing.T) {
 	}
 
 	env.mail.claimErr = backendErrQuota()
-	rec = env.restCall(t, http.MethodPost, "/api/mail/v1/mailboxes", tokenValue, `{"prefix":"fresh-box"}`)
+	rec = env.restCall(t, http.MethodPost, "/agent/mailbox/v1/mailboxes", tokenValue, `{"prefix":"fresh-box"}`)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("quota exceeded = %d %s", rec.Code, rec.Body.String())
 	}
@@ -272,7 +272,7 @@ func TestMailRESTInboxAndReadEmail(t *testing.T) {
 	env.mail.message = &backend.MailMessage{ID: "msg_1", From: "noreply@clink.ai", To: []string{"clink-test@agtim.io"}, Subject: "Clink OTP", TextBody: "code 123456", IsRead: true, CC: []string{}, Attachments: []backend.MailAttachment{}}
 	tokenValue := env.accessToken(t, "mcp:mail.read")
 
-	rec := env.restCall(t, http.MethodGet, "/api/mail/v1/mailboxes/mbx_1/messages?limit=10&cursor=abc&unread_only=true", tokenValue, "")
+	rec := env.restCall(t, http.MethodGet, "/agent/mailbox/v1/mailboxes/mbx_1/messages?limit=10&cursor=abc&unread_only=true", tokenValue, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list messages = %d %s", rec.Code, rec.Body.String())
 	}
@@ -290,7 +290,7 @@ func TestMailRESTInboxAndReadEmail(t *testing.T) {
 		t.Fatalf("inbox backend args = agent:%q mailbox:%q limit:%d cursor:%q unread:%v", env.mail.lastAgentID, env.mail.lastMailboxID, env.mail.lastLimit, env.mail.lastCursor, env.mail.lastUnread)
 	}
 
-	rec = env.restCall(t, http.MethodGet, "/api/mail/v1/mailboxes/mbx_1/messages", tokenValue, "")
+	rec = env.restCall(t, http.MethodGet, "/agent/mailbox/v1/mailboxes/mbx_1/messages", tokenValue, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list messages defaults = %d %s", rec.Code, rec.Body.String())
 	}
@@ -307,7 +307,7 @@ func TestMailRESTInboxAndReadEmail(t *testing.T) {
 		{"limit=abc", "limit"},
 		{"unread_only=maybe", "unread_only"},
 	} {
-		rec = env.restCall(t, http.MethodGet, "/api/mail/v1/mailboxes/mbx_1/messages?"+tc.query, tokenValue, "")
+		rec = env.restCall(t, http.MethodGet, "/agent/mailbox/v1/mailboxes/mbx_1/messages?"+tc.query, tokenValue, "")
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("query %q = %d %s", tc.query, rec.Code, rec.Body.String())
 		}
@@ -316,7 +316,7 @@ func TestMailRESTInboxAndReadEmail(t *testing.T) {
 		}
 	}
 
-	rec = env.restCall(t, http.MethodGet, "/api/mail/v1/mailboxes/mbx_1/messages/msg_1", tokenValue, "")
+	rec = env.restCall(t, http.MethodGet, "/agent/mailbox/v1/mailboxes/mbx_1/messages/msg_1", tokenValue, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("read message = %d %s", rec.Code, rec.Body.String())
 	}
@@ -352,7 +352,7 @@ func TestMailRESTNotFoundDoesNotLeak(t *testing.T) {
 	}
 	for _, tc := range cases {
 		env.mail.listErr = tc.err
-		rec := env.restCall(t, http.MethodGet, "/api/mail/v1/mailboxes/mbx_other/messages", tokenValue, "")
+		rec := env.restCall(t, http.MethodGet, "/agent/mailbox/v1/mailboxes/mbx_other/messages", tokenValue, "")
 		if rec.Code != http.StatusNotFound {
 			t.Fatalf("list %v = %d %s", tc.err, rec.Code, rec.Body.String())
 		}
@@ -376,7 +376,7 @@ func TestMailRESTNotFoundDoesNotLeak(t *testing.T) {
 	}
 	for _, tc := range readCases {
 		env.mail.readErr = tc.err
-		rec := env.restCall(t, http.MethodGet, "/api/mail/v1/mailboxes/mbx_other/messages/msg_1", tokenValue, "")
+		rec := env.restCall(t, http.MethodGet, "/agent/mailbox/v1/mailboxes/mbx_other/messages/msg_1", tokenValue, "")
 		if rec.Code != http.StatusNotFound {
 			t.Fatalf("read %v = %d %s", tc.err, rec.Code, rec.Body.String())
 		}
@@ -399,11 +399,11 @@ func TestMailRESTIsRateLimitedPerAgent(t *testing.T) {
 		cfg.RateLimit = config.RateLimitConfig{RPS: 0.001, Burst: 1, MaxBuckets: 100}
 	})
 	tokenValue := env.accessToken(t, "mcp:mail.read")
-	rec := env.restCall(t, http.MethodGet, "/api/mail/v1/quota", tokenValue, "")
+	rec := env.restCall(t, http.MethodGet, "/agent/mailbox/v1/quota", tokenValue, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("first quota = %d %s", rec.Code, rec.Body.String())
 	}
-	rec = env.restCall(t, http.MethodGet, "/api/mail/v1/quota", tokenValue, "")
+	rec = env.restCall(t, http.MethodGet, "/agent/mailbox/v1/quota", tokenValue, "")
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("second quota = %d %s", rec.Code, rec.Body.String())
 	}

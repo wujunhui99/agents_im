@@ -5,7 +5,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
+	"github.com/wujunhui99/agents_im/service/auth/agentownersv1"
 	"github.com/wujunhui99/agents_im/service/social/agentsocialv1"
 )
 
@@ -138,7 +138,7 @@ func (b *RPCBackend) UpdateMyAgentCard(ctx context.Context, agentID string, patc
 }
 
 // ListOrgAgents discovers org-visible Agents in the calling Agent's orgs and
-// hydrates their cards from identity-rpc.
+// hydrates their cards from auth.
 func (b *RPCBackend) ListOrgAgents(ctx context.Context, callerAgentID string) ([]OrgAgent, error) {
 	if b.agentSocial == nil || b.agentOwners == nil {
 		return nil, apperror.Internal("agent social backend is not configured")

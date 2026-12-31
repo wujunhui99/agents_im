@@ -55,7 +55,7 @@ Phase 1 非目标：
 
 | 上下文 | 代码 | 拥有的数据 | 对 messages 的关系 |
 |---|---|---|---|
-| identity | `service/identity/rpc` | accounts、credentials、profile | 被引用（account_id）；messages 不直读表，也不反向调用 |
+| identity | `service/auth` | accounts、credentials、profile | 被引用（account_id）；messages 不直读表，也不反向调用 |
 | social | `service/social` | friendships、groups、group_members | 上游 ACL：单聊好友校验、群成员/成员集合 |
 | messages | `service/messages` | messages、conversation_threads、user_conversation_states | 本上下文 |
 | resource | `service/resource` | media_objects、mail | 上游 ACL：image/file 附件归属与存在性 |

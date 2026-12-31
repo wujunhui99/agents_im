@@ -1,19 +1,12 @@
-# agents-im UAT 环境（Plan A）。
-#
-# 与生产相同的镜像/清单结构，独立 Workload + 独立 Service；hostNetwork 已移除，
-# 所有 *-uat Deployment 都走 rollingUpdate(maxUnavailable=0, maxSurge=1,
-# minReadySeconds=10) + preStop，让新 Pod 先 Ready 再切流量。详见
-# deploy/k8s/uat/README.md。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: identity-rpc-uat
+  name: auth-uat
   namespace: agents-im
   labels:
-    app: identity-rpc-uat
+    app: auth-uat
 spec:
   replicas: 1
-  # 零停机滚动（与生产一致）：新 Pod Ready 后才摘旧 Pod，单节点只多一个 Pod。
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -22,16 +15,16 @@ spec:
   minReadySeconds: 10
   selector:
     matchLabels:
-      app: identity-rpc-uat
+      app: auth-uat
   template:
     metadata:
       labels:
-        app: identity-rpc-uat
+        app: auth-uat
     spec:
       terminationGracePeriodSeconds: 30
       containers:
-      - name: identity-rpc
-        image: ghcr.io/wujunhui99/agents_im/identity-rpc:uat1
+      - name: auth
+        image: ghcr.io/wujunhui99/agents_im/auth:uat1
         imagePullPolicy: IfNotPresent
         lifecycle:
           preStop:
@@ -39,14 +32,14 @@ spec:
               command: ["sleep", "5"]
         resources:
           requests:
-            cpu: 20m
+            cpu: 30m
             memory: 64Mi
           limits:
-            cpu: 200m
-            memory: 256Mi
+            cpu: 400m
+            memory: 320Mi
         args:
         - -f
-        - /config/identity-rpc.yaml
+        - /config/auth.yaml
         envFrom:
         - configMapRef:
             name: agents-im-config
@@ -57,16 +50,20 @@ spec:
           mountPath: /config
           readOnly: true
         ports:
+        - name: http
+          containerPort: 8089
         - name: grpc
           containerPort: 9090
         livenessProbe:
-          tcpSocket:
-            port: grpc
+          httpGet:
+            path: /healthz
+            port: http
           initialDelaySeconds: 10
           periodSeconds: 10
         readinessProbe:
-          tcpSocket:
-            port: grpc
+          httpGet:
+            path: /readyz
+            port: http
           initialDelaySeconds: 5
           periodSeconds: 10
         env:
@@ -74,22 +71,35 @@ spec:
           value: uat
         - name: REDIS_DB
           value: '1'
+        - name: GATEWAY_WS_ALLOWED_ORIGINS
+          value: https://uat.agtim.xyz
         - name: PASSKEY_ENABLED
           value: 'true'
         - name: PASSKEY_RP_ID
           value: uat.agtim.xyz
         - name: PASSKEY_ORIGINS
           value: https://uat.agtim.xyz
-        - name: GATEWAY_WS_ALLOWED_ORIGINS
-          value: https://uat.agtim.xyz
         - name: GOOGLE_REDIRECT_URL
-          value: https://uat.agtim.xyz/auth/google/callback
+          value: https://uat.agtim.xyz/c/auth/google/complete
         - name: GOOGLE_COMPLETE_URL
-          value: https://uat.agtim.xyz/auth/google/complete
+          value: https://uat.agtim.xyz/c/auth/google/complete
         - name: GITHUB_REDIRECT_URL
-          value: https://uat.agtim.xyz/auth/github/callback
+          value: https://uat.agtim.xyz/c/auth/github/complete
         - name: GITHUB_COMPLETE_URL
-          value: https://uat.agtim.xyz/auth/github/complete
+          value: https://uat.agtim.xyz/c/auth/github/complete
+        - name: SSO_COOKIE_DOMAIN
+          value: ''
+        - name: MAIL_WEB_BASE_URL
+          value: ''
+        - name: GOOGLE_FETCH_PROXY
+          value: ""
+        - name: GITHUB_FETCH_PROXY
+          value: https://cimd.agtim.xyz/fetch
+        - name: GITHUB_FETCH_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: agents-im-secrets-uat
+              key: GITHUB_FETCH_SECRET
       volumes:
       - name: etc-config
         configMap:
@@ -556,111 +566,6 @@ spec:
         configMap:
           name: agents-im-etc-uat
 ---
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: oauth-uat
-  namespace: agents-im
-  labels:
-    app: oauth-uat
-spec:
-  replicas: 1
-  # 零停机滚动（与生产一致）：新 Pod Ready 后才摘旧 Pod，单节点只多一个 Pod。
-  strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxUnavailable: 0
-      maxSurge: 1
-  minReadySeconds: 10
-  selector:
-    matchLabels:
-      app: oauth-uat
-  template:
-    metadata:
-      labels:
-        app: oauth-uat
-    spec:
-      terminationGracePeriodSeconds: 30
-      containers:
-      - name: oauth
-        image: ghcr.io/wujunhui99/agents_im/oauth:uat2
-        imagePullPolicy: IfNotPresent
-        lifecycle:
-          preStop:
-            exec:
-              command: ["sleep", "5"]
-        resources:
-          requests:
-            cpu: 20m
-            memory: 64Mi
-          limits:
-            cpu: 200m
-            memory: 256Mi
-        args:
-        - -f
-        - /config/oauth.yaml
-        envFrom:
-        - configMapRef:
-            name: agents-im-config
-        - secretRef:
-            name: agents-im-secrets-uat
-        volumeMounts:
-        - name: etc-config
-          mountPath: /config
-          readOnly: true
-        ports:
-        - name: http
-          containerPort: 8089
-        livenessProbe:
-          httpGet:
-            path: /healthz
-            port: http
-          initialDelaySeconds: 10
-          periodSeconds: 10
-        readinessProbe:
-          httpGet:
-            path: /readyz
-            port: http
-          initialDelaySeconds: 5
-          periodSeconds: 10
-        env:
-        - name: AGENTS_IM_ENV
-          value: uat
-        - name: REDIS_DB
-          value: '1'
-        - name: GATEWAY_WS_ALLOWED_ORIGINS
-          value: https://uat.agtim.xyz
-        - name: GOOGLE_REDIRECT_URL
-          value: https://uat.agtim.xyz/auth/google/callback
-        - name: GOOGLE_COMPLETE_URL
-          value: https://uat.agtim.xyz/auth/google/complete
-        - name: GITHUB_REDIRECT_URL
-          value: https://uat.agtim.xyz/auth/github/callback
-        - name: GITHUB_COMPLETE_URL
-          value: https://uat.agtim.xyz/auth/github/complete
-        # UAT is uat.agtim.xyz, not a .agtim.io subdomain: keep host-only cookies.
-        - name: SSO_COOKIE_DOMAIN
-          value: ''
-        - name: MAIL_WEB_BASE_URL
-          value: ''
-        # Seoul 集群可直连 Google OIDC（discovery/JWKS/token 均可达），保持直连。
-        # cimd.agtim.xyz 已无公网 DNS 记录（NXDOMAIN），一旦配置
-        # GOOGLE_FETCH_PROXY，所有 /auth/google/* 都会在 discovery 阶段 503。
-        # 显式置空也避免上游 ConfigMap 漂移重新引入代理。
-        - name: GOOGLE_FETCH_PROXY
-          value: ""
-        - name: GITHUB_FETCH_PROXY
-          value: https://cimd.agtim.xyz/fetch
-        - name: GITHUB_FETCH_SECRET
-          valueFrom:
-            secretKeyRef:
-              name: agents-im-secrets-uat
-              key: GITHUB_FETCH_SECRET
-      volumes:
-      - name: etc-config
-        configMap:
-          name: agents-im-etc-uat
----
 apiVersion: v1
 kind: Service
 metadata:
@@ -690,12 +595,15 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: identity-rpc-uat
+  name: auth-uat
   namespace: agents-im
 spec:
   selector:
-    app: identity-rpc-uat
+    app: auth-uat
   ports:
+  - name: http
+    port: 8089
+    targetPort: 8089
   - name: grpc
     port: 9090
     targetPort: 9090
@@ -738,19 +646,6 @@ spec:
   - name: grpc
     port: 9096
     targetPort: 9096
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: oauth-uat
-  namespace: agents-im
-spec:
-  selector:
-    app: oauth-uat
-  ports:
-  - name: http
-    port: 8089
-    targetPort: 8089
 ---
 apiVersion: apps/v1
 kind: Deployment

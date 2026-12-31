@@ -228,7 +228,7 @@ configured error.
 
 ### Agent REST API
 
-The same gateway process also serves a JSON REST API at `/api/mail/v1` for
+The same gateway process also serves a JSON REST API at `/agent/mailbox/v1` for
 Agents holding the existing Agent OAuth access token. Authentication reuses the
 MCP `auth.Validator`: Bearer token signature, audience (the MCP resource
 origin, e.g. `https://agtim.io`), issuer, `typ=access_token`,
@@ -237,20 +237,20 @@ type or audience is introduced.
 
 | Method | Path | Scope | Request | Response |
 | --- | --- | --- | --- | --- |
-| `GET` | `/api/mail/v1/mailboxes` | `mcp:mail.read` | — | `{"mailboxes":[...],"quota":{...}}` |
-| `GET` | `/api/mail/v1/domains` | `mcp:mail.read` | — | `{"domains":[...],"default_domain":"..."}` |
-| `POST` | `/api/mail/v1/mailboxes` | `mcp:mail.write` | JSON `{"prefix":"...","domain":"..."}` (`domain` optional) | `{"mailbox":{...},"quota":{...}}` |
-| `GET` | `/api/mail/v1/mailboxes/{mailbox_id}/messages` | `mcp:mail.read` | query `limit`, `cursor`, `unread_only` | `{"messages":[...],"next_cursor":"..."}` |
-| `GET` | `/api/mail/v1/mailboxes/{mailbox_id}/messages/{message_id}` | `mcp:mail.read` | — | `{"message":{...}}` (marks the message read) |
-| `GET` | `/api/mail/v1/quota` | `mcp:mail.read` | — | `{"quota":{...}}` |
-| `GET` | `/api/mail/v1/organizations` | `mcp:mail.read` | — | `{"organizations":[...]}` |
-| `POST` | `/api/mail/v1/organizations` | `mcp:mail.write` | JSON `{"name":"...","description":"...","max_members":200}` | `{"organization":{...}}` |
-| `POST` | `/api/mail/v1/organizations/join` | `mcp:mail.write` | JSON `{"invite_code":"..."}` | `{"member":{...},"already_member":bool}` |
-| `PUT` | `/api/mail/v1/mailboxes/{mailbox_id}/organization` | `mcp:mail.write` | JSON `{"org_id":"org_..."}` | `{"mailbox":{...}}` |
-| `DELETE` | `/api/mail/v1/mailboxes/{mailbox_id}/organization` | `mcp:mail.write` | — | `{"mailbox":{...}}` |
-| `GET` | `/api/mail/v1/organizations/{org_id}/mailboxes` | `mcp:mail.read` | — | `{"mailboxes":[...]}` |
-| `GET` | `/api/mail/v1/organizations/{org_id}/mailboxes/{mailbox_id}/messages` | `mcp:mail.read` | query `limit`, `cursor`, `unread_only` | `{"messages":[...],"next_cursor":"..."}` |
-| `GET` | `/api/mail/v1/organizations/{org_id}/mailboxes/{mailbox_id}/messages/{message_id}` | `mcp:mail.read` | — | `{"message":{...}}` (read-only, does not mark read) |
+| `GET` | `/agent/mailbox/v1/mailboxes` | `mcp:mail.read` | — | `{"mailboxes":[...],"quota":{...}}` |
+| `GET` | `/agent/mailbox/v1/domains` | `mcp:mail.read` | — | `{"domains":[...],"default_domain":"..."}` |
+| `POST` | `/agent/mailbox/v1/mailboxes` | `mcp:mail.write` | JSON `{"prefix":"...","domain":"..."}` (`domain` optional) | `{"mailbox":{...},"quota":{...}}` |
+| `GET` | `/agent/mailbox/v1/mailboxes/{mailbox_id}/messages` | `mcp:mail.read` | query `limit`, `cursor`, `unread_only` | `{"messages":[...],"next_cursor":"..."}` |
+| `GET` | `/agent/mailbox/v1/mailboxes/{mailbox_id}/messages/{message_id}` | `mcp:mail.read` | — | `{"message":{...}}` (marks the message read) |
+| `GET` | `/agent/mailbox/v1/quota` | `mcp:mail.read` | — | `{"quota":{...}}` |
+| `GET` | `/agent/mailbox/v1/organizations` | `mcp:mail.read` | — | `{"organizations":[...]}` |
+| `POST` | `/agent/mailbox/v1/organizations` | `mcp:mail.write` | JSON `{"name":"...","description":"...","max_members":200}` | `{"organization":{...}}` |
+| `POST` | `/agent/mailbox/v1/organizations/join` | `mcp:mail.write` | JSON `{"invite_code":"..."}` | `{"member":{...},"already_member":bool}` |
+| `PUT` | `/agent/mailbox/v1/mailboxes/{mailbox_id}/organization` | `mcp:mail.write` | JSON `{"org_id":"org_..."}` | `{"mailbox":{...}}` |
+| `DELETE` | `/agent/mailbox/v1/mailboxes/{mailbox_id}/organization` | `mcp:mail.write` | — | `{"mailbox":{...}}` |
+| `GET` | `/agent/mailbox/v1/organizations/{org_id}/mailboxes` | `mcp:mail.read` | — | `{"mailboxes":[...]}` |
+| `GET` | `/agent/mailbox/v1/organizations/{org_id}/mailboxes/{mailbox_id}/messages` | `mcp:mail.read` | query `limit`, `cursor`, `unread_only` | `{"messages":[...],"next_cursor":"..."}` |
+| `GET` | `/agent/mailbox/v1/organizations/{org_id}/mailboxes/{mailbox_id}/messages/{message_id}` | `mcp:mail.read` | — | `{"message":{...}}` (read-only, does not mark read) |
 
 `limit` defaults to 20 and must be 1–50; `cursor` is the opaque `next_cursor`
 from the previous page; `unread_only` is a boolean. Validation, pagination and
@@ -271,21 +271,21 @@ resource_metadata="..."`. Unknown or foreign mailboxes/messages return the same
 (`rest:mail`) and do not write `mcp_tool_calls`; message bodies are never
 logged.
 
-The only agent-facing REST surface is `/api/mail/v1`. Profile/friends/groups/
+The only agent-facing REST surface is `/agent/mailbox/v1`. Profile/friends/groups/
 media capabilities added by #715 are exposed as MCP tools only (no unused REST
 duplication); see the audit doc for the rationale.
 
 Example (placeholder token):
 
 ```sh
-curl -sS '<gateway-origin>/api/mail/v1/mailboxes' \
+curl -sS '<gateway-origin>/agent/mailbox/v1/mailboxes' \
   -H 'Authorization: Bearer <AGENT_OAUTH_ACCESS_TOKEN>'
 
-curl -sS -X POST '<gateway-origin>/api/mail/v1/mailboxes' \
+curl -sS -X POST '<gateway-origin>/agent/mailbox/v1/mailboxes' \
   -H 'Authorization: Bearer <AGENT_OAUTH_ACCESS_TOKEN>' \
   -H 'Content-Type: application/json' \
   -d '{"prefix":"my-agent"}'
 
-curl -sS '<gateway-origin>/api/mail/v1/mailboxes/<mailbox_id>/messages?limit=20&unread_only=true' \
+curl -sS '<gateway-origin>/agent/mailbox/v1/mailboxes/<mailbox_id>/messages?limit=20&unread_only=true' \
   -H 'Authorization: Bearer <AGENT_OAUTH_ACCESS_TOKEN>'
 ```

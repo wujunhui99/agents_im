@@ -354,12 +354,12 @@ main() {
   stop_services
   start_mock_ses
   render_configs
-  # resource 先起：identity-rpc（头像校验）/messages（附件校验）的 ResourceRPC 客户端依赖它（#533）。
+  # resource 先起：auth（头像校验）/messages（附件校验）的 ResourceRPC 客户端依赖它（#533）。
   start_service "resource"
   start_service "messages"
   start_service "social"
   start_service "admin"
-  start_service "identity-rpc"
+  start_service "auth"
   # 边缘拆成两个进程：msg-gateway（WS/push，有状态）先起，api-gateway（REST BFF）随后。
   start_service "msg-gateway"
   start_service "api-gateway"

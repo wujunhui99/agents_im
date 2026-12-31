@@ -1,14 +1,8 @@
 # Agent Mail production UI and APIs.
 #
-# mail.agtim.io serves the standalone mail-web SPA. Same-origin `/api` keeps the
-# browser on this origin (no CORS): Traefik strips `/api` for the existing
-# api-gateway BFF, while the longer `/api/mailpay` prefix reaches the dedicated
-# mailpay service after the same prefix strip (its public webhook paths are
-# therefore `/mailpay/webhook/{waffo,creem}` inside the process).
-#
-# The mail-only MCP route does not live here: it is a separate high-priority
-# Ingress in ingress-mail-mcp.yaml (issue #753). Traefik's rule-length
-# priority lets the catch-all `/` outrank a short Exact `/mcp` path.
+# mail.agtim.io serves the standalone mail-web SPA. Browser APIs use the same
+# /c/<domain> namespace as agtim.io and are routed through api-gateway without
+# prefix stripping. The mail-only MCP route lives in ingress-mail-mcp.yaml.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -16,7 +10,7 @@ metadata:
   namespace: agents-im
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
-    traefik.ingress.kubernetes.io/router.middlewares: agents-im-public-web-chain@kubernetescrd,agents-im-strip-api@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: agents-im-public-web-chain@kubernetescrd
 spec:
   ingressClassName: traefik
   tls:
@@ -27,59 +21,21 @@ spec:
     - host: mail.agtim.io
       http:
         paths:
-          # Shared login (issue #730): OAuth start/exchange are served by the
-          # oauth service on this origin; the complete pages are mail-web SPA
-          # routes. The provider callback stays on https://agtim.io/auth/*/callback.
-          - path: /auth/google/start
-            pathType: Exact
-            backend:
-              service:
-                name: oauth
-                port:
-                  number: 8089
-          - path: /auth/google/exchange
-            pathType: Exact
-            backend:
-              service:
-                name: oauth
-                port:
-                  number: 8089
-          - path: /auth/google/complete
+          - path: /c/auth/google/complete
             pathType: Prefix
             backend:
               service:
                 name: web
                 port:
                   number: 80
-          - path: /auth/github/start
-            pathType: Exact
-            backend:
-              service:
-                name: oauth
-                port:
-                  number: 8089
-          - path: /auth/github/exchange
-            pathType: Exact
-            backend:
-              service:
-                name: oauth
-                port:
-                  number: 8089
-          - path: /auth/github/complete
+          - path: /c/auth/github/complete
             pathType: Prefix
             backend:
               service:
                 name: web
                 port:
                   number: 80
-          - path: /api/mailpay
-            pathType: Prefix
-            backend:
-              service:
-                name: mailpay
-                port:
-                  number: 8790
-          - path: /api
+          - path: /c
             pathType: Prefix
             backend:
               service:

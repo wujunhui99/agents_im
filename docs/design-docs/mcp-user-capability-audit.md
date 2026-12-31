@@ -23,7 +23,7 @@ organization sharing belong to issue #716 and were not touched here.
   `service/mcp-gateway/internal/gateway/rest_mail.go` (mail only, `/api/mail/v1`).
 - MCP: all tools registered by `service/mcp-gateway/internal/gateway`, and the
   mail tools/Agent REST API in `tools_mail.go` / `rest_mail.go`.
-- Backend: `messages`, `social` (friends/groups), `identity-rpc` (user/auth),
+- Backend: `messages`, `social` (friends/groups), `auth` (user/auth),
   `resource` (media), `mailbox`, `mailpay`, and the `api-gateway` BFF logic
   that fronts them.
 
@@ -72,11 +72,11 @@ in the human mail-web BFF.
 
 | Capability | Web surface | MCP coverage before #715 | Backend support | Decision (#715) |
 | --- | --- | --- | --- | --- |
-| Login (password / email code / passkey / Google / GitHub), registration, email verification, password change/reset, agent credential rotate/revoke, logout | `AuthPage`, `AgentAuthPage`, `api/auth.ts`, `api/agentAuth.ts`, `api/passkey.ts` | none | `api-gateway` `/auth/*`, `/agent/auth/*`, `/oauth/*`; identity-rpc | **Intentionally excluded** — human-session-only, password/2FA/passkey/PKCE and credential lifecycle; Agent OAuth tokens are issued outside MCP tool calls. |
-| Own profile read/edit (display_name, name, gender, birth_date, region) | `MePage`, `api/user.ts` (`GET/PATCH /me`) | none | identity-rpc `GetUserByID`, `UpdateUserProfile` | **Implemented** — `get_my_profile`, `update_my_profile`. |
-| Avatar upload + set | `MePage`, `utils/avatarUpload.ts`, `api/user.ts` (`PATCH /me/avatar`), media upload API | none (no media upload tool) | media create intent/complete + media owner validation; identity-rpc `UpdateUserAvatar` | **Implemented** — `create_upload_intent(purpose=avatar)`, `complete_upload`, `update_my_avatar` (media owner resolution accepts `agt_` now). |
-| Contact search by email | `ContactsPage` email lookup, `api/user.ts` (`GET /users/:email`) | none | identity-rpc `GetUserByEmail` | **Implemented** — `get_user_by_email` (exact email; returns public profile incl. `user_id`). |
-| Public profile lookup | contacts/friend profile hydration | none | identity-rpc `GetUserByID` | **Implemented** — `get_user_profile` (public id; email omitted on id lookup). |
+| Login (password / email code / passkey / Google / GitHub), registration, email verification, password change/reset, agent credential rotate/revoke, logout | `AuthPage`, `AgentAuthPage`, `api/auth.ts`, `api/agentAuth.ts`, `api/passkey.ts` | none | `api-gateway` `/auth/*`, `/agent/auth/*`, `/oauth/*`; auth | **Intentionally excluded** — human-session-only, password/2FA/passkey/PKCE and credential lifecycle; Agent OAuth tokens are issued outside MCP tool calls. |
+| Own profile read/edit (display_name, name, gender, birth_date, region) | `MePage`, `api/user.ts` (`GET/PATCH /me`) | none | auth `GetUserByID`, `UpdateUserProfile` | **Implemented** — `get_my_profile`, `update_my_profile`. |
+| Avatar upload + set | `MePage`, `utils/avatarUpload.ts`, `api/user.ts` (`PATCH /me/avatar`), media upload API | none (no media upload tool) | media create intent/complete + media owner validation; auth `UpdateUserAvatar` | **Implemented** — `create_upload_intent(purpose=avatar)`, `complete_upload`, `update_my_avatar` (media owner resolution accepts `agt_` now). |
+| Contact search by email | `ContactsPage` email lookup, `api/user.ts` (`GET /users/:email`) | none | auth `GetUserByEmail` | **Implemented** — `get_user_by_email` (exact email; returns public profile incl. `user_id`). |
+| Public profile lookup | contacts/friend profile hydration | none | auth `GetUserByID` | **Implemented** — `get_user_profile` (public id; email omitted on id lookup). |
 | List contacts | `ContactsPage`, `api/contacts.ts` (`GET /friends`) | `list_contacts` | friends-rpc `ListFriends` + user-rpc display enrichment | Already covered. |
 | Add friend / list requests / accept / reject | `ContactsPage`, `api/contacts.ts` | `add_friend`, `list_friend_requests`, `accept_friend_request`, `reject_friend_request` | friends-rpc | Already covered. |
 | Friendship status | `GET /friends/:user_id` | none | friends-rpc `GetFriendship` | **Implemented** — `get_friendship`. |
@@ -109,7 +109,7 @@ in the human mail-web BFF.
 | Capability | mail-web surface | MCP/REST coverage before #715 | Backend support | Decision (#715) |
 | --- | --- | --- | --- | --- |
 | Human login/register/session | `AuthPage`, `auth/AuthContext`, `api/auth.ts` | none for Agents | api-gateway `/auth/*` | **Intentionally excluded** — human-session-only. |
-| List paired Agent(s) | `api/mail.ts` `listAgents`, Overview | none | api-gateway mail BFF resolves human→paired agent via identity-rpc | **Intentionally excluded** — human dashboard view; an Agent token already identifies its own account. |
+| List paired Agent(s) | `api/mail.ts` `listAgents`, Overview | none | api-gateway mail BFF resolves human→paired agent via auth | **Intentionally excluded** — human dashboard view; an Agent token already identifies its own account. |
 | Mailbox summary (mailboxes + quota) | Overview | `list_mailboxes`, `get_mailbox`, `get_mailbox_quota` (MCP); `/api/mail/v1/mailboxes`, `/quota` (REST) | mailbox internal API | Already covered. |
 | Claim mailbox / choose domain | `ClaimMailboxForm`, `MailboxesPage` | `claim_mailbox`, `list_mailbox_domains` (MCP); `/api/mail/v1/mailboxes` POST, `/domains` (REST) | mailbox internal API | Already covered. |
 | List inbox / read email | `InboxDrawer` | `list_inbox`, `read_email` (MCP); `/api/mail/v1/mailboxes/{id}/messages` + `/{message_id}` (REST) | mailbox internal API | Already covered. |

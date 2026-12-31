@@ -1,11 +1,5 @@
-# Mail-only MCP route (issue #753).
-#
-# Keep this as a separate Ingress from the general mail-web/API Ingress.
-# Traefik computes router priority from rule length; the short Exact /mcp
-# rule would otherwise lose to the longer Prefix("/") catch-all on the same
-# host. Set the explicit priority only on this single-route Ingress so only
-# /mcp is raised; do not put this annotation on the general mail Ingress or
-# its catch-all / would outrank its auth/API paths.
+# Mail-only MCP route (issue #753). Kept separate so the short /mcp rule
+# outranks the host catch-all via explicit priority.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -13,7 +7,7 @@ metadata:
   namespace: agents-im
   annotations:
     traefik.ingress.kubernetes.io/router.priority: "1000"
-    traefik.ingress.kubernetes.io/router.middlewares: agents-im-public-web-chain@kubernetescrd,agents-im-strip-api@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: agents-im-public-web-chain@kubernetescrd
 spec:
   ingressClassName: traefik
   tls:

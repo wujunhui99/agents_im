@@ -6,7 +6,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/ctxuser"
-	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
+	"github.com/wujunhui99/agents_im/service/auth/agentownersv1"
 	"github.com/wujunhui99/agents_im/service/social/agentsocialv1"
 	"github.com/wujunhui99/agents_im/service/social/internal/http/friends/svc"
 	"github.com/wujunhui99/agents_im/service/social/internal/http/friends/types"

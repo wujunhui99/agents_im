@@ -87,7 +87,7 @@ Current mitigation:
 - `scripts/deploy-k3s.sh` renders `deploy/k8s`, substitutes safe immutable application image tags before apply, and still applies Deployment spec/config changes.
 - It uses `${IMAGE_TAG}` only for selected services and keeps currently deployed images for non-selected services.
 - Each selected backend Deployment uses its own immutable `ghcr.io/wujunhui99/agents_im/<service>:${IMAGE_TAG}` image containing only `/app/service`; the web Deployment uses `web:${IMAGE_TAG}`.
-- Shared/infra resources are applied first without application Deployments. Selected application Deployments are then rendered and applied in dependency waves (provider RPCs, `identity-rpc`, APIs/workers), one Deployment at a time by default (`DEPLOY_ROLLOUT_PARALLELISM=1`), so a 2C4G node never runs several `maxSurge` pods at once and a rollout cannot start every image pull / dependency-sensitive process simultaneously.
+- Shared/infra resources are applied first without application Deployments. Selected application Deployments are then rendered and applied in dependency waves (provider RPCs, `auth`, APIs/workers), one Deployment at a time by default (`DEPLOY_ROLLOUT_PARALLELISM=1`), so a 2C4G node never runs several `maxSurge` pods at once and a rollout cannot start every image pull / dependency-sensitive process simultaneously.
 - It does not run post-apply `kubectl set image`; image safety is handled in the rendered manifest before apply.
 - Business Deployment manifest images use a placeholder tag instead of a mutable tag, and `scripts/test-no-latest-images.sh` prevents runtime `:latest` usage from returning.
 - `scripts/test-deploy-k3s.sh` has regression coverage for web-only and config-only deploys.
@@ -200,7 +200,7 @@ Residual risks:
 
 ### What changed
 
-All application Deployments (`identity-rpc`, `social`, `messages`,
+All application Deployments (`auth`, `social`, `messages`,
 `api-gateway`, `msg-gateway`, `oauth`, `admin`, `resource`, `credit`,
 `mcp-gateway`, `web`) used `strategy: Recreate`; everything except `web` also
 used `hostNetwork: true` + `dnsPolicy: ClusterFirstWithHostNet` and a fixed host
@@ -218,7 +218,7 @@ lifecycle: { preStop: { exec: { command: ["sleep", "5"] } } }   # container
 
 `hostNetwork` and `dnsPolicy: ClusterFirstWithHostNet` were removed from every
 app Deployment. Inter-service calls already resolve ClusterIP DNS
-(`identity-rpc:9090`, `dns:///social:9092`,
+(`auth:9090`, `dns:///social:9092`,
 `msg-gateway-headless.agents-im.svc.cluster.local:9101`), so no config needed to
 change. `agents-im-minio-proxy` (the last `hostNetwork` + `Recreate` workload)
 was deleted: MinIO moved in-cluster and `agents-im-minio` selects `app: minio`.
@@ -233,7 +233,7 @@ agents-im-minio-proxy` so an old cluster prunes it on the next deploy.
 | Source-IP dependent? | No. Traefik preserves the client address via `X-Forwarded-For` / `X-Real-IP`; the pod source IP seen by services is the Traefik pod either way. `RemoteAddr` is only logged/presence metadata, not used for authorization. |
 | `hostPort`? | None anywhere in `deploy/`. |
 | Ingress/Service coverage? | Every exposed service has a ClusterIP Service; `msg-gateway-headless` (ClusterIP None, `publishNotReadyAddresses: true`) carries the gRPC push fanout. |
-| Loopback assumptions? | `identity-rpc` dials `127.0.0.1:9090` for its own in-process user service. That stays the pod's own loopback without `hostNetwork`. |
+| Loopback assumptions? | `auth` dials `127.0.0.1:9090` for its own in-process user service. That stays the pod's own loopback without `hostNetwork`. |
 | Health/log/metrics ports? | Probes use the container ports; logs are collected by the Alloy DaemonSet from pod logs; `/metrics` was already cluster-private (ingress must not route it). |
 
 Kept as-is: the `wsfanout` prototype (`Recreate`, not behind Traefik), `loki`
@@ -246,7 +246,7 @@ kustomization).
 Deployments in dependency waves:
 
 1. providers: `social`, `messages`, `resource`, `admin`;
-2. `identity-rpc` (startup backfill depends on the providers);
+2. `auth` (startup backfill depends on the providers);
 3. the rest: `api-gateway`, `msg-gateway`, `oauth`, `mcp-gateway`, `credit`, `web`.
 
 `DEPLOY_ROLLOUT_PARALLELISM` now defaults to **1**: one extra `maxSurge` pod at a

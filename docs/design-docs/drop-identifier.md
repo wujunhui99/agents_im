@@ -47,7 +47,7 @@
 
 | 文件 | 现状 | 处理 |
 |------|------|------|
-| `service/identity/rpc/internal/auth/logic/login_logic.go` | `normalizeIdentifier` + `FindAuthByIdentifier` | 改 `normalizeEmail` + `FindAuthByEmail`，失败统一 `Unauthenticated("invalid email or password")` |
+| `service/auth/internal/auth/logic/login_logic.go` | `normalizeIdentifier` + `FindAuthByIdentifier` | 改 `normalizeEmail` + `FindAuthByEmail`，失败统一 `Unauthenticated("invalid email or password")` |
 | `.../auth/logic/register_logic.go` | 先 `ExistsByIdentifier` 再邮箱查重 | 删 identifier 查重，只保留邮箱占用检查 + 唯一冲突兜底 |
 | `.../auth/logic/auth_rules.go` | `normalizeIdentifier` | 删除 |
 | `.../auth/logic/convert.go` | `Tokens.Issue(user.Identifier)`、响应填 `Identifier` | 改签发 `email` claim；响应只填 email |
@@ -59,7 +59,7 @@
 | `.../user/logic/{get_user_by_identifier,exists_by_identifier}_logic.go` | identifier 查询 | 删除，替换为 `get_user_by_email_logic.go` / `exists_by_email_logic.go` |
 | `.../user/logic/user_rules.go` | `validateIdentifier`；唯一冲突文案 | 删除校验；唯一冲突文案改 email |
 | `.../user/model/accounts_model.go` | `FindAccountProfileByIdentifier` / `RenameIdentifier` / `ExistsByIdentifier` / 搜索含 identifier | 删除；新增 `FindAccountProfileByEmail`；搜索改为 account_id/email/display_name/name |
-| `service/identity/rpc/userclient`、`internal/user/server` | goctl 生成，声明 identifier RPC | 重新生成/按契约更新 |
+| `service/auth/userclient`、`internal/user/server` | goctl 生成，声明 identifier RPC | 重新生成/按契约更新 |
 
 ### 1.3 proto（`agents_im_protocol`）
 
@@ -137,7 +137,7 @@ HTTP 兼容策略（明确）：
 
 | 位置 | 处理 |
 |------|------|
-| `service/identity/rpc/internal/**/*_test.go` | fake 从 byIdentifier 改为 byEmail；新增大小写归一、失败不泄露、迁移幂等（集成） |
+| `service/auth/internal/**/*_test.go` | fake 从 byIdentifier 改为 byEmail；新增大小写归一、失败不泄露、迁移幂等（集成） |
 | `pkg/auth/token/token_jti_test.go` | 签发/解析改为 email；新增“只带 identifier 的旧 token 仍可用” |
 | `scripts/dev-demo-data.sh` | 注册/登录改 email（demo 走邮箱验证码外部流程时用固定测试邮箱） |
 | `cmd/wsbench/main.go` | login / admin test-account 请求改 email |

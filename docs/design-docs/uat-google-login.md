@@ -14,7 +14,7 @@
 ## 2. 根因
 
 1. **complete 被路由到 oauth**：`uat.agtim.xyz` 的 `/auth/google` Prefix 规则
-   指向 `oauth-uat:8089`。`oauth-uat` 只注册了 `start` / `callback` / `exchange`，
+   指向 `auth-uat:8089`。`auth-uat` 只注册了 `start` / `callback` / `exchange`，
    没有 `complete` 页面，默认 mux 对未知路径返回纯文本 404。因此
    `/auth/google/complete?code=...` 得到 404，而不是 SPA。
    （对照：`/auth/google/unknown` 返回完全相同的 `404 page not found`。）
@@ -28,7 +28,7 @@
 ## 3. 修复
 
 - `deploy/k8s/ingress-uat.yaml`：`/auth/google/complete`、`/auth/github/complete`
-  → `web:80`（SPA）；`start`/`callback`/`exchange` 仍 Exact → `oauth-uat:8089`；
+  → `web:80`（SPA）；`start`/`callback`/`exchange` 仍 Exact → `auth-uat:8089`；
   其余 `/auth/*` → `api-gateway-uat:8080`。
 - `deploy/k8s/uat.yaml`：删除重复的 `Ingress/agents-im-uat`。
   `ingress-uat.yaml` 成为 UAT 唯一 Ingress 属主。
@@ -39,7 +39,7 @@
   exchange 请求）；格式合法但过期/重放 → exchange 401 → “登录凭证已过期”。
   三种失败都渲染 `role="alert"` 和“返回登录页”，不会白屏。
 - `scripts/verify/verify-uat-oauth.sh`：新增静态门禁，断言 UAT 路由表、
-  `agents-im-uat` 单一属主、`oauth-uat` 的 UAT-only URL、以及
+  `agents-im-uat` 单一属主、`auth-uat` 的 UAT-only URL、以及
   `AGENTS_IM_ENV=uat` / `REDIS_DB=1` 的会话隔离；已接入
   `scripts/verify-static.sh`。
 
@@ -47,13 +47,13 @@
 
 | 路径 | 后端 |
 | --- | --- |
-| `/auth/google/start`、`/callback`、`/exchange` | `oauth-uat:8089` |
+| `/auth/google/start`、`/callback`、`/exchange` | `auth-uat:8089` |
 | `/auth/google/complete` | `web:80` |
-| `/auth/github/start`、`/callback`、`/exchange` | `oauth-uat:8089` |
+| `/auth/github/start`、`/callback`、`/exchange` | `auth-uat:8089` |
 | `/auth/github/complete` | `web:80` |
 | 其他 `/auth/*` | `api-gateway-uat:8080` |
 
-`oauth-uat` 覆盖共享 configmap 的生产默认值：
+`auth-uat` 覆盖共享 configmap 的生产默认值：
 
 ```yaml
 GOOGLE_REDIRECT_URL: https://uat.agtim.xyz/auth/google/callback

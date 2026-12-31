@@ -44,14 +44,14 @@ Google/GitHub OAuth 与 Passkey；普通用户的邮箱+密码登录已按 #729 
 ```text
 web (React)
   └─ POST/GET/DELETE /auth/passkey/*        api-gateway BFF（JWT 鉴权 + DTO）
-       └─ auth.v1.Auth/Passkey*            identity-rpc
+       └─ auth.v1.Auth/Passkey*            auth
             ├─ auth/passkey   WebAuthn 校验、ceremony、签名计数、账号资格
             ├─ auth/model     passkey_accounts / passkey_credentials
             ├─ Redis          ceremony(TTL, 一次性) + 固定窗口限流
             └─ auth/logic     issueToken（复用现有 JWT + 活跃会话）
 ```
 
-- `identity-rpc` 是 auth 数据与 JWT 的属主；Passkey 验证放在这里，BFF 不直接读库。
+- `auth` 是 auth 数据与 JWT 的属主；Passkey 验证放在这里，BFF 不直接读库。
 - `go-webauthn/webauthn v0.13.4` 负责 attestation/assertion 验签（ES256/RS256 等），
   不自实现密码学。选择 v0.13.4 是因为它声明 `go 1.23`，可被仓库 `go 1.25.0`
   与 CI `golang:1.25` 直接构建；v0.16+ 要求 `go 1.25.0` + `toolchain go1.26.x`，
@@ -113,7 +113,7 @@ created_at, last_used_at, revoked_at)`
 
 ### 防滥用
 
-- begin/finish 在 identity-rpc 内按 IP（登录）或 account（注册）做固定窗口限流：
+- begin/finish 在 auth 内按 IP（登录）或 account（注册）做固定窗口限流：
   登录 30/分钟、注册 20/分钟。没有用路由级全局 token bucket，避免一个用户
   影响所有登录。
 - 输入上限：`credential_json` ≤ 64KiB；名称 ≤ 120 rune。
@@ -142,7 +142,7 @@ ConfigMap `agents-im-config` / 环境变量（默认关闭）：
 环境矩阵：
 
 - production：ConfigMap 设置 `PASSKEY_RP_ID=agtim.io`、`PASSKEY_ORIGINS=https://agtim.io`，RP `agtim.io`。
-- UAT：`deploy/k8s/uat.yaml` 的 `identity-rpc-uat` 覆盖
+- UAT：`deploy/k8s/uat.yaml` 的 `auth-uat` 覆盖
   `PASSKEY_RP_ID=uat.agtim.xyz`、`PASSKEY_ORIGINS=https://uat.agtim.xyz`，
   `PASSKEY_ENABLED=false`；`api-gateway-uat` 同样保持 false。
 - 启用时必须同时把两处改成 `true`，并确认 ingress 的 HTTPS Origin。

@@ -35,7 +35,7 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.PublicBaseURL != "https://agtim.io" || cfg.SuccessURL != "https://agtim.io/me/subscription?checkout=success" {
 		t.Fatalf("public base/success = %q/%q", cfg.PublicBaseURL, cfg.SuccessURL)
 	}
-	if cfg.IdentityInternalURL != "http://oauth:8089" || cfg.MailboxURL != "http://mailbox:8091" {
+	if cfg.IdentityInternalURL != "http://auth:8089" || cfg.MailboxURL != "http://mailbox:8091" {
 		t.Fatalf("internal urls = %q/%q", cfg.IdentityInternalURL, cfg.MailboxURL)
 	}
 	if cfg.ReconcileInterval != 60*time.Second {
@@ -121,8 +121,8 @@ func TestLoadValidationErrors(t *testing.T) {
 		{"public base plain http", EnvPublicBaseURL, "http://agtim.io", EnvPublicBaseURL},
 		{"public base with query", EnvPublicBaseURL, "https://agtim.io?x=1", EnvPublicBaseURL},
 		{"public base with credentials", EnvPublicBaseURL, "https://user:pass@agtim.io", EnvPublicBaseURL},
-		{"identity url invalid scheme", EnvIdentityInternalURL, "ftp://oauth:8089", EnvIdentityInternalURL},
-		{"identity url credentials", EnvIdentityInternalURL, "http://user:pass@oauth:8089", EnvIdentityInternalURL},
+		{"identity url invalid scheme", EnvIdentityInternalURL, "ftp://auth:8089", EnvIdentityInternalURL},
+		{"identity url credentials", EnvIdentityInternalURL, "http://user:pass@auth:8089", EnvIdentityInternalURL},
 		{"mailbox url query", EnvMailboxURL, "http://mailbox:8091?x=1", EnvMailboxURL},
 		{"interval invalid", EnvReconcileInterval, "soon", EnvReconcileInterval},
 		{"interval zero", EnvReconcileInterval, "0s", EnvReconcileInterval},

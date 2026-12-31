@@ -1,4 +1,4 @@
-Name: identity-rpc
+Name: auth
 ListenOn: 127.0.0.1:${IDENTITY_RPC_PORT}
 DataSource: ${DATABASE_URL}
 TokenAuth:
@@ -17,7 +17,7 @@ SessionRedis:
   Password: ${REDIS_PASSWORD}
   DB: ${REDIS_DB}
 Telemetry:
-  Name: identity-rpc
+  Name: auth
   Endpoint: 127.0.0.1:${TEMPO_OTLP_GRPC_PORT}
   Sampler: 1.0
   Batcher: otlpgrpc

@@ -2,7 +2,7 @@
 # UAT social-login routing gate.
 #
 # Regression: /auth/google/complete and /auth/github/complete were routed to
-# oauth-uat while the SPA completion page lives in the web image, so a real
+# auth-uat while the SPA completion page lives in the web image, so a real
 # Google login ended on oauth's "404 page not found". A duplicate
 # Ingress/agents-im-uat in deploy/k8s/uat.yaml could also silently restore that
 # route on the next workload deploy. This gate pins the single UAT ingress and
@@ -54,13 +54,13 @@ for rule in rules:
         routes[path.get("path")] = (path.get("pathType"), backend.get("name"), port)
 
 expected = {
-    "/auth/google/start": ("Exact", "oauth-uat", 8089),
-    "/auth/google/callback": ("Exact", "oauth-uat", 8089),
-    "/auth/google/exchange": ("Exact", "oauth-uat", 8089),
+    "/auth/google/start": ("Exact", "auth-uat", 8089),
+    "/auth/google/callback": ("Exact", "auth-uat", 8089),
+    "/auth/google/exchange": ("Exact", "auth-uat", 8089),
     "/auth/google/complete": ("Prefix", "web-uat", 80),
-    "/auth/github/start": ("Exact", "oauth-uat", 8089),
-    "/auth/github/callback": ("Exact", "oauth-uat", 8089),
-    "/auth/github/exchange": ("Exact", "oauth-uat", 8089),
+    "/auth/github/start": ("Exact", "auth-uat", 8089),
+    "/auth/github/callback": ("Exact", "auth-uat", 8089),
+    "/auth/github/exchange": ("Exact", "auth-uat", 8089),
     "/auth/github/complete": ("Prefix", "web-uat", 80),
     "/auth": ("Prefix", "api-gateway-uat", 8080),
     "/credit": ("Prefix", "credit-uat", 8092),
@@ -73,7 +73,7 @@ for path, want in expected.items():
         fail(f"UAT ingress route {path} = {got!r}, want {want!r}")
 
 # The completion page is an SPA document owned by the web image. Routing it to
-# oauth-uat (or any oauth backend) is the exact 404 regression this gate exists
+# auth-uat (or any oauth backend) is the exact 404 regression this gate exists
 # for, in UAT and in production.
 for manifest in glob.glob("deploy/k8s/*.yaml"):
     for doc in load_all(manifest):
@@ -101,8 +101,8 @@ if any(doc.get("kind") == "Ingress" for doc in uat_docs):
 
 # Session isolation: every UAT workload that touches Redis must use DB 1 and
 # run with AGENTS_IM_ENV=uat, so a UAT login can never write the production
-# active-session keys (Redis DB 0 / production schema). oauth-uat and
-# identity-rpc-uat are the two services that persist a social login session.
+# active-session keys (Redis DB 0 / production schema). auth-uat and
+# auth-uat are the two services that persist a social login session.
 session_owners = set()
 for doc in uat_docs:
     if doc.get("kind") != "Deployment":
@@ -119,17 +119,17 @@ for doc in uat_docs:
         if env.get("AGENTS_IM_ENV") != "uat":
             fail(f"{name}: AGENTS_IM_ENV = {env.get('AGENTS_IM_ENV')!r}, want 'uat'")
         session_owners.add(name)
-for required in ("oauth-uat", "identity-rpc-uat"):
+for required in ("auth-uat", "auth-uat"):
     if required not in session_owners:
         fail(f"{required} must declare AGENTS_IM_ENV=uat and REDIS_DB=1")
 
 oauth = None
 for doc in uat_docs:
-    if doc.get("kind") == "Deployment" and doc.get("metadata", {}).get("name") == "oauth-uat":
+    if doc.get("kind") == "Deployment" and doc.get("metadata", {}).get("name") == "auth-uat":
         oauth = doc
         break
 if oauth is None:
-    fail("deploy/k8s/uat.yaml: Deployment oauth-uat is required")
+    fail("deploy/k8s/uat.yaml: Deployment auth-uat is required")
 
 env = {}
 for item in ((oauth.get("spec", {}).get("template", {}).get("spec", {}) or {}).get("containers") or []):
@@ -154,7 +154,7 @@ uat_expected = {
 for key, want in uat_expected.items():
     got = env.get(key)
     if got != want:
-        fail(f"oauth-uat env {key} = {got!r}, want {want!r}")
+        fail(f"auth-uat env {key} = {got!r}, want {want!r}")
 
 # The shared configmap still carries the production defaults; UAT must override
 # every OAuth URL above, and production must never point at UAT.

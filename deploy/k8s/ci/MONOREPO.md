@@ -7,13 +7,13 @@ deploy only the services affected by the changed paths.
 
 ```
 .woodpecker/
-  identity-rpc.yaml
+  auth.yaml
   social.yaml
   messages.yaml
   msg-gateway.yaml
   api-gateway.yaml
   resource.yaml
-  oauth.yaml
+  auth.yaml
   credit.yaml
   web.yaml
   mcp-gateway.yaml   # build only (no UAT workload)
