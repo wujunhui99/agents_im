@@ -15,13 +15,21 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/wujunhui99/agents_im/pkg/response"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 	"github.com/wujunhui99/agents_im/service/mailbox/internal/config"
+	"github.com/wujunhui99/agents_im/service/mailbox/internal/http/mail"
 	"github.com/wujunhui99/agents_im/service/mailbox/internal/httpapi"
 	"github.com/wujunhui99/agents_im/service/mailbox/internal/service"
 	"github.com/wujunhui99/agents_im/service/mailbox/internal/store"
+	"github.com/wujunhui99/agents_im/service/social/organizationsclient"
+	"github.com/zeromicro/go-zero/rest/httpx"
+	"github.com/zeromicro/go-zero/zrpc"
 )
 
 func main() {
@@ -31,6 +39,9 @@ func main() {
 }
 
 func run() error {
+	// Mail BFF handlers use go-zero httpx error mapping for apperror values.
+	httpx.SetErrorHandlerCtx(response.GoZeroErrorHandlerCtx)
+
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
@@ -57,9 +68,46 @@ func run() error {
 		MaxRawBytes:   cfg.MaxRawBytes,
 	})
 
+	identityClient, err := zrpc.NewClient(zrpc.RpcClientConf{
+		Endpoints: []string{cfg.IdentityRPCEndpoint},
+		Timeout:   5000,
+		NonBlock:  true,
+	})
+	if err != nil {
+		return fmt.Errorf("identity rpc client: %w", err)
+	}
+	defer func() {
+		if err := identityClient.Conn().Close(); err != nil {
+			log.Printf("mailbox: close identity rpc client: %v", err)
+		}
+	}()
+	socialClient, err := zrpc.NewClient(zrpc.RpcClientConf{
+		Endpoints: []string{cfg.SocialRPCEndpoint},
+		Timeout:   5000,
+		NonBlock:  true,
+	})
+	if err != nil {
+		return fmt.Errorf("social rpc client: %w", err)
+	}
+	defer func() {
+		if err := socialClient.Conn().Close(); err != nil {
+			log.Printf("mailbox: close social rpc client: %v", err)
+		}
+	}()
+	mailCtx := mail.NewServiceContext(
+		mail.ConfigFromEnv(),
+		userclient.NewUser(identityClient),
+		agentownersv1.NewAgentOwnersClient(identityClient.Conn()),
+		organizationsclient.NewOrganizations(socialClient),
+	)
+	mailHandler, err := mail.NewHandler(mailCtx)
+	if err != nil {
+		return err
+	}
+
 	server := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           api.Handler(),
+		Handler:           newRootHandler(mailHandler, api.Handler()),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -93,4 +141,17 @@ func run() error {
 		return fmt.Errorf("shutdown: %w", err)
 	}
 	return nil
+}
+
+// newRootHandler sends /c/mailbox to the mail BFF route table served by this
+// service. Every other path keeps the existing mailbox internal API, health
+// and readiness handlers.
+func newRootHandler(mailHandler, internal http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/c/mailbox" || strings.HasPrefix(r.URL.Path, "/c/mailbox/") {
+			mailHandler.ServeHTTP(w, r)
+			return
+		}
+		internal.ServeHTTP(w, r)
+	})
 }
