@@ -63,6 +63,7 @@ syntax_check \
   scripts/test-no-latest-images.sh \
   scripts/verify-static.sh \
   scripts/verify/lib.sh \
+  scripts/ci/pr-markdown-link-check.sh \
   scripts/verify/verify-security-static.sh \
   scripts/verify/verify-layout.sh \
   scripts/verify/verify-gozero-boundaries.sh \

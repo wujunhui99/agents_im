@@ -58,7 +58,7 @@ while IFS= read -r service_line; do
   fi
 
   service_count=$((service_count + 1))
-  if ! package_name="$(go list -f '{{.Name}}' "${svc_dir}" 2>&1)"; then
+  if ! package_name="$(go list -f '{{.Name}}' "${svc_dir}")"; then
     echo "verify-layout: cannot load service package: ${svc_name} ${svc_dir}" >&2
     printf '%s\n' "${package_name}" >&2
     exit 1

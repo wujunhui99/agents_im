@@ -1,6 +1,7 @@
 # Validated by the ci-config workflow itself.
 when:
   - event: push
+    branch: [main, uat]
     path:
       include:
         - ".woodpecker/**"
