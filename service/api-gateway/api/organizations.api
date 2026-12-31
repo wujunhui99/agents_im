@@ -84,6 +84,65 @@ type LeaveOrganizationReq {
 	OrgID string `path:"org_id"`
 }
 
+type OrganizationAgent {
+	AgentID       string   `json:"agent_id"`
+	OwnerAccountID string  `json:"owner_account_id"`
+	DisplayName   string   `json:"display_name,optional"`
+	Name          string   `json:"name,optional"`
+	Description   string   `json:"description,optional"`
+	Capabilities  []string `json:"capabilities"`
+	Model         string   `json:"model,optional"`
+	AvatarMediaID string   `json:"avatar_media_id,optional"`
+	AvatarURL     string   `json:"avatar_url,optional"`
+}
+
+type ListOrganizationAgentsReq {
+	OrgID  string `path:"org_id"`
+	Limit  int32  `form:"limit,optional"`
+	Offset int32  `form:"offset,optional"`
+}
+
+type ListOrganizationAgentsData {
+	OrgID  string              `json:"org_id"`
+	Agents []OrganizationAgent `json:"agents"`
+	Total  int32               `json:"total"`
+	Limit  int32               `json:"limit"`
+	Offset int32               `json:"offset"`
+}
+
+type ListOrganizationAgentsResp {
+	Code    string                      `json:"code"`
+	Message string                      `json:"message"`
+	Data    ListOrganizationAgentsData `json:"data"`
+}
+
+type OrganizationAgentPolicy {
+	OrgID                    string `json:"org_id"`
+	AgentDirectoryEnabled    bool   `json:"agent_directory_enabled"`
+	AgentAutoConnectEnabled  bool   `json:"agent_auto_connect_enabled"`
+	CurrentUserRole          string `json:"current_user_role,optional"`
+}
+
+type GetOrganizationAgentPolicyReq {
+	OrgID string `path:"org_id"`
+}
+
+type UpdateOrganizationAgentPolicyReq {
+	OrgID                   string `path:"org_id"`
+	AgentDirectoryEnabled   bool   `json:"agent_directory_enabled"`
+	AgentAutoConnectEnabled bool   `json:"agent_auto_connect_enabled"`
+}
+
+type OrganizationAgentPolicyData {
+	Policy OrganizationAgentPolicy `json:"policy"`
+}
+
+type OrganizationAgentPolicyResp {
+	Code    string                         `json:"code"`
+	Message string                         `json:"message"`
+	Data    OrganizationAgentPolicyData    `json:"data"`
+}
+
 type OrganizationResp {
 	Code    string       `json:"code"`
 	Message string       `json:"message"`
@@ -157,4 +216,13 @@ service organizations-api {
 
 	@handler leaveOrganization
 	post /organizations/:org_id/leave (LeaveOrganizationReq) returns (OrganizationMemberResp)
+
+	@handler listOrganizationAgents
+	get /organizations/:org_id/agents (ListOrganizationAgentsReq) returns (ListOrganizationAgentsResp)
+
+	@handler getOrganizationAgentPolicy
+	get /organizations/:org_id/agent-policy (GetOrganizationAgentPolicyReq) returns (OrganizationAgentPolicyResp)
+
+	@handler updateOrganizationAgentPolicy
+	put /organizations/:org_id/agent-policy (UpdateOrganizationAgentPolicyReq) returns (OrganizationAgentPolicyResp)
 }

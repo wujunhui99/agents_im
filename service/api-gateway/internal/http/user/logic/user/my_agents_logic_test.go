@@ -17,6 +17,8 @@ type recordingAgentOwners struct {
 	listResp   *agentownersv1.ListOwnedAgentsResponse
 	renameReq  *agentownersv1.RenameOwnedAgentRequest
 	renameResp *agentownersv1.OwnedAgentResponse
+	updateReq  *agentownersv1.UpdateOwnedAgentRequest
+	updateResp *agentownersv1.OwnedAgentResponse
 	err        error
 }
 
@@ -32,6 +34,30 @@ func (r *recordingAgentOwners) ListMyAgents(_ context.Context, _ *agentownersv1.
 func (r *recordingAgentOwners) RenameOwnedAgent(_ context.Context, in *agentownersv1.RenameOwnedAgentRequest, _ ...grpc.CallOption) (*agentownersv1.OwnedAgentResponse, error) {
 	r.renameReq = in
 	return r.renameResp, r.err
+}
+
+func (r *recordingAgentOwners) UpdateOwnedAgent(_ context.Context, in *agentownersv1.UpdateOwnedAgentRequest, _ ...grpc.CallOption) (*agentownersv1.OwnedAgentResponse, error) {
+	r.updateReq = in
+	if r.updateResp != nil {
+		return r.updateResp, r.err
+	}
+	return &agentownersv1.OwnedAgentResponse{Agent: &agentownersv1.OwnedAgent{
+		AgentId:       in.GetAgentId(),
+		DisplayName:   in.GetDisplayName(),
+		Description:   in.GetDescription(),
+		Capabilities:  in.GetCapabilities().GetValues(),
+		Model:         in.GetModel(),
+		AvatarMediaId: in.GetAvatarMediaId(),
+		Visibility:    in.GetVisibility(),
+	}}, r.err
+}
+
+func (r *recordingAgentOwners) UpdateMyAgentCard(_ context.Context, _ *agentownersv1.UpdateMyAgentCardRequest, _ ...grpc.CallOption) (*agentownersv1.AgentCardResponse, error) {
+	return nil, r.err
+}
+
+func (r *recordingAgentOwners) GetAgentCards(_ context.Context, _ *agentownersv1.GetAgentCardsRequest, _ ...grpc.CallOption) (*agentownersv1.GetAgentCardsResponse, error) {
+	return &agentownersv1.GetAgentCardsResponse{}, r.err
 }
 
 func TestListMyAgentsUsesAuthenticatedOwnerAndQuota(t *testing.T) {
@@ -108,5 +134,41 @@ func TestRenameMyAgentValidatesAndForwardsAuthenticatedOwner(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "display_name") {
 		t.Fatalf("empty display name error = %v", err)
+	}
+}
+
+func TestUpdateMyAgentCardForwardsOwnerCardAndVisibility(t *testing.T) {
+	client := &recordingAgentOwners{}
+	svcCtx := &svc.ServiceContext{AgentOwners: client}
+	ctx := context.WithValue(context.Background(), ctxuser.UserIDClaim, "usr_1")
+	resp, err := NewUpdateMyAgentCardLogic(ctx, svcCtx).UpdateMyAgentCard(&types.UpdateMyAgentCardReq{
+		AgentID:       "agt_AAAAAAAAAAAAAAAAAAAAAA",
+		DisplayName:   "  Card Name ",
+		Description:   " Intro ",
+		Capabilities:  []string{"code", "review"},
+		Model:         "claude-x",
+		AvatarMediaID: "med_AAAAAAAAAAAAAAAAAAAAAA",
+		Visibility:    "organization",
+	})
+	if err != nil {
+		t.Fatalf("UpdateMyAgentCard: %v", err)
+	}
+	req := client.updateReq
+	if req.GetOwnerUserId() != "usr_1" || req.GetAgentId() != "agt_AAAAAAAAAAAAAAAAAAAAAA" || req.GetVisibility() != "organization" {
+		t.Fatalf("update forwarded = %+v", req)
+	}
+	if req.GetDescription() != " Intro " || req.GetModel() != "claude-x" || req.GetAvatarMediaId() != "med_AAAAAAAAAAAAAAAAAAAAAA" {
+		t.Fatalf("card fields forwarded = %+v", req)
+	}
+	if got := req.GetCapabilities().GetValues(); len(got) != 2 || got[1] != "review" {
+		t.Fatalf("capabilities forwarded = %+v", got)
+	}
+	if resp.Data.Agent.Visibility != "organization" || resp.Data.Agent.Model != "claude-x" {
+		t.Fatalf("response agent = %+v", resp.Data.Agent)
+	}
+
+	_, err = NewUpdateMyAgentCardLogic(ctx, svcCtx).UpdateMyAgentCard(&types.UpdateMyAgentCardReq{AgentID: "  "})
+	if err == nil || !strings.Contains(err.Error(), "agent_id") {
+		t.Fatalf("empty agent id error = %v", err)
 	}
 }

@@ -40,6 +40,13 @@ func (l *DeleteFriendLogic) DeleteFriend(in *friends.DeleteFriendRequest) (*frie
 	if sameOwner {
 		return nil, rpcerror.ToStatus(apperror.InvalidArgument("same-owner agent relationship is automatic and cannot be removed"))
 	}
+	orgConnected, err := areOrgAutoConnectedAgents(l.ctx, l.svcCtx, userID, friendID)
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	if orgConnected {
+		return nil, rpcerror.ToStatus(apperror.InvalidArgument("organization auto-connect agent relationship is automatic and cannot be removed"))
+	}
 
 	var row *model.Friendships
 	err = l.svcCtx.FriendshipModel.Transact(l.ctx, func(ctx context.Context, session sqlx.Session) error {

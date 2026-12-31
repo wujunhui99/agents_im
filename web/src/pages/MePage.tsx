@@ -4,6 +4,7 @@ import type { UserProfile, UserProfilePatch } from '../api/user';
 import { createApiClient } from '../api/client';
 import { createCreditApi, type CreditApi } from '../api/credit';
 import type { MyAgentsApi } from '../api/myAgents';
+import type { AgentApprovalsApi } from '../api/agentApprovals';
 import { prefetchCredit } from '../features/credit/creditSnapshot';
 import type { CreditTopUpSelection } from '../features/credit/creditPlans';
 import { readStoredSession } from '../auth/session';
@@ -13,6 +14,7 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { CreditTopUpCard } from '../components/CreditTopUpCard';
 import { MyAgentsCard } from '../components/MyAgentsCard';
+import { AgentFriendApprovalsCard } from '../components/AgentFriendApprovalsCard';
 import { PasskeySecurityItem } from '../components/PasskeySecurityItem';
 import { ListCard } from '../components/ui/ListCard';
 import { RegionSelect } from '../components/RegionSelect';
@@ -63,6 +65,8 @@ type MePageProps = {
   creditApi?: CreditApi;
   /** 我的 Agents（归属身份 + 免费配额）；测试可注入 fake。 */
   myAgentsApi?: MyAgentsApi;
+  /** 跨所有者 Agent 好友审批；测试可注入 fake。 */
+  agentApprovalsApi?: AgentApprovalsApi;
   /** 充值入口：具体支付链路由 App 注入（当前为 Pancake hosted checkout）。 */
   onTopUp?: (selection: CreditTopUpSelection) => void;
   topUpBusy?: boolean;
@@ -80,6 +84,7 @@ export function MePage({
   onOpenCredit,
   creditApi,
   myAgentsApi,
+  agentApprovalsApi,
   onTopUp,
   topUpBusy,
   topUpError,
@@ -273,6 +278,7 @@ export function MePage({
       />
 
       <MyAgentsCard api={myAgentsApi} />
+      <AgentFriendApprovalsCard api={agentApprovalsApi} />
 
       <Card className="account-security-card" variant="elevated">
         <header className="account-security-header">

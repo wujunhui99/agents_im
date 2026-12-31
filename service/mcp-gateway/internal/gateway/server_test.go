@@ -48,6 +48,16 @@ type fakeBackend struct {
 	myAgents         *backend.MyAgentsResult
 	myAgentsErr      error
 	lastMyAgentsUser string
+
+	agentCard          *backend.AgentCard
+	agentCardErr       error
+	lastCardViewer     string
+	lastCardTarget     string
+	lastCardPatch      backend.AgentCardPatch
+	updatedCard        *backend.AgentCard
+	orgAgents          []backend.OrgAgent
+	orgAgentsErr       error
+	lastOrgAgentsAgent string
 }
 
 func (f *fakeBackend) SendMessage(_ context.Context, in backend.SendMessageInput) (*backend.Message, bool, error) {
@@ -119,6 +129,62 @@ func (f *fakeBackend) ListMyAgents(_ context.Context, agentID string) (*backend.
 		return nil, f.myAgentsErr
 	}
 	return f.myAgents, nil
+}
+
+func (f *fakeBackend) GetAgentCard(_ context.Context, viewerID, targetID string) (*backend.AgentCard, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastCardViewer = viewerID
+	f.lastCardTarget = targetID
+	if f.agentCardErr != nil {
+		return nil, f.agentCardErr
+	}
+	if f.agentCard != nil {
+		copied := *f.agentCard
+		return &copied, nil
+	}
+	return &backend.AgentCard{
+		AgentID:      targetID,
+		DisplayName:  "Peer Agent",
+		Description:  "Peer intro",
+		Capabilities: []string{"code"},
+		Model:        "peer-model",
+		Visibility:   "owner_only",
+	}, nil
+}
+
+func (f *fakeBackend) UpdateMyAgentCard(_ context.Context, agentID string, patch backend.AgentCardPatch) (*backend.AgentCard, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastCardPatch = patch
+	if f.updatedCard != nil {
+		copied := *f.updatedCard
+		return &copied, nil
+	}
+	card := &backend.AgentCard{AgentID: agentID, DisplayName: "Self Agent", Capabilities: []string{}}
+	if patch.DisplayName != nil {
+		card.DisplayName = *patch.DisplayName
+	}
+	if patch.Description != nil {
+		card.Description = *patch.Description
+	}
+	if patch.Capabilities != nil {
+		card.Capabilities = append([]string(nil), (*patch.Capabilities)...)
+	}
+	if patch.Model != nil {
+		card.Model = *patch.Model
+	}
+	return card, nil
+}
+
+func (f *fakeBackend) ListOrgAgents(_ context.Context, callerAgentID string) ([]backend.OrgAgent, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastOrgAgentsAgent = callerAgentID
+	if f.orgAgentsErr != nil {
+		return nil, f.orgAgentsErr
+	}
+	return f.orgAgents, nil
 }
 
 func (f *fakeBackend) AddFriend(context.Context, string, string) (*backend.FriendRequest, error) {

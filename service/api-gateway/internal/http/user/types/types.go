@@ -74,14 +74,17 @@ type UserResp struct {
 }
 
 type OwnedAgent struct {
-	AgentID      string   `json:"agent_id"`
-	DisplayName  string   `json:"display_name"`
-	Name         string   `json:"name,optional"`
-	Description  string   `json:"description,optional"`
-	Capabilities []string `json:"capabilities"`
-	Model        string   `json:"model,optional"`
-	CreatedAt    string   `json:"created_at,optional"`
-	UpdatedAt    string   `json:"updated_at,optional"`
+	AgentID       string   `json:"agent_id"`
+	DisplayName   string   `json:"display_name"`
+	Name          string   `json:"name,optional"`
+	Description   string   `json:"description,optional"`
+	Capabilities  []string `json:"capabilities"`
+	Model         string   `json:"model,optional"`
+	AvatarMediaID string   `json:"avatar_media_id,optional"`
+	AvatarURL     string   `json:"avatar_url,optional"`
+	Visibility    string   `json:"visibility,optional"`
+	CreatedAt     string   `json:"created_at,optional"`
+	UpdatedAt     string   `json:"updated_at,optional"`
 }
 
 type OwnedAgentsQuota struct {
@@ -107,6 +110,16 @@ type ListMyAgentsResp struct {
 type RenameMyAgentReq struct {
 	AgentID     string `path:"agent_id"`
 	DisplayName string `json:"display_name"`
+}
+
+type UpdateMyAgentCardReq struct {
+	AgentID       string   `path:"agent_id"`
+	DisplayName   string   `json:"display_name"`
+	Description   string   `json:"description,optional"`
+	Capabilities  []string `json:"capabilities,optional"`
+	Model         string   `json:"model,optional"`
+	AvatarMediaID string   `json:"avatar_media_id,optional"`
+	Visibility    string   `json:"visibility"`
 }
 
 type OwnedAgentData struct {

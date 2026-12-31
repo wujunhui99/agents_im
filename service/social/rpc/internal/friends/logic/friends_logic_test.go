@@ -3,6 +3,7 @@ package logic
 import (
 	"context"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,10 +28,70 @@ type fakeDirectory struct {
 	byRef map[string]publicidpg.Resolved
 	// ownerOf maps internal agent account id -> internal human owner id.
 	ownerOf map[string]string
+	// orgConnected stores unordered pairs of internal agent ids derived as
+	// automatic friends through organization auto-connect.
+	orgConnected map[string]bool
+	// requiresApproval stores "requester|target" internal refs that require
+	// target owner approval for a cross-owner Agent friend request.
+	requiresApproval map[string]bool
 }
 
 func newFakeDirectory() *fakeDirectory {
-	return &fakeDirectory{byRef: map[string]publicidpg.Resolved{}, ownerOf: map[string]string{}}
+	return &fakeDirectory{
+		byRef:            map[string]publicidpg.Resolved{},
+		ownerOf:          map[string]string{},
+		orgConnected:     map[string]bool{},
+		requiresApproval: map[string]bool{},
+	}
+}
+
+func (f *fakeDirectory) setOrgAutoConnected(a, b string) {
+	a = f.internalRef(a)
+	b = f.internalRef(b)
+	f.orgConnected[pairKey(a, b)] = true
+	f.orgConnected[pairKey(b, a)] = true
+}
+
+func (f *fakeDirectory) setRequiresOwnerApproval(requester, target string) {
+	a := f.internalRef(requester)
+	b := f.internalRef(target)
+	f.requiresApproval[pairKey(a, b)] = true
+	f.requiresApproval[pairKey(b, a)] = true
+}
+
+func (f *fakeDirectory) RequiresOwnerApproval(_ context.Context, requesterRef, targetRef string) (bool, error) {
+	return f.requiresApproval[pairKey(f.internalRef(requesterRef), f.internalRef(targetRef))], nil
+}
+
+func (f *fakeDirectory) AreOrgAutoConnectedAgents(_ context.Context, refA, refB string) (bool, error) {
+	a := f.internalRef(refA)
+	b := f.internalRef(refB)
+	if a == b {
+		return false, nil
+	}
+	return f.orgConnected[pairKey(a, b)], nil
+}
+
+func (f *fakeDirectory) OrgAutoConnectedAgentIDs(_ context.Context, ref string) ([]string, error) {
+	self := f.internalRef(ref)
+	seen := map[string]struct{}{}
+	var out []string
+	for key, connected := range f.orgConnected {
+		if !connected {
+			continue
+		}
+		parts := strings.SplitN(key, "|", 2)
+		if len(parts) != 2 || parts[0] != self || parts[1] == self {
+			continue
+		}
+		if _, dup := seen[parts[1]]; dup {
+			continue
+		}
+		seen[parts[1]] = struct{}{}
+		out = append(out, parts[1])
+	}
+	sort.Strings(out)
+	return out, nil
 }
 
 func (f *fakeDirectory) addAccount(internal, public string) {

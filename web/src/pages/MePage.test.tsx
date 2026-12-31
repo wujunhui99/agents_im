@@ -54,6 +54,7 @@ describe('MePage', () => {
         quota: { used: 1, limit: 3, remaining: 2 },
       })),
       renameAgent: vi.fn(),
+      updateAgentCard: vi.fn(),
     };
     render(
       <MePage

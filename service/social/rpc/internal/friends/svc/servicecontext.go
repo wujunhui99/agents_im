@@ -23,6 +23,13 @@ type Directory interface {
 type OwnershipDirectory interface {
 	AgentsShareOwner(ctx context.Context, refA, refB string) (bool, error)
 	OwnedSiblingAgents(ctx context.Context, ref string) ([]string, error)
+	// RequiresOwnerApproval reports whether a friend request between the two
+	// agents is a cross-owner Agent request that only the target's human owner
+	// may accept or reject (issue #738).
+	RequiresOwnerApproval(ctx context.Context, requesterRef, targetRef string) (bool, error)
+	// Org auto-connect derived relationships (issue #738); never materialized.
+	AreOrgAutoConnectedAgents(ctx context.Context, refA, refB string) (bool, error)
+	OrgAutoConnectedAgentIDs(ctx context.Context, ref string) ([]string, error)
 }
 
 type ServiceContext struct {

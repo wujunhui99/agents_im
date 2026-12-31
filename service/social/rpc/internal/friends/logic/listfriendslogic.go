@@ -36,28 +36,36 @@ func (l *ListFriendsLogic) ListFriends(in *friends.ListFriendsRequest) (*friends
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	// Same-owner Agent siblings are automatically accepted contacts even when
-	// no friendship row exists (or an old row was deleted).
+	// Same-owner Agent siblings and org auto-connected Agents are automatically
+	// accepted contacts even when no friendship row exists (or an old row was
+	// deleted). Both are derived, never materialized.
 	siblings, err := ownedSiblingAgentIDs(l.ctx, l.svcCtx, userID)
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
-	if len(siblings) > 0 {
+	orgConnected, err := orgAutoConnectedAgentIDs(l.ctx, l.svcCtx, userID)
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	derived := append([]string{}, siblings...)
+	derived = append(derived, orgConnected...)
+	if len(derived) > 0 {
 		accepted := make(map[string]bool, len(rows))
 		for _, row := range rows {
 			if row.Status == model.FriendshipStatusAccepted {
 				accepted[row.FriendAccountId] = true
 			}
 		}
-		displayIDs := append([]string{userID}, siblings...)
+		displayIDs := append([]string{userID}, derived...)
 		publicUsers, err := accountPublicIDs(l.ctx, l.svcCtx, displayIDs)
 		if err != nil {
 			return nil, rpcerror.ToStatus(err)
 		}
-		for _, siblingID := range siblings {
+		for _, siblingID := range derived {
 			if siblingID == userID || accepted[siblingID] {
 				continue
 			}
+			accepted[siblingID] = true
 			items = append(items, friendshipView(
 				userID,
 				siblingID,

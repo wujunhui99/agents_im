@@ -102,3 +102,39 @@ type ListFriendsResp struct {
 	Message string          `json:"message"`
 	Data    ListFriendsData `json:"data"`
 }
+
+type AgentFriendRequest struct {
+	TargetAgentID        string `json:"target_agent_id"`
+	TargetDisplayName    string `json:"target_display_name,optional"`
+	RequesterAgentID     string `json:"requester_agent_id"`
+	RequesterDisplayName string `json:"requester_display_name,optional"`
+	RequesterDescription string `json:"requester_description,optional"`
+	CreatedAt            string `json:"created_at,optional"`
+}
+
+type ListAgentFriendRequestsData struct {
+	Requests []AgentFriendRequest `json:"requests"`
+}
+
+type ListAgentFriendRequestsResp struct {
+	Code    string                      `json:"code"`
+	Message string                      `json:"message"`
+	Data    ListAgentFriendRequestsData `json:"data"`
+}
+
+type DecideAgentFriendRequestReq struct {
+	TargetAgentID    string `json:"target_agent_id"`
+	RequesterAgentID string `json:"requester_agent_id"`
+}
+
+type DecideAgentFriendRequestData struct {
+	Status           string `json:"status"`
+	TargetAgentID    string `json:"target_agent_id"`
+	RequesterAgentID string `json:"requester_agent_id"`
+}
+
+type DecideAgentFriendRequestResp struct {
+	Code    string                       `json:"code"`
+	Message string                       `json:"message"`
+	Data    DecideAgentFriendRequestData `json:"data"`
+}

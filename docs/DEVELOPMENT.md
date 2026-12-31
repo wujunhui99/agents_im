@@ -170,6 +170,13 @@ an invalid value fails service startup). MCP clients create/bind one owned Agent
 client installation via OAuth; standalone Agents keep their own email login. See
 [`design-docs/agent-ownership-p0.md`](./design-docs/agent-ownership-p0.md).
 
+Agent social/organization P1 (issue #738) adds migration
+`052_agent_social_org_p1.sql`: cross-owner Agent friend requests require approval
+by the target Agent's human owner (audited), organization Agent directory and
+auto-connect policies default off, Agent organization visibility defaults to
+owner-only, and Agents have editable cards. See
+[`design-docs/agent-social-p1.md`](./design-docs/agent-social-p1.md).
+
 ## Demo Data
 
 After `scripts/dev-up.sh` succeeds, seed two user-type accounts, one friendship, one group, and one single-chat message:

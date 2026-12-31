@@ -2,7 +2,7 @@
 // versions:
 // - protoc-gen-go-grpc v1.6.1
 // - protoc             v7.36.2
-// source: service/identity/rpc/proto/agentowners/v1/agentowners.proto
+// source: agentowners/v1/agentowners.proto
 
 package agentownersv1
 
@@ -19,20 +19,24 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	AgentOwners_ListOwnedAgents_FullMethodName  = "/agentowners.v1.AgentOwners/ListOwnedAgents"
-	AgentOwners_ListMyAgents_FullMethodName     = "/agentowners.v1.AgentOwners/ListMyAgents"
-	AgentOwners_RenameOwnedAgent_FullMethodName = "/agentowners.v1.AgentOwners/RenameOwnedAgent"
+	AgentOwners_ListOwnedAgents_FullMethodName   = "/agentowners.v1.AgentOwners/ListOwnedAgents"
+	AgentOwners_ListMyAgents_FullMethodName      = "/agentowners.v1.AgentOwners/ListMyAgents"
+	AgentOwners_RenameOwnedAgent_FullMethodName  = "/agentowners.v1.AgentOwners/RenameOwnedAgent"
+	AgentOwners_UpdateOwnedAgent_FullMethodName  = "/agentowners.v1.AgentOwners/UpdateOwnedAgent"
+	AgentOwners_UpdateMyAgentCard_FullMethodName = "/agentowners.v1.AgentOwners/UpdateMyAgentCard"
+	AgentOwners_GetAgentCards_FullMethodName     = "/agentowners.v1.AgentOwners/GetAgentCards"
 )
 
 // AgentOwnersClient is the client API for AgentOwners service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// AgentOwners is the identity-owned read/rename surface for the explicit
-// human -> Agent ownership relation added by issue #737. The contract lives in
-// this repository for now (the external agents_im_protocol module has no
-// ownership RPC yet); the service is registered alongside user.v1.User and
-// auth.v1.Auth on the identity-rpc port.
+// AgentOwners is the identity-owned read/edit surface for the explicit
+// human -> Agent ownership relation added by issue #737 and the editable Agent
+// Card + visibility fields added by issue #738. The contract lives in this
+// repository for now (the external agents_im_protocol module has no ownership
+// RPC yet); the service is registered alongside user.v1.User and auth.v1.Auth
+// on the identity-rpc port.
 type AgentOwnersClient interface {
 	// ListOwnedAgents lists every Agent identity owned by a human account.
 	ListOwnedAgents(ctx context.Context, in *ListOwnedAgentsRequest, opts ...grpc.CallOption) (*ListOwnedAgentsResponse, error)
@@ -41,6 +45,14 @@ type AgentOwnersClient interface {
 	ListMyAgents(ctx context.Context, in *ListMyAgentsRequest, opts ...grpc.CallOption) (*ListMyAgentsResponse, error)
 	// RenameOwnedAgent updates an Agent's display name; only its owner may call.
 	RenameOwnedAgent(ctx context.Context, in *RenameOwnedAgentRequest, opts ...grpc.CallOption) (*OwnedAgentResponse, error)
+	// UpdateOwnedAgent edits an owned Agent's card (display name, description,
+	// capabilities, model, avatar) and owner-controlled visibility.
+	UpdateOwnedAgent(ctx context.Context, in *UpdateOwnedAgentRequest, opts ...grpc.CallOption) (*OwnedAgentResponse, error)
+	// UpdateMyAgentCard lets an Agent edit its own card fields (never visibility).
+	UpdateMyAgentCard(ctx context.Context, in *UpdateMyAgentCardRequest, opts ...grpc.CallOption) (*AgentCardResponse, error)
+	// GetAgentCards reads raw Agent cards by agt_ public id or internal id.
+	// Callers (BFF / MCP gateway) enforce visibility before exposing a card.
+	GetAgentCards(ctx context.Context, in *GetAgentCardsRequest, opts ...grpc.CallOption) (*GetAgentCardsResponse, error)
 }
 
 type agentOwnersClient struct {
@@ -81,15 +93,46 @@ func (c *agentOwnersClient) RenameOwnedAgent(ctx context.Context, in *RenameOwne
 	return out, nil
 }
 
+func (c *agentOwnersClient) UpdateOwnedAgent(ctx context.Context, in *UpdateOwnedAgentRequest, opts ...grpc.CallOption) (*OwnedAgentResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(OwnedAgentResponse)
+	err := c.cc.Invoke(ctx, AgentOwners_UpdateOwnedAgent_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentOwnersClient) UpdateMyAgentCard(ctx context.Context, in *UpdateMyAgentCardRequest, opts ...grpc.CallOption) (*AgentCardResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AgentCardResponse)
+	err := c.cc.Invoke(ctx, AgentOwners_UpdateMyAgentCard_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentOwnersClient) GetAgentCards(ctx context.Context, in *GetAgentCardsRequest, opts ...grpc.CallOption) (*GetAgentCardsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetAgentCardsResponse)
+	err := c.cc.Invoke(ctx, AgentOwners_GetAgentCards_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AgentOwnersServer is the server API for AgentOwners service.
 // All implementations must embed UnimplementedAgentOwnersServer
 // for forward compatibility.
 //
-// AgentOwners is the identity-owned read/rename surface for the explicit
-// human -> Agent ownership relation added by issue #737. The contract lives in
-// this repository for now (the external agents_im_protocol module has no
-// ownership RPC yet); the service is registered alongside user.v1.User and
-// auth.v1.Auth on the identity-rpc port.
+// AgentOwners is the identity-owned read/edit surface for the explicit
+// human -> Agent ownership relation added by issue #737 and the editable Agent
+// Card + visibility fields added by issue #738. The contract lives in this
+// repository for now (the external agents_im_protocol module has no ownership
+// RPC yet); the service is registered alongside user.v1.User and auth.v1.Auth
+// on the identity-rpc port.
 type AgentOwnersServer interface {
 	// ListOwnedAgents lists every Agent identity owned by a human account.
 	ListOwnedAgents(context.Context, *ListOwnedAgentsRequest) (*ListOwnedAgentsResponse, error)
@@ -98,6 +141,14 @@ type AgentOwnersServer interface {
 	ListMyAgents(context.Context, *ListMyAgentsRequest) (*ListMyAgentsResponse, error)
 	// RenameOwnedAgent updates an Agent's display name; only its owner may call.
 	RenameOwnedAgent(context.Context, *RenameOwnedAgentRequest) (*OwnedAgentResponse, error)
+	// UpdateOwnedAgent edits an owned Agent's card (display name, description,
+	// capabilities, model, avatar) and owner-controlled visibility.
+	UpdateOwnedAgent(context.Context, *UpdateOwnedAgentRequest) (*OwnedAgentResponse, error)
+	// UpdateMyAgentCard lets an Agent edit its own card fields (never visibility).
+	UpdateMyAgentCard(context.Context, *UpdateMyAgentCardRequest) (*AgentCardResponse, error)
+	// GetAgentCards reads raw Agent cards by agt_ public id or internal id.
+	// Callers (BFF / MCP gateway) enforce visibility before exposing a card.
+	GetAgentCards(context.Context, *GetAgentCardsRequest) (*GetAgentCardsResponse, error)
 	mustEmbedUnimplementedAgentOwnersServer()
 }
 
@@ -116,6 +167,15 @@ func (UnimplementedAgentOwnersServer) ListMyAgents(context.Context, *ListMyAgent
 }
 func (UnimplementedAgentOwnersServer) RenameOwnedAgent(context.Context, *RenameOwnedAgentRequest) (*OwnedAgentResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RenameOwnedAgent not implemented")
+}
+func (UnimplementedAgentOwnersServer) UpdateOwnedAgent(context.Context, *UpdateOwnedAgentRequest) (*OwnedAgentResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateOwnedAgent not implemented")
+}
+func (UnimplementedAgentOwnersServer) UpdateMyAgentCard(context.Context, *UpdateMyAgentCardRequest) (*AgentCardResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateMyAgentCard not implemented")
+}
+func (UnimplementedAgentOwnersServer) GetAgentCards(context.Context, *GetAgentCardsRequest) (*GetAgentCardsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetAgentCards not implemented")
 }
 func (UnimplementedAgentOwnersServer) mustEmbedUnimplementedAgentOwnersServer() {}
 func (UnimplementedAgentOwnersServer) testEmbeddedByValue()                     {}
@@ -192,6 +252,60 @@ func _AgentOwners_RenameOwnedAgent_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentOwners_UpdateOwnedAgent_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateOwnedAgentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentOwnersServer).UpdateOwnedAgent(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentOwners_UpdateOwnedAgent_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentOwnersServer).UpdateOwnedAgent(ctx, req.(*UpdateOwnedAgentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentOwners_UpdateMyAgentCard_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateMyAgentCardRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentOwnersServer).UpdateMyAgentCard(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentOwners_UpdateMyAgentCard_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentOwnersServer).UpdateMyAgentCard(ctx, req.(*UpdateMyAgentCardRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentOwners_GetAgentCards_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetAgentCardsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentOwnersServer).GetAgentCards(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentOwners_GetAgentCards_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentOwnersServer).GetAgentCards(ctx, req.(*GetAgentCardsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AgentOwners_ServiceDesc is the grpc.ServiceDesc for AgentOwners service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -211,7 +325,19 @@ var AgentOwners_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "RenameOwnedAgent",
 			Handler:    _AgentOwners_RenameOwnedAgent_Handler,
 		},
+		{
+			MethodName: "UpdateOwnedAgent",
+			Handler:    _AgentOwners_UpdateOwnedAgent_Handler,
+		},
+		{
+			MethodName: "UpdateMyAgentCard",
+			Handler:    _AgentOwners_UpdateMyAgentCard_Handler,
+		},
+		{
+			MethodName: "GetAgentCards",
+			Handler:    _AgentOwners_GetAgentCards_Handler,
+		},
 	},
 	Streams:  []grpc.StreamDesc{},
-	Metadata: "service/identity/rpc/proto/agentowners/v1/agentowners.proto",
+	Metadata: "agentowners/v1/agentowners.proto",
 }

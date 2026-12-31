@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
@@ -10,7 +11,8 @@ import (
 )
 
 // OwnedAgentProfile is the read model of one Agent identity joined with its
-// explicit human owner (agent_owners) and public/agent profile fields.
+// explicit human owner (agent_owners), public/agent profile fields and the
+// issue #738 editable Agent Card fields.
 type OwnedAgentProfile struct {
 	AccountID     string
 	PublicID      string
@@ -20,10 +22,24 @@ type OwnedAgentProfile struct {
 	Description   string
 	Capabilities  []string
 	Model         string
+	AvatarMediaID string
+	AvatarURL     string
+	Visibility    string
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 	OwnerID       string
 	OwnerPublicID string
+}
+
+// AgentCardPatch is a partial Agent Card update. Nil fields stay unchanged.
+type AgentCardPatch struct {
+	DisplayName   *string
+	Description   *string
+	Capabilities  *[]string
+	Model         *string
+	AvatarMediaID *int64
+	AvatarURL     *string
+	Visibility    *string
 }
 
 // AgentOwnerRecord resolves one Agent account and, when owned, its human owner.
@@ -35,7 +51,7 @@ type AgentOwnerRecord struct {
 }
 
 // AgentOwnersModel is the data layer for the explicit human -> Agent ownership
-// relation (agent_owners, migration 049). It belongs to the identity user domain.
+// relation (agent_owners, migration 049) and the editable Agent Card fields.
 type AgentOwnersModel interface {
 	WithSession(session sqlx.Session) AgentOwnersModel
 
@@ -46,6 +62,9 @@ type AgentOwnersModel interface {
 	FindAgentOwner(ctx context.Context, ref string) (*AgentOwnerRecord, error)
 	// FindAgentProfile reads one Agent profile without requiring an owner.
 	FindAgentProfile(ctx context.Context, ref string) (*OwnedAgentProfile, error)
+	// GetAgentCards reads raw cards for a batch of Agent references (internal
+	// or agt_ public ids). Missing/non-agent refs are skipped.
+	GetAgentCards(ctx context.Context, refs []string) ([]*OwnedAgentProfile, error)
 	// ListOwnedAgents lists every Agent owned by ownerAccountID.
 	ListOwnedAgents(ctx context.Context, ownerAccountID string) ([]*OwnedAgentProfile, error)
 	// CountOwnedAgents counts the Agent identities owned by ownerAccountID.
@@ -54,6 +73,10 @@ type AgentOwnersModel interface {
 	FindOwnedAgent(ctx context.Context, ownerAccountID, agentRef string) (*OwnedAgentProfile, error)
 	// RenameOwnedAgent updates display_name/name of an Agent owned by owner.
 	RenameOwnedAgent(ctx context.Context, ownerAccountID, agentAccountID, displayName string) error
+	// UpdateAgentCard applies a partial card update to one Agent. When
+	// ownerAccountID is non-empty the Agent must be owned by that human;
+	// empty means self-service (already resolved by the caller).
+	UpdateAgentCard(ctx context.Context, agentAccountID, ownerAccountID string, patch AgentCardPatch) error
 }
 
 type customAgentOwnersModel struct {
@@ -128,17 +151,20 @@ limit 1`, ref)
 }
 
 const ownedAgentSelect = `
-select a.account_id, a.public_id, a.email_normalized,
+select a.account_id, a.public_id, coalesce(a.email_normalized, '') as email_normalized,
        coalesce(p.display_name, '') as display_name,
        coalesce(p.name, '') as name,
        coalesce(ap.description, '') as description,
        coalesce(ap.capabilities::text, '[]') as capabilities,
        coalesce(ap.model, '') as model,
+       coalesce(p.avatar_media_id::text, '0') as avatar_media_id,
+       coalesce(p.avatar_url, '') as avatar_url,
+       coalesce(ap.visibility, 'owner_only') as visibility,
        a.created_at, coalesce(p.updated_at, a.updated_at) as updated_at,
-       o.owner_account_id, coalesce(h.public_id, '') as owner_public_id
+       coalesce(o.owner_account_id, '') as owner_account_id, coalesce(h.public_id, '') as owner_public_id
 from accounts a
-join agent_owners o on o.agent_account_id = a.account_id
-join accounts h on h.account_id = o.owner_account_id and h.account_type <> 2
+left join agent_owners o on o.agent_account_id = a.account_id
+left join accounts h on h.account_id = o.owner_account_id and h.account_type <> 2
 left join profiles p on p.account_id = a.account_id
 left join agent_profiles ap on ap.account_id = a.account_id
 `
@@ -152,6 +178,9 @@ type ownedAgentRow struct {
 	Description   string    `db:"description"`
 	Capabilities  string    `db:"capabilities"`
 	Model         string    `db:"model"`
+	AvatarMediaID string    `db:"avatar_media_id"`
+	AvatarURL     string    `db:"avatar_url"`
+	Visibility    string    `db:"visibility"`
 	CreatedAt     time.Time `db:"created_at"`
 	UpdatedAt     time.Time `db:"updated_at"`
 	OwnerID       string    `db:"owner_account_id"`
@@ -167,10 +196,19 @@ func (r ownedAgentRow) toProfile() (*OwnedAgentProfile, error) {
 		Email:         r.Email,
 		Description:   r.Description,
 		Model:         r.Model,
+		AvatarMediaID: r.AvatarMediaID,
+		AvatarURL:     r.AvatarURL,
+		Visibility:    r.Visibility,
 		CreatedAt:     r.CreatedAt,
 		UpdatedAt:     r.UpdatedAt,
 		OwnerID:       r.OwnerID,
 		OwnerPublicID: r.OwnerPublicID,
+	}
+	if profile.AvatarMediaID == "0" {
+		profile.AvatarMediaID = ""
+	}
+	if profile.Visibility == "" {
+		profile.Visibility = "owner_only"
 	}
 	if strings.TrimSpace(r.Capabilities) != "" {
 		if err := json.Unmarshal([]byte(r.Capabilities), &profile.Capabilities); err != nil {
@@ -214,21 +252,7 @@ func (m *customAgentOwnersModel) FindAgentProfile(ctx context.Context, ref strin
 		return nil, ErrNotFound
 	}
 	var flat []ownedAgentRow
-	if err := m.conn.QueryRowsCtx(ctx, &flat, `
-select a.account_id, a.public_id, a.email_normalized,
-       coalesce(p.display_name, '') as display_name,
-       coalesce(p.name, '') as name,
-       coalesce(ap.description, '') as description,
-       coalesce(ap.capabilities::text, '[]') as capabilities,
-       coalesce(ap.model, '') as model,
-       a.created_at, coalesce(p.updated_at, a.updated_at) as updated_at,
-       coalesce(o.owner_account_id, '') as owner_account_id,
-       coalesce(h.public_id, '') as owner_public_id
-from accounts a
-left join agent_owners o on o.agent_account_id = a.account_id
-left join accounts h on h.account_id = o.owner_account_id and h.account_type <> 2
-left join profiles p on p.account_id = a.account_id
-left join agent_profiles ap on ap.account_id = a.account_id
+	if err := m.conn.QueryRowsCtx(ctx, &flat, ownedAgentSelect+`
 where (a.account_id = $1 or a.public_id = $1) and a.account_type = 2
 limit 1`, ref); err != nil {
 		return nil, err
@@ -237,6 +261,41 @@ limit 1`, ref); err != nil {
 		return nil, ErrNotFound
 	}
 	return flat[0].toProfile()
+}
+
+func (m *customAgentOwnersModel) GetAgentCards(ctx context.Context, refs []string) ([]*OwnedAgentProfile, error) {
+	normalized := make([]string, 0, len(refs))
+	seen := make(map[string]struct{}, len(refs))
+	for _, ref := range refs {
+		ref = strings.TrimSpace(ref)
+		if ref == "" {
+			continue
+		}
+		if _, ok := seen[ref]; ok {
+			continue
+		}
+		seen[ref] = struct{}{}
+		normalized = append(normalized, ref)
+	}
+	if len(normalized) == 0 {
+		return nil, nil
+	}
+	var flat []ownedAgentRow
+	if err := m.conn.QueryRowsCtx(ctx, &flat, ownedAgentSelect+`
+where a.account_type = 2
+  and (a.account_id = any($1::text[]) or a.public_id = any($1::text[]))
+order by a.account_id asc`, normalized); err != nil {
+		return nil, err
+	}
+	out := make([]*OwnedAgentProfile, 0, len(flat))
+	for _, row := range flat {
+		profile, err := row.toProfile()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, profile)
+	}
+	return out, nil
 }
 
 func (m *customAgentOwnersModel) CountOwnedAgents(ctx context.Context, ownerAccountID string) (int, error) {
@@ -296,4 +355,101 @@ where p.account_id = $2
 		return ErrNotFound
 	}
 	return nil
+}
+
+// UpdateAgentCard applies a partial card update atomically across profiles and
+// agent_profiles. ownerAccountID scopes the write to an owned Agent; empty
+// means the Agent is editing itself (caller already resolved the Agent ref).
+func (m *customAgentOwnersModel) UpdateAgentCard(ctx context.Context, agentAccountID, ownerAccountID string, patch AgentCardPatch) error {
+	agentAccountID = strings.TrimSpace(agentAccountID)
+	ownerAccountID = strings.TrimSpace(ownerAccountID)
+	if agentAccountID == "" {
+		return ErrNotFound
+	}
+	return m.conn.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
+		conn := sqlx.NewSqlConnFromSession(session)
+		var accountID string
+		err := conn.QueryRowCtx(ctx, &accountID, `
+select a.account_id
+from accounts a
+left join agent_owners o on o.agent_account_id = a.account_id
+where (a.account_id = $1 or a.public_id = $1)
+  and a.account_type = 2
+  and ($2 = '' or o.owner_account_id = $2)
+limit 1`, agentAccountID, ownerAccountID)
+		switch err {
+		case nil:
+		case sqlx.ErrNotFound:
+			return ErrNotFound
+		default:
+			return err
+		}
+
+		setters := make([]string, 0, 5)
+		args := make([]any, 0, 6)
+		add := func(column string, value any) {
+			args = append(args, value)
+			setters = append(setters, fmt.Sprintf("%s = $%d", column, len(args)))
+		}
+		if patch.DisplayName != nil {
+			add("display_name", *patch.DisplayName)
+			add("name", *patch.DisplayName)
+		}
+		if patch.AvatarMediaID != nil {
+			add("avatar_media_id", *patch.AvatarMediaID)
+		}
+		if patch.AvatarURL != nil {
+			add("avatar_url", *patch.AvatarURL)
+		}
+		if len(setters) > 0 {
+			args = append(args, accountID)
+			query := fmt.Sprintf("update profiles set %s, updated_at = now() where account_id = $%d returning account_id",
+				strings.Join(setters, ", "), len(args))
+			var returned string
+			err := conn.QueryRowCtx(ctx, &returned, query, args...)
+			switch err {
+			case nil:
+			case sqlx.ErrNotFound:
+				return ErrNotFound
+			default:
+				return err
+			}
+		}
+
+		if patch.Description == nil && patch.Capabilities == nil && patch.Model == nil && patch.Visibility == nil {
+			return nil
+		}
+		var (
+			description  any
+			capabilities any
+			model        any
+			visibility   any
+		)
+		if patch.Description != nil {
+			description = *patch.Description
+		}
+		if patch.Capabilities != nil {
+			encoded, err := json.Marshal(nonNilStrings(*patch.Capabilities))
+			if err != nil {
+				return err
+			}
+			capabilities = string(encoded)
+		}
+		if patch.Model != nil {
+			model = *patch.Model
+		}
+		if patch.Visibility != nil {
+			visibility = *patch.Visibility
+		}
+		_, err = conn.ExecCtx(ctx, `
+insert into agent_profiles (account_id, description, capabilities, model, visibility)
+values ($1, coalesce($2::text, ''), coalesce($3::jsonb, '[]'::jsonb), coalesce($4::text, ''), coalesce($5::text, 'owner_only'))
+on conflict (account_id) do update
+set description = case when $2::text is not null then $2::text else agent_profiles.description end,
+    capabilities = case when $3::jsonb is not null then $3::jsonb else agent_profiles.capabilities end,
+    model = case when $4::text is not null then $4::text else agent_profiles.model end,
+    visibility = case when $5::text is not null then $5::text else agent_profiles.visibility end,
+    updated_at = now()`, accountID, description, capabilities, model, visibility)
+		return err
+	})
 }

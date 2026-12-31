@@ -160,6 +160,18 @@ func (m *fakeOrganizations) UpdateMaxMembers(_ context.Context, orgId int64, max
 	return &out, nil
 }
 
+func (m *fakeOrganizations) UpdateAgentPolicy(_ context.Context, orgId int64, directoryEnabled, autoConnectEnabled bool) (*model.Organization, error) {
+	org, ok := m.db.orgs[orgId]
+	if !ok || org.Status != model.OrgStatusActive {
+		return nil, model.ErrNotFound
+	}
+	org.AgentDirectoryEnabled = directoryEnabled
+	org.AgentAutoConnectEnabled = autoConnectEnabled
+	org.UpdatedAt = time.Now()
+	out := *org
+	return &out, nil
+}
+
 func (m *fakeOrganizations) SetStatus(_ context.Context, orgId int64, st int64) error {
 	org, ok := m.db.orgs[orgId]
 	if !ok {

@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Building2, Copy, LogIn, LogOut, Plus, RefreshCw, UserPlus, UsersRound } from 'lucide-react';
-import { createOrganizationsApi, type Organization, type OrganizationMember, type OrganizationsApi } from '../api/organizations';
+import {
+  createOrganizationsApi,
+  type Organization,
+  type OrganizationAgent,
+  type OrganizationAgentPolicy,
+  type OrganizationMember,
+  type OrganizationsApi,
+} from '../api/organizations';
 import { Avatar } from '../components/ui/Avatar';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -62,6 +69,12 @@ export function OrganizationsPage({ api = createOrganizationsApi(), context, onS
   const [joinInviteCode, setJoinInviteCode] = useState('');
   const [inviteAccountId, setInviteAccountId] = useState('');
   const [inviteRole, setInviteRole] = useState<'admin' | 'member'>('member');
+  const [policy, setPolicy] = useState<OrganizationAgentPolicy | null>(null);
+  const [policyDraft, setPolicyDraft] = useState({ directory: false, autoConnect: false });
+  const [directoryAgents, setDirectoryAgents] = useState<OrganizationAgent[]>([]);
+  const [agentStatus, setAgentStatus] = useState('');
+  const [directoryStatus, setDirectoryStatus] = useState('');
+  const [policySaving, setPolicySaving] = useState(false);
 
   const loadOrganizations = useCallback(async () => {
     setListStatus(t('organizations.list.loading'));
@@ -94,6 +107,42 @@ export function OrganizationsPage({ api = createOrganizationsApi(), context, onS
     [organizationsApi],
   );
 
+  const loadAgentNetwork = useCallback(
+    async (orgId: string) => {
+      setAgentStatus(t('organizations.agents.policyLoading'));
+      setDirectoryStatus('');
+      try {
+        const policyResponse = await organizationsApi.getOrganizationAgentPolicy(orgId);
+        const nextPolicy = policyResponse.policy;
+        setPolicy(nextPolicy);
+        setPolicyDraft({
+          directory: nextPolicy.agent_directory_enabled,
+          autoConnect: nextPolicy.agent_auto_connect_enabled,
+        });
+        setAgentStatus('');
+        if (nextPolicy.agent_directory_enabled) {
+          setDirectoryStatus(t('organizations.agents.directoryLoading'));
+          const agentsResponse = await organizationsApi.listOrganizationAgents(orgId, { limit: 50, offset: 0 });
+          const nextAgents = agentsResponse.agents ?? [];
+          setDirectoryAgents(nextAgents);
+          setDirectoryStatus(
+            nextAgents.length > 0
+              ? t('organizations.agents.directoryLoaded', { count: agentsResponse.total ?? nextAgents.length })
+              : t('organizations.agents.directoryEmpty'),
+          );
+        } else {
+          setDirectoryAgents([]);
+          setDirectoryStatus(t('organizations.agents.directoryDisabled'));
+        }
+      } catch (error) {
+        setPolicy(null);
+        setDirectoryAgents([]);
+        setAgentStatus(translateError(error, 'organizations.agents.loadFailed'));
+      }
+    },
+    [organizationsApi, t, translateError],
+  );
+
   const openOrganization = useCallback(
     async (orgId: string) => {
       setActionMessage('');
@@ -101,12 +150,17 @@ export function OrganizationsPage({ api = createOrganizationsApi(), context, onS
         const detail = await organizationsApi.getOrganization(orgId);
         setSelected(detail);
         setMembers([]);
+        setPolicy(null);
+        setDirectoryAgents([]);
+        setAgentStatus('');
+        setDirectoryStatus('');
         await loadMembers(detail.org_id, 0);
+        await loadAgentNetwork(detail.org_id);
       } catch (error) {
         setActionMessage(translateError(error, 'organizations.detail.loadFailed'));
       }
     },
-    [loadMembers, organizationsApi],
+    [loadAgentNetwork, loadMembers, organizationsApi],
   );
 
   useEffect(() => {
@@ -151,8 +205,9 @@ export function OrganizationsPage({ api = createOrganizationsApi(), context, onS
       setCreateDescription('');
       setCreateMaxMembers('200');
       await loadOrganizations();
-      setSelected(created);
-      await loadMembers(created.org_id, 0);
+        setSelected(created);
+        await loadMembers(created.org_id, 0);
+        await loadAgentNetwork(created.org_id);
       onSelectOrganization({ id: created.org_id, name: created.name });
       setActionMessage(t('organizations.create.success', { name: created.name }));
     } catch (error) {
@@ -258,6 +313,10 @@ export function OrganizationsPage({ api = createOrganizationsApi(), context, onS
       setSelected(null);
       setMembers([]);
       setMemberTotal(0);
+      setPolicy(null);
+      setDirectoryAgents([]);
+      setAgentStatus('');
+      setDirectoryStatus('');
       await loadOrganizations();
       setActionMessage(t('organizations.detail.left'));
     } catch (error) {
@@ -276,6 +335,32 @@ export function OrganizationsPage({ api = createOrganizationsApi(), context, onS
       setActionMessage(t('organizations.invite.copied'));
     } catch {
       setActionMessage(`${t('organizations.invite.code')}${selected.invite_code}`);
+    }
+  }
+
+  async function handleSavePolicy(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected || policySaving) {
+      return;
+    }
+    setPolicySaving(true);
+    setActionMessage('');
+    try {
+      const response = await organizationsApi.updateOrganizationAgentPolicy(selected.org_id, {
+        agent_directory_enabled: policyDraft.directory,
+        agent_auto_connect_enabled: policyDraft.autoConnect,
+      });
+      setPolicy(response.policy);
+      setPolicyDraft({
+        directory: response.policy.agent_directory_enabled,
+        autoConnect: response.policy.agent_auto_connect_enabled,
+      });
+      setActionMessage(t('organizations.agents.policySaved'));
+      await loadAgentNetwork(selected.org_id);
+    } catch (error) {
+      setActionMessage(translateError(error, 'organizations.agents.policyFailed'));
+    } finally {
+      setPolicySaving(false);
     }
   }
 
@@ -451,6 +536,88 @@ export function OrganizationsPage({ api = createOrganizationsApi(), context, onS
               </Button>
             </div>
           ) : null}
+
+          <section className="org-agent-network" aria-label={t('organizations.agents.sectionAria')}>
+            <h3>{t('organizations.agents.policyTitle')}</h3>
+            <p className="org-helper">{t('organizations.agents.policyHelper')}</p>
+            {agentStatus ? (
+              <p className="org-helper" role="status">
+                {agentStatus}
+              </p>
+            ) : null}
+            {policy ? (
+              <form className="org-form org-agent-policy-form" onSubmit={handleSavePolicy}>
+                <label className="org-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={policyDraft.directory}
+                    disabled={!canManage || policySaving}
+                    onChange={(event) =>
+                      setPolicyDraft((current) => ({ ...current, directory: event.target.checked }))
+                    }
+                  />
+                  <span>{t('organizations.agents.directoryLabel')}</span>
+                </label>
+                <label className="org-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={policyDraft.autoConnect}
+                    disabled={!canManage || policySaving}
+                    onChange={(event) =>
+                      setPolicyDraft((current) => ({ ...current, autoConnect: event.target.checked }))
+                    }
+                  />
+                  <span>{t('organizations.agents.autoConnectLabel')}</span>
+                </label>
+                {canManage ? (
+                  <Button type="submit" size="small" loading={policySaving}>
+                    {t('organizations.agents.savePolicy')}
+                  </Button>
+                ) : null}
+              </form>
+            ) : null}
+
+            <h3>{t('organizations.agents.directoryTitle')}</h3>
+            <p className="org-helper" role="status">
+              {directoryStatus}
+            </p>
+            {directoryAgents.length > 0 ? (
+              <ul className="org-agent-list" aria-label={t('organizations.agents.directoryAria')}>
+                {directoryAgents.map((agent) => {
+                  const name = agent.display_name?.trim() || agent.name?.trim() || agent.agent_id;
+                  return (
+                    <li className="org-agent" key={agent.agent_id}>
+                      <Avatar label={name.slice(0, 1)} color="green" />
+                      <div className="org-agent-copy">
+                        <strong>{name}</strong>
+                        <span className="org-helper">
+                          {t('organizations.agents.owner', { owner: agent.owner_account_id })} · {agent.agent_id}
+                        </span>
+                        {agent.description ? <p>{agent.description}</p> : null}
+                        {agent.capabilities?.length ? (
+                          <ul
+                            className="my-agents-capabilities"
+                            aria-label={t('organizations.agents.capabilitiesAria', { name })}
+                          >
+                            {agent.capabilities.map((capability) => (
+                              <li key={capability}>
+                                <code>{capability}</code>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                        {agent.model ? (
+                          <span className="org-helper">
+                            {t('organizations.agents.model', { model: agent.model })}
+                          </span>
+                        ) : null}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
+          </section>
 
           {canManage ? (
             <form className="org-form org-invite-form" onSubmit={handleAddMember}>

@@ -7,7 +7,9 @@ import (
 	"errors"
 
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/organizations/config"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
+	"github.com/wujunhui99/agents_im/service/social/rpc/agentsocialv1"
 	"github.com/wujunhui99/agents_im/service/social/rpc/organizationsclient"
 	"github.com/zeromicro/go-zero/rest"
 	"github.com/zeromicro/go-zero/zrpc"
@@ -25,6 +27,8 @@ type ServiceContext struct {
 	OrganizationsConn *grpc.ClientConn
 	OrganizationsRPC  organizationsclient.Organizations
 	UserRPC           userclient.User
+	AgentOwners       agentownersv1.AgentOwnersClient
+	AgentSocial       agentsocialv1.AgentSocialClient
 	DeviceAuth        rest.Middleware
 }
 
@@ -48,6 +52,8 @@ func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceCon
 		OrganizationsConn: orgCli.Conn(),
 		OrganizationsRPC:  organizationsclient.NewOrganizations(orgCli),
 		UserRPC:           userclient.NewUser(userCli),
+		AgentOwners:       agentownersv1.NewAgentOwnersClient(userCli.Conn()),
+		AgentSocial:       agentsocialv1.NewAgentSocialClient(orgCli.Conn()),
 		DeviceAuth:        deviceAuth,
 	}, nil
 }

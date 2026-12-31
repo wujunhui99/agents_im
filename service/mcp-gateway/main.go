@@ -36,6 +36,7 @@ import (
 	"github.com/wujunhui99/agents_im/service/mcp-gateway/internal/store"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
 	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
+	"github.com/wujunhui99/agents_im/service/social/rpc/agentsocialv1"
 	"github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
 	"github.com/wujunhui99/agents_im/service/social/rpc/groupsclient"
 	"github.com/wujunhui99/agents_im/service/social/rpc/organizationsclient"
@@ -95,7 +96,8 @@ func run(configFile string) {
 		groupsclient.NewGroups(socialConn),
 		friendsclient.NewFriends(socialConn),
 		userclient.NewUser(identityConn),
-	).WithAgentOwners(agentownersv1.NewAgentOwnersClient(identityConn.Conn()))
+	).WithAgentOwners(agentownersv1.NewAgentOwnersClient(identityConn.Conn())).
+		WithAgentSocial(agentsocialv1.NewAgentSocialClient(socialConn.Conn()))
 	if c.ResourceRPC.Target != "" || len(c.ResourceRPC.Endpoints) > 0 || (len(c.ResourceRPC.Etcd.Hosts) > 0 && c.ResourceRPC.Etcd.Key != "") {
 		resourceConn, err := zrpc.NewClient(c.ResourceRPC)
 		if err != nil {

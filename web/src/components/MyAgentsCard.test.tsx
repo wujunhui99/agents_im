@@ -38,6 +38,7 @@ describe('MyAgentsCard', () => {
     const api: MyAgentsApi = {
       listMyAgents: vi.fn(async () => response),
       renameAgent: vi.fn(),
+      updateAgentCard: vi.fn(),
     };
     renderCard(api);
 
@@ -57,7 +58,7 @@ describe('MyAgentsCard', () => {
       .fn<MyAgentsApi['listMyAgents']>()
       .mockRejectedValueOnce(new ApiError({ code: 'INTERNAL', message: 'boom', status: 500, data: null }))
       .mockResolvedValueOnce(response);
-    const api: MyAgentsApi = { listMyAgents, renameAgent: vi.fn() };
+    const api: MyAgentsApi = { listMyAgents, renameAgent: vi.fn(), updateAgentCard: vi.fn() };
     renderCard(api);
 
     const alert = await screen.findByRole('alert');
@@ -71,6 +72,7 @@ describe('MyAgentsCard', () => {
     const api: MyAgentsApi = {
       listMyAgents: vi.fn(async () => ({ agents: [], quota: { used: 0, limit: 3, remaining: 3 } })),
       renameAgent: vi.fn(),
+      updateAgentCard: vi.fn(),
     };
     renderCard(api);
 
@@ -86,6 +88,7 @@ describe('MyAgentsCard', () => {
     const api: MyAgentsApi = {
       listMyAgents: vi.fn(async () => response),
       renameAgent,
+      updateAgentCard: vi.fn(),
     };
     renderCard(api);
     await screen.findByText('Claude Code');
@@ -108,7 +111,7 @@ describe('MyAgentsCard', () => {
     const renameAgent = vi.fn(async () => {
       throw new Error('rename failed');
     });
-    const api: MyAgentsApi = { listMyAgents: vi.fn(async () => response), renameAgent };
+    const api: MyAgentsApi = { listMyAgents: vi.fn(async () => response), renameAgent, updateAgentCard: vi.fn() };
     renderCard(api);
     await screen.findByText('Claude Code');
 
@@ -123,5 +126,49 @@ describe('MyAgentsCard', () => {
     await user.click(screen.getByRole('button', { name: '保存' }));
     await waitFor(() => expect(renameAgent).toHaveBeenCalledTimes(1));
     expect(await screen.findByRole('alert')).toHaveTextContent('rename failed');
+  });
+  it('edits the Agent Card fields and visibility from the owner UI', async () => {
+    const user = userEvent.setup();
+    const updateAgentCard = vi.fn(async (_id: string, input: { display_name: string; description: string; capabilities: string[]; model: string; visibility: string }) => ({
+      agent: {
+        ...response.agents[0],
+        display_name: input.display_name,
+        description: input.description,
+        capabilities: input.capabilities,
+        model: input.model,
+        visibility: input.visibility,
+      },
+    }));
+    const api: MyAgentsApi = {
+      listMyAgents: vi.fn(async () => response),
+      renameAgent: vi.fn(),
+      updateAgentCard,
+    };
+    renderCard(api);
+    await screen.findByText('Claude Code');
+
+    await user.click(screen.getByRole('button', { name: '编辑 Claude Code 的卡片' }));
+    const description = screen.getByLabelText('简介');
+    await user.clear(description);
+    await user.type(description, 'Updated intro');
+    const capabilities = screen.getByLabelText('能力（用逗号分隔）');
+    await user.clear(capabilities);
+    await user.type(capabilities, 'review, ops');
+    await user.type(screen.getByLabelText('模型（可选）'), 'claude-x');
+    await user.selectOptions(screen.getByLabelText('可见范围'), 'organization');
+    await user.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() =>
+      expect(updateAgentCard).toHaveBeenCalledWith('agt_AAAAAAAAAAAAAAAAAAAAAA', {
+        display_name: 'Claude Code',
+        description: 'Updated intro',
+        capabilities: ['review', 'ops'],
+        model: 'claude-x',
+        avatar_media_id: '',
+        visibility: 'organization',
+      }),
+    );
+    expect(await screen.findByText('Updated intro')).toBeInTheDocument();
+    expect(screen.getByText('组织可见')).toBeInTheDocument();
   });
 });

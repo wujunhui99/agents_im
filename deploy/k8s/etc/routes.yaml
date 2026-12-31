@@ -243,6 +243,12 @@ routes:
     kind: handler
     handler: user.rename_my_agent
 
+  - id: user-update-my-agent-card
+    method: PUT
+    path: /me/agents/:agent_id/card
+    kind: handler
+    handler: user.update_my_agent_card
+
   - id: user-create-user
     method: POST
     path: /users
@@ -323,6 +329,24 @@ routes:
     path: /friends/:user_id
     kind: handler
     handler: friends.delete_friend
+
+  - id: friends-list-agent-friend-requests
+    method: GET
+    path: /me/agent-friend-requests
+    kind: handler
+    handler: friends.list_agent_friend_requests
+
+  - id: friends-approve-agent-friend-request
+    method: POST
+    path: /me/agent-friend-requests/approve
+    kind: handler
+    handler: friends.approve_agent_friend_request
+
+  - id: friends-reject-agent-friend-request
+    method: POST
+    path: /me/agent-friend-requests/reject
+    kind: handler
+    handler: friends.reject_agent_friend_request
 
   - id: friends-get
     method: GET
@@ -433,6 +457,24 @@ routes:
     path: /organizations/:org_id/leave
     kind: handler
     handler: organizations.leave_organization
+
+  - id: organizations-list-agents
+    method: GET
+    path: /organizations/:org_id/agents
+    kind: handler
+    handler: organizations.list_organization_agents
+
+  - id: organizations-get-agent-policy
+    method: GET
+    path: /organizations/:org_id/agent-policy
+    kind: handler
+    handler: organizations.get_organization_agent_policy
+
+  - id: organizations-update-agent-policy
+    method: PUT
+    path: /organizations/:org_id/agent-policy
+    kind: handler
+    handler: organizations.update_organization_agent_policy
 
   # ---- messages ----
   - id: msg-send

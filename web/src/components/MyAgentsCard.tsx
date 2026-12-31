@@ -1,20 +1,61 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Bot, Pencil } from 'lucide-react';
+import { Bot, Pencil, SquarePen } from 'lucide-react';
 import { createApiClient } from '../api/client';
-import { createMyAgentsApi, type MyAgentsApi, type MyAgentsQuota, type OwnedAgent } from '../api/myAgents';
+import {
+  createMyAgentsApi,
+  type AgentVisibility,
+  type MyAgentsApi,
+  type MyAgentsQuota,
+  type OwnedAgent,
+} from '../api/myAgents';
 import { readStoredSession } from '../auth/session';
 import { useI18n } from '../i18n';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
 import { EmptyState, ErrorState } from './ui/ErrorState';
+import { SelectField } from './ui/SelectField';
 import { TextField } from './ui/TextField';
 
 type MyAgentsCardProps = {
   api?: MyAgentsApi;
 };
 
+type CardDraft = {
+  displayName: string;
+  description: string;
+  capabilities: string;
+  model: string;
+  visibility: AgentVisibility;
+};
+
+const emptyCardDraft: CardDraft = {
+  displayName: '',
+  description: '',
+  capabilities: '',
+  model: '',
+  visibility: 'owner_only',
+};
+
 function agentLabel(agent: OwnedAgent): string {
   return agent.display_name?.trim() || agent.name?.trim() || agent.agent_id;
+}
+
+function parseCapabilities(value: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of value.split(/[,，\n]/)) {
+    const item = raw.trim();
+    if (!item || seen.has(item)) {
+      continue;
+    }
+    seen.add(item);
+    out.push(item);
+  }
+  return out;
+}
+
+function agentVisibility(agent: OwnedAgent): AgentVisibility {
+  return agent.visibility === 'organization' ? 'organization' : 'owner_only';
 }
 
 export function MyAgentsCard({ api }: MyAgentsCardProps) {
@@ -34,6 +75,10 @@ export function MyAgentsCard({ api }: MyAgentsCardProps) {
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [cardEditingId, setCardEditingId] = useState<string | null>(null);
+  const [cardDraft, setCardDraft] = useState<CardDraft>(emptyCardDraft);
+  const [cardSaving, setCardSaving] = useState(false);
+  const [cardError, setCardError] = useState('');
 
   useEffect(() => {
     if (!hasToken) {
@@ -73,6 +118,7 @@ export function MyAgentsCard({ api }: MyAgentsCardProps) {
   const percent = Math.min(100, Math.max(0, Math.round((used / limit) * 100)));
 
   function startRename(agent: OwnedAgent) {
+    setCardEditingId(null);
     setEditingId(agent.agent_id);
     setDraft(agentLabel(agent));
     setSaveError('');
@@ -114,6 +160,77 @@ export function MyAgentsCard({ api }: MyAgentsCardProps) {
       setSaveError(translateError(caughtError, 'me.agents.renameFailed'));
     } finally {
       setSaving(false);
+    }
+  }
+
+  function startEditCard(agent: OwnedAgent) {
+    setEditingId(null);
+    setCardEditingId(agent.agent_id);
+    setCardDraft({
+      displayName: agentLabel(agent),
+      description: agent.description ?? '',
+      capabilities: (agent.capabilities ?? []).join(', '),
+      model: agent.model ?? '',
+      visibility: agentVisibility(agent),
+    });
+    setCardError('');
+  }
+
+  function cancelEditCard() {
+    setCardEditingId(null);
+    setCardDraft(emptyCardDraft);
+    setCardError('');
+  }
+
+  async function submitCard(event: FormEvent<HTMLFormElement>, agent: OwnedAgent) {
+    event.preventDefault();
+    const displayName = cardDraft.displayName.trim();
+    if (!displayName) {
+      setCardError(t('me.agents.renameEmpty'));
+      return;
+    }
+    if ([...displayName].length > 64) {
+      setCardError(t('me.agents.renameTooLong'));
+      return;
+    }
+    const description = cardDraft.description.trim();
+    if ([...description].length > 500) {
+      setCardError(t('me.agents.descriptionTooLong'));
+      return;
+    }
+    setCardSaving(true);
+    setCardError('');
+    try {
+      const capabilities = parseCapabilities(cardDraft.capabilities);
+      const result = await effectiveApi.updateAgentCard(agent.agent_id, {
+        display_name: displayName,
+        description,
+        capabilities,
+        model: cardDraft.model.trim(),
+        avatar_media_id: agent.avatar_media_id ?? '',
+        visibility: cardDraft.visibility,
+      });
+      setAgents((current) =>
+        current.map((item) =>
+          item.agent_id === agent.agent_id
+            ? {
+                ...item,
+                ...(result?.agent ?? {}),
+                display_name: result?.agent?.display_name ?? displayName,
+                description: result?.agent?.description ?? description,
+                capabilities: result?.agent?.capabilities ?? capabilities,
+                model: result?.agent?.model ?? cardDraft.model.trim(),
+                visibility: result?.agent?.visibility ?? cardDraft.visibility,
+              }
+            : item,
+        ),
+      );
+      setCardEditingId(null);
+      setCardDraft(emptyCardDraft);
+    } catch (caughtError) {
+      setCardError(translateError(caughtError, 'me.agents.updateFailed'));
+    } finally {
+      setCardSaving(false);
     }
   }
 
@@ -165,9 +282,83 @@ export function MyAgentsCard({ api }: MyAgentsCardProps) {
           {agents.map((agent) => {
             const label = agentLabel(agent);
             const editing = editingId === agent.agent_id;
+            const editingCard = cardEditingId === agent.agent_id;
+            const visibility = agentVisibility(agent);
             return (
               <li className="my-agents-item" key={agent.agent_id}>
-                {editing ? (
+                {editingCard ? (
+                  <form
+                    className="my-agents-card-form"
+                    onSubmit={(event) => submitCard(event, agent)}
+                    aria-label={t('me.agents.editCardAria', { name: label })}
+                    noValidate
+                  >
+                    <TextField
+                      label={t('me.agents.renameLabel')}
+                      value={cardDraft.displayName}
+                      maxLength={64}
+                      autoFocus
+                      onChange={(event) => {
+                        setCardError('');
+                        setCardDraft((current) => ({ ...current, displayName: event.target.value }));
+                      }}
+                    />
+                    <TextField
+                      label={t('me.agents.fieldDescription')}
+                      value={cardDraft.description}
+                      maxLength={500}
+                      onChange={(event) => {
+                        setCardError('');
+                        setCardDraft((current) => ({ ...current, description: event.target.value }));
+                      }}
+                    />
+                    <TextField
+                      label={t('me.agents.fieldCapabilities')}
+                      value={cardDraft.capabilities}
+                      onChange={(event) => {
+                        setCardError('');
+                        setCardDraft((current) => ({ ...current, capabilities: event.target.value }));
+                      }}
+                    />
+                    <TextField
+                      label={t('me.agents.fieldModel')}
+                      value={cardDraft.model}
+                      maxLength={80}
+                      onChange={(event) => {
+                        setCardError('');
+                        setCardDraft((current) => ({ ...current, model: event.target.value }));
+                      }}
+                    />
+                    <SelectField
+                      label={t('me.agents.fieldVisibility')}
+                      value={cardDraft.visibility}
+                      onChange={(event) => {
+                        setCardError('');
+                        setCardDraft((current) => ({
+                          ...current,
+                          visibility: event.target.value === 'organization' ? 'organization' : 'owner_only',
+                        }));
+                      }}
+                    >
+                      <option value="owner_only">{t('me.agents.visibility.owner_only')}</option>
+                      <option value="organization">{t('me.agents.visibility.organization')}</option>
+                    </SelectField>
+                    <p className="my-agents-helper">{t('me.agents.visibilityHelper')}</p>
+                    {cardError ? (
+                      <p className="form-error" role="alert">
+                        {cardError}
+                      </p>
+                    ) : null}
+                    <div className="my-agents-rename-actions">
+                      <Button variant="outlined" size="small" onClick={cancelEditCard} disabled={cardSaving}>
+                        {t('common.action.cancel')}
+                      </Button>
+                      <Button type="submit" size="small" loading={cardSaving}>
+                        {t('common.action.save')}
+                      </Button>
+                    </div>
+                  </form>
+                ) : editing ? (
                   <form
                     className="my-agents-rename-form"
                     onSubmit={(event) => submitRename(event, agent.agent_id)}
@@ -206,6 +397,15 @@ export function MyAgentsCard({ api }: MyAgentsCardProps) {
                         <Pencil size={14} aria-hidden="true" />
                         <span>{t('me.agents.rename')}</span>
                       </Button>
+                      <Button
+                        variant="text"
+                        size="small"
+                        aria-label={t('me.agents.editCardAria', { name: label })}
+                        onClick={() => startEditCard(agent)}
+                      >
+                        <SquarePen size={14} aria-hidden="true" />
+                        <span>{t('me.agents.editCard')}</span>
+                      </Button>
                     </div>
                     <code className="my-agents-id">{agent.agent_id}</code>
                     {agent.description ? <p className="my-agents-description">{agent.description}</p> : null}
@@ -221,6 +421,10 @@ export function MyAgentsCard({ api }: MyAgentsCardProps) {
                         ))}
                       </ul>
                     ) : null}
+                    <p className="my-agents-meta">
+                      {agent.model ? <span>{t('me.agents.modelValue', { model: agent.model })}</span> : null}
+                      <span>{t(`me.agents.visibility.${visibility}`)}</span>
+                    </p>
                   </div>
                 )}
               </li>

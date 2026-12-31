@@ -74,6 +74,9 @@ type OwnedAgent {
 	Description  string   `json:"description,optional"`
 	Capabilities []string `json:"capabilities"`
 	Model        string   `json:"model,optional"`
+	AvatarMediaID string  `json:"avatar_media_id,optional"`
+	AvatarURL    string   `json:"avatar_url,optional"`
+	Visibility   string   `json:"visibility,optional"`
 	CreatedAt    string   `json:"created_at,optional"`
 	UpdatedAt    string   `json:"updated_at,optional"`
 }
@@ -100,6 +103,16 @@ type ListMyAgentsResp {
 type RenameMyAgentReq {
 	AgentID     string `path:"agent_id"`
 	DisplayName string `json:"display_name"`
+}
+
+type UpdateMyAgentCardReq {
+	AgentID       string   `path:"agent_id"`
+	DisplayName   string   `json:"display_name"`
+	Description   string   `json:"description,optional"`
+	Capabilities  []string `json:"capabilities,optional"`
+	Model         string   `json:"model,optional"`
+	AvatarMediaID string   `json:"avatar_media_id,optional"`
+	Visibility    string   `json:"visibility"`
 }
 
 type OwnedAgentData {
@@ -145,6 +158,9 @@ service user-api {
 
 	@handler renameMyAgent
 	patch /me/agents/:agent_id (RenameMyAgentReq) returns (OwnedAgentResp)
+
+	@handler updateMyAgentCard
+	put /me/agents/:agent_id/card (UpdateMyAgentCardReq) returns (OwnedAgentResp)
 }
 
 @server (
