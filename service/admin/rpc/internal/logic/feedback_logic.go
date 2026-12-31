@@ -2,6 +2,7 @@ package logic
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -14,6 +15,7 @@ import (
 	"github.com/wujunhui99/agents_im_protocol/admin/v1"
 
 	"github.com/zeromicro/go-zero/core/logx"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
 const adminFeedbackIDMaxLen = 128
@@ -166,6 +168,22 @@ func (l *CreateFeedbackLogic) CreateFeedback(in *admin.FeedbackCreateRequest) (*
 	userID := strings.TrimSpace(in.GetUserId())
 	if userID == "" {
 		return nil, rpcerror.ToStatus(apperror.InvalidArgument("user_id is required"))
+	}
+	// The human BFF already passes the internal account_id, while the MCP gateway
+	// passes the token subject's public agt_ id. Resolve both through the same
+	// directory so feedback.user_id always satisfies the accounts FK.
+	if l.svcCtx.Directory != nil {
+		resolved, err := l.svcCtx.Directory.Account(l.ctx, userID)
+		if err != nil {
+			if errors.Is(err, sqlx.ErrNotFound) {
+				return nil, rpcerror.ToStatus(apperror.NotFound("feedback user not found"))
+			}
+			return nil, rpcerror.ToStatus(apperror.Internal("resolve feedback user: " + err.Error()))
+		}
+		if strings.TrimSpace(resolved.Internal) == "" {
+			return nil, rpcerror.ToStatus(apperror.NotFound("feedback user not found"))
+		}
+		userID = resolved.Internal
 	}
 	category, ok := model.NormalizeFeedbackCategory(strings.TrimSpace(in.GetCategory()))
 	if !ok {
