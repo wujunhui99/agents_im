@@ -15,7 +15,6 @@ import { AuthProvider, KICKED_SESSION_MESSAGE, useAuth } from './auth/AuthContex
 import { PasskeyLoginPrompt } from './components/PasskeyLoginPrompt';
 import { loginReturnTo, navigateBackAfterLogin, rememberLoginReturnTo } from './auth/returnTo';
 import type { AuthUser } from './auth/session';
-import { createAdminApi } from './api/admin';
 import { createAgentMessageApi, createMailApi, createPairedAgentApi } from './api/agents';
 import { fetchFeatureFlags } from './api/features';
 import { createApiClient } from './api/client';
@@ -67,9 +66,7 @@ import {
 
 type TabKey = TopLevelTab;
 
-// Route-level code splitting: the admin console and feedback page are not on
-// the first-paint path.
-const AdminConsole = lazy(() => import('./pages/AdminConsole').then((module) => ({ default: module.AdminConsole })));
+// Route-level code splitting: the feedback page is not on the first-paint path.
 const FeedbackPage = lazy(() => import('./pages/FeedbackPage').then((module) => ({ default: module.FeedbackPage })));
 
 type AppProps = {
@@ -100,28 +97,7 @@ function RouteFallback() {
 }
 
 function AuthGate(props: AppProps) {
-  const { t } = useI18n();
-  const { authPrompt, handleAuthFailure, session } = useAuth();
-  const adminApiClient = useMemo(
-    () =>
-      createApiClient({
-        getToken: () => session?.token,
-        onAuthFailure: handleAuthFailure,
-      }),
-    [handleAuthFailure, session?.token],
-  );
-  const adminApi = useMemo(() => createAdminApi(adminApiClient), [adminApiClient]);
-  const adminMediaApi = useMemo(() => createMediaApi(adminApiClient), [adminApiClient]);
-  const adminMailApiClient = useMemo(
-    () =>
-      createApiClient({
-        baseUrl: '/api',
-        getToken: () => session?.token,
-        onAuthFailure: handleAuthFailure,
-      }),
-    [handleAuthFailure, session?.token],
-  );
-  const adminMailApi = useMemo(() => createMailApi(adminMailApiClient), [adminMailApiClient]);
+  const { authPrompt, session } = useAuth();
   const onLoginRoute = normalizePath(window.location.pathname) === '/login';
   const loginReturnTarget = onLoginRoute ? loginReturnTo() : null;
 
@@ -136,22 +112,6 @@ function AuthGate(props: AppProps) {
 
   if (session && loginReturnTarget) {
     return <RouteFallback />;
-  }
-
-  if (isAdminRoute()) {
-    if (!session || session.user.accountType !== 'admin') {
-      return <AuthPage prompt={session ? t('auth.admin.prompt') : authPrompt} adminMode />;
-    }
-    return (
-      <Suspense fallback={<RouteFallback />}>
-        <AdminConsole
-          adminApi={adminApi}
-          mediaApi={adminMediaApi}
-          mailApi={adminMailApi}
-          adminEmail={session.user.email}
-        />
-      </Suspense>
-    );
   }
 
   if (isAgentRoute()) {
@@ -278,7 +238,6 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   const subscriptionApi = useMemo(() => createSubscriptionApi(authedApiClient), [authedApiClient]);
   const myAgentsApi = useMemo(() => createMyAgentsApi(authedApiClient), [authedApiClient]);
   const creditTopUp = useCreditTopUp({ profile: currentUser });
-  const adminApi = useMemo(() => createAdminApi(authedApiClient), [authedApiClient]);
   const activeWebSocketToken = webSocketToken ?? session?.token;
   const handleWebSocketAuthFailure = useCallback(() => {
     handleAuthFailure({ token: activeWebSocketToken ?? null });
@@ -342,9 +301,6 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   // WebMCP 只在显式开关（env / ?webmcp=test / localStorage）命中时注册；
   // 生产构建默认 no-op。context 全部通过参数注入，本模块不持有全局状态。
   useEffect(() => {
-    if (isAdminRoute()) {
-      return undefined;
-    }
     const navigateToolTab = (tab: WebMcpTab) => {
       webMcpStateRef.current = { ...webMcpStateRef.current, tab };
       if (tab === 'organizations') {
@@ -470,14 +426,6 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
     },
     [navigate],
   );
-
-  if (isAdminRoute()) {
-    return (
-      <Suspense fallback={<RouteFallback />}>
-        <AdminConsole adminApi={adminApi} mediaApi={mediaApi} mailApi={mailApi} adminEmail={session?.user.email} />
-      </Suspense>
-    );
-  }
 
   const workspaceSwitcher = (variant: 'rail' | 'compact') => (
     <WorkspaceSwitcher
@@ -706,7 +654,7 @@ function renderFullPage({
 type AuthMode = 'login' | 'register';
 type AuthFieldErrors = Partial<Record<'email' | 'code' | 'displayName' | 'terms', string>>;
 
-export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; adminMode?: boolean }) {
+export function AuthPage({ prompt = '' }: { prompt?: string }) {
   const { t, translateError } = useI18n();
   const {
     register,
@@ -728,7 +676,7 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
   const [resendIn, setResendIn] = useState(0);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [passkeyEnabled, setPasskeyEnabled] = useState(false);
-  const isRegister = !adminMode && mode === 'register';
+  const isRegister = mode === 'register';
   const canSubmitEmailCode = email.trim() !== '' && /^\d{6}$/.test(emailVerificationCode.trim());
   const canSubmitRegister = canSubmitEmailCode && displayName.trim() !== '';
   const isSubmitDisabled =
@@ -740,13 +688,9 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
       : t('auth.action.sendCode');
 
   useEffect(() => {
-    const titleKey = adminMode
-      ? 'auth.admin.title'
-      : isRegister
-        ? 'auth.register.title'
-        : 'auth.login.title';
+    const titleKey = isRegister ? 'auth.register.title' : 'auth.login.title';
     document.title = t(titleKey);
-  }, [adminMode, isRegister, t]);
+  }, [isRegister, t]);
 
   // 验证码重发倒计时：归零后按钮恢复可点。
   useEffect(() => {
@@ -760,7 +704,7 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
   // 仅当浏览器支持 WebAuthn 时才查询/展示 Passkey，避免在不支持的浏览器里
   // 多一次请求，也避免把不可用入口显示给用户。
   useEffect(() => {
-    if (adminMode || isRegister || !isPasskeySupported()) {
+    if (isRegister || !isPasskeySupported()) {
       setPasskeyEnabled(false);
       return;
     }
@@ -779,7 +723,7 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
     return () => {
       cancelled = true;
     };
-  }, [adminMode, isRegister]);
+  }, [isRegister]);
 
   async function handlePasskeyLogin() {
     if (passkeyBusy || submitting) {
@@ -953,28 +897,16 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
         <div className="auth-hero">
           <Avatar label={<ShieldCheck size={30} />} color="green" size="large" />
           <div className="auth-hero-copy">
-            <p className="auth-kicker">
-              {adminMode ? t('auth.admin.kicker') : t('auth.brand.kicker')}
+            <p className="auth-kicker">{t('auth.brand.kicker')}</p>
+            <h1>{isRegister ? t('auth.register.title') : t('auth.login.title')}</h1>
+            <p className="auth-hint auth-hero-description">{t('auth.hero.description')}</p>
+            <p className="auth-hint auth-public-links">
+              <a href="/pricing.html" target="_blank" rel="noreferrer">
+                {t('auth.public.plansLink')}
+              </a>
+              {' · '}
+              <a href="mailto:support@agtim.io">support@agtim.io</a>
             </p>
-            <h1>
-              {adminMode
-                ? t('auth.admin.title')
-                : isRegister
-                  ? t('auth.register.title')
-                  : t('auth.login.title')}
-            </h1>
-            {adminMode ? null : (
-              <p className="auth-hint auth-hero-description">{t('auth.hero.description')}</p>
-            )}
-            {adminMode ? null : (
-              <p className="auth-hint auth-public-links">
-                <a href="/pricing.html" target="_blank" rel="noreferrer">
-                  {t('auth.public.plansLink')}
-                </a>
-                {' · '}
-                <a href="mailto:support@agtim.io">support@agtim.io</a>
-              </p>
-            )}
           </div>
         </div>
 
@@ -1083,7 +1015,7 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
           </Button>
         </form>
 
-        {!adminMode && !isRegister && passkeyEnabled ? (
+        {!isRegister && passkeyEnabled ? (
           <div className="auth-passkey">
             <span className="auth-oauth-label">{t('auth.passkey.or')}</span>
             <Button
@@ -1101,47 +1033,43 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
         <div className="auth-oauth">
           <span className="auth-oauth-label">{t('auth.oauth.other')}</span>
           <OAuthButton
-            href={adminMode ? adminOAuthStartHref('google') : '/auth/google/start'}
+            href="/auth/google/start"
             label={t('auth.oauth.google')}
             provider="google"
             onClick={handleSocialLogin}
           />
           <OAuthButton
-            href={adminMode ? adminOAuthStartHref('github') : '/auth/github/start'}
+            href="/auth/github/start"
             label={t('auth.oauth.github')}
             provider="github"
             onClick={handleSocialLogin}
           />
         </div>
 
-        {!adminMode ? (
-          <div className="auth-switch">
-            {isRegister ? (
-              <Button variant="text" onClick={() => switchMode('login')}>
-                {t('auth.switch.toLogin')}
-              </Button>
-            ) : (
-              <Button variant="text" onClick={() => switchMode('register')}>
-                {t('auth.switch.toRegister')}
-              </Button>
-            )}
-          </div>
-        ) : null}
+        <div className="auth-switch">
+          {isRegister ? (
+            <Button variant="text" onClick={() => switchMode('login')}>
+              {t('auth.switch.toLogin')}
+            </Button>
+          ) : (
+            <Button variant="text" onClick={() => switchMode('register')}>
+              {t('auth.switch.toRegister')}
+            </Button>
+          )}
+        </div>
 
-        {!adminMode ? (
-          <nav className="auth-legal" aria-label={t('auth.legal.label')}>
-            <a href="/pricing.html" target="_blank" rel="noreferrer">
-              {t('auth.legal.pricing')}
-            </a>
-            <a href="/terms.html" target="_blank" rel="noreferrer">
-              {t('auth.legal.terms')}
-            </a>
-            <a href="/privacy.html" target="_blank" rel="noreferrer">
-              {t('auth.legal.privacy')}
-            </a>
-            <a href="mailto:support@agtim.io">{t('auth.legal.support')}</a>
-          </nav>
-        ) : null}
+        <nav className="auth-legal" aria-label={t('auth.legal.label')}>
+          <a href="/pricing.html" target="_blank" rel="noreferrer">
+            {t('auth.legal.pricing')}
+          </a>
+          <a href="/terms.html" target="_blank" rel="noreferrer">
+            {t('auth.legal.terms')}
+          </a>
+          <a href="/privacy.html" target="_blank" rel="noreferrer">
+            {t('auth.legal.privacy')}
+          </a>
+          <a href="mailto:support@agtim.io">{t('auth.legal.support')}</a>
+        </nav>
       </section>
     </main>
   );
@@ -1274,16 +1202,6 @@ function isGoogleCompleteRoute() {
 
 function isGitHubCompleteRoute() {
   return normalizePath(window.location.pathname) === '/auth/github/complete';
-}
-
-function isAdminRoute() {
-  const { hostname, pathname } = window.location;
-  const adminHosts = new Set(['console.agtim.io']);
-  return adminHosts.has(hostname.toLowerCase()) || pathname === '/admin' || pathname.startsWith('/admin/');
-}
-
-function adminOAuthStartHref(provider: 'google' | 'github') {
-  return `/auth/${provider}/start?return_to=${encodeURIComponent(window.location.origin)}`;
 }
 
 function readOrganizationContext(): OrganizationContext | null {

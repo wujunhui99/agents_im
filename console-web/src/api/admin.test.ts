@@ -23,7 +23,7 @@ function fetchPath(input: RequestInfo | URL) {
 describe('admin API adapter', () => {
   it('fetches feedback from the non-conflicting JSON API route', async () => {
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
-      expect(fetchPath(input)).toBe('/admin/feedback?status=new&limit=25');
+      expect(fetchPath(input)).toBe('/api/admin/feedback?status=new&limit=25');
       return jsonResponse({
         code: 'OK',
         message: 'ok',
@@ -48,8 +48,8 @@ describe('admin API adapter', () => {
     await api.searchUsers('hum_AAAAAAAAAAAAAAAAAAAAAA');
 
     expect(requested).toEqual([
-      '/admin/users?query=alice%40test.local&limit=20',
-      '/admin/users?query=hum_AAAAAAAAAAAAAAAAAAAAAA&limit=20',
+      '/api/admin/users?query=alice%40test.local&limit=20',
+      '/api/admin/users?query=hum_AAAAAAAAAAAAAAAAAAAAAA&limit=20',
     ]);
   });
 
@@ -66,16 +66,16 @@ describe('admin API adapter', () => {
     await api.getUserConversations('hum_AAAAAAAAAAAAAAAAAAAAAA');
 
     expect(requested).toEqual([
-      '/admin/users/hum_AAAAAAAAAAAAAAAAAAAAAA',
-      '/admin/users/hum_AAAAAAAAAAAAAAAAAAAAAA/friends',
-      '/admin/users/hum_AAAAAAAAAAAAAAAAAAAAAA/conversations',
+      '/api/admin/users/hum_AAAAAAAAAAAAAAAAAAAAAA',
+      '/api/admin/users/hum_AAAAAAAAAAAAAAAAAAAAAA/friends',
+      '/api/admin/users/hum_AAAAAAAAAAAAAAAAAAAAAA/conversations',
     ]);
   });
 
   it('encodes group:grp_... conversation ids', async () => {
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
       expect(fetchPath(input)).toBe(
-        '/admin/conversations/group%3Agrp_CCCCCCCCCCCCCCCCCCCCCC/messages?fromSeq=1&limit=200&order=asc',
+        '/api/admin/conversations/group%3Agrp_CCCCCCCCCCCCCCCCCCCCCC/messages?fromSeq=1&limit=200&order=asc',
       );
       return jsonResponse({ code: 'OK', message: 'ok', data: { messages: [] } });
     });
@@ -114,10 +114,10 @@ describe('admin API adapter', () => {
     await api.getSecret('agents-im-secrets');
 
     expect(requested).toEqual([
-      '/admin/config/configmaps',
-      '/admin/config/configmaps/agents-im%20config',
-      '/admin/config/secrets',
-      '/admin/config/secrets/agents-im-secrets',
+      '/api/admin/config/configmaps',
+      '/api/admin/config/configmaps/agents-im%20config',
+      '/api/admin/config/secrets',
+      '/api/admin/config/secrets/agents-im-secrets',
     ]);
   });
 

@@ -155,8 +155,10 @@ make status
 
 ## Management System 约定
 
-- 管理后台入口是 `https://console.agtim.io/`（issue #743）；旧 `ms.agenticim.xyz`、`ms.agtim.xyz`、`admin.agtim.xyz`、`admin.agenticim.xyz` 已退役，本地/兜底仍可用 `/admin` 路径进入；不再使用 `Admin Console` 作为面向用户的主品牌。
-- 管理后台登录保留邮箱验证码，并展示 Google/GitHub 登录（`return_to` 为当前 origin，例如 `https://console.agtim.io`）；`adminMode` 不提供注册入口，非 admin 账号仍被管理员闸拒绝。
+- 管理后台是独立应用 `console-web/`（Vite + React，自有 `package.json`/lockfile/入口/API client/auth/i18n/styles/tests），入口是 `https://console.agtim.io/`（issue #749）；旧 `ms.agenticim.xyz`、`ms.agtim.xyz`、`admin.agtim.xyz`、`admin.agenticim.xyz` 已退役，旧 `https://agtim.io/admin`（含 `/admin/*`）由 nginx 301 到 `https://console.agtim.io/`。不再使用 `Admin Console` 作为面向用户的主品牌。
+- `console-web` 不复用 main `web/` SPA，也不 import `web/src`；它与 main web、mail-web 一起打进共享 `web` 镜像，由 nginx 按 Host 在 `/usr/share/nginx/console` 提供，`/api` 走同源 `strip-api` ingress。
+- 控制台登录只支持管理员邮箱验证码（`POST /api/auth/login/email-code`、`POST /api/auth/login/with-email-code`）；没有 Google/GitHub、Passkey、注册或密码入口。控制台使用自己的登录页和 token 存储 key `agents_im.console.auth.v1`，不自动采纳 main web 的 `.agtim.io` 共享 SSO cookie/session；登录后校验 `account_type === "admin"`，非管理员明确拒绝且不保存 token；提供退出登录（清控制台会话并吊销 token）。
+- main `web` 不再包含管理后台/`adminMode`/`isAdminRoute` 或管理员路由；普通用户的 Google/GitHub/邮箱验证码/Passkey 登录保持不变。
 - 管理后台导航包含 Agent Mail 视图：通过同源 `/api` 调用 `GET /mail/agents` 与 `GET /mail/agents/{agent_id}/summary`，展示当前管理员配对 Agent 的邮箱地址、域名、状态、主邮箱/免费标记、创建时间与配额（base/purchased/used/available），并提供 `https://mail.agtim.io` 收件箱入口；mail BFF 失败只在该视图显示错误，不影响其他管理页。
 - MS 只保留当前有数据源的功能：`Dashboard / Conversation / Users / Agent Mail / Feedback / Config`。
   Observability 跳转（Grafana/Loki/Tempo/Prometheus/Langfuse）已随
@@ -165,7 +167,7 @@ make status
 - 身份展示使用 email（管理员 `admin@test.local`）与 public id（`hum_`/`grp_`/`msg_`/`med_`）；
   用户搜索支持 email 与 `hum_...`，会话 id 使用 `group:grp_...` / `single:hum_...:hum_...`。
 - Management System 的数据列表必须有表头或字段 label，不能只展示一组无字段名的值。
-- Management System 的 SPA 页面路由可以使用 `/admin/*`；新增/易冲突的数据接口应使用明确 JSON API 前缀，当前反馈管理数据使用 `/api/admin/feedback`，避免 `/admin/*` 页面路由被误当成 API。`/admin/conversations` 是 API 前缀，不是 SPA 页面。
+- Management System 的 SPA 页面路由可以使用 `/admin/*`（console origin，也兼容 `/mail`、`/feedback`、`/config`）；新增/易冲突的数据接口应使用明确 JSON API 前缀，当前反馈管理数据经 `/api/admin/feedback`，避免 `/admin/*` 页面路由被误当成 API。`/admin/conversations` 是 API 前缀，不是 SPA 页面。
 
 ## REST Adapter 约定
 
@@ -174,5 +176,5 @@ make status
 - `web/src/api/groups.ts`：`listGroups` -> `GET /groups`，`getGroup` -> `GET /groups/:group_id`，`createGroup` -> `POST /groups`（支持 `member_user_ids`），`joinGroup` -> `POST /groups/:group_id/members`，`leaveGroup` -> `DELETE /groups/:group_id/members/me`，`listMembers` -> `GET /groups/:group_id/members`。
 - `web/src/api/messages.ts`：`sendMessage` -> `POST /messages`，`pullMessages` -> `GET /conversations/:conversation_id/messages`，`getConversationSeqs` -> `GET /conversations/seqs`，`markRead` -> `POST /conversations/:conversation_id/read`，`getAIHosting` -> `GET /conversations/:conversation_id/ai-hosting`，`updateAIHosting` -> `PUT /conversations/:conversation_id/ai-hosting`。
 - `web/src/api/feedback.ts`：用户反馈提交使用 `POST /api/feedback`，不要提交到 `/feedback`，因为 `/feedback` 是 SPA 页面路由。
-- `web/src/api/admin.ts`：dashboard 使用 `GET /admin/dashboard`，会话使用 `GET /admin/conversations/:conversation_id/messages`，用户/好友/测试账号使用 `/admin/users*` 与 `POST /admin/test-accounts`（仅创建/返回账号，不再生成或返回密码）；反馈管理使用 `GET/PATCH /api/admin/feedback`。不要用 `/admin/feedback` 作为 JSON fetch 目标（它是 SPA 页面路由）。
+- `console-web/src/api/admin.ts`：dashboard 使用 `GET /admin/dashboard`，会话使用 `GET /admin/conversations/:conversation_id/messages`，用户/好友/测试账号使用 `/admin/users*` 与 `POST /admin/test-accounts`（仅创建/返回账号，不再生成或返回密码）；反馈管理使用 `GET/PATCH /api/admin/feedback`。不要用 `/admin/feedback` 作为 JSON fetch 目标（它是 SPA 页面路由）。
 - Adapter 接受可注入 `fetcher` 和 bearer token；示例 token 只能使用 `***` 或测试 fixture 值。

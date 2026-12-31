@@ -18,7 +18,9 @@ assert_present "-qF" .drone.yml -- \
 assert_present "-qF" scripts/ci/drone-backend-verify.sh -- "docker compose config -q"
 assert_present "-qF" scripts/ci/drone-frontend-verify.sh -- \
   "npm --prefix web ci --prefer-offline" "npm --prefix web run lint" \
-  "npm --prefix web run test:run" "npm --prefix web run build"
+  "npm --prefix web run test:run" "npm --prefix web run build" \
+  "npm --prefix console-web ci --prefer-offline" "npm --prefix console-web run lint" \
+  "npm --prefix console-web run test:run" "npm --prefix console-web run build"
 
 python3 - <<'PY'
 import sys
@@ -83,7 +85,11 @@ assert_present "-q" deploy/k8s/etc/mcp-gateway.yaml -- 'PublicURL: https://agtim
 assert_present "-q" deploy/k8s/etc/mcp-gateway.yaml -- 'MailOnlyHosts:' '  - mail\.agtim\.io'
 assert_present "-qF" service/mcp-gateway/main.go -- "gateway.NewSurfaces("
 assert_present "-q" deploy/k8s/etc/oauth.yaml -- 'IssuerURL: https://agtim\.io' 'ResourceURL: https://agtim\.io' 'WebBaseURL: https://agtim\.io'
-assert_present "-q" deploy/k8s/etc/oauth.yaml -- 'ExtraReturnOrigins:' 'https://console\.agtim\.io'
+# Standalone admin console uses email-code login only (issue #749): no OAuth return origin.
+if rg -q 'console\.agtim\.io' deploy/k8s/etc/oauth.yaml; then
+  echo "deploy/k8s/etc/oauth.yaml: console.agtim.io must not be an OAuth return origin" >&2
+  exit 1
+fi
 assert_present "-q" deploy/cloudflare/mail-inbound-worker/wrangler.toml -- 'MAILBOX_INBOUND_URL = "https://agtim\.io/internal/inbound"'
 if rg -q 'GATEWAY_WS_ALLOWED_ORIGINS:\s*""' deploy/k8s/configmap.yaml; then
   echo "production k8s websocket origins must not be empty" >&2
@@ -498,7 +504,7 @@ for host, expectations in edge_expectations.items():
 
 # Agent login/register are main-web SPA pages. Only explicit API prefixes may be
 # routed to api-gateway; a broad /agent route would break the SPA with 404.
-for host in ("agtim.io", "console.agtim.io"):
+for host in ("agtim.io",):
     for spa_path in ("/agent", "/agent/register"):
         _, service_name, _ = backend_for_host_path(host, spa_path)
         if service_name is not None:
@@ -508,7 +514,7 @@ for host in ("agtim.io", "console.agtim.io"):
             )
             sys.exit(1)
 
-# Admin console host (issue #743) reuses the full agtim.io web route set.
+# Standalone admin console host (issue #749): only / -> shared web service.
 def rule_signature(host):
     _, rule = ingress_by_host(host)
     if not rule:
@@ -525,9 +531,24 @@ def rule_signature(host):
 
 agtim_rule = rule_signature("agtim.io")
 console_rule = rule_signature("console.agtim.io")
-if not console_rule or console_rule != agtim_rule:
-    print("deploy/k8s/ingress-agtim.yaml: console.agtim.io must mirror the agtim.io web route set", file=sys.stderr)
+if console_rule != [("/", "web", 80)]:
+    print("deploy/k8s/ingress-agtim.yaml: console.agtim.io must route only / to the shared web service", file=sys.stderr)
     sys.exit(1)
+for doc in docs:
+    if doc.get("kind") != "Ingress":
+        continue
+    for rule in doc.get("spec", {}).get("rules", []) or []:
+        if rule.get("host") != "console.agtim.io":
+            continue
+        for item in rule.get("http", {}).get("paths", []) or []:
+            path = item.get("path") or ""
+            service_name = (item.get("backend", {}).get("service", {}) or {}).get("name")
+            if path.startswith("/auth") or service_name == "oauth":
+                print(
+                    f"deploy/k8s: console.agtim.io{path} must not route OAuth paths or the oauth service",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
 for path, expected_backend in (
     ("/api/credit", ("credit", 8092)),
     ("/api", ("api-gateway", 8080)),
@@ -845,9 +866,15 @@ PY
 # keeps the standalone mail SPA, and the legacy apex/www hosts redirect to agtim.io.
 assert_present "-qF" deploy/web/nginx.conf -- \
   "server_name agtim.io _;" "server_name mail.agtim.io;" "root /usr/share/nginx/mail;" \
+  "server_name console.agtim.io;" "root /usr/share/nginx/console;" \
+  "location = /admin" "return 301 https://console.agtim.io/;" \
+  "location ^~ /auth/google" "location ^~ /auth/github" \
   "server_name agtim.xyz www.agtim.xyz agenticim.xyz www.agenticim.xyz;" "return 301 https://agtim.io\$request_uri;"
 assert_present "-qF" web/nginx/default.conf -- \
   "server_name agtim.io _;" "server_name mail.agtim.io;" "root /usr/share/nginx/mail;" \
+  "server_name console.agtim.io;" "root /usr/share/nginx/console;" \
+  "location = /admin" "return 301 https://console.agtim.io/;" \
+  "location ^~ /auth/google" "location ^~ /auth/github" \
   "server_name agtim.xyz www.agtim.xyz agenticim.xyz www.agenticim.xyz;" "return 301 https://agtim.io\$request_uri;"
 # Creem/payment review requires the public pricing, terms, and privacy pages to
 # be readable without an account, including extensionless links. The nginx
@@ -878,10 +905,38 @@ if rg -q 'ms\.agenticim\.xyz|ms\.agtim\.xyz|admin\.agtim\.xyz|admin\.agenticim\.
   echo "web/src/App.tsx: retired admin/ms hosts must be removed from host detection" >&2
   exit 1
 fi
-if ! rg -q 'console\.agtim\.io' web/src/App.tsx; then
-  echo "web/src/App.tsx: console.agtim.io admin host detection is required" >&2
+# Standalone console-web (issue #749): the main web SPA no longer has an admin
+# console or admin-mode route, and console.agtim.io is served by its own app.
+if rg -q 'console\.agtim\.io|isAdminRoute|AdminConsole|adminOAuthStartHref' web/src/App.tsx; then
+  echo "web/src/App.tsx: admin console route/host detection must be removed (issue #749)" >&2
   exit 1
 fi
+for removed in \
+  web/src/pages/AdminConsole.tsx web/src/pages/AdminConsole.test.tsx \
+  web/src/api/admin.ts web/src/api/admin.test.ts web/src/styles/admin.css; do
+  if [ -e "${removed}" ]; then
+    echo "${removed}: admin console assets moved to console-web (issue #749)" >&2
+    exit 1
+  fi
+done
+assert_present "-qF" console-web/package.json -- '"name": "agtim-console-web"' '"test:run"'
+assert_present "-qF" console-web/src/api/auth.ts -- \
+  "/auth/login/email-code" "/auth/login/with-email-code" "/auth/logout"
+assert_present "-qF" console-web/src/pages/LoginPage.tsx -- "console-email" "console-code"
+if rg -qi 'google|github|oauth|passkey' console-web/src --glob '!**/*.test.*'; then
+  echo "console-web: admin login must not include Google/GitHub/OAuth/passkey code (issue #749)" >&2
+  exit 1
+fi
+if rg -q '/auth/session|agents_im\.auth\.v1' console-web/src --glob '!**/*.test.*'; then
+  echo "console-web: must not adopt the main-web session or shared SSO session (issue #749)" >&2
+  exit 1
+fi
+assert_present "-qF" Dockerfile -- \
+  "console-web-builder" "COPY --from=console-web-builder /src/console-web/dist /usr/share/nginx/console"
+assert_present "-qF" deploy/k8s/ci/web.Dockerfile -- \
+  "console-build" "COPY --from=console-build /app/dist/ /usr/share/nginx/console/"
+assert_present "-qF" .woodpecker/web.yaml -- '"console-web/**"'
+assert_present "-qF" scripts/ci/service-map.yaml -- "console-web/**"
 
 # Local MCP discovery metadata points at agtim.io; the official MCP Registry
 # server.json manifest was removed (issue #719).

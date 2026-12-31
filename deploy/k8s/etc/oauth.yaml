@@ -19,9 +19,6 @@ ResourceURL: https://agtim.io
 WebBaseURL: https://agtim.io
 # mail-web 生产 origin；OAuth return_to 只接受 allowlist 内的 origin。
 MailWebBaseURL: ${MAIL_WEB_BASE_URL}
-# Admin console origin (issue #743): admin OAuth login returns to console.agtim.io.
-ExtraReturnOrigins:
-  - https://console.agtim.io
 
 AccessTokenTTL: 3600
 RefreshTokenTTL: 2592000

@@ -4,6 +4,7 @@ when:
       include:
         - "web/**"
         - "mail-web/**"
+        - "console-web/**"
         - "deploy/web/**"
         - "deploy/k8s/ci/web.Dockerfile"
         - "deploy/k8s/deployments.yaml"

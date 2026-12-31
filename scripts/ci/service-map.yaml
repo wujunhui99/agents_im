@@ -44,5 +44,8 @@ services:
     container: credit
   web:
     path: web/**
+    additional_paths:
+      - mail-web/**
+      - console-web/**
     deploy: web-uat
     container: web

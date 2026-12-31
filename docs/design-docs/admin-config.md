@@ -2,7 +2,7 @@
 
 > 状态：Implemented（issue #704，admin config viewer）
 > 范围：`service/api-gateway` 的 admin BFF、`deploy/k8s` 的 RBAC/Deployment/Ingress、
-> `web/src/pages/AdminConsole.tsx`、`web/src/api/admin.ts`。
+> `console-web/src/pages/AdminConsole.tsx`、`console-web/src/api/admin.ts`（issue #749 从 `web/` 迁出）。
 > 非目标：不部署；不做 Secret 明文 break-glass；不做 create/update/delete；不引入新依赖。
 
 ## 1. 背景与目标
@@ -189,12 +189,12 @@ admin_config_audit {"admin_user":"usr_...","action":"get","resource":"secrets","
   列表/详情响应、Secret 无值、503 未在集群、404、审计字段；
 - `service/api-gateway/gateway_routes_test.go`：4 条只读路由、非 GET 返回 405、
   `admin` role 约束；
-- `web/src/pages/AdminConsole.test.tsx`：菜单、列表、详情、掩码/长度、复制、空态、
+- `console-web/src/pages/AdminConsole.test.tsx`：菜单、列表、详情、掩码/长度、复制、空态、
   错误态、`/admin/config` 深链；
-- `web/src/api/admin.test.ts`、`web/vite.config.test.ts`：路径与本地代理。
+- `console-web/src/api/admin.test.ts`、`console-web/src/static.test.ts`：路径与部署/登录契约。
 
-验证命令：`go test ./... -count=1`、`npm --prefix web run test:run`、
-`npm --prefix web run build`、`bash scripts/verify-static.sh`、
+验证命令：`go test ./... -count=1`、`npm --prefix console-web run test:run`、
+`npm --prefix console-web run build`、`bash scripts/verify-static.sh`、
 `kubectl kustomize deploy/k8s`。
 
 ## 9. 风险与未做项
@@ -212,9 +212,6 @@ admin_config_audit {"admin_user":"usr_...","action":"get","resource":"secrets","
   若需要合规级审计，应单独建表/接审计系统。
 - **本地开发无配置页数据**：没有 in-cluster 挂载时接口明确 503；本地要看配置需
   使用 mock/fake 或 `kubectl port-forward`（本次不提供）。
-- **Ingress**：管理台主机已迁移到 `console.agtim.io`（issue #743），与 `agtim.io` 复用同一套 web 路由；旧 `ms.agenticim.xyz`、`ms.agtim.xyz`、`admin.agtim.xyz`、`admin.agenticim.xyz` 已退役。该规则覆盖
-  `/admin/config/configmaps` 与 `/admin/config/secrets` 两个前缀；SPA 页面本身
-  `/admin/config` 仍由 `web` 的 catch-all 提供（不要把整个 `/admin/config` 指到
-  api-gateway，否则深链会 404）。部署前需确认证书/中间件不影响新路径。
+- **Ingress**：管理台主机为 `console.agtim.io`（issue #743、#749），根路径 `/` 由共享 `web` 服务提供独立 `console-web` SPA（nginx 根目录 `/usr/share/nginx/console`），不路由 `/auth/*` 或 OAuth；旧 `ms.agenticim.xyz`、`ms.agtim.xyz`、`admin.agtim.xyz`、`admin.agenticim.xyz` 已退役，旧 `agtim.io/admin` 由 nginx 301 到 `https://console.agtim.io/`。浏览器通过同源 `/api`（`strip-api`）访问 `/admin/config/configmaps` 与 `/admin/config/secrets` 两个 API 前缀；SPA 页面本身 `/admin/config`（或 `/config`）由 console-web nginx catch-all 提供。部署前需确认证书/中间件不影响新路径。
 - **admin-rpc 未改**：本功能的 HTTP 面在 api-gateway，admin-rpc 不需要 K8s 权限；
   若未来改为 admin-rpc 读取，需要把 SA 与 RBAC 迁过去并加内部鉴权。
