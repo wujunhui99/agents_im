@@ -32,8 +32,6 @@ steps:
     image: golang:1.25-bookworm
     environment:
       GOMAXPROCS: "2"
-      GOPROXY: "https://goproxy.cn,direct"
-      GOSUMDB: "sum.golang.google.cn"
     commands:
       - apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3 >/dev/null
       - python3 scripts/ci/pr-go-tests.py
@@ -100,8 +98,6 @@ steps:
     image: golang:1.25-bookworm
     environment:
       GOMAXPROCS: "2"
-      GOPROXY: "https://goproxy.cn,direct"
-      GOSUMDB: "sum.golang.google.cn"
     commands:
       - apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ripgrep python3-yaml
       - bash scripts/verify-static.sh
