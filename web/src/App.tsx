@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { Contact, MessageCircle, UserRound } from 'lucide-react';
 import { AuthProvider, KICKED_SESSION_MESSAGE, useAuth } from './auth/AuthContext';
+import { hasSsoHint } from './auth/sso';
 import { PasskeyLoginPrompt } from './components/PasskeyLoginPrompt';
 import { loginReturnTo, navigateBackAfterLogin, rememberLoginReturnTo } from './auth/returnTo';
 import type { AuthUser } from './auth/session';
@@ -96,21 +97,49 @@ function RouteFallback() {
 }
 
 function AuthGate(props: AppProps) {
-  const { authPrompt, session } = useAuth();
+  const { authPrompt, session, syncSharedSessionFromToken } = useAuth();
   const onLoginRoute = normalizePath(window.location.pathname) === '/login';
   const loginReturnTarget = onLoginRoute ? loginReturnTo() : null;
+  const [syncingReturn, setSyncingReturn] = useState(Boolean(session && loginReturnTarget));
 
-  // A browser that already has a session (localStorage or shared SSO cookie)
-  // must still return to the OAuth authorize page instead of rendering the
-  // authenticated home screen on the /login URL.
+  // A browser with an existing local session must synchronize the shared
+  // HttpOnly cookie before returning to /oauth/authorize. Otherwise authorize
+  // redirects back to /login and the two pages form an infinite loop. If the
+  // sync fails or the browser refuses the cookie, render the normal login form.
   useEffect(() => {
-    if (session && loginReturnTarget) {
-      navigateBackAfterLogin();
+    if (!session || !loginReturnTarget) {
+      setSyncingReturn(false);
+      return;
     }
-  }, [session, loginReturnTarget]);
+    let cancelled = false;
+    setSyncingReturn(true);
+    void syncSharedSessionFromToken(session.token)
+      .then(() => {
+        if (cancelled) {
+          return;
+        }
+        if (hasSsoHint()) {
+          navigateBackAfterLogin();
+        } else {
+          setSyncingReturn(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSyncingReturn(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session, loginReturnTarget, syncSharedSessionFromToken]);
+
+  if (syncingReturn) {
+    return <RouteFallback />;
+  }
 
   if (session && loginReturnTarget) {
-    return <RouteFallback />;
+    return <AuthPage prompt={authPrompt} />;
   }
 
   if (isAgentRoute()) {
