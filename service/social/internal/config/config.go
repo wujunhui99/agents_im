@@ -3,9 +3,15 @@
 package config
 
 import (
+	friendsconfig "github.com/wujunhui99/agents_im/service/social/internal/http/friends/config"
+	groupsconfig "github.com/wujunhui99/agents_im/service/social/internal/http/groups/config"
+	organizationsconfig "github.com/wujunhui99/agents_im/service/social/internal/http/organizations/config"
 	organizationconfig "github.com/wujunhui99/agents_im/service/social/internal/organizations/config"
 	"github.com/zeromicro/go-zero/zrpc"
 )
+
+// DefaultHTTPPort 是领域 HTTP API（friends/groups/organizations BFF handler）的默认监听端口。
+const DefaultHTTPPort = 8093
 
 type Config struct {
 	zrpc.RpcServerConf
@@ -18,5 +24,12 @@ type Config struct {
 	// Organization 是组织子域专属配置（默认成员上限 / 硬顶）；不配置时使用
 	// 200 / 1000 的默认值。
 	Organization organizationconfig.Config `json:",optional"`
+	// HTTPPort 是本进程暴露领域 HTTP API 的端口（0 表示默认 8093）。
+	HTTPPort int `json:",default=8093"`
+	// Friends / Groups / Organizations 是迁入本进程的 BFF handler 所需的
+	// 领域 gRPC 与 identity 客户端配置（结构沿用 api-gateway 的同名配置）。
+	Friends       friendsconfig.Config       `json:",optional"`
+	Groups        groupsconfig.Config        `json:",optional"`
+	Organizations organizationsconfig.Config `json:",optional"`
 	// tracing 用 go-zero 自带 Telemetry（ServiceConf 内，由 yaml 配置），不用 pkg/observability。
 }
