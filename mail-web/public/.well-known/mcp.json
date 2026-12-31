@@ -1,7 +1,7 @@
 {
   "name": "io.agtim/agent-mail",
   "title": "Agent Mail MCP",
-  "description": "Inbound email inboxes for AI agents: claim mailboxes, list and read inboxes, create and join organizations, share mailboxes with organizations, and read mailbox quota plans and order status. Exposes 17 MCP tools and no MCP resources. Inbound-only: outbound compose, send, reply, forward and attachment download are not implemented.",
+  "description": "Inbound email inboxes for AI agents: claim mailboxes, list and read inboxes, create and join organizations, share mailboxes with organizations, and read mailbox quota plans and order status. Exposes 18 MCP tools and no MCP resources. Inbound-only: outbound compose, send, reply, forward and attachment download are not implemented.",
   "version": "1.0.0",
   "homepage": "https://mail.agtim.io",
   "documentation": "https://mail.agtim.io/mcp-email.md",
@@ -31,7 +31,7 @@
       "mcp:mail.write"
     ]
   },
-  "toolCount": 17,
+  "toolCount": 18,
   "tools": [
     {
       "name": "assign_mailbox_organization",
@@ -197,6 +197,16 @@
       "name": "remove_mailbox_organization",
       "description": "Remove one of this agent's mailboxes from its owning organization, returning the mailbox to owner-only access. Only the owning agent can remove the association; removing an unshared mailbox is idempotent.",
       "scope": "mcp:mail.write",
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "submit_feedback",
+      "description": "Report a bug or submit a feature suggestion about Agents IM or Agent Mail to the product team. Records a ticket in the product feedback queue (status starts as new); it does not send email, open a live chat, or create a GitHub issue. Use when the user asks to report a bug or suggestion, or when an agent policy allows reporting a confirmed issue. Do not include credentials, access tokens, verification codes, or private mailbox or conversation content; never invent reproduction steps. Retrying with the same client_request_id returns the original ticket with deduplicated=true. Limit: 20 new tickets per Agent per natural day (Asia/Shanghai, UTC+8).",
+      "scope": "",
       "annotations": {
         "readOnlyHint": false,
         "idempotentHint": true,

@@ -1019,8 +1019,8 @@ golden = json.loads(
     Path("scripts/test/contract/fixtures/mcp-tools-list.golden.json").read_text(encoding="utf-8")
 )
 golden_tools = {item["name"]: item for item in golden.get("tools") or []}
-if len(golden_tools) != 57:
-    print(f"mcp-tools-list.golden.json: expected 57 tools, found {len(golden_tools)}", file=sys.stderr)
+if len(golden_tools) != 58:
+    print(f"mcp-tools-list.golden.json: expected 58 tools, found {len(golden_tools)}", file=sys.stderr)
     sys.exit(1)
 golden_scopes = {
     name: item.get("_meta", {}).get("agents_im/scope", "")
@@ -1032,6 +1032,7 @@ mail_tool_names = {
 if len(mail_tool_names) != 17:
     print(f"mcp-tools-list.golden.json: expected 17 mail tools, found {len(mail_tool_names)}", file=sys.stderr)
     sys.exit(1)
+mail_surface_tool_names = mail_tool_names | {"submit_feedback"}
 
 def read_public(path):
     return Path(path).read_text(encoding="utf-8")
@@ -1072,8 +1073,8 @@ full_card_path = "web/public/.well-known/mcp.json"
 full_card_text = read_public(full_card_path)
 full_card = json.loads(full_card_text)
 full_tools = full_card.get("tools") or []
-if len(full_tools) != 57 or full_card.get("toolCount") != 57:
-    print(f"{full_card_path}: must list 57 tools", file=sys.stderr)
+if len(full_tools) != 58 or full_card.get("toolCount") != 58:
+    print(f"{full_card_path}: must list 58 tools", file=sys.stderr)
     sys.exit(1)
 if {tool.get("name") for tool in full_tools} != set(golden_tools):
     print(f"{full_card_path}: tool names must match the gateway tools/list contract", file=sys.stderr)
@@ -1112,11 +1113,11 @@ mail_card_path = "mail-web/public/.well-known/mcp.json"
 mail_card_text = read_public(mail_card_path)
 mail_card = json.loads(mail_card_text)
 mail_tools = mail_card.get("tools") or []
-if len(mail_tools) != 17 or mail_card.get("toolCount") != 17:
-    print(f"{mail_card_path}: must list 17 tools", file=sys.stderr)
+if len(mail_tools) != 18 or mail_card.get("toolCount") != 18:
+    print(f"{mail_card_path}: must list 18 tools", file=sys.stderr)
     sys.exit(1)
-if {tool.get("name") for tool in mail_tools} != mail_tool_names:
-    print(f"{mail_card_path}: tool names must match the 17 gateway mail tools", file=sys.stderr)
+if {tool.get("name") for tool in mail_tools} != mail_surface_tool_names:
+    print(f"{mail_card_path}: tool names must match the 18 gateway mail-only tools", file=sys.stderr)
     sys.exit(1)
 for tool in mail_tools:
     name = tool.get("name")
@@ -1170,7 +1171,7 @@ for needle in (
         sys.exit(1)
 
 mail_md = read_public("mail-web/public/mcp-email.md")
-missing_mail_md_tools = sorted(name for name in mail_tool_names if f"`{name}`" not in mail_md)
+missing_mail_md_tools = sorted(name for name in mail_surface_tool_names if f"`{name}`" not in mail_md)
 if missing_mail_md_tools:
     print(f"mail-web/public/mcp-email.md: missing tool reference entries: {missing_mail_md_tools}", file=sys.stderr)
     sys.exit(1)

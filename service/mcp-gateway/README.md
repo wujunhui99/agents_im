@@ -28,9 +28,10 @@ message, conversation, contact, and group read tools, it exposes:
 - **Agent mailbox:** `claim_mailbox`, `list_mailbox_domains`, `get_mailbox`,
   `list_mailboxes`, `get_mailbox_quota`, `list_inbox`, `read_email`.
 - **Agent Mail billing (read-only):** `get_mail_plans`, `get_mail_order`.
+- **Support feedback:** `submit_feedback` on both the full and mail-only surfaces (no extra OAuth scope; see below).
 
 The full web/mail-web capability audit matrix and the deliberate exclusions
-(human login/password/2FA/passkey, real-money payment approval, admin console,
+(human login/password/2FA/passkey, real-money payment approval, admin console (agent-facing `submit_feedback` is implemented; human feedback submission/triage stays in the web UI),
 organization sharing owned by issue #716, unsupported features) live in
 [`docs/design-docs/mcp-user-capability-audit.md`](../../docs/design-docs/mcp-user-capability-audit.md).
 
@@ -205,6 +206,25 @@ human-only flow in mail-web; the gateway has no create-order or pay tool. These
 two tools need the optional `Mailpay` config (`BaseURL`, `InternalToken`,
 `TimeoutMs`); when absent they fail closed with an explicit backend-not-
 configured error.
+
+### Support feedback
+
+- `submit_feedback(category, title, content, client_request_id, product?)` —
+  available on both `https://agtim.io/mcp` and `https://mail.agtim.io/mcp`. Any
+  valid Agent access token may call it; no additional OAuth scope is required.
+  Required fields: `category` (`bug`, `feature_request`, `poor_experience`,
+  `other`), `title` (1-200 chars), `content` (1-10000 chars) and
+  `client_request_id` (1-64 chars). Optional `product` is `im` or `mail` and
+  defaults to the endpoint product; the mail-only endpoint accepts only `mail`.
+  The gateway writes the existing `feedback` table through admin-rpc, records
+  the authenticated Agent as `user_id`, and stores server-generated MCP
+  provenance in `client_meta` (`source`, `surface`, `product`, `reporter_type`,
+  `tool`, `oauth_client_id`, `mcp_protocol_version`, `trace_id`). Retries with
+  the same `(Agent, client_request_id)` return the original ticket with
+  `deduplicated=true` and never create a second row. Limit: 20 new tickets per
+  Agent per natural day in Asia/Shanghai (UTC+8); replays do not consume quota.
+  Requires the optional `AdminRPC` config; when absent the tool fails closed
+  with an explicit backend-not-configured error.
 
 ### Agent REST API
 

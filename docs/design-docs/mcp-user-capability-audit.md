@@ -1,6 +1,6 @@
 # MCP User Capability Parity Audit (issue #715)
 
-Status: Implemented (issue #715, 2026-12-30)
+Status: Implemented (issue #715, 2026-12-30). Update 2026-12-31: issue #774 added the agent-facing `submit_feedback` support tool; human feedback submission and admin triage stay outside MCP.
 
 Scope: audit every user-facing capability of the Agents IM web app (`web/`) and
 Agent Mail web app (`mail-web/`) against the MCP tools and the Agent REST API
@@ -98,7 +98,7 @@ in the human mail-web BFF.
 | Message recall/delete | none in web UI | none | No user-facing recall/delete endpoint/RPC exists | **Not backend-supported** — excluded. |
 | Notifications / notification settings | none (only unread counters in conversation state) | unread counts via `pull_messages` / `get_conversation_seqs` | No notification service/table/API | **Not backend-supported** — only unread state is covered. |
 | Moments / social posts / feed | none | none | No service/table/API exists | **Not backend-supported** — excluded. |
-| Feedback submission | `FeedbackPage`, `api/feedback.ts` (`POST /api/feedback`, optional image attachments via media upload) | none | api-gateway msg BFF → admin-rpc `CreateFeedback` | **Intentionally excluded** — human support/triage workflow; endpoint uses browser session auth and feeds admin console; no agent scope was added in #715. |
+| Feedback submission | `FeedbackPage`, `api/feedback.ts` (`POST /api/feedback`, optional image attachments via media upload) | `submit_feedback` on both MCP surfaces (issue #774) | api-gateway msg BFF → admin-rpc `CreateFeedback`; MCP gateway → admin-rpc `CreateFeedback` | **Implemented for Agents** — write-only agent bug/suggestion submission into the existing feedback queue with MCP provenance, durable `(user_id, client_request_id)` idempotency, 20/Agent/natural-day (Asia/Shanghai) quota, and no additional OAuth scope. Human submission/triage remains in the web UI/admin console. |
 | Credit balance / ledger / top-up | `MePage`, `CreditLedgerPage`, `api/credit.ts`, `api/payments.ts` | none | credit service + human payment providers | **Intentionally excluded** — human wallet and real-money payment approval; Agents must not top up/spend money. |
 | Organizations management + mail sharing | `OrganizationsPage`, `api/organizations.ts` | none | organizations in social-rpc + api-gateway; mail sharing owned by #716 | **Out of scope / deferred** — parallel issue #716 owns organization and mailbox-sharing schema/UI/MCP files; no org tools added here. |
 | Admin console (users/feedback/config/secrets) | `AdminConsole` | none | admin-only BFF/RPC | **Intentionally excluded** — admin human-only session surface. |

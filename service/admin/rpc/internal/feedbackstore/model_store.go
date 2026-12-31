@@ -32,6 +32,13 @@ func (s *ModelStore) CreateFeedback(ctx context.Context, feedback domain.Feedbac
 	return s.feedback.CreateFeedback(ctx, feedback)
 }
 
+func (s *ModelStore) CreateFeedbackIdempotent(ctx context.Context, feedback domain.Feedback, quota Quota) (domain.Feedback, bool, error) {
+	return s.feedback.CreateFeedbackIdempotent(ctx, feedback, model.FeedbackQuota{
+		Max:   quota.Max,
+		Since: quota.Since,
+	})
+}
+
 func (s *ModelStore) ListFeedback(ctx context.Context, filter ListFilter) ([]domain.Feedback, error) {
 	return s.feedback.ListFeedback(ctx, model.FeedbackListFilter{
 		Status: filter.Status,

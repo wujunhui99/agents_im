@@ -1136,6 +1136,18 @@ function renderFeedback({
             <dd><code>{selectedFeedback.userId}</code></dd>
             <dt>Created</dt>
             <dd>{selectedFeedback.createdAt}</dd>
+            {feedbackMcpSourceLabel(selectedFeedback.clientMeta) ? (
+              <>
+                <dt>来源</dt>
+                <dd>{feedbackMcpSourceLabel(selectedFeedback.clientMeta)}</dd>
+                {typeof selectedFeedback.clientMeta?.trace_id === 'string' && selectedFeedback.clientMeta.trace_id ? (
+                  <>
+                    <dt>Trace ID</dt>
+                    <dd><code>{selectedFeedback.clientMeta.trace_id}</code></dd>
+                  </>
+                ) : null}
+              </>
+            ) : null}
             {selectedFeedback.contact ? (
               <>
                 <dt>Contact</dt>
@@ -1207,6 +1219,16 @@ function FeedbackAttachmentsPanel({
       </div>
     </section>
   );
+}
+
+function feedbackMcpSourceLabel(meta: Record<string, unknown> | undefined): string {
+  if (meta?.source !== 'mcp') {
+    return '';
+  }
+  const product = meta.product === 'mail' ? 'Agent Mail' : meta.product === 'im' ? 'Agents IM' : '';
+  const surface = meta.surface === 'mail' ? 'mail endpoint' : meta.surface === 'im' ? 'im endpoint' : '';
+  const parts = ['MCP', product, surface].filter(Boolean);
+  return parts.length > 0 ? parts.join(' · ') : 'MCP';
 }
 
 function feedbackAttachmentsFromMeta(meta: Record<string, unknown> | undefined): FeedbackAttachment[] {

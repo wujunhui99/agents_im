@@ -33,6 +33,12 @@ IdentityRPC:
     - identity-rpc:9090
   Timeout: 5000
 
+# Feedback owner (admin-rpc): submit_feedback writes into the existing feedback
+# queue. Optional; when omitted the tool fails closed.
+AdminRPC:
+  Target: dns:///admin-rpc:9097
+  Timeout: 5000
+
 # Media owner (resource-rpc): media upload intents, completion and download URLs.
 ResourceRPC:
   Target: dns:///resource-rpc:9096
