@@ -115,7 +115,7 @@ func (b *billingMailBackend) GetMailPlans(ctx context.Context) (*MailPlans, erro
 		return nil, apperror.Internal("mail billing backend is not configured")
 	}
 	var out MailPlans
-	if err := b.client.do(ctx, http.MethodGet, "/internal/catalog", &out); err != nil {
+	if err := b.client.do(ctx, http.MethodGet, "/internal/mailpay/catalog", &out); err != nil {
 		return nil, err
 	}
 	if out.Providers == nil {
@@ -135,7 +135,7 @@ func (b *billingMailBackend) GetMailOrder(ctx context.Context, orderID, agentID,
 	var out struct {
 		Order *mailpayOrderPayload `json:"order"`
 	}
-	if err := b.client.do(ctx, http.MethodGet, "/internal/orders/"+url.PathEscape(orderID), &out); err != nil {
+	if err := b.client.do(ctx, http.MethodGet, "/internal/mailpay/orders/"+url.PathEscape(orderID), &out); err != nil {
 		return nil, err
 	}
 	order := out.Order

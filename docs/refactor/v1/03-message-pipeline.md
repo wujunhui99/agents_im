@@ -6,7 +6,7 @@
 >
 > 阅读基础：`open-im-server/` 已 clone 在 `/Users/junhui/code/project/agents_im/open-im-server/`。
 >
-> **路径约定**：本文 `internal/rpc/msg/...`、`internal/msgtransfer/...`、`internal/push/...`、`internal/msggateway/...` 均指 **OpenIM 仓库**源码路径（参考用）；`internal/outboxpublisher/`、`internal/transfer/`、`internal/repository/postgres_outbox.go` 等指 **agents_im 当前**真实位置（§9 B3 退役）。按 00-decisions **D10**，agents_im 重构后剩余的 messaging / presence / idgen / observability 等基础设施位于 `pkg/<name>/`；msg-rpc / transfer / push / gateway 业务代码位于 `service/<svc>/internal/...`。
+> **路径约定**：本文 `internal/rpc/msg/...`、`internal/msgtransfer/...`、`internal/push/...`、`internal/msggateway/...` 均指 **OpenIM 仓库**源码路径（参考用）；`internal/outboxpublisher/`、`internal/transfer/`、`internal/repository/postgres_outbox.go` 等指 **agents_im 当前**真实位置（§9 B3 退役）。按 00-decisions **D10**，agents_im 重构后剩余的 messaging / presence / idgen / observability 等基础设施位于 `pkg/<name>/`；messages / transfer / push / gateway 业务代码位于 `service/<svc>/internal/...`。
 
 ---
 
@@ -14,13 +14,13 @@
 
 | 决策                                         | 选择                                              | 来源 |
 |----------------------------------------------|---------------------------------------------------|------|
-| msg-rpc 是否同步写 PG / 同 tx 写 outbox       | **否**。msg-rpc 只 `producer.SendMessage()` 发 Kafka | OpenIM `internal/rpc/msg/send.go:81` |
+| messages 是否同步写 PG / 同 tx 写 outbox       | **否**。messages 只 `producer.SendMessage()` 发 Kafka | OpenIM `internal/rpc/msg/send.go:81` |
 | seq 在哪里分配                                | **msgtransfer**，通过 `seqConversation.Malloc(ctx, convID, len(msgs))`（Redis 原子 INCR） | OpenIM `pkg/common/storage/controller/msg_transfer.go:210` |
 | 持久化路径                                   | msgtransfer 写 Redis cache → 发 toMongo topic → toMongo consumer 批量入 MongoDB | OpenIM `internal/msgtransfer/online_history_msg_handler.go:318` |
 | 是否引入 outbox                              | **不引入**。Kafka 是事实源 + 顺序保证             | 见 §3 |
 | push 路由模型                                | **广播**到所有 gateway 实例（service discovery），每个 gateway 查本地连接表 | OpenIM `internal/push/onlinepusher.go:70` |
 | 离线 push                                    | 二段式：push 消费 toPush，online 失败的 user 再 produce 到 toOfflinePush；独立 consumer 调 FCM/APNs/Getui/JPush | OpenIM `internal/push/push.go:80~135` |
-| Kafka topics                                 | `toRedis`（msg-rpc→transfer）、`toMongo`（transfer→transfer）、`toPush`（transfer→push）、`toOfflinePush`（push→push） | OpenIM `config/kafka.yml` |
+| Kafka topics                                 | `toRedis`（messages→transfer）、`toMongo`（transfer→transfer）、`toPush`（transfer→push）、`toOfflinePush`（push→push） | OpenIM `config/kafka.yml` |
 
 ---
 
@@ -28,19 +28,19 @@
 
 本文是**传输链路设计**；消息域同时是顶层 `internal/` 退役的**最后一公里**（见 [`progress/02-microservices.md`](./progress/02-microservices.md) §全局收尾）。链路改造与去 internal 在同一批 PR 内做，遵循 [`refactor-domain-to-service` skill] 的 goctl + BFF 主线：
 
-- **数据层退役**：msg-rpc 走 **goctl model**（`service/msg/rpc/internal/model`，对 `messages` / `conversations` 表），删掉对 `internal/repository` 的依赖；复合主键表先加自增代理 PK 再 `goctl model pg`，事务边界留在 Logic。
-- **跨域数据上移 BFF**：msg-rpc 只返回自有字段；发送者昵称/头像等跨域字段由 `service/msg/api`(BFF) 聚合 user-rpc（批量接口防 N+1），**rpc 之间不互调**。
+- **数据层退役**：messages 走 **goctl model**（`service/messages/internal/model`，对 `messages` / `conversations` 表），删掉对 `internal/repository` 的依赖；复合主键表先加自增代理 PK 再 `goctl model pg`，事务边界留在 Logic。
+- **跨域数据上移 BFF**：messages 只返回自有字段；发送者昵称/头像等跨域字段由 `service/msg/api`(BFF) 聚合 user-rpc（批量接口防 N+1），**rpc 之间不互调**。
 - **keystone 解锁**：`internal/rpcgen/message` 当前 in-process 构造几乎所有域的 `*Logic`（groups/friends/user/...）。这些域的旧 `internal/logic` 代码**必须等 message 迁移完成才能删**——message 是删空 `internal/` 的前置。
-- **RPC 面**：msg-rpc 承担消息域全部 RPC（MVP 10 个，见 [`07-message-rpc-redesign.md`](./07-message-rpc-redesign.md)），本文聚焦其中 `SendMessage` 的「只发 Kafka」改造（封装为 `MsgToMQ`）与下行 push 链路。
+- **RPC 面**：messages 承担消息域全部 RPC（MVP 10 个，见 [`07-message-rpc-redesign.md`](./07-message-rpc-redesign.md)），本文聚焦其中 `SendMessage` 的「只发 Kafka」改造（封装为 `MsgToMQ`）与下行 push 链路。
 - **net-new 部署单元**：`push` 是新可部署单元，需按 skill「配套改动清单」把 binary 串进 Dockerfile / drone-build / deploy-k3s / detect-deploy / deployments+services / kustomization / verify 全链。
-- **实施顺序：先 07 后 03**——本文链路依赖 msg/rpc 的接口面与 `SendMessage → MsgToMQ` 改造（[`07`](./07-message-rpc-redesign.md) §3.1/§4.2），故先定 msg-rpc 边界再接链路。
+- **实施顺序：先 07 后 03**——本文链路依赖 msg/rpc 的接口面与 `SendMessage → MsgToMQ` 改造（[`07`](./07-message-rpc-redesign.md) §3.1/§4.2），故先定 messages 边界再接链路。
 
 **当前 → 目标 命名映射**（现仓库仍是旧名，target 名与本文/用户口径一致）：
 
 | 现状（repo）                       | 目标（本文）                        | 变化 |
 |-----------------------------------|-------------------------------------|------|
 | `service/gateway-ws`              | `service/msggateway`                | 改名 + 砍业务依赖（纯连接层）|
-| `service/message-api` + monolith  | `service/msg/api` + `service/msg/rpc` | api 转纯/聚合 BFF；rpc 从 monolith 抽出 + goctl 数据层 |
+| `service/message-api` + monolith  | `service/msg/api` + `service/messages` | api 转纯/聚合 BFF；rpc 从 monolith 抽出 + goctl 数据层 |
 | `service/message-transfer`        | `service/msgtransfer`               | 改名 + batcher / Redis seq Malloc |
 | （无）                             | `service/push`                      | 新建可部署单元 |
 | `internal/outboxpublisher` 等      | 删除                                | §9 B3（灰度稳定后退役）|
@@ -62,13 +62,13 @@
 │ - WebSocket 长连接 + auth/heartbeat      │
 │ - 注册 gRPC server (msggateway.MsgGateway)│
 │ - 本地 connection manager（不入 Redis） │
-│ - 上行消息 → 调 msg-rpc gRPC SendMsg     │
+│ - 上行消息 → 调 messages gRPC SendMsg     │
 │ - 下行 push: 由其它服务调本机 gRPC      │
 └────┬────────────────────────────────────┘
      │ gRPC SendMsg
      ▼
 ┌─────────────────────────────────────────┐
-│ msg-rpc (openim-rpc-msg)                 │
+│ messages (openim-rpc-msg)                 │
 │ SendMsg = MsgToMQ(convKey, msg)         │
 │   │                                      │
 │   └─ producer.SendMessage(key=convID,    │
@@ -129,7 +129,7 @@
 
 ### 1.1 关键设计要点
 
-#### (a) msg-rpc 完全无状态
+#### (a) messages 完全无状态
 `internal/rpc/msg/send.go:81` `sendMsgGroupChat`：
 
 ```go
@@ -256,12 +256,12 @@ msgtransfer step 3 把 message 写 Redis cache（`msgCache.SetMessageBySeqs`）�
                       │ - ws conn + auth     │
                       │ - 注册 gRPC server   │
                       │   GatewayService     │
-                      │ - 上行 → msg-rpc      │
+                      │ - 上行 → messages      │
                       └────────┬─────────────┘
                                │ gRPC SendMessage
                                ▼
                       ┌──────────────────────┐
-                      │  msg-rpc             │
+                      │  messages             │
                       │  SendMessage =       │
                       │  producer.Publish    │
                       │    (key=convID)      │
@@ -320,8 +320,8 @@ msgtransfer step 3 把 message 写 Redis cache（`msgCache.SetMessageBySeqs`）�
 | 进程（Makefile 服务名） | main 包路径               | 主要职责                                                |
 |-------------------|---------------------------|--------------------------------------------------------|
 | `msggateway`      | `service/msggateway`      | WebSocket 长连接 + 注册 gRPC GatewayService            |
-| `msg-api`         | `service/msg/api`         | HTTP 入口（mobile / web）→ 调 msg-rpc gRPC          |
-| `msg-rpc`         | `service/msg/rpc`         | 仅 publish 到 `msg.toTransfer.v1`，**不写 DB**          |
+| `msg-api`         | `service/msg/api`         | HTTP 入口（mobile / web）→ 调 messages gRPC          |
+| `messages`         | `service/messages`         | 仅 publish 到 `msg.toTransfer.v1`，**不写 DB**          |
 | `msgtransfer`     | `service/msgtransfer`     | 消费 toTransfer：Redis seq/cache + produce toPostgres/toPush；消费 toPostgres：批量入 PG |
 | `push`            | `service/push`            | 消费 toPush：online 广播 + offline produce；消费 toOfflinePush：第三方推送 |
 | ~~outbox-publisher~~ | ~~删除~~              | ~~不再需要~~                                            |
@@ -330,7 +330,7 @@ msgtransfer step 3 把 message 写 Redis cache（`msgCache.SetMessageBySeqs`）�
 
 | Topic                  | Producer         | Consumer        | Partition Key     | 用途              |
 |------------------------|------------------|-----------------|-------------------|-------------------|
-| `msg.toTransfer.v1`    | msg-rpc          | msgtransfer    | conversation_id   | 入口流，保证会话顺序 |
+| `msg.toTransfer.v1`    | messages          | msgtransfer    | conversation_id   | 入口流，保证会话顺序 |
 | `msg.toPostgres.v1`    | msgtransfer     | msgtransfer    | conversation_id   | 批量入 PG 归档     |
 | `msg.toPush.v1`        | msgtransfer     | push            | user_id（或 convID） | 推送 fan-out      |
 | `msg.toOfflinePush.v1` | push             | push            | user_id           | 二段式离线推送     |
@@ -369,7 +369,7 @@ Kafka producer 配置：
 
 ---
 
-## 4. msg-rpc 的精简
+## 4. messages 的精简
 
 ### 4.1 当前职责（重构前）
 `internal/logic/message/`、`internal/repository/postgres_message.go` 现在做了：
@@ -515,19 +515,19 @@ func (o *OfflineHandler) HandleMsg2OfflinePush(ctx, data) {
 ### 7.2 重构后
 msggateway 只持有：
 - WebSocket 连接管理（complaint to OpenIM `client.go`、`ws_server.go`）；
-- 三个 gRPC client：msg-rpc、user-rpc、auth-rpc（JWT 解析也行直接库）；
+- 三个 gRPC client：messages、user-rpc、auth-rpc（JWT 解析也行直接库）；
 - 一个 gRPC server：`GatewayService.BatchPushOneMsg` 给 push 服务调用。
 
 command 路由：
-- `send_message` → 调 msg-rpc gRPC SendMessage；
-- `pull_messages` → 调 msg-rpc gRPC PullMessages；
-- `mark_conversation_read` → 调 msg-rpc gRPC MarkRead；
-- `get_conversation_seqs` → 调 msg-rpc gRPC GetMaxSeqs；
+- `send_message` → 调 messages gRPC SendMessage；
+- `pull_messages` → 调 messages gRPC PullMessages；
+- `mark_conversation_read` → 调 messages gRPC MarkRead；
+- `get_conversation_seqs` → 调 messages gRPC GetMaxSeqs；
 - `heartbeat` → 本地刷新 last-seen。
 
-**上行 ACK 是同步透传**（用户强调的「收到即回已发送」）：gateway 的 `send_message` handler 同步调 msg-rpc `SendMessage`，把返回的 `SendMsgResp{server_msg_id, client_msg_id, send_time}`（**无 seq**）原样回写 websocket，即客户端看到的「已发送」状态。gateway 本身**不碰 DB、不分配 seq、不做业务校验**（业务校验在 msg-rpc，对齐 OpenIM `msggateway/message_handler.go:GrpcHandler.SendMessage`——它只 `Unmarshal → 调 MsgClient.SendMsg → Marshal 回写`）。该 ACK 只代表「Kafka 已接受」，**不代表持久化、不代表已分配 seq**；seq 与「送达对端」由后续 push event 异步带回（§4.3、§10）。
+**上行 ACK 是同步透传**（用户强调的「收到即回已发送」）：gateway 的 `send_message` handler 同步调 messages `SendMessage`，把返回的 `SendMsgResp{server_msg_id, client_msg_id, send_time}`（**无 seq**）原样回写 websocket，即客户端看到的「已发送」状态。gateway 本身**不碰 DB、不分配 seq、不做业务校验**（业务校验在 messages，对齐 OpenIM `msggateway/message_handler.go:GrpcHandler.SendMessage`——它只 `Unmarshal → 调 MsgClient.SendMsg → Marshal 回写`）。该 ACK 只代表「Kafka 已接受」，**不代表持久化、不代表已分配 seq**；seq 与「送达对端」由后续 push event 异步带回（§4.3、§10）。
 
-msg-rpc 拿到读类请求（pull / seqs / mark_read）后，**仍然走 Redis 优先 + PG 兜底**，不需要新走 Kafka。Kafka 只是写路径。
+messages 拿到读类请求（pull / seqs / mark_read）后，**仍然走 Redis 优先 + PG 兜底**，不需要新走 Kafka。Kafka 只是写路径。
 
 ### 7.3 不要 presence Redis 写
 OpenIM 的 msggateway 本地维护 `userMap`（`user_map.go`），不依赖 Redis 保存 connection。online status 通过周期心跳推到 user-service 做记录（`internal/msggateway/online.go`）。
@@ -552,7 +552,7 @@ OpenIM 的 msggateway 本地维护 `userMap`（`user_map.go`），不依赖 Redi
 
 | 故障                          | 行为                                            |
 |-------------------------------|------------------------------------------------|
-| msg-rpc 进程挂                | Kubernetes 重启；新请求转移到其它副本           |
+| messages 进程挂                | Kubernetes 重启；新请求转移到其它副本           |
 | Kafka broker 全挂             | SendMessage 失败（acks=all）；客户端看到错误重试 |
 | msgtransfer 进程挂           | Kafka offset 没 commit，重启后从上次位置继续；Redis cache 已写的会重复写（幂等：HSET 覆盖） |
 | Redis 主挂                    | 灾难；需要 Sentinel/Cluster 切主                |
@@ -562,7 +562,7 @@ OpenIM 的 msggateway 本地维护 `userMap`（`user_map.go`），不依赖 Redi
 
 ### 8.3 幂等
 - client_msg_id 在 Redis dedup key（7d TTL）；
-- server_msg_id（Snowflake）在 msg-rpc 生成，保证全局唯一；
+- server_msg_id（Snowflake）在 messages 生成，保证全局唯一；
 - push 重发对客户端是 by-design 可接受（客户端按 server_msg_id 去重）；
 - offline push 重发要看第三方通道，FCM 自带 message_id 去重。
 
@@ -570,9 +570,9 @@ OpenIM 的 msggateway 本地维护 `userMap`（`user_map.go`），不依赖 Redi
 
 ## 9. 分阶段实施（2026-06-10 重排版，Issue #462）
 
-> 按仓库当前进度重排：msg-rpc（#458 PR1）/ msg-api（#457 PR2）已 additive 上线且**行为对齐旧实现**（SendMessage 仍同步写 PG + outbox，ACK 带 seq）。与原版 Phase 0~6 的两个关键差异：
+> 按仓库当前进度重排：messages（#458 PR1）/ msg-api（#457 PR2）已 additive 上线且**行为对齐旧实现**（SendMessage 仍同步写 PG + outbox，ACK 带 seq）。与原版 Phase 0~6 的两个关键差异：
 >
-> 1. **gateway 切 gRPC 提前到 Kafka 化之前**（A3）。原版把 gateway 放最后，前提是 msg-rpc 一上来就只发 Kafka；现在 msg-rpc 行为对齐旧实现，提前切对客户端零感知，且提前解锁 keystone（删 `internal/` 消息域，§0.1）。
+> 1. **gateway 切 gRPC 提前到 Kafka 化之前**（A3）。原版把 gateway 放最后，前提是 messages 一上来就只发 Kafka；现在 messages 行为对齐旧实现，提前切对客户端零感知，且提前解锁 keystone（删 `internal/` 消息域，§0.1）。
 > 2. **outbox 从「Phase 0 先删」改为「B3 最后删」**。`outbox → outboxpublisher → Kafka → message-transfer` 是当前活路径，先删会断链；必须等新链路灰度稳定后退役。
 >
 > 每个编号 ≈ 一个 Issue/PR。依赖：A1→A2，A3→A4，B0/B1→B2→B3，C1→C2→C3；阶段 A 与 B0/B1 可并行，C1 可与阶段 B 并行，阶段 D 在 B3 后解锁。
@@ -581,21 +581,21 @@ OpenIM 的 msggateway 本地维护 `userMap`（`user_map.go`），不依赖 Redi
 
 | 步骤 | 内容 | 备注 |
 |------|------|------|
-| ~~A1+A2~~（#463，✅ 已合并执行） | msg-api 承接 message-api **全部** HTTP 职责并切流退休：ai-hosting 加 2 个 RPC 落 **msg-rpc**（非 agent 域——勘探发现 web 走 REST 发消息，AI 托管触发钩子必须随 message-api 退役迁入 msg-rpc SendMessage，hosting runtime 反正已在，注明待 B1 迁 msgtransfer / agent 域 rpc）；feedback 落 admin-rpc CreateFeedback；ingress `/messages` + `/conversations` + `/api/feedback` → msg-api:8090；删 `service/message-api` + dormant `internal/rpcgen/message` + `internal/handler` + `internal/logic/message` | 回滚 = ingress 切回（需先 revert 删除）；AI 触发语义对齐原进程内钩子（含 dedup 触发、错误只记日志） |
-| A3（✅ #492） | gateway-ws 4 个 ws command（send_message / pull_messages / mark_conversation_read / get_conversation_seqs）改调 msg-rpc gRPC，删 in-process 接线；随本 PR 改名 `service/msggateway` | ACK 语义不变（msg-rpc 仍同步写 PG 返回 seq），客户端零感知。**落地**：ws server 迁 `service/msggateway/internal/ws`、推送契约迁 `pkg/gateway`（msgtransfer 共用）；send 后 gateway 不再本地 fanout（message_received 含 sender seq 回填均由 msgtransfer 下发）；ws 集成测试迁包内 fakeBackend 接线；single-machine e2e 去 ws leg；删 `internal/servicecontext/gateway` |
-| A4 | ✅(部分,#341) `internal/servicecontext/message` 重定位出 internal→`service/msg/rpc/internal/aihosting`；**待** 删 `internal/logic` 消息域剩余（messagelogic 等）+ `internal/repository` 消息部分 | keystone 解锁；删空顶层 `internal/` 的前置；aihosting 的 AI 托管 runtime 仍消费 `internal/logic`/`repository`，剩余删除需与触发点迁移（B1，agent AG-2/AG-3）协同 |
+| ~~A1+A2~~（#463，✅ 已合并执行） | msg-api 承接 message-api **全部** HTTP 职责并切流退休：ai-hosting 加 2 个 RPC 落 **messages**（非 agent 域——勘探发现 web 走 REST 发消息，AI 托管触发钩子必须随 message-api 退役迁入 messages SendMessage，hosting runtime 反正已在，注明待 B1 迁 msgtransfer / agent 域 rpc）；feedback 落 admin CreateFeedback；ingress `/messages` + `/conversations` + `/api/feedback` → msg-api:8090；删 `service/message-api` + dormant `internal/rpcgen/message` + `internal/handler` + `internal/logic/message` | 回滚 = ingress 切回（需先 revert 删除）；AI 触发语义对齐原进程内钩子（含 dedup 触发、错误只记日志） |
+| A3（✅ #492） | gateway-ws 4 个 ws command（send_message / pull_messages / mark_conversation_read / get_conversation_seqs）改调 messages gRPC，删 in-process 接线；随本 PR 改名 `service/msggateway` | ACK 语义不变（messages 仍同步写 PG 返回 seq），客户端零感知。**落地**：ws server 迁 `service/msggateway/internal/ws`、推送契约迁 `pkg/gateway`（msgtransfer 共用）；send 后 gateway 不再本地 fanout（message_received 含 sender seq 回填均由 msgtransfer 下发）；ws 集成测试迁包内 fakeBackend 接线；single-machine e2e 去 ws leg；删 `internal/servicecontext/gateway` |
+| A4 | ✅(部分,#341) `internal/servicecontext/message` 重定位出 internal→`service/messages/internal/aihosting`；**待** 删 `internal/logic` 消息域剩余（messagelogic 等）+ `internal/repository` 消息部分 | keystone 解锁；删空顶层 `internal/` 的前置；aihosting 的 AI 托管 runtime 仍消费 `internal/logic`/`repository`，剩余删除需与触发点迁移（B1，agent AG-2/AG-3）协同 |
 
-阶段 A 完成后链路：client → msggateway / msg-api → msg-rpc（gRPC）→ PG + outbox → publisher → Kafka → transfer → gateway HTTP。**单轨**，后续改写路径只动 msg-rpc / transfer 两处（internal 消息域残留 = gateway-ws in-process + AI 托管 runtime）。
+阶段 A 完成后链路：client → msggateway / msg-api → messages（gRPC）→ PG + outbox → publisher → Kafka → transfer → gateway HTTP。**单轨**，后续改写路径只动 messages / transfer 两处（internal 消息域残留 = gateway-ws in-process + AI 托管 runtime）。
 
 ### 阶段 B：写路径 Kafka 化（原 Phase 0+1+2，核心风险区）
 
 | 步骤 | 内容 | 备注 |
 |------|------|------|
 | B0（✅ #470 落地，按单节点现实裁剪） | Redis HA（Sentinel / Cluster）+ Redpanda acks=all 实测（p99 < 50ms，§12.1） | **硬前置**：seq 仲裁者迁 Redis 后，Redis 单点挂 = 全链路停摆（§11）。可与阶段 A 并行。**落地偏差**：生产是单物理节点 k3s（4C/8G），Sentinel/3-broker 与应用同故障域、无真实容错价值且内存不允许——Redpanda 单 broker（`deploy/k8s/middleware/redpanda.yaml`，--memory 400M，非 dev 模式保 fsync）、Redis 维持单实例 AOF；seq 抗 Redis 丢失靠 B1 的"Redis miss 时从 PG max(seq) 初始化"+ 唯一约束告警兜底。选型/延迟实测数据见 Issue #470 |
-| B1（✅ #474 落地） | msgtransfer 新消费链路（additive、dormant）：batcher（500/50/100ms，conv hash 分片，§5.1）+ Redis seq Malloc + msgCache + toPostgres consumer 批量写 PG，消费 `msg.toTransfer.v1`（此时无人生产）；categorize 内含 Agent trigger（produce `agent.trigger.v1`，§10 / 文档 04 §4.2）；随本 PR 改名 `service/msgtransfer` | 复刻 additive 模式：先建下游，零流量零风险。**落地偏差**：(1) batcher 用 poll-batch barrier（按 conv 分组并行处理一个拉取批、全部完成才 commit offsets，franz-go 手动提交）替代 OpenIM 自由流 batcher——单实例低流量等价，at-least-once 重放靠 Redis dedup 收敛（链路集成测试覆盖）；(2) `agent.trigger.v1` 对每条 storage 消息无条件 produce，hosting/recursion 判定留在消费方（B2 落 msg-rpc runtime，与现 fireMessageCreatedHook 语义对齐）——后续口径已定稿 D15：前移到 transfer 的只有零依赖轻判，hosting 终判永远留 agent-rpc 消费端；(3) **新链路 push fanout 始终含 sender**（ACK 无 seq 后 sender 靠自己的 message_received 回填占位，§4.2）；(4) toPush 经 `KafkaPushConsumer` 适配现有 transfer.Worker + gateway HTTP dispatcher（C2 才拆 push 服务）；(5) seq 计数器 Redis miss 时从 PG max(messages.seq) 播种，(conversation_id,seq) 唯一冲突 = seq 回退告警（persist consumer 日志含恢复指引），不静默吞 |
-| B2（✅ #479 落地） | msg-rpc SendMessage 加 feature flag `MSG_DIRECT_KAFKA`：MsgToMQ 只发 Kafka、不写 PG、ACK 去 seq；前端 SDK 以 client_msg_id 占位渲染（§4.2 / §7.2） | **唯一契约破坏点**，集中在一个 PR（后端+前端，PR #483）；flag 切回 = 秒级回滚。**落地偏差**：(1) flag 读 yaml `Kafka.Enabled`，env `MSG_DIRECT_KAFKA` 优先覆盖（秒级回滚开关）；(2) Kafka 模式下 AI 写回经 `AgentResponseSender` 注入本进程 SendMessage（防 PG/Redis 双 seq 分裂），`agent.trigger.v1` consumer 在 msg-rpc 内回流 AgentHook（04 落地前的过渡）；(3) 前端 authoritativeSeq 区分 seq=0 占位与权威 seq，防误判已读 |
-| B3a（✅ #484 切流） | prod 开 `MSG_DIRECT_KAFKA`（`deploy/k8s/etc/msg-rpc.yaml` Kafka.Enabled=true）→ 冒烟 + 观察（consumer lag / seq 连续性 / PG 异步写延迟） | 回滚 = deployment 加 env `MSG_DIRECT_KAFKA=false` 或 revert |
-| B3b（✅ #494） | 观察稳定后退役旧路径：删 `internal/outboxpublisher/`、`internal/transfer/outbox_consumer.go`、`internal/repository/{message_outbox_repository,postgres_outbox}.go`、msg-rpc 内 PG 写与 seq 分配代码；更新 ARCHITECTURE.md "Message Pipeline" | **落地**：Kafka 成唯一写链路（msg-rpc / msgtransfer 缺 brokers 启动失败，MSG_DIRECT_KAFKA=false 显式拒绝）；msgtransfer legacy worker 整体退役（chain 自带 pushWorker，Consumer 配置块从 yaml 移除）；monolith messagelogic/repo 的 outbox 写一并删除（A3 后无生产调用方）；本地 dev 补 redpanda（docker-compose + dev-up，KAFKA_BROKERS 默认 localhost:19092）；`message_outbox` 表**不 DROP**，保留 90 天观察（§11）后另行 migration。前置 A3 已落地（#492）；A4（删 internal 消息域剩余）不阻塞本步——outbox 写入点已随本 PR 摘除 |
+| B1（✅ #474 落地） | msgtransfer 新消费链路（additive、dormant）：batcher（500/50/100ms，conv hash 分片，§5.1）+ Redis seq Malloc + msgCache + toPostgres consumer 批量写 PG，消费 `msg.toTransfer.v1`（此时无人生产）；categorize 内含 Agent trigger（produce `agent.trigger.v1`，§10 / 文档 04 §4.2）；随本 PR 改名 `service/msgtransfer` | 复刻 additive 模式：先建下游，零流量零风险。**落地偏差**：(1) batcher 用 poll-batch barrier（按 conv 分组并行处理一个拉取批、全部完成才 commit offsets，franz-go 手动提交）替代 OpenIM 自由流 batcher——单实例低流量等价，at-least-once 重放靠 Redis dedup 收敛（链路集成测试覆盖）；(2) `agent.trigger.v1` 对每条 storage 消息无条件 produce，hosting/recursion 判定留在消费方（B2 落 messages runtime，与现 fireMessageCreatedHook 语义对齐）——后续口径已定稿 D15：前移到 transfer 的只有零依赖轻判，hosting 终判永远留 agent-rpc 消费端；(3) **新链路 push fanout 始终含 sender**（ACK 无 seq 后 sender 靠自己的 message_received 回填占位，§4.2）；(4) toPush 经 `KafkaPushConsumer` 适配现有 transfer.Worker + gateway HTTP dispatcher（C2 才拆 push 服务）；(5) seq 计数器 Redis miss 时从 PG max(messages.seq) 播种，(conversation_id,seq) 唯一冲突 = seq 回退告警（persist consumer 日志含恢复指引），不静默吞 |
+| B2（✅ #479 落地） | messages SendMessage 加 feature flag `MSG_DIRECT_KAFKA`：MsgToMQ 只发 Kafka、不写 PG、ACK 去 seq；前端 SDK 以 client_msg_id 占位渲染（§4.2 / §7.2） | **唯一契约破坏点**，集中在一个 PR（后端+前端，PR #483）；flag 切回 = 秒级回滚。**落地偏差**：(1) flag 读 yaml `Kafka.Enabled`，env `MSG_DIRECT_KAFKA` 优先覆盖（秒级回滚开关）；(2) Kafka 模式下 AI 写回经 `AgentResponseSender` 注入本进程 SendMessage（防 PG/Redis 双 seq 分裂），`agent.trigger.v1` consumer 在 messages 内回流 AgentHook（04 落地前的过渡）；(3) 前端 authoritativeSeq 区分 seq=0 占位与权威 seq，防误判已读 |
+| B3a（✅ #484 切流） | prod 开 `MSG_DIRECT_KAFKA`（`deploy/k8s/etc/messages.yaml` Kafka.Enabled=true）→ 冒烟 + 观察（consumer lag / seq 连续性 / PG 异步写延迟） | 回滚 = deployment 加 env `MSG_DIRECT_KAFKA=false` 或 revert |
+| B3b（✅ #494） | 观察稳定后退役旧路径：删 `internal/outboxpublisher/`、`internal/transfer/outbox_consumer.go`、`internal/repository/{message_outbox_repository,postgres_outbox}.go`、messages 内 PG 写与 seq 分配代码；更新 ARCHITECTURE.md "Message Pipeline" | **落地**：Kafka 成唯一写链路（messages / msgtransfer 缺 brokers 启动失败，MSG_DIRECT_KAFKA=false 显式拒绝）；msgtransfer legacy worker 整体退役（chain 自带 pushWorker，Consumer 配置块从 yaml 移除）；monolith messagelogic/repo 的 outbox 写一并删除（A3 后无生产调用方）；本地 dev 补 redpanda（docker-compose + dev-up，KAFKA_BROKERS 默认 localhost:19092）；`message_outbox` 表**不 DROP**，保留 90 天观察（§11）后另行 migration。前置 A3 已落地（#492）；A4（删 internal 消息域剩余）不阻塞本步——outbox 写入点已随本 PR 摘除 |
 
 ### 阶段 C：拆 push 进程（原 Phase 3 + Phase 4 后半）
 
@@ -635,7 +635,7 @@ OpenIM 的 msggateway 本地维护 `userMap`（`user_map.go`），不依赖 Redi
 Agent 触发链路（文档 04 §4.2）：
 
 ```
-msg-rpc SendMessage → msg.toTransfer.v1（事件 schema 不为触发判定加字段；
+messages SendMessage → msg.toTransfer.v1（事件 schema 不为触发判定加字段；
   账号类型已编码在 account_id 类型位，D16）
         ↓
 msgtransfer categorize（dedup + seq 之后，同批 produce 三路）：
@@ -652,7 +652,7 @@ agent-rpc（consumer group agent-trigger，Kafka 上零生产面）终判三步�
   3. conversation ∈ conversation_ai_hosting（自己域内本地 model）→ 托管触发
   都不命中 → 丢弃；触发类型为消费端内部推导概念，不进事件契约
   幂等：trigger event_id 记 agent run audit，重复消费不重跑
-  → runtime.Run（LLM + tools）→ imadapter 调 msg-rpc SendMessage 写回
+  → runtime.Run（LLM + tools）→ imadapter 调 messages SendMessage 写回
         ↓
 AI 写回消息走与人类消息完全相同的 Kafka 链路（无特殊路径），
 agent-rpc 终判第 1 步拦下 → 递归终止；trigger event 带 source_agent_run_id 兜底幂等。
@@ -663,9 +663,9 @@ agent-rpc 终判第 1 步拦下 → 递归终止；trigger event 带 source_agen
 有序。判定移到消费端新增的只有运输成本（每条消息一份 Kafka 事件写读）；量级需要时在
 transfer 加托管会话集合的 Redis 缓存预过滤（只改发多发少，不动结构）。
 
-现状（B1/B2 过渡态）：trigger 已全量 produce、判定在消费端（msg-rpc 回流 AgentHook）。
+现状（B1/B2 过渡态）：trigger 已全量 produce、判定在消费端（messages 回流 AgentHook）。
 迁移按 D15 四步：D16 账号 ID 切换+数据清零 → transfer 加 toPush 类型过滤（toAgent 零改动）
-→ agent-rpc 新 group 消费（三步终判）→ 删 msg-rpc 回流接线（解锁 A4）。事件 schema 零变更。
+→ agent-rpc 新 group 消费（三步终判）→ 删 messages 回流接线（解锁 A4）。事件 schema 零变更。
 
 接口先行落地（#503）：步骤②③的**代码面**已就位——transfer toPush 过滤实现于
 `service/msgtransfer/internal/chain`（挂 `Kafka.TypedAccountIds` 开关，**默认关**，
@@ -673,7 +673,7 @@ transfer 加托管会话集合的 Redis 缓存预过滤（只改发多发少，�
 （扁平 main，未部署）以新 group `agent-trigger` 消费并承载三步终判，runtime/写回/
 hosting 均为显式 mock driver（零副作用）。类型位唯一解析入口 = `pkg/idgen`
 （`AccountIDType` / `IsAgentAccountID`，D16 解析纪律）。步骤①（ID 切换+迁移+清零）
-与步骤④未做，真实 AI 回复仍由 msg-rpc 回流 consumer 产生。
+与步骤④未做，真实 AI 回复仍由 messages 回流 consumer 产生。
 
 ---
 
@@ -702,4 +702,4 @@ hosting 均为显式 mock driver（零副作用）。类型位唯一解析入口
 
 ## 13. 与原版 03 的差异（备忘）
 
-原版（outbox + "msg-rpc → outbox → transfer → push"）已被本文件整体覆盖；关键差异（outbox 弃用、msg-rpc 不写 PG、seq 在 transfer Redis Malloc、push 广播 + 二段式离线、gateway 纯连接层）见头部「重写说明」与 §0/§2.4，不在此重复。
+原版（outbox + "messages → outbox → transfer → push"）已被本文件整体覆盖；关键差异（outbox 弃用、messages 不写 PG、seq 在 transfer Redis Malloc、push 广播 + 二段式离线、gateway 纯连接层）见头部「重写说明」与 §0/§2.4，不在此重复。

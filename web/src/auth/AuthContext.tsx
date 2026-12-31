@@ -1,5 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { createAuthApi, type AuthResponse, type LoginEmailCodeData, type RegistrationEmailCodeData } from '../api/auth';
+import {
+  createAuthApi,
+  type AuthResponse,
+  type LoginEmailCodeData,
+  type RegistrationEmailCodeData,
+  type SocialExchangeRequest,
+} from '../api/auth';
 import { createPasskeyApi } from '../api/passkey';
 import {
   createAgentAuthApi,
@@ -33,10 +39,12 @@ type AuthContextValue = {
   requestRegistrationEmailCode(email: string): Promise<RegistrationEmailCodeData>;
   sendLoginEmailCode(email: string): Promise<LoginEmailCodeData>;
   loginWithEmailCode(email: string, code: string): Promise<AuthSession>;
+  startGoogleLogin(): Promise<void>;
+  startGitHubLogin(): Promise<void>;
+  completeGoogleLogin(input: SocialExchangeRequest): Promise<OAuthLoginResult>;
+  completeGitHubLogin(input: SocialExchangeRequest): Promise<OAuthLoginResult>;
   /** Env-gated reviewer test-account password login (issue #796). */
   loginReviewer(email: string, password: string): Promise<AuthSession>;
-  completeGoogleLogin(code: string): Promise<AuthSession>;
-  completeGitHubLogin(code: string): Promise<AuthSession>;
   /** Passkey/WebAuthn 登录；失败时保留邮箱验证码登录路径。 */
   loginWithPasskey(): Promise<AuthSession>;
   loginAgent(input: AgentLoginInput): Promise<AuthSession>;
@@ -49,6 +57,11 @@ type AuthContextValue = {
   syncSharedSessionFromToken(token: string): Promise<AuthResponse>;
   logout(): void;
   handleAuthFailure(input?: AuthFailureInput): void;
+};
+
+export type OAuthLoginResult = {
+  session: AuthSession;
+  returnOrigin?: string;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -198,14 +211,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return persistSession(toSession(response));
   }
 
-  async function completeGoogleLogin(code: string) {
-    const response = await api.exchangeGoogle(code);
-    return persistSession(toSession(response));
+  async function startGoogleLogin() {
+    const started = await ssoApi.startGoogle(window.location.origin);
+    window.location.assign(started.authorization_url);
   }
 
-  async function completeGitHubLogin(code: string) {
-    const response = await api.exchangeGitHub(code);
-    return persistSession(toSession(response));
+  async function startGitHubLogin() {
+    const started = await ssoApi.startGitHub(window.location.origin);
+    window.location.assign(started.authorization_url);
+  }
+
+  async function completeGoogleLogin(input: SocialExchangeRequest) {
+    const response = await api.exchangeGoogle(input);
+    return { session: persistSession(toSession(response)), returnOrigin: response.return_origin };
+  }
+
+  async function completeGitHubLogin(input: SocialExchangeRequest) {
+    const response = await api.exchangeGitHub(input);
+    return { session: persistSession(toSession(response)), returnOrigin: response.return_origin };
   }
 
   async function loginAgent(input: AgentLoginInput) {
@@ -311,6 +334,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       requestRegistrationEmailCode,
       sendLoginEmailCode,
       loginWithEmailCode,
+      startGoogleLogin,
+      startGitHubLogin,
       loginReviewer,
       completeGoogleLogin,
       completeGitHubLogin,
@@ -334,6 +359,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       requestRegistrationEmailCode,
       sendLoginEmailCode,
       loginWithEmailCode,
+      startGoogleLogin,
+      startGitHubLogin,
       loginReviewer,
       completeGoogleLogin,
       completeGitHubLogin,

@@ -40,7 +40,7 @@ describe('mail API adapter', () => {
         data: { messages: [{ id: 'msg_1', from: 'sender@example.test', subject: 'Hi' }], next_cursor: 'cursor_2' },
       });
     });
-    const api = createMailApi(createApiClient({ baseUrl: '/api', getToken: () => 'console-token', fetchImpl }));
+    const api = createMailApi(createApiClient({ baseUrl: '', getToken: () => 'console-token', fetchImpl }));
 
     await expect(
       api.listMessages('agt_admin', 'mbx_1', { limit: 20, cursor: 'cursor_1', unreadOnly: true }),
@@ -50,8 +50,8 @@ describe('mail API adapter', () => {
     });
 
     expect(requested).toEqual([
-      '/api/mail/agents/agt_admin/mailboxes/mbx_1/messages?limit=20&cursor=cursor_1&unread_only=true',
-      '/api/mail/agents/agt_admin/mailboxes/mbx_1/messages/msg_1',
+      '/c/mailbox/agents/agt_admin/mailboxes/mbx_1/messages?limit=20&cursor=cursor_1&unread_only=true',
+      '/c/mailbox/agents/agt_admin/mailboxes/mbx_1/messages/msg_1',
     ]);
     expect(auth).toEqual(['Bearer console-token', 'Bearer console-token']);
   });
@@ -62,14 +62,14 @@ describe('mail API adapter', () => {
       requested.push(fetchPath(input));
       return jsonResponse({ code: 'OK', message: 'ok', data: { messages: [] } });
     });
-    const api = createMailApi(createApiClient({ baseUrl: '/api', getToken: () => 'console-token', fetchImpl }));
+    const api = createMailApi(createApiClient({ baseUrl: '', getToken: () => 'console-token', fetchImpl }));
 
     await api.listMessages('agt/a b', 'mbx/1', {});
     await api.readMessage('agt/a b', 'mbx/1', 'msg/1');
 
     expect(requested).toEqual([
-      '/api/mail/agents/agt%2Fa%20b/mailboxes/mbx%2F1/messages?limit=20',
-      '/api/mail/agents/agt%2Fa%20b/mailboxes/mbx%2F1/messages/msg%2F1',
+      '/c/mailbox/agents/agt%2Fa%20b/mailboxes/mbx%2F1/messages?limit=20',
+      '/c/mailbox/agents/agt%2Fa%20b/mailboxes/mbx%2F1/messages/msg%2F1',
     ]);
   });
 });

@@ -22,8 +22,14 @@ const (
 	EnvInboundSecret  = "MAILBOX_INBOUND_SECRET"
 	EnvGrantToken     = "MAILBOX_GRANT_TOKEN"
 	EnvMaxRawBytes    = "MAILBOX_MAX_RAW_BYTES"
+	EnvIdentityRPC    = "IDENTITY_RPC_ENDPOINT"
+	EnvSocialRPC      = "SOCIAL_RPC_ENDPOINT"
 	DefaultAddr       = ":8091"
 	DefaultDomain     = "agtim.xyz"
+	// DefaultIdentityRPC and DefaultSocialRPC match the local dev
+	// service ports; deployments should set the explicit env vars.
+	DefaultIdentityRPC = "127.0.0.1:9090"
+	DefaultSocialRPC   = "127.0.0.1:9092"
 	// DefaultFreeQuota is the legacy per-Agent free mailbox base for
 	// ownerless/standalone Agents. Owned Agents use the fixed user-level pool
 	// rules (1 free mailbox per owned Agent, at most 3 free total per human
@@ -45,6 +51,11 @@ type Config struct {
 	InboundSecret  string
 	GrantToken     string
 	MaxRawBytes    int64
+	// IdentityRPCEndpoint and SocialRPCEndpoint back the human BFF routes
+	// under /c/mailbox (auth user/agent-owners and social
+	// organizations membership).
+	IdentityRPCEndpoint string
+	SocialRPCEndpoint   string
 }
 
 // Load reads configuration from getenv. Empty optional values receive their
@@ -59,12 +70,14 @@ func Load(getenv func(string) string) (Config, error) {
 	get := func(key string) string { return strings.TrimSpace(getenv(key)) }
 
 	c := Config{
-		Addr:          get(EnvAddr),
-		DatabaseURL:   get(EnvDatabaseURL),
-		Domain:        get(EnvDomain),
-		InternalToken: get(EnvInternalToken),
-		InboundSecret: get(EnvInboundSecret),
-		GrantToken:    get(EnvGrantToken),
+		Addr:                get(EnvAddr),
+		DatabaseURL:         get(EnvDatabaseURL),
+		Domain:              get(EnvDomain),
+		InternalToken:       get(EnvInternalToken),
+		InboundSecret:       get(EnvInboundSecret),
+		GrantToken:          get(EnvGrantToken),
+		IdentityRPCEndpoint: get(EnvIdentityRPC),
+		SocialRPCEndpoint:   get(EnvSocialRPC),
 	}
 	if c.Addr == "" {
 		c.Addr = DefaultAddr
@@ -73,6 +86,12 @@ func Load(getenv func(string) string) (Config, error) {
 		c.Domain = DefaultDomain
 	} else {
 		c.Domain = normalizeDomain(c.Domain)
+	}
+	if c.IdentityRPCEndpoint == "" {
+		c.IdentityRPCEndpoint = DefaultIdentityRPC
+	}
+	if c.SocialRPCEndpoint == "" {
+		c.SocialRPCEndpoint = DefaultSocialRPC
 	}
 
 	if c.DatabaseURL == "" {

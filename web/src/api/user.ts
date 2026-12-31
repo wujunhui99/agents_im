@@ -48,20 +48,20 @@ export function toUserProfilePatch(input: Record<string, unknown>): UserProfileP
 export function createUserApi(api: ApiClient = createApiClient()): UserApi {
   return {
     getCurrentUser() {
-      return api.get<UserProfile>('/me');
+      return api.get<UserProfile>('/c/auth/me');
     },
     patchCurrentUser(input) {
-      return api.patch<UserProfile>('/me', toUserProfilePatch(input as Record<string, unknown>));
+      return api.patch<UserProfile>('/c/auth/me', toUserProfilePatch(input as Record<string, unknown>));
     },
     patchCurrentUserAvatar(mediaId) {
-      return api.patch<UserProfile>('/me/avatar', { mediaId });
+      return api.patch<UserProfile>('/c/auth/me/avatar', { mediaId });
     },
     emailExists(email) {
       const params = new URLSearchParams({ email });
-      return api.get<EmailExistsResponse>(`/users/exists?${params.toString()}`, { auth: false });
+      return api.get<EmailExistsResponse>(`/c/auth/users/exists?${params.toString()}`, { auth: false });
     },
     getPublicProfileByEmail(email) {
-      return api.get<UserProfile>(`/users/${encodeURIComponent(email)}`, { auth: false });
+      return api.get<UserProfile>(`/c/auth/users/${encodeURIComponent(email)}`, { auth: false });
     },
   };
 }

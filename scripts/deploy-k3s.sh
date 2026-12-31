@@ -37,15 +37,15 @@ workload_kind() {
   fi
 }
 
-# Rollouts respect startup dependencies: identity-rpc performs a startup backfill
+# Rollouts respect startup dependencies: auth performs a startup backfill
 # through agent-rpc, while APIs/workers depend on the RPCs. Providers go first,
-# then identity-rpc, then the remaining apps. Waves still apply one Deployment at
+# then auth, then the remaining apps. Waves still apply one Deployment at
 # a time (ROLLOUT_PARALLELISM default 1) so a 2C4G node only ever runs one extra
 # maxSurge pod and never doubles the whole stack.
 ROLLOUT_PROVIDER_WAVE=(
-  social-rpc msg-rpc resource-rpc admin-rpc
+  social messages resource admin
 )
-ROLLOUT_ACCOUNT_WAVE=(identity-rpc)
+ROLLOUT_ACCOUNT_WAVE=(auth)
 
 require() {
   if ! command -v "$1" >/dev/null 2>&1; then

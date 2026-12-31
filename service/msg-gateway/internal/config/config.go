@@ -4,7 +4,7 @@
 //   - WebSocket (RestConf.Host:RestConf.Port, 8084): /ws upgrade, connection
 //     registry, presence heartbeat and the internal delivery/presence routes;
 //   - downstream-push gRPC (GatewayGRPC.ListenOn, 9101):
-//     gateway.v1.GatewayService consumed by msg-rpc via the headless Service.
+//     gateway.v1.GatewayService consumed by messages via the headless Service.
 //
 // JWT and Redis are shared with api-gateway through pkg/gateway/auth so a login
 // that rotates jti invalidates old HTTP requests and old WS connections alike.

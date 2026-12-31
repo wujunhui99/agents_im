@@ -3,7 +3,7 @@
 状态：Implemented（issue #704）
 > 更新（#729）：普通用户的人类密码登录已移除；普通用户登录方式为邮箱验证码、Google、GitHub、Passkey。独立管理控制台保留仅限 admin 的密码登录（#749）。
 > 下文提及“密码登录”的段落仅描述本设计落地时的背景，现有替代为邮箱验证码登录。
-范围：`service/identity/oauth`（浏览器认证服务，端口 8089）、`account_identities`（迁移 036，通用表）、Web 登录页。
+范围：`service/auth`（浏览器认证服务，端口 8089）、`account_identities`（迁移 036，通用表）、Web 登录页。
 
 ## 1. 背景与目标
 
@@ -30,7 +30,7 @@
    - Authorization callback URL（逐字节匹配）：
      - 生产：`https://agtim.io/auth/github/callback`
      - 本地：`http://localhost:5173/auth/github/callback`
-       （Vite 把 `/auth/github/*` 代理到 oauth:8089）
+       （Vite 把 `/auth/github/*` 代理到 auth:8089）
 2. 生成 Client secret。
 3. 注入部署（这些 env 已在 k8s 中配置，不属于本分支的代码改动）：
    - `GITHUB_CLIENT_ID` → configmap（公开配置）；
@@ -39,7 +39,7 @@
    - `GITHUB_REDIRECT_URL` → configmap，默认
      `https://agtim.io/auth/github/callback`；
    - `GITHUB_COMPLETE_URL` 可选，默认 `https://agtim.io/auth/github/complete`。
-   `deploy/k8s/etc/oauth.yaml` 只负责把这些 env 映射到 `GitHub:` 配置节。
+   `deploy/k8s/etc/auth.yaml` 只负责把这些 env 映射到 `GitHub:` 配置节。
 
 未配置 `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` 时，三个 `/auth/github/*`
 端点返回 `503 SERVICE_UNAVAILABLE`，密码与 Google 登录不受影响。
@@ -47,7 +47,7 @@
 ## 3. 流程
 
 ```
-浏览器                      oauth:8089                         GitHub
+浏览器                      auth:8089                         GitHub
   | GET /auth/github/start       |                                 |
   |----------------------------->| state 存 Redis 10m              |
   | 302 /login/oauth/authorize   |-------------------------------->|
@@ -131,7 +131,7 @@ JWT 本身不出现在 URL；SPA 用一次性 code 换取 token，避免 Referer
 | 无 identity，按 `email + human` 找到人类账号，本地**未**验证 | 用 GitHub verified 邮箱调 `SetAccountEmailVerified` 自动验证（记录日志），绑定 identity，登录 |
 | 无 identity，且只有同邮箱 Agent | 新建人类账号（`account_type=user`、`email_verified_at=now()`），写 identity；**不触碰 Agent** |
 | 无 identity，也没有任何同邮箱账号 | 新建人类账号（同上），写 identity |
-| 无 identity，也没有同邮箱账号，但邮箱域为产品自有域（`agtsi.xyz`/`agenticim.xyz`/`agtim.io`/`agtrsi.xyz`，精确匹配） | 拒绝新建人类账号：回调错误码 `email_domain_blocked`（共享策略 `service/identity/accountpolicy`，#728）；已有账号/已绑定 identity 命中上方分支仍可登录 |
+| 无 identity，也没有同邮箱账号，但邮箱域为产品自有域（`agtsi.xyz`/`agenticim.xyz`/`agtim.io`/`agtrsi.xyz`，精确匹配） | 拒绝新建人类账号：回调错误码 `email_domain_blocked`（共享策略 `service/auth/accountpolicy`，#728）；已有账号/已绑定 identity 命中上方分支仍可登录 |
 | 人类账号已绑定另一个 GitHub `sub` | 拒绝：`account_conflict`（不会静默改绑） |
 | 邮箱同时有 Google 绑定 | 不冲突：同一人类可以在 `google` 与 `github` 下各有一条 identity |
 | 同一邮箱并发建号 | `CreateUser` 返回 `AlreadyExists` 时回查人类账号再绑定 |
@@ -185,7 +185,7 @@ JWT 增加可选 `auth_provider` claim（`github`）；旧 token 与密码 token
 
 ## 7. 配置与部署
 
-`deploy/k8s/etc/oauth.yaml`：
+`deploy/k8s/etc/auth.yaml`：
 
 ```yaml
 GitHub:
@@ -200,14 +200,14 @@ secret：`GITHUB_CLIENT_SECRET`。
 
 Ingress（`agtim.io` 主 host 提供；旧 `agtim.xyz` / `www.agtim.xyz` / `agenticim.xyz` / `www.agenticim.xyz` 只做 301 跳转到 `agtim.io`）：
 
-- `/auth/github/start`、`/auth/github/callback`、`/auth/github/exchange`（Exact）→ `oauth:8089`
+- `/auth/github/start`、`/auth/github/callback`、`/auth/github/exchange`（Exact）→ `auth:8089`
 - `/auth/github/complete`（Prefix）→ `web:80`
-- `/auth/github`（Prefix）→ `oauth:8089`（覆盖其余子路径）
+- `/auth/github`（Prefix）→ `auth:8089`（覆盖其余子路径）
 - 其余 `/auth` 仍 → `api-gateway:8080`
 
 UAT（`deploy/k8s/ingress-uat.yaml`，host `uat.agtim.xyz`）同上，后端为
-`oauth-uat:8089` / `web:80` / `api-gateway-uat:8080`；`GITHUB_REDIRECT_URL` /
-`GITHUB_COMPLETE_URL` 由 `oauth-uat` 的 env 覆盖为 `uat.agtim.xyz`。
+`auth-uat:8089` / `web:80` / `api-gateway-uat:8080`；`GITHUB_REDIRECT_URL` /
+`GITHUB_COMPLETE_URL` 由 `auth-uat` 的 env 覆盖为 `uat.agtim.xyz`。
 `agents-im-uat` 只能由 `ingress-uat.yaml` 定义（`uat.yaml` 里的同名 Ingress
 已删除），否则重新 apply 工作负载会把 `complete` 改回 oauth 并返回 404。
 
@@ -258,7 +258,7 @@ UAT（`deploy/k8s/ingress-uat.yaml`，host `uat.agtim.xyz`）同上，后端为
 ```bash
 go build ./...
 go test ./... -count=1
-go test -tags integration ./db ./service/identity/... -count=1   # 需本地 PG
+go test -tags integration ./db ./service/auth/... -count=1   # 需本地 PG
 npm --prefix web run test:run
 npm --prefix web run build
 bash scripts/verify-static.sh

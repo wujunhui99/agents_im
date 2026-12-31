@@ -170,6 +170,15 @@ load_env() {
   export ADMIN_RPC_PORT="${ADMIN_RPC_PORT:-9097}"
   export MSG_RPC_PORT="${MSG_RPC_PORT:-9098}"
   export AGENT_RPC_PORT="${AGENT_RPC_PORT:-9099}"
+  export AUTH_HTTP_PORT="${AUTH_HTTP_PORT:-8089}"
+  export SOCIAL_HTTP_PORT="${SOCIAL_HTTP_PORT:-8093}"
+  export MESSAGES_HTTP_PORT="${MESSAGES_HTTP_PORT:-8094}"
+  export RESOURCE_HTTP_PORT="${RESOURCE_HTTP_PORT:-8095}"
+  export ADMIN_HTTP_PORT="${ADMIN_HTTP_PORT:-8096}"
+  export MAILBOX_HTTP_PORT="${MAILBOX_HTTP_PORT:-8091}"
+  export PAYMENT_HTTP_PORT="${PAYMENT_HTTP_PORT:-8788}"
+  export CREDIT_HTTP_PORT="${CREDIT_HTTP_PORT:-8092}"
+  export IDENTITY_INTERNAL_TOKEN="${IDENTITY_INTERNAL_TOKEN:-dev-identity-internal-token}"
   export PRESENCE_TTL_SECONDS="${PRESENCE_TTL_SECONDS:-60}"
   export PRESENCE_KEY_PREFIX="${PRESENCE_KEY_PREFIX:-agents_im:presence}"
   export ADMIN_BOOTSTRAP_EMAIL="${ADMIN_BOOTSTRAP_EMAIL:-}"
@@ -354,12 +363,12 @@ main() {
   stop_services
   start_mock_ses
   render_configs
-  # resource-rpc 先起：identity-rpc（头像校验）/msg-rpc（附件校验）的 ResourceRPC 客户端依赖它（#533）。
-  start_service "resource-rpc"
-  start_service "msg-rpc"
-  start_service "social-rpc"
-  start_service "admin-rpc"
-  start_service "identity-rpc"
+  # resource 先起：auth（头像校验）/messages（附件校验）的 ResourceRPC 客户端依赖它（#533）。
+  start_service "resource"
+  start_service "messages"
+  start_service "social"
+  start_service "admin"
+  start_service "auth"
   # 边缘拆成两个进程：msg-gateway（WS/push，有状态）先起，api-gateway（REST BFF）随后。
   start_service "msg-gateway"
   start_service "api-gateway"

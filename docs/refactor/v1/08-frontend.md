@@ -564,7 +564,7 @@ web/
 | 接触面                | 前端动作                                                 | 后端引用 |
 |----------------------|---------------------------------------------------------|---------|
 | `SendMessage` ACK 不带 seq | client_msg_id 占位渲染，push event 收 seq 后替换；改 `models/messages.ts` + `api/messages.ts` + `MessagesPage` 消息列表 hook | 00-decisions D2、03 §4.3、07 §4.3 |
-| msg-rpc 新增 RPC | 新增 `api/messages.ts` 方法：revoke / clear / lastMessageByConvs / appendStream / serverTime；新增 UI（撤回 menu、清空对话按钮） | 07 §3.1 |
+| messages 新增 RPC | 新增 `api/messages.ts` 方法：revoke / clear / lastMessageByConvs / appendStream / serverTime；新增 UI（撤回 menu、清空对话按钮） | 07 §3.1 |
 | Conversation hosting 接口搬到 agent-rpc | 改 `api/messages.ts` 移除 hosting 相关；新增 `api/agentHosting.ts`；改 MessagesPage 的 AIHostingControl 走新 endpoint | 04 §4.2、07 §5 |
 | Push event schema 变化 | 改 `api/websocketClient.ts` event 类型；OptimisticUpdate hook 适配 | 03 §3.3 push topic 命名 |
 | Kafka topic 命名暴露给前端 | 一般不暴露；admin LLM traces 页可能展示 topic 名（注意命名一致 D5） | 00-decisions D5 |

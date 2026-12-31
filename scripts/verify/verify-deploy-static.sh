@@ -74,8 +74,8 @@ assert_present "-q" service/msg-gateway/main.go etc/msg-gateway.yaml -- "Gateway
 assert_present "-q" deploy/k8s/etc/msg-gateway.yaml -- "AllowQueryToken: true"
 assert_present "-q" deploy/k8s/configmap.yaml -- 'GATEWAY_WS_ALLOW_QUERY_TOKEN: "true"'
 assert_present "-q" deploy/k8s/configmap.yaml -- 'GATEWAY_WS_ALLOWED_ORIGINS: "https://agtim\.io"'
-assert_present "-q" deploy/k8s/configmap.yaml -- 'GOOGLE_REDIRECT_URL: "https://agtim\.io/auth/google/callback"' 'GOOGLE_COMPLETE_URL: "https://agtim\.io/auth/google/complete"'
-assert_present "-q" deploy/k8s/configmap.yaml -- 'GITHUB_REDIRECT_URL: "https://agtim\.io/auth/github/callback"' 'GITHUB_COMPLETE_URL: "https://agtim\.io/auth/github/complete"'
+assert_present "-q" deploy/k8s/configmap.yaml -- 'GOOGLE_REDIRECT_URL: "https://agtim\.io/c/auth/google/complete"' 'GOOGLE_COMPLETE_URL: "https://agtim\.io/c/auth/google/complete"'
+assert_present "-q" deploy/k8s/configmap.yaml -- 'GITHUB_REDIRECT_URL: "https://agtim\.io/c/auth/github/complete"' 'GITHUB_COMPLETE_URL: "https://agtim\.io/c/auth/github/complete"'
 assert_present "-q" deploy/k8s/configmap.yaml -- 'PASSKEY_RP_ID: "agtim\.io"' 'PASSKEY_ORIGINS: "https://agtim\.io,https://mail\.agtim\.io"'
 # Shared login SSO (issue #730): cookie scoped to agtim.io + mail return origin.
 assert_present "-q" deploy/k8s/configmap.yaml -- 'SSO_COOKIE_DOMAIN: "\.agtim\.io"' 'MAIL_WEB_BASE_URL: "https://mail\.agtim\.io"'
@@ -84,10 +84,10 @@ assert_present "-q" deploy/k8s/etc/mcp-gateway.yaml -- 'PublicURL: https://agtim
 # Dual MCP surface (issue #751): mail.agtim.io/mcp is mail-only, agtim.io/mcp stays full.
 assert_present "-q" deploy/k8s/etc/mcp-gateway.yaml -- 'MailOnlyHosts:' '  - mail\.agtim\.io'
 assert_present "-qF" service/mcp-gateway/main.go -- "gateway.NewSurfaces("
-assert_present "-q" deploy/k8s/etc/oauth.yaml -- 'IssuerURL: https://agtim\.io' 'ResourceURL: https://agtim\.io' 'WebBaseURL: https://agtim\.io'
+assert_present "-q" deploy/k8s/etc/auth.yaml -- 'IssuerURL: https://agtim\.io' 'ResourceURL: https://agtim\.io' 'WebBaseURL: https://agtim\.io'
 # Standalone admin console uses email-code login only (issue #749): no OAuth return origin.
-if rg -q 'console\.agtim\.io' deploy/k8s/etc/oauth.yaml; then
-  echo "deploy/k8s/etc/oauth.yaml: console.agtim.io must not be an OAuth return origin" >&2
+if rg -q 'console\.agtim\.io' deploy/k8s/etc/auth.yaml; then
+  echo "deploy/k8s/etc/auth.yaml: console.agtim.io must not be an OAuth return origin" >&2
   exit 1
 fi
 assert_present "-q" deploy/cloudflare/mail-inbound-worker/wrangler.toml -- 'MAILBOX_INBOUND_URL = "https://agtim\.io/internal/inbound"'
@@ -123,9 +123,9 @@ if grep -q '^Kafka:' deploy/k8s/etc/msgtransfer.yaml; then
 fi
 
 # --- production push (03 §9 C2-C3) + msg-gateway gRPC push surface (§6.2) ---
-# msg-rpc 经 msg-gateway HEADLESS Service 广播在线投递（k8s 原生发现，无 etcd）。
-if ! grep -A4 '^Gateway:' deploy/k8s/etc/msg-rpc.yaml | grep -q 'Target: msg-gateway-headless\.agents-im\.svc\.cluster\.local:9101'; then
-  echo "production msg-rpc must broadcast via the msg-gateway headless service" >&2
+# messages 经 msg-gateway HEADLESS Service 广播在线投递（k8s 原生发现，无 etcd）。
+if ! grep -A4 '^Gateway:' deploy/k8s/etc/messages.yaml | grep -q 'Target: msg-gateway-headless\.agents-im\.svc\.cluster\.local:9101'; then
+  echo "production messages must broadcast via the msg-gateway headless service" >&2
   exit 1
 fi
 if ! grep -A4 '^Gateway:' deploy/k8s/etc/push.yaml | grep -q 'Target: msg-gateway-headless\.agents-im\.svc\.cluster\.local:9101'; then
@@ -141,7 +141,7 @@ if ! grep -A2 '^GatewayGRPC:' deploy/k8s/etc/msg-gateway.yaml | grep -q 'ListenO
   exit 1
 fi
 
-# --- api-gateway 装配了 AuthRPC（登录/注册）与 identity-rpc 的 ResourceRPC（验证码邮件） ---
+# --- api-gateway 装配了 AuthRPC（登录/注册）与 auth 的 ResourceRPC（验证码邮件） ---
 python3 - <<'PY2'
 import sys
 import yaml
@@ -149,19 +149,18 @@ import yaml
 path = "deploy/k8s/etc/api-gateway.yaml"
 with open(path, encoding="utf-8") as f:
     data = yaml.safe_load(f) or {}
-auth_api = data.get("AuthAPI") or {}
-auth_rpc = auth_api.get("AuthRPC")
-if not isinstance(auth_rpc, dict):
-    print(f"{path}: AuthAPI.AuthRPC section is required", file=sys.stderr)
+domains = data.get("Domains")
+if not isinstance(domains, dict):
+    print(f"{path}: Domains map is required", file=sys.stderr)
     sys.exit(1)
-endpoints = auth_rpc.get("Endpoints")
-if not isinstance(endpoints, list) or not endpoints:
-    print(f"{path}: AuthAPI.AuthRPC.Endpoints must be a non-empty YAML list", file=sys.stderr)
-    sys.exit(1)
+for domain in ("auth", "social", "messages", "resource", "admin", "mailbox", "payment", "credit"):
+    if not isinstance(domains.get(domain), str) or not domains[domain].startswith("http://"):
+        print(f"{path}: Domains.{domain} must be an internal HTTP URL", file=sys.stderr)
+        sys.exit(1)
 
 for path in (
-    "deploy/k8s/etc/identity-rpc.yaml",
-    "etc/identity-rpc.yaml",
+    "deploy/k8s/etc/auth.yaml",
+    "etc/auth.yaml",
 ):
     with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f) or {}
@@ -370,7 +369,6 @@ for _ingress_file in (
     "deploy/k8s/ingress-legacy-redirect.yaml",
     "deploy/k8s/ingress-mail-agtim-io.yaml",
     "deploy/k8s/ingress-mail-mcp.yaml",
-    "deploy/k8s/payment.yaml",
 ):
     with open(_ingress_file, encoding="utf-8") as f:
         docs += [doc for doc in yaml.safe_load_all(f) if doc]
@@ -470,26 +468,17 @@ edge_expectations = {
     "agtim.io": {
         "/": ("web", 80),
         "/ws": ("msg-gateway", 8084),
-        "/auth": ("api-gateway", 8080),
-        "/auth/google/start": ("oauth", 8089),
-        "/groups": ("api-gateway", 8080),
-        "/messages": ("api-gateway", 8080),
+        "/c": ("api-gateway", 8080),
+        "/c/auth/google/complete": ("web", 80),
+        "/c/auth/github/complete": ("web", 80),
         "/agent/auth": ("api-gateway", 8080),
         "/agent/credentials": ("api-gateway", 8080),
-        "/agent/conversations": ("api-gateway", 8080),
         "/agent/messages": ("api-gateway", 8080),
-        "/me": ("api-gateway", 8080),
-        "/media": ("api-gateway", 8080),
-        "/credit": ("credit", 8092),
-        "/oauth": ("oauth", 8089),
-        "/.well-known/oauth-authorization-server": ("oauth", 8089),
+        "/agent/mailbox/v1": ("mcp-gateway", 8090),
+        "/.well-known/oauth-authorization-server": ("auth", 8089),
         "/.well-known/oauth-protected-resource": ("mcp-gateway", 8090),
         "/mcp": ("mcp-gateway", 8090),
-        "/api/mail/v1": ("mcp-gateway", 8090),
-        "/api": ("api-gateway", 8080),
-        "/api/credit": ("credit", 8092),
         "/internal/inbound": ("mailbox", 8091),
-        "/payment-api": ("payment-bff", 8788),
     },
 }
 for host, expectations in edge_expectations.items():
@@ -550,8 +539,9 @@ for doc in docs:
                 )
                 sys.exit(1)
 for path, expected_backend in (
-    ("/api/credit", ("credit", 8092)),
-    ("/api", ("api-gateway", 8080)),
+    ("/c/auth/google/complete", ("web", 80)),
+    ("/c/auth/github/complete", ("web", 80)),
+    ("/c", ("api-gateway", 8080)),
 ):
     _, service_name, service_port = backend_for_host_path("console.agtim.io", path)
     if (service_name, service_port) != expected_backend:
@@ -659,9 +649,10 @@ if mail_hosts != ["mail.agtim.io"]:
     sys.exit(1)
 mail_rule = (mail_ingress.get("spec", {}).get("rules") or [{}])[0]
 for path, expected_backend in (
-    ("/api/mailpay", ("mailpay", 8790)),
-    ("/api", ("api-gateway", 8080)),
-    ("/.well-known/oauth-authorization-server", ("oauth", 8089)),
+    ("/c/auth/google/complete", ("web", 80)),
+    ("/c/auth/github/complete", ("web", 80)),
+    ("/c", ("api-gateway", 8080)),
+    ("/.well-known/oauth-authorization-server", ("auth", 8089)),
     ("/", ("web", 80)),
 ):
     got = backend_for(mail_rule, path)
@@ -684,7 +675,7 @@ if "/mcp" in mail_paths:
 mail_middlewares = mail_ingress.get("metadata", {}).get("annotations", {}).get(
     "traefik.ingress.kubernetes.io/router.middlewares", ""
 )
-for middleware in ("agents-im-public-web-chain@kubernetescrd", "agents-im-strip-api@kubernetescrd"):
+for middleware in ("agents-im-public-web-chain@kubernetescrd",):
     if middleware not in mail_middlewares:
         print(
             f"deploy/k8s/ingress-mail-agtim-io.yaml: missing middleware {middleware}",
@@ -783,7 +774,7 @@ if not any(
 mail_mcp_middlewares = mail_mcp_annotations.get(
     "traefik.ingress.kubernetes.io/router.middlewares", ""
 )
-for middleware in ("agents-im-public-web-chain@kubernetescrd", "agents-im-strip-api@kubernetescrd"):
+for middleware in ("agents-im-public-web-chain@kubernetescrd",):
     if middleware not in mail_mcp_middlewares:
         print(
             f"deploy/k8s/ingress-mail-mcp.yaml: missing middleware {middleware}",
@@ -848,7 +839,7 @@ if "/" in mcp_paths:
     sys.exit(1)
 for required_path in (
     "/mcp",
-    "/api/mail/v1",
+    "/agent/mailbox/v1",
     "/.well-known/oauth-protected-resource",
     "/.well-known/oauth-protected-resource/mcp",
     "/internal/inbound",
@@ -892,13 +883,13 @@ assert_present "-qF" deploy/web/nginx.conf -- \
   "server_name agtim.io _;" "server_name mail.agtim.io;" "root /usr/share/nginx/mail;" \
   "server_name console.agtim.io;" "root /usr/share/nginx/console;" \
   "location = /admin" "return 301 https://console.agtim.io/;" \
-  "location ^~ /auth/google" "location ^~ /auth/github" \
+  "location ^~ /c/auth/google" "location ^~ /c/auth/github" \
   "server_name agtim.xyz www.agtim.xyz agenticim.xyz www.agenticim.xyz;" "return 301 https://agtim.io\$request_uri;"
 assert_present "-qF" web/nginx/default.conf -- \
   "server_name agtim.io _;" "server_name mail.agtim.io;" "root /usr/share/nginx/mail;" \
   "server_name console.agtim.io;" "root /usr/share/nginx/console;" \
   "location = /admin" "return 301 https://console.agtim.io/;" \
-  "location ^~ /auth/google" "location ^~ /auth/github" \
+  "location ^~ /c/auth/google" "location ^~ /c/auth/github" \
   "server_name agtim.xyz www.agtim.xyz agenticim.xyz www.agenticim.xyz;" "return 301 https://agtim.io\$request_uri;"
 # Creem/payment review requires the public pricing, terms, and privacy pages to
 # be readable without an account, including extensionless links. The nginx
@@ -991,7 +982,7 @@ auth = card.get("authentication") or {}
 if auth.get("authorizationServers") != ["https://agtim.io"]:
     print("web/public/.well-known/mcp.json: authorizationServers must be ['https://agtim.io']", file=sys.stderr)
     sys.exit(1)
-if auth.get("tokenEndpoint") != "https://agtim.io/oauth/token":
+if auth.get("tokenEndpoint") != "https://agtim.io/c/auth/oauth/token":
     print("web/public/.well-known/mcp.json: tokenEndpoint must use https://agtim.io", file=sys.stderr)
     sys.exit(1)
 if auth.get("protectedResourceMetadata") != "https://agtim.io/.well-known/oauth-protected-resource":
@@ -1012,7 +1003,7 @@ if "https://agtim.io/server.json" in llms or "MCP Registry" in llms:
     print("web/public/llms.txt: official MCP Registry manifest reference must be removed", file=sys.stderr)
     sys.exit(1)
 integrations = Path("mail-web/src/pages/IntegrationsPage.tsx").read_text(encoding="utf-8")
-for needle in ("https://mail.agtim.io/mcp", "https://agtim.io/api/mail/v1"):
+for needle in ("https://mail.agtim.io/mcp", "https://agtim.io/agent/mailbox/v1"):
     if needle not in integrations:
         print(f"mail-web/src/pages/IntegrationsPage.tsx: missing {needle}", file=sys.stderr)
         sys.exit(1)
@@ -1185,7 +1176,7 @@ if missing_skill_tools:
 for needle in (
     "https://agtim.io/mcp",
     "https://mail.agtim.io/mcp",
-    "https://agtim.io/oauth/token",
+    "https://agtim.io/c/auth/oauth/token",
     "https://agtim.io/.well-known/mcp.json",
     "https://mail.agtim.io/.well-known/mcp.json",
     "https://mail.agtim.io/mcp-email.md",
@@ -1203,7 +1194,7 @@ for needle in (
     "https://mail.agtim.io/mcp",
     "https://mail.agtim.io/mcp-email.html",
     "https://mail.agtim.io/.well-known/mcp.json",
-    "https://agtim.io/api/mail/v1",
+    "https://agtim.io/agent/mailbox/v1",
     "mcp:mail.read",
     "mcp:mail.write",
     "inbound-only",
@@ -1422,7 +1413,7 @@ for service in sorted(rollable):
         if isinstance(target, str) and target not in numbers:
             fail(f"Service/{service} targetPort {target!r} is not a named containerPort of Deployment/{service}")
 
-# msg-rpc broadcasts downlink pushes through the headless Service, so removing
+# messages broadcasts downlink pushes through the headless Service, so removing
 # hostNetwork must keep that discovery path (one A record per gateway pod).
 headless = services.get("msg-gateway-headless")
 headless_spec = (headless or {}).get("spec") or {}
@@ -1538,13 +1529,13 @@ uat_deployments = {
     if doc.get("kind") == "Deployment"
 }
 expected_uat = {
-    "identity-rpc-uat",
-    "social-rpc-uat",
-    "msg-rpc-uat",
-    "resource-rpc-uat",
+    "auth-uat",
+    "social-uat",
+    "messages-uat",
+    "resource-uat",
     "api-gateway-uat",
     "msg-gateway-uat",
-    "oauth-uat",
+    "auth-uat",
     "credit-uat",
 }
 missing_uat = expected_uat - set(uat_deployments)
@@ -1719,12 +1710,12 @@ if "rbac.yaml" not in (kustomization.get("resources") or []):
 
 with open("deploy/k8s/deployments.yaml", encoding="utf-8") as f:
     deployments = [doc for doc in yaml.safe_load_all(f) if doc]
-gateway = next((doc for doc in deployments if doc.get("kind") == "Deployment" and doc.get("metadata", {}).get("name") == "api-gateway"), None)
+gateway = next((doc for doc in deployments if doc.get("kind") == "Deployment" and doc.get("metadata", {}).get("name") == "admin"), None)
 if not gateway:
-    print("deploy/k8s/deployments.yaml: missing api-gateway Deployment", file=sys.stderr)
+    print("deploy/k8s/deployments.yaml: missing admin Deployment", file=sys.stderr)
     sys.exit(1)
 if gateway.get("spec", {}).get("template", {}).get("spec", {}).get("serviceAccountName") != "agents-im-admin":
-    print("deploy/k8s/deployments.yaml: api-gateway must run as ServiceAccount agents-im-admin", file=sys.stderr)
+    print("deploy/k8s/deployments.yaml: admin must run as ServiceAccount agents-im-admin", file=sys.stderr)
     sys.exit(1)
 PY3
 

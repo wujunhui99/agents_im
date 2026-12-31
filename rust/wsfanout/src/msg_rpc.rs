@@ -1,10 +1,10 @@
-//! msg-rpc gRPC client used by the Phase A WebSocket command proxy.
+//! messages gRPC client used by the Phase A WebSocket command proxy.
 //!
 //! One long-lived `tonic` channel per process is shared by every WebSocket
 //! connection. `tonic`/HTTP/2 multiplexes concurrent calls over that channel, so
 //! "reuse" does not mean opening a TCP connection per client socket. The channel
 //! is created with [`Endpoint::connect_lazy`], which keeps `wsfanout` startable
-//! while msg-rpc is rolling; a dead upstream then surfaces as the usual
+//! while messages is rolling; a dead upstream then surfaces as the usual
 //! `Unavailable` status on the first command instead of a failed startup.
 //!
 //! Every call has a hard deadline (`msg_rpc.timeout_ms`, default 5s). A timeout
@@ -20,11 +20,11 @@ use tonic::{Response, Status};
 use crate::protocol::msg;
 use crate::protocol::msg::msg_client::MsgClient;
 
-/// The four msg-rpc calls the WS command surface needs.
+/// The four messages calls the WS command surface needs.
 ///
 /// A trait (instead of exposing the generated client everywhere) keeps command
 /// mapping unit-testable and gives integration tests a seam for a mock gRPC
-/// server without a live msg-rpc.
+/// server without a live messages.
 #[tonic::async_trait]
 pub trait MsgRpc: Send + Sync {
     async fn send_message(
@@ -115,7 +115,7 @@ async fn finish<T>(
     match tokio::time::timeout(timeout, call).await {
         Ok(Ok(response)) => Ok(response.into_inner()),
         Ok(Err(status)) => Err(status),
-        Err(_) => Err(Status::deadline_exceeded("msg-rpc request timed out")),
+        Err(_) => Err(Status::deadline_exceeded("messages request timed out")),
     }
 }
 
@@ -134,14 +134,14 @@ mod tests {
 
     #[test]
     fn endpoint_normalization_accepts_host_port_and_urls() {
-        assert_eq!(normalize_endpoint("msg-rpc:9098"), "http://msg-rpc:9098");
+        assert_eq!(normalize_endpoint("messages:9098"), "http://messages:9098");
         assert_eq!(
             normalize_endpoint(" http://127.0.0.1:9098 "),
             "http://127.0.0.1:9098"
         );
         assert_eq!(
-            normalize_endpoint("https://msg-rpc.example"),
-            "https://msg-rpc.example"
+            normalize_endpoint("https://messages.example"),
+            "https://messages.example"
         );
     }
 

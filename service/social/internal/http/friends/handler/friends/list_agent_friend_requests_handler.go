@@ -1,0 +1,27 @@
+package friends
+
+import (
+	"net/http"
+
+	"github.com/wujunhui99/agents_im/service/social/internal/http/friends/logic/friends"
+	"github.com/wujunhui99/agents_im/service/social/internal/http/friends/svc"
+	"github.com/wujunhui99/agents_im/service/social/internal/http/friends/types"
+	"github.com/zeromicro/go-zero/rest/httpx"
+)
+
+func ListAgentFriendRequestsHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req types.ListFriendsReq
+		if err := httpx.Parse(r, &req); err != nil {
+			httpx.ErrorCtx(r.Context(), w, err)
+			return
+		}
+		l := friends.NewListAgentFriendRequestsLogic(r.Context(), svcCtx)
+		resp, err := l.ListAgentFriendRequests(&req)
+		if err != nil {
+			httpx.ErrorCtx(r.Context(), w, err)
+			return
+		}
+		httpx.OkJsonCtx(r.Context(), w, resp)
+	}
+}

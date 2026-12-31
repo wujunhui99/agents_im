@@ -2,7 +2,7 @@ Name: msg-gateway
 Host: 0.0.0.0
 Port: 8084
 
-# 下行推送 gRPC server（03 §6.2）：msg-rpc 经 msg-gateway-headless 广播
+# 下行推送 gRPC server（03 §6.2）：messages 经 msg-gateway-headless 广播
 # BatchPushEvents，本实例只投递自己持有的连接。
 GatewayGRPC:
   ListenOn: 0.0.0.0:9101
@@ -26,9 +26,9 @@ Presence:
   HeartbeatTTLSeconds: 60
   KeyPrefix: agents_im:presence
 
-# WS 命令代理：msg-gateway -> msg-rpc（拉取/已读），msg-rpc -> msg-gateway（BatchPushEvents）
+# WS 命令代理：msg-gateway -> messages（拉取/已读），messages -> msg-gateway（BatchPushEvents）
 MsgRPC:
-  Target: dns:///msg-rpc:9098
+  Target: dns:///messages:9098
   Timeout: 5000
 
 GatewayWS:

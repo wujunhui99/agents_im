@@ -24,7 +24,7 @@
 | 04 | Agent 模块重构 | [`04-agent.md`](./04-agent.md) | `Pending` | |
 | 05 | 可观测性 / Drone CI / 部署 重构 | [`05-observability-cicd.md`](./05-observability-cicd.md) | `Pending` | |
 | 06 | 其他横切技术债 | [`06-cross-cutting.md`](./06-cross-cutting.md) | `Pending` | |
-| 07 | msg-rpc 边界对比与改造 | [`07-msg-rpc-redesign.md`](./07-msg-rpc-redesign.md) | `Pending` | |
+| 07 | messages 边界对比与改造 | [`07-messages-redesign.md`](./07-messages-redesign.md) | `Pending` | |
 | 08 | 前端重构 | [`08-frontend.md`](./08-frontend.md) | `Pending` | |
 
 > 维护规则：任务状态变化时更新本表「状态」列；具体执行仍以对应 GitHub Issue 为单一事实源。

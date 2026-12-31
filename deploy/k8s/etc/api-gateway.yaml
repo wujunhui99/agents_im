@@ -5,7 +5,7 @@ Port: 8080
 # HTTP 路由表：ConfigMap agents-im-routes 挂载在 /config，改表即热加载。
 RoutesFile: /config/routes.yaml
 
-# JWT + Redis 会话存储（jti）。msg-gateway 用同一份 Auth/Redis 语义。
+# JWT + Redis 会话存储（jti）。
 Auth:
   AccessSecret: ${JWT_ACCESS_SECRET}
   AccessExpire: 86400
@@ -14,97 +14,33 @@ Redis:
   Password: ${REDIS_PASSWORD}
   DB: ${REDIS_DB}
 
-# jti 正向缓存（进程内 LRU）。TTLMillis=0 关闭（回滚开关）。
 SessionCache:
   TTLMillis: 2000
   MaxEntries: 20000
 
-# /readyz 真实依赖探测（issue #704 L6）：每个不同 RPC 目标一次 TCP dial
-# （400ms 超时）+ Redis PING。身份/社交/消息是核心依赖，故障即 503；
-# admin 与 resource 是非核心上游，只报告 optional 检查，不让整个 BFF 下线。
 Readiness:
   TimeoutMillis: 400
   OptionalDependencies:
     - admin
     - resource
+    - mailbox
+    - payment
 
-User:
-  UserRPC:
-    Endpoints:
-      - identity-rpc:9090
-    Timeout: 5000
+# Domain HTTP services (edge proxy targets).
+Domains:
+  auth: http://auth:8089
+  social: http://social:8093
+  messages: http://messages:8094
+  resource: http://resource:8095
+  admin: http://admin:8096
+  mailbox: http://mailbox:8091
+  payment: http://payment:8788
+  credit: http://credit:8092
 
-AuthAPI:
-  AuthRPC:
-    Endpoints:
-      - identity-rpc:9090
-    Timeout: 5000
-
-Friends:
-  FriendsRPC:
-    Target: dns:///social-rpc:9092
-    Timeout: 5000
-  UserRPC:
-    Endpoints:
-      - identity-rpc:9090
-    Timeout: 5000
-
-Groups:
-  GroupsRPC:
-    Target: dns:///social-rpc:9092
-    Timeout: 5000
-  UserRPC:
-    Endpoints:
-      - identity-rpc:9090
-    Timeout: 5000
-
-Organizations:
-  OrganizationsRPC:
-    Target: dns:///social-rpc:9092
-    Timeout: 5000
-  UserRPC:
-    Endpoints:
-      - identity-rpc:9090
-    Timeout: 5000
-
-Msg:
-  MsgRPC:
-    Target: dns:///msg-rpc:9098
-    Timeout: 5000
-  AdminRPC:
-    Target: dns:///admin-rpc:9097
-    Timeout: 5000
-
-Admin:
-  AdminRPC:
-    Target: dns:///admin-rpc:9097
-    Timeout: 5000
-  UserRPC:
-    Endpoints:
-      - identity-rpc:9090
-    Timeout: 5000
-  AuthRPC:
-    Endpoints:
-      - identity-rpc:9090
-    Timeout: 5000
-
-Media:
-  ResourceRPC:
-    Endpoints:
-      - resource-rpc:9096
-    Timeout: 5000
-  MsgRPC:
-    Endpoints:
-      - msg-rpc:9098
-    Timeout: 5000
-  FriendsRPC:
-    Endpoints:
-      - social-rpc:9092
-    Timeout: 5000
-  GroupsRPC:
-    Endpoints:
-      - social-rpc:9092
-    Timeout: 5000
+# Only used for route-level admin role checks at the edge.
+AdminRPC:
+  Target: dns:///admin:9097
+  Timeout: 5000
 
 Telemetry:
   Name: api-gateway

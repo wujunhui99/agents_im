@@ -15,7 +15,7 @@ import (
 
 // AuthConfig wires the credit service auth surfaces.
 type AuthConfig struct {
-	// JWTSecret is the shared HS256 secret used by identity-rpc/api-gateway.
+	// JWTSecret is the shared HS256 secret used by auth/api-gateway.
 	JWTSecret string
 	// JWTAccessExpire is the expected token TTL; only non-positive values are
 	// normalized by the shared authenticator.
@@ -85,7 +85,7 @@ func (a *Authenticator) Admin(next http.HandlerFunc) http.HandlerFunc {
 }
 
 // Business wraps a business endpoint. X-Internal-Token is for trusted
-// service-to-service callers; otherwise a Bearer JWT issued by identity-rpc is
+// service-to-service callers; otherwise a Bearer JWT issued by auth is
 // validated with the shared secret.
 func (a *Authenticator) Business(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

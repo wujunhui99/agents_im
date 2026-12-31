@@ -20,13 +20,13 @@ const (
 	MetricPushOnline       = "agents_im_push_online_total"
 	MetricPushOffline      = "agents_im_push_offline_total"
 
-	// In-process messages delivery pipeline (msg-rpc): admission depth + enqueue
+	// In-process messages delivery pipeline (messages): admission depth + enqueue
 	// outcomes + per-message gateway delivery result.
 	MetricPipelineDepth    = "agents_im_messages_pipeline_depth"
 	MetricPipelineEnqueued = "agents_im_messages_pipeline_enqueued_total"
 	MetricPipelineDropped  = "agents_im_messages_pipeline_dropped_total"
 	MetricMessageDelivery  = "agents_im_messages_delivery_total"
-	// 群成员校验缓存（msg-rpc SendMessage）：hit/miss/error。error 表示 Redis 不可用
+	// 群成员校验缓存（messages SendMessage）：hit/miss/error。error 表示 Redis 不可用
 	// 后回退到 groups-rpc（fail-open，不拒绝消息）。
 	MetricGroupMemberCache = "agents_im_group_member_cache_total"
 	// 两阶段写的异步状态落库（可见态/已读态/会话末条消息）结果。
@@ -41,9 +41,9 @@ const (
 	MetricStateApplyDuration       = "agents_im_messages_state_apply_duration_seconds"
 	MetricFanoutRecipients         = "agents_im_messages_fanout_recipients"
 	MetricStateUpdateConversations = "agents_im_messages_state_update_conversations"
-	// 单聊好友关系缓存（msg-rpc SendMessage）：hit/miss/error。
+	// 单聊好友关系缓存（messages SendMessage）：hit/miss/error。
 	MetricRelationCache = "agents_im_relation_cache_total"
-	// msg-rpc 群成员 / 单聊关系的进程内 L1 缓存：kind=group|relation，result=hit|miss。
+	// messages 群成员 / 单聊关系的进程内 L1 缓存：kind=group|relation，result=hit|miss。
 	// miss 表示该次查询回源 Redis（L2），因此 hit/miss 直接反映被省掉的 Redis GET。
 	MetricLocalCache = "agents_im_msg_cache_l1_total"
 	// 批量推送（issue #704 P1）每一批的事件数：push batch size / write batch size。
@@ -86,7 +86,7 @@ const (
 	// miss 表示回源 Redis；负结果不缓存，所以该比例也反映真实 Redis 校验量。
 	MetricGatewaySessionCache = "gateway_session_cache_total"
 
-	// public_id enrichment 的进程内缓存（issue #704 publicmap-cache）：msg-rpc 读/投递
+	// public_id enrichment 的进程内缓存（issue #704 publicmap-cache）：messages 读/投递
 	// 路径把 sender/receiver/group/trigger 的内部 id 映射成 public_id，未命中时一次批量
 	// 查询 PostgreSQL 的 accounts/groups/messages。hit/miss 按实体种类计，hit 直接被省掉
 	// 的目录查询；negative 是"查不到"的短 TTL 负缓存命中（避免不存在的 id 反复穿透）。
@@ -100,7 +100,7 @@ const (
 	defaultUnknownLabelValue = "unknown"
 
 	// LocalCacheKindGroup / LocalCacheKindRelation are the "kind" label values of
-	// MetricLocalCache, one per msg-rpc L1 cache.
+	// MetricLocalCache, one per messages L1 cache.
 	LocalCacheKindGroup    = "group"
 	LocalCacheKindRelation = "relation"
 

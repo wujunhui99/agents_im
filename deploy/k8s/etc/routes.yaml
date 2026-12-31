@@ -1,842 +1,801 @@
-# api-gateway HTTP 路由表（v2 契约 §4.2）。
-#
-# 这份文件是 K8s ConfigMap `agents-im-routes` 的内容，挂载为 /config/routes.yaml，
-# 由 api-gateway 进程 fsnotify 热加载：改这里 + 滚动 ConfigMap 即可新增/调整路由，
-# 不需要重新构建 api-gateway。启动时文件缺失或校验失败 → api-gateway 启动失败；
-# 运行中热加载失败 → 保留上一份有效表，gateway_config_reload_total{result="failure"}+1。
-#
-# 字段：id / method / path（支持 :param）/ kind: rpc|handler /
-#       upstream{service,call}（rpc）/ handler（handler 注册名）/
-#       auth{required,roles} / timeout / rate_limit{rps,burst}。
-#
-# upstream.service 是逻辑域别名（v2 §2）：
-#   identity  -> user.v1.User, auth.v1.Auth
-#   social    -> friends.v1.Friends, groups.v1.Groups
-#   messages  -> msg.v1.Msg
-#   resource  -> media.v1.Media
-#   admin     -> admin.v1.Admin
-# 只允许这张白名单里的调用；service/call 写错会在加载阶段被拒绝。
-#
-# kind: handler 是逃生口：handler 名在 service/api-gateway/http_routes.go 里登记，
-# 表只决定是否启用、超时、限流与鉴权。凡是需要跨域编排 / 改写响应 DTO 的端点
-# 都保留为 handler，保证 HTTP 契约（含 snake_case 字段与 {code,message,data} 包封）
-# 与本轮改造前完全一致。
+# Edge gateway route table: method/path/auth/rate-limit policy for api-gateway.
 version: 1
 defaults:
   timeout: 5s
   auth: required
   emit_default_values: true
-
 routes:
-  # ---- 探针与指标（公开；由代码注册 handler，表决定是否挂载）----
-  - id: healthz
-    method: GET
-    path: /healthz
-    kind: handler
-    handler: healthz
-    auth: public
-
-  - id: readyz
-    method: GET
-    path: /readyz
-    kind: handler
-    handler: readyz
-    auth: public
-
-  - id: features
-    method: GET
-    path: /features
-    kind: handler
-    handler: features
-    auth: public
-
-  - id: metrics
-    method: GET
-    path: /metrics
-    kind: handler
-    handler: metrics
-    auth: public
-
-  # ---- auth（邮箱验证码登录/注册/令牌校验公开；人类密码登录已移除）----
-  - id: auth-register-email-code
-    method: POST
-    path: /auth/register/email-code
-    kind: handler
-    handler: auth.request_registration_email_code
-    auth: public
-
-  - id: auth-register
-    method: POST
-    path: /auth/register
-    kind: handler
-    handler: auth.register
-    auth: public
-
-  - id: auth-send-login-email-code
-    method: POST
-    path: /auth/login/email-code
-    kind: handler
-    handler: auth.send_login_email_code
-    auth: public
-
-  - id: auth-login-with-email-code
-    method: POST
-    path: /auth/login/with-email-code
-    kind: handler
-    handler: auth.login_with_email_code
-    auth: public
-
-  - id: auth-login-admin-password
-    method: POST
-    path: /auth/login/admin-password
-    kind: handler
-    handler: auth.login_admin_with_password
-    auth: public
-
-  # 评审测试账号密码登录（issue #796）：默认关闭；handler 在 BFF 侧校验
-  # REVIEW_LOGIN_ENABLED + REVIEW_LOGIN_EMAIL，并只接受 account_type=test。
-  - id: auth-login-reviewer
-    method: POST
-    path: /auth/login/reviewer
-    kind: handler
-    handler: auth.login_reviewer
-    auth: public
-
-  # ---- passkey / WebAuthn（登录 begin/finish 公开；管理接口需登录）----
-  # 限流在 identity-rpc 内按 IP / account 做固定窗口（begin/finish 各 30/分钟），
-  # 不用路由级全局 token bucket，避免一个用户拖垮所有登录。
-  - id: auth-passkey-login-begin
-    method: POST
-    path: /auth/passkey/login/begin
-    kind: handler
-    handler: auth.passkey_login_begin
-    auth: public
-
-  - id: auth-passkey-login-finish
-    method: POST
-    path: /auth/passkey/login/finish
-    kind: handler
-    handler: auth.passkey_login_finish
-    auth: public
-
-  - id: auth-passkey-register-begin
-    method: POST
-    path: /auth/passkey/register/begin
-    kind: handler
-    handler: auth.passkey_register_begin
-
-  - id: auth-passkey-register-finish
-    method: POST
-    path: /auth/passkey/register/finish
-    kind: handler
-    handler: auth.passkey_register_finish
-
-  - id: auth-passkey-list
-    method: GET
-    path: /auth/passkey/credentials
-    kind: handler
-    handler: auth.passkey_list
-
-  - id: auth-passkey-rename
-    method: PATCH
-    path: /auth/passkey/credentials/:id
-    kind: handler
-    handler: auth.passkey_rename
-
-  - id: auth-passkey-revoke
-    method: DELETE
-    path: /auth/passkey/credentials/:id
-    kind: handler
-    handler: auth.passkey_revoke
-
-  - id: auth-validate
-    method: POST
-    path: /auth/validate
-    kind: handler
-    handler: auth.validate_token
-    auth: public
-
-  # ---- shared SSO session across agtim.io and mail.agtim.io (issue #730) ----
-  # Both endpoints authenticate from the HttpOnly agtim.io site cookie; logout
-  # additionally enforces same-origin and clears the cookie.
-  - id: auth-session
-    method: GET
-    path: /auth/session
-    kind: handler
-    handler: auth.session
-    auth: public
-
-  - id: auth-logout
-    method: POST
-    path: /auth/logout
-    kind: handler
-    handler: auth.logout
-    auth: public
-
-  # ---- agent auth（公开：注册/登录/验证/重置；凭证接口需登录）----
-  - id: agent-register
-    method: POST
-    path: /agent/auth/register
-    kind: handler
-    handler: agent.register
-    auth: public
-
-  - id: agent-login
-    method: POST
-    path: /agent/auth/login
-    kind: handler
-    handler: agent.login
-    auth: public
-
-  - id: agent-verify-email
-    method: POST
-    path: /agent/auth/verify-email
-    kind: handler
-    handler: agent.verify_email
-    auth: public
-
-  - id: agent-resend-verification
-    method: POST
-    path: /agent/auth/resend-verification
-    kind: handler
-    handler: agent.resend_verification
-    auth: public
-
-  - id: agent-forgot-password
-    method: POST
-    path: /agent/auth/forgot-password
-    kind: handler
-    handler: agent.forgot_password
-    auth: public
-
-  - id: agent-reset-password
-    method: POST
-    path: /agent/auth/reset-password
-    kind: handler
-    handler: agent.reset_password
-    auth: public
-
-  - id: agent-credential-rotate
-    method: POST
-    path: /agent/credentials/rotate
-    kind: handler
-    handler: agent.credential_rotate
-
-  - id: agent-credential-revoke
-    method: POST
-    path: /agent/credentials/revoke
-    kind: handler
-    handler: agent.credential_revoke
-
-  # ---- user：/me 需要登录；账号查询/创建保持原样（公开）----
-  - id: user-get-me
-    method: GET
-    path: /me
-    kind: handler
-    handler: user.get_me
-
-  - id: user-update-me
-    method: PATCH
-    path: /me
-    kind: handler
-    handler: user.update_me
-
-  - id: user-update-me-avatar
-    method: PATCH
-    path: /me/avatar
-    kind: handler
-    handler: user.update_me_avatar
-
-  - id: user-list-my-agents
-    method: GET
-    path: /me/agents
-    kind: handler
-    handler: user.list_my_agents
-
-  - id: user-rename-my-agent
-    method: PATCH
-    path: /me/agents/:agent_id
-    kind: handler
-    handler: user.rename_my_agent
-
-  - id: user-update-my-agent-card
-    method: PUT
-    path: /me/agents/:agent_id/card
-    kind: handler
-    handler: user.update_my_agent_card
-
-  - id: user-create-user
-    method: POST
-    path: /users
-    kind: handler
-    handler: user.create_user
-    auth: public
-
-  - id: user-create-account
-    method: POST
-    path: /accounts
-    kind: handler
-    handler: user.create_account
-    auth: public
-
-  # 两个 exists 端点是纯透传：gRPC 响应字段（email/exists）与 DTO 一致，
-  # 因此用 kind: rpc 走通用转码，作为路由表驱动 rpc 的默认示例。
-  - id: user-exists
-    method: GET
-    path: /users/exists
-    kind: rpc
-    upstream: { service: identity, call: user.v1.User/ExistsByEmail }
-    auth: public
-
-  - id: account-exists
-    method: GET
-    path: /accounts/exists
-    kind: rpc
-    upstream: { service: identity, call: user.v1.User/ExistsByEmail }
-    auth: public
-
-  - id: user-get-by-email
-    method: GET
-    path: /users/:email
-    kind: handler
-    handler: user.get_user_by_email
-    auth: public
-
-  - id: account-get-by-email
-    method: GET
-    path: /accounts/:email
-    kind: handler
-    handler: user.get_account_by_email
-    auth: public
-
-  # ---- friends ----
-  - id: friends-add
-    method: POST
-    path: /friends
-    kind: handler
-    handler: friends.add_friend
-
-  - id: friends-list
-    method: GET
-    path: /friends
-    kind: handler
-    handler: friends.list_friends
-
-  - id: friends-list-requests
-    method: GET
-    path: /friends/requests
-    kind: handler
-    handler: friends.list_friend_requests
-
-  - id: friends-accept-request
-    method: POST
-    path: /friends/requests/:user_id/accept
-    kind: handler
-    handler: friends.accept_friend_request
-
-  - id: friends-reject-request
-    method: POST
-    path: /friends/requests/:user_id/reject
-    kind: handler
-    handler: friends.reject_friend_request
-
-  - id: friends-delete
-    method: DELETE
-    path: /friends/:user_id
-    kind: handler
-    handler: friends.delete_friend
-
-  - id: friends-list-agent-friend-requests
-    method: GET
-    path: /me/agent-friend-requests
-    kind: handler
-    handler: friends.list_agent_friend_requests
-
-  - id: friends-approve-agent-friend-request
-    method: POST
-    path: /me/agent-friend-requests/approve
-    kind: handler
-    handler: friends.approve_agent_friend_request
-
-  - id: friends-reject-agent-friend-request
-    method: POST
-    path: /me/agent-friend-requests/reject
-    kind: handler
-    handler: friends.reject_agent_friend_request
-
-  - id: friends-get
-    method: GET
-    path: /friends/:user_id
-    kind: handler
-    handler: friends.get_friendship
-
-  # ---- groups ----
-  - id: groups-create
-    method: POST
-    path: /groups
-    kind: handler
-    handler: groups.create_group
-
-  - id: groups-list
-    method: GET
-    path: /groups
-    kind: handler
-    handler: groups.list_groups
-
-  - id: groups-get
-    method: GET
-    path: /groups/:group_id
-    kind: handler
-    handler: groups.get_group
-
-  - id: groups-update
-    method: PATCH
-    path: /groups/:group_id
-    kind: handler
-    handler: groups.update_group
-
-  - id: groups-add-member
-    method: POST
-    path: /groups/:group_id/members
-    kind: handler
-    handler: groups.add_member
-
-  - id: groups-list-members
-    method: GET
-    path: /groups/:group_id/members
-    kind: handler
-    handler: groups.list_members
-
-  - id: groups-kick-member
-    method: DELETE
-    path: /groups/:group_id/members/:user_id
-    kind: handler
-    handler: groups.kick_member
-
-  - id: groups-leave
-    method: DELETE
-    path: /groups/:group_id/members/me
-    kind: handler
-    handler: groups.leave_group
-
-  # ---- organizations（issue #704；组织可选，个人模式不经过这些路由）----
-  - id: organizations-create
-    method: POST
-    path: /organizations
-    kind: handler
-    handler: organizations.create_organization
-
-  - id: organizations-list
-    method: GET
-    path: /organizations
-    kind: handler
-    handler: organizations.list_organizations
-
-  - id: organizations-join
-    method: POST
-    path: /organizations/join
-    kind: handler
-    handler: organizations.join_organization
-
-  - id: organizations-get
-    method: GET
-    path: /organizations/:org_id
-    kind: handler
-    handler: organizations.get_organization
-
-  - id: organizations-update
-    method: PATCH
-    path: /organizations/:org_id
-    kind: handler
-    handler: organizations.update_organization
-
-  - id: organizations-add-member
-    method: POST
-    path: /organizations/:org_id/members
-    kind: handler
-    handler: organizations.add_member
-
-  - id: organizations-list-members
-    method: GET
-    path: /organizations/:org_id/members
-    kind: handler
-    handler: organizations.list_members
-
-  - id: organizations-remove-member
-    method: DELETE
-    path: /organizations/:org_id/members/:account_id
-    kind: handler
-    handler: organizations.remove_member
-
-  - id: organizations-leave
-    method: POST
-    path: /organizations/:org_id/leave
-    kind: handler
-    handler: organizations.leave_organization
-
-  - id: organizations-list-agents
-    method: GET
-    path: /organizations/:org_id/agents
-    kind: handler
-    handler: organizations.list_organization_agents
-
-  - id: organizations-get-agent-policy
-    method: GET
-    path: /organizations/:org_id/agent-policy
-    kind: handler
-    handler: organizations.get_organization_agent_policy
-
-  - id: organizations-update-agent-policy
-    method: PUT
-    path: /organizations/:org_id/agent-policy
-    kind: handler
-    handler: organizations.update_organization_agent_policy
-
-  # ---- messages ----
-  - id: msg-send
-    method: POST
-    path: /messages
-    kind: handler
-    handler: msg.send_message
-
-  - id: msg-pull
-    method: GET
-    path: /conversations/:conversation_id/messages
-    kind: handler
-    handler: msg.pull_messages
-
-  - id: msg-seqs
-    method: GET
-    path: /conversations/seqs
-    kind: handler
-    handler: msg.get_conversation_seqs
-
-  - id: msg-mark-read
-    method: POST
-    path: /conversations/:conversation_id/read
-    kind: handler
-    handler: msg.mark_conversation_as_read
-
-  - id: msg-create-feedback
-    method: POST
-    path: /feedback
-    kind: handler
-    handler: msg.create_feedback
-
-  # ---- main-site paired-Agent identity (issue #761) ----
-  # Human token only; returns the same-email paired Agent or null. This is the
-  # main-site API; mail-web keeps GET /mail/agents for its own BFF.
-  - id: agent-paired-agent
-    method: GET
-    path: /me/paired-agent
-    kind: handler
-    handler: msg.get_paired_agent
-
-  # ---- paired-Agent chat (issue #720) ----
-  # Human token only; paired Agent is resolved server-side from the human.
-  - id: agent-conversation-seqs
-    method: GET
-    path: /agent/conversations/seqs
-    kind: handler
-    handler: msg.agent_get_conversation_seqs
-
-  - id: agent-conversation-messages
-    method: GET
-    path: /agent/conversations/:conversation_id/messages
-    kind: handler
-    handler: msg.agent_pull_messages
-
-  - id: agent-send-message
-    method: POST
-    path: /agent/messages
-    kind: handler
-    handler: msg.agent_send_message
-
-  - id: agent-conversation-read
-    method: POST
-    path: /agent/conversations/:conversation_id/read
-    kind: handler
-    handler: msg.agent_mark_conversation_as_read
-
-  # ---- media ----
-  - id: media-create-upload
-    method: POST
-    path: /media/uploads
-    kind: handler
-    handler: media.create_upload_intent
-
-  - id: media-complete-upload
-    method: POST
-    path: /media/uploads/:media_id/complete
-    kind: handler
-    handler: media.complete_upload
-
-  - id: media-download-url
-    method: GET
-    path: /media/:media_id/download-url
-    kind: handler
-    handler: media.get_download_url
-
-  - id: media-avatar
-    method: GET
-    path: /media/avatars/:media_id
-    kind: handler
-    handler: media.get_avatar
-    auth: public
-
-  # ---- mail（mail.agtim.io 人类登录态 BFF；仅套餐目录公开）----
-  # 除 /mail/plans 外均要求登录，handler 内再用 human 身份校验 Agent 归属。
-  - id: mail-agents-list
-    method: GET
-    path: /mail/agents
-    kind: handler
-    handler: mail.list_agents
-
-  - id: mail-agent-summary
-    method: GET
-    path: /mail/agents/:agent_id/summary
-    kind: handler
-    handler: mail.get_agent_summary
-    timeout: 10s
-
-  - id: mail-agent-mailboxes-create
-    method: POST
-    path: /mail/agents/:agent_id/mailboxes
-    kind: handler
-    handler: mail.claim_mailbox
-    timeout: 10s
-
-  - id: mail-agent-domains
-    method: GET
-    path: /mail/agents/:agent_id/domains
-    kind: handler
-    handler: mail.list_domains
-    timeout: 10s
-
-  - id: mail-agent-messages-list
-    method: GET
-    path: /mail/agents/:agent_id/mailboxes/:mailbox_id/messages
-    kind: handler
-    handler: mail.list_messages
-    timeout: 10s
-
-  - id: mail-agent-message-get
-    method: GET
-    path: /mail/agents/:agent_id/mailboxes/:mailbox_id/messages/:message_id
-    kind: handler
-    handler: mail.get_message
-    timeout: 10s
-
-  - id: mail-organization-mailboxes-list
-    method: GET
-    path: /mail/organizations/:org_id/mailboxes
-    kind: handler
-    handler: mail.list_organization_mailboxes
-    timeout: 10s
-
-  - id: mail-organization-messages-list
-    method: GET
-    path: /mail/organizations/:org_id/mailboxes/:mailbox_id/messages
-    kind: handler
-    handler: mail.list_organization_messages
-    timeout: 10s
-
-  - id: mail-organization-message-get
-    method: GET
-    path: /mail/organizations/:org_id/mailboxes/:mailbox_id/messages/:message_id
-    kind: handler
-    handler: mail.get_organization_message
-    timeout: 10s
-
-  - id: mail-agent-mailbox-organization-assign
-    method: PUT
-    path: /mail/agents/:agent_id/mailboxes/:mailbox_id/organization
-    kind: handler
-    handler: mail.assign_mailbox_organization
-    timeout: 10s
-
-  - id: mail-agent-mailbox-organization-remove
-    method: DELETE
-    path: /mail/agents/:agent_id/mailboxes/:mailbox_id/organization
-    kind: handler
-    handler: mail.remove_mailbox_organization
-    timeout: 10s
-
-  - id: mail-plans
-    method: GET
-    path: /mail/plans
-    kind: handler
-    handler: mail.get_plans
-    auth: public
-    timeout: 10s
-
-  - id: mail-agent-orders-create
-    method: POST
-    path: /mail/agents/:agent_id/orders
-    kind: handler
-    handler: mail.create_order
-    timeout: 20s
-
-  - id: mail-order-get
-    method: GET
-    path: /mail/orders/:order_id
-    kind: handler
-    handler: mail.get_order
-    timeout: 10s
-
-  # ---- subscription（账号订阅套餐，issue #767）----
-  - id: subscription-plans
-    method: GET
-    path: /subscription/plans
-    kind: handler
-    handler: subscription.get_plans
-    auth: public
-    timeout: 10s
-
-  - id: subscription-get
-    method: GET
-    path: /subscription
-    kind: handler
-    handler: subscription.get_subscription
-    timeout: 10s
-
-  - id: subscription-checkout
-    method: POST
-    path: /subscription/checkout
-    kind: handler
-    handler: subscription.create_checkout
-    timeout: 20s
-
-  - id: subscription-upgrade
-    method: POST
-    path: /subscription/upgrade
-    kind: handler
-    handler: subscription.upgrade
-    timeout: 20s
-
-  - id: subscription-cancel
-    method: POST
-    path: /subscription/cancel
-    kind: handler
-    handler: subscription.cancel
-    timeout: 20s
-
-  - id: subscription-resume
-    method: POST
-    path: /subscription/resume
-    kind: handler
-    handler: subscription.resume
-    timeout: 20s
-
-  - id: subscription-portal
-    method: POST
-    path: /subscription/portal
-    kind: handler
-    handler: subscription.portal
-    timeout: 20s
-
-  - id: subscription-webhook-creem
-    method: POST
-    path: /subscription/webhook/creem
-    kind: handler
-    handler: subscription.webhook_creem
-    auth: public
-    timeout: 20s
-
-  # ---- admin（auth 由表下发；admin 账号闸仍在 handler 链里，避免重复 RPC）----
-  - id: admin-dashboard
-    method: GET
-    path: /admin/dashboard
-    kind: handler
-    handler: admin.dashboard
-
-  - id: admin-conversation-messages
-    method: GET
-    path: /admin/conversations/:conversation_id/messages
-    kind: handler
-    handler: admin.get_conversation_messages
-
-  - id: admin-search-users
-    method: GET
-    path: /admin/users
-    kind: handler
-    handler: admin.search_users
-
-  - id: admin-get-user
-    method: GET
-    path: /admin/users/:account_id
-    kind: handler
-    handler: admin.get_user
-
-  - id: admin-user-friends
-    method: GET
-    path: /admin/users/:account_id/friends
-    kind: handler
-    handler: admin.get_user_friends
-
-  - id: admin-create-test-account
-    method: POST
-    path: /admin/test-accounts
-    kind: handler
-    handler: admin.create_test_account
-
-  - id: admin-user-conversations
-    method: GET
-    path: /admin/users/:account_id/conversations
-    kind: handler
-    handler: admin.get_user_conversations
-
-  - id: admin-feedback-list
-    method: GET
-    path: /admin/feedback
-    kind: handler
-    handler: admin.list_feedback
-
-  - id: admin-feedback-get
-    method: GET
-    path: /admin/feedback/:feedback_id
-    kind: handler
-    handler: admin.get_feedback
-
-  - id: admin-feedback-update
-    method: PATCH
-    path: /admin/feedback/:feedback_id
-    kind: handler
-    handler: admin.update_feedback
-
-  # ---- admin 配置查看（只读；固定 agents-im 命名空间；admin 角色）----
-  - id: admin-config-list-configmaps
-    method: GET
-    path: /admin/config/configmaps
-    kind: handler
-    handler: admin.list_configmaps
-    auth:
-      required: true
-      roles: [admin]
-
-  - id: admin-config-get-configmap
-    method: GET
-    path: /admin/config/configmaps/:name
-    kind: handler
-    handler: admin.get_configmap
-    auth:
-      required: true
-      roles: [admin]
-
-  - id: admin-config-list-secrets
-    method: GET
-    path: /admin/config/secrets
-    kind: handler
-    handler: admin.list_secrets
-    auth:
-      required: true
-      roles: [admin]
-
-  - id: admin-config-get-secret
-    method: GET
-    path: /admin/config/secrets/:name
-    kind: handler
-    handler: admin.get_secret
-    auth:
-      required: true
-      roles: [admin]
+- id: healthz
+  method: GET
+  path: /healthz
+  kind: handler
+  handler: healthz
+  auth: public
+- id: readyz
+  method: GET
+  path: /readyz
+  kind: handler
+  handler: readyz
+  auth: public
+- id: features
+  method: GET
+  path: /features
+  kind: handler
+  handler: features
+  auth: public
+- id: metrics
+  method: GET
+  path: /metrics
+  kind: handler
+  handler: metrics
+  auth: public
+- id: auth-register-email-code
+  method: POST
+  path: /c/auth/register/email-code
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: auth-register
+  method: POST
+  path: /c/auth/register
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: auth-send-login-email-code
+  method: POST
+  path: /c/auth/login/email-code
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: auth-login-with-email-code
+  method: POST
+  path: /c/auth/login/with-email-code
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: auth-login-admin-password
+  method: POST
+  path: /c/auth/login/admin-password
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: auth-login-reviewer
+  method: POST
+  path: /c/auth/login/reviewer
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: auth-passkey-login-begin
+  method: POST
+  path: /c/auth/passkey/login/begin
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: auth-passkey-login-finish
+  method: POST
+  path: /c/auth/passkey/login/finish
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: auth-passkey-register-begin
+  method: POST
+  path: /c/auth/passkey/register/begin
+  kind: handler
+  handler: proxy.auth
+- id: auth-passkey-register-finish
+  method: POST
+  path: /c/auth/passkey/register/finish
+  kind: handler
+  handler: proxy.auth
+- id: auth-passkey-list
+  method: GET
+  path: /c/auth/passkey/credentials
+  kind: handler
+  handler: proxy.auth
+- id: auth-passkey-rename
+  method: PATCH
+  path: /c/auth/passkey/credentials/:id
+  kind: handler
+  handler: proxy.auth
+- id: auth-passkey-revoke
+  method: DELETE
+  path: /c/auth/passkey/credentials/:id
+  kind: handler
+  handler: proxy.auth
+- id: auth-validate
+  method: POST
+  path: /c/auth/validate
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: auth-session
+  method: GET
+  path: /c/auth/session
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: auth-logout
+  method: POST
+  path: /c/auth/logout
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: agent-register
+  method: POST
+  path: /agent/auth/register
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: agent-login
+  method: POST
+  path: /agent/auth/login
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: agent-verify-email
+  method: POST
+  path: /agent/auth/verify-email
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: agent-resend-verification
+  method: POST
+  path: /agent/auth/resend-verification
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: agent-forgot-password
+  method: POST
+  path: /agent/auth/forgot-password
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: agent-reset-password
+  method: POST
+  path: /agent/auth/reset-password
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: agent-credential-rotate
+  method: POST
+  path: /agent/credentials/rotate
+  kind: handler
+  handler: proxy.auth
+- id: agent-credential-revoke
+  method: POST
+  path: /agent/credentials/revoke
+  kind: handler
+  handler: proxy.auth
+- id: user-get-me
+  method: GET
+  path: /c/auth/me
+  kind: handler
+  handler: proxy.auth
+- id: user-update-me
+  method: PATCH
+  path: /c/auth/me
+  kind: handler
+  handler: proxy.auth
+- id: user-update-me-avatar
+  method: PATCH
+  path: /c/auth/me/avatar
+  kind: handler
+  handler: proxy.auth
+- id: user-list-my-agents
+  method: GET
+  path: /c/auth/me/agents
+  kind: handler
+  handler: proxy.auth
+- id: user-rename-my-agent
+  method: PATCH
+  path: /c/auth/me/agents/:agent_id
+  kind: handler
+  handler: proxy.auth
+- id: user-update-my-agent-card
+  method: PUT
+  path: /c/auth/me/agents/:agent_id/card
+  kind: handler
+  handler: proxy.auth
+- id: user-create-user
+  method: POST
+  path: /c/auth/users
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: user-create-account
+  method: POST
+  path: /c/auth/accounts
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: user-exists
+  method: GET
+  path: /c/auth/users/exists
+  kind: handler
+  auth: public
+  handler: proxy.auth
+- id: account-exists
+  method: GET
+  path: /c/auth/accounts/exists
+  kind: handler
+  auth: public
+  handler: proxy.auth
+- id: user-get-by-email
+  method: GET
+  path: /c/auth/users/:email
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: account-get-by-email
+  method: GET
+  path: /c/auth/accounts/:email
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: friends-add
+  method: POST
+  path: /c/social/friends
+  kind: handler
+  handler: proxy.social
+- id: friends-list
+  method: GET
+  path: /c/social/friends
+  kind: handler
+  handler: proxy.social
+- id: friends-list-requests
+  method: GET
+  path: /c/social/friends/requests
+  kind: handler
+  handler: proxy.social
+- id: friends-accept-request
+  method: POST
+  path: /c/social/friends/requests/:user_id/accept
+  kind: handler
+  handler: proxy.social
+- id: friends-reject-request
+  method: POST
+  path: /c/social/friends/requests/:user_id/reject
+  kind: handler
+  handler: proxy.social
+- id: friends-delete
+  method: DELETE
+  path: /c/social/friends/:user_id
+  kind: handler
+  handler: proxy.social
+- id: friends-list-agent-friend-requests
+  method: GET
+  path: /c/social/agent-friend-requests
+  kind: handler
+  handler: proxy.social
+- id: friends-approve-agent-friend-request
+  method: POST
+  path: /c/social/agent-friend-requests/approve
+  kind: handler
+  handler: proxy.social
+- id: friends-reject-agent-friend-request
+  method: POST
+  path: /c/social/agent-friend-requests/reject
+  kind: handler
+  handler: proxy.social
+- id: friends-get
+  method: GET
+  path: /c/social/friends/:user_id
+  kind: handler
+  handler: proxy.social
+- id: groups-create
+  method: POST
+  path: /c/social/groups
+  kind: handler
+  handler: proxy.social
+- id: groups-list
+  method: GET
+  path: /c/social/groups
+  kind: handler
+  handler: proxy.social
+- id: groups-get
+  method: GET
+  path: /c/social/groups/:group_id
+  kind: handler
+  handler: proxy.social
+- id: groups-update
+  method: PATCH
+  path: /c/social/groups/:group_id
+  kind: handler
+  handler: proxy.social
+- id: groups-add-member
+  method: POST
+  path: /c/social/groups/:group_id/members
+  kind: handler
+  handler: proxy.social
+- id: groups-list-members
+  method: GET
+  path: /c/social/groups/:group_id/members
+  kind: handler
+  handler: proxy.social
+- id: groups-kick-member
+  method: DELETE
+  path: /c/social/groups/:group_id/members/:user_id
+  kind: handler
+  handler: proxy.social
+- id: groups-leave
+  method: DELETE
+  path: /c/social/groups/:group_id/members/me
+  kind: handler
+  handler: proxy.social
+- id: organizations-create
+  method: POST
+  path: /c/social/organizations
+  kind: handler
+  handler: proxy.social
+- id: organizations-list
+  method: GET
+  path: /c/social/organizations
+  kind: handler
+  handler: proxy.social
+- id: organizations-join
+  method: POST
+  path: /c/social/organizations/join
+  kind: handler
+  handler: proxy.social
+- id: organizations-get
+  method: GET
+  path: /c/social/organizations/:org_id
+  kind: handler
+  handler: proxy.social
+- id: organizations-update
+  method: PATCH
+  path: /c/social/organizations/:org_id
+  kind: handler
+  handler: proxy.social
+- id: organizations-add-member
+  method: POST
+  path: /c/social/organizations/:org_id/members
+  kind: handler
+  handler: proxy.social
+- id: organizations-list-members
+  method: GET
+  path: /c/social/organizations/:org_id/members
+  kind: handler
+  handler: proxy.social
+- id: organizations-remove-member
+  method: DELETE
+  path: /c/social/organizations/:org_id/members/:account_id
+  kind: handler
+  handler: proxy.social
+- id: organizations-leave
+  method: POST
+  path: /c/social/organizations/:org_id/leave
+  kind: handler
+  handler: proxy.social
+- id: organizations-list-agents
+  method: GET
+  path: /c/social/organizations/:org_id/agents
+  kind: handler
+  handler: proxy.social
+- id: organizations-get-agent-policy
+  method: GET
+  path: /c/social/organizations/:org_id/agent-policy
+  kind: handler
+  handler: proxy.social
+- id: organizations-update-agent-policy
+  method: PUT
+  path: /c/social/organizations/:org_id/agent-policy
+  kind: handler
+  handler: proxy.social
+- id: msg-send
+  method: POST
+  path: /c/messages
+  kind: handler
+  handler: proxy.messages
+- id: msg-pull
+  method: GET
+  path: /c/messages/conversations/:conversation_id/messages
+  kind: handler
+  handler: proxy.messages
+- id: msg-seqs
+  method: GET
+  path: /c/messages/conversations/seqs
+  kind: handler
+  handler: proxy.messages
+- id: msg-mark-read
+  method: POST
+  path: /c/messages/conversations/:conversation_id/read
+  kind: handler
+  handler: proxy.messages
+- id: msg-create-feedback
+  method: POST
+  path: /c/messages/feedback
+  kind: handler
+  handler: proxy.messages
+- id: agent-paired-agent
+  method: GET
+  path: /c/messages/paired-agent
+  kind: handler
+  handler: proxy.messages
+- id: agent-conversation-seqs
+  method: GET
+  path: /agent/messages/conversations/seqs
+  kind: handler
+  handler: proxy.messages
+- id: agent-conversation-messages
+  method: GET
+  path: /agent/messages/conversations/:conversation_id/messages
+  kind: handler
+  handler: proxy.messages
+- id: agent-send-message
+  method: POST
+  path: /agent/messages
+  kind: handler
+  handler: proxy.messages
+- id: agent-conversation-read
+  method: POST
+  path: /agent/messages/conversations/:conversation_id/read
+  kind: handler
+  handler: proxy.messages
+- id: media-create-upload
+  method: POST
+  path: /c/resource/uploads
+  kind: handler
+  handler: proxy.resource
+- id: media-complete-upload
+  method: POST
+  path: /c/resource/uploads/:media_id/complete
+  kind: handler
+  handler: proxy.resource
+- id: media-download-url
+  method: GET
+  path: /c/resource/:media_id/download-url
+  kind: handler
+  handler: proxy.resource
+- id: media-avatar
+  method: GET
+  path: /c/resource/avatars/:media_id
+  kind: handler
+  handler: proxy.resource
+  auth: public
+- id: mail-agents-list
+  method: GET
+  path: /c/mailbox/agents
+  kind: handler
+  handler: proxy.mailbox
+- id: mail-agent-summary
+  method: GET
+  path: /c/mailbox/agents/:agent_id/summary
+  kind: handler
+  handler: proxy.mailbox
+  timeout: 10s
+- id: mail-agent-mailboxes-create
+  method: POST
+  path: /c/mailbox/agents/:agent_id/mailboxes
+  kind: handler
+  handler: proxy.mailbox
+  timeout: 10s
+- id: mail-agent-domains
+  method: GET
+  path: /c/mailbox/agents/:agent_id/domains
+  kind: handler
+  handler: proxy.mailbox
+  timeout: 10s
+- id: mail-agent-messages-list
+  method: GET
+  path: /c/mailbox/agents/:agent_id/mailboxes/:mailbox_id/messages
+  kind: handler
+  handler: proxy.mailbox
+  timeout: 10s
+- id: mail-agent-message-get
+  method: GET
+  path: /c/mailbox/agents/:agent_id/mailboxes/:mailbox_id/messages/:message_id
+  kind: handler
+  handler: proxy.mailbox
+  timeout: 10s
+- id: mail-organization-mailboxes-list
+  method: GET
+  path: /c/mailbox/organizations/:org_id/mailboxes
+  kind: handler
+  handler: proxy.mailbox
+  timeout: 10s
+- id: mail-organization-messages-list
+  method: GET
+  path: /c/mailbox/organizations/:org_id/mailboxes/:mailbox_id/messages
+  kind: handler
+  handler: proxy.mailbox
+  timeout: 10s
+- id: mail-organization-message-get
+  method: GET
+  path: /c/mailbox/organizations/:org_id/mailboxes/:mailbox_id/messages/:message_id
+  kind: handler
+  handler: proxy.mailbox
+  timeout: 10s
+- id: mail-agent-mailbox-organization-assign
+  method: PUT
+  path: /c/mailbox/agents/:agent_id/mailboxes/:mailbox_id/organization
+  kind: handler
+  handler: proxy.mailbox
+  timeout: 10s
+- id: mail-agent-mailbox-organization-remove
+  method: DELETE
+  path: /c/mailbox/agents/:agent_id/mailboxes/:mailbox_id/organization
+  kind: handler
+  handler: proxy.mailbox
+  timeout: 10s
+- id: mail-plans
+  method: GET
+  path: /c/mailbox/plans
+  kind: handler
+  handler: proxy.mailbox
+  auth: public
+  timeout: 10s
+- id: mail-agent-orders-create
+  method: POST
+  path: /c/mailbox/agents/:agent_id/orders
+  kind: handler
+  handler: proxy.mailbox
+  timeout: 20s
+- id: mail-order-get
+  method: GET
+  path: /c/mailbox/orders/:order_id
+  kind: handler
+  handler: proxy.mailbox
+  timeout: 10s
+- id: subscription-plans
+  method: GET
+  path: /c/payment/subscription/plans
+  kind: handler
+  handler: proxy.payment
+  auth: public
+  timeout: 10s
+- id: subscription-get
+  method: GET
+  path: /c/payment/subscription
+  kind: handler
+  handler: proxy.payment
+  timeout: 10s
+- id: subscription-checkout
+  method: POST
+  path: /c/payment/subscription/checkout
+  kind: handler
+  handler: proxy.payment
+  timeout: 20s
+- id: subscription-upgrade
+  method: POST
+  path: /c/payment/subscription/upgrade
+  kind: handler
+  handler: proxy.payment
+  timeout: 20s
+- id: subscription-cancel
+  method: POST
+  path: /c/payment/subscription/cancel
+  kind: handler
+  handler: proxy.payment
+  timeout: 20s
+- id: subscription-resume
+  method: POST
+  path: /c/payment/subscription/resume
+  kind: handler
+  handler: proxy.payment
+  timeout: 20s
+- id: subscription-portal
+  method: POST
+  path: /c/payment/subscription/portal
+  kind: handler
+  handler: proxy.payment
+  timeout: 20s
+- id: subscription-webhook-creem
+  method: POST
+  path: /c/payment/webhook/subscription/creem
+  kind: handler
+  handler: proxy.payment
+  auth: public
+  timeout: 20s
+- id: admin-dashboard
+  method: GET
+  path: /c/admin/dashboard
+  kind: handler
+  handler: proxy.admin
+- id: admin-conversation-messages
+  method: GET
+  path: /c/admin/conversations/:conversation_id/messages
+  kind: handler
+  handler: proxy.admin
+- id: admin-search-users
+  method: GET
+  path: /c/admin/users
+  kind: handler
+  handler: proxy.admin
+- id: admin-get-user
+  method: GET
+  path: /c/admin/users/:account_id
+  kind: handler
+  handler: proxy.admin
+- id: admin-user-friends
+  method: GET
+  path: /c/admin/users/:account_id/friends
+  kind: handler
+  handler: proxy.admin
+- id: admin-create-test-account
+  method: POST
+  path: /c/admin/test-accounts
+  kind: handler
+  handler: proxy.admin
+- id: admin-user-conversations
+  method: GET
+  path: /c/admin/users/:account_id/conversations
+  kind: handler
+  handler: proxy.admin
+- id: admin-feedback-list
+  method: GET
+  path: /c/admin/feedback
+  kind: handler
+  handler: proxy.admin
+- id: admin-feedback-get
+  method: GET
+  path: /c/admin/feedback/:feedback_id
+  kind: handler
+  handler: proxy.admin
+- id: admin-feedback-update
+  method: PATCH
+  path: /c/admin/feedback/:feedback_id
+  kind: handler
+  handler: proxy.admin
+- id: admin-config-list-configmaps
+  method: GET
+  path: /c/admin/config/configmaps
+  kind: handler
+  handler: proxy.admin
+  auth:
+    required: true
+    roles:
+    - admin
+- id: admin-config-get-configmap
+  method: GET
+  path: /c/admin/config/configmaps/:name
+  kind: handler
+  handler: proxy.admin
+  auth:
+    required: true
+    roles:
+    - admin
+- id: admin-config-list-secrets
+  method: GET
+  path: /c/admin/config/secrets
+  kind: handler
+  handler: proxy.admin
+  auth:
+    required: true
+    roles:
+    - admin
+- id: admin-config-get-secret
+  method: GET
+  path: /c/admin/config/secrets/:name
+  kind: handler
+  handler: proxy.admin
+  auth:
+    required: true
+    roles:
+    - admin
+- id: oauth-authorize-get
+  method: GET
+  path: /c/auth/oauth/authorize
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: oauth-authorize-post
+  method: POST
+  path: /c/auth/oauth/authorize
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: oauth-token
+  method: POST
+  path: /c/auth/oauth/token
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: oauth-register
+  method: POST
+  path: /c/auth/oauth/register
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: oauth-revoke
+  method: POST
+  path: /c/auth/oauth/revoke
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: auth-google-start
+  method: GET
+  path: /c/auth/google/start
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: auth-google-exchange
+  method: POST
+  path: /c/auth/google/exchange
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: auth-github-start
+  method: GET
+  path: /c/auth/github/start
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: auth-github-exchange
+  method: POST
+  path: /c/auth/github/exchange
+  kind: handler
+  handler: proxy.auth
+  auth: public
+- id: payment-topup-checkout
+  method: POST
+  path: /c/payment/topups
+  kind: handler
+  handler: proxy.payment
+  auth: required
+- id: payment-topup-get
+  method: GET
+  path: /c/payment/topups/:topup_id
+  kind: handler
+  handler: proxy.payment
+  auth: required
+- id: payment-topup-sync
+  method: POST
+  path: /c/payment/topups/:topup_id/sync
+  kind: handler
+  handler: proxy.payment
+  auth: required
+- id: payment-alipay-pay
+  method: GET
+  path: /c/payment/alipay/pay/:topup_id
+  kind: handler
+  handler: proxy.payment
+  auth: public
+- id: payment-webhook-topup-waffo
+  method: POST
+  path: /c/payment/webhook/topup/waffo
+  kind: handler
+  handler: proxy.payment
+  auth: public
+- id: payment-webhook-topup-creem
+  method: POST
+  path: /c/payment/webhook/topup/creem
+  kind: handler
+  handler: proxy.payment
+  auth: public
+- id: payment-webhook-topup-alipay
+  method: POST
+  path: /c/payment/webhook/topup/alipay
+  kind: handler
+  handler: proxy.payment
+  auth: public
+- id: payment-webhook-mailpay-waffo
+  method: POST
+  path: /c/payment/webhook/mailpay/waffo
+  kind: handler
+  handler: proxy.payment
+  auth: public
+- id: payment-webhook-mailpay-creem
+  method: POST
+  path: /c/payment/webhook/mailpay/creem
+  kind: handler
+  handler: proxy.payment
+  auth: public
+- id: credit-spend
+  method: POST
+  path: /c/credit/spend
+  kind: handler
+  handler: proxy.credit
+  auth: public
+- id: credit-balance
+  method: GET
+  path: /c/credit/balance
+  kind: handler
+  handler: proxy.credit
+  auth: public
+- id: credit-ledger
+  method: GET
+  path: /c/credit/ledger
+  kind: handler
+  handler: proxy.credit
+  auth: public

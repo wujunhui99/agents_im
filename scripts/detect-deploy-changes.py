@@ -43,41 +43,17 @@ K8S_APPLY_ONLY_MANIFESTS = {
     "deploy/k8s/cert-manager-issuers.yaml",
 }
 
-API_SERVICES = {
-    "user": "user-api",
-    "auth": "auth-api",
-    "friends": "friends-api",
-    "groups": "groups-api",
-    "msg": "msg-api",
-    "admin": "admin-api",
-    "media": "media-api",
-}
-
-PROTO_DOMAINS = {
-    "user": "userpb",
-    "auth": "authpb",
-    "friends": "friendspb",
-    "groups": "groupspb",
-    "message": "messagepb",
-    "mail": "mailpb",
-}
-
-# Edge services whose main lives directly under service/<name>/ (no domain/kind
-# split): the REST BFF and the stateful WebSocket gateway are separate binaries.
-FLAT_SERVICE_DIRS = {
-    "service/api-gateway/": "api-gateway",
-    "service/msg-gateway/": "msg-gateway",
-}
-
-# message-api 已退役（#463）：REST 入口归 service/msg/api。AI 托管运行时 + 开关 CRUD
-# #340 起整体迁出至属主 service/agent/rpc（trigger/runtime/hosting/orchestrator/imadapter），
-# 由下方 service/<domain>/<kind> 通用规则精确路由到 agent-rpc / msg-rpc。顶层 internal/ 已随
-# #618 退役，不再有 internal/ 前缀特例。
-INTERNAL_DOMAIN_SERVICE_PREFIXES = {
-    # service/admin/{api,rpc}/** 由 service/<domain>/<kind> 通用规则精确路由；
-    # 这里兜底任何 service/admin/ 顶层散文件，两者都重建。
-    "service/admin/": ["admin-api", "admin-rpc"],
-}
+# Every backend service's Go package path is also its owned source tree.
+# DDD services keep their HTTP and gRPC adapters in one directory, so match
+# changed paths against the registry package prefixes directly.
+PACKAGE_DIR_SERVICES = sorted(
+    (
+        (pkg.removeprefix("./").rstrip("/") + "/", name)
+        for name, pkg in BACKEND_SERVICE_PACKAGES.items()
+    ),
+    key=lambda item: len(item[0]),
+    reverse=True,
+)
 
 INTERNAL_EXACT_SERVICE_PATHS = {}
 
@@ -243,7 +219,7 @@ def classify_path(path: str, selection: DeploySelection) -> None:
     if path == "deploy/README.md":
         # Deployment runbook changes should exercise the config-only deploy path
         # so CI/CD maintenance can validate Drone deploy credentials and rollout.
-        selection.add_rollout("social-rpc")
+        selection.add_rollout("social")
         return
 
     if is_doc_only(path):
@@ -267,7 +243,7 @@ def classify_path(path: str, selection: DeploySelection) -> None:
         # without rebuilding every service image on each deploy-script fix.
         # services.json/services.sh are the deploy-time service registry read by
         # deploy-k3s.sh, so they take the same config-only path.
-        selection.add_rollout("social-rpc")
+        selection.add_rollout("social")
         return
 
     if path in {
@@ -310,7 +286,7 @@ def classify_path(path: str, selection: DeploySelection) -> None:
         elif path in K8S_APPLY_ONLY_MANIFESTS:
             # Routing/RBAC/ingress resources take effect on apply — use canary rollout
             # so the deploy step runs without restarting infra middleware.
-            selection.add_rollout("social-rpc", restart=False)
+            selection.add_rollout("social", restart=False)
         else:
             selection.add_all_rollouts()
         return
@@ -324,41 +300,12 @@ def classify_path(path: str, selection: DeploySelection) -> None:
         selection.add_web()
         return
 
-    for prefix, service in FLAT_SERVICE_DIRS.items():
+    for prefix, service in PACKAGE_DIR_SERVICES:
         if path.startswith(prefix):
             selection.add_backend(service)
             return
 
-    parts = path.split("/")
-    if len(parts) >= 4 and parts[0] == "service":
-        domain = parts[1]
-        kind = parts[2]
-        if kind == "api":
-            service = API_SERVICES.get(domain)
-            if service is None:
-                selection.add_all_backends()
-            else:
-                selection.add_backend(service)
-            return
-        if kind == "rpc":
-            rpc_service = f"{domain}-rpc"
-            if rpc_service in BACKEND_SERVICES:
-                selection.add_backend(rpc_service)
-            else:
-                selection.add_all_backends()
-            return
-
     if path.startswith("proto/"):
-        if len(parts) >= 2:
-            proto_name = parts[1]
-            if proto_name.endswith(".proto"):
-                domain = proto_name[: -len(".proto")]
-                if domain in PROTO_DOMAINS:
-                    selection.add_all_backends()
-                    return
-            if proto_name in PROTO_DOMAINS.values():
-                selection.add_all_backends()
-                return
         selection.add_all_backends()
         return
 
@@ -370,16 +317,6 @@ def classify_path(path: str, selection: DeploySelection) -> None:
         # Reached only for dot-paths not claimed by the explicit deploy rules above
         # (.drone.yml, .github/workflows/deploy.yml, .dockerignore). Meta/tooling only.
         return
-
-    exact_services = INTERNAL_EXACT_SERVICE_PATHS.get(path)
-    if exact_services is not None:
-        selection.add_backends(exact_services)
-        return
-
-    for prefix, services in INTERNAL_DOMAIN_SERVICE_PREFIXES.items():
-        if path.startswith(prefix):
-            selection.add_backends(services)
-            return
 
     # 顶层 internal/（monolith god-package）已随 #618 退役删除；共享代码全在 pkg/ 或
     # service/<domain>/**，由上方 go list -deps 导入图与前缀规则精确路由，无需 internal/ 特例。

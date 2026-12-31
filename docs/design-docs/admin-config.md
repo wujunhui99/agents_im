@@ -12,9 +12,9 @@
 Secret 值一律不可见——这是硬约束，不是 UI 提示。
 
 **事实源位置**：admin 的 HTTP 面一直在 `service/api-gateway`（`/admin/*` 路由由
-`deploy/k8s/routes.yaml` 配置、handler 注册在 `http_routes.go`），`service/admin/rpc`
+`deploy/k8s/routes.yaml` 配置、handler 注册在 `http_routes.go`），`service/admin`
 只是 admin 域的 gRPC 数据服务。因此本功能的 K8s 访问也放在 api-gateway 进程内，
-ServiceAccount 挂在 `api-gateway` Deployment 上（`admin-rpc` 不需要、也没有获得
+ServiceAccount 挂在 `api-gateway` Deployment 上（`admin` 不需要、也没有获得
 ConfigMap/Secret 读权限）。
 
 ## 2. HTTP 接口
@@ -213,5 +213,5 @@ admin_config_audit {"admin_user":"usr_...","action":"get","resource":"secrets","
 - **本地开发无配置页数据**：没有 in-cluster 挂载时接口明确 503；本地要看配置需
   使用 mock/fake 或 `kubectl port-forward`（本次不提供）。
 - **Ingress**：管理台主机为 `console.agtim.io`（issue #743、#749），根路径 `/` 由共享 `web` 服务提供独立 `console-web` SPA（nginx 根目录 `/usr/share/nginx/console`），不路由 `/auth/*` 或 OAuth；旧 `ms.agenticim.xyz`、`ms.agtim.xyz`、`admin.agtim.xyz`、`admin.agenticim.xyz` 已退役，旧 `agtim.io/admin` 由 nginx 301 到 `https://console.agtim.io/`。浏览器通过同源 `/api`（`strip-api`）访问 `/admin/config/configmaps` 与 `/admin/config/secrets` 两个 API 前缀；SPA 页面本身 `/admin/config`（或 `/config`）由 console-web nginx catch-all 提供。部署前需确认证书/中间件不影响新路径。
-- **admin-rpc 未改**：本功能的 HTTP 面在 api-gateway，admin-rpc 不需要 K8s 权限；
-  若未来改为 admin-rpc 读取，需要把 SA 与 RBAC 迁过去并加内部鉴权。
+- **admin 未改**：本功能的 HTTP 面在 api-gateway，admin 不需要 K8s 权限；
+  若未来改为 admin 读取，需要把 SA 与 RBAC 迁过去并加内部鉴权。

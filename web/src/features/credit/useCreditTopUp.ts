@@ -1,12 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createCreditCheckout, createSubscriptionCheckout } from '../../api/payments';
+import { createCreditCheckout } from '../../api/payments';
 import type { UserProfile } from '../../api/user';
 import { useI18n } from '../../i18n';
-import {
-  isTopUpSelection,
-  subscriptionPlanById,
-  type CreditTopUpSelection,
-} from './creditPlans';
+import { type CreditTopUpSelection } from './creditPlans';
 import { parseTopUpAmount } from './topUpAmount';
 
 export type CreditTopUpController = {
@@ -19,6 +15,8 @@ export type CreditTopUpController = {
 
 type UseCreditTopUpOptions = {
   profile: UserProfile;
+  /** Logged-in human bearer token required by the same-origin top-up API. */
+  token?: string | null;
   /**
    * Where to send the buyer after a checkout session is created. This is the
    * seam for a future embedded checkout (Waffo Pay / Stripe): the card only
@@ -41,7 +39,7 @@ export function paymentEnvironment(): 'uat' | 'prod' {
  * Retry is deliberately a new call, not a replay: a failed selection leaves
  * the picker open and the next click creates a new session.
  */
-export function useCreditTopUp({ profile, launchCheckout }: UseCreditTopUpOptions): CreditTopUpController {
+export function useCreditTopUp({ profile, token, launchCheckout }: UseCreditTopUpOptions): CreditTopUpController {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -64,36 +62,26 @@ export function useCreditTopUp({ profile, launchCheckout }: UseCreditTopUpOption
       return;
     }
     // The card validates before calling, but the hook stays safe on its own.
-    const isTopUp = isTopUpSelection(selection);
-    let amountUsd = '';
-    if (isTopUp) {
-      const parsed = parseTopUpAmount(selection.amountUsd);
-      if (!parsed.ok) {
-        setError(t('me.credit.plan.amountInvalid'));
-        return;
-      }
-      amountUsd = parsed.value.amountUsd;
-    } else {
-      subscriptionPlanById(selection.plan);
+    const parsed = parseTopUpAmount(selection.amountUsd);
+    if (!parsed.ok) {
+      setError(t('me.credit.plan.amountInvalid'));
+      return;
     }
+    const amountUsd = parsed.value.amountUsd;
 
     busyRef.current = true;
     setBusy(true);
     setError('');
     try {
-      const result = isTopUp
-        ? await createCreditCheckout({
-            buyer_identity: profile.user_id,
-            buyer_email: profile.email,
-            amount_usd: amountUsd,
-            environment: paymentEnvironment(),
-          })
-        : await createSubscriptionCheckout({
-            buyer_identity: profile.user_id,
-            buyer_email: profile.email,
-            plan: selection.plan,
-            environment: paymentEnvironment(),
-          });
+      const result = await createCreditCheckout(
+        {
+          buyer_identity: profile.user_id,
+          buyer_email: profile.email,
+          amount_usd: amountUsd,
+          environment: paymentEnvironment(),
+        },
+        { token: token ?? null },
+      );
       launch(result.checkout_url);
     } catch {
       setError(t('me.credit.error'));
@@ -101,7 +89,7 @@ export function useCreditTopUp({ profile, launchCheckout }: UseCreditTopUpOption
       busyRef.current = false;
       setBusy(false);
     }
-  }, [launch, profile.email, profile.user_id, t]);
+  }, [launch, profile.email, profile.user_id, t, token]);
 
   // A bfcache restore or a return from the Waffo tab means the previous attempt
   // is over; clear the busy/error state so the button can be used again.

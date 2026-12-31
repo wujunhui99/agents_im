@@ -74,30 +74,30 @@ export function createGroupsApi(api: ApiClient = createApiClient()): GroupsApi {
       // 当前组织上下文只影响查询范围：query 参数 + X-Org-ID header 双写，
       // 服务端不把它写进 JWT，也不改变身份。
       const trimmed = orgId?.trim();
-      return api.get<ListGroupsData>(`/groups${trimmed ? `?org_id=${encodeURIComponent(trimmed)}` : ''}`, {
+      return api.get<ListGroupsData>(`/c/social/groups${trimmed ? `?org_id=${encodeURIComponent(trimmed)}` : ''}`, {
         headers: trimmed ? { 'X-Org-ID': trimmed } : undefined,
       });
     },
     getGroup(groupId: string) {
-      return api.get<Group>(`/groups/${encodeURIComponent(groupId)}`);
+      return api.get<Group>(`/c/social/groups/${encodeURIComponent(groupId)}`);
     },
     createGroup(request: CreateGroupRequest) {
-      return api.post<Group>('/groups', request);
+      return api.post<Group>('/c/social/groups', request);
     },
     updateGroup(groupId: string, request: UpdateGroupRequest) {
-      return api.patch<Group>(`/groups/${encodeURIComponent(groupId)}`, request);
+      return api.patch<Group>(`/c/social/groups/${encodeURIComponent(groupId)}`, request);
     },
     joinGroup(groupId: string, userId?: string) {
-      return api.post<MemberData>(`/groups/${encodeURIComponent(groupId)}/members`, userId ? { user_id: userId } : {});
+      return api.post<MemberData>(`/c/social/groups/${encodeURIComponent(groupId)}/members`, userId ? { user_id: userId } : {});
     },
     leaveGroup(groupId: string) {
-      return api.delete<MemberData>(`/groups/${encodeURIComponent(groupId)}/members/me`);
+      return api.delete<MemberData>(`/c/social/groups/${encodeURIComponent(groupId)}/members/me`);
     },
     kickMember(groupId: string, userId: string) {
-      return api.delete<MemberData>(`/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}`);
+      return api.delete<MemberData>(`/c/social/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}`);
     },
     listMembers(groupId: string) {
-      return api.get<ListMembersData>(`/groups/${encodeURIComponent(groupId)}/members`);
+      return api.get<ListMembersData>(`/c/social/groups/${encodeURIComponent(groupId)}/members`);
     },
   };
 }

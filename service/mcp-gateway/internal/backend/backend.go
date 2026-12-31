@@ -104,7 +104,7 @@ type PullMessagesInput struct {
 }
 
 // Backend is the narrow port the tools depend on; the RPC implementation talks to
-// msg-rpc / social-rpc, tests use a fake.
+// messages / social, tests use a fake.
 type Backend interface {
 	SendMessage(ctx context.Context, in SendMessageInput) (*Message, bool, error)
 	PullMessages(ctx context.Context, in PullMessagesInput) ([]Message, bool, int64, error)

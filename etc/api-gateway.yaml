@@ -18,93 +18,21 @@ SessionCache:
   TTLMillis: 2000
   MaxEntries: 20000
 
-# /readyz 真实依赖探测（issue #704 L6）：每个不同 RPC 目标一次 TCP dial
-# （400ms 超时）+ Redis PING。列在 OptionalDependencies 的依赖失败只报告
-# optional 检查，不让整体 503。
 Readiness:
   TimeoutMillis: 400
   OptionalDependencies: []
 
-User:
-  UserRPC:
-    Endpoints:
-      - 127.0.0.1:9090
-    Timeout: 5000
+Domains:
+  auth: http://127.0.0.1:8089
+  social: http://127.0.0.1:8093
+  messages: http://127.0.0.1:8094
+  resource: http://127.0.0.1:8095
+  admin: http://127.0.0.1:8096
+  mailbox: http://127.0.0.1:8091
+  payment: http://127.0.0.1:8788
+  credit: http://127.0.0.1:8092
 
-AuthAPI:
-  AuthRPC:
-    Endpoints:
-      - 127.0.0.1:9091
-    Timeout: 5000
-
-Friends:
-  FriendsRPC:
-    Endpoints:
-      - 127.0.0.1:9092
-    Timeout: 5000
-  UserRPC:
-    Endpoints:
-      - 127.0.0.1:9090
-    Timeout: 5000
-
-Groups:
-  GroupsRPC:
-    Endpoints:
-      - 127.0.0.1:9093
-    Timeout: 5000
-  UserRPC:
-    Endpoints:
-      - 127.0.0.1:9090
-    Timeout: 5000
-
-Organizations:
-  OrganizationsRPC:
-    Endpoints:
-      - 127.0.0.1:9092
-    Timeout: 5000
-  UserRPC:
-    Endpoints:
-      - 127.0.0.1:9090
-    Timeout: 5000
-
-Msg:
-  MsgRPC:
-    Endpoints:
-      - 127.0.0.1:9098
-    Timeout: 5000
-  AdminRPC:
-    Endpoints:
-      - 127.0.0.1:9097
-    Timeout: 5000
-
-Admin:
-  AdminRPC:
-    Endpoints:
-      - 127.0.0.1:9097
-    Timeout: 5000
-  UserRPC:
-    Endpoints:
-      - 127.0.0.1:9090
-    Timeout: 5000
-  AuthRPC:
-    Endpoints:
-      - 127.0.0.1:9091
-    Timeout: 5000
-
-Media:
-  ResourceRPC:
-    Endpoints:
-      - 127.0.0.1:9096
-    Timeout: 5000
-  MsgRPC:
-    Endpoints:
-      - 127.0.0.1:9098
-    Timeout: 5000
-  FriendsRPC:
-    Endpoints:
-      - 127.0.0.1:9092
-    Timeout: 5000
-  GroupsRPC:
-    Endpoints:
-      - 127.0.0.1:9093
-    Timeout: 5000
+AdminRPC:
+  Endpoints:
+    - 127.0.0.1:9097
+  Timeout: 5000

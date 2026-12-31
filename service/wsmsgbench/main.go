@@ -95,7 +95,7 @@ func main() {
 	for i := range us {
 		uids[i] = us[i].uid
 	}
-	// One conversation per user keeps msg-rpc parallel instead of serialising the
+	// One conversation per user keeps messages parallel instead of serialising the
 	// whole benchmark on a single conversation's seq lock.
 	gids := make([]string, len(us))
 	for i := range us {

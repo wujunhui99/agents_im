@@ -5,7 +5,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
-	"github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
+	"github.com/wujunhui99/agents_im/service/social/friendsclient"
 )
 
 // Friendship is the public projection of one directed friendship view.

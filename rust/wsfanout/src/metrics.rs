@@ -129,7 +129,7 @@ impl Metrics {
         let command_duration_seconds = HistogramVec::new(
             HistogramOpts::new(
                 "wsfanout_command_duration_seconds",
-                "Time to execute one client command, including the msg-rpc call.",
+                "Time to execute one client command, including the messages call.",
             )
             .buckets(WRITE_BUCKETS.to_vec()),
             &["command"],

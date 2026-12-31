@@ -19,9 +19,9 @@ func TestMailBillingPlansAndOrderProjection(t *testing.T) {
 		gotPath = r.URL.Path
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/internal/catalog":
+		case "/internal/mailpay/catalog":
 			_, _ = w.Write([]byte(`{"unit_price_usd":"0.20","min_quantity":20,"term_months":12,"currency":"USD","providers":[{"id":"waffo","label":"Waffo","available":true}],"default_provider":"waffo"}`))
-		case "/internal/orders/ord_1":
+		case "/internal/mailpay/orders/ord_1":
 			_, _ = w.Write([]byte(`{"order":{"id":"ord_1","buyer_account_id":"hum_BUYER","agent_id":"agt_AAAAAAAAAAAAAAAAAAAAAA","quantity":20,"unit_price_usd":"0.20","amount_usd":"4.00","currency":"USD","term_months":12,"provider":"waffo","status":"granted","checkout_url":"https://pay.example/secret","created_at":"2026-01-01T00:00:00Z"}}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -40,7 +40,7 @@ func TestMailBillingPlansAndOrderProjection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetMailPlans: %v", err)
 	}
-	if gotAuth != "Bearer internal-token" || gotPath != "/internal/catalog" {
+	if gotAuth != "Bearer internal-token" || gotPath != "/internal/mailpay/catalog" {
 		t.Fatalf("catalog request = auth:%q path:%q", gotAuth, gotPath)
 	}
 	if plans.UnitPriceUSD != "0.20" || plans.MinQuantity != 20 || len(plans.Providers) != 1 || plans.DefaultProvider != "waffo" {

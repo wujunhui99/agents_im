@@ -10,22 +10,25 @@ common_go:
   - deploy/k8s/etc/**
   - scripts/services.json
 services:
-  identity-rpc:
-    path: service/identity/rpc/**
-    deploy: identity-rpc-uat
-    container: identity-rpc
-  social-rpc:
-    path: service/social/rpc/**
-    deploy: social-rpc-uat
-    container: social-rpc
-  msg-rpc:
-    path: service/msg/rpc/**
-    deploy: msg-rpc-uat
-    container: msg-rpc
-  resource-rpc:
-    path: service/resource/rpc/**
-    deploy: resource-rpc-uat
-    container: resource-rpc
+  auth:
+    path: service/auth/**
+    deploy: auth-uat
+    container: auth
+  social:
+    path: service/social/**
+    deploy: social-uat
+    container: social
+  messages:
+    path: service/messages/**
+    deploy: messages-uat
+    container: messages
+  resource:
+    path: service/resource/**
+    deploy: resource-uat
+    container: resource
+  admin:
+    path: service/admin/**
+    container: admin
   api-gateway:
     path: service/api-gateway/**
     deploy: api-gateway-uat
@@ -34,14 +37,19 @@ services:
     path: service/msg-gateway/**
     deploy: msg-gateway-uat
     container: msg-gateway
-  oauth:
-    path: service/identity/oauth/**
-    deploy: oauth-uat
-    container: oauth
+  mcp-gateway:
+    path: service/mcp-gateway/**
+    container: mcp-gateway
   credit:
     path: service/credit/**
     deploy: credit-uat
     container: credit
+  mailbox:
+    path: service/mailbox/**
+    container: mailbox
+  payment:
+    path: service/payment/**
+    container: payment
   web:
     path: web/**
     additional_paths:

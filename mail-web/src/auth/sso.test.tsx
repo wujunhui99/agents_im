@@ -12,7 +12,7 @@ import {
   TEST_SESSION,
 } from '../test/utils';
 import { MAIL_AUTH_STORAGE_KEY, readStoredSession } from './session';
-import { hasSsoHint, SSO_HINT_COOKIE } from './sso';
+import { hasSsoHint, safeReturnOrigin, SSO_HINT_COOKIE } from './sso';
 
 const SHARED_USER = {
   user_id: 'usr_1',
@@ -46,15 +46,15 @@ describe('shared SSO session', () => {
     setSsoHint();
     const fetchMock = installFetch(
       routes({
-        'GET /api/auth/session': ok(SHARED_USER),
-        'GET /api/mail/agents': ok({ agents: [] }),
+        'GET /c/auth/session': ok(SHARED_USER),
+        'GET /c/mailbox/agents': ok({ agents: [] }),
       }),
     );
     renderAppAt('/');
 
     expect(await screen.findByText(EMPTY_AGENT_COPY)).toBeInTheDocument();
     expect(readStoredSession(window.localStorage)?.token).toBe(TEST_SESSION.token);
-    const sessionCall = fetchMock.mock.calls.find(([url]) => String(url) === '/api/auth/session');
+    const sessionCall = fetchMock.mock.calls.find(([url]) => String(url) === '/c/auth/session');
     expect(sessionCall?.[1]?.headers).not.toHaveProperty('Authorization');
   });
 
@@ -70,8 +70,8 @@ describe('shared SSO session', () => {
     setSsoHint();
     installFetch(
       routes({
-        'GET /api/auth/session': ok(SHARED_USER),
-        'GET /api/mail/agents': ok({ agents: [] }),
+        'GET /c/auth/session': ok(SHARED_USER),
+        'GET /c/mailbox/agents': ok({ agents: [] }),
       }),
     );
     renderAppAt('/');
@@ -91,8 +91,8 @@ describe('shared SSO session', () => {
     seedSession();
     const fetchMock = installFetch(
       routes({
-        'GET /api/mail/agents': ok({ agents: [] }),
-        'POST /api/auth/logout': ok({ logged_out: true }),
+        'GET /c/mailbox/agents': ok({ agents: [] }),
+        'POST /c/auth/logout': ok({ logged_out: true }),
       }),
     );
     renderAppAt('/');
@@ -103,9 +103,9 @@ describe('shared SSO session', () => {
     expect(await screen.findByRole('heading', { name: '欢迎回来' })).toBeInTheDocument();
     expect(window.localStorage.getItem(MAIL_AUTH_STORAGE_KEY)).toBeNull();
     await waitFor(() => {
-      expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/auth/logout')).toBe(true);
+      expect(fetchMock.mock.calls.some(([url]) => String(url) === '/c/auth/logout')).toBe(true);
     });
-    const logoutCall = fetchMock.mock.calls.find(([url]) => String(url) === '/api/auth/logout');
+    const logoutCall = fetchMock.mock.calls.find(([url]) => String(url) === '/c/auth/logout');
     expect(logoutCall?.[1]?.method).toBe('POST');
     expect(logoutCall?.[1]?.headers).toMatchObject({ Authorization: `Bearer ${TEST_SESSION.token}` });
   });
@@ -115,8 +115,8 @@ describe('shared SSO session', () => {
     setSsoHint();
     installFetch(
       routes({
-        'GET /api/auth/session': ok({ ...SHARED_USER, token: 'new-shared-token' }),
-        'GET /api/mail/agents': ok({ agents: [] }),
+        'GET /c/auth/session': ok({ ...SHARED_USER, token: 'new-shared-token' }),
+        'GET /c/mailbox/agents': ok({ agents: [] }),
       }),
     );
     renderAppAt('/');
@@ -125,5 +125,16 @@ describe('shared SSO session', () => {
     await waitFor(() => {
       expect(readStoredSession(window.localStorage)?.token).toBe('new-shared-token');
     });
+  });
+});
+
+describe('social login return_origin safety', () => {
+  it('accepts allowlisted cross-origin returns and ignores the current origin', () => {
+    expect(safeReturnOrigin('https://mail.agtim.io', 'https://agtim.io')).toBe('https://mail.agtim.io/');
+    expect(safeReturnOrigin('https://agtim.io', 'https://mail.agtim.io')).toBe('https://agtim.io/');
+    expect(safeReturnOrigin('https://agtim.io', 'https://agtim.io')).toBeNull();
+    expect(safeReturnOrigin('https://evil.example', 'https://agtim.io')).toBeNull();
+    expect(safeReturnOrigin('https://mail.agtim.io/mailboxes', 'https://agtim.io')).toBeNull();
+    expect(safeReturnOrigin('javascript:alert(1)', 'https://agtim.io')).toBeNull();
   });
 });

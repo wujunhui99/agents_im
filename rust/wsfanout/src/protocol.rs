@@ -23,7 +23,7 @@ pub mod ws {
 }
 
 /// `msg.v1` command RPC contract (Phase A). Generated from the same vendored
-/// `agents_im_protocol` tag as `ws.v1`, so field numbers match msg-rpc.
+/// `agents_im_protocol` tag as `ws.v1`, so field numbers match messages.
 #[allow(clippy::large_enum_variant)]
 pub mod msg {
     tonic::include_proto!("msg.v1");

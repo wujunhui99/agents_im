@@ -94,7 +94,7 @@ export type MailApi = {
 };
 
 function mailboxMessagesPath(agentId: string, mailboxId: string) {
-  return `/mail/agents/${encodeURIComponent(agentId)}/mailboxes/${encodeURIComponent(mailboxId)}/messages`;
+  return `/c/mailbox/agents/${encodeURIComponent(agentId)}/mailboxes/${encodeURIComponent(mailboxId)}/messages`;
 }
 
 function messagesQuery(params: ListMailMessagesParams) {
@@ -112,10 +112,10 @@ function messagesQuery(params: ListMailMessagesParams) {
 export function createMailApi(api: ApiClient = createApiClient()): MailApi {
   return {
     listAgents() {
-      return api.get<MailAgentsResponse>('/mail/agents');
+      return api.get<MailAgentsResponse>('/c/mailbox/agents');
     },
     getAgentSummary(agentId: string) {
-      return api.get<MailAgentSummaryResponse>(`/mail/agents/${encodeURIComponent(agentId)}/summary`);
+      return api.get<MailAgentSummaryResponse>(`/c/mailbox/agents/${encodeURIComponent(agentId)}/summary`);
     },
     listMessages(agentId, mailboxId, params = {}) {
       return api.get<MailMessagePage>(`${mailboxMessagesPath(agentId, mailboxId)}?${messagesQuery(params)}`);

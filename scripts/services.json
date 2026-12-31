@@ -19,28 +19,24 @@
       "package": "./service/mcp-gateway"
     },
     {
-      "name": "resource-rpc",
-      "package": "./service/resource/rpc"
+      "name": "resource",
+      "package": "./service/resource"
     },
     {
-      "name": "identity-rpc",
-      "package": "./service/identity/rpc"
+      "name": "auth",
+      "package": "./service/auth"
     },
     {
-      "name": "oauth",
-      "package": "./service/identity/oauth"
+      "name": "social",
+      "package": "./service/social"
     },
     {
-      "name": "social-rpc",
-      "package": "./service/social/rpc"
+      "name": "messages",
+      "package": "./service/messages"
     },
     {
-      "name": "msg-rpc",
-      "package": "./service/msg/rpc"
-    },
-    {
-      "name": "admin-rpc",
-      "package": "./service/admin/rpc"
+      "name": "admin",
+      "package": "./service/admin"
     },
     {
       "name": "credit",
@@ -51,12 +47,8 @@
       "package": "./service/mailbox"
     },
     {
-      "name": "mailpay",
-      "package": "./service/mailpay"
-    },
-    {
-      "name": "subscription",
-      "package": "./service/subscription"
+      "name": "payment",
+      "package": "./service/payment"
     }
   ]
 }

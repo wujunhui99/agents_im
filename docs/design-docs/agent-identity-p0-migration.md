@@ -2,7 +2,7 @@
 
 > 关联：`docs/design-docs/agent-identity-and-mcp.md`、issue #704
 > 迁移文件：`db/migrations/032_agent_identity.sql`
-> 应用侧：identity-rpc / api-gateway / web
+> 应用侧：auth / api-gateway / web
 
 ## 1. 迁移做了什么
 

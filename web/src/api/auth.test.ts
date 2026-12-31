@@ -28,7 +28,7 @@ describe('auth API adapter', () => {
     });
 
     expect(fetcher).toHaveBeenCalledWith(
-      'http://api.test/auth/register/email-code',
+      'http://api.test/c/auth/register/email-code',
       expect.objectContaining({
         method: 'POST',
         headers: expect.not.objectContaining({
@@ -56,7 +56,7 @@ describe('auth API adapter', () => {
     });
 
     expect(fetcher).toHaveBeenCalledWith(
-      'http://api.test/auth/login/email-code',
+      'http://api.test/c/auth/login/email-code',
       expect.objectContaining({
         method: 'POST',
         headers: expect.not.objectContaining({
@@ -90,7 +90,7 @@ describe('auth API adapter', () => {
     });
 
     expect(fetcher).toHaveBeenCalledWith(
-      'http://api.test/auth/login/with-email-code',
+      'http://api.test/c/auth/login/with-email-code',
       expect.objectContaining({
         method: 'POST',
         headers: expect.not.objectContaining({
@@ -118,16 +118,16 @@ describe('auth API adapter', () => {
     const client = createApiClient({ baseUrl: 'http://api.test', getToken: () => 'stale-token', fetchImpl: fetcher });
     const api = createAuthApi(client);
 
-    await api.exchangeGoogle('one-time-code');
+    await api.exchangeGoogle({ code: 'one-time-code', state: 'state-123' });
 
     expect(fetcher).toHaveBeenCalledWith(
-      'http://api.test/auth/google/exchange',
+      'http://api.test/c/auth/google/exchange',
       expect.objectContaining({
         method: 'POST',
         headers: expect.not.objectContaining({
           Authorization: expect.any(String),
         }),
-        body: JSON.stringify({ code: 'one-time-code' }),
+        body: JSON.stringify({ code: 'one-time-code', state: 'state-123' }),
       }),
     );
   });
@@ -156,7 +156,7 @@ describe('auth API adapter', () => {
     });
 
     expect(fetcher).toHaveBeenCalledWith(
-      'http://api.test/auth/register',
+      'http://api.test/c/auth/register',
       expect.objectContaining({
         method: 'POST',
         headers: expect.not.objectContaining({
@@ -184,7 +184,7 @@ describe('auth API adapter', () => {
 
     await expect(api.getSharedSession()).resolves.toMatchObject({ token: 'shared-token' });
     expect(fetcher).toHaveBeenCalledWith(
-      'http://api.test/auth/session',
+      'http://api.test/c/auth/session',
       expect.objectContaining({
         method: 'GET',
         headers: expect.not.objectContaining({ Authorization: expect.any(String) }),
@@ -201,7 +201,7 @@ describe('auth API adapter', () => {
 
     await expect(api.logout('current-token')).resolves.toEqual({ logged_out: true });
     expect(fetcher).toHaveBeenCalledWith(
-      'http://api.test/auth/logout',
+      'http://api.test/c/auth/logout',
       expect.objectContaining({
         method: 'POST',
         headers: expect.objectContaining({ Authorization: 'Bearer current-token' }),
@@ -210,6 +210,46 @@ describe('auth API adapter', () => {
     );
   });
 
+  it('starts Google and GitHub login through the JSON start endpoint with return_to', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      jsonResponse({
+        authorization_url: 'https://accounts.google.com/o/oauth2/v2/auth?state=s',
+        expires_at: '2026-04-30T12:00:00Z',
+      }),
+    );
+    const client = createApiClient({ baseUrl: 'http://api.test', fetchImpl: vi.fn() as unknown as typeof fetch });
+    const api = createAuthApi(client, fetcher);
+
+    await expect(api.startGoogle('https://agtim.io')).resolves.toEqual({
+      authorization_url: 'https://accounts.google.com/o/oauth2/v2/auth?state=s',
+      expires_at: '2026-04-30T12:00:00Z',
+    });
+    await api.startGitHub('https://mail.agtim.io');
+
+    expect(fetcher).toHaveBeenNthCalledWith(
+      1,
+      '/c/auth/google/start?return_to=https%3A%2F%2Fagtim.io',
+      expect.objectContaining({ method: 'GET', credentials: 'same-origin' }),
+    );
+    expect(fetcher).toHaveBeenNthCalledWith(
+      2,
+      '/c/auth/github/start?return_to=https%3A%2F%2Fmail.agtim.io',
+      expect.objectContaining({ method: 'GET', credentials: 'same-origin' }),
+    );
+  });
+
+  it('reports a failed social login start instead of returning a broken URL', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      jsonResponse({ code: 'SERVICE_UNAVAILABLE', message: 'google login is not configured', data: null }, { status: 503 }),
+    );
+    const client = createApiClient({ fetchImpl: vi.fn() as unknown as typeof fetch });
+    const api = createAuthApi(client, fetcher);
+
+    await expect(api.startGoogle()).rejects.toMatchObject({
+      code: 'SERVICE_UNAVAILABLE',
+      status: 503,
+    });
+  });
   it('logs in a reviewer test account through the dedicated public endpoint', async () => {
     const fetcher = vi.fn<typeof fetch>(async () =>
       jsonResponse({
@@ -234,7 +274,7 @@ describe('auth API adapter', () => {
     });
 
     expect(fetcher).toHaveBeenCalledWith(
-      'http://api.test/auth/login/reviewer',
+      'http://api.test/c/auth/login/reviewer',
       expect.objectContaining({
         method: 'POST',
         headers: expect.not.objectContaining({

@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { ApiError } from '../api/client';
-import { navigateBackAfterLogin } from '../auth/returnTo';
+import type { SocialExchangeRequest } from '../api/auth';
+import {
+  clearPendingLoginReturnTo,
+  navigateBackAfterLogin,
+  navigateToReturnOrigin,
+  safeReturnOrigin,
+} from '../auth/returnTo';
 import { Avatar } from '../components/ui/Avatar';
 import { useI18n } from '../i18n';
 
@@ -20,21 +26,18 @@ export function oauthLoginErrorMessage(
 
 type OAuthCompletePageProps = {
   providerName: string;
-  completeLogin(code: string): Promise<unknown>;
+  completeLogin(input: SocialExchangeRequest): Promise<{ returnOrigin?: string } | void>;
   errorMessages: OAuthCompleteMessages;
 };
 
-// The callback issues a 256-bit base64url login code (43 characters today).
-const LOGIN_CODE_PATTERN = /^[A-Za-z0-9_-]{32,512}$/;
-
-function loginCodeFromLocation(): string {
-  return (new URLSearchParams(window.location.search).get('code') ?? '').trim();
-}
+// Provider codes and states are opaque; the server enforces the same bound.
+const MAX_CREDENTIAL_LENGTH = 512;
 
 /**
- * Shared completion page for the social-login redirects. The callback issues a
- * one-time code (never a JWT) and redirects here; this page exchanges it for a
- * normal session and then returns to the app.
+ * Shared completion page for the social-login redirects. The provider redirects
+ * back here with code + state; this page strips the query from history, then
+ * exchanges them (with the same-origin transaction cookie) for a normal
+ * session and returns to the app.
  */
 export function OAuthCompletePage({ providerName, completeLogin, errorMessages }: OAuthCompletePageProps) {
   const { t, translateError } = useI18n();
@@ -42,37 +45,68 @@ export function OAuthCompletePage({ providerName, completeLogin, errorMessages }
   const [error, setError] = useState('');
 
   useEffect(() => {
-    // React StrictMode invokes effects twice in development; the login code is
-    // single-use, so only the first invocation may call the exchange endpoint.
+    // React StrictMode invokes effects twice in development; the exchange is
+    // single-use because it consumes the server-side state, so only the first
+    // invocation may call the exchange endpoint.
     if (started.current) {
       return;
     }
     started.current = true;
 
     const params = new URLSearchParams(window.location.search);
-    const errorCode = params.get('error')?.trim();
-    if (errorCode) {
-      setError(oauthLoginErrorMessage(errorCode, errorMessages, providerName));
+    const errorCode = (params.get('error') ?? '').trim();
+    const code = (params.get('code') ?? '').trim();
+    const state = (params.get('state') ?? '').trim();
+    // Drop the one-time code/state from the address bar and history entry
+    // before any async work so it cannot leak through a refresh or referrer.
+    window.history.replaceState({}, '', `${window.location.pathname}${window.location.hash}`);
+
+    if (!state) {
+      setError(
+        errorCode ? oauthLoginErrorMessage(errorCode, errorMessages, providerName) : t('oauth.complete.missing', { provider: providerName }),
+      );
       return;
     }
-    const code = loginCodeFromLocation();
-    if (!code) {
+    if (!code && !errorCode) {
       setError(t('oauth.complete.missing', { provider: providerName }));
       return;
     }
-    if (!LOGIN_CODE_PATTERN.test(code)) {
+    if (
+      code.length > MAX_CREDENTIAL_LENGTH ||
+      state.length > MAX_CREDENTIAL_LENGTH ||
+      errorCode.length > MAX_CREDENTIAL_LENGTH
+    ) {
       setError(t('oauth.complete.invalid', { provider: providerName }));
       return;
     }
 
-    completeLogin(code)
-      .then(() => {
+    const request: SocialExchangeRequest = {
+      code,
+      state,
+      ...(errorCode ? { error: errorCode } : {}),
+    };
+    completeLogin(request)
+      .then((result) => {
+        if (errorCode) {
+          setError(oauthLoginErrorMessage(errorCode, errorMessages, providerName));
+          return;
+        }
+        const returnOrigin = safeReturnOrigin(result?.returnOrigin, window.location.origin);
+        if (returnOrigin) {
+          clearPendingLoginReturnTo();
+          navigateToReturnOrigin(returnOrigin);
+          return;
+        }
         if (navigateBackAfterLogin()) {
           return;
         }
         window.history.replaceState({}, '', '/');
       })
       .catch((caughtError) => {
+        if (errorCode) {
+          setError(oauthLoginErrorMessage(errorCode, errorMessages, providerName));
+          return;
+        }
         if (caughtError instanceof ApiError && caughtError.status === 401) {
           setError(t('oauth.complete.expired', { provider: providerName }));
           return;

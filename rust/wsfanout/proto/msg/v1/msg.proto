@@ -36,7 +36,7 @@ service Msg {
   // 时间（stub）
   rpc GetServerTime(GetServerTimeRequest) returns (GetServerTimeResponse);
 
-  // 管理后台只读/运维面（#618）：admin-rpc 跨域只读经属主 msg-rpc，脱 internal/repository
+  // 管理后台只读/运维面（#618）：admin 跨域只读经属主 messages，脱 internal/repository
   // AdminMessageRepository 直读。AdminGetConversationMessages 是**无成员裁剪**的会话原始读
   // （管理员视角，区别于 PullMessages 的用户可见边界）；AdminReplayAgentMessage 由消息属主
   // 侧重放触发（重新 publish agent.trigger.v1），幂等收敛在 agent_triggers 台账。
@@ -68,7 +68,7 @@ message Message {
   int64 send_time = 16;
   int64 created_at = 17;
   // media_url 是 content 引用的附件（image/file）的短 TTL presigned GET URL。
-  // 由属主域在读取时签发（msg-rpc 调 media 域的批量签发），客户端可直接访问对象存储，
+  // 由属主域在读取时签发（messages 调 media 域的批量签发），客户端可直接访问对象存储，
   // 不再为每次下载单独做一次鉴权往返。为空表示无附件或签发失败，客户端回退到
   // GET /media/{media_id}/download-url。
   string media_url = 18;

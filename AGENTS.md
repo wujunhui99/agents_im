@@ -38,8 +38,8 @@
    bash scripts/migrate-postgres.sh
    goctl model pg datasource -url <本地临时PG> -table "<t1>,<t2>" -dir service/<domain>/rpc/internal/model --style go_zero
    ```
-8. **禁止重建顶层 `internal/`**：`agents_im/internal`（monolith god-package）已于 #618 退役删除，无存量 keystone 例外；新代码不得重建顶层 `internal/`。数据层用 goctl model 生成到 `service/<domain>/rpc/internal/model`（无 repository 层），跨域数据经 BFF/属主 rpc 聚合，做法见 `.agents/skills/refactor-domain-to-service`。
-9. **微服务分层：跨域聚合走 BFF(api)，rpc 间默认不互调**：每个 `<domain>-rpc` 只拥有并读写**本域**数据（goctl model）+ 本域纯逻辑，应是依赖图上的**叶子**；**跨域读取/编排/鉴权放在 `<domain>-api`(BFF)** —— 由 api 调多个 rpc 聚合，再回写或签发。**禁止把跨域调用塞进 rpc**，否则极易形成 `a-rpc ↔ b-rpc` 调用环（即便 `zrpc` 默认 `NonBlock` 不死锁，环也是分层坏味、难推理/难部署）。例：媒体下载授权需 msg/friends/groups 三域事实，放 `media-api` 聚合（`media-rpc.GetMedia` 判属主 → `msg/friends/groups-rpc` 判关系 → `media-rpc.GetDownloadURL` 纯签发），media-rpc 保持叶子（#532，EPIC #527 §4）。例外（keystone 过渡）：msg-rpc 写路径附件校验调 media-rpc 属可接受的**单向**边（非环）；新增依赖务必确认不成环。
+8. **禁止重建顶层 `internal/`**：`agents_im/internal`（monolith god-package）已于 #618 退役删除，无存量 keystone 例外；新代码不得重建顶层 `internal/`。数据层用 goctl model 生成到 `service/<domain>/internal/model`（无 repository 层）；跨域数据经属主服务公开契约聚合，做法见 `.agents/skills/refactor-domain-to-service`。
+9. **DDD 领域服务边界**：每个领域服务（auth/social/messages/resource/admin/credit/mailbox/payment）在同一进程内同时拥有 HTTP API 适配器（`internal/httpapi` / `internal/http`）与 gRPC 适配器（`internal/rpc` / `internal/server`），两套入口只是不同的 port/adapter，不再拆成 `*-api` / `*-rpc` 部署服务。领域内部保持 domain/application/infrastructure/interfaces 分层：domain 不依赖框架/DB/proto，application 不依赖 adapter；跨域读取/编排/鉴权走调用方 application/HTTP adapter 经 gRPC 或内部 HTTP ACL，禁止跨库直读，新增跨域边必须确认不成环。边缘 `api-gateway`/`msg-gateway`/`mcp-gateway` 只做协议/鉴权/路由/限流/日志，不承载领域业务 BFF；公开业务 API 使用 `/c/<domain>/...`，Agent REST 使用 `/agent/<domain>/...`，MCP 保持 `/mcp`，OAuth 协议端点在 `/c/auth/oauth/*`。
 
 ## 项目目录
 

@@ -1,4 +1,4 @@
-import { createApiClient, type ApiClient } from './client';
+import { ApiError, createApiClient, type ApiClient } from './client';
 
 export type AuthResponse = {
   user_id: string;
@@ -13,6 +13,8 @@ export type AuthResponse = {
   avatar_url?: string;
   token: string;
   expires_at?: string;
+  /** Origin that started the social login when it differs from the completion page. */
+  return_origin?: string;
 };
 
 export type RegisterRequest = {
@@ -31,15 +33,30 @@ export type LoginEmailCodeData = {
   expire_minutes: number;
 };
 
+export type SocialExchangeRequest = {
+  code: string;
+  state: string;
+  error?: string;
+};
+
+export type SocialStartResponse = {
+  authorization_url: string;
+  expires_at?: string;
+};
+
 export type AuthApi = {
   register(input: RegisterRequest): Promise<AuthResponse>;
   requestRegistrationEmailCode(email: string): Promise<RegistrationEmailCodeData>;
   sendLoginEmailCode(email: string): Promise<LoginEmailCodeData>;
   loginWithEmailCode(email: string, code: string): Promise<AuthResponse>;
+  /** Starts Google login: GET /c/auth/google/start returns the provider URL as JSON. */
+  startGoogle(returnTo?: string): Promise<SocialStartResponse>;
+  /** Starts GitHub login: GET /c/auth/github/start returns the provider URL as JSON. */
+  startGitHub(returnTo?: string): Promise<SocialStartResponse>;
   /** Env-gated reviewer test-account password login (issue #796). */
   loginReviewer(email: string, password: string): Promise<AuthResponse>;
-  exchangeGoogle(code: string): Promise<AuthResponse>;
-  exchangeGitHub(code: string): Promise<AuthResponse>;
+  exchangeGoogle(input: SocialExchangeRequest): Promise<AuthResponse>;
+  exchangeGitHub(input: SocialExchangeRequest): Promise<AuthResponse>;
   /** Reads the shared HttpOnly SSO cookie (agtim.io / mail.agtim.io). */
   getSharedSession(): Promise<AuthResponse>;
   /** Validates an existing local session token and writes the shared cookies. */
@@ -48,11 +65,54 @@ export type AuthApi = {
   logout(token?: string | null): Promise<unknown>;
 };
 
-export function createAuthApi(api: ApiClient = createApiClient()): AuthApi {
+type SocialProvider = 'google' | 'github';
+
+function startSocialPath(provider: SocialProvider, returnTo?: string): string {
+  const origin = returnTo?.trim() || (typeof window === 'undefined' ? '' : window.location.origin);
+  const query = origin ? `?return_to=${encodeURIComponent(origin)}` : '';
+  return `/c/auth/${provider}/start${query}`;
+}
+
+export function createAuthApi(
+  api: ApiClient = createApiClient(),
+  fetchImpl: typeof fetch = fetch,
+): AuthApi {
+  async function startSocial(provider: SocialProvider, returnTo?: string): Promise<SocialStartResponse> {
+    const response = await fetchImpl(startSocialPath(provider, returnTo), {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      credentials: 'same-origin',
+    });
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    const record =
+      payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : null;
+    const authorizationUrl = record?.authorization_url;
+    if (!response.ok || typeof authorizationUrl !== 'string' || authorizationUrl.trim() === '') {
+      throw new ApiError({
+        code: typeof record?.code === 'string' ? record.code : `HTTP_${response.status}`,
+        message:
+          typeof record?.message === 'string' && record.message
+            ? record.message
+            : response.statusText || 'Failed to start login',
+        status: response.status,
+        data: record?.data ?? null,
+      });
+    }
+    return {
+      authorization_url: authorizationUrl,
+      ...(typeof record?.expires_at === 'string' ? { expires_at: record.expires_at } : {}),
+    };
+  }
+
   return {
     register(input) {
       return api.post<AuthResponse>(
-        '/auth/register',
+        '/c/auth/register',
         {
           email: input.email,
           email_verification_code: input.emailVerificationCode,
@@ -62,39 +122,45 @@ export function createAuthApi(api: ApiClient = createApiClient()): AuthApi {
       );
     },
     requestRegistrationEmailCode(email) {
-      return api.post<RegistrationEmailCodeData>('/auth/register/email-code', { email }, { auth: false });
+      return api.post<RegistrationEmailCodeData>('/c/auth/register/email-code', { email }, { auth: false });
     },
     sendLoginEmailCode(email) {
-      return api.post<LoginEmailCodeData>('/auth/login/email-code', { email }, { auth: false });
+      return api.post<LoginEmailCodeData>('/c/auth/login/email-code', { email }, { auth: false });
     },
     loginWithEmailCode(email, code) {
       return api.post<AuthResponse>(
-        '/auth/login/with-email-code',
+        '/c/auth/login/with-email-code',
         { email, code },
         { auth: false },
       );
     },
+    startGoogle(returnTo) {
+      return startSocial('google', returnTo);
+    },
+    startGitHub(returnTo) {
+      return startSocial('github', returnTo);
+    },
     loginReviewer(email, password) {
       return api.post<AuthResponse>(
-        '/auth/login/reviewer',
+        '/c/auth/login/reviewer',
         { email, password },
         { auth: false },
       );
     },
-    exchangeGoogle(code) {
-      return api.post<AuthResponse>('/auth/google/exchange', { code }, { auth: false });
+    exchangeGoogle(input) {
+      return api.post<AuthResponse>('/c/auth/google/exchange', input, { auth: false });
     },
-    exchangeGitHub(code) {
-      return api.post<AuthResponse>('/auth/github/exchange', { code }, { auth: false });
+    exchangeGitHub(input) {
+      return api.post<AuthResponse>('/c/auth/github/exchange', input, { auth: false });
     },
     getSharedSession() {
-      return api.get<AuthResponse>('/auth/session', { auth: false });
+      return api.get<AuthResponse>('/c/auth/session', { auth: false });
     },
     syncSharedSession(token: string) {
-      return api.get<AuthResponse>('/auth/session', { auth: false, token });
+      return api.get<AuthResponse>('/c/auth/session', { auth: false, token });
     },
     logout(token) {
-      return api.post('/auth/logout', {}, { auth: false, token: token ?? null });
+      return api.post('/c/auth/logout', {}, { auth: false, token: token ?? null });
     },
   };
 }

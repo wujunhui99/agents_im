@@ -22,7 +22,7 @@ Run scripts from the repo root. Local mode assumes the relevant local backend se
 
 For local Vite mode, `http://127.0.0.1:5173` should be the Vite server for the current checkout. As a proxy sanity check, `POST /messages` through Vite without a token should return a `401` JSON envelope from `message-api`; a plain `404 page not found` response means the harness will fail before reaching the message regression.
 
-When default backend ports are occupied by another worktree, start the local backend on alternate ports with `scripts/dev-up.sh --services-only` and start Vite with the same `USER_API_PORT`, `AUTH_API_PORT`, `FRIENDS_API_PORT`, `MESSAGE_API_PORT`, `GATEWAY_WS_PORT`, and `GROUPS_API_PORT` environment variables. The local message chain runs through Redpanda (started by `docker compose up -d redpanda` / `dev-up.sh`): msg-rpc publishes to Kafka and msgtransfer consumes, persists, and dispatches to `msggateway`.
+When default backend ports are occupied by another worktree, start the local backend on alternate ports with `scripts/dev-up.sh --services-only` and start Vite with the same `USER_API_PORT`, `AUTH_API_PORT`, `FRIENDS_API_PORT`, `MESSAGE_API_PORT`, `GATEWAY_WS_PORT`, and `GROUPS_API_PORT` environment variables. The local message chain runs through Redpanda (started by `docker compose up -d redpanda` / `dev-up.sh`): messages publishes to Kafka and msgtransfer consumes, persists, and dispatches to `msggateway`.
 
 ## WebSocket live-push regression
 
@@ -232,7 +232,7 @@ The script redacts tokens, presigned URLs, signatures, download URLs, avatar URL
 ## 邮件注册回归（本地 mock SES）
 
 `email_register_login_regression.mjs` 覆盖真实注册与登录链路：`/auth/register/email-code`
-→ auth-rpc 生成验证码 → resource-rpc 邮件通道 → SES 客户端 HTTP 调用（被本地 mock 捕获）
+→ auth-rpc 生成验证码 → resource 邮件通道 → SES 客户端 HTTP 调用（被本地 mock 捕获）
 → 用捕获到的验证码 `/auth/register`（无密码）→ `/auth/login/email-code` 再捕获登录验证码
 → `/auth/login/with-email-code`。只有最后一步 HTTPS 发送是 mock，
 验证码生成、落库、校验、会话签发都是真实代码。

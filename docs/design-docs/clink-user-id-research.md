@@ -1012,7 +1012,7 @@ create unique index if not exists accounts_email_normalized_uniq
 - 但 user 域落库只做 `strings.TrimSpace`，没有 lowercase：
 
 ```go
-// service/identity/rpc/internal/user/logic/create_user_logic.go:73-75
+// service/auth/internal/user/logic/create_user_logic.go:73-75
 AccountId:       accountID,
 Identifier:      identifier,
 AccountType:     accountTypeDB,

@@ -1,0 +1,228 @@
+# auth 域自己的静态 HTTP 路由表（auth / agent / user 的 BFF handler）。
+# 由 service/auth 进程通过 pkg/domainhttp 编译并挂载；边缘 api-gateway 负责
+# 公网鉴权、角色与限流，本层默认全部 public，不配置 auth/rate_limit。
+# route id / method / path / timeout 对齐 deploy/k8s/routes.yaml；handler 名沿用
+# 旧 api-gateway 注册表（handler 名不变）。
+version: 1
+defaults:
+  timeout: 5s
+  auth: public
+
+routes:
+  # ---- auth（邮箱验证码登录/注册/令牌校验公开）----
+  - id: auth-register-email-code
+    method: POST
+    path: /c/auth/register/email-code
+    kind: handler
+    handler: auth.request_registration_email_code
+
+  - id: auth-register
+    method: POST
+    path: /c/auth/register
+    kind: handler
+    handler: auth.register
+
+  - id: auth-send-login-email-code
+    method: POST
+    path: /c/auth/login/email-code
+    kind: handler
+    handler: auth.send_login_email_code
+
+  - id: auth-login-with-email-code
+    method: POST
+    path: /c/auth/login/with-email-code
+    kind: handler
+    handler: auth.login_with_email_code
+
+  - id: auth-login-admin-password
+    method: POST
+    path: /c/auth/login/admin-password
+    kind: handler
+    handler: auth.login_admin_with_password
+  - id: auth-login-reviewer
+    method: POST
+    path: /c/auth/login/reviewer
+    kind: handler
+    handler: auth.login_reviewer
+
+  - id: auth-passkey-login-begin
+    method: POST
+    path: /c/auth/passkey/login/begin
+    kind: handler
+    handler: auth.passkey_login_begin
+
+  - id: auth-passkey-login-finish
+    method: POST
+    path: /c/auth/passkey/login/finish
+    kind: handler
+    handler: auth.passkey_login_finish
+
+  - id: auth-passkey-register-begin
+    method: POST
+    path: /c/auth/passkey/register/begin
+    kind: handler
+    handler: auth.passkey_register_begin
+
+  - id: auth-passkey-register-finish
+    method: POST
+    path: /c/auth/passkey/register/finish
+    kind: handler
+    handler: auth.passkey_register_finish
+
+  - id: auth-passkey-list
+    method: GET
+    path: /c/auth/passkey/credentials
+    kind: handler
+    handler: auth.passkey_list
+
+  - id: auth-passkey-rename
+    method: PATCH
+    path: /c/auth/passkey/credentials/:id
+    kind: handler
+    handler: auth.passkey_rename
+
+  - id: auth-passkey-revoke
+    method: DELETE
+    path: /c/auth/passkey/credentials/:id
+    kind: handler
+    handler: auth.passkey_revoke
+
+  - id: auth-validate
+    method: POST
+    path: /c/auth/validate
+    kind: handler
+    handler: auth.validate_token
+
+  - id: auth-session
+    method: GET
+    path: /c/auth/session
+    kind: handler
+    handler: auth.session
+
+  - id: auth-logout
+    method: POST
+    path: /c/auth/logout
+    kind: handler
+    handler: auth.logout
+
+  # ---- agent auth（路径保持原样；凭证接口鉴权在边缘 gateway）----
+  - id: agent-register
+    method: POST
+    path: /agent/auth/register
+    kind: handler
+    handler: agent.register
+
+  - id: agent-login
+    method: POST
+    path: /agent/auth/login
+    kind: handler
+    handler: agent.login
+
+  - id: agent-verify-email
+    method: POST
+    path: /agent/auth/verify-email
+    kind: handler
+    handler: agent.verify_email
+
+  - id: agent-resend-verification
+    method: POST
+    path: /agent/auth/resend-verification
+    kind: handler
+    handler: agent.resend_verification
+
+  - id: agent-forgot-password
+    method: POST
+    path: /agent/auth/forgot-password
+    kind: handler
+    handler: agent.forgot_password
+
+  - id: agent-reset-password
+    method: POST
+    path: /agent/auth/reset-password
+    kind: handler
+    handler: agent.reset_password
+
+  - id: agent-credential-rotate
+    method: POST
+    path: /agent/credentials/rotate
+    kind: handler
+    handler: agent.credential_rotate
+
+  - id: agent-credential-revoke
+    method: POST
+    path: /agent/credentials/revoke
+    kind: handler
+    handler: agent.credential_revoke
+
+  # ---- user（旧 /me、/users、/accounts 迁到 /c/auth 前缀）----
+  - id: user-get-me
+    method: GET
+    path: /c/auth/me
+    kind: handler
+    handler: user.get_me
+
+  - id: user-update-me
+    method: PATCH
+    path: /c/auth/me
+    kind: handler
+    handler: user.update_me
+
+  - id: user-update-me-avatar
+    method: PATCH
+    path: /c/auth/me/avatar
+    kind: handler
+    handler: user.update_me_avatar
+
+  - id: user-list-my-agents
+    method: GET
+    path: /c/auth/me/agents
+    kind: handler
+    handler: user.list_my_agents
+
+  - id: user-rename-my-agent
+    method: PATCH
+    path: /c/auth/me/agents/:agent_id
+    kind: handler
+    handler: user.rename_my_agent
+
+  - id: user-update-my-agent-card
+    method: PUT
+    path: /c/auth/me/agents/:agent_id/card
+    kind: handler
+    handler: user.update_my_agent_card
+
+  - id: user-create-user
+    method: POST
+    path: /c/auth/users
+    kind: handler
+    handler: user.create_user
+
+  - id: user-create-account
+    method: POST
+    path: /c/auth/accounts
+    kind: handler
+    handler: user.create_account
+
+  - id: user-exists
+    method: GET
+    path: /c/auth/users/exists
+    kind: handler
+    handler: user.exists_user
+
+  - id: account-exists
+    method: GET
+    path: /c/auth/accounts/exists
+    kind: handler
+    handler: user.exists_account
+
+  - id: user-get-by-email
+    method: GET
+    path: /c/auth/users/:email
+    kind: handler
+    handler: user.get_user_by_email
+
+  - id: account-get-by-email
+    method: GET
+    path: /c/auth/accounts/:email
+    kind: handler
+    handler: user.get_account_by_email

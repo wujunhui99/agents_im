@@ -1,0 +1,91 @@
+# Merged config for service/auth (gRPC + HTTP in one process).
+# Copy to deploy/k8s/etc/auth.yaml and point secrets at env vars. No real secrets here.
+Name: auth
+
+DataSource: ${DATABASE_URL}
+
+# Shared HS256 JWT secret. AccessExpire is the human login JWT TTL (seconds).
+# OAuth access tokens use HTTP.AccessTokenTTL (3600) below.
+TokenAuth:
+  AccessSecret: dev-jwt-secret-change-me
+  AccessExpire: 86400
+
+# Redis for active login sessions (jti) and one-time social login transactions.
+SessionRedis:
+  Addr: localhost:6379
+  Password: ""
+  DB: 0
+
+# resource-rpc: avatar media validation (user) and verification mail (auth).
+ResourceRPC:
+  Endpoints:
+    - 127.0.0.1:9096
+  Timeout: 5000
+
+# Free owned-Agent quota per human (default 3; AGENT_OWNER_FREE_QUOTA env wins).
+AgentOwnerFreeQuota: 3
+# Bearer secret for /internal/entitlements/agents; empty returns 503.
+IdentityInternalToken: ${IDENTITY_INTERNAL_TOKEN}
+
+# BFF handlers hosted in this process (auth / agent / user HTTP APIs) call the
+# auth service's own gRPC listener over loopback. NonBlock is forced true at
+# startup so the HTTP handler is built before the gRPC listener is ready.
+# These values mirror the old api-gateway AuthAPI/User RPC timeouts (5000ms).
+BFF:
+  AuthRPC:
+    Endpoints:
+      - 127.0.0.1:9090
+    Timeout: 5000
+  UserRPC:
+    Endpoints:
+      - 127.0.0.1:9090
+    Timeout: 5000
+
+# gRPC server section. The three services user.v1.User, auth.v1.Auth and
+# agentowners.v1.AgentOwners are registered on this port.
+RPC:
+  Name: auth
+  ListenOn: 0.0.0.0:9090
+  Mode: pro
+  Timeout: 2000
+  Telemetry:
+    Name: auth
+    Endpoint: 127.0.0.1:4317
+    Sampler: 1.0
+    Batcher: otlpgrpc
+
+# HTTP section: OAuth 2.1 authorization server + social login + internal API.
+HTTP:
+  Host: 0.0.0.0
+  Port: 8089
+
+  # RFC 8414 issuer / RFC 9728 resource. Keep both at https://agtim.io in prod.
+  IssuerURL: http://127.0.0.1:8089
+  ResourceURL: http://127.0.0.1:8090
+  # Human-facing web origin serving /login and the /c/auth/* SPA complete pages.
+  WebBaseURL: http://127.0.0.1:5173
+  MailWebBaseURL: ${MAIL_WEB_BASE_URL}
+  ExtraReturnOrigins: []
+
+  # OAuth token/code TTLs in seconds. Human login JWT uses TokenAuth.AccessExpire.
+  AccessTokenTTL: 3600
+  RefreshTokenTTL: 2592000
+  AuthCodeTTL: 300
+
+  # Google OIDC. RedirectURL is the SPA completion page, not a backend callback.
+  Google:
+    ClientID: ${GOOGLE_CLIENT_ID}
+    ClientSecret: ${GOOGLE_CLIENT_SECRET}
+    RedirectURL: ${GOOGLE_REDIRECT_URL}
+    Issuer: https://accounts.google.com
+    CompleteURL: ${GOOGLE_COMPLETE_URL}
+
+  # GitHub OAuth 2.0. RedirectURL is the SPA completion page.
+  GitHub:
+    ClientID: ${GITHUB_CLIENT_ID}
+    ClientSecret: ${GITHUB_CLIENT_SECRET}
+    RedirectURL: ${GITHUB_REDIRECT_URL}
+    CompleteURL: ${GITHUB_COMPLETE_URL}
+
+Log:
+  Level: error

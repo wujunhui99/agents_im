@@ -183,7 +183,7 @@ TEST_DB_MIGRATE=1 DATABASE_URL=... bash scripts/test/run.sh --layer l2
 ```
 
 - 默认包：`./db/... ./tests/... ./service/mcp-gateway/internal/store`；
-- `REDIS_ADDR` 存在时追加 `./service/msg/rpc/...`；
+- `REDIS_ADDR` 存在时追加 `./service/messages/...`；
 - `REDIS_ADDR` + `KAFKA_BROKERS` 都存在时追加 `./service/msgtransfer/...`；
 - 与 Drone `postgres-integration` 基本对齐，并额外包含 MCP gateway 的 audit/revocation 集成测试；CI 的 postgres service 是临时库。
 
@@ -248,7 +248,7 @@ TEST_DB_MIGRATE=1 DATABASE_URL=... bash scripts/test/run.sh --layer l2
 
 ### Redis / Kafka
 
-- L2 默认不写 Redis；`REDIS_ADDR` 时才跑 msg-rpc 集成测试，使用独立 DB index（`REDIS_DB`）或 CI 临时 Redis；
+- L2 默认不写 Redis；`REDIS_ADDR` 时才跑 messages 集成测试，使用独立 DB index（`REDIS_DB`）或 CI 临时 Redis；
 - 禁止对共享 Redis 执行 `FLUSHALL`；测试 harness 不主动清理全局键；
 - `KAFKA_BROKERS` 时才跑 msgtransfer；CI 使用 redpanda dev-container，本地用 compose 的 redpanda，不连生产 topic。
 

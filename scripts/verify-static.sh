@@ -38,8 +38,8 @@ required_files=(
   "etc/msg-gateway.yaml"
   "etc/msgtransfer.yaml"
   "etc/push.yaml"
-  "etc/msg-rpc.yaml"
-  "service/resource/rpc/etc/resource-rpc.yaml"
+  "etc/messages.yaml"
+  "service/resource/etc/resource.yaml"
   "service/credit/etc/credit.yaml"
   ".drone.yml"
 )

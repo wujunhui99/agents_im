@@ -12,7 +12,7 @@
 | 7 单元 + 同步写 + channel | 216.0 msg/s | 43 ms | 3.7x |
 | 批量推送 + SQL 批量 | 389.7 msg/s | 22.6 ms | 6.7x |
 | + state 合并/会话缓存/3ms/GOGC | 341.0 msg/s | 24.7 ms | 5.9x |
-| + msg-rpc L1 缓存 | **380.9 msg/s** | **21.3 ms** | **6.5x** |
+| + messages L1 缓存 | **380.9 msg/s** | **21.3 ms** | **6.5x** |
 
 > 说明：“7 单元初版”与当前版本的对比是唯一严格同环境的对比；round2/L1 的绝对值低于 batch 峰值，是因为后续版本加入了单聊好友强校验、会话缓存、GOGC 等（压测时 CPU 更早触发 shedding），且单轮 30s 的采样窗口不同。**同一版本重复测量波动约 ±5%**。
 
@@ -42,7 +42,7 @@
 | 容器 | CPU 均值 | CPU 峰值 | 内存 |
 |---|---|---|---|
 | gateway | 26.1% | 35.0% | 44.1 MB |
-| msg-rpc | 21.9% | 30.7% | 25.0 MB |
+| messages | 21.9% | 30.7% | 25.0 MB |
 | postgres | 17.7% | 25.5% | 145.8 MB |
 | redis | 3.6% | 6.3% | 6.7 MB |
 | alloy | ~5% | ~10% | ~80 MB |
@@ -55,7 +55,7 @@
 
 | 进程 | 优化前热点 | 优化后变化 |
 |---|---|---|
-| msg-rpc | PG 事务 syscall 43%、state lane 22% | state 合并 + L1 后 msg-rpc CPU -10% |
+| messages | PG 事务 syscall 43%、state lane 22% | state 合并 + L1 后 messages CPU -10% |
 | gateway | Redis 会话校验 19%、脱敏正则 4.5% | 会话缓存 + 快速路径后 gateway CPU 稳定在 26% |
 | postgres | 峰值 48.5% | 索引清理 + 参数调优后峰值 25.5% |
 
@@ -79,20 +79,20 @@ CONC=10 DUR=30 python3 /tmp/msgload.py
 sudo crictl stats
 
 # 3) 采集 30s CPU profile
-curl -s "http://127.0.0.1:6061/debug/pprof/profile?seconds=30" -o msg-rpc.prof
-go tool pprof -top -cum msg-rpc.prof
+curl -s "http://127.0.0.1:6061/debug/pprof/profile?seconds=30" -o messages.prof
+go tool pprof -top -cum messages.prof
 ```
 
 ## 8. 镜像与回滚
 
 | 版本 | tag |
 |---|---|
-| 重构前 | `msg-rpc:baseline-msgopt` |
-| 写链路优化 | `msg-rpc:optimized-msgopt` |
-| 批量 | `msg-rpc:batch-msgopt`、`gateway:batch-msgopt` |
+| 重构前 | `messages:baseline-msgopt` |
+| 写链路优化 | `messages:optimized-msgopt` |
+| 批量 | `messages:batch-msgopt`、`gateway:batch-msgopt` |
 | 二进制 WS | `gateway:wsbatch-msgopt`、`web:wsbatch-msgopt` |
-| round2 | `gateway:round2-msgopt`、`msg-rpc:round2b-msgopt` |
-| L1 | `msg-rpc:l1-msgopt` |
+| round2 | `gateway:round2-msgopt`、`messages:round2b-msgopt` |
+| L1 | `messages:l1-msgopt` |
 
 归档目录：`/opt/agents-im/images/`。
 

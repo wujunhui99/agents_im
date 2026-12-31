@@ -14,7 +14,7 @@ import {
   seedSession,
 } from '../test/utils';
 
-const ORDER_KEY = 'GET /api/mail/orders/ord_123';
+const ORDER_KEY = 'GET /c/mailbox/orders/ord_123';
 
 beforeEach(resetTestEnvironment);
 
@@ -24,7 +24,7 @@ describe('billing success page', () => {
     let summaryCalls = 0;
     installFetch(
       routes({
-        'GET /api/mail/agents': ok({ agents: [TEST_AGENT] }),
+        'GET /c/mailbox/agents': ok({ agents: [TEST_AGENT] }),
         [agentSummaryKey]: () => {
           summaryCalls += 1;
           return ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE });
@@ -55,7 +55,7 @@ describe('billing success page', () => {
     let orderCalls = 0;
     installFetch(
       routes({
-        'GET /api/mail/agents': ok({ agents: [TEST_AGENT] }),
+        'GET /c/mailbox/agents': ok({ agents: [TEST_AGENT] }),
         [agentSummaryKey]: ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE }),
         [ORDER_KEY]: () => {
           orderCalls += 1;
@@ -82,7 +82,7 @@ describe('billing success page', () => {
     seedSession();
     installFetch(
       routes({
-        'GET /api/mail/agents': ok({ agents: [TEST_AGENT] }),
+        'GET /c/mailbox/agents': ok({ agents: [TEST_AGENT] }),
         [agentSummaryKey]: ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE }),
         [ORDER_KEY]: ok({ order: { ...ORDER_PENDING, status: 'paid' } }),
       }),
@@ -97,7 +97,7 @@ describe('billing success page', () => {
     let summaryCalls = 0;
     installFetch(
       routes({
-        'GET /api/mail/agents': ok({ agents: [TEST_AGENT] }),
+        'GET /c/mailbox/agents': ok({ agents: [TEST_AGENT] }),
         [agentSummaryKey]: () => {
           summaryCalls += 1;
           return ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE });
@@ -119,14 +119,14 @@ describe('billing success page', () => {
     seedSession();
     const fetchMock = installFetch(
       routes({
-        'GET /api/mail/agents': ok({ agents: [TEST_AGENT] }),
+        'GET /c/mailbox/agents': ok({ agents: [TEST_AGENT] }),
         [agentSummaryKey]: ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE }),
       }),
     );
     renderAppAt('/billing/success');
     expect(await screen.findByRole('heading', { name: '缺少订单号' })).toBeInTheDocument();
     expect(
-      fetchMock.mock.calls.some(([url]) => String(url).includes('/api/mail/orders/')),
+      fetchMock.mock.calls.some(([url]) => String(url).includes('/c/mailbox/orders/')),
     ).toBe(false);
   });
 });

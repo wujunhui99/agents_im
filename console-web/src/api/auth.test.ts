@@ -30,7 +30,7 @@ describe('console auth API', () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       calls.push({ url: fetchPath(input), init });
-      if (fetchPath(input).endsWith('/auth/login/email-code')) {
+      if (fetchPath(input).endsWith('/c/auth/login/email-code')) {
         return jsonResponse({ code: 'OK', message: 'ok', data: { email: 'admin@agenticim.xyz', expire_minutes: 10 } });
       }
       return jsonResponse({
@@ -60,9 +60,9 @@ describe('console auth API', () => {
     });
 
     expect(calls.map((call) => call.url)).toEqual([
-      '/api/auth/login/email-code',
-      '/api/auth/login/with-email-code',
-      '/api/auth/login/admin-password',
+      '/c/auth/login/email-code',
+      '/c/auth/login/with-email-code',
+      '/c/auth/login/admin-password',
     ]);
     expect(calls[0].init?.method).toBe('POST');
     expect(JSON.parse(String(calls[0].init?.body))).toEqual({ email: 'admin@agenticim.xyz' });
@@ -89,6 +89,6 @@ describe('console auth API', () => {
     const api = createConsoleAuthApi(createApiClient({ fetchImpl }));
 
     await api.logout('admin-token');
-    expect(fetchPath(fetchImpl.mock.calls[0][0] as RequestInfo)).toBe('/api/auth/logout');
+    expect(fetchPath(fetchImpl.mock.calls[0][0] as RequestInfo)).toBe('/c/auth/logout');
   });
 });

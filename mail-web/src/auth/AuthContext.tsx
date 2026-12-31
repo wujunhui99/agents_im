@@ -17,6 +17,7 @@ import {
   type EmailCodeResponse,
   type MailApiBundle,
   type OAuthProvider,
+  type SocialExchangeRequest,
 } from '../api';
 import { useNavigate } from '../router';
 import {
@@ -38,7 +39,11 @@ type AuthContextValue = {
   clearNotice: () => void;
   requestLoginCode: (email: string) => Promise<EmailCodeResponse>;
   codeLogin: (email: string, code: string) => Promise<void>;
-  completeOAuthLogin: (provider: OAuthProvider, code: string) => Promise<void>;
+  startOAuthLogin: (provider: OAuthProvider) => Promise<void>;
+  completeOAuthLogin: (
+    provider: OAuthProvider,
+    input: SocialExchangeRequest,
+  ) => Promise<{ returnOrigin?: string }>;
   logout: () => void;
 };
 
@@ -98,8 +103,8 @@ export function AuthProvider({
     });
   }, [injectedApi, onAuthFailure]);
 
-  // OAuth start/exchange live on the same origin (not under the /api prefix):
-  // mail.agtim.io ingresses /auth/{google,github}/{start,exchange} to oauth.
+  // OAuth start/exchange live on the same origin:
+  // mail.agtim.io (and agtim.io) serve /c/auth/{google,github}/{start,exchange}.
   const oauthApi = useMemo(
     () => createAuthApi(createApiClient({ baseUrl: '', getToken: () => null })),
     [],
@@ -236,15 +241,28 @@ export function AuthProvider({
     [api, finishAuthentication],
   );
 
+  const startOAuthLogin = useCallback(
+    async (provider: OAuthProvider) => {
+      const returnTo = `${window.location.origin}/`;
+      const started =
+        provider === 'google'
+          ? await oauthApi.startGoogle(returnTo)
+          : await oauthApi.startGitHub(returnTo);
+      window.location.assign(started.authorization_url);
+    },
+    [oauthApi],
+  );
+
   const completeOAuthLogin = useCallback(
-    async (provider: OAuthProvider, code: string) => {
+    async (provider: OAuthProvider, input: SocialExchangeRequest) => {
       const response =
         provider === 'google'
-          ? await oauthApi.exchangeGoogle(code)
-          : await oauthApi.exchangeGitHub(code);
-      finishAuthentication(createSessionFromAuth(response));
+          ? await oauthApi.exchangeGoogle(input)
+          : await oauthApi.exchangeGitHub(input);
+      adoptSession(createSessionFromAuth(response));
+      return { returnOrigin: response.return_origin };
     },
-    [oauthApi, finishAuthentication],
+    [oauthApi, adoptSession],
   );
 
   const logout = useCallback(() => {
@@ -276,6 +294,7 @@ export function AuthProvider({
       clearNotice,
       requestLoginCode,
       codeLogin,
+      startOAuthLogin,
       completeOAuthLogin,
       logout,
     }),
@@ -286,6 +305,7 @@ export function AuthProvider({
       clearNotice,
       requestLoginCode,
       codeLogin,
+      startOAuthLogin,
       completeOAuthLogin,
       logout,
     ],

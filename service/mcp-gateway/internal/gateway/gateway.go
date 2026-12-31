@@ -69,7 +69,7 @@ type Options struct {
 	// MailOrgs is the organizations domain port used by the mail/org tools;
 	// nil makes organization-backed tools fail explicitly at call time.
 	MailOrgs backend.OrgBackend
-	// Feedback is the admin-rpc feedback writer used by submit_feedback. It is
+	// Feedback is the admin feedback writer used by submit_feedback. It is
 	// optional; when nil the tool fails explicitly instead of reporting success.
 	Feedback  backend.FeedbackBackend
 	Listeners ListenerStore

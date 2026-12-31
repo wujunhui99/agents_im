@@ -171,7 +171,7 @@ HTTP/WS BFF 只用 `public_*`（空则回退内部 id，兼容迁移前数据）
   - 无法识别/不存在：`InvalidArgument` / `NotFound`（400/404），不做静默 fallback。
 - `conversation_id` 仍是 `group:<id>` / `single:<a>:<b>`（Phase 2 才换 opaque `conv_`），
   但它的**组件在对外响应里是 public**，入站两种写法都接受：
-  - 存储/`conversation_threads` 始终用内部组件（msg-rpc 在 application 层前归一）；
+  - 存储/`conversation_threads` 始终用内部组件（messages 在 application 层前归一）；
   - 对外 `Message.conversation_id`、seq 状态、已读响应、WS 推送与 admin 投影输出
     `group:grp_x` / `single:hum_a:hum_b`，这样前端 `group:${publicGroupId}` 与
     `inferPeerId` 解析仍然成立；

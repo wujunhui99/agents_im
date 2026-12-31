@@ -8,6 +8,9 @@ when:
         - "deploy/web/**"
         - "deploy/k8s/ci/web.Dockerfile"
         - "deploy/k8s/deployments.yaml"
+  # Manual web-only deployment (select the web workflow in Woodpecker): build
+  # the current commit and roll deploy/web. Other service workflows stay off.
+  - event: manual
 
 skip_clone: true
 steps:

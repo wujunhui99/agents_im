@@ -4,7 +4,7 @@ Port: 8090
 
 # MCP 资源 origin：RFC 9728 `resource` 与 access token 的 aud。
 PublicURL: https://agtim.io
-# 授权服务器：access token 的 iss，与 deploy/k8s/etc/oauth.yaml 的 IssuerURL 一致。
+# 授权服务器：access token 的 iss，与 deploy/k8s/etc/auth.yaml 的 IssuerURL 一致。
 IssuerURL: https://agtim.io
 
 # Mail-only MCP host allowlist (issue #751): POST /mcp on this host exposes only
@@ -20,28 +20,28 @@ TokenAuth:
   AccessExpire: 3600
 
 MsgRPC:
-  Target: dns:///msg-rpc:9098
+  Target: dns:///messages:9098
   Timeout: 5000
 
-# social-rpc 同时承载 friends.v1 与 groups.v1。
+# social 同时承载 friends.v1 与 groups.v1。
 SocialRPC:
-  Target: dns:///social-rpc:9092
+  Target: dns:///social:9092
   Timeout: 5000
 
 IdentityRPC:
   Endpoints:
-    - identity-rpc:9090
+    - auth:9090
   Timeout: 5000
 
-# Feedback owner (admin-rpc): submit_feedback writes into the existing feedback
+# Feedback owner (admin): submit_feedback writes into the existing feedback
 # queue. Optional; when omitted the tool fails closed.
 AdminRPC:
-  Target: dns:///admin-rpc:9097
+  Target: dns:///admin:9097
   Timeout: 5000
 
-# Media owner (resource-rpc): media upload intents, completion and download URLs.
+# Media owner (resource): media upload intents, completion and download URLs.
 ResourceRPC:
-  Target: dns:///resource-rpc:9096
+  Target: dns:///resource:9096
   Timeout: 5000
 
 # Agent mailbox bounded context. The MCP gateway only calls its internal API;
@@ -54,7 +54,7 @@ Mailbox:
 # Read-only mailpay billing adapter (plans catalog + order status only;
 # Agents never create or pay orders through MCP).
 Mailpay:
-  BaseURL: http://mailpay:8790
+  BaseURL: http://payment:8788
   InternalToken: ${MAILPAY_INTERNAL_TOKEN}
   TimeoutMs: 10000
 

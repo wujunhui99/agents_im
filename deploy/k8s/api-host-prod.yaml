@@ -1,14 +1,6 @@
-# Browser same-origin API: https://agtim.io/api/* and https://console.agtim.io/api/* (issue #719, #743, #749).
-apiVersion: traefik.io/v1alpha1
-kind: Middleware
-metadata:
-  name: strip-api
-  namespace: agents-im
-spec:
-  stripPrefix:
-    prefixes:
-      - /api
----
+# Same-origin browser API namespaces: https://agtim.io/c/* and
+# https://console.agtim.io/c/*. Paths are passed unchanged to api-gateway;
+# domain services own the full /c/<domain>/... routes.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -16,7 +8,6 @@ metadata:
   namespace: agents-im
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
-    traefik.ingress.kubernetes.io/router.middlewares: agents-im-strip-api@kubernetescrd
 spec:
   ingressClassName: traefik
   tls:
@@ -28,10 +19,13 @@ spec:
     - host: agtim.io
       http:
         paths: &browser-api-paths
-          - path: /api/credit
+          - path: /c/auth/google/complete
             pathType: Prefix
-            backend: {service: {name: credit, port: {number: 8092}}}
-          - path: /api
+            backend: {service: {name: web, port: {number: 80}}}
+          - path: /c/auth/github/complete
+            pathType: Prefix
+            backend: {service: {name: web, port: {number: 80}}}
+          - path: /c
             pathType: Prefix
             backend: {service: {name: api-gateway, port: {number: 8080}}}
     - host: console.agtim.io
@@ -60,10 +54,10 @@ spec:
             backend: {service: {name: msg-gateway, port: {number: 8084}}}
           - path: /.well-known/oauth-authorization-server
             pathType: Exact
-            backend: {service: {name: oauth, port: {number: 8089}}}
-          - path: /credit
+            backend: {service: {name: auth, port: {number: 8089}}}
+          - path: /c
             pathType: Prefix
-            backend: {service: {name: credit, port: {number: 8092}}}
+            backend: {service: {name: api-gateway, port: {number: 8080}}}
           - path: /
             pathType: Prefix
             backend: {service: {name: api-gateway, port: {number: 8080}}}

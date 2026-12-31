@@ -26,7 +26,7 @@ pub struct AppState {
     pub metrics: Arc<Metrics>,
     pub auth: Arc<Authenticator>,
     pub registry: Arc<Registry>,
-    /// Shared msg-rpc client for the Phase A command proxy.
+    /// Shared messages client for the Phase A command proxy.
     pub msg_rpc: Arc<dyn MsgRpc>,
     /// Reported in `HeartbeatAck.instance_id`.
     pub instance_id: Arc<str>,
@@ -61,7 +61,7 @@ impl WsFanoutServer {
             config.server.max_connections_per_user,
             config.fanout.overflow_policy,
         ));
-        // Lazily connected: a rolling msg-rpc does not block startup; the first
+        // Lazily connected: a rolling messages does not block startup; the first
         // command then fails with Unavailable and is mapped like any RPC error.
         let msg_rpc: Arc<dyn MsgRpc> = Arc::new(MsgRpcClient::connect_lazy(
             &config.msg_rpc.addr,

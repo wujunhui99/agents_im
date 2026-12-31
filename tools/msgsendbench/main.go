@@ -1,9 +1,9 @@
-// Command msgsendbench drives msg-rpc's SendMessage over a direct gRPC
+// Command msgsendbench drives messages's SendMessage over a direct gRPC
 // connection and reports throughput and latency percentiles. It is the load
 // generator used to compare the Postgres and Redis seq allocators
 // (docs/qa/msg-seq-allocator-redis.md).
 //
-// It does not authenticate: msg-rpc's gRPC port is an internal (cluster) API.
+// It does not authenticate: messages's gRPC port is an internal (cluster) API.
 // The bench users/groups must already exist; single chat also requires a
 // friendship (the write path checks it) unless the service runs with
 // MESSAGES_ALLOW_NON_FRIEND_SINGLE=true.
@@ -61,7 +61,7 @@ type report struct {
 
 func main() {
 	var (
-		addr        = flag.String("addr", "127.0.0.1:9098", "msg-rpc gRPC address")
+		addr        = flag.String("addr", "127.0.0.1:9098", "messages gRPC address")
 		chatType    = flag.String("chat", "single", "single|group")
 		sender      = flag.String("sender", "usr_bench_a", "sender account id")
 		receiver    = flag.String("receiver", "usr_bench_b", "single-chat receiver account id")

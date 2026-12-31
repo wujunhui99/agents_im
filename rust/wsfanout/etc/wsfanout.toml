@@ -44,9 +44,9 @@ queue_capacity = 4096
 overflow_policy = "disconnect"
 
 [msg_rpc]
-# msg-rpc gRPC endpoint used by the Phase A command proxy. One lazily connected
+# messages gRPC endpoint used by the Phase A command proxy. One lazily connected
 # channel is shared by all WebSocket connections.
-addr = "msg-rpc.agents-im.svc.cluster.local:9098"
+addr = "messages.agents-im.svc.cluster.local:9098"
 # Per-command deadline (the Go gateway uses 5s).
 timeout_ms = 5000
 

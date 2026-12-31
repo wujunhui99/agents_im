@@ -431,7 +431,7 @@ sudo k3s kubectl -n agents-im set image deploy/msg-rpc \
 #    该 ConfigMap 由 kustomization 的 configMapGenerator 从 deploy/k8s/etc/*.yaml 生成，
 #    所以直接按同一份文件列表重建，不要用整目录 --from-file=deploy/k8s/etc/）
 sudo k3s kubectl -n agents-im create configmap agents-im-etc \
-  --from-file=deploy/k8s/etc/identity-rpc.yaml \
+  --from-file=deploy/k8s/etc/auth.yaml \
   --from-file=deploy/k8s/etc/social-rpc.yaml \
   --from-file=deploy/k8s/etc/gateway.yaml \
   --from-file=deploy/k8s/etc/msg-rpc.yaml \
@@ -2462,7 +2462,7 @@ DATABASE_URL='postgres://agents_im:agents_im@127.0.0.1:55432/agents_im?sslmode=d
 
 - 迁移 `030_drop_account_identifier.sql`：email 唯一索引确认、300 个账号回填（无邮箱用 `<identifier>@test.local`）、`identifier` 降为可空并删除唯一约束；
 - 契约 `agents_im_protocol v0.6.0`：Login/TestAccount/AdminUser 改 email，新增 GetUserByEmail/ExistsByEmail，旧 identifier RPC deprecated；
-- 已部署：identity-rpc、admin-rpc、gateway、web（`email-msgopt`）；
+- 已部署：auth、admin-rpc、gateway、web（`email-msgopt`）；
 - 冒烟：`admin@test.local` 登录 200，旧 `identifier=amin` 登录 400，建群/发消息 200（异步写 ACK seq=0）；
 - 事故与修复：gateway 启动时因 **routes ConfigMap 仍是旧版**（含已删除的 `user.get_user_by_identifier`）进入 CrashLoop；用仓库 `deploy/k8s/routes.yaml` 重建 `agents-im-routes` 并重启后恢复；
 - 回滚：回退镜像 + `identifier` 恢复 not null/唯一索引；协议回 v0.5.0。
@@ -2534,7 +2534,7 @@ MaxAgeSeconds: 600
 ## 37. Agent 身份 P0 上线
 
 - 迁移 `032_agent_identity.sql`：expression unique `(account kind, email_normalized)`，保留 `account_type` 0/1/2/3 语义；新增 `agent_profiles` / `agent_credentials`；
-- 重建 identity-rpc、api-gateway、web；
+- 重建 auth、api-gateway、web；
 - 冒烟：
   - 人类 `admin@test.local` 登录 200；
   - Agent 注册 `agentp0@example.com` → `agt_...` + 一次性 `client_secret`；

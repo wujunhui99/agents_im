@@ -23,7 +23,7 @@
       "https://agtim.io"
     ],
     "issuer": "https://agtim.io",
-    "tokenEndpoint": "https://agtim.io/oauth/token",
+    "tokenEndpoint": "https://agtim.io/c/auth/oauth/token",
     "protectedResourceMetadata": "https://agtim.io/.well-known/oauth-protected-resource",
     "authorizationServerMetadata": "https://agtim.io/.well-known/oauth-authorization-server",
     "scopes": [

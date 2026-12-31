@@ -1,6 +1,48 @@
-export const AUTHORIZE_PATH = '/oauth/authorize';
+export const AUTHORIZE_PATH = '/c/auth/oauth/authorize';
 export const MAIL_WEB_ORIGIN = 'https://mail.agtim.io';
+export const AGTIM_WEB_ORIGIN = 'https://agtim.io';
 export const PENDING_LOGIN_RETURN_KEY = 'agents-im.login.return-to';
+
+const ALLOWED_RETURN_ORIGINS = new Set([AGTIM_WEB_ORIGIN, MAIL_WEB_ORIGIN]);
+
+/**
+ * Validates the optional return_origin returned by the social login exchange.
+ *
+ * The completion page may return to the origin that started the login (for
+ * example mail.agtim.io starts on agtim.io and returns home after the shared
+ * session cookie is issued). Only the exact allowlisted origins are accepted,
+ * and the current origin is handled by the existing same-origin return_to
+ * logic instead (so returns null).
+ */
+export function safeReturnOrigin(raw: string | null | undefined, currentOrigin: string): string | null {
+  const value = raw?.trim();
+  if (!value) {
+    return null;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return null;
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    return null;
+  }
+  if (parsed.pathname !== '' && parsed.pathname !== '/') {
+    return null;
+  }
+  const origin = parsed.origin;
+  if (origin === currentOrigin) {
+    return null;
+  }
+  if (!ALLOWED_RETURN_ORIGINS.has(origin)) {
+    return null;
+  }
+  return `${origin}/`;
+}
 
 /**
  * Validates a `return_to` value from the login page.
@@ -139,4 +181,9 @@ export function navigateBackAfterLogin(
     locationLike.assign(target);
   }
   return target;
+}
+
+/** Navigates to an allowlisted return origin (always its home page). */
+export function navigateToReturnOrigin(origin: string): void {
+  window.location.assign(origin.endsWith('/') ? origin : origin + '/');
 }

@@ -8,12 +8,7 @@ import {
   loadCreditBalance,
   readBalanceSnapshot,
 } from '../features/credit/creditSnapshot';
-import {
-  SUBSCRIPTION_PLANS,
-  sameSelection,
-  type CreditTopUpSelection,
-  type SubscriptionPlanId,
-} from '../features/credit/creditPlans';
+import { sameSelection, type CreditTopUpSelection } from '../features/credit/creditPlans';
 import {
   TOPUP_MAX_USD,
   TOPUP_MIN_USD,
@@ -50,11 +45,6 @@ type BalanceState = 'idle' | 'loading' | 'ready' | 'error';
 // later guard guarantees a terminal state even if a future loader path loses
 // the rejection (for example a custom creditApi that never settles).
 const BALANCE_LOADING_WATCHDOG_MS = CREDIT_REQUEST_TIMEOUT_MS + 1_000;
-
-const SUBSCRIPTION_NAME_KEYS: Record<SubscriptionPlanId, TranslationKey> = {
-  starter: 'me.credit.plan.starterName',
-  pro: 'me.credit.plan.proName',
-};
 
 const AMOUNT_ERROR_KEYS: Record<TopUpAmountError, TranslationKey> = {
   required: 'me.credit.plan.amountRequired',
@@ -351,38 +341,6 @@ export function CreditTopUpCard({
             ) : null}
           </div>
 
-          <div className="me-credit-plan-list">
-            {SUBSCRIPTION_PLANS.map((plan) => {
-              const name = t(SUBSCRIPTION_NAME_KEYS[plan.id]);
-              const pending = topUpBusy && lastSelection?.plan === plan.id;
-              return (
-                <button
-                  key={plan.id}
-                  type="button"
-                  className={`me-credit-plan-option${lastSelection?.plan === plan.id ? ' is-selected' : ''}`}
-                  onClick={() => startCheckout({ plan: plan.id })}
-                  disabled={topUpBusy || !onTopUp}
-                  aria-label={t('me.credit.plan.selectAria', { name })}
-                >
-                  <span className="me-credit-plan-name">
-                    {name}
-                    {pending ? <LoaderCircle className="me-credit-spinner" size={14} aria-hidden /> : null}
-                  </span>
-                  <span className="me-credit-plan-points">
-                    {t('me.credit.plan.pointsPerMonth', {
-                      points: formatPointsCount(plan.points, formatNumber),
-                    })}
-                  </span>
-                  <span className="me-credit-plan-price">
-                    {t('me.credit.plan.pricePerMonth', {
-                      price: formatCreditPrice(plan.priceUsd, formatNumber, plan.priceFractionDigits),
-                    })}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          <p className="me-credit-plan-note">{t('me.credit.plan.subscriptionExpiry')}</p>
           {topUpError ? (
             <div className="me-credit-plan-error">
               <p className="form-error" role="alert">

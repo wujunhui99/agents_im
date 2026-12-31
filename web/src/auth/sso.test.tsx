@@ -66,9 +66,9 @@ describe('web shared SSO session', () => {
 
     expect(await screen.findByText('shared@example.com')).toBeInTheDocument();
     expect(readStoredSession()?.token).toBe('shared-token');
-    expect(fetcher).toHaveBeenCalledWith('/auth/session', expect.objectContaining({ method: 'GET' }));
+    expect(fetcher).toHaveBeenCalledWith('/c/auth/session', expect.objectContaining({ method: 'GET' }));
     for (const [input] of fetcher.mock.calls) {
-      expect(String(input)).toBe('/auth/session');
+      expect(String(input)).toBe('/c/auth/session');
     }
   });
 
@@ -146,7 +146,7 @@ describe('web shared SSO session', () => {
     expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
     await waitFor(() => expect(fetcher).toHaveBeenCalled());
     expect(fetcher).toHaveBeenCalledWith(
-      '/auth/logout',
+      '/c/auth/logout',
       expect.objectContaining({
         method: 'POST',
         headers: expect.objectContaining({ Authorization: 'Bearer local-token' }),

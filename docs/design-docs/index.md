@@ -81,3 +81,4 @@
 - Deprecated：已废弃，保留历史背景
 
 新增设计文档时，请同步更新本索引。
+- [DDD domain services and /c + /agent API namespaces](./ddd-domain-services.md)

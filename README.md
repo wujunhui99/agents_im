@@ -5,6 +5,10 @@
 > 🌐 **在线体验**：https://agenticim.xyz — 注册即可和默认 AI 助手聊天。
 > 💬 用得不爽 / 想要某个功能？欢迎在 App 内「发现 → 反馈」直接提，或到 GitHub 提 Issue。
 
+## 服务架构
+
+当前架构见 [docs/design-docs/ddd-domain-services.md](./docs/design-docs/ddd-domain-services.md)：业务 API 位于 `/c/<domain>/...`，Agent REST 位于 `/agent/<domain>/...`，MCP 保持 `/mcp`，WebSocket 保持 `/ws`。
+
 ## 核心能力
 
 ### 💬 即时通讯（IM）
@@ -47,7 +51,7 @@
 ## 仓库结构
 
 ```text
-service/             各微服务入口与实现，每个域含 api(BFF) 与 rpc（user/auth/friends/groups/agent/msg/media、msggateway 等），main 在 service/<...>/cmd 或 service 目录
+service/             各 DDD 领域服务入口与实现（auth/social/messages/resource/admin/credit/mailbox/payment），同一进程暴露 HTTP 与 gRPC 适配器；边缘网关 api-gateway/msg-gateway/mcp-gateway
 pkg/                 跨服务共享代码（authruntime、中间件等；顶层 internal/ 已于 #618 退役删除）
 etc/                 各服务本地和生产配置
 db/migrations/       PostgreSQL schema 迁移（append-only，已发布不可变）

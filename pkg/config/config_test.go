@@ -11,8 +11,8 @@ import (
 
 func TestIdentityRPCConfigExamplesUseResourceRPCEndpointLists(t *testing.T) {
 	for _, path := range []string{
-		filepath.Join("..", "..", "etc", "identity-rpc.yaml"),
-		filepath.Join("..", "..", "deploy", "k8s", "etc", "identity-rpc.yaml"),
+		filepath.Join("..", "..", "etc", "auth.yaml"),
+		filepath.Join("..", "..", "deploy", "k8s", "etc", "auth.yaml"),
 	} {
 		t.Run(path, func(t *testing.T) {
 			raw, err := os.ReadFile(path)

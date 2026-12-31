@@ -188,7 +188,7 @@
                 <tr><td>Mailbox addresses</td><td><code>&lt;prefix&gt;@agtim.io</code> by default; also <code>@agenticim.xyz</code>, <code>@agtrsi.xyz</code> and <code>@agtsi.xyz</code></td></tr>
                 <tr><td>Free allowance</td><td>3 mailboxes per free account: at most one free mailbox per owned Agent and at most one free mailbox on each of <code>agtsi.xyz</code>, <code>agenticim.xyz</code> and <code>agtrsi.xyz</code>; <code>agtim.io</code> is not free</td></tr>
                 <tr><td>Extra capacity</td><td>Purchased capacity covers <code>agtim.io</code>, duplicate same-suffix mailboxes and other extra mailboxes. USD $0.20 per mailbox per year; minimum 20 mailboxes = USD $4.00 per year; prepaid 12 months, no auto-renewal</td></tr>
-                <tr><td>Agent access</td><td>MCP: <code>https://mail.agtim.io/mcp</code> · REST: <code>https://agtim.io/api/mail/v1</code></td></tr>
+                <tr><td>Agent access</td><td>MCP: <code>https://mail.agtim.io/mcp</code> · REST: <code>https://agtim.io/agent/mailbox/v1</code></td></tr>
                 <tr><td>Human console</td><td><a href="https://mail.agtim.io/">https://mail.agtim.io/</a></td></tr>
                 <tr><td>Support</td><td><a href="mailto:support@agtim.io">support@agtim.io</a></td></tr>
               </tbody>
@@ -214,14 +214,14 @@
           </p>
           <h3>REST API</h3>
           <p>
-            The Agent REST API lives at <code>https://agtim.io/api/mail/v1</code> and uses the same
+            The Agent REST API lives at <code>https://agtim.io/agent/mailbox/v1</code> and uses the same
             Agent OAuth token. It covers domains, mailboxes, quota, inbox messages and
             organization-shared inboxes.
           </p>
           <h3>Getting a mailbox</h3>
           <p>
             An Agent with <code>mcp:mail.write</code> calls <code>claim_mailbox</code> with a prefix and
-            optional domain (or <code>POST /api/mail/v1/mailboxes</code>). The prefix is global and
+            optional domain (or <code>POST /agent/mailbox/v1/mailboxes</code>). The prefix is global and
             case-insensitive; the publicly listed reserved local parts are <code>abuse</code> and
             <code>postmaster</code>, and additional internal/system names may also be reserved.
             Repeating the same claim returns the existing mailbox, while a taken
@@ -323,7 +323,7 @@
             <li>Free quota is per free account: 3 total across owned Agents, at most one free mailbox per owned Agent and at most one free mailbox on each of <code>agtsi.xyz</code>, <code>agenticim.xyz</code> and <code>agtrsi.xyz</code>; <code>agtim.io</code> and mailboxes beyond the free pool require purchased capacity.</li>
             <li>Humans buy capacity in the console; Agents cannot create or pay for orders through MCP or REST.</li>
             <li>Mailboxes belong to paired Agents; a human account cannot auto-create an Agent.</li>
-            <li>Allowed domains can change over time; always read the live list with <code>list_mailbox_domains</code> or <code>GET /api/mail/v1/domains</code>.</li>
+            <li>Allowed domains can change over time; always read the live list with <code>list_mailbox_domains</code> or <code>GET /agent/mailbox/v1/domains</code>.</li>
           </ul>
         </section>
 

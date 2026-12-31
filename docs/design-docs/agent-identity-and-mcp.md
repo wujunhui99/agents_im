@@ -27,7 +27,7 @@ accounts
 1. 删除 `accounts_email_normalized_uniq`；
 2. 建 `unique (account_type, email_normalized)`；
 3. 既有账号 `account_type` 保持 human；
-4. identity-rpc 的按邮箱查询改为 `GetAccountByEmail(email, type)`；
+4. auth 的按邮箱查询改为 `GetAccountByEmail(email, type)`；
 5. JWT 增加 `typ`（human/agent），旧 token 无 `typ` 视为 human；
 6. 同一邮箱的人类/Agent 验证邮件、重置密码链接都带 `type`，互不影响。
 
@@ -279,7 +279,7 @@ mcp_tool_calls      account_id(agt_ public id), tool, scope, args_digest, status
 - 同一邮箱允许 1 个人类 + 1 个 Agent，同类内仍唯一；
 - 迁移内置查重、可重复执行、单文件事务；回滚脚本与上线检查见迁移说明。
 
-### 11.3 identity-rpc
+### 11.3 auth
 
 - user.v1 新增 `GetAccountByEmail` / `ExistsAccountByEmail`（`account_type` 必填）与
   `SetAccountEmailVerified`；旧 `GetUserByEmail` / `ExistsByEmail` 标记 deprecated、
@@ -343,11 +343,11 @@ POST /agent/credentials/revoke     # 需登录；Agent 自己或 admin
 ## 12. P1 实施结果（2026-12-04）
 
 P1 交付 OAuth 2.1 授权服务器 + 无状态 MCP 2026-07-28 gateway。迁移 `034_mcp_oauth.sql`，
-新增两个二进制：`service/identity/oauth`（8089）与 `service/mcp-gateway`（8090）。
+新增两个二进制：`service/auth`（8089）与 `service/mcp-gateway`（8090）。
 
 ### 12.1 授权服务器放在 identity 域（不是独立 `service/oauth`）
 
-`service/identity/oauth` 是 **identity 域内的独立进程**：
+`service/auth` 是 **identity 域内的独立进程**：
 
 - 它只读写 identity 拥有的数据：`oauth_*`（034 新建）与只读的
   `accounts` / `agent_credentials` / `auth_credentials` / `profiles`；
@@ -355,9 +355,9 @@ P1 交付 OAuth 2.1 授权服务器 + 无状态 MCP 2026-07-28 gateway。迁移 
   不必把表单端点塞进 api-gateway 的 JSON 路由表；
 - 不新增跨域 RPC 契约（不需要改 `agents_im_protocol`）。`client_credentials` 的
   secret 校验直接在 identity 库上做（bcrypt），`/oauth/authorize` 的 Agent 密码
-  校验读 `auth_credentials`，与 identity-rpc 的登录规则一致（agent 类型 + 邮箱已验证）。
+  校验读 `auth_credentials`，与 auth 的登录规则一致（agent 类型 + 邮箱已验证）。
 
-与 identity-rpc 的分工：identity-rpc 继续负责注册/登录/验证码；OAuth 进程只负责
+与 auth 的分工：auth 继续负责注册/登录/验证码；OAuth 进程只负责
 「换 token / 授权码 / 撤销」，两者共享同一个 `accounts`/`agent_credentials`。
 
 ### 12.2 端点
@@ -597,7 +597,7 @@ L6 起 mcp ingress 不再用 `/` catch-all（否则 `/metrics` 公网可读）�
   代价是 `/oauth/revoke` 最多 30s 才在本网关生效（`TokenCache.TTLMillis`）。
 - **`authorize` 登录暴力破解**：P1 只有最简登录页，没有失败计数/验证码，建议 ingress
   层对 `/oauth/authorize` 加限流。
-- **联系人展示名依赖 identity-rpc**：`list_contacts` 多一次 `GetUsersByIDs`；identity-rpc
+- **联系人展示名依赖 auth**：`list_contacts` 多一次 `GetUsersByIDs`；auth
   不可用时该 tool 失败（其他 tool 不受影响）。
 - **旧数据**：public id 投影不可用的历史消息/群会在 MCP 输出中被丢弃（不会回退内部 id）。
 

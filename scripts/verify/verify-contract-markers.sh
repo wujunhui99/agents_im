@@ -7,59 +7,42 @@ source "${SCRIPT_DIR}/lib.sh"
 cd "$(git rev-parse --show-toplevel)"
 
 # --- REST API route surface ---
-assert_present "-q" service/api-gateway/api/user.api -- \
-  "get /me" "patch /me" "post /users" "post /accounts" \
-  "get /users/exists" "get /accounts/exists" "get /users/:email" "get /accounts/:email"
-assert_present "-q" service/api-gateway/api/auth.api -- \
-  "post /auth/register" "post /auth/register/email-code" \
-  "post /auth/login/email-code" "post /auth/login/with-email-code" "post /auth/validate"
-assert_present "-q" service/api-gateway/api/friends.api -- \
-  "post /friends" "delete /friends/:user_id" "get /friends" "get /friends/:user_id"
-assert_present "-q" service/api-gateway/api/groups.api -- \
-  "post /groups" "get /groups/:group_id" "post /groups/:group_id/members" \
-  "delete /groups/:group_id/members/me" "get /groups/:group_id/members"
-assert_present "-q" service/api-gateway/api/organizations.api -- \
-  "post /organizations" "get /organizations" "post /organizations/join" \
-  "get /organizations/:org_id" "patch /organizations/:org_id" \
-  "post /organizations/:org_id/members" "get /organizations/:org_id/members" \
-  "delete /organizations/:org_id/members/:account_id" "post /organizations/:org_id/leave"
-assert_present "-q" service/api-gateway/api/msg.api -- \
-  "post /messages" "get /conversations/:conversation_id/messages" \
-  "get /conversations/seqs" "post /conversations/:conversation_id/read" \
-  "post /api/feedback"
+# Domain HTTP API contracts are asserted by each service's own embedded route table
+# and the edge gateway routes file (deploy/k8s/routes.yaml) instead of the retired
+# api-gateway *.api specs.
 
 # --- message ordering contract (schema + code + tests, backend & web) ---
 assert_present "-q" db/migrations/001_init_postgres.sql -- \
   "messages_conversation_seq_uniq" "messages_sender_client_msg_uniq" "conversation_threads"
-# 消息存储契约随 msg 域迁入属主 service/msg/rpc（goctl model + logic）；顶层 internal/repository
+# 消息存储契约随 msg 域迁入属主 service/messages（goctl model + logic）；顶层 internal/repository
 # 已随 #618 退役删除。seq 分配（FOR UPDATE 串行化）在 conversation_threads_model，幂等键
 # （sender_account_id, client_msg_id）在 messages_model。
 assert_present "-q" \
-  service/msg/rpc/internal/model/conversation_threads_model.go \
-  service/msg/rpc/internal/model/messages_model.go \
+  service/messages/internal/model/conversation_threads_model.go \
+  service/messages/internal/model/messages_model.go \
   web/src/features/messages/MessagesPage.tsx \
   web/src/features/messages/utils/messageOrdering.ts \
   web/src/features/messages/utils/conversationUtils.ts -- \
   "set max_seq = max_seq" "FindBySenderClient" "orderedChatMessages" "conversationHasInFlightSend"
-assert_present "-q" service/msg/rpc/internal/logic/roundtrip_integration_test.go web/src/features/messages/MessagesPage.test.tsx -- \
+assert_present "-q" service/messages/internal/logic/roundtrip_integration_test.go web/src/features/messages/MessagesPage.test.tsx -- \
   "TestSingleTextReadPathRoundtrip" "HasReadSeq" \
   "renders shuffled server messages by authoritative seq" "one in-flight send per conversation"
 
 # --- agent conversation hosting contract ---
-assert_present "-q" db/migrations/003_agent_conversation_hosting.sql service/msg/rpc/internal/model/messages_model.go -- \
+assert_present "-q" db/migrations/003_agent_conversation_hosting.sql service/messages/internal/model/messages_model.go -- \
   "message_origin" "agent_account_id" "trigger_server_msg_id" "agent_run_id" "allow_recursive_trigger"
-assert_present "-q" service/api-gateway/api/msg.api web/src/api/messages.ts web/src/models/messages.ts web/src/features/messages/MessagesPage.tsx -- \
+assert_present "-q" web/src/api/messages.ts web/src/models/messages.ts web/src/features/messages/MessagesPage.tsx -- \
   "messageOrigin" "agentAccountId" "triggerServerMsgId" "agentRunId" "allowRecursiveTrigger"
 # --- generated rpc/proto artifacts present and correct ---
 rpc_generated_servers=(
-  "service/identity/rpc/internal/user/server/userserver.go:UserServer"
-  "service/identity/rpc/internal/auth/server/authserver.go:AuthServer"
-  "service/social/rpc/internal/friends/server/friendsserver.go:FriendsServer"
-  "service/social/rpc/internal/groups/server/groupsserver.go:GroupsServer"
-  "service/social/rpc/internal/organizations/server/organizationsserver.go:OrganizationsServer"
-  "service/admin/rpc/internal/server/adminserver.go:AdminServer"
-  "service/msg/rpc/internal/server/msgserver.go:MsgServer"
-  "service/resource/rpc/internal/mail/server/mailserver.go:MailServer"
+  "service/auth/internal/rpc/user/server/userserver.go:UserServer"
+  "service/auth/internal/rpc/auth/server/authserver.go:AuthServer"
+  "service/social/internal/friends/server/friendsserver.go:FriendsServer"
+  "service/social/internal/groups/server/groupsserver.go:GroupsServer"
+  "service/social/internal/organizations/server/organizationsserver.go:OrganizationsServer"
+  "service/admin/internal/server/adminserver.go:AdminServer"
+  "service/messages/internal/server/msgserver.go:MsgServer"
+  "service/resource/internal/mail/server/mailserver.go:MailServer"
 )
 for server_spec in "${rpc_generated_servers[@]}"; do
   file="${server_spec%%:*}"
@@ -70,33 +53,25 @@ for server_spec in "${rpc_generated_servers[@]}"; do
 done
 
 rpc_generated_entrypoints=(
-  "service/identity/rpc/identity.go:RegisterUserServer"
-  "service/identity/rpc/identity.go:RegisterAuthServer"
-  "service/social/rpc/social.go:RegisterFriendsServer"
-  "service/social/rpc/social.go:RegisterGroupsServer"
-  "service/social/rpc/social.go:RegisterOrganizationsServer"
-  "service/admin/rpc/admin.go:RegisterAdminServer"
-  "service/msg/rpc/msg.go:RegisterMsgServer"
-  "service/resource/rpc/resource.go:RegisterMailServer"
+  "service/auth/internal/app/app.go:RegisterUserServer"
+  "service/auth/internal/app/app.go:RegisterAuthServer"
+  "service/social/social.go:RegisterFriendsServer"
+  "service/social/social.go:RegisterGroupsServer"
+  "service/social/social.go:RegisterOrganizationsServer"
+  "service/admin/admin.go:RegisterAdminServer"
+  "service/messages/msg.go:RegisterMsgServer"
+  "service/resource/resource.go:RegisterMailServer"
 )
 for entrypoint_spec in "${rpc_generated_entrypoints[@]}"; do
   rg -q "${entrypoint_spec##*:}" "${entrypoint_spec%%:*}"
 done
 
-# 所有域路由都在唯一的 api-gateway 进程里注册（原 8 个 *-api 已合并）。
-api_register_patterns=(
-  "service/api-gateway/http_routes.go:user.get_me"
-  "service/api-gateway/http_routes.go:auth.login_with_email_code"
-  "service/api-gateway/http_routes.go:friends.add_friend"
-  "service/api-gateway/http_routes.go:groups.create_group"
-  "service/api-gateway/http_routes.go:organizations.create_organization"
-  "service/api-gateway/http_routes.go:msg.send_message"
-  "service/api-gateway/http_routes.go:media.create_upload_intent"
-  "service/api-gateway/http_routes.go:admin.dashboard"
-)
-for entry_spec in "${api_register_patterns[@]}"; do
-  rg -q "${entry_spec##*:}" "${entry_spec%%:*}"
-done
+# 每个领域服务自己注册 /c/<domain> HTTP 路由；边缘网关只做反向代理。
+rg -q "friends.add_friend" service/social/routes.yaml
+rg -q "msg.send_message" service/messages/internal/http/routes.yaml
+rg -q "media.create_upload_intent" service/resource/internal/http/routes.yaml
+rg -q "admin.dashboard" service/admin/internal/httpapi/routes.yaml
+rg -q "mail.get_plans" service/mailbox/internal/http/mail/routes.yaml
 
 
 
@@ -116,7 +91,7 @@ rg -q "TestWebSocketOriginPolicyUsesConfiguredExactOrigins" service/msg-gateway/
 assert_present "-q" pkg/gateway/delivery service/msg-gateway/internal/ws -- \
   "type Dispatcher interface" "DeliverToUser" "DeliverToConversation" "EventMessageReceived" "EventMessageDelivered" \
   "StatusOffline" "NewPresenceAwareDeliveryDispatcher" "PushToUser" "PushToConversation" "UserConnections"
-# 下行推送 gRPC 面（03 §6.2）：msg-gateway 暴露 GatewayService，msg-rpc 经 headless DNS 广播。
+# 下行推送 gRPC 面（03 §6.2）：msg-gateway 暴露 GatewayService，messages 经 headless DNS 广播。
 assert_present "-q" service/msg-gateway/internal/push -- \
   "BatchPushOneMsg" "type Server struct" "PushToConversation" "delivery.Event"
 rg -q "GatewayGRPC" service/msg-gateway/internal/config/config.go etc/msg-gateway.yaml
@@ -139,33 +114,30 @@ rg -q "REDIS_ADDR is required.*skip|t\.Skip" pkg/presence/redis_integration_test
 
 # --- messaging event schema ---
 # --- JWT auth contract ---
-for file in service/api-gateway/api/user.api service/api-gateway/api/friends.api service/api-gateway/api/groups.api service/api-gateway/api/organizations.api service/api-gateway/api/msg.api service/api-gateway/api/media.api; do
-  rg -q "jwt:\s+Auth" "$file"
-done
-for file in service/api-gateway/etc/api-gateway.yaml service/msg-gateway/etc/msg-gateway.yaml etc/identity-rpc.yaml; do
+for file in service/api-gateway/etc/api-gateway.yaml service/msg-gateway/etc/msg-gateway.yaml etc/auth.yaml; do
   rg -q "AccessSecret" "$file"
   rg -q "AccessExpire" "$file"
 done
 rg -q "type JWTAuthConfig" pkg/config/config.go
-rg -q "AccessSecret" pkg/config/config.go service/identity/rpc/internal/config/config.go
-rg -q "AccessExpire" pkg/config/config.go service/identity/rpc/internal/config/config.go
+rg -q "AccessSecret" pkg/config/config.go service/auth/internal/config/config.go
+rg -q "AccessExpire" pkg/config/config.go service/auth/internal/config/config.go
 rg -q "user_id" pkg/ctxuser/user.go
-rg -q "ctxuser\.UserID" service/api-gateway/internal/http/msg/logic/msg
-rg -q "sender_id must match authenticated user" service/api-gateway/internal/http/msg/logic/msg/send_message_logic.go
+rg -q "ctxuser\.UserID" service/messages/internal/http/msg/logic/msg
+rg -q "sender_id must match authenticated user" service/messages/internal/http/msg/logic/msg/send_message_logic.go
 # JWT 鉴权契约由各 owner service 测试独立钉住（下方 service/msg/api + service/msg-gateway，
 # 及 service/auth/rpc auth_flow_test 的 Issue/ValidateToken）；legacy monolith tests/ HTTP helper 已退役（#620）。
 assert_present "-q" service/msg-gateway/internal/ws -- \
   "invalid token status"
-assert_present "-q" service/api-gateway/internal/http/msg/logic/msg -- \
+assert_present "-q" service/messages/internal/http/msg/logic/msg -- \
   "message sender did not use token user" "TestSendMessageUsesJWTUser" "TestSendMessageRejectsSenderMismatch"
 # auth-rpc 注册/登录直调下游 user-rpc（去 adapter，#563）；凭据数据层落 goctl model。
-rg -q "FindAuthByEmailAndKind" service/identity/rpc/internal/auth/logic
-rg -q "CreateUser" service/identity/rpc/internal/auth/logic
-rg -q "PasswordHash" service/identity/rpc/internal/auth/model/auth_credentials_model.go
+rg -q "FindAuthByEmailAndKind" service/auth/internal/rpc/auth/logic
+rg -q "CreateUser" service/auth/internal/rpc/auth/logic
+rg -q "PasswordHash" service/auth/internal/rpc/auth/model/auth_credentials_model.go
 
-# --- social MVP authorization contract（#617/#618：发送/群鉴权迁 msg-rpc/groups-rpc，脱 internal；
-#     群发活跃成员 recipient/visibility 覆盖由 msg-rpc + msgtransfer fanout 单测承接）---
-assert_present "-q" pkg/rpcerror service/msg/rpc/internal/logic service/social/rpc/internal/groups/logic -- \
+# --- social MVP authorization contract（#617/#618：发送/群鉴权迁 messages/groups-rpc，脱 internal；
+#     群发活跃成员 recipient/visibility 覆盖由 messages + msgtransfer fanout 单测承接）---
+assert_present "-q" pkg/rpcerror service/messages/internal/logic service/social/internal/groups/logic -- \
   "CodeForbidden" "sender is not a group member" "group membership validator is not configured" \
   "group owner cannot leave as the only active member"
 
@@ -173,9 +145,9 @@ assert_present "-q" pkg/rpcerror service/msg/rpc/internal/logic service/social/r
 assert_present "-qF" db/migrations/001_init_postgres.sql -- \
   "create table if not exists accounts" "create table if not exists profiles" \
   "account_id text primary key" "account_type smallint not null default 1"
-# #617：msg-rpc 群成员鉴权、agent-rpc runtime message 历史/已读读改走 owner gRPC
-# （msg-rpc PullMessages·MarkConversationAsRead、groups-rpc ListMembers），脱 internal 直读。
-rg -q "groupsrpc.NewClient" service/msg/rpc/internal/svc/servicecontext.go
+# #617：messages 群成员鉴权、agent-rpc runtime message 历史/已读读改走 owner gRPC
+# （messages PullMessages·MarkConversationAsRead、groups-rpc ListMembers），脱 internal 直读。
+rg -q "groupsrpc.NewClient" service/messages/internal/svc/servicecontext.go
 assert_present "-q" db/migrations/001_init_postgres.sql -- \
   "accounts" "profiles" "auth_credentials" "friendships" "groups" "group_members" \
   "media_objects" "messages" "conversation_threads" "user_conversation_states" "message_outbox"
@@ -185,8 +157,8 @@ rg -q "NewStore" pkg/objectstorage/factory.go
 rg -q "PresignPut" pkg/objectstorage/store.go pkg/objectstorage/s3.go
 # media 对象存储数据层已迁 service/media（media-rpc goctl MediaObjectsModel + objectstorage），
 # 内部 internal/repository media 工厂已退役（#609）。
-rg -q "NewMediaObjectsModel" service/resource/rpc/internal/media/svc/service_context.go
-rg -q "ValidateMessageMedia" service/msg/rpc/internal/svc/media_validator.go
+rg -q "NewMediaObjectsModel" service/resource/internal/media/svc/service_context.go
+rg -q "ValidateMessageMedia" service/messages/internal/svc/media_validator.go
 rg -q "media_objects" db/migrations/001_init_postgres.sql
 # 顶层 internal/repository 的 monolith postgres 构造器（NewPostgres{,Groups,Message}Repository）
 # 已随 #618 退役删除；数据层现由各 service/<domain>/rpc/internal/model goctl model 承接。
@@ -203,7 +175,9 @@ assert_present "-q" pkg/health pkg/observability -- \
   "MetricWebSocketCurrent" "TraceMiddleware" "HeaderTraceID"
 # 两个边缘服务各自暴露健康/指标面：REST 在 api-gateway，WS/push 在 msg-gateway。
 assert_present "-q" service/api-gateway/main.go -- \
-  "/readyz" "/metrics" "ReadinessHandler" "MetricsHandler"
+  "ReadinessHandler" "MetricsHandler"
+assert_present "-q" deploy/k8s/routes.yaml -- \
+  "/readyz" "/metrics"
 # msg-gateway 独立持有 WS/下行健康面。
 assert_present "-q" service/msg-gateway/main.go -- \
   "/readyz" "/metrics" "ReadinessHandler" "MetricsHandler"

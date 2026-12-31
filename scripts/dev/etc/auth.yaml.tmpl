@@ -1,0 +1,57 @@
+Name: auth
+DataSource: ${DATABASE_URL}
+TokenAuth:
+  AccessSecret: ${JWT_ACCESS_SECRET}
+  AccessExpire: 86400
+SessionRedis:
+  Addr: ${REDIS_ADDR}
+  Password: ${REDIS_PASSWORD}
+  DB: ${REDIS_DB}
+ResourceRPC:
+  Endpoints:
+    - 127.0.0.1:${RESOURCE_RPC_PORT}
+  Timeout: 5000
+AgentOwnerFreeQuota: 3
+IdentityInternalToken: ${IDENTITY_INTERNAL_TOKEN}
+RPC:
+  Name: auth
+  ListenOn: 127.0.0.1:${USER_RPC_PORT}
+  Mode: dev
+  Timeout: 2000
+  Telemetry:
+    Name: auth
+    Endpoint: 127.0.0.1:${TEMPO_OTLP_GRPC_PORT}
+    Sampler: 1.0
+    Batcher: otlpgrpc
+HTTP:
+  Host: 127.0.0.1
+  Port: ${AUTH_HTTP_PORT}
+  IssuerURL: http://127.0.0.1:${GATEWAY_HTTP_PORT}
+  ResourceURL: http://127.0.0.1:${GATEWAY_HTTP_PORT}
+  WebBaseURL: http://localhost:${FRONTEND_PORT}
+  AccessTokenTTL: 3600
+  RefreshTokenTTL: 2592000
+  AuthCodeTTL: 300
+  Google:
+    ClientID: ${GOOGLE_CLIENT_ID}
+    ClientSecret: ${GOOGLE_CLIENT_SECRET}
+    RedirectURL: ${GOOGLE_REDIRECT_URL}
+    Issuer: https://accounts.google.com
+    CompleteURL: ${GOOGLE_COMPLETE_URL}
+  GitHub:
+    ClientID: ${GITHUB_CLIENT_ID}
+    ClientSecret: ${GITHUB_CLIENT_SECRET}
+    RedirectURL: ${GITHUB_REDIRECT_URL}
+    CompleteURL: ${GITHUB_COMPLETE_URL}
+BFF:
+  AuthRPC:
+    Endpoints:
+      - 127.0.0.1:${USER_RPC_PORT}
+    Timeout: 5000
+  UserRPC:
+    Endpoints:
+      - 127.0.0.1:${USER_RPC_PORT}
+    Timeout: 5000
+Log:
+  Level: error
+Tracing: {}

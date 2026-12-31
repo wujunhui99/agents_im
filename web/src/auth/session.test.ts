@@ -42,7 +42,7 @@ describe('auth session storage', () => {
           email: 'alice@example.com',
           displayName: 'Alice',
           avatarMediaId: 'med_avatar_1',
-          avatarUrl: '/media/avatars/med_avatar_1',
+          avatarUrl: '/c/resource/avatars/med_avatar_1',
         },
       } satisfies AuthSession),
     );
@@ -50,7 +50,7 @@ describe('auth session storage', () => {
     const session = readStoredSession(storage);
 
     expect(session?.user.avatarMediaId).toBe('med_avatar_1');
-    expect(session?.user.avatarUrl).toBe('/media/avatars/med_avatar_1');
+    expect(session?.user.avatarUrl).toBe('/c/resource/avatars/med_avatar_1');
   });
 });
 

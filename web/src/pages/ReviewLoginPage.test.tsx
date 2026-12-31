@@ -60,21 +60,21 @@ describe('ReviewLoginPage', () => {
     expect(screen.getByRole('button', { name: '登录' })).toBeInTheDocument();
   });
 
-  it('submits to /auth/login/reviewer, stores the session, and redirects to a safe return_to', async () => {
+  it('submits to /c/auth/login/reviewer, stores the session, and redirects to a safe return_to', async () => {
     const user = userEvent.setup();
     const fetcher = vi.fn<typeof fetch>(async () => jsonResponse(testAccountResponse()));
     vi.stubGlobal('fetch', fetcher);
-    window.history.replaceState({}, '', '/review-login?return_to=%2Foauth%2Fauthorize%3Fclient_id%3Dmcp_1%26state%3Ds1');
+    window.history.replaceState({}, '', '/review-login?return_to=%2Fc%2Fauth%2Foauth%2Fauthorize%3Fclient_id%3Dmcp_1%26state%3Ds1');
     const navigate = renderPage();
 
     await user.type(screen.getByLabelText('邮箱'), '  reviewer@example.test ');
     await user.type(screen.getByLabelText('密码'), 'reviewer-password');
     await user.click(screen.getByRole('button', { name: '登录' }));
 
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/oauth/authorize?client_id=mcp_1&state=s1'));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/c/auth/oauth/authorize?client_id=mcp_1&state=s1'));
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(fetcher).toHaveBeenCalledWith(
-      '/auth/login/reviewer',
+      '/c/auth/login/reviewer',
       expect.objectContaining({
         method: 'POST',
         headers: expect.not.objectContaining({ Authorization: expect.any(String) }),

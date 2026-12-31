@@ -6,7 +6,7 @@
 //   - 内部下行/presence HTTP 路由（/internal/delivery/conversation、
 //     /internal/presence/user）与 healthz/readyz/metrics；
 //   - 下行推送 gRPC（GatewayGRPC.ListenOn，9101）：gateway.v1.GatewayService，
-//     msg-rpc 经 msg-gateway-headless 广播 BatchPushEvents。
+//     messages 经 msg-gateway-headless 广播 BatchPushEvents。
 //
 // REST BFF 在 service/api-gateway；两者共享 pkg/gateway/auth 的 JWT + jti
 // 会话语义，一次登录换 jti 会同时让旧 token 的 HTTP 请求与 WS 连接失效。
@@ -40,7 +40,7 @@ import (
 	"github.com/wujunhui99/agents_im/service/msg-gateway/internal/push"
 	gatewayws "github.com/wujunhui99/agents_im/service/msg-gateway/internal/ws"
 	wsbackend "github.com/wujunhui99/agents_im/service/msg-gateway/internal/ws/backend"
-	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
+	"github.com/wujunhui99/agents_im/service/messages/msgclient"
 	gatewaypb "github.com/wujunhui99/agents_im_protocol/gateway/v1"
 )
 
@@ -121,7 +121,7 @@ func run(configFile string) {
 		wsErrCh <- wsServerHTTP.ListenAndServe()
 	}()
 
-	// 下行推送 gRPC server（03 §6.2）：msg-rpc 经 k8s headless DNS 广播
+	// 下行推送 gRPC server（03 §6.2）：messages 经 k8s headless DNS 广播
 	// BatchPushEvents（一批事件一次 RPC），本实例只投递给自己持有的连接。空 ListenOn = 不启用。
 	grpcServer, grpcErrCh := startGatewayGRPC(c.GatewayGRPC.ListenOn, wsServer)
 

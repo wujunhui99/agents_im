@@ -1,0 +1,33 @@
+Name: admin
+ListenOn: 127.0.0.1:${ADMIN_RPC_PORT}
+HTTPPort: ${ADMIN_HTTP_PORT}
+DataSource: ${DATABASE_URL}
+AdminRPC:
+  Endpoints:
+    - 127.0.0.1:${ADMIN_RPC_PORT}
+  Timeout: 5000
+UserRPC:
+  Endpoints:
+    - 127.0.0.1:${USER_RPC_PORT}
+  Timeout: 5000
+AuthRPC:
+  Endpoints:
+    - 127.0.0.1:${USER_RPC_PORT}
+  Timeout: 5000
+MsgRPC:
+  Endpoints:
+    - 127.0.0.1:${MSG_RPC_PORT}
+  Timeout: 5000
+FriendsRPC:
+  Endpoints:
+    - 127.0.0.1:${FRIENDS_RPC_PORT}
+  Timeout: 5000
+AdminBootstrap:
+  Enabled: true
+  Email: ${ADMIN_BOOTSTRAP_EMAIL}
+  DisplayName: ${ADMIN_BOOTSTRAP_DISPLAY_NAME}
+Telemetry:
+  Name: admin
+  Endpoint: 127.0.0.1:${TEMPO_OTLP_GRPC_PORT}
+  Sampler: 1.0
+  Batcher: otlpgrpc

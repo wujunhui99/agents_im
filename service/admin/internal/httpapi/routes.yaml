@@ -1,0 +1,95 @@
+# admin domain HTTP route table (issue #792).
+#
+# Hosted inside the admin service behind pkg/domainhttp. The edge api-gateway is
+# the only public ingress and enforces authentication, admin roles and rate
+# limits before proxying; this table keeps every route public and restores the
+# X-Agents-* headers into ctxuser claims inside pkg/domainhttp. Handler names,
+# ids, methods and default timeout mirror deploy/k8s/routes.yaml.
+version: 1
+defaults:
+  timeout: 5s
+  auth: public
+routes:
+  - id: admin-dashboard
+    method: GET
+    path: /c/admin/dashboard
+    kind: handler
+    handler: admin.dashboard
+
+  - id: admin-conversation-messages
+    method: GET
+    path: /c/admin/conversations/:conversation_id/messages
+    kind: handler
+    handler: admin.get_conversation_messages
+
+  - id: admin-search-users
+    method: GET
+    path: /c/admin/users
+    kind: handler
+    handler: admin.search_users
+
+  - id: admin-get-user
+    method: GET
+    path: /c/admin/users/:account_id
+    kind: handler
+    handler: admin.get_user
+
+  - id: admin-user-friends
+    method: GET
+    path: /c/admin/users/:account_id/friends
+    kind: handler
+    handler: admin.get_user_friends
+
+  - id: admin-create-test-account
+    method: POST
+    path: /c/admin/test-accounts
+    kind: handler
+    handler: admin.create_test_account
+
+  - id: admin-user-conversations
+    method: GET
+    path: /c/admin/users/:account_id/conversations
+    kind: handler
+    handler: admin.get_user_conversations
+
+  - id: admin-feedback-list
+    method: GET
+    path: /c/admin/feedback
+    kind: handler
+    handler: admin.list_feedback
+
+  - id: admin-feedback-get
+    method: GET
+    path: /c/admin/feedback/:feedback_id
+    kind: handler
+    handler: admin.get_feedback
+
+  - id: admin-feedback-update
+    method: PATCH
+    path: /c/admin/feedback/:feedback_id
+    kind: handler
+    handler: admin.update_feedback
+
+  - id: admin-config-list-configmaps
+    method: GET
+    path: /c/admin/config/configmaps
+    kind: handler
+    handler: admin.list_configmaps
+
+  - id: admin-config-get-configmap
+    method: GET
+    path: /c/admin/config/configmaps/:name
+    kind: handler
+    handler: admin.get_configmap
+
+  - id: admin-config-list-secrets
+    method: GET
+    path: /c/admin/config/secrets
+    kind: handler
+    handler: admin.list_secrets
+
+  - id: admin-config-get-secret
+    method: GET
+    path: /c/admin/config/secrets/:name
+    kind: handler
+    handler: admin.get_secret

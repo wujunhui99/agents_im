@@ -19,7 +19,7 @@ metadata:
   namespace: agents-im
   annotations:
     traefik.ingress.kubernetes.io/router.priority: "1000"
-    traefik.ingress.kubernetes.io/router.middlewares: agents-im-public-web-chain@kubernetescrd,agents-im-strip-api@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: agents-im-public-web-chain@kubernetescrd
 spec:
   ingressClassName: traefik
   tls:

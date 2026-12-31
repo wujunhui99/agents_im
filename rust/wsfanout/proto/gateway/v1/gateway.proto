@@ -15,7 +15,7 @@ service GatewayService {
 
   // BatchPushEvents 一次推送一批事件（issue #704 P1 批量推送）。
   //
-  // msg-rpc 的 pipeline worker 把同一批已提交消息聚合成**一次** RPC：RPC 次数从
+  // messages 的 pipeline worker 把同一批已提交消息聚合成**一次** RPC：RPC 次数从
   // O(消息数) 降到 O(批次数)。gateway 收到后按「用户 → 本地连接」分组，同一用户
   // 在一批内只做一次 presence/连接查找、同一连接只取一次写锁，再逐帧写出。
   //

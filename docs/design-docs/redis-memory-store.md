@@ -1,12 +1,12 @@
 # ADR：messages 域 Redis / memory / discard 存储后端
 
 状态：**已实现（压测专用）**。适用 issue：#704 压测对比。
-范围：`service/msg/rpc` 的 `MessageRepository` / `ConversationRepository` / `StateRepository` 三个持久化端口。
+范围：`service/messages` 的 `MessageRepository` / `ConversationRepository` / `StateRepository` 三个持久化端口。
 **不是生产默认**：默认仍是 `postgres`，行为不变。
 
 ## 1. 背景
 
-`service/msg/rpc` 的读写路径在 DDD 重构后只依赖 `internal/domain/repository` 的三个端口：
+`service/messages` 的读写路径在 DDD 重构后只依赖 `internal/domain/repository` 的三个端口：
 
 | 端口 | 方法 |
 | --- | --- |
@@ -73,10 +73,10 @@ Probe:
 - 启动日志会打印后端：
 
   ```
-  msg-rpc storage backend: postgres
-  msg-rpc storage backend: memory (single instance, not durable; benchmarks/tests only)
-  msg-rpc storage backend: redis (db=0 prefix="agents_im:msg:"); ...
-  WARNING: msg-rpc storage backend: discard (messages are NOT persisted; benchmark write-path upper bound only)
+  messages storage backend: postgres
+  messages storage backend: memory (single instance, not durable; benchmarks/tests only)
+  messages storage backend: redis (db=0 prefix="agents_im:msg:"); ...
+  WARNING: messages storage backend: discard (messages are NOT persisted; benchmark write-path upper bound only)
   ```
 
 ### 2.3 健康检查
@@ -137,7 +137,7 @@ Key 布局（`{p}` = `KeyPrefix`）：
 
 多实例：
 
-- 可以多个 msg-rpc 实例读同一 Redis：seq 由 Lua/`INCR` 原子分配，不会重号；一个实例写入后另一个实例可读（`FindBySenderClient`/`ListRange`/`QueryState` 都从 Redis 读）。
+- 可以多个 messages 实例读同一 Redis：seq 由 Lua/`INCR` 原子分配，不会重号；一个实例写入后另一个实例可读（`FindBySenderClient`/`ListRange`/`QueryState` 都从 Redis 读）。
 - 读路径看到的是「已提交的 Redis 写」；没有跨 key 的分布式快照，读到的会话/状态投影可能与正在进行的写相差一个瞬间。
 
 持久化 / eviction 风险：
@@ -184,7 +184,7 @@ Key 布局（`{p}` = `KeyPrefix`）：
 **仍走 Postgres 的路径**（不在本次三个端口内）：admin 统计/最近会话/按 id 取消息（`AdminGetMessageStats`、`AdminListRecentConversations`、`GetMessageRef`、`AdminGetConversationMessages`）、跨域 ACL/媒体校验。因此非 Postgres 后端下，这些接口读到的仍是 PG 数据，压测报告需注明。
 
 > **更新（issue #704 memory 端到端）**：`Storage.Backend=memory` 下的 public-id 目录与
-> 单聊/群聊 ACL 已有内存实现，Send/Pull/State 不再访问 PG 或 social-rpc；见
+> 单聊/群聊 ACL 已有内存实现，Send/Pull/State 不再访问 PG 或 social；见
 > [msg-memory-mode.md](./msg-memory-mode.md)。上表 admin/GetMessageRef 仍是 PG。
 
 ## 4. 测试
@@ -206,14 +206,14 @@ Key 布局（`{p}` = `KeyPrefix`）：
 
 ```bash
 # memory（默认，无需外部依赖）
-go test ./service/msg/rpc/internal/infrastructure/persistence/memory/ -count=1
+go test ./service/messages/internal/infrastructure/persistence/memory/ -count=1
 
 # redis（miniredis，无需本地 Redis）
-go test ./service/msg/rpc/internal/infrastructure/persistence/redisstore/ -count=1
+go test ./service/messages/internal/infrastructure/persistence/redisstore/ -count=1
 
 # postgres（需要 db/migrations 已应用）
 DATABASE_URL=postgres://agents_im:agents_im@127.0.0.1:55432/agents_im \
-  go test -tags integration ./service/msg/rpc/internal/infrastructure/persistence/postgres/ -count=1
+  go test -tags integration ./service/messages/internal/infrastructure/persistence/postgres/ -count=1
 ```
 
 另有：
@@ -241,8 +241,8 @@ go test ./... -count=1
    - Redis：`Backend: redis` + `Redis.Addr` / `DB` / `KeyPrefix`
    - memory：`Backend: memory`
    - 写路径上限：`Backend: discard` + `AllowDiscard: true`
-3. 先起一个 **单副本** msg-rpc（memory/discard 只能单实例；Redis 可多实例但建议先单实例拿基线）。
-4. 记录启动日志里的 `msg-rpc storage backend: ...`，确认后端没配错。
+3. 先起一个 **单副本** messages（memory/discard 只能单实例；Redis 可多实例但建议先单实例拿基线）。
+4. 记录启动日志里的 `messages storage backend: ...`，确认后端没配错。
 
 ### 5.2 场景
 
@@ -258,7 +258,7 @@ go test ./... -count=1
 
 ### 5.3 观测
 
-- msg-rpc：QPS、p50/p95/p99、错误码分布、CPU/内存、`WriteBatch`/pipeline 指标；
+- messages：QPS、p50/p95/p99、错误码分布、CPU/内存、`WriteBatch`/pipeline 指标；
 - PostgreSQL：QPS、连接数、CPU、锁等待、WAL（postgres 基线）；
 - Redis：`INFO commandstats`（EVAL/HSET/ZADD）、`used_memory`、`instantaneous_ops_per_sec`、慢查询；
 - 应用日志：`storage backend`、`pipeline saturated`、`deferred state` 错误。

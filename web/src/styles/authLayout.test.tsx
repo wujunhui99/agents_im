@@ -100,7 +100,7 @@ describe('auth shell fills the viewport instead of using the phone card', () => 
     await user.click(screen.getByRole('button', { name: '注册账号' }));
     expect(screen.getByRole('heading', { name: '注册 Agents IM' })).toBeInTheDocument();
     expect(screen.getByLabelText('昵称').closest('.auth-frame')).toBe(document.querySelector('.auth-frame'));
-    expect(screen.getByRole('link', { name: '使用 Google 登录' }).closest('.auth-frame')).not.toBeNull();
+    expect(screen.getByRole('button', { name: '使用 Google 登录' }).closest('.auth-frame')).not.toBeNull();
 
     await user.click(screen.getByRole('button', { name: '已有账号，去登录' }));
     expect(screen.getByRole('heading', { name: '登录 Agents IM' })).toBeInTheDocument();

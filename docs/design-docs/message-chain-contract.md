@@ -491,7 +491,7 @@ conversationIds=single:user_a:user_b,group:g1
 
 If omitted, return all conversations visible to caller.
 - Empty, comma-only and whitespace-only `conversationIds` values mean the same
-  unfiltered listing: the gateway forwards an empty id list to msg-rpc, which
+  unfiltered listing: the gateway forwards an empty id list to messages, which
   returns the user's readable conversations.
 
 Response:
@@ -538,7 +538,7 @@ Response:
 The human BFF exposes the explicitly owned Agent's conversations for the web app's
 Agent mode. All four routes require a human bearer token (Agent tokens are rejected
 with 403 `FORBIDDEN` / `human account required`) and resolve the Agent server-side
-from identity-rpc `ListOwnedAgents` for the authenticated human through
+from auth `ListOwnedAgents` for the authenticated human through
 `agent_owners`; email is never used to match or pair an Agent. A client-supplied
 Agent id is never trusted, and a human with no owned Agent gets an explicit 403
 `FORBIDDEN` (`no owned agent found for this human account`) instead of an empty fake
@@ -570,12 +570,12 @@ prefix because `/agent` and `/agent/register` are main-web SPA pages
   `POST /messages`, `POST /conversations/:conversation_id/read`).
 - For both `/conversations/seqs` and `/agent/conversations/seqs`, omitted/empty
   `conversationIds` (including comma-only or whitespace-only values) forwards an
-  empty id list to msg-rpc, which lists all readable conversations for the
+  empty id list to messages, which lists all readable conversations for the
   resolved user (the paired Agent for the agent-scoped route).
 - Every read/seq-state/read-mark call is performed with the resolved paired Agent as the
-  msg-rpc user. Conversation ids must be explicit `single:<a>:<b>` or `group:<id>`; opaque
+  messages user. Conversation ids must be explicit `single:<a>:<b>` or `group:<id>`; opaque
   or malformed ids are rejected (400), a single-chat id must include the paired Agent
-  (403 `FORBIDDEN` when foreign), and group membership is enforced by msg-rpc's
+  (403 `FORBIDDEN` when foreign), and group membership is enforced by messages's
   conversation access checker through groups-rpc with the paired Agent as requester.
 - `POST /agent/messages` persists the sender as the paired Agent's internal account id
   and sets `message_origin=human` because the human is operating as the paired Agent in

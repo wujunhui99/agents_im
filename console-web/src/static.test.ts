@@ -33,8 +33,8 @@ describe('standalone console deployment contract', () => {
       const consoleBlock = serverBlock(nginx, 'console.agtim.io');
       expect(consoleBlock).toContain('root /usr/share/nginx/console;');
       expect(consoleBlock).not.toContain('/usr/share/nginx/html');
-      expect(consoleBlock).toContain('location ^~ /auth/google {');
-      expect(consoleBlock).toContain('location ^~ /auth/github {');
+      expect(consoleBlock).toContain('location ^~ /c/auth/google {');
+      expect(consoleBlock).toContain('location ^~ /c/auth/github {');
       expect(consoleBlock).toContain('return 404;');
       const mainBlock = serverBlock(nginx, 'agtim.io _');
       expect(mainBlock).toContain('root /usr/share/nginx/html;');
@@ -62,11 +62,11 @@ describe('standalone console deployment contract', () => {
     expect(ingress).not.toMatch(/path: \/admin\/(dashboard|conversations|users|test-accounts)/);
     const apiIngress = read('deploy/k8s/api-host-prod.yaml');
     expect(apiIngress).toContain('console.agtim.io');
-    expect(apiIngress).toContain('path: /api');
+    expect(apiIngress).toContain('path: /c');
   });
 
   it('removes console.agtim.io from OAuth return origins', () => {
-    const oauth = read('deploy/k8s/etc/oauth.yaml');
+    const oauth = read('deploy/k8s/etc/auth.yaml');
     expect(oauth).not.toContain('console.agtim.io');
   });
 
@@ -87,9 +87,9 @@ describe('standalone console deployment contract', () => {
       expect(text, file).not.toContain('agents_im.auth.v1');
     }
     const authApi = read('console-web/src/api/auth.ts');
-    expect(authApi).toContain('/auth/login/email-code');
-    expect(authApi).toContain('/auth/login/with-email-code');
-    expect(authApi).toContain('/auth/login/admin-password');
+    expect(authApi).toContain('/c/auth/login/email-code');
+    expect(authApi).toContain('/c/auth/login/with-email-code');
+    expect(authApi).toContain('/c/auth/login/admin-password');
     expect(authApi).not.toContain('/auth/google');
     expect(authApi).not.toContain('/auth/github');
     expect(authApi).not.toContain('/auth/session');
@@ -98,8 +98,9 @@ describe('standalone console deployment contract', () => {
   it('removes the admin console route and admin-only assets from the main web SPA', () => {
     const app = read('web/src/App.tsx');
     expect(app).not.toMatch(/isAdminRoute|AdminConsole|adminOAuthStartHref|console\.agtim\.io/);
-    expect(app).toContain('/auth/google/start');
-    expect(app).toContain('/auth/github/start');
+    const authApi = read('web/src/api/auth.ts');
+    expect(authApi).toContain('/c/auth/');
+    expect(authApi).toContain('/start');
     for (const removed of [
       'web/src/pages/AdminConsole.tsx',
       'web/src/pages/AdminConsole.test.tsx',

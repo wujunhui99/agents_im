@@ -1,7 +1,7 @@
 # OAuth：动态客户端注册（DCR）与 Client ID Metadata Document（CIMD）
 
 > 状态：Implemented（issue #704，OAuth 2.1 AS）
-> 范围：`service/identity/oauth`、`db/migrations/035_oauth_dynamic_clients.sql`、
+> 范围：`service/auth`、`db/migrations/035_oauth_dynamic_clients.sql`、
 > `pkg/mcp/oauthmeta`。MCP Gateway 不需要改动（只校验 access token）。
 > 关联文档：[agent-identity-and-mcp.md](agent-identity-and-mcp.md)。
 
@@ -354,11 +354,11 @@ CIMD 客户端把第 2 步换成「在自己的 HTTPS 域名发布 metadata 文�
 
 ```bash
 # 单元测试（含 Codex 风格 DCR → authorize → token、CIMD、SSRF、拒绝路径）
-go test ./service/identity/oauth/... ./pkg/mcp/oauthmeta/... -count=1
+go test ./service/auth/... ./pkg/mcp/oauthmeta/... -count=1
 
 # 真实 PG（需要已应用 001..035 的本地库）
 DATABASE_URL=postgres://agents_im:agents_im@127.0.0.1:55432/agents_im_it \
-  go test -tags integration ./db ./service/identity/oauth/... -count=1
+  go test -tags integration ./db ./service/auth/... -count=1
 ```
 
 关键用例：

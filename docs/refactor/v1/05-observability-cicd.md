@@ -278,7 +278,7 @@ const langfuseExportTimeout = 10 * time.Second
 │ │ user-api 1.. │  │ postgres-statful │  │ prometheus(SD)   ││
 │ │ auth-api 1.. │  │ redis-sts        │  │ grafana          ││
 │ │ msg-api 1..N │  │ redpanda-sts     │  │ loki (MinIO bk)  ││
-│ │ msg-rpc      │  │ minio-sts        │  │ tempo (MinIO bk) ││
+│ │ messages      │  │ minio-sts        │  │ tempo (MinIO bk) ││
 │ │ msggateway N │  └──────────────────┘  │ otel-collector   ││
 │ │ msgtransfer │                        │ langfuse (own PG)││
 │ │ push         │                        └──────────────────┘│
@@ -386,7 +386,7 @@ deploy-main (main push)
 
 ### 7.3 多副本支持
 - msggateway：**无需** presence 跨实例路由（00-decisions D4：push 用 service discovery 广播到所有 gateway 实例，每个 gateway 查本地连接表）；msggateway 仍要注册 `GatewayService` gRPC server，供 push 调用；
-- msg-rpc：写路径无状态（00-decisions D1/D2：只产生 Kafka），可直接多副本；
+- messages：写路径无状态（00-decisions D1/D2：只产生 Kafka），可直接多副本；
 - msgtransfer：worker_id 用 hostname；consumer group 按 Kafka partition 自动分区；同 conversation 永远落到同一 partition→同一 transfer 实例的同一 worker（D2 单调 seq 的物理基础）；
 - push（新）：消费者组多副本；每个副本独立广播给所有 gateway 实例。
 

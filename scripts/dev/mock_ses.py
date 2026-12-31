@@ -3,7 +3,7 @@
 
 Used by `MOCK_SES=1 scripts/dev-up.sh` to exercise the full registration email
 flow without cloud credentials. The app still goes through the real
-auth-rpc -> resource-rpc -> SES-client code path; only the final HTTPS call is
+auth-rpc -> resource -> SES-client code path; only the final HTTPS call is
 captured here, and the verification code is written to <out>/requests.jsonl.
 
 This is a DEV/TEST aid. It never validates the TC3 signature and must not be

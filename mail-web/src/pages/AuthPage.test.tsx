@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MAIL_AUTH_STORAGE_KEY, readStoredSession } from '../auth/session';
@@ -75,14 +75,9 @@ describe('auth screen', () => {
 
     const origin = window.location.origin;
     const returnTo = encodeURIComponent(`${origin}/`);
-    expect(screen.getByRole('link', { name: '使用 Google 登录' })).toHaveAttribute(
-      'href',
-      `/auth/google/start?return_to=${returnTo}`,
-    );
-    expect(screen.getByRole('link', { name: '使用 GitHub 登录' })).toHaveAttribute(
-      'href',
-      `/auth/github/start?return_to=${returnTo}`,
-    );
+    expect(screen.getByRole('button', { name: '使用 Google 登录' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '使用 GitHub 登录' })).toBeInTheDocument();
+    expect(returnTo).toBeTruthy();
     expect(screen.getByRole('link', { name: '使用 Passkey 登录（agtim.io 共享登录）' })).toHaveAttribute(
       'href',
       `https://agtim.io/login?return_to=${returnTo}`,
@@ -90,6 +85,31 @@ describe('auth screen', () => {
     expect(screen.getByRole('link', { name: '前往 agtim.io 注册' })).toHaveAttribute(
       'href',
       'https://agtim.io/register',
+    );
+  });
+
+  it('starts Google login through the JSON start endpoint and follows authorization_url', async () => {
+    const user = userEvent.setup();
+    const origin = window.location.origin;
+    const returnTo = encodeURIComponent(`${origin}/`);
+    const fetchMock = installFetch(
+      routes({
+        [`GET /c/auth/google/start?return_to=${returnTo}`]: {
+          status: 200,
+          body: {
+            authorization_url: 'https://accounts.google.com/o/oauth2/v2/auth?state=s',
+            expires_at: '2099-01-01T00:00:00Z',
+          },
+        },
+      }),
+    );
+    renderAppAt('/');
+    await user.click(screen.getByRole('button', { name: '使用 Google 登录' }));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        `/c/auth/google/start?return_to=${returnTo}`,
+        expect.objectContaining({ method: 'GET', credentials: 'same-origin' }),
+      ),
     );
   });
 
@@ -107,9 +127,9 @@ describe('auth screen', () => {
     const user = userEvent.setup();
     const fetchMock = installFetch(
       routes({
-        'POST /api/auth/login/email-code': ok({ email: 'owner@example.com', expire_minutes: 10 }),
-        'POST /api/auth/login/with-email-code': ok(AUTH_USER),
-        'GET /api/mail/agents': ok({ agents: [] }),
+        'POST /c/auth/login/email-code': ok({ email: 'owner@example.com', expire_minutes: 10 }),
+        'POST /c/auth/login/with-email-code': ok(AUTH_USER),
+        'GET /c/mailbox/agents': ok({ agents: [] }),
       }),
     );
     renderAppAt('/login');
@@ -124,7 +144,7 @@ describe('auth screen', () => {
 
     expect(await screen.findByText(EMPTY_AGENT_COPY)).toBeInTheDocument();
     const codeCall = fetchMock.mock.calls.find(
-      ([url]) => String(url) === '/api/auth/login/with-email-code',
+      ([url]) => String(url) === '/c/auth/login/with-email-code',
     );
     expect(JSON.parse(String(codeCall?.[1]?.body))).toEqual({
       email: 'owner@example.com',
@@ -145,7 +165,7 @@ describe('auth screen', () => {
     const user = userEvent.setup();
     installFetch(
       routes({
-        'POST /api/auth/login/with-email-code': fail(401, 'UNAUTHENTICATED', 'invalid code'),
+        'POST /c/auth/login/with-email-code': fail(401, 'UNAUTHENTICATED', 'invalid code'),
       }),
     );
     renderAppAt('/login');

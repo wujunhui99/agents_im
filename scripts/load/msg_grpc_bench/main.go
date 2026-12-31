@@ -1,5 +1,5 @@
 // Command msg_grpc_bench is a minimal, dependency-free gRPC load generator for
-// the msg-rpc memory-mode benchmark (issue #704). It also embeds a fake
+// the messages memory-mode benchmark (issue #704). It also embeds a fake
 // msg-gateway so the service can start without the rest of the cluster.
 //
 // Usage:
@@ -95,7 +95,7 @@ func runGateway(args []string) {
 
 func runLoad(args []string) {
 	fs := flag.NewFlagSet("load", flag.ExitOnError)
-	addr := fs.String("addr", "127.0.0.1:9098", "msg-rpc gRPC address")
+	addr := fs.String("addr", "127.0.0.1:9098", "messages gRPC address")
 	chat := fs.String("chat", "single", "single|group")
 	sender := fs.String("sender", "1001", "sender internal id")
 	receiver := fs.String("receiver", "1002", "receiver internal id (single chat)")

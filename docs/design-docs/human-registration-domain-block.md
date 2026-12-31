@@ -1,7 +1,7 @@
 # 人类账号注册邮箱域限制（issue #728）
 
 状态：Implemented（issue #728）
-范围：`service/identity/accountpolicy`（共享策略）、`service/identity/rpc/internal/user/logic/create_user_logic.go`（人类账号创建统一出口）、`service/identity/rpc/internal/auth/logic/register_logic.go` 与 `request_registration_email_code_logic.go`、`service/identity/oauth/internal/server/social.go`（Google/GitHub 首次建号分支）。
+范围：`service/auth/accountpolicy`（共享策略）、`service/auth/internal/user/logic/create_user_logic.go`（人类账号创建统一出口）、`service/auth/internal/auth/logic/register_logic.go` 与 `request_registration_email_code_logic.go`、`service/auth/internal/server/social.go`（Google/GitHub 首次建号分支）。
 
 ## 规则
 
@@ -24,7 +24,7 @@
 
 邮箱验证码登录（`LoginWithEmailCode`）要求已有账号，不会自动建号；未注册的受限域地址仍返回统一的 `UNAUTHENTICATED`。
 
-共享策略 API（`service/identity/accountpolicy`）：
+共享策略 API（`service/auth/accountpolicy`）：
 
 - `IsBlockedHumanRegistrationEmail(email) bool`
 - `ValidateHumanRegistrationEmail(email) error`

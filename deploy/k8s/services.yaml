@@ -6,7 +6,7 @@
 #   api-gateway        — 无状态 REST BFF，8080，给 ingress 的其余路径用；
 #   msg-gateway        — WS/健康面，8084，给 ingress /ws 用；
 #   msg-gateway-headless — gateway.v1 push gRPC，9101。DNS A 记录解析到每个
-#     msg-gateway pod IP，msg-rpc 对每个 IP 建一条 gRPC 长连并广播
+#     msg-gateway pod IP，messages 对每个 IP 建一条 gRPC 长连并广播
 #     BatchPushEvents（k8s 原生服务发现，无 etcd；03 §6.2）。
 apiVersion: v1
 kind: Service
@@ -47,29 +47,47 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: identity-rpc
+  name: auth
   namespace: agents-im
 spec:
-  selector: { app: identity-rpc }
-  ports: [{ name: grpc, port: 9090, targetPort: 9090 }]
+  selector: { app: auth }
+  ports:
+    - name: http
+      port: 8089
+      targetPort: 8089
+    - name: grpc
+      port: 9090
+      targetPort: 9090
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: social-rpc
+  name: social
   namespace: agents-im
 spec:
-  selector: { app: social-rpc }
-  ports: [{ name: grpc, port: 9092, targetPort: 9092 }]
+  selector: { app: social }
+  ports:
+    - name: grpc
+      port: 9092
+      targetPort: 9092
+    - name: http
+      port: 8093
+      targetPort: 8093
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: msg-rpc
+  name: messages
   namespace: agents-im
 spec:
-  selector: { app: msg-rpc }
-  ports: [{ name: grpc, port: 9098, targetPort: 9098 }]
+  selector: { app: messages }
+  ports:
+    - name: grpc
+      port: 9098
+      targetPort: 9098
+    - name: http
+      port: 8094
+      targetPort: 8094
 ---
 apiVersion: v1
 kind: Service
@@ -88,32 +106,32 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: admin-rpc
+  name: admin
   namespace: agents-im
 spec:
-  selector: { app: admin-rpc }
-  ports: [{ name: grpc, port: 9097, targetPort: 9097 }]
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: resource-rpc
-  namespace: agents-im
-spec:
-  selector: { app: resource-rpc }
-  ports: [{ name: grpc, port: 9096, targetPort: 9096 }]
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: oauth
-  namespace: agents-im
-spec:
-  selector: { app: oauth }
+  selector: { app: admin }
   ports:
+    - name: grpc
+      port: 9097
+      targetPort: 9097
     - name: http
-      port: 8089
-      targetPort: 8089
+      port: 8096
+      targetPort: 8096
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: resource
+  namespace: agents-im
+spec:
+  selector: { app: resource }
+  ports:
+    - name: grpc
+      port: 9096
+      targetPort: 9096
+    - name: http
+      port: 8095
+      targetPort: 8095
 ---
 apiVersion: v1
 kind: Service
@@ -138,6 +156,9 @@ spec:
     - name: http
       port: 8092
       targetPort: 8092
+    - name: grpc
+      port: 9099
+      targetPort: 9099
 ---
 apiVersion: v1
 kind: Service
@@ -154,23 +175,14 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: mailpay
+  name: payment
   namespace: agents-im
 spec:
-  selector: { app: mailpay }
+  selector: { app: payment }
   ports:
     - name: http
-      port: 8790
-      targetPort: 8790
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: subscription
-  namespace: agents-im
-spec:
-  selector: { app: subscription }
-  ports:
-    - name: http
-      port: 8792
-      targetPort: 8792
+      port: 8788
+      targetPort: 8788
+    - name: grpc
+      port: 9095
+      targetPort: 9095

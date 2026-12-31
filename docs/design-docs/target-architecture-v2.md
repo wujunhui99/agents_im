@@ -44,7 +44,7 @@ service/
 └── …
 ```
 
-- 合并为多 service 的域沿用 `resource-rpc` 的做法：**一个进程注册多个 gRPC service，契约包名不变**。
+- 合并为多 service 的域沿用 `resource` 的做法：**一个进程注册多个 gRPC service，契约包名不变**。
 - 契约仓库 `agents_im_protocol` 保留 user/auth/friends/groups/msg/media/mail/admin/gateway 九个包，删除 `agent` 包。
 - 每个域拥有自己的表；跨域只读通过 gRPC，不直连对方表。
 

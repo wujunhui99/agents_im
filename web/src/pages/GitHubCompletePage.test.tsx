@@ -4,14 +4,30 @@ import { AuthProvider } from '../auth/AuthContext';
 import { AUTH_STORAGE_KEY, readStoredSession } from '../auth/session';
 import { GitHubCompletePage, githubLoginErrorMessage } from './GitHubCompletePage';
 
-// The callback issues a 256-bit base64url one-time code (43 characters today).
-const VALID_CODE = 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0UvW';
+const VALID_CODE = 'provider-code-from-github';
+const VALID_STATE = 'state-abc123';
 
 function jsonResponse(body: unknown, init?: ResponseInit) {
   return new Response(JSON.stringify(body), {
     status: 200,
     headers: { 'Content-Type': 'application/json' },
     ...init,
+  });
+}
+
+function authEnvelope(extra: Record<string, unknown> = {}) {
+  return jsonResponse({
+    code: 'OK',
+    message: 'ok',
+    data: {
+      user_id: 'hum_AAAAAAAAAAAAAAAAAAAAAA',
+      email: 'octocat@example.com',
+      display_name: 'The Octocat',
+      account_type: 'user',
+      token: 'github-token',
+      expires_at: '2026-04-30T12:00:00Z',
+      ...extra,
+    },
   });
 }
 
@@ -25,7 +41,7 @@ function renderPage() {
 
 beforeEach(() => {
   localStorage.removeItem(AUTH_STORAGE_KEY);
-  window.history.replaceState({}, '', '/auth/github/complete');
+  window.history.replaceState({}, '', '/c/auth/github/complete');
 });
 
 afterEach(() => {
@@ -34,23 +50,10 @@ afterEach(() => {
 });
 
 describe('GitHubCompletePage', () => {
-  it('exchanges the code once and stores the session', async () => {
-    const fetcher = vi.fn<typeof fetch>(async () =>
-      jsonResponse({
-        code: 'OK',
-        message: 'ok',
-        data: {
-          user_id: 'hum_AAAAAAAAAAAAAAAAAAAAAA',
-          email: 'octocat@example.com',
-          display_name: 'The Octocat',
-          account_type: 'user',
-          token: 'github-token',
-          expires_at: '2026-04-30T12:00:00Z',
-        },
-      }),
-    );
+  it('exchanges code and state once, clears the query, and stores the session', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => authEnvelope());
     vi.stubGlobal('fetch', fetcher);
-    window.history.replaceState({}, '', `/auth/github/complete?code=${VALID_CODE}`);
+    window.history.replaceState({}, '', `/c/auth/github/complete?code=${VALID_CODE}&state=${VALID_STATE}`);
 
     renderPage();
 
@@ -60,19 +63,20 @@ describe('GitHubCompletePage', () => {
     expect(session?.user.displayName).toBe('The Octocat');
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(fetcher).toHaveBeenCalledWith(
-      '/auth/github/exchange',
+      '/c/auth/github/exchange',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ code: VALID_CODE }),
+        body: JSON.stringify({ code: VALID_CODE, state: VALID_STATE }),
       }),
     );
     await waitFor(() => expect(window.location.pathname).toBe('/'));
+    expect(window.location.search).toBe('');
   });
 
-  it('shows a readable error from the callback without calling the exchange endpoint', async () => {
+  it('shows a readable error from the callback without calling the exchange endpoint when state is missing', async () => {
     const fetcher = vi.fn<typeof fetch>();
     vi.stubGlobal('fetch', fetcher);
-    window.history.replaceState({}, '', '/auth/github/complete?error=email_unverified');
+    window.history.replaceState({}, '', '/c/auth/github/complete?error=email_unverified');
 
     renderPage();
 
@@ -84,12 +88,12 @@ describe('GitHubCompletePage', () => {
   it('shows the exchange failure and offers a way back', async () => {
     const fetcher = vi.fn<typeof fetch>(async () =>
       jsonResponse(
-        { code: 'UNAUTHENTICATED', message: 'login code is invalid or expired', data: null },
+        { code: 'UNAUTHENTICATED', message: 'login state is invalid or expired', data: null },
         { status: 401 },
       ),
     );
     vi.stubGlobal('fetch', fetcher);
-    window.history.replaceState({}, '', `/auth/github/complete?code=${'B'.repeat(43)}`);
+    window.history.replaceState({}, '', `/c/auth/github/complete?code=${VALID_CODE}&state=${VALID_STATE}`);
 
     renderPage();
 
@@ -108,10 +112,14 @@ describe('GitHubCompletePage', () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it('rejects a malformed code locally without calling the exchange endpoint', async () => {
+  it('rejects an overlong code locally without calling the exchange endpoint', async () => {
     const fetcher = vi.fn<typeof fetch>();
     vi.stubGlobal('fetch', fetcher);
-    window.history.replaceState({}, '', '/auth/github/complete?code=not-a-real-code');
+    window.history.replaceState(
+      {},
+      '',
+      `/c/auth/github/complete?code=${'x'.repeat(513)}&state=${VALID_STATE}`,
+    );
 
     renderPage();
 

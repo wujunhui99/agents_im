@@ -1,14 +1,8 @@
-// api-gateway 是 agents_im 的 REST BFF（无状态，可多副本）。
+// api-gateway is the agents_im edge gateway.
 //
-// 职责边界（与 service/msg-gateway 拆分后）：
-//   - HTTP API（RestConf.Host:RestConf.Port，8080）：user/auth/friends/groups/
-//     msg/media/admin 七个域名路由、JWT 中间件、CORS、限流与错误映射；
-//   - 配置驱动的路由表（RoutesFile，ConfigMap 挂载 + 热加载）；
-//   - 健康/指标面（healthz/readyz/metrics）。
-//
-// WebSocket、presence 与 gateway.v1 下行推送 gRPC 在 service/msg-gateway。
-// 两个进程共享 pkg/gateway/auth 的 JWT + jti 会话语义：一次登录换 jti 会同时
-// 让旧 token 的 HTTP 请求（本服务）与 WS 连接（msg-gateway）失效。
+// It is intentionally thin: routing, JWT + active-session authentication,
+// role checks, rate limiting, timeouts, logging/metrics and reverse proxying
+// to domain services. Domain HTTP handlers live in their owning service.
 package main
 
 import (
@@ -27,27 +21,19 @@ import (
 
 	"github.com/redis/go-redis/v9"
 	"github.com/zeromicro/go-zero/core/conf"
-	"github.com/zeromicro/go-zero/rest/httpx"
+	"github.com/zeromicro/go-zero/zrpc"
 
+	"github.com/wujunhui99/agents_im/pkg/apperror"
 	appconfig "github.com/wujunhui99/agents_im/pkg/config"
+	"github.com/wujunhui99/agents_im/pkg/domainhttp"
 	gatewayauth "github.com/wujunhui99/agents_im/pkg/gateway/auth"
 	"github.com/wujunhui99/agents_im/pkg/health"
+	httproute "github.com/wujunhui99/agents_im/pkg/httproute"
 	"github.com/wujunhui99/agents_im/pkg/middleware"
 	"github.com/wujunhui99/agents_im/pkg/observability"
 	"github.com/wujunhui99/agents_im/pkg/response"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/config"
-	adminsvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/svc"
-	authsvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/auth/svc"
-	friendssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/friends/svc"
-	groupssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/groups/svc"
-	mailbff "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/mail"
-	mediasvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/media/svc"
-	msgsvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/svc"
-	organizationssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/organizations/svc"
-	subscriptionbff "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/subscription"
-	usersvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/user/svc"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/ready"
-	"github.com/wujunhui99/agents_im/service/api-gateway/internal/routes"
 )
 
 func main() {
@@ -56,7 +42,6 @@ func main() {
 	run(*configFile)
 }
 
-// run loads the api-gateway config and serves the REST BFF on 8080.
 func run(configFile string) {
 	observability.InstallRedactingLogger()
 	observability.StartPProfFromEnv("PPROF_ADDR")
@@ -65,8 +50,6 @@ func run(configFile string) {
 	}
 	var c config.Config
 	conf.MustLoad(configFile, &c, conf.UseEnv())
-
-	httpx.SetErrorHandlerCtx(response.GoZeroErrorHandlerCtx)
 
 	shutdownTracing, err := observability.InitServiceTracing(context.Background(), c.Tracing, c.Name)
 	if err != nil {
@@ -78,8 +61,6 @@ func run(configFile string) {
 		}
 	}()
 
-	// One Redis client for the active-session (jti) store. It mirrors the
-	// msg-gateway wiring so both services apply the same session semantics.
 	redisClient := newSharedRedisClient(c.Redis)
 	defer func() {
 		if err := redisClient.Close(); err != nil {
@@ -94,70 +75,16 @@ func run(configFile string) {
 		})
 	httpAuth := authenticator.HTTPMiddleware()
 
-	userCtx, err := usersvc.NewServiceContext(c.User, httpAuth)
-	if err != nil {
-		log.Fatalf("build user api context: %v", err)
-	}
-	authCtx, err := authsvc.NewServiceContext(c.AuthAPI)
-	if err != nil {
-		log.Fatalf("build auth api context: %v", err)
-	}
-	// Shared browser session (issue #730): cookie-backed /auth/session and
-	// /auth/logout reuse the same JWT/session validator and identity profile RPC.
-	authCtx.SessionManager = authenticator
-	authCtx.UserProfiles = userCtx.UserRPC
-	friendsCtx, err := friendssvc.NewServiceContext(c.Friends, httpAuth)
-	if err != nil {
-		log.Fatalf("build friends api context: %v", err)
-	}
-	groupsCtx, err := groupssvc.NewServiceContext(c.Groups, httpAuth)
-	if err != nil {
-		log.Fatalf("build groups api context: %v", err)
-	}
-	organizationsCtx, err := organizationssvc.NewServiceContext(c.Organizations, httpAuth)
-	if err != nil {
-		log.Fatalf("build organizations api context: %v", err)
-	}
-	msgCtx, err := msgsvc.NewServiceContext(c.Msg, httpAuth)
-	if err != nil {
-		log.Fatalf("build msg api context: %v", err)
-	}
-	// Agent-scoped chat resolves the human's owned Agent through identity-rpc;
-	// reuse the already-built identity clients.
-	msgCtx.Users = userCtx.UserRPC
-	msgCtx.AgentOwners = userCtx.AgentOwners
-	adminCtx, err := adminsvc.NewServiceContext(c.Admin, httpAuth)
-	if err != nil {
-		log.Fatalf("build admin api context: %v", err)
-	}
-	mediaCtx, err := mediasvc.NewServiceContext(c.Media, httpAuth)
-	if err != nil {
-		log.Fatalf("build media api context: %v", err)
-	}
-	mailCtx := mailbff.NewServiceContext(mailbff.ConfigFromEnv(), userCtx.UserRPC, userCtx.AgentOwners, organizationsCtx.OrganizationsRPC)
-	// Subscription BFF (issue #767): human-authenticated plan/checkout routes.
-	// Internal endpoints and tokens come from the gateway Deployment env; a
-	// missing token surfaces as 503 instead of a fake success.
-	subscriptionCtx := subscriptionbff.NewServiceContext(subscriptionbff.ConfigFromEnv(), userCtx.UserRPC, userCtx.AgentOwners)
-
-	// Real dependency readiness (issue #704 L6): one TCP dial per distinct
-	// downstream RPC address plus a Redis PING for the jti session store. The
-	// BFF does not own PostgreSQL, so PG is not probed here.
 	readiness := ready.NewFromConfig(c, func(ctx context.Context) error {
 		return redisClient.Ping(ctx).Err()
 	})
 
-	// Probes stay code-registered by name but are routed through the table, so
-	// the ConfigMap decides they are served; health endpoints never require auth.
-	// /healthz stays process-only; /metrics is served only to in-cluster scrapers.
 	probes := map[string]http.HandlerFunc{
 		"healthz": healthHandler(c.Name),
 		"readyz": health.ReadinessHandler(c.Name, func(r *http.Request) []health.Check {
 			return readiness.Checks(r.Context())
 		}),
 		"metrics": observability.PrivateMetricsHandler(),
-		// Runtime feature flags. ConfigMap/env decides what UAT may expose;
-		// production keeps payments off until the release switch is flipped.
 		"features": func(w http.ResponseWriter, _ *http.Request) {
 			enabled := strings.EqualFold(strings.TrimSpace(os.Getenv("FEATURES_PAYMENTS_ENABLED")), "true")
 			w.Header().Set("Content-Type", "application/json")
@@ -169,37 +96,48 @@ func run(configFile string) {
 			})
 		},
 	}
-	contexts := httpDomainContexts{
-		User:          userCtx,
-		Auth:          authCtx,
-		Friends:       friendsCtx,
-		Groups:        groupsCtx,
-		Organizations: organizationsCtx,
-		Msg:           msgCtx,
-		Admin:         adminCtx,
-		Media:         mediaCtx,
-		Mail:          mailCtx,
-		Subscription:  subscriptionCtx,
+
+	handlers := httproute.NewHandlers()
+	for name, handler := range probes {
+		if err := handlers.Register(name, handler); err != nil {
+			log.Fatalf("register probe %s: %v", name, err)
+		}
 	}
-	catalog, err := buildUpstreamCatalog(contexts)
-	if err != nil {
-		log.Fatalf("build upstream catalog: %v", err)
+	for name, rawURL := range c.Domains {
+		proxy, err := newDomainProxy(name, rawURL)
+		if err != nil {
+			log.Fatalf("domain %s: %v", name, err)
+		}
+		if err := handlers.Register("proxy."+name, proxy); err != nil {
+			log.Fatalf("register domain proxy %s: %v", name, err)
+		}
 	}
-	handlers, err := buildHandlerRegistry(contexts, probes)
-	if err != nil {
-		log.Fatalf("build handler registry: %v", err)
+
+	var roleResolver httproute.RoleResolver
+	var adminClient zrpc.Client
+	if hasAdminRPC(c.AdminRPC) {
+		adminClient, err = zrpc.NewClient(c.AdminRPC)
+		if err != nil {
+			log.Fatalf("build admin rpc client: %v", err)
+		}
+		defer func() {
+			if err := adminClient.Conn().Close(); err != nil {
+				log.Printf("close admin rpc: %v", err)
+			}
+		}()
+		roleResolver = httproute.NewAdminRoleResolver(adminClient.Conn())
 	}
-	routeManager, err := routes.NewManager(routes.ManagerOptions{
+
+	routeManager, err := httproute.NewManager(httproute.ManagerOptions{
 		Path: resolveRoutesFile(configFile, c.RoutesFile),
-		Options: routes.Options{
+		Options: httproute.Options{
 			Handlers: handlers,
-			Catalog:  catalog,
-			Roles:    routes.NewAdminRoleResolver(contexts.Admin.AdminConn),
-			Auth:     routes.Middleware(httpAuth),
+			Catalog:  httproute.NewCatalog(),
+			Roles:    roleResolver,
+			Auth:     httproute.Middleware(httpAuth),
 		},
 	})
 	if err != nil {
-		// Startup failure first: an unknown routing table must never serve traffic.
 		log.Fatalf("api-gateway routes: %v", err)
 	}
 	routeStats := routeManager.Stats()
@@ -211,12 +149,12 @@ func run(configFile string) {
 
 	apiServer := &http.Server{
 		Addr:              fmt.Sprintf("%s:%d", c.Host, c.Port),
-		Handler:           observability.TraceMiddleware(routeManager),
+		Handler:           observability.TraceMiddleware(domainhttp.StripTrustedHeaders(routeManager)),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	apiErrCh := make(chan error, 1)
 	go func() {
-		log.Printf("%s http api listening on %s", c.Name, apiServer.Addr)
+		log.Printf("%s http edge listening on %s", c.Name, apiServer.Addr)
 		apiErrCh <- apiServer.ListenAndServe()
 	}()
 
@@ -239,10 +177,13 @@ func run(configFile string) {
 	}
 }
 
-// resolveRoutesFile picks the live route table path. GATEWAY_ROUTES_FILE wins
-// over the config value; relative paths resolve against the -f config file so
-// local go run works from any working directory; the final default is the
-// ConfigMap mount point /config/routes.yaml.
+func hasAdminRPC(c zrpc.RpcClientConf) bool {
+	if len(c.Endpoints) > 0 {
+		return true
+	}
+	return strings.TrimSpace(c.Target) != ""
+}
+
 func resolveRoutesFile(configFile, configured string) string {
 	path := strings.TrimSpace(os.Getenv("GATEWAY_ROUTES_FILE"))
 	if path == "" {
@@ -263,9 +204,6 @@ func healthHandler(serviceName string) http.HandlerFunc {
 	}
 }
 
-// newSharedRedisClient builds the Redis client used by the session store.
-// Defaults match the other services so a missing REDIS_ADDR keeps local runs
-// working while production injects the in-cluster address.
 func newSharedRedisClient(cfg appconfig.RedisConfig) *redis.Client {
 	addr := strings.TrimSpace(cfg.Addr)
 	if addr == "" {
@@ -277,3 +215,5 @@ func newSharedRedisClient(cfg appconfig.RedisConfig) *redis.Client {
 		DB:       cfg.DB,
 	})
 }
+
+var _ = apperror.CodeInternal

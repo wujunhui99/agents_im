@@ -132,46 +132,46 @@ function pageQuery(options?: { limit?: number; offset?: number }) {
 export function createOrganizationsApi(api: ApiClient = createApiClient()): OrganizationsApi {
   return {
     listOrganizations(orgId?: string) {
-      return api.get<ListOrganizationsData>(`/organizations${orgQuery(orgId)}`, {
+      return api.get<ListOrganizationsData>(`/c/social/organizations${orgQuery(orgId)}`, {
         headers: orgId ? { 'X-Org-ID': orgId } : undefined,
       });
     },
     getOrganization(orgId: string) {
-      return api.get<Organization>(`/organizations/${encodeURIComponent(orgId)}`);
+      return api.get<Organization>(`/c/social/organizations/${encodeURIComponent(orgId)}`);
     },
     createOrganization(request: CreateOrganizationRequest) {
-      return api.post<Organization>('/organizations', request);
+      return api.post<Organization>('/c/social/organizations', request);
     },
     updateOrganization(orgId: string, request: UpdateOrganizationRequest) {
-      return api.patch<Organization>(`/organizations/${encodeURIComponent(orgId)}`, request);
+      return api.patch<Organization>(`/c/social/organizations/${encodeURIComponent(orgId)}`, request);
     },
     joinOrganization(inviteCode: string) {
-      return api.post<OrganizationMemberData>('/organizations/join', { invite_code: inviteCode });
+      return api.post<OrganizationMemberData>('/c/social/organizations/join', { invite_code: inviteCode });
     },
     leaveOrganization(orgId: string) {
-      return api.post<OrganizationMemberData>(`/organizations/${encodeURIComponent(orgId)}/leave`, {});
+      return api.post<OrganizationMemberData>(`/c/social/organizations/${encodeURIComponent(orgId)}/leave`, {});
     },
     addMember(orgId: string, request: AddOrganizationMemberRequest) {
-      return api.post<OrganizationMemberData>(`/organizations/${encodeURIComponent(orgId)}/members`, request);
+      return api.post<OrganizationMemberData>(`/c/social/organizations/${encodeURIComponent(orgId)}/members`, request);
     },
     removeMember(orgId: string, accountId: string) {
       return api.delete<OrganizationMemberData>(
-        `/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(accountId)}`,
+        `/c/social/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(accountId)}`,
       );
     },
     listMembers(orgId: string, options?: { limit?: number; offset?: number }) {
       return api.get<ListOrganizationMembersData>(
-        `/organizations/${encodeURIComponent(orgId)}/members${pageQuery(options)}`,
+        `/c/social/organizations/${encodeURIComponent(orgId)}/members${pageQuery(options)}`,
       );
     },
     listOrganizationAgents(orgId: string, options?: { limit?: number; offset?: number }) {
       return api.get<ListOrganizationAgentsData>(
-        `/organizations/${encodeURIComponent(orgId)}/agents${pageQuery(options)}`,
+        `/c/social/organizations/${encodeURIComponent(orgId)}/agents${pageQuery(options)}`,
       );
     },
     getOrganizationAgentPolicy(orgId: string) {
       return api.get<{ policy: OrganizationAgentPolicy }>(
-        `/organizations/${encodeURIComponent(orgId)}/agent-policy`,
+        `/c/social/organizations/${encodeURIComponent(orgId)}/agent-policy`,
       );
     },
     updateOrganizationAgentPolicy(
@@ -179,7 +179,7 @@ export function createOrganizationsApi(api: ApiClient = createApiClient()): Orga
       policy: { agent_directory_enabled: boolean; agent_auto_connect_enabled: boolean },
     ) {
       return api.put<{ policy: OrganizationAgentPolicy }>(
-        `/organizations/${encodeURIComponent(orgId)}/agent-policy`,
+        `/c/social/organizations/${encodeURIComponent(orgId)}/agent-policy`,
         policy,
       );
     },

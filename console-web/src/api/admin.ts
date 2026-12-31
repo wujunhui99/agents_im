@@ -209,33 +209,33 @@ export type AdminApi = {
 };
 
 export function createAdminApi(api: ApiClient = createApiClient()): AdminApi {
-  const feedbackBasePath = '/admin/feedback';
+  const feedbackBasePath = '/c/admin/feedback';
 
   return {
     getDashboard() {
-      return api.get<AdminDashboard>('/admin/dashboard');
+      return api.get<AdminDashboard>('/c/admin/dashboard');
     },
     getConversationMessages(conversationId) {
       const params = new URLSearchParams({ fromSeq: '1', limit: '200', order: 'asc' });
       return api.get<AdminConversationMessagesResponse>(
-        `/admin/conversations/${encodeURIComponent(conversationId)}/messages?${params.toString()}`,
+        `/c/admin/conversations/${encodeURIComponent(conversationId)}/messages?${params.toString()}`,
       );
     },
     searchUsers(query) {
       const params = new URLSearchParams({ query, limit: '20' });
-      return api.get<AdminUserSearchResponse>(`/admin/users?${params.toString()}`);
+      return api.get<AdminUserSearchResponse>(`/c/admin/users?${params.toString()}`);
     },
     createTestAccount(request) {
-      return api.post<AdminTestAccountCreateResponse>('/admin/test-accounts', request);
+      return api.post<AdminTestAccountCreateResponse>('/c/admin/test-accounts', request);
     },
     getUserDetail(accountId) {
-      return api.get<AdminUserDetailResponse>(`/admin/users/${encodeURIComponent(accountId)}`);
+      return api.get<AdminUserDetailResponse>(`/c/admin/users/${encodeURIComponent(accountId)}`);
     },
     getUserFriends(accountId) {
-      return api.get<AdminUserFriendsResponse>(`/admin/users/${encodeURIComponent(accountId)}/friends`);
+      return api.get<AdminUserFriendsResponse>(`/c/admin/users/${encodeURIComponent(accountId)}/friends`);
     },
     getUserConversations(accountId) {
-      return api.get<AdminUserConversationsResponse>(`/admin/users/${encodeURIComponent(accountId)}/conversations`);
+      return api.get<AdminUserConversationsResponse>(`/c/admin/users/${encodeURIComponent(accountId)}/conversations`);
     },
     listFeedback(request = {}) {
       const params = new URLSearchParams();
@@ -252,16 +252,16 @@ export function createAdminApi(api: ApiClient = createApiClient()): AdminApi {
       return api.patch<AdminFeedbackDetailResponse>(`${feedbackBasePath}/${encodeURIComponent(feedbackId)}`, request);
     },
     listConfigMaps() {
-      return api.get<AdminConfigMapListResponse>('/admin/config/configmaps');
+      return api.get<AdminConfigMapListResponse>('/c/admin/config/configmaps');
     },
     getConfigMap(name) {
-      return api.get<AdminConfigMapDetail>(`/admin/config/configmaps/${encodeURIComponent(name)}`);
+      return api.get<AdminConfigMapDetail>(`/c/admin/config/configmaps/${encodeURIComponent(name)}`);
     },
     listSecrets() {
-      return api.get<AdminSecretListResponse>('/admin/config/secrets');
+      return api.get<AdminSecretListResponse>('/c/admin/config/secrets');
     },
     getSecret(name) {
-      return api.get<AdminSecretDetail>(`/admin/config/secrets/${encodeURIComponent(name)}`);
+      return api.get<AdminSecretDetail>(`/c/admin/config/secrets/${encodeURIComponent(name)}`);
     },
   };
 }

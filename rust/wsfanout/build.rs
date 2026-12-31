@@ -8,7 +8,7 @@
 //! `build.rs` compiles `ws.proto`. Keeping the proto files here also lets the
 //! Docker build run without a git dependency.
 //!
-//! Phase A adds `msg.v1` so the WebSocket command proxy can call msg-rpc without
+//! Phase A adds `msg.v1` so the WebSocket command proxy can call messages without
 //! a JSON/HTTP hop. The vendored copy is byte-for-byte the upstream contract;
 //! no field or RPC is added.
 fn main() -> Result<(), Box<dyn std::error::Error>> {

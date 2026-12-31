@@ -12,84 +12,24 @@ Redis:
   Password: ${REDIS_PASSWORD}
   DB: ${REDIS_DB}
 
-# jti 正向缓存：本地保持与生产一致；TTLMillis=0 可关闭（回滚）。
 SessionCache:
   TTLMillis: 2000
   MaxEntries: 20000
 
-User:
-  UserRPC:
-    Endpoints:
-      - 127.0.0.1:${USER_RPC_PORT}
-    Timeout: 5000
+Domains:
+  auth: http://127.0.0.1:${AUTH_HTTP_PORT}
+  social: http://127.0.0.1:${SOCIAL_HTTP_PORT}
+  messages: http://127.0.0.1:${MESSAGES_HTTP_PORT}
+  resource: http://127.0.0.1:${RESOURCE_HTTP_PORT}
+  admin: http://127.0.0.1:${ADMIN_HTTP_PORT}
+  mailbox: http://127.0.0.1:${MAILBOX_HTTP_PORT}
+  payment: http://127.0.0.1:${PAYMENT_HTTP_PORT}
+  credit: http://127.0.0.1:${CREDIT_HTTP_PORT}
 
-AuthAPI:
-  AuthRPC:
-    Endpoints:
-      - 127.0.0.1:${AUTH_RPC_PORT}
-    Timeout: 5000
-
-Friends:
-  FriendsRPC:
-    Endpoints:
-      - 127.0.0.1:${FRIENDS_RPC_PORT}
-    Timeout: 5000
-  UserRPC:
-    Endpoints:
-      - 127.0.0.1:${USER_RPC_PORT}
-    Timeout: 5000
-
-Groups:
-  GroupsRPC:
-    Endpoints:
-      - 127.0.0.1:${GROUPS_RPC_PORT}
-    Timeout: 5000
-  UserRPC:
-    Endpoints:
-      - 127.0.0.1:${USER_RPC_PORT}
-    Timeout: 5000
-
-Msg:
-  MsgRPC:
-    Endpoints:
-      - 127.0.0.1:${MSG_RPC_PORT}
-    Timeout: 5000
-  AdminRPC:
-    Endpoints:
-      - 127.0.0.1:${ADMIN_RPC_PORT}
-    Timeout: 5000
-
-Admin:
-  AdminRPC:
-    Endpoints:
-      - 127.0.0.1:${ADMIN_RPC_PORT}
-    Timeout: 5000
-  UserRPC:
-    Endpoints:
-      - 127.0.0.1:${USER_RPC_PORT}
-    Timeout: 5000
-  AuthRPC:
-    Endpoints:
-      - 127.0.0.1:${AUTH_RPC_PORT}
-    Timeout: 5000
-
-Media:
-  ResourceRPC:
-    Endpoints:
-      - 127.0.0.1:${RESOURCE_RPC_PORT}
-    Timeout: 5000
-  MsgRPC:
-    Endpoints:
-      - 127.0.0.1:${MSG_RPC_PORT}
-    Timeout: 5000
-  FriendsRPC:
-    Endpoints:
-      - 127.0.0.1:${FRIENDS_RPC_PORT}
-    Timeout: 5000
-  GroupsRPC:
-    Endpoints:
-      - 127.0.0.1:${GROUPS_RPC_PORT}
-    Timeout: 5000
+AdminRPC:
+  Endpoints:
+    - 127.0.0.1:${ADMIN_RPC_PORT}
+  Timeout: 5000
 
 Telemetry:
   Name: api-gateway

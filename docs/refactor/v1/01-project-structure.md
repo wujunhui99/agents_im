@@ -22,7 +22,7 @@
 | third (含 mail) | `service/third/rpc/internal/provider/`（provider + tencent_ses，已脱 internal） | `service/third/rpc/...`           | `service/third/rpc`      | ✅ 已迁（mail 折入新服务 third，#429）|
 | agent    | `internal/agent/`（pythonexec）、`internal/agentim/`、`internal/agentruntime/`、`internal/logic/agentlogic*` | `service/agent/api/...`          | `service/agent/api`     | 🟡 只迁了 API，业务逻辑还在 internal |
 | message  | `internal/logic/message/`、`internal/handler/message/`、`internal/servicecontext/message/`、`internal/rpcgen/message` | **不存在** `service/msg/`    | 过渡态扁平 `service/message-api`；message-rpc 寄生 `internal/rpcgen/message` | ❌ 未迁 |
-| gateway  | （已清空——ws 迁 `service/msggateway/internal/ws`，contract/delivery 迁 `pkg/gateway`） | `service/msggateway/`            | `service/msggateway`               | ✅ 已迁（#492，ws command 走 msg-rpc gRPC）|
+| gateway  | （已清空——ws 迁 `service/msggateway/internal/ws`，contract/delivery 迁 `pkg/gateway`） | `service/msggateway/`            | `service/msggateway`               | ✅ 已迁（#492，ws command 走 messages gRPC）|
 | transfer | `internal/transfer/...`                              | **不存在** `service/msgtransfer/`   | 过渡态扁平 `service/message-transfer` | ❌ 未迁 |
 | admin    | `internal/handler/admin/`、`internal/logic/admin*`、`internal/servicecontext/admin/`；`internal/adminbootstrap/` 已迁 `service/admin/api/internal/bootstrap` | `service/admin/{api,rpc}/...`      | `service/admin/{api,rpc}` | 🟡 已拆服务，仍有跨域只读/internal 债 |
 
@@ -47,7 +47,7 @@
 按照 `ARCHITECTURE.md`，这三个是核心消息链路。但代码主体仍在 `internal/`，意味着：
 
 - `service/message-api`（过渡态扁平目录）的 main 60 行初始化代码，从 `internal/repository`、`internal/logic`、`internal/agentim`、`internal/auth/repository` 一把抓。
-- 没有 `service/msg/rpc/message.proto`，但 message-rpc 跑起来了——它的 main 寄生在 `internal/rpcgen/message`，从那里拿生成的 pb，proto 源文件 `proto/message.proto` 还在仓库根的 `proto/`。
+- 没有 `service/messages/message.proto`，但 message-rpc 跑起来了——它的 main 寄生在 `internal/rpcgen/message`，从那里拿生成的 pb，proto 源文件 `proto/message.proto` 还在仓库根的 `proto/`。
 - gateway 也一样，`proto/` 里**根本没有** gateway proto。
 
 ### TD-4 ⚠️ `proto/` 与 `service/<domain>/rpc/<domain>.proto` 双源
@@ -84,9 +84,9 @@ auth、user、friends、groups、message、gateway、admin 在 `internal/service
 ### TD-9 🟡 入口装配风格分裂
 入口统一在 `service/<domain>/<api|rpc>/<domain>.go`（goctl 生成的 `package main`，无 `cmd/`、无 `entry/`），但装配风格两套：
 - auth-api / user-api / friends-api / groups-api / third-rpc / agent-api → goctl 标准 main，只 `conf.MustLoad` + 注册 handler，干净；
-- 过渡态扁平目录已清退：message-api 退役（#463）、msgtransfer 改名迁移（#474）、msggateway 改名并砍掉 monolith 装配（#492，main 只剩 ws server + presence + session + msg-rpc client）。
+- 过渡态扁平目录已清退：message-api 退役（#463）、msgtransfer 改名迁移（#474）、msggateway 改名并砍掉 monolith 装配（#492，main 只剩 ws server + presence + session + messages client）。
 
-应当全部收敛到 goctl 标准 main，并把过渡态扁平目录迁入 `service/<domain>/<api|rpc>/`（msg-api/msg-rpc/msggateway/msgtransfer）。
+应当全部收敛到 goctl 标准 main，并把过渡态扁平目录迁入 `service/<domain>/<api|rpc>/`（msg-api/messages/msggateway/msgtransfer）。
 
 ### TD-10 🟡 `internal/agent/` 名字误导
 里面只有 `pythonexec/`，名字像"agent 服务"实则是"python 沙箱执行器"。同时还有 `internal/agentim/`、`internal/agentruntime/`、`internal/agenteval/`，命名约定不统一。

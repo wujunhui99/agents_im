@@ -4,7 +4,7 @@ Prototype for comparing the Go gateway's WebSocket surface with a purpose-built
 Rust service. Phase 1 covered downlink fanout; **Phase A adds the client command
 proxy**, so a binary `agents-im.ws.v1` client can send `send_message`,
 `pull_messages`, `get_conversation_seqs`, `mark_conversation_read` and
-`heartbeat` directly to wsfanout, which forwards them to msg-rpc.
+`heartbeat` directly to wsfanout, which forwards them to messages.
 
 - Binary wire: `agents-im.ws.v1` subprotocol + `u32` big-endian length prefix +
   `ws.v1.ClientFrame` / `ws.v1.ServerFrame` (identical to the Go gateway).
@@ -79,7 +79,7 @@ file (and the file can be omitted entirely):
 | `WSFANOUT_MAX_EVENTS_PER_FRAME` | `128` | events per binary frame |
 | `WSFANOUT_QUEUE_CAPACITY` | `4096` | per-connection event queue |
 | `WSFANOUT_OVERFLOW_POLICY` | `disconnect` | `disconnect` or `drop` |
-| `WSFANOUT_MSG_RPC_ADDR` | `msg-rpc.agents-im.svc.cluster.local:9098` | msg-rpc endpoint |
+| `WSFANOUT_MSG_RPC_ADDR` | `messages.agents-im.svc.cluster.local:9098` | messages endpoint |
 | `WSFANOUT_MSG_RPC_TIMEOUT_MS` | `5000` | per-command gRPC deadline |
 | `WSFANOUT_COMMAND_RATE_LIMIT_PER_SECOND` | `20` | per-connection command QPS (`0` disables) |
 | `WSFANOUT_COMMAND_RATE_LIMIT_BURST` | `40` | per-connection burst |
@@ -92,10 +92,10 @@ file (and the file can be omitted entirely):
 
 ## Client commands (Phase A)
 
-A binary `ws.v1.ClientFrame` is mapped to msg-rpc and answered with a
+A binary `ws.v1.ClientFrame` is mapped to messages and answered with a
 `ws.v1.ServerEvent`:
 
-| Client command | msg-rpc | ACK event |
+| Client command | messages | ACK event |
 | --- | --- | --- |
 | `heartbeat` | none (local) | `heartbeat_ack` |
 | `send_message` | `SendMessage` | `command_ack.send_message` |

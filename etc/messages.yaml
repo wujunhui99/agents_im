@@ -1,0 +1,228 @@
+Name: messages
+ListenOn: 0.0.0.0:9098
+
+# 关闭 go-zero 的逐条 SQL info 日志（issue #704 P0-1）：只保留 error。
+Log:
+  Level: error
+
+DataSource: ${DATABASE_URL}
+
+# UserRPC：AI 托管 agent-create 工具路径账号读写经属主 user-rpc（gate #550，脱 internal accountRepo）。
+UserRPC:
+  Endpoints:
+    - 127.0.0.1:9090
+  Timeout: 5000
+
+# MediaRPC：SendMessage 写路径图片/文件附件校验经属主 media-rpc（#533）。
+ResourceRPC:
+  Endpoints:
+    - 127.0.0.1:9096
+  Timeout: 5000
+
+# GroupsRPC：群成员鉴权经属主 groups-rpc ListMembers（#617，单向叶子，不成环）。
+GroupsRPC:
+  Endpoints:
+    - 127.0.0.1:9093
+  Timeout: 5000
+
+# FriendsRPC：单聊好友校验经属主 friends-rpc（与 groups 同属 social）。
+FriendsRPC:
+  Endpoints:
+    - 127.0.0.1:9093
+  Timeout: 5000
+
+CacheRedis:
+  Addr: ${REDIS_ADDR}
+  Password: ${REDIS_PASSWORD}
+  DB: ${REDIS_DB}
+
+GroupMemberCache:
+  TTLSeconds: 45
+  # 进程内 L1（1s / 10000 条）：热群不再每条消息一次 Redis GET；0 = 关闭 L1。
+  LocalTTLMillis: 1000
+  LocalCapacity: 10000
+RelationCache:
+  TTLSeconds: 60
+  # 进程内 L1（1s / 10000 条，仅缓存"是好友"）；0 = 关闭 L1。
+  LocalTTLMillis: 1000
+  LocalCapacity: 10000
+
+# 跨域 public_id 解析的进程内 L1 缓存（issue #704 publicmap-cache）：消息只拥有自己的
+# public_id，sender/receiver/group/trigger 的内部 id 要批量查 PostgreSQL。映射一旦生成
+# 不可变（迁移 031），所以 positive 用长 TTL；"查不到"只缓存短 TTL，避免新行被挡。
+# account/group/message 三类各自 LRU 容量上限，满了按 LRU 淘汰。
+# 回滚：Enabled: false（或删除整段）即回到每条消息一次目录查询。
+# public-id 目录后端（issue #704 memory 端到端）。默认跟随 Storage.Backend：
+# Storage.Backend=memory 自动用 memory 目录，其余用 postgres。
+# memory 只在 Storage.Backend=memory 时允许；SeedFile 同时提供目录映射与
+# friendships / group_members（内存 ACL），空值 = 目录按稳定哈希生成、ACL 默认拒绝。
+# env MESSAGES_PUBLICMAP_BACKEND / MESSAGES_MEMORY_SEED_FILE 覆盖。
+PublicMap:
+  Backend: ${MESSAGES_PUBLICMAP_BACKEND}
+  SeedFile: ${MESSAGES_MEMORY_SEED_FILE}
+
+PublicMapCache:
+  Enabled: true
+  # positive 映射 10min；public_id 不可变，TTL 只用于限制内存。
+  TTLSeconds: 600
+  AccountCapacity: 100000
+  GroupCapacity: 20000
+  MessageCapacity: 20000
+  # 负缓存 30s：不存在的 id 不会反复穿透，新建行最迟 30s 后可见。
+  NegativeTTLSeconds: 30
+
+Pipeline:
+  Buffer: 4096
+  Workers: 8
+  StateBuffer: 8192
+  StateWorkers: 4
+  # 每个 state worker 一次事务折叠的最大事件数（默认 64，issue #704 state-fanout
+  # 从 32 提高以减半提交次数）。可用 env 覆盖：
+  # MESSAGES_PIPELINE_STATE_{BUFFER,WORKERS,BATCH_SIZE,ENQUEUE_TIMEOUT_MS}
+  StateBatchSize: 64
+  StateEnqueueTimeoutMs: 2000
+
+# 可选的 Redis-Stream 异步写链路（issue #704，默认关闭）。
+# Mode: ""                 = 现有同步写路径（校验 → 事务落库 → ACK 带真实 seq），行为不变。
+# Mode: "redis-stream"     = 校验/准入 → XADD 到 16 个分片 stream → 立即 ACK
+#                            {server_msg_id, client_msg_id, send_time, seq: 0}；
+#                            进程内 consumer（每分片 1 个）批量落库后再走 state/delivery lane。
+# env MESSAGES_ASYNC_WRITE 覆盖 Mode；回滚只需清空该 env / Mode（已 ACK 未落库的消息
+# 由 consumer 在回滚前 drain 完，或留在 stream 里等下次开启时消费）。
+# 语义与风险见 docs/qa/msg-write-optimization.md §27。
+AsyncWrite:
+  Mode: ""
+  StreamShards: 16
+  BatchSize: 512
+  MaxLen: 100000
+  Group: msg-persist
+  # 消费者崩溃后，PEL 中消息的空闲阈值（ms）到了才由 XAUTOCLAIM 接管重投。
+  ClaimMinIdleMillis: 30000
+  # producer 侧重试去重映射 TTL（秒）；真正的去重由数据库幂等键兜底。
+  DedupeTTLSeconds: 86400
+  ReadBlockMillis: 1000
+  RetryAttempts: 3
+  RetryBackoffMillis: 50
+  DrainTimeoutMillis: 20000
+
+# 写关键路径的同会话组提交（issue #704 P1 批量 seq 区间 + 多行 insert）。
+# 一组并发发送共用一次 `update ... max_seq + N returning max_seq` + 一条多行 insert。
+# 单条消息走零等待快路径；WindowMillis 只用于「已经至少有 2 条排队」时继续聚拢
+# （perf round2 从 1ms 调到 3ms，换更大的批、更少的 PG 事务）。
+# 回滚：MaxBatch: 1（逐条）+ WindowMillis: -1（不等窗口），或用 env
+# MESSAGES_WRITE_BATCH_MAX / MESSAGES_WRITE_BATCH_WINDOW_MS 覆盖。
+WriteBatch:
+  WindowMillis: 3
+  MaxBatch: 32
+  TxTimeoutMillis: 5000
+  Attempts: 3
+  # Postgres seq 号段预分配（issue #704，默认 0=关闭，行为与逐批分配完全一致）。
+  # >0 时每个会话一次领 SegmentSize 个 seq 放在进程内，后续批次从号段切分，
+  # 「每批一次 update ... max_seq + N」降到「每号段一次」；必须 ≥ MaxBatch，建议 100。
+  # 号段只推进 conversation_threads.reserved_seq（已预留上界）；max_seq 仍由每批在
+  # 同一事务内推进到本批最大已写 seq，所以 unreadCount / maxSeq / 末条 / markRead
+  # 上界都不受预留影响。崩溃/重启只会浪费未用完的号段，seq 流出现空洞（reserved_seq
+  # 有空洞、max_seq 连续）；客户端按 seq 拉取、不假设连续即可。
+  # 前提：数据库已应用 db/migrations/029_conversation_threads_reserved_seq.sql。
+  # 回滚：SegmentSize: 0（或 env MESSAGES_WRITE_BATCH_SEGMENT_SIZE=0）。
+  SegmentSize: 0
+
+
+# seq 分配器（issue #704 方案 B）：默认 postgres = 会话行锁 `max_seq + N`，行为不变。
+# redis = `INCRBY <KeyPrefix><conversation_id> N` 领号（多实例原子、不重号），
+# 批次仍在同一 PG 事务内插入并推进 max_seq；区别是 Redis 分配后 PG 写入失败不会回滚
+# 已领的 seq（避免并发重号），因此 seq 流允许空洞（客户端不得假设连续）。
+# 语义、限制与清理见 docs/qa/msg-seq-allocator-redis.md。
+# env 覆盖：MESSAGES_SEQ_ALLOCATOR_BACKEND / MESSAGES_SEQ_ALLOCATOR_ON_REDIS_ERROR /
+#          MESSAGES_SEQ_ALLOCATOR_REDIS_KEY_PREFIX。
+SeqAllocator:
+  Backend: ${MESSAGES_SEQ_ALLOCATOR_BACKEND}
+  Redis:
+    # 留空时回落到 CacheRedis / REDIS_ADDR / REDIS_PASSWORD / REDIS_DB。
+    Addr: ${REDIS_ADDR}
+    Password: ${REDIS_PASSWORD}
+    DB: ${REDIS_DB}
+    # 所有 seq 计数器 key 的前缀；多实例必须一致。压测用独立前缀，避免 Cleanup 误删。
+    KeyPrefix: "agents_im:seq:"
+  # Redis 分配失败：fail（默认，fail-closed，整批失败）| fallback_postgres（回退行锁）。
+  OnRedisError: fail
+
+# 下行推送 gRPC 目标：本地单实例 msg-gateway（9101）。
+Gateway:
+  Target: 127.0.0.1:9101
+  RefreshSeconds: 30
+  DialTimeoutSeconds: 5
+  PushTimeoutSeconds: 5
+
+# go-zero 自带 tracing：本地上报到 docker-compose 的 tempo（OTLP gRPC）。
+Telemetry:
+  Name: messages
+  Endpoint: 127.0.0.1:4317
+  Sampler: 1.0
+  Batcher: otlpgrpc
+
+# AI 托管运行时（keystone 例外：随 message-api 退役迁入，待 03 §9 B1 迁 msgtransfer）。
+DeepSeek:
+  APIKey: ${DEEPSEEK_API_KEY}
+  BaseURL: ${DEEPSEEK_BASE_URL}
+  Model: ${DEEPSEEK_MODEL}
+LLMObservability:
+  Enabled: false
+  Backend: ${LLM_OBSERVABILITY_BACKEND}
+  CaptureOutput: false
+  MaxOutputBytes: 2048
+  Langfuse:
+    Host: ${LANGFUSE_HOST}
+    PublicKey: ${LANGFUSE_PUBLIC_KEY}
+    SecretKey: ${LANGFUSE_SECRET_KEY}
+PythonExecutor:
+  Backend: disabled
+  DefaultTimeoutSeconds: 10
+  MaxTimeoutSeconds: 30
+  DefaultMemoryMiB: 256
+  MaxMemoryMiB: 256
+  MaxOutputBytes: 65536
+  K8S:
+    Namespace:
+    Image:
+    ServiceAccountName:
+    RuntimeClassName:
+
+# Kafka 是唯一写链路（03 §9 B3b 退役旧 PG 同步写）：缺 brokers 启动失败；
+# 本地 redpanda 由 dev-up/docker-compose 提供（KAFKA_BROKERS 默认 localhost:19092）。
+Kafka:
+  Enabled: true
+  Brokers: ${KAFKA_BROKERS}
+
+# 存储后端（issue #704 压测对比）：postgres（默认）| redis | memory | discard。
+# 默认 postgres，行为不变；redis/memory/discard 只用于压测/单测，不用于生产默认。
+# memory 搭配 PublicMap.Backend=memory 时，Send/Pull/State 热路径不再访问 PG 或 social
+#（目录/ACL 进程内，seed 见 etc/msg-memory-seed.example.json；见 docs/design-docs/msg-memory-mode.md）。
+# env MESSAGES_STORAGE_BACKEND 覆盖 Backend（回滚：置空或 postgres）。
+Storage:
+  Backend: ${MESSAGES_STORAGE_BACKEND}
+  # redis 后端；Addr/Password/DB 留空时回落到 CacheRedis / REDIS_*。
+  Redis:
+    Addr: ${REDIS_ADDR}
+    Password: ${REDIS_PASSWORD}
+    DB: ${REDIS_DB}
+    # 所有 storage key 的前缀，压测后用 SCAN <prefix>* + DEL 清理。
+    KeyPrefix: "agents_im:msg:"
+  # discard 是压测专用黑洞后端：不持久化消息，必须显式 true 才允许启动。
+  AllowDiscard: false
+
+# 可选 HTTP 探针（/healthz、/readyz）；空值保持纯 gRPC 形态。
+# redis 后端时 /readyz 会 PING Redis。
+Probe:
+  ListenOn: ""
+
+HTTPPort: 8094
+
+MsgRPC:
+  Endpoints:
+    - 127.0.0.1:9098
+  Timeout: 5000
+AdminRPC:
+  Endpoints:
+    - 127.0.0.1:9097
+  Timeout: 5000

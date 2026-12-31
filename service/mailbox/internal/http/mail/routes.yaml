@@ -1,0 +1,87 @@
+version: 1
+defaults:
+  auth: public
+routes:
+  - id: mail-plans
+    method: GET
+    path: /c/mailbox/plans
+    kind: handler
+    handler: mail.get_plans
+    timeout: 10s
+  - id: mail-agent-orders-create
+    method: POST
+    path: /c/mailbox/agents/:agent_id/orders
+    kind: handler
+    handler: mail.create_order
+    timeout: 20s
+  - id: mail-order-get
+    method: GET
+    path: /c/mailbox/orders/:order_id
+    kind: handler
+    handler: mail.get_order
+    timeout: 10s
+  - id: mail-agents-list
+    method: GET
+    path: /c/mailbox/agents
+    kind: handler
+    handler: mail.list_agents
+  - id: mail-agent-summary
+    method: GET
+    path: /c/mailbox/agents/:agent_id/summary
+    kind: handler
+    handler: mail.get_agent_summary
+    timeout: 10s
+  - id: mail-agent-mailboxes-create
+    method: POST
+    path: /c/mailbox/agents/:agent_id/mailboxes
+    kind: handler
+    handler: mail.claim_mailbox
+    timeout: 10s
+  - id: mail-agent-domains
+    method: GET
+    path: /c/mailbox/agents/:agent_id/domains
+    kind: handler
+    handler: mail.list_domains
+    timeout: 10s
+  - id: mail-agent-messages-list
+    method: GET
+    path: /c/mailbox/agents/:agent_id/mailboxes/:mailbox_id/messages
+    kind: handler
+    handler: mail.list_messages
+    timeout: 10s
+  - id: mail-agent-message-get
+    method: GET
+    path: /c/mailbox/agents/:agent_id/mailboxes/:mailbox_id/messages/:message_id
+    kind: handler
+    handler: mail.get_message
+    timeout: 10s
+  - id: mail-organization-mailboxes-list
+    method: GET
+    path: /c/mailbox/organizations/:org_id/mailboxes
+    kind: handler
+    handler: mail.list_organization_mailboxes
+    timeout: 10s
+  - id: mail-organization-messages-list
+    method: GET
+    path: /c/mailbox/organizations/:org_id/mailboxes/:mailbox_id/messages
+    kind: handler
+    handler: mail.list_organization_messages
+    timeout: 10s
+  - id: mail-organization-message-get
+    method: GET
+    path: /c/mailbox/organizations/:org_id/mailboxes/:mailbox_id/messages/:message_id
+    kind: handler
+    handler: mail.get_organization_message
+    timeout: 10s
+  - id: mail-agent-mailbox-organization-assign
+    method: PUT
+    path: /c/mailbox/agents/:agent_id/mailboxes/:mailbox_id/organization
+    kind: handler
+    handler: mail.assign_mailbox_organization
+    timeout: 10s
+  - id: mail-agent-mailbox-organization-remove
+    method: DELETE
+    path: /c/mailbox/agents/:agent_id/mailboxes/:mailbox_id/organization
+    kind: handler
+    handler: mail.remove_mailbox_organization
+    timeout: 10s

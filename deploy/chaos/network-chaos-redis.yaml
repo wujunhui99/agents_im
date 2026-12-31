@@ -8,8 +8,8 @@
 # Expected app behaviour (see runbook): the jti session check is fail-closed at
 # the edge after the 2s positive cache expires, so api-gateway returns 5xx on
 # authenticated REST calls; msg-gateway keeps existing WebSockets alive but
-# rejects new handshakes; msg-rpc Redis caches are fail-open and fall back to
-# social-rpc.
+# rejects new handshakes; messages Redis caches are fail-open and fall back to
+# social.
 apiVersion: chaos-mesh.org/v1alpha1
 kind: NetworkChaos
 metadata:

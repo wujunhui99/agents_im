@@ -32,7 +32,7 @@
                        agents-im-chaos (quota 1C/1Gi req, 4C/3Gi lim, 0 PVC)
   ┌──────────────────────────────────────────────────────────────────────┐
   │  api-gateway / msg-gateway / mcp-gateway / oauth                      │
-  │  identity-rpc / social-rpc / msg-rpc / admin-rpc                     │
+  │  auth / social / messages / admin                     │
   │        │                                                             │
   │        │  DATABASE_URL=toxiproxy:15432   REDIS_ADDR=toxiproxy:16379  │
   │        ▼                                                             │
@@ -51,9 +51,9 @@
 - Web Service 的 NodePort 30080 已被 patch 成 ClusterIP；渲染脚本会拒绝任何 `nodePort`。
 - 中间件是**临时** Deployment + emptyDir，不是生产 StatefulSet，也不是 `middleware`
   命名空间里的共享实例；删 namespace 即彻底清理。
-- `msg-rpc` 的下行推送目标被改到
+- `messages` 的下行推送目标被改到
   `msg-gateway-headless.agents-im-chaos.svc.cluster.local:9101`。这是唯一一份本地
-  配置副本（`app/etc/msg-rpc.yaml`），防止演练消息推到生产 msg-gateway。
+  配置副本（`app/etc/messages.yaml`），防止演练消息推到生产 msg-gateway。
 - 不部署 Ingress / cert-manager / Loki / Alloy / wsfanout；没有公网入口。
 
 ---
@@ -68,7 +68,7 @@
 | `msg-gateway` | WS server ready、backend 非空、presence store 非空 | 保持 Ready | 保持 Ready |
 | `mcp-gateway` | `st.Ping()` PG + backend 非空 | **NotReady** | 不受影响 |
 | `oauth` | `st.Ping()` PG | **NotReady** | 不受影响（Google/GitHub 在演练中禁用） |
-| `identity-rpc` / `social-rpc` / `msg-rpc` | 仅 TCP 端口 | 保持 Ready（进程还活着） | 保持 Ready |
+| `auth` / `social` / `messages` | 仅 TCP 端口 | 保持 Ready（进程还活着） | 保持 Ready |
 | `credit` | `/healthz` | 不参与演练（replicas=0） | — |
 
 结论：**只有 `mcp-gateway` 和 `oauth` 会因 PG 故障被摘流**。`api-gateway` /
@@ -98,8 +98,8 @@
   读失败 → `apperror.Internal`，**认证 fail-closed**；HTTP 请求 5xx，新 WS 握手失败。
 - 正向 session cache：`SessionCache.TTLMillis=2000`，只缓存成功；Redis 断后约 2s 内
   仍可能有缓存命中，随后全部失败。
-- `msg-rpc` 的群成员/好友缓存是 **fail-open**：Redis 错误当 miss，回源
-  `social-rpc`，不会因为 Redis 拒绝消息。
+- `messages` 的群成员/好友缓存是 **fail-open**：Redis 错误当 miss，回源
+  `social`，不会因为 Redis 拒绝消息。
 - `msg-gateway` 的 presence 写 Redis 会报错；已有 WS 连接不会因 Redis 断而断开。
 - 登录会写 `user_active_sessions`（Redis）；Redis 断时新登录失败。
 
@@ -238,14 +238,14 @@ kubectl apply -f /tmp/chaos-app.yaml
 没有 `nodePort`、没有 Ingress/ClusterIssuer/DaemonSet/PVC、没有生产 Service DNS。
 任何一条不满足都会拒绝输出。
 
-等待就绪（`api-gateway` 可能在 identity-rpc 就绪前重启几次，直到 admin bootstrap
+等待就绪（`api-gateway` 可能在 auth 就绪前重启几次，直到 admin bootstrap
 成功；这是预期）：
 
 ```bash
-kubectl -n agents-im-chaos rollout status deploy/identity-rpc
-kubectl -n agents-im-chaos rollout status deploy/social-rpc
-kubectl -n agents-im-chaos rollout status deploy/msg-rpc
-kubectl -n agents-im-chaos rollout status deploy/admin-rpc
+kubectl -n agents-im-chaos rollout status deploy/auth
+kubectl -n agents-im-chaos rollout status deploy/social
+kubectl -n agents-im-chaos rollout status deploy/messages
+kubectl -n agents-im-chaos rollout status deploy/admin
 kubectl -n agents-im-chaos rollout status deploy/oauth
 kubectl -n agents-im-chaos rollout status deploy/mcp-gateway
 kubectl -n agents-im-chaos rollout status deploy/msg-gateway
@@ -448,9 +448,9 @@ mcp_tools_list
 | `mcp-gateway` / `oauth` `/readyz` | 约 15s 内变 `503 not_ready`（readiness failureThreshold=3 × 5s） |
 | 上述两个 Service 的 Endpoints | 变空（单副本 = 该路由完全摘流） |
 | `api-gateway` / `msg-gateway` `/readyz` | 保持 200（不感知 PG） |
-| `POST /messages` | 5xx（msg-rpc 无法写库），无新行 |
+| `POST /messages` | 5xx（messages 无法写库），无新行 |
 | MCP `tools/list` | **503**，body 含 `token revocation check is unavailable`（fail-closed） |
-| `identity-rpc` / `social-rpc` / `msg-rpc`、pod | 保持 Running/Ready（TCP 探针） |
+| `auth` / `social` / `messages`、pod | 保持 Running/Ready（TCP 探针） |
 
 **恢复**：等 30s，或立即手动：
 
@@ -498,7 +498,7 @@ mcp_tools_list                        # 预期仍 401（MCP 无 Redis 依赖）
 | 新登录 | 失败（`write active session failed`） |
 | 新 WS 握手 | 失败；已有 WS 连接保持 |
 | `mcp-gateway` | 不受影响（401/200 与基线一致） |
-| `msg-rpc` 消息写 | 若请求能过边缘（缓存命中/已有 WS），缓存 fail-open 回源 social-rpc，消息仍落库 |
+| `messages` 消息写 | 若请求能过边缘（缓存命中/已有 WS），缓存 fail-open 回源 social，消息仍落库 |
 | 未读 | 不变量不被破坏；Redis 只是缓存/会话 |
 
 **恢复**：
@@ -669,7 +669,7 @@ kubectl -n agents-im-chaos delete networkchaos drill-redis-latency-200ms
 |---|---|
 | 探针 | `curl /readyz` 的 HTTP code + `checks[]`；`kubectl get endpoints` |
 | 进程 | `kubectl -n agents-im-chaos get pods`；RESTARTS 只应因启动顺序发生，注入期间不应新增 |
-| 日志 | `kubectl -n agents-im-chaos logs deploy/{api-gateway,msg-gateway,mcp-gateway,oauth,msg-rpc} --since=5m` |
+| 日志 | `kubectl -n agents-im-chaos logs deploy/{api-gateway,msg-gateway,mcp-gateway,oauth,messages} --since=5m` |
 | 指标 | `curl :port/metrics | grep -E 'gateway_session_cache_total|agents_im_group_member_cache_total|agents_im_relation_cache_total|agents_im_msg_cache_l1_total'` |
 | 消息 | seq / `deduplicated` / `unreadCount` / `hasReadSeq` |
 | 一致性 | `checks.sql`（0 行） |

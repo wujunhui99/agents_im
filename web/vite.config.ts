@@ -13,53 +13,50 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      '/api': {
+      // Single HTTP entry: /c/<domain>/... (human/frontend API) and
+      // /agent/<domain>/... (Agent REST) both go to api-gateway (default 8080).
+      // /ws stays on the standalone msggateway (WebSocket long connection).
+      // Admin console moved to console-web (issue #749); no admin proxies here.
+      // Google 登录：start/exchange 由 oauth 服务处理（本地 8089）；
+      // complete 是 SPA 页面，HTML 导航交给 Vite 的 history fallback。
+      '/c/auth/google/start': { target: httpTarget('OAUTH_HTTP_PORT', 8089), changeOrigin: true },
+      '/c/auth/google/exchange': { target: httpTarget('OAUTH_HTTP_PORT', 8089), changeOrigin: true },
+      '/c/auth/google/complete': {
+        target: httpTarget('OAUTH_HTTP_PORT', 8089),
+        changeOrigin: true,
+        bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined),
+      },
+      // GitHub 登录：start/exchange 同样由 oauth 服务处理；complete 是
+      // SPA 页面，HTML 导航交给 Vite 的 history fallback。
+      '/c/auth/github/start': { target: httpTarget('OAUTH_HTTP_PORT', 8089), changeOrigin: true },
+      '/c/auth/github/exchange': { target: httpTarget('OAUTH_HTTP_PORT', 8089), changeOrigin: true },
+      '/c/auth/github/complete': {
+        target: httpTarget('OAUTH_HTTP_PORT', 8089),
+        changeOrigin: true,
+        bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined),
+      },
+      // Human/frontend APIs moved under /c/<domain>/...
+      '/c': {
         target: httpTarget('GATEWAY_HTTP_PORT', 8080),
         changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/api/, ''),
+        // The social-login completion pages are SPA routes under /c/auth.
+        bypass: (req) => {
+          if (
+            req.url?.startsWith('/c/auth/google/complete') ||
+            req.url?.startsWith('/c/auth/github/complete')
+          ) {
+            return '/index.html';
+          }
+          return undefined;
+        },
       },
-      // 单一 HTTP 入口：原 8 个 *-api 已合并进 apigateway（默认 8080）。
-      // /ws 仍走独立的 msggateway（WebSocket 长连接）。
-      // Admin console moved to console-web (issue #749); no admin proxies here.
-      // Google 登录：start/callback/exchange 由 oauth 服务处理（本地 8089）；
-      // complete 是 SPA 页面，HTML 导航交给 Vite 的 history fallback。
-      '/auth/google/start': { target: httpTarget('OAUTH_HTTP_PORT', 8089), changeOrigin: true },
-      '/auth/google/callback': { target: httpTarget('OAUTH_HTTP_PORT', 8089), changeOrigin: true },
-      '/auth/google/exchange': { target: httpTarget('OAUTH_HTTP_PORT', 8089), changeOrigin: true },
-      '/auth/google/complete': {
-        target: httpTarget('OAUTH_HTTP_PORT', 8089),
-        changeOrigin: true,
-        bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined),
-      },
-      // GitHub 登录：start/callback/exchange 同样由 oauth 服务处理；complete 是
-      // SPA 页面，HTML 导航交给 Vite 的 history fallback。
-      '/auth/github/start': { target: httpTarget('OAUTH_HTTP_PORT', 8089), changeOrigin: true },
-      '/auth/github/callback': { target: httpTarget('OAUTH_HTTP_PORT', 8089), changeOrigin: true },
-      '/auth/github/exchange': { target: httpTarget('OAUTH_HTTP_PORT', 8089), changeOrigin: true },
-      '/auth/github/complete': {
-        target: httpTarget('OAUTH_HTTP_PORT', 8089),
-        changeOrigin: true,
-        bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined),
-      },
-      '/auth': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
-      // Main-site paired-Agent chat/identity surface. The main web build has an
-      // empty API base and calls backend prefixes directly (same as production
-      // ingress). Mail-web/admin mail calls go through /api/mail/* instead.
+      // Agent auth + agent message REST surface; keep /agent SPA page reachable
+      // on browser navigation.
       '/agent': {
         target: httpTarget('GATEWAY_HTTP_PORT', 8080),
         changeOrigin: true,
-        // Keep the SPA /agent auth page reachable on browser navigation.
         bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined),
       },
-      '/messages': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
-      '/conversations': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
-      '/me': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
-      '/users': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
-      '/accounts': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
-      '/media': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
-      '/friends': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
-      '/groups': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
-      '/organizations': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
       '/ws': { target: wsTarget('GATEWAY_WS_PORT', 8084), ws: true, changeOrigin: true },
     },
   },

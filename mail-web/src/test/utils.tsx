@@ -223,11 +223,11 @@ export function renderAppAt(path: string): RenderResult {
   return render(<App />);
 }
 
-export const agentSummaryKey = `GET /api/mail/agents/${TEST_AGENT.agent_id}/summary`;
-export const agentMailboxesKey = `POST /api/mail/agents/${TEST_AGENT.agent_id}/mailboxes`;
-export const agentDomainsKey = `GET /api/mail/agents/${TEST_AGENT.agent_id}/domains`;
-export const agentOrdersKey = `POST /api/mail/agents/${TEST_AGENT.agent_id}/orders`;
-export const agentMessagesKey = `GET /api/mail/agents/${TEST_AGENT.agent_id}/mailboxes/${PRIMARY_MAILBOX.id}/messages?limit=20`;
+export const agentSummaryKey = `GET /c/mailbox/agents/${TEST_AGENT.agent_id}/summary`;
+export const agentMailboxesKey = `POST /c/mailbox/agents/${TEST_AGENT.agent_id}/mailboxes`;
+export const agentDomainsKey = `GET /c/mailbox/agents/${TEST_AGENT.agent_id}/domains`;
+export const agentOrdersKey = `POST /c/mailbox/agents/${TEST_AGENT.agent_id}/orders`;
+export const agentMessagesKey = `GET /c/mailbox/agents/${TEST_AGENT.agent_id}/mailboxes/${PRIMARY_MAILBOX.id}/messages?limit=20`;
 
 export const TEST_DOMAINS = {
   domains: ['agtim.io', 'agenticim.xyz', 'agtrsi.xyz', 'agtsi.xyz'],
