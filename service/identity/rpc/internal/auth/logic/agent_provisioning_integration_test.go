@@ -68,6 +68,7 @@ func TestAgentRegisterVerifyRotateProvisionsOAuthClient(t *testing.T) {
 		EmailVerifications: authmodel.NewAuthEmailVerificationTokensModel(conn),
 		AgentCredentials:   authmodel.NewAgentCredentialsModel(conn),
 		AccountsGuard:      authmodel.NewAccountsGuardModel(conn),
+		AgentSuspension:    authmodel.NewAgentSuspensionModel(conn),
 	}
 	t.Cleanup(func() {
 		_, _ = db.ExecContext(context.Background(), `delete from auth_credentials where account_id = $1`, users.createdAccountID)

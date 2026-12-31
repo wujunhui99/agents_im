@@ -374,7 +374,7 @@ limit 1`, accountID)
 // oauth_clients.account_id is never written for DCR/CIMD clients, so two humans
 // authorizing the same client_id never share an Agent. Quota enforcement is
 // atomic across concurrent provisions for the same human via the owner row lock.
-func (p *Postgres) EnsureAgentAndSaveGrant(ctx context.Context, human Account, clientID string, quota int, provision AgentProvision, code AuthorizationCode, consent Consent) (*Account, error) {
+func (p *Postgres) EnsureAgentAndSaveGrant(ctx context.Context, human Account, clientID string, freeQuota int, now time.Time, provision AgentProvision, code AuthorizationCode, consent Consent) (*Account, error) {
 	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, fmt.Errorf("oauth store: begin agent grant: %w", err)
@@ -468,10 +468,18 @@ join accounts a on a.account_id = o.agent_account_id and a.account_type = 2
 where o.owner_account_id = $1`, human.AccountID).Scan(&owned); err != nil {
 					return nil, fmt.Errorf("oauth store: count owned agents: %w", err)
 				}
-				limit := quota
-				if limit <= 0 {
-					limit = 3
+				// Re-check the paid entitlement inside the same transaction while the
+				// human owner row is locked, so a concurrent subscription sync cannot
+				// race a provision past the effective quota.
+				var paidSeats int
+				if err := tx.QueryRowContext(ctx, `
+select coalesce((
+  select agent_seats from agent_owner_entitlements
+  where owner_account_id = $1 and status = 'active' and starts_at <= $2 and expires_at > $2
+), 0)`, human.AccountID, now).Scan(&paidSeats); err != nil {
+					return nil, fmt.Errorf("oauth store: read agent entitlement: %w", err)
 				}
+				limit := EffectiveAgentQuotaFromSeats(freeQuota, paidSeats)
 				if owned >= limit {
 					return nil, ErrAgentQuotaExceeded
 				}
@@ -523,6 +531,21 @@ values ($1, $2, $3)`, human.AccountID, clientID, provision.AccountID); err != ni
 		default:
 			return nil, fmt.Errorf("oauth store: find client binding: %w", bindErr)
 		}
+	}
+
+	// A resolved Agent that is already over its owner's effective quota must not
+	// receive a new authorization code or consent (upgrade later unsuspends it
+	// automatically during reconciliation).
+	var suspended bool
+	if err := tx.QueryRowContext(ctx, `
+select exists(
+  select 1 from agent_owners
+  where agent_account_id = $1 and suspended_at is not null
+)`, agent.AccountID).Scan(&suspended); err != nil {
+		return nil, fmt.Errorf("oauth store: check agent suspension: %w", err)
+	}
+	if suspended {
+		return nil, ErrAgentSuspended
 	}
 
 	code.AccountID = agent.AccountID

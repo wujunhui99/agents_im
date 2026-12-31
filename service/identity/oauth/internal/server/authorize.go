@@ -100,9 +100,25 @@ func (s *Server) handleAuthorizeGet(w http.ResponseWriter, r *http.Request) {
 		writeAuthorizePageError(w, http.StatusInternalServerError, "the authorization server is unavailable")
 		return
 	}
-	quotaLimit := s.cfg.AgentOwnerFreeQuota
-	if quotaLimit <= 0 {
-		quotaLimit = 3
+	quotaLimit, quotaErr := s.store.EffectiveAgentLimit(r.Context(), human.AccountID, s.cfg.AgentOwnerFreeQuota, s.now().UTC())
+	if quotaErr != nil {
+		s.logger.Printf("oauth: resolve effective agent quota: %v", quotaErr)
+		writeAuthorizePageError(w, http.StatusInternalServerError, "the authorization server is unavailable")
+		return
+	}
+	agentSuspended := false
+	if agent != nil {
+		suspended, suspendErr := s.store.IsAgentSuspended(r.Context(), agent.AccountID)
+		if suspendErr != nil {
+			s.logger.Printf("oauth: check agent suspension: %v", suspendErr)
+			writeAuthorizePageError(w, http.StatusInternalServerError, "the authorization server is unavailable")
+			return
+		}
+		agentSuspended = suspended
+	}
+	pageError := ""
+	if agentSuspended {
+		pageError = "AGENT_SUSPENDED：该 Agent 已因超出当前套餐的 Agent 名额被暂停，升级套餐或恢复权益后将自动解除暂停。"
 	}
 	data := authorizePageData{
 		Params:             params,
@@ -115,6 +131,7 @@ func (s *Server) handleAuthorizeGet(w http.ResponseWriter, r *http.Request) {
 		QuotaExceeded:      agent == nil && quotaUsed >= quotaLimit,
 		Scopes:             scopeViews(params.Scope),
 		ConsentToken:       s.newConsentToken(params, human.AccountID),
+		Error:              pageError,
 	}
 	s.renderAuthorizePage(w, http.StatusOK, data)
 }
@@ -176,11 +193,7 @@ func (s *Server) handleAuthorizePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.now().UTC()
-	quota := s.cfg.AgentOwnerFreeQuota
-	if quota <= 0 {
-		quota = 3
-	}
-	agent, err := s.store.EnsureAgentAndSaveGrant(r.Context(), *human, client.ClientID, quota, provision,
+	agent, err := s.store.EnsureAgentAndSaveGrant(r.Context(), *human, client.ClientID, s.cfg.AgentOwnerFreeQuota, now, provision,
 		store.AuthorizationCode{
 			CodeHash:      hashOpaqueToken(code),
 			ClientID:      client.ClientID,
@@ -196,6 +209,10 @@ func (s *Server) handleAuthorizePost(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, store.ErrAgentQuotaExceeded) {
 			redirectAuthorizeErrorDescription(w, r, params, "access_denied", "AGENT_QUOTA_EXCEEDED")
+			return
+		}
+		if errors.Is(err, store.ErrAgentSuspended) {
+			redirectAuthorizeErrorDescription(w, r, params, "access_denied", "AGENT_SUSPENDED")
 			return
 		}
 		s.logger.Printf("oauth: save authorization grant: %v", err)

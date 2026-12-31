@@ -60,6 +60,9 @@ func run(configFile string) {
 	if err := c.Validate(); err != nil {
 		log.Fatalf("oauth config: %v", err)
 	}
+	if c.IdentityInternalToken == "" {
+		log.Printf("oauth: IDENTITY_INTERNAL_TOKEN is not configured; /internal/entitlements/agents returns 503")
+	}
 
 	shutdownTracing, err := observability.InitServiceTracing(context.Background(), c.Tracing, c.Name)
 	if err != nil {

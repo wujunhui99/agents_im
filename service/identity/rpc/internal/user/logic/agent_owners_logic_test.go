@@ -14,18 +14,20 @@ import (
 )
 
 type fakeAgentOwners struct {
-	owners  map[string]string // agent internal -> owner internal
-	agents  map[string]*model.OwnedAgentProfile
-	humans  map[string]string // ref -> internal
-	renamed map[string]string // agent internal -> display name
+	owners    map[string]string // agent internal -> owner internal
+	agents    map[string]*model.OwnedAgentProfile
+	humans    map[string]string // ref -> internal
+	renamed   map[string]string // agent internal -> display name
+	paidSeats map[string]int    // owner internal -> active paid Agent seats
 }
 
 func newFakeAgentOwners() *fakeAgentOwners {
 	return &fakeAgentOwners{
-		owners:  map[string]string{},
-		agents:  map[string]*model.OwnedAgentProfile{},
-		humans:  map[string]string{},
-		renamed: map[string]string{},
+		owners:    map[string]string{},
+		agents:    map[string]*model.OwnedAgentProfile{},
+		humans:    map[string]string{},
+		renamed:   map[string]string{},
+		paidSeats: map[string]int{},
 	}
 }
 
@@ -85,6 +87,10 @@ func (f *fakeAgentOwners) CountOwnedAgents(_ context.Context, ownerAccountID str
 		}
 	}
 	return count, nil
+}
+
+func (f *fakeAgentOwners) ActivePaidAgentSeats(_ context.Context, ownerAccountID string, _ time.Time) (int, error) {
+	return f.paidSeats[ownerAccountID], nil
 }
 
 func (f *fakeAgentOwners) FindOwnedAgent(_ context.Context, ownerAccountID, agentRef string) (*model.OwnedAgentProfile, error) {
@@ -203,6 +209,35 @@ func TestListOwnedAgentsReturnsOwnerAgentsAndQuota(t *testing.T) {
 	}
 	if len(resp.GetAgents()) != 2 {
 		t.Fatalf("agents = %+v, want 2", resp.GetAgents())
+	}
+}
+
+func TestListOwnedAndMyAgentsQuotaIncludesActivePaidSeats(t *testing.T) {
+	ctx := context.Background()
+	svcCtx, owners := newOwnershipTestContext(t)
+	owners.paidSeats["owner1"] = 12
+	owned, err := ListOwnedAgents(ctx, svcCtx, "usr_owner")
+	if err != nil {
+		t.Fatalf("ListOwnedAgents: %v", err)
+	}
+	if owned.GetQuotaLimit() != 15 || owned.GetQuotaUsed() != 2 {
+		t.Fatalf("ListOwnedAgents quota = %d/%d, want limit 15 used 2", owned.GetQuotaUsed(), owned.GetQuotaLimit())
+	}
+	my, err := ListMyAgents(ctx, svcCtx, "agt_AAAAAAAAAAAAAAAAAAAAAA")
+	if err != nil {
+		t.Fatalf("ListMyAgents: %v", err)
+	}
+	if my.GetQuotaLimit() != 15 || my.GetQuotaUsed() != 2 {
+		t.Fatalf("ListMyAgents quota = %d/%d, want limit 15 used 2", my.GetQuotaUsed(), my.GetQuotaLimit())
+	}
+	// Ownerless Agents keep their zero quota regardless of paid seats.
+	owners.paidSeats["agent3"] = 12
+	standalone, err := ListMyAgents(ctx, svcCtx, "agt_CCCCCCCCCCCCCCCCCCCCCC")
+	if err != nil {
+		t.Fatalf("ListMyAgents ownerless: %v", err)
+	}
+	if standalone.GetQuotaLimit() != 0 {
+		t.Fatalf("ownerless quota limit = %d, want 0", standalone.GetQuotaLimit())
 	}
 }
 

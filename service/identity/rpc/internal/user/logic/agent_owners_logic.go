@@ -41,10 +41,14 @@ func ListOwnedAgents(ctx context.Context, svcCtx *svc.ServiceContext, ownerRef s
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
+	limit, err := effectiveAgentOwnerQuota(ctx, svcCtx, ownerID)
+	if err != nil {
+		return nil, err
+	}
 	return &agentownersv1.ListOwnedAgentsResponse{
 		Agents:      ownedAgentsPB(agents, ""),
 		OwnerUserId: ownerPublicID,
-		QuotaLimit:  int32(agentOwnerQuota(svcCtx)),
+		QuotaLimit:  int32(limit),
 		QuotaUsed:   int32(used),
 	}, nil
 }
@@ -87,10 +91,14 @@ func ListMyAgents(ctx context.Context, svcCtx *svc.ServiceContext, agentRef stri
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
+	limit, err := effectiveAgentOwnerQuota(ctx, svcCtx, record.OwnerAccountID)
+	if err != nil {
+		return nil, err
+	}
 	return &agentownersv1.ListMyAgentsResponse{
 		Agents:      ownedAgentsPB(agents, record.AgentAccountID),
 		OwnerUserId: record.OwnerPublicID,
-		QuotaLimit:  int32(agentOwnerQuota(svcCtx)),
+		QuotaLimit:  int32(limit),
 		QuotaUsed:   int32(used),
 	}, nil
 }
@@ -399,6 +407,19 @@ func agentOwnerQuota(svcCtx *svc.ServiceContext) int {
 		return svcCtx.AgentOwnerFreeQuota
 	}
 	return defaultAgentOwnerFreeQuota
+}
+
+// effectiveAgentOwnerQuota adds the owner's active paid Agent seats (within
+// the entitlement time window) on top of the configured free quota.
+func effectiveAgentOwnerQuota(ctx context.Context, svcCtx *svc.ServiceContext, ownerAccountID string) (int, error) {
+	paid, err := svcCtx.AgentOwners.ActivePaidAgentSeats(ctx, ownerAccountID, time.Now().UTC())
+	if err != nil {
+		return 0, rpcerror.ToStatus(err)
+	}
+	if paid < 0 {
+		paid = 0
+	}
+	return agentOwnerQuota(svcCtx) + paid, nil
 }
 
 func ownedAgentsPB(agents []*model.OwnedAgentProfile, selfAccountID string) []*agentownersv1.OwnedAgent {

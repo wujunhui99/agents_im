@@ -116,6 +116,7 @@ func newFlowSvc(creds model.AuthCredentialsModel, evs model.AuthEmailVerificatio
 		Users:              users,
 		Credentials:        creds,
 		EmailVerifications: evs,
+		AgentSuspension:    &agentSuspensionStub{suspended: map[string]bool{}},
 	}
 }
 

@@ -23,6 +23,7 @@ func newEmailCodeLoginSvc(accounts *directoryStub, emailVerifications *stubEmail
 		Accounts:           accounts,
 		Credentials:        newStubCredentials(),
 		EmailVerifications: emailVerifications,
+		AgentSuspension:    &agentSuspensionStub{suspended: map[string]bool{}},
 		Mailer:             mailer,
 	}
 }

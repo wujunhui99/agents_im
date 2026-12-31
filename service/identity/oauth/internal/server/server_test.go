@@ -39,20 +39,27 @@ type fakeStore struct {
 	avatars     map[string]string
 	agentOwners map[string]string            // agent account id -> owner account id
 	bindings    map[string]map[string]string // owner account id -> client id -> agent account id
+	// Paid Agent seat entitlements and suspension state (migration 055).
+	entitlements   map[string]*store.AgentOwnerEntitlement // owner internal id -> row
+	agentCreated   map[string]time.Time                    // agent internal id -> agent_owners.created_at
+	agentSuspended map[string]*time.Time                   // agent internal id -> suspended_at
 }
 
 func newFakeStore() *fakeStore {
 	return &fakeStore{
-		clients:     map[string]*store.Client{},
-		credentials: map[string]*store.Credential{},
-		accounts:    map[string]*store.Account{},
-		codes:       map[string]*store.AuthorizationCode{},
-		tokens:      map[string]*store.Token{},
-		consents:    map[string]store.Consent{},
-		identities:  map[string]*store.Identity{},
-		avatars:     map[string]string{},
-		agentOwners: map[string]string{},
-		bindings:    map[string]map[string]string{},
+		clients:        map[string]*store.Client{},
+		credentials:    map[string]*store.Credential{},
+		accounts:       map[string]*store.Account{},
+		codes:          map[string]*store.AuthorizationCode{},
+		tokens:         map[string]*store.Token{},
+		consents:       map[string]store.Consent{},
+		identities:     map[string]*store.Identity{},
+		avatars:        map[string]string{},
+		agentOwners:    map[string]string{},
+		bindings:       map[string]map[string]string{},
+		entitlements:   map[string]*store.AgentOwnerEntitlement{},
+		agentCreated:   map[string]time.Time{},
+		agentSuspended: map[string]*time.Time{},
 	}
 }
 
@@ -245,7 +252,7 @@ func (f *fakeStore) agentsOwnedBy(ownerAccountID string) []store.Account {
 	return out
 }
 
-func (f *fakeStore) EnsureAgentAndSaveGrant(_ context.Context, human store.Account, clientID string, quota int, provision store.AgentProvision, code store.AuthorizationCode, consent store.Consent) (*store.Account, error) {
+func (f *fakeStore) EnsureAgentAndSaveGrant(_ context.Context, human store.Account, clientID string, freeQuota int, now time.Time, provision store.AgentProvision, code store.AuthorizationCode, consent store.Consent) (*store.Account, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	client := f.clients[clientID]
@@ -304,10 +311,7 @@ func (f *fakeStore) EnsureAgentAndSaveGrant(_ context.Context, human store.Accou
 			if provision.AccountID == "" || provision.PublicID == "" {
 				return nil, fmt.Errorf("agent provision ids are required")
 			}
-			limit := quota
-			if limit <= 0 {
-				limit = 3
-			}
+			limit := store.EffectiveAgentQuota(freeQuota, f.entitlements[human.AccountID], now)
 			owned := 0
 			for agentID, ownerID := range f.agentOwners {
 				if ownerID == human.AccountID {
@@ -327,12 +331,16 @@ func (f *fakeStore) EnsureAgentAndSaveGrant(_ context.Context, human store.Accou
 			}
 			f.accounts[created.AccountID] = &created
 			f.agentOwners[created.AccountID] = human.AccountID
+			f.agentCreated[created.AccountID] = now
 			agent = &created
 		}
 		if f.bindings[human.AccountID] == nil {
 			f.bindings[human.AccountID] = map[string]string{}
 		}
 		f.bindings[human.AccountID][clientID] = agent.AccountID
+	}
+	if f.agentOwners[agent.AccountID] != "" && f.agentSuspended[agent.AccountID] != nil {
+		return nil, store.ErrAgentSuspended
 	}
 	copied := *agent
 	code.AccountID = copied.AccountID
@@ -541,17 +549,18 @@ func newTestEnv(t *testing.T) *testEnv {
 	}
 
 	cfg := config.Config{
-		Name:            "oauth",
-		Host:            "127.0.0.1",
-		Port:            8089,
-		DataSource:      "postgres://test",
-		IssuerURL:       "https://issuer.example",
-		ResourceURL:     "https://mcp.example",
-		WebBaseURL:      "https://agtim.io",
-		AccessTokenTTL:  3600,
-		RefreshTokenTTL: 86400,
-		AuthCodeTTL:     300,
-		TokenAuth:       appconfig.JWTAuthConfig{AccessSecret: "test-secret", AccessExpire: 3600},
+		Name:                  "oauth",
+		Host:                  "127.0.0.1",
+		Port:                  8089,
+		DataSource:            "postgres://test",
+		IssuerURL:             "https://issuer.example",
+		ResourceURL:           "https://mcp.example",
+		WebBaseURL:            "https://agtim.io",
+		AccessTokenTTL:        3600,
+		RefreshTokenTTL:       86400,
+		AuthCodeTTL:           300,
+		TokenAuth:             appconfig.JWTAuthConfig{AccessSecret: "test-secret", AccessExpire: 3600},
+		IdentityInternalToken: testInternalToken,
 	}
 	tokens := token.NewHMACTokenManager(cfg.TokenAuth.AccessSecret, time.Hour)
 	humanToken, _, err := tokens.IssueForAccount(humanAccountID, humanPublicID, "agent@example.test", "human", "oauth-test", "127.0.0.1")

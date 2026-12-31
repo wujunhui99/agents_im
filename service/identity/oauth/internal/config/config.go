@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 
@@ -57,6 +58,12 @@ type Config struct {
 	// AgentOwnerFreeQuota is the maximum number of free owned Agent identities
 	// per human owner (default 3; AGENT_OWNER_FREE_QUOTA env wins when set).
 	AgentOwnerFreeQuota int `json:",optional"`
+
+	// IdentityInternalToken is the bearer secret for the internal identity
+	// entitlement API (POST/GET /internal/entitlements/agents). It is distinct
+	// from the JWT signing secret and reads from IDENTITY_INTERNAL_TOKEN when
+	// not set explicitly. Empty means the internal endpoints fail with 503.
+	IdentityInternalToken string `json:",optional"`
 
 	// TokenAuth carries the shared HS256 JWT secret used by login tokens and
 	// OAuth access tokens. AccessExpire is the human login-token TTL.
@@ -164,6 +171,10 @@ func (c Config) Normalize() Config {
 	} else {
 		// Validate reports the invalid env value at startup.
 		c.AgentOwnerFreeQuota = 0
+	}
+	c.IdentityInternalToken = strings.TrimSpace(c.IdentityInternalToken)
+	if c.IdentityInternalToken == "" {
+		c.IdentityInternalToken = strings.TrimSpace(os.Getenv("IDENTITY_INTERNAL_TOKEN"))
 	}
 	c.Google = c.Google.normalize()
 	c.GitHub = c.GitHub.normalize()
