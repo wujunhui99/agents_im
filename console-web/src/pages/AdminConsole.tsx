@@ -7,6 +7,7 @@ import {
   type AdminConversationMessagesResponse,
   type AdminConfigMapDetail,
   type AdminConfigMapSummary,
+  type AdminDailyNewHumanUsers,
   type AdminDashboard,
   type AdminFeedback,
   type AdminSecretDetail,
@@ -675,6 +676,7 @@ function renderDashboard(
     { label: t('admin.metrics.conversations'), value: formatCount(dashboard.totals.conversations), icon: MessageSquareText },
     { label: t('admin.metrics.messages'), value: formatCount(dashboard.totals.messages), icon: Database },
   ];
+  const dailyNewHumanUsers = dashboard.dailyNewHumanUsers ?? [];
 
   return (
     <div className="admin-page">
@@ -693,6 +695,7 @@ function renderDashboard(
           );
         })}
       </section>
+      <DailyNewHumanUsersChart points={dailyNewHumanUsers} t={t} />
       <section className="admin-dashboard-recent">
         <h3>{t('admin.recent.title')}</h3>
         {dashboard.recentConversations.length === 0 ? (
@@ -715,6 +718,83 @@ function renderDashboard(
         )}
       </section>
     </div>
+  );
+}
+
+const DASHBOARD_DAILY_RANGES = [7, 14, 30] as const;
+type DashboardDailyRange = (typeof DASHBOARD_DAILY_RANGES)[number];
+
+function DailyNewHumanUsersChart({ points, t }: { points: AdminDailyNewHumanUsers[]; t: TFunction }) {
+  const [range, setRange] = useState<DashboardDailyRange>(14);
+  const visiblePoints = points.slice(-range);
+  const todayCount = visiblePoints[visiblePoints.length - 1]?.count ?? 0;
+  const rangeTotal = visiblePoints.reduce((sum, point) => sum + point.count, 0);
+  const maxCount = visiblePoints.reduce((max, point) => Math.max(max, point.count), 0);
+  const labelEvery = range === 7 ? 1 : range === 14 ? 2 : 5;
+
+  return (
+    <section className="admin-dashboard-daily" aria-labelledby="admin-daily-title">
+      <div className="admin-dashboard-daily-header">
+        <div>
+          <h3 id="admin-daily-title">{t('admin.daily.title')}</h3>
+          <p className="admin-daily-subtitle">{t('admin.daily.subtitle')}</p>
+        </div>
+        <div className="admin-daily-controls">
+          <dl className="admin-daily-summary">
+            <div>
+              <dt>{t('admin.daily.today')}</dt>
+              <dd>{formatCount(todayCount)}</dd>
+            </div>
+            <div>
+              <dt>{t('admin.daily.rangeTotal')}</dt>
+              <dd>{formatCount(rangeTotal)}</dd>
+            </div>
+          </dl>
+          <div className="admin-daily-ranges" role="group" aria-label={t('admin.daily.rangeAria')}>
+            {DASHBOARD_DAILY_RANGES.map((days) => (
+              <button
+                type="button"
+                key={days}
+                className="admin-daily-range"
+                aria-pressed={range === days}
+                onClick={() => setRange(days)}
+              >
+                {t(`admin.daily.range${days}`)}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      {visiblePoints.length === 0 ? (
+        <p className="admin-empty">{t('admin.daily.empty')}</p>
+      ) : (
+        <ol className="admin-daily-bars" aria-label={t('admin.daily.chartAria')}>
+          {visiblePoints.map((point, index) => {
+            const height = maxCount === 0 || point.count === 0 ? 0 : Math.max(6, Math.round((point.count / maxCount) * 100));
+            const showDate = index % labelEvery === 0 || index === visiblePoints.length - 1;
+            return (
+              <li
+                key={point.date}
+                className="admin-daily-bar"
+                role="img"
+                title={`${point.date}: ${formatCount(point.count)}`}
+                aria-label={t('admin.daily.barAria', { date: point.date, count: formatCount(point.count) })}
+              >
+                <span className="admin-daily-bar-value" aria-hidden="true">
+                  {point.count > 0 ? formatCount(point.count) : ''}
+                </span>
+                <span className="admin-daily-bar-track" aria-hidden="true">
+                  <span className="admin-daily-bar-fill" style={{ height: `${height}%` }} />
+                </span>
+                <span className="admin-daily-bar-date" aria-hidden="true">
+                  {showDate ? point.date.slice(5) : ''}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
   );
 }
 

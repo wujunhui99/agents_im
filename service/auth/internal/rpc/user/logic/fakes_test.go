@@ -200,6 +200,40 @@ func (m *fakeAccountsModel) CountAccounts(_ context.Context) (int64, error) {
 	return int64(len(m.store.byID)), nil
 }
 
+func (m *fakeAccountsModel) CountHumanAccounts(_ context.Context) (int64, error) {
+	var count int64
+	for _, rec := range m.store.byID {
+		if sharemodel.AccountKindForDB(rec.AccountType) == sharemodel.AccountKindHuman {
+			count++
+		}
+	}
+	return count, nil
+}
+
+// ListDailyNewHumanAccounts 复刻 SQL：按 Asia/Shanghai 自然日聚合 human 新增，连续补零。
+func (m *fakeAccountsModel) ListDailyNewHumanAccounts(_ context.Context, days int) ([]model.DailyNewHumanAccounts, error) {
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().In(loc)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	start := today.AddDate(0, 0, -(days - 1))
+	counts := map[string]int64{}
+	for _, rec := range m.store.byID {
+		if sharemodel.AccountKindForDB(rec.AccountType) != sharemodel.AccountKindHuman || rec.AccountCreatedAt.IsZero() {
+			continue
+		}
+		counts[rec.AccountCreatedAt.In(loc).Format("2006-01-02")]++
+	}
+	out := make([]model.DailyNewHumanAccounts, 0, days)
+	for i := 0; i < days; i++ {
+		date := start.AddDate(0, 0, i).Format("2006-01-02")
+		out = append(out, model.DailyNewHumanAccounts{Date: date, AccountCount: counts[date]})
+	}
+	return out, nil
+}
+
 // gen accountsModel methods unused by Logic unit tests.
 func (m *fakeAccountsModel) FindOne(context.Context, string) (*model.Accounts, error) {
 	panic("fakeAccountsModel.FindOne: unused")

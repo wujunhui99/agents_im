@@ -6,6 +6,12 @@ export type AdminDashboardTotals = {
   messages: number;
 };
 
+export type AdminDailyNewHumanUsers = {
+  /** Calendar day in Asia/Shanghai, YYYY-MM-DD. */
+  date: string;
+  count: number;
+};
+
 export type AdminMessage = {
   serverMsgId: string;
   clientMsgId: string;
@@ -63,6 +69,7 @@ export type AdminFriend = {
 
 export type AdminDashboard = {
   totals: AdminDashboardTotals;
+  dailyNewHumanUsers: AdminDailyNewHumanUsers[];
   recentConversations: AdminConversation[];
 };
 

@@ -19,9 +19,9 @@ Grafana/Loki/Tempo/Langfuse 路由的 Observability 菜单。
 
 | 功能 | 处理 | 理由 / 数据来源 |
 | --- | --- | --- |
-| Dashboard（用户/会话/消息总量 + 最近会话） | **保留** | `admin.v1.Admin/GetDashboard` → user-rpc `CountAccounts` + messages `AdminGetMessageStats` / `AdminListRecentConversations`，全部有数据源 |
+| Dashboard（human 用户/会话/消息总量 + 每日新增 human 用户 + 最近会话） | **保留** | `admin.v1.Admin/GetDashboard` → auth `GetAccountStats`（human = `account_type <> 2`，Agent 归属于 human 不单独计数）+ messages `AdminGetMessageStats` / `AdminListRecentConversations`，全部有数据源 |
 | Conversation Inspector（按 conversation id 看消息） | **保留并修复** | `admin.v1.Admin/GetConversationMessages` → messages `AdminGetConversationMessages`；原先 ingress 缺 `/admin/conversations`，生产实际 404，本次补齐 |
-| Users（搜索/详情/好友/会话 + 创建测试账号） | **保留并对齐** | user-rpc `SearchAccounts` / `GetUserByID` / friends-rpc `ListFriends` / messages `GetConversationsSeqState`；搜索已支持 email 与 `hum_` |
+| Users（搜索/详情/好友/会话 + 创建测试账号） | **保留并对齐** | auth `SearchAccounts` / `GetUserByID` / social `ListFriends` / messages `GetConversationsSeqState`；搜索已支持 email 与 `hum_` |
 | Feedback（列表 / 详情 / 状态与备注 / 图片） | **保留** | admin 自有 `feedback` 表（`feedbackstore`，goctl model）；用户侧 `POST /api/feedback` 仍在用，不能删 |
 | Task Reports（UI + `/api/admin/task-reports` + admin `ListTaskReports` / `UpsertTaskReport` + `task_reports` model） | **删除** | agent 时代（Hermes/Codex）任务报告采集已停止，无写入方；ui 无数据来源，属"看起来能用但后端没数据"的入口 |
 | Observability（Logs/Traces/Metrics/Langfuse 快捷入口） | **删除** | `deploy/k8s/observability-logs.yaml` 明确说明 Grafana/metrics/tracing/langfuse 已从 kustomization 移除；`/observability/*` ingress 不存在，四个链接全是死链接 |
@@ -104,7 +104,8 @@ admin 的 proto 由独立契约仓（`agents_im_protocol`）定义，`ListTaskRe
 
 | UI | RPC / 表 |
 | --- | --- |
-| Dashboard totals | user-rpc `CountAccounts`；messages `AdminGetMessageStats` |
+| Dashboard totals | auth `GetAccountStats`（human_total，排除 Agent）；messages `AdminGetMessageStats` |
+| Daily new human users | auth `GetAccountStats`（Asia/Shanghai 自然日，最近 30 天连续补零） |
 | Recent conversations | messages `AdminListRecentConversations`（public conversation id + public message refs） |
 | Conversation messages | messages `AdminGetConversationMessages`（无成员裁剪 + public 投影） |
 | User search/detail | user-rpc `SearchAccounts` / `GetUserByID` |

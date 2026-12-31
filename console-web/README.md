@@ -42,12 +42,18 @@ npm run build      # dist/ with SPA entry index.html
 
 | View | Path (console origin) |
 | --- | --- |
-| Dashboard | `/` (and `/admin`) |
+| Dashboard (human totals + daily new human users, 7/14/30-day chart) | `/` (and `/admin`) |
 | Conversation inspector | `/admin/conversation` (dashboard nav) |
 | Users browser / test account | `/admin/users` (nav) |
 | Agent Mail | `/admin/mail` or `/mail` |
 | Feedback | `/admin/feedback` or `/feedback` |
 | ConfigMaps / Secrets viewer | `/admin/config` or `/config` |
+
+The dashboard counts humans only (`account_type <> 2`): Agent accounts belong to
+their human owner and are not counted separately. Its daily new-user chart uses
+Asia/Shanghai calendar days, receives the last 30 zero-filled days from
+`GET /admin/dashboard` as `dailyNewHumanUsers`, and switches between 7/14/30 days
+client-side.
 
 Admin API modules live under `src/api/` (`admin.ts`, `agents.ts` mail calls, `media.ts`
 attachment URLs) and are wired to the console session token. Existing AdminConsole behavior

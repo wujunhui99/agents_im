@@ -18,8 +18,17 @@ var (
 func adminDashboardData(data *adminpb.DashboardResponse) types.AdminDashboardData {
 	return types.AdminDashboardData{
 		Totals:              adminDashboardTotals(data.GetTotals()),
+		DailyNewHumanUsers:  adminDailyNewHumanUsers(data.GetDailyNewHumanUsers()),
 		RecentConversations: adminConversations(data.GetRecentConversations()),
 	}
+}
+
+func adminDailyNewHumanUsers(days []*adminpb.DailyNewHumanUsers) []types.AdminDailyNewHumanUsers {
+	out := make([]types.AdminDailyNewHumanUsers, 0, len(days))
+	for _, day := range days {
+		out = append(out, types.AdminDailyNewHumanUsers{Date: day.GetDate(), Count: day.GetCount()})
+	}
+	return out
 }
 
 func adminDashboardTotals(t *adminpb.AdminDashboardTotals) types.AdminDashboardTotals {
