@@ -96,11 +96,16 @@ puts message bodies in the resource-update payload.
 ## Agent mailbox (inbound only)
 
 The mailbox is a separate bounded context (`service/mailbox`); this gateway is
-only its MCP and REST adapter. Each Agent starts with a base free quota of 3
-mailboxes (`quota.base_quantity`): at most one free mailbox on each of
+only its MCP and REST adapter and the mailbox service remains the single quota
+authority. Free allocation is a user-level pool for owned Agents (issue #740):
+a human owner gets at most 3 free mailboxes total across their owned Agents, at
+most one free mailbox per owned Agent, and at most one free mailbox on each of
 `agtsi.xyz`, `agenticim.xyz` and `agtrsi.xyz`; `agtim.io` and additional
-mailboxes on the same suffix require purchased capacity. Grants add generic
-time-bounded capacity. Mailbox addresses use the mailbox service's default
+mailboxes beyond the pool require purchased capacity. New owned Agents freeze
+`quota.base_quantity = 1`; existing mailboxes and grandfathered old base
+quantities stay active. Ownerless/standalone Agents keep the legacy per-Agent
+rule (base 3, one free mailbox per free suffix). Grants stay per Agent and add
+generic time-bounded capacity. Mailbox addresses use the mailbox service's default
 domain unless a claim passes `domain`. `list_mailbox_domains` returns the
 claimable suffixes and the default domain. The Agent is always derived from the
 OAuth access token; no mail tool or REST request accepts an `agent_id`.
@@ -112,7 +117,9 @@ OAuth access token; no mail tool or REST request accepts an `agent_id`.
   default when omitted. Returns
   `{"mailbox":{...},"quota":{...}}` with the actual address. Repeating the same
   claim returns the existing mailbox; a taken prefix is `ALREADY_EXISTS`
-  (`field=prefix`); exhausted capacity is `QUOTA_EXCEEDED`.
+  (`field=prefix`); exhausted capacity is `QUOTA_EXCEEDED` (`field=domain`
+  when the suffix cannot use the free pool, `field=prefix` when the
+  Agent/owner free pool or overall capacity is exhausted).
 - `list_mailbox_domains()` — claimable mailbox suffixes in configured order plus
   the default, as `{"domains":[...],"default_domain":"..."}`.
 - `get_mailbox(mailbox_id?)` — one mailbox as `{"mailbox":{...}}`. Omit

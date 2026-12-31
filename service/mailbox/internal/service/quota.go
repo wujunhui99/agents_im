@@ -5,10 +5,21 @@ import (
 	"time"
 )
 
-// freeEligibleDomains are the mailbox suffixes where the Agent's base free
-// quota grants one free mailbox each (at most one per suffix). agtim.io is
+// freeEligibleDomains are the mailbox suffixes where the free pool can place a
+// free mailbox (at most one per suffix across a human owner's owned Agents;
+// ownerless Agents keep the legacy per-Agent one-per-suffix rule). agtim.io is
 // intentionally absent: every mailbox there requires purchased capacity.
 var freeEligibleDomains = []string{"agtsi.xyz", "agenticim.xyz", "agtrsi.xyz"}
+
+const (
+	// ownedAgentFreeQuota is the permanent free mailbox allocation of a new
+	// owned Agent: at most one free mailbox per owned Agent.
+	ownedAgentFreeQuota = 1
+	// ownerFreePoolLimit is the total number of free mailboxes a human owner
+	// may have across all of their owned Agents: at most 3 (= one per free
+	// suffix, matching the 3 owned-Agent free quota of P0).
+	ownerFreePoolLimit = 3
+)
 
 // isFreeEligibleDomain reports whether domain can earn a free mailbox slot.
 func isFreeEligibleDomain(domain string) bool {
@@ -21,9 +32,10 @@ func isFreeEligibleDomain(domain string) bool {
 	return false
 }
 
-// freeSlotsUsed counts how many of the Agent's base free slots are already
-// earned by existing mailboxes: at most one mailbox per free-eligible suffix,
-// capped by baseQuantity. Remaining mailboxes consume purchased capacity.
+// freeSlotsUsed counts how many of an ownerless legacy Agent's base free slots
+// are already earned by existing mailboxes: at most one mailbox per
+// free-eligible suffix, capped by baseQuantity. It preserves the pre-#740
+// ownerless behavior exactly.
 func freeSlotsUsed(baseQuantity int, mailboxes []Mailbox) int {
 	if baseQuantity <= 0 {
 		return 0
@@ -52,22 +64,52 @@ func suffixAlreadyClaimed(domain string, mailboxes []Mailbox) bool {
 	return false
 }
 
+// freeMailboxCount counts persisted free-pool allocations (mailboxes.is_free)
+// in the given set. status/capacity are never derived from this flag; it only
+// decides which future claims may consume a free slot.
+func freeMailboxCount(mailboxes []Mailbox) int {
+	count := 0
+	for _, mailbox := range mailboxes {
+		if mailbox.IsFree {
+			count++
+		}
+	}
+	return count
+}
+
+// ownerFreeSuffixUsed reports whether any free mailbox across the owner's
+// owned Agents already consumes the free slot on domain.
+func ownerFreeSuffixUsed(domain string, ownerMailboxes []Mailbox) bool {
+	domain = NormalizeDomain(domain)
+	for _, mailbox := range ownerMailboxes {
+		if mailbox.IsFree && NormalizeDomain(mailbox.Domain) == domain {
+			return true
+		}
+	}
+	return false
+}
+
 type claimQuotaDecision int
 
 const (
-	claimQuotaAllowed claimQuotaDecision = iota
+	claimQuotaAllowedFree claimQuotaDecision = iota
+	claimQuotaAllowedPaid
 	claimQuotaExceeded
 	claimQuotaDomainNotFree
 	claimQuotaSuffixUsed
+	claimQuotaAgentFreeUsed
+	claimQuotaOwnerPoolExhausted
 )
 
-// checkClaimQuota decides whether a new mailbox in domain fits the Agent's
-// quota. Free slots are earned only by the first mailbox on each free-eligible
-// suffix, up to baseQuantity. A new mailbox that does not earn a free slot
-// (agtim.io, a duplicate suffix, or once the free slots are exhausted) needs an
-// unused purchased slot. Total capacity remains baseQuantity + active grants;
-// existing mailboxes are never invalidated by this check.
-func checkClaimQuota(baseQuantity int, grants []QuotaGrant, mailboxes []Mailbox, domain string, now time.Time) claimQuotaDecision {
+func (d claimQuotaDecision) allowed() bool {
+	return d == claimQuotaAllowedFree || d == claimQuotaAllowedPaid
+}
+
+// checkLegacyClaimQuota preserves the pre-#740 per-Agent rule for
+// ownerless/standalone Agents (no agent_owners row). Free slots are earned by
+// the first mailbox on each free-eligible suffix, up to baseQuantity. A new
+// mailbox that does not earn a free slot needs an unused purchased slot.
+func checkLegacyClaimQuota(baseQuantity int, grants []QuotaGrant, mailboxes []Mailbox, domain string, now time.Time) claimQuotaDecision {
 	purchased := activeGrantQuantity(grants, now)
 	freeUsed := freeSlotsUsed(baseQuantity, mailboxes)
 	paidUsed := len(mailboxes) - freeUsed
@@ -79,12 +121,12 @@ func checkClaimQuota(baseQuantity int, grants []QuotaGrant, mailboxes []Mailbox,
 
 	if freeEligible && !suffixUsed && freeUsed < baseQuantity {
 		if len(mailboxes) < baseQuantity+purchased {
-			return claimQuotaAllowed
+			return claimQuotaAllowedFree
 		}
 		return claimQuotaExceeded
 	}
 	if paidUsed < purchased {
-		return claimQuotaAllowed
+		return claimQuotaAllowedPaid
 	}
 	if !freeEligible {
 		return claimQuotaDomainNotFree
@@ -95,15 +137,82 @@ func checkClaimQuota(baseQuantity int, grants []QuotaGrant, mailboxes []Mailbox,
 	return claimQuotaExceeded
 }
 
+// checkOwnedClaimQuota enforces option A for owned Agents: at most one free
+// mailbox per owned Agent, at most one free mailbox per free-eligible suffix
+// across every Agent owned by the same human, and at most 3 free mailboxes in
+// total for the owner. Existing mailboxes are grandfathered: their is_free
+// allocation counts against these limits, but their stored base_quantity and
+// derived status are untouched. Anything beyond the free pool requires an
+// unused active purchased grant on the claiming Agent.
+func checkOwnedClaimQuota(baseQuantity int, grants []QuotaGrant, agentMailboxes, ownerMailboxes []Mailbox, domain string, now time.Time) claimQuotaDecision {
+	purchased := activeGrantQuantity(grants, now)
+	agentFree := freeMailboxCount(agentMailboxes)
+	paidUsed := 0
+	if baseQuantity > ownedAgentFreeQuota {
+		// Grandfathered owned Agents keep their old stored base_quantity (for
+		// example 3 after migration 048). That stored capacity covers their
+		// old mailboxes first (including legacy/paid-domain rows that were
+		// active under the old rule), so only mailboxes beyond it consume new
+		// purchased grants. New free claims are still governed by the user-level
+		// pool below.
+		paidUsed = len(agentMailboxes) - baseQuantity
+	} else {
+		// A new owned Agent has base_quantity 1: its one free mailbox (if any)
+		// uses the base slot, and every non-free mailbox must be backed by an
+		// unused purchased grant.
+		freeForCapacity := agentFree
+		if freeForCapacity > baseQuantity {
+			freeForCapacity = baseQuantity
+		}
+		if freeForCapacity < 0 {
+			freeForCapacity = 0
+		}
+		paidUsed = len(agentMailboxes) - freeForCapacity
+	}
+	if paidUsed < 0 {
+		paidUsed = 0
+	}
+	ownerFree := freeMailboxCount(ownerMailboxes)
+	freeEligible := isFreeEligibleDomain(domain)
+	suffixUsed := ownerFreeSuffixUsed(domain, ownerMailboxes)
+
+	if freeEligible && agentFree == 0 && !suffixUsed && ownerFree < ownerFreePoolLimit {
+		if len(agentMailboxes) < baseQuantity+purchased {
+			return claimQuotaAllowedFree
+		}
+		return claimQuotaExceeded
+	}
+	if paidUsed < purchased {
+		return claimQuotaAllowedPaid
+	}
+	if !freeEligible {
+		return claimQuotaDomainNotFree
+	}
+	if suffixUsed {
+		return claimQuotaSuffixUsed
+	}
+	if agentFree > 0 {
+		return claimQuotaAgentFreeUsed
+	}
+	if ownerFree >= ownerFreePoolLimit {
+		return claimQuotaOwnerPoolExhausted
+	}
+	return claimQuotaExceeded
+}
+
 // claimQuotaError maps a denied claim decision to the stable API error. The
 // field names what the caller can change: prefix for overall capacity, domain
 // for a suffix that cannot earn a free slot.
 func claimQuotaError(decision claimQuotaDecision, domain string) error {
 	switch decision {
 	case claimQuotaDomainNotFree:
-		return quotaExceeded("domain", fmt.Sprintf("domain %s is not eligible for the free mailbox quota (one free mailbox each on agtsi.xyz, agenticim.xyz and agtrsi.xyz); purchase additional mailbox capacity", domain))
+		return quotaExceeded("domain", fmt.Sprintf("domain %s is not eligible for the free mailbox quota (one free mailbox per owned agent and one on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz across the owner's agents); purchase additional mailbox capacity", domain))
 	case claimQuotaSuffixUsed:
-		return quotaExceeded("domain", fmt.Sprintf("the free mailbox quota for %s is already used (one free mailbox each on agtsi.xyz, agenticim.xyz and agtrsi.xyz); purchase additional mailbox capacity or claim a mailbox on another free suffix", domain))
+		return quotaExceeded("domain", fmt.Sprintf("the free mailbox quota for %s is already used (at most one free mailbox on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz across the owner's owned agents); purchase additional mailbox capacity or claim a mailbox on another free suffix", domain))
+	case claimQuotaAgentFreeUsed:
+		return quotaExceeded("prefix", "this agent has already used its free mailbox (at most one free mailbox per owned agent); purchase additional mailbox capacity or claim a mailbox from another owned agent")
+	case claimQuotaOwnerPoolExhausted:
+		return quotaExceeded("prefix", "the free mailbox pool for this owner is already used (at most 3 free mailboxes total across owned agents); purchase additional mailbox capacity")
 	default:
 		return quotaExceeded("prefix", "mailbox quota exceeded; purchase additional mailbox capacity or use an existing mailbox")
 	}

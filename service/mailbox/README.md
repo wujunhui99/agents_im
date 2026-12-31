@@ -2,11 +2,17 @@
 
 Independent, inbound-only mailbox bounded context for Agents. It is a standard
 Go `net/http` service backed by PostgreSQL (`pgx/v5`), listens on `:8091` by
-default, and owns only the `mail` schema. Inbound mail arrives through a signed
-Cloudflare Email Worker webhook. An Agent can own several mailboxes, has a
-permanent per-suffix free quota (one free mailbox each on `agtsi.xyz`,
-`agenticim.xyz` and `agtrsi.xyz` by default; `agtim.io` and extra mailboxes on
-an already-used suffix require purchased capacity), can receive paid capacity
+default, and owns only the `mail` schema; it reads the identity-owned
+`public.accounts` and `public.agent_owners` tables read-only to resolve Agent
+ownership (see "Owner lookup" below). Inbound mail arrives through a signed
+Cloudflare Email Worker webhook. An Agent can own several mailboxes. Free
+mailboxes follow the user-level free pool for owned Agents (issue #740): a
+human owner gets at most 3 free mailboxes total across their owned Agents, at
+most one free mailbox per owned Agent, and at most one free mailbox on each of
+`agtsi.xyz`, `agenticim.xyz` and `agtrsi.xyz`; `agtim.io` and any mailbox
+beyond the free pool require purchased capacity. Ownerless/standalone Agents
+(no `agent_owners` row) keep the legacy per-Agent rule (base free slots, one
+per free suffix). An Agent can receive paid capacity
 through payment-service grants, lists each mailbox's inbox and reads messages.
 `agtsi.xyz` is an inbound-only claimable suffix like the other domains; there
 is no outbound SMTP/sending path. A mailbox can optionally be
@@ -38,7 +44,7 @@ mailbox resolved from the authenticated Agent.
 | `MAILBOX_DOMAIN` | `agtim.xyz` | Legacy/default mailbox domain. Lowercased; one trailing root dot is stripped. |
 | `MAILBOX_ALLOWED_DOMAINS` | unset → only `MAILBOX_DOMAIN` | Optional CSV of domains allowed for **new** claims. Each entry is lowercased, trailing root dot stripped and validated; duplicates and empty CSV segments are ignored. |
 | `MAILBOX_DEFAULT_DOMAIN` | unset → `MAILBOX_DOMAIN` | Domain used when a claim omits `domain`. Must be in the allowed list. |
-| `MAILBOX_FREE_QUOTA` | `3` | Permanent free mailbox base quantity fixed into a new Agent's `quota_subjects` row on its first claim/grant. Free slots are earned per suffix: at most one free mailbox on each of `agtsi.xyz`, `agenticim.xyz` and `agtrsi.xyz`; `agtim.io` and duplicate same-suffix mailboxes require purchased capacity. Positive integer. |
+| `MAILBOX_FREE_QUOTA` | `3` | Legacy per-Agent free mailbox base for **ownerless/standalone** Agents, fixed into a new ownerless Agent's `quota_subjects` row on its first claim/grant (one free mailbox on each free suffix up to this base). Owned Agents in `agent_owners` use the confirmed option A pool: base `1` per new owned Agent, at most 3 free mailboxes total per owner, one per owned Agent and one per free suffix; `agtim.io` is always paid. Positive integer. |
 | `MAILBOX_INTERNAL_TOKEN` | required | Bearer token for Agent-scoped internal APIs. Never logged. |
 | `MAILBOX_INBOUND_SECRET` | required | HMAC-SHA256 secret for `/internal/inbound`. Never logged. |
 | `MAILBOX_GRANT_TOKEN` | required | Separate bearer token for `POST /internal/grants`. Must be distinct from `MAILBOX_INTERNAL_TOKEN`. Never logged. |
@@ -49,11 +55,15 @@ default domain outside the allowed list, a reused grant/internal token, or an
 invalid free quota/raw limit fail startup and name the offending variable
 without echoing secret values. The connection pool is bounded (max 10, min 2
 connections). The database must have migrations `044_mailbox.sql`,
-`045_mailboxes_quota.sql`, `047_mailbox_organizations.sql` and
-`048_mailbox_free_quota_three.sql` applied; the service does not run migrations
+`045_mailboxes_quota.sql`, `047_mailbox_organizations.sql`,
+`048_mailbox_free_quota_three.sql`, `049_agent_ownership.sql` and
+`051_mailbox_user_free_pool.sql` applied; the service does not run migrations
 itself. If migrations run as a different role from the service, grant the runtime role
 `USAGE` on schema `mail` and `SELECT`/`INSERT`/`UPDATE` on `mailboxes`,
-`mail_messages`, `quota_subjects` and `quota_grants`.
+`mail_messages`, `quota_subjects` and `quota_grants`, plus read-only
+`USAGE` on schema `public` and `SELECT` on `public.accounts` and
+`public.agent_owners` for owner resolution. Missing read access to those
+identity tables fails claims/grants visibly (no fallback to the legacy rule).
 
 Example production-style domain configuration:
 
@@ -70,27 +80,66 @@ the allowed list. Inbound delivery never checks the allowed list (it resolves
 the exact full address in the database), so removing a domain from the allowed
 list stops new claims without dropping mail for existing addresses.
 
+## Owner lookup
+
+The mailbox service is the single quota authority for both the existing MCP
+gateway at `https://agtim.io/mcp` and any future dedicated mail MCP entry point;
+no entry point may bypass it. To enforce the user-level free pool it resolves
+the calling Agent's owner read-only from P0's `agent_owners` table
+(migration 049) joined through `accounts.public_id`/`account_id` where
+`account_type = 2`. This is a read-only projection only: the service never
+writes, copies or synchronizes ownership state into the `mail` schema. An
+Agent with no `agent_owners` row is ownerless/standalone and uses the legacy
+per-Agent rule. A claim transaction for an owned Agent takes a
+transaction-scoped advisory lock keyed by the owner account id, so concurrent
+claims from different owned Agents of the same human are serialized while
+claims from unrelated owners are not.
+
 ## Business rules
 
-- Every Agent has a base free quota of 3 mailbox slots by default (permanent,
-  stored in `quota_subjects.base_quantity`). Free slots are per suffix: at most
-  one free mailbox on each of `agtsi.xyz`, `agenticim.xyz` and `agtrsi.xyz`,
-  up to the base quota. `agtim.io` is **not** free and always requires purchased
-  capacity; a second (or later) mailbox on any suffix also requires purchased
-  capacity. Purchased grants are generic capacity, not bound to a suffix: they
-  can cover `agtim.io`, duplicate same-suffix mailboxes, or any other extra
-  mailbox. The default behaviour does **not** create a mailbox; it only
-  provisions the free slots.
+- **Free pool for owned Agents (issue #740, option A):** a human owner gets at
+  most **3 free mailboxes total** across their owned Agents, at most **1 free
+  mailbox per owned Agent**, and at most **1 free mailbox per free suffix**
+  (`agtsi.xyz`, `agenticim.xyz`, `agtrsi.xyz`) across all of the owner's owned
+  Agents. `agtim.io` is **not** free and always requires purchased capacity.
+  The 3-owned-Agent count quota and its concurrency enforcement belong to
+  identity P0 and are independent of the mailbox quota. A new owned Agent
+  freezes `quota_subjects.base_quantity = 1`; its first eligible free claim uses
+  that base slot and any further mailbox needs an unused active purchased grant
+  on that Agent. "Mailbox" means the Agent Mail address (`prefix@domain`), not
+  the Agent account login email. Claiming remains manual through the existing
+  flow; this service does not auto-provision a mailbox for a new Agent.
+- **Ownerless/standalone Agents:** Agents without an `agent_owners` row keep
+  the legacy #727 rule documented before #740: base free quota
+  `MAILBOX_FREE_QUOTA` (default 3) permanent slots in
+  `quota_subjects.base_quantity`, one free mailbox per free suffix up to the
+  base, `agtim.io` paid-only, duplicate same-suffix mailboxes paid. The
+  owner-level pool does not apply to them.
+- **Paid capacity stays per Agent.** Grants are generic time-bounded capacity
+  owned by one Agent, not bound to a suffix: one Agent may have several
+  mailboxes if paid, and a grant can cover `agtim.io`, duplicate same-suffix
+  mailboxes, or any extra mailbox. Existing free/paid grant semantics are
+  unchanged. The default behaviour does **not** create a mailbox; it only
+  provisions free eligibility.
 - **Grandfathering and migration:** migration `048_mailbox_free_quota_three.sql`
-  upgrades existing `quota_subjects` rows frozen at the historical base quantity
-  of 2 to 3. Existing mailboxes (including `agtim.io` mailboxes and duplicate
-  same-suffix mailboxes created under the old generic allowance) are never
-  deleted, rewritten or downgraded: their addresses stay reserved and their
-  derived status still follows the retention order against `service_capacity =
-  base_quantity + active grants`, so previously active mailboxes stay active.
-  Re-claiming an existing address stays idempotent and consumes no capacity.
-  Only **new** claims on `agtim.io` or on a suffix that already has a mailbox
-  require purchased capacity when no free slot applies.
+  upgraded existing `quota_subjects` rows frozen at the historical base 2 to 3.
+  Migration `051_mailbox_user_free_pool.sql` adds
+  `mail.mailboxes.is_free` and backfills existing rows deterministically: for
+  each Agent, the oldest mailbox on each free-eligible suffix (capped by that
+  Agent's stored `base_quantity`, fallback 3) is marked free; all other
+  existing rows are marked paid. Existing mailboxes (including `agtim.io`,
+  legacy-domain, duplicate same-suffix or multi-free-suffix mailboxes) are
+  never deleted, rewritten or downgraded, and existing `quota_subjects` rows
+  keep their stored `base_quantity` (for example 3). Their derived status
+  still follows the retention order against `service_capacity = base_quantity +
+  active grants`, so previously active mailboxes stay active. Re-claiming an
+  existing address stays idempotent and consumes no capacity. Unused old free
+  eligibility does **not** grant new free claims: any new free claim must
+  satisfy the owner-level rule (Agent has no free mailbox yet, suffix unused by
+  the owner's free mailboxes, owner free total < 3); otherwise it requires an
+  unused active purchased grant. Grandfathered owned Agents with a stored
+  base_quantity above 1 count only mailboxes beyond that stored base against
+  purchased grants, preserving their old capacity.
 - All claimable domains, including `agtsi.xyz`, are inbound-only for receiving
   mail; there is no outbound SMTP or send API.
 - An Agent may own several mailboxes. Full addresses (`prefix@domain`) are
@@ -108,10 +157,12 @@ list stops new claims without dropping mail for existing addresses.
   - `used_quantity` = all mailboxes owned by the Agent (including read-only)
 - `available_quantity = max(0, claim_capacity - used)`
   - `over_quota = max(0, used - service_capacity)`
-- `available_quantity` is total remaining capacity; per-suffix free eligibility
-  is enforced at claim time (for example, with one free mailbox used an Agent
-  can still claim the other free suffixes, but a second mailbox on the same
-  suffix or any `agtim.io` mailbox requires a purchased slot).
+- `available_quantity` is total remaining capacity. Free-pool/suffix
+  eligibility is enforced separately at claim time: for an owned Agent, one
+  free mailbox per Agent, one free mailbox per free suffix across the owner's
+  owned Agents and at most 3 free total apply, and `agtim.io` or any mailbox
+  beyond that pool requires a purchased slot. Capacity still includes
+  grandfathered base slots and active grants.
 - Retention order is deterministic: the primary mailbox first, then the rest by
   `(created_at, id)` oldest first. The first `service_capacity` mailboxes are
   `active`; the rest are `read_only`. A read-only mailbox still keeps its
@@ -208,12 +259,12 @@ Quota:
 
 ```json
 {
-  "base_quantity": 3,
-  "purchased_quantity": 0,
-  "used_quantity": 1,
-  "available_quantity": 2,
-  "claim_capacity": 3,
-  "service_capacity": 3,
+  "base_quantity": 1,
+  "purchased_quantity": 20,
+  "used_quantity": 2,
+  "available_quantity": 19,
+  "claim_capacity": 21,
+  "service_capacity": 21,
   "over_quota": 0,
   "grants": [
     {
@@ -231,10 +282,15 @@ Quota:
 `starts_at <= now < expires_at`. `grants` lists all grants (active, expired or
 revoked) with `status` `active`, `expired` or `revoked`; status is derived (a
 revoked grant is reported revoked; a future or ended window is reported expired).
-`base_quantity` reports the value stored in `quota_subjects` (new Agents default
-to the current `MAILBOX_FREE_QUOTA`, 3). Migration 048 upgrades existing rows
-frozen at the historical value 2 to 3; existing mailboxes are grandfathered and
-never lose their address or active status just because of the per-suffix rule.
+`base_quantity` reports the value stored in `quota_subjects`: a new owned Agent
+freezes 1 (one free mailbox per owned Agent inside the owner's 3-free-mailbox
+pool), while ownerless Agents freeze the configured legacy
+`MAILBOX_FREE_QUOTA` (default 3). Existing rows keep their stored value (for
+example 3 from migration 048), and existing mailboxes are grandfathered and
+never lose their address or active status because of the user-level rule. The
+per-Agent quota numbers report mailbox capacity; free-pool eligibility also
+depends on the owner's other owned Agents and the per-suffix rule, which is
+enforced at claim time and reported through `QUOTA_EXCEEDED`.
 
 ### `POST /internal/mailboxes/claim`
 
@@ -254,21 +310,33 @@ Semantics:
   capacity or when the mailbox is read-only.
 - Same full address owned by another Agent: `409 ALREADY_EXISTS` with
   `field: "prefix"` (checked before this Agent's capacity).
-- Free-slot rules for a new address: the first mailbox on an unused
-  free-eligible suffix (`agtsi.xyz`, `agenticim.xyz`, `agtrsi.xyz`) while the
-  Agent has fewer than `base_quantity` free slots used is allowed without
-  purchased capacity as long as `used < claim_capacity`. Any other new address
-  (`agtim.io`, a duplicate suffix, or an extra free suffix once the base free
-  slots are used) needs an unused active purchased slot.
-- New address denied by quota: `409 QUOTA_EXCEEDED`. An ineligible suffix with
-  no purchased capacity returns `field: "domain"` and a message naming the
-  suffix (for example, `domain agtim.io is not eligible for the free mailbox
-  quota ...` or `the free mailbox quota for agtsi.xyz is already used ...`).
-  Overall capacity exhaustion returns `field: "prefix"`.
-- Otherwise creates the mailbox. The Agent's `quota_subjects` row is lazily
-  created (locking/freezing `MAILBOX_FREE_QUOTA`) and locked (`SELECT ... FOR
-  UPDATE`) so concurrent claims cannot exceed capacity; the address unique
-  constraint is the final arbiter.
+- Free-slot rules for a new address:
+  - **Owned Agent:** a free mailbox is allowed only when the requested suffix
+    is free-eligible (`agtsi.xyz`, `agenticim.xyz`, `agtrsi.xyz`), the
+    claiming Agent has no free mailbox yet, no owned Agent of the same owner
+    has a free mailbox on that suffix, the owner has fewer than 3 free
+    mailboxes total, and `used < claim_capacity`. Any other new address
+    (`agtim.io`, a duplicate suffix across the owner, a second free mailbox on
+    the Agent, or a 4th free claim) needs an unused active purchased slot on
+    the claiming Agent.
+  - **Ownerless Agent (legacy):** the first mailbox on an unused free-eligible
+    suffix while the Agent has fewer than `base_quantity` free slots used is
+    allowed without purchased capacity as long as `used < claim_capacity`.
+    Any other new address needs an unused active purchased slot.
+- New address denied by quota: `409 QUOTA_EXCEEDED`. An ineligible suffix or a
+  suffix whose free slot is already used by the owner's Agents with no
+  purchased capacity returns `field: "domain"` and a message naming the suffix
+  (for example, `domain agtim.io is not eligible for the free mailbox quota ...`
+  or `the free mailbox quota for agtsi.xyz is already used ...`). An Agent
+  that already used its one free mailbox, an exhausted owner free pool, or
+  overall capacity exhaustion returns `field: "prefix"`.
+- Otherwise creates the mailbox with `is_free = true` (free-pool allocation)
+  or `false` (paid). The Agent's `quota_subjects` row is lazily created
+  (freezing 1 for a new owned Agent, `MAILBOX_FREE_QUOTA` for a new ownerless
+  Agent) and locked (`SELECT ... FOR UPDATE`); owned Agents additionally take
+  a transaction-scoped advisory lock per owner so concurrent claims across the
+  owner's Agents cannot exceed the user-level pool or duplicate a free suffix.
+  The address unique constraint is the final arbiter across owners.
 - The first mailbox for an Agent becomes `is_primary: true`; later ones false.
 
 `200` response:
@@ -566,8 +634,10 @@ transaction.
   addresses stay globally unique.
 - `mail.quota_subjects`: one row per Agent with `base_quantity` (positive,
   default 2 as introduced by 045, historical), `created_at`, `updated_at`;
-  existing Agents with mailboxes were backfilled with base 2. New Agents get a row on first claim/grant, freezing
-  the then-current `MAILBOX_FREE_QUOTA`. No mutable used counter.
+  existing Agents with mailboxes were backfilled with base 2 (later upgraded to
+  3 by 048). New owned Agents get a row on first claim/grant with base 1 (051
+  default); new ownerless Agents freeze `MAILBOX_FREE_QUOTA` (default 3). No
+  mutable used counter.
 - `mail.quota_grants`: per-grant `quantity > 0`, source/order/line, optional
   buyer account, `starts_at`/`expires_at` with `expires_at > starts_at`,
   `revoked_at`, `reason`, unique `idempotency_key`, unique
@@ -613,6 +683,33 @@ Migration `048_mailbox_free_quota_three.sql` raises the default free quota from
   048 by value alone; snapshot affected `agent_id` values before applying if you
   need to revert specific rows back to 2 individually.
 
+Migration `051_mailbox_user_free_pool.sql` adds the user-level free pool for
+issue #740:
+
+- adds `mail.mailboxes.is_free boolean not null default false` and a partial
+  index `mailboxes_free_slots_idx (agent_id, domain) where is_free`;
+- inside a one-time `DO` block guarded by the absence of the column, marks
+  existing mailboxes deterministically as free (for each Agent, the oldest
+  mailbox on each free-eligible suffix up to its stored `base_quantity`,
+  fallback 3); all other existing mailboxes stay paid. Existing rows,
+  `quota_subjects.base_quantity` values, grants and derived active/read-only
+  status are untouched, so grandfathered mailboxes keep their status;
+- lowers the `quota_subjects.base_quantity` column default from 3 to 1 for
+  future owned Agents (the service still explicitly inserts the legacy
+  `MAILBOX_FREE_QUOTA` value for ownerless Agents and the owned value 1 for
+  owned Agents);
+- rerunning the file is a no-op: once `is_free` exists the one-time block skips
+  the backfill, so post-migration paid rows on free suffixes are never
+  re-marked free;
+- rollback (stop the mailbox service first; no data is deleted):
+  `alter table mail.quota_subjects alter column base_quantity set default 3;`
+  `drop index if exists mail.mailboxes_free_slots_idx;`
+  `alter table mail.mailboxes drop column if exists is_free;`
+  Rolling back the column with an upgraded
+  service is not safe because it reads/writes `is_free`; an old service binary
+  ignores the column but would restore the #727 per-Agent rule, so prefer
+  forward-fix.
+
 Rollback: stop the mailbox service first. Full cleanup is
 `drop schema if exists mail cascade;` (destroys mailboxes, messages, quota
 subjects and grants). Keeping data requires leaving the new schema/tables in
@@ -638,9 +735,12 @@ clock/secret; **no test connects to a database by default**. Coverage includes
 prefix/Agent/domain validation, claim idempotency and capacity/QUOTA_EXCEEDED,
 multi-domain claims, multi-mailbox retention ordering and derived read-only/
 active/over-quota state, grant accumulation/idempotency/conflicts/expiry and
-recovery, lazy frozen free quota, per-suffix free allocation (one free mailbox
-per free suffix, paid-only `agtim.io`, purchased duplicate-suffix claims,
-grandfathered existing mailboxes and old base 2 responses), primary-mailbox backward compatibility,
+recovery, lazy frozen free quota, user-level free pool for owned Agents (one
+free mailbox per owned Agent, at most 3 free total per owner, one free mailbox
+per free suffix across owned Agents, paid-only `agtim.io`, purchased
+duplicate-suffix claims, paid mailbox on a free suffix not consuming the free
+slot, grandfathered existing mailboxes and old base 2 responses), ownerless
+legacy per-Agent per-suffix allocation, primary-mailbox backward compatibility,
 inbox/read mailbox isolation and cursor binding, MIME text/html/attachments/
 encoded headers/multiple recipients, HMAC missing/wrong/expired/valid cases,
 unclaimed/read-only recipient ignoring, read isolation and unread marking,
@@ -650,13 +750,19 @@ isolation and non-mutating reads, plus HTTP route/auth/shape coverage.
 
 An opt-in PostgreSQL end-to-end test is excluded by the `integration` build tag
 and skips unless the dedicated variable is set. Point it only at a disposable
-database that already has migrations 044, 045, 047 and 048 applied:
+database that has all migrations through 051 applied (including 049
+`agent_owners`):
 
 ```bash
 MAILBOX_TEST_DATABASE_URL='postgres://...' \
   go test -tags=integration ./service/mailbox/internal/store \
-    -run TestPostgresStoreEndToEnd -count=1
+    -run 'TestPostgres' -count=1
 ```
+
+That suite includes the original end-to-end store test, the user-level free
+pool claims/concurrency/grandfathering test, and a migration test that
+simulates the pre-051 schema inside a transaction, verifies the backfill, and
+re-applies migration 051 to prove the rerun changes nothing (all rolled back).
 
 ## Known limitations (MVP)
 

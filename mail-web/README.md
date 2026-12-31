@@ -62,8 +62,9 @@ npm run build      # 产物在 dist/，入口 index.html
 `agent-mail.html`、`faq.html`、`mcp-email.html` 为英文静态页（`lang="en"`），与法律页共用
 `legal.css` 与一致的顶部导航/页脚，并分别带 FAQPage / TechArticle / BreadcrumbList JSON-LD；
 法律与定价页保持无脚本，仅新增指向新页面的导航/页脚链接。所有对外文案只描述已实现能力：
-收件（inbound）邮箱、MCP/REST 读取、组织只读共享、3 个免费邮箱（按后缀分配：`@agtsi.xyz`、
-`@agenticim.xyz`、`@agtrsi.xyz` 各 1 个；`@agtim.io` 与同后缀额外邮箱需付费容量）与额外容量年付规则；明确说明
+收件（inbound）邮箱、MCP/REST 读取、组织只读共享、账号免费池（每个免费账号最多 3 个免费邮箱，
+每个 Agent 最多 1 个，且 `@agtsi.xyz`、`@agenticim.xyz`、`@agtrsi.xyz` 每个免费后缀最多 1 个；
+`@agtim.io` 与超额邮箱需付费容量）与额外容量年付规则；明确说明
 外发/回复/转发与附件下载尚未实现，不宣称未验证的配额或支付状态。
 
 ## 认证与安全
@@ -102,7 +103,7 @@ Vitest + jsdom（全部通过 `fetch` mock，不依赖真实网络）：
 - API client envelope / 错误 envelope / 401 清理回调 / 网络错误 / 查询串
 - 独立 session key、过期与损坏数据清理
 - 前缀校验（长度、字符、首尾、连续点、保留名）与 Claim 的 `ALREADY_EXISTS` / `QUOTA_EXCEEDED` 区分
-- 领取/额度：服务端 4 个后缀（含 `@agtsi.xyz`）、3 个免费邮箱按后缀分配说明、`@agtim.io` 与同后缀额外邮箱的购买指引
+- 领取/额度：服务端 4 个后缀（含 `@agtsi.xyz`）、账号免费池（共 3 个免费邮箱、每 Agent 最多 1 个、每免费后缀最多 1 个）说明、`@agtim.io` 与超额邮箱的购买指引
 - Billing：20 -> $4.00、21 -> $4.20、100 -> $20.00，后端 `min_quantity` 覆盖，
   unavailable provider 禁用，订单只发送 `{quantity, provider}` 并跳转 `checkout_url`
 - Overview 额度 / 邮箱 / 主邮箱 / 只读状态，无 Agent 空状态与刷新

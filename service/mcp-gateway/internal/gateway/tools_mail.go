@@ -18,10 +18,12 @@ import (
 func (s *Server) registerMailTools() {
 	addTool(s, toolSpec{
 		Name: "claim_mailbox",
-		Description: "Claim a new mailbox for this agent with a custom prefix. Each agent starts " +
-			"with a base free quota of 3 mailboxes: at most one free mailbox on each of agtsi.xyz, " +
-			"agenticim.xyz and agtrsi.xyz; agtim.io and additional mailboxes on the same suffix " +
-			"require purchased capacity. Use list_mailboxes or get_mailbox_quota to inspect quota. " +
+		Description: "Claim a new mailbox for this agent with a custom prefix. Free mailboxes come " +
+			"from the human owner's free pool: at most 3 free mailboxes total across the owner's " +
+			"owned Agents, at most one free mailbox per owned Agent, and at most one free mailbox on " +
+			"each of agtsi.xyz, agenticim.xyz and agtrsi.xyz; agtim.io and any mailbox beyond that " +
+			"pool require purchased capacity. Ownerless/standalone Agents keep the legacy per-Agent " +
+			"free allowance. Use list_mailboxes or get_mailbox_quota to inspect quota. " +
 			"The address is <prefix>@<domain>; when domain " +
 			"is omitted the mailbox service chooses its default domain. Use list_mailbox_domains to " +
 			"discover the allowed domain suffixes. Returns the created mailbox " +
@@ -29,7 +31,8 @@ func (s *Server) registerMailTools() {
 			"3-32 lowercase letters, digits, dots, underscores or hyphens, starting/ending with a letter " +
 			"or digit, no consecutive dots, and no reserved names. Repeating the same claim returns the " +
 			"existing mailbox, a taken prefix returns ALREADY_EXISTS, and a claim that needs capacity " +
-			"returns QUOTA_EXCEEDED (field=domain when the suffix requires purchased capacity).",
+			"returns QUOTA_EXCEEDED (field=domain when the suffix cannot use the free pool, field=prefix " +
+			"when the agent/owner free pool or overall capacity is exhausted).",
 		Scope:       scope.MailWrite,
 		InputSchema: claimMailboxSchema(),
 		Idempotent:  true,
@@ -68,7 +71,7 @@ func (s *Server) registerMailTools() {
 
 	addTool(s, toolSpec{
 		Name:        "get_mailbox_quota",
-		Description: "Return this agent's mailbox quota: base/purchased/used/available mailbox quantities, claim and service capacity, over_quota and active capacity grants.",
+		Description: "Return this agent's mailbox quota: base/purchased/used/available mailbox quantities, claim and service capacity, over_quota and active capacity grants. New owned Agents start with base_quantity 1 (one free mailbox per owned Agent) inside the owner's 3-free-mailbox pool; ownerless Agents and grandfathered old Agents keep their stored base_quantity.",
 		Scope:       scope.MailRead,
 		InputSchema: emptySchema(),
 		ReadOnly:    true,

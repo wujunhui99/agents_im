@@ -30,6 +30,10 @@ const (
 // commits only when the callback returns nil.
 type QuotaTx interface {
 	ListMailboxesByAgent(ctx context.Context, agentID string) ([]Mailbox, error)
+	// ListMailboxesByOwner returns every mailbox of every Agent owned by the
+	// human owner (read-only join to public.accounts/agent_owners). It is used
+	// to enforce the owner-level free pool inside the locked claim transaction.
+	ListMailboxesByOwner(ctx context.Context, ownerAccountID string) ([]Mailbox, error)
 	GetMailboxByAgentAndAddress(ctx context.Context, agentID, address string) (Mailbox, bool, error)
 	GetMailboxByAddress(ctx context.Context, address string) (Mailbox, bool, error)
 	ListQuotaGrants(ctx context.Context, agentID string) ([]QuotaGrant, error)
@@ -53,9 +57,9 @@ type Store interface {
 	ListMailboxesByOrganization(ctx context.Context, orgID string) ([]Mailbox, error)
 	GetMailboxByOrganizationAndID(ctx context.Context, orgID string, mailboxID uuid.UUID) (Mailbox, bool, error)
 	SetMailboxOrganization(ctx context.Context, agentID string, mailboxID uuid.UUID, orgID string) (Mailbox, bool, error)
-	ClaimMailbox(ctx context.Context, agentID string, baseQuantity int, fn func(ctx context.Context, tx QuotaTx, subject QuotaSubject) error) error
+	ClaimMailbox(ctx context.Context, agentID string, legacyBaseQuantity, ownedBaseQuantity int, fn func(ctx context.Context, tx QuotaTx, subject QuotaSubject, ownerAccountID string) error) error
 	GetQuotaSubject(ctx context.Context, agentID string) (QuotaSubject, bool, error)
-	EnsureQuotaSubject(ctx context.Context, agentID string, baseQuantity int) (QuotaSubject, error)
+	EnsureQuotaSubject(ctx context.Context, agentID string, legacyBaseQuantity, ownedBaseQuantity int) (QuotaSubject, error)
 	ListQuotaGrants(ctx context.Context, agentID string) ([]QuotaGrant, error)
 	GetQuotaGrantByIdempotencyKey(ctx context.Context, key string) (QuotaGrant, bool, error)
 	GetQuotaGrantByOrderLine(ctx context.Context, source, orderID, orderLineID string) (QuotaGrant, bool, error)
@@ -99,8 +103,11 @@ type Service struct {
 
 // New constructs the service. Domains are normalized to lowercase with one
 // trailing root dot removed. An empty allowed list means only Domain is
-// allowed. FreeQuota defaults to 3 when non-positive. The base quota grants
-// one free mailbox on each of the three free-eligible suffixes; see quota.go.
+// allowed. FreeQuota defaults to 3 when non-positive and is the legacy base
+// for ownerless/standalone Agents (one free mailbox on each free-eligible
+// suffix up to base). Owned Agents use the user-level free pool fixed by
+// option A: 1 free mailbox per owned Agent, at most 3 free total per owner,
+// one per free suffix, agtim.io paid-only; see quota.go.
 func New(store Store, opts Options) *Service {
 	domain := NormalizeDomain(opts.Domain)
 	if domain == "" {
@@ -214,7 +221,7 @@ func (s *Service) Claim(ctx context.Context, agentID, rawPrefix, rawDomain strin
 	now := s.now()
 
 	var result ClaimResult
-	err = s.store.ClaimMailbox(ctx, agentID, s.freeQuota, func(ctx context.Context, tx QuotaTx, subject QuotaSubject) error {
+	err = s.store.ClaimMailbox(ctx, agentID, s.freeQuota, ownedAgentFreeQuota, func(ctx context.Context, tx QuotaTx, subject QuotaSubject, ownerAccountID string) error {
 		existing, found, err := tx.GetMailboxByAgentAndAddress(ctx, agentID, address)
 		if err != nil {
 			return fmt.Errorf("mailbox: load mailbox by address: %w", err)
@@ -262,7 +269,17 @@ func (s *Service) Claim(ctx context.Context, agentID, rawPrefix, rawDomain strin
 		}
 		sortMailboxes(mailboxes)
 		quota := buildQuota(subject.BaseQuantity, grants, len(mailboxes), now)
-		if decision := checkClaimQuota(subject.BaseQuantity, grants, mailboxes, domain, now); decision != claimQuotaAllowed {
+		var decision claimQuotaDecision
+		if ownerAccountID != "" {
+			ownerMailboxes, err := tx.ListMailboxesByOwner(ctx, ownerAccountID)
+			if err != nil {
+				return fmt.Errorf("mailbox: list owner mailboxes: %w", err)
+			}
+			decision = checkOwnedClaimQuota(subject.BaseQuantity, grants, mailboxes, ownerMailboxes, domain, now)
+		} else {
+			decision = checkLegacyClaimQuota(subject.BaseQuantity, grants, mailboxes, domain, now)
+		}
+		if !decision.allowed() {
 			return claimQuotaError(decision, domain)
 		}
 
@@ -272,6 +289,7 @@ func (s *Service) Claim(ctx context.Context, agentID, rawPrefix, rawDomain strin
 			Prefix:    prefix,
 			Domain:    domain,
 			IsPrimary: len(mailboxes) == 0,
+			IsFree:    decision == claimQuotaAllowedFree,
 		}
 		created, inserted, err := tx.InsertMailbox(ctx, candidate)
 		if err != nil {

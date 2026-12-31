@@ -83,8 +83,8 @@ describe('mailboxes page', () => {
     ]);
     expect(screen.getByText('research@agtim.io')).toBeInTheDocument();
     expect(screen.getByText('全部邮箱')).toBeInTheDocument();
-    expect(screen.getByText(/每个 Agent 有 3 个免费邮箱额度/)).toBeInTheDocument();
-    expect(screen.getByText(/每个 Agent 有 3 个免费邮箱额度：@agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 各 1 个/)).toBeInTheDocument();
+    expect(screen.getByText(/免费额度按账号共享：每个免费账号最多 3 个免费邮箱/)).toBeInTheDocument();
+    expect(screen.getByText(/每个 Agent 最多 1 个，且 @agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 每个免费后缀最多 1 个/)).toBeInTheDocument();
     expect(screen.getByTestId('claim-available')).toHaveTextContent('2');
   });
 
@@ -153,9 +153,10 @@ describe('mailboxes page', () => {
     await user.click(screen.getByRole('button', { name: '领取邮箱' }));
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent(/邮箱额度不足或该后缀需要购买额度/);
-    expect(alert).toHaveTextContent(/@agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 各可免费领取 1 个邮箱/);
-    expect(alert).toHaveTextContent(/@agtim.io 及同后缀额外邮箱需要购买容量/);
+    expect(alert).toHaveTextContent(/邮箱额度不足或该免费额度已用完/);
+    expect(alert).toHaveTextContent(/每个免费账号最多 3 个免费邮箱，每个 Agent 最多 1 个/);
+    expect(alert).toHaveTextContent(/@agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 每个免费后缀最多 1 个/);
+    expect(alert).toHaveTextContent(/@agtim.io 及额外邮箱需要购买容量/);
     expect(alert).toHaveTextContent(/前往 Billing/);
     expect(screen.getByLabelText('邮箱前缀')).toHaveValue('new-team');
   });

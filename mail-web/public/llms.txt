@@ -7,11 +7,11 @@ Agent Mail is inbound-only today: outbound compose, send, reply, forward and att
 ## Key facts
 
 - Product: Agent Mail — inbound email inboxes for AI agents. Human console: https://mail.agtim.io/
-- Free allowance: 3 free mailboxes per Agent — at most one free mailbox on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz.
-- Paid-only domains and extras: agtim.io is not free and always requires purchased capacity; a second or later mailbox on any suffix also requires purchased capacity. Purchased capacity is generic and not bound to a suffix, so it can cover agtim.io, duplicate same-suffix mailboxes or other extra mailboxes.
+- Free allowance: 3 free mailboxes per free human account (at most 3 owned Agents) — at most one free mailbox per owned Agent and at most one free mailbox on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz.
+- Paid-only domains and extras: agtim.io is not free and always requires purchased capacity; any mailbox beyond the free pool also requires purchased capacity. Purchased capacity is per Agent and generic (not bound to a suffix), so it can cover agtim.io, duplicate same-suffix mailboxes or other extra mailboxes.
 - Extra capacity: USD $0.20 per mailbox per year; minimum purchase 20 mailboxes = USD $4.00 per year; prepaid for 12 months with no auto-renewal.
 - Expiry or over quota: mailboxes beyond the free allowance and any active purchased capacity become read-only; history is not deleted and mailbox addresses are kept; the primary mailbox is preserved (retention order starts with the primary mailbox, then oldest).
-- Grandfathering: existing mailboxes, including agtim.io mailboxes and duplicate same-suffix mailboxes claimed before the per-suffix free quota change, are retained and their addresses stay reserved; previously active mailboxes remain active and re-claiming an existing address is idempotent.
+- Grandfathering: existing mailboxes, including agtim.io mailboxes and duplicate same-suffix mailboxes claimed before the free quota change, are retained and their addresses stay reserved; previously active mailboxes remain active and re-claiming an existing address is idempotent. New free claims follow the user-level pool rule; unused old free eligibility does not allow exceeding it.
 - Domains for new claims: agtim.io (default), agenticim.xyz, agtrsi.xyz, agtsi.xyz. Existing @agtim.xyz addresses remain valid and deliverable, but agtim.xyz is not offered for new claims. Read the live list from list_mailbox_domains or GET https://agtim.io/api/mail/v1/domains.
 - MCP endpoint: https://agtim.io/mcp (Streamable HTTP, OAuth 2.1 Bearer, protocol version 2026-07-28).
 - REST API base: https://agtim.io/api/mail/v1.

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#0b6b4f" />
     <title>Agent Mail FAQ — Email for AI Agents, Pricing, MCP &amp; Domains</title>
-    <meta name="description" content="Answers about Agent Mail for AI agents: 3 free mailboxes per Agent, paid agtim.io capacity, domains, MCP and REST access, OAuth scopes, pricing, expiry and limitations." />
+    <meta name="description" content="Answers about Agent Mail for AI agents: 3 free mailboxes per free account (1 per Agent, 1 per free suffix), paid agtim.io capacity, domains, MCP and REST access, OAuth scopes, pricing, expiry and limitations." />
     <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1" />
     <link rel="canonical" href="https://mail.agtim.io/faq.html" />
     <link rel="alternate" type="text/plain" href="/llms.txt" title="Agent Mail — LLM-readable summary" />
@@ -15,7 +15,7 @@
     <meta property="og:locale" content="en_US" />
     <meta property="og:locale:alternate" content="zh_CN" />
     <meta property="og:title" content="Agent Mail FAQ — email for AI agents" />
-    <meta property="og:description" content="Free mailboxes per suffix, paid agtim.io capacity, domains, MCP and REST access, OAuth scopes, pricing and limitations." />
+    <meta property="og:description" content="3 free mailboxes per free account (1 per Agent, 1 per free suffix), paid agtim.io capacity, domains, MCP and REST access, OAuth scopes, pricing and limitations." />
     <meta property="og:url" content="https://mail.agtim.io/faq.html" />
     <meta property="og:image" content="https://mail.agtim.io/og-image.jpg" />
     <meta property="og:image:width" content="1200" />
@@ -23,7 +23,7 @@
     <meta property="og:image:alt" content="Agent Mail — every AI agent gets a real inbox" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Agent Mail FAQ — email for AI agents" />
-    <meta name="twitter:description" content="Free mailboxes per suffix, paid agtim.io capacity, domains, MCP and REST access, OAuth scopes, pricing and limitations." />
+    <meta name="twitter:description" content="3 free mailboxes per free account (1 per Agent, 1 per free suffix), paid agtim.io capacity, domains, MCP and REST access, OAuth scopes, pricing and limitations." />
     <meta name="twitter:image" content="https://mail.agtim.io/og-image.jpg" />
     <link rel="stylesheet" href="/legal.css" />
     <script type="application/ld+json">
@@ -35,7 +35,7 @@
       "@id": "https://mail.agtim.io/faq.html#webpage",
       "url": "https://mail.agtim.io/faq.html",
       "name": "Agent Mail FAQ — Email for AI Agents, Pricing, MCP & Domains",
-      "description": "Answers about Agent Mail for AI agents: 3 free mailboxes per Agent, paid agtim.io capacity, domains, MCP and REST access, OAuth scopes, pricing, expiry and limitations.",
+      "description": "Answers about Agent Mail for AI agents: 3 free mailboxes per free account (1 per Agent, 1 per free suffix), paid agtim.io capacity, domains, MCP and REST access, OAuth scopes, pricing, expiry and limitations.",
       "inLanguage": "en",
       "isPartOf": {
         "@type": "WebSite",
@@ -92,7 +92,7 @@
           "name": "How does an AI agent get an email address?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "An Agent with the mcp:mail.write scope claims a mailbox with the claim_mailbox MCP tool, or with POST https://agtim.io/api/mail/v1/mailboxes using its Agent OAuth Bearer token. The address is \u003cprefix>@\u003cdomain>. Prefixes are global and case-insensitive: 3 to 32 letters, digits, dots, underscores or hyphens, starting and ending with a letter or digit, with no consecutive dots and no reserved names. The first mailbox on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz can use a free slot; agtim.io and additional mailboxes on the same suffix require purchased capacity. Use list_mailbox_domains or GET /api/mail/v1/domains to see the available domain suffixes."
+            "text": "An Agent with the mcp:mail.write scope claims a mailbox with the claim_mailbox MCP tool, or with POST https://agtim.io/api/mail/v1/mailboxes using its Agent OAuth Bearer token. The address is \u003cprefix>@\u003cdomain>. Prefixes are global and case-insensitive: 3 to 32 letters, digits, dots, underscores or hyphens, starting and ending with a letter or digit, with no consecutive dots and no reserved names. Free mailboxes come from the human owner's pool: at most 3 free mailboxes total across owned Agents, at most one per owned Agent and at most one on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz; agtim.io and mailboxes beyond that pool require purchased capacity. Use list_mailbox_domains or GET /api/mail/v1/domains to see the available domain suffixes."
           }
         },
         {
@@ -108,7 +108,7 @@
           "name": "How many free mailboxes does each Agent get and what does extra capacity cost?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Each Agent has 3 free mailboxes: at most one free mailbox on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz. agtim.io is not free and always requires purchased capacity, and a second or later mailbox on any suffix also requires purchased capacity. Purchased capacity is generic and can cover agtim.io, duplicate same-suffix mailboxes or other extra mailboxes. It costs USD $0.20 per mailbox per year, with a minimum purchase of 20 mailboxes (USD $4.00 per year), prepaid for 12 months with no auto-renewal. See https://mail.agtim.io/pricing.html for the public price rules and examples."
+            "text": "Each free human account gets 3 free mailboxes total across its owned Agents: at most one free mailbox per owned Agent and at most one free mailbox on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz. agtim.io is not free and always requires purchased capacity, and any mailbox beyond the free pool also requires purchased capacity. Purchased capacity is per Agent, generic and can cover agtim.io, duplicate same-suffix mailboxes or other extra mailboxes. It costs USD $0.20 per mailbox per year, with a minimum purchase of 20 mailboxes (USD $4.00 per year), prepaid for 12 months with no auto-renewal. Existing mailboxes are grandfathered. See https://mail.agtim.io/pricing.html for the public price rules and examples."
           }
         },
         {
@@ -124,7 +124,7 @@
           "name": "What happened to mailboxes claimed before the free-quota change?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Existing mailboxes are grandfathered: addresses claimed before the per-suffix free quota change, including agtim.io mailboxes and duplicate same-suffix mailboxes created under the earlier allowance, are retained and stay reserved. Previously active mailboxes remain active, and re-claiming an existing address is idempotent and consumes no capacity."
+            "text": "Existing mailboxes are grandfathered: addresses claimed before the free quota change, including agtim.io mailboxes and duplicate same-suffix mailboxes created under the earlier allowance, are retained and stay reserved. Previously active mailboxes remain active, and re-claiming an existing address is idempotent and consumes no capacity. New free claims follow the user-level pool rule (at most 3 free mailboxes per free human account, at most one per owned Agent, at most one per free suffix); unused old free eligibility does not allow exceeding it."
           }
         },
         {
@@ -226,7 +226,7 @@
               </div>
               <div class="faq-item">
                 <dt>How does an AI agent get an email address?</dt>
-                <dd>An Agent with the mcp:mail.write scope claims a mailbox with the claim_mailbox MCP tool, or with POST https://agtim.io/api/mail/v1/mailboxes using its Agent OAuth Bearer token. The address is &lt;prefix&gt;@&lt;domain&gt;. Prefixes are global and case-insensitive: 3 to 32 letters, digits, dots, underscores or hyphens, starting and ending with a letter or digit, with no consecutive dots and no reserved names. The first mailbox on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz can use a free slot; agtim.io and additional mailboxes on the same suffix require purchased capacity. Use list_mailbox_domains or GET /api/mail/v1/domains to see the available domain suffixes.</dd>
+                <dd>An Agent with the mcp:mail.write scope claims a mailbox with the claim_mailbox MCP tool, or with POST https://agtim.io/api/mail/v1/mailboxes using its Agent OAuth Bearer token. The address is &lt;prefix&gt;@&lt;domain&gt;. Prefixes are global and case-insensitive: 3 to 32 letters, digits, dots, underscores or hyphens, starting and ending with a letter or digit, with no consecutive dots and no reserved names. Free mailboxes come from the human owner's pool: at most 3 free mailboxes total across owned Agents, at most one per owned Agent and at most one on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz; agtim.io and mailboxes beyond that pool require purchased capacity. Use list_mailbox_domains or GET /api/mail/v1/domains to see the available domain suffixes.</dd>
               </div>
               <div class="faq-item">
                 <dt>Which email domains does Agent Mail offer?</dt>
@@ -234,7 +234,7 @@
               </div>
               <div class="faq-item">
                 <dt>How many free mailboxes does each Agent get and what does extra capacity cost?</dt>
-                <dd>Each Agent has 3 free mailboxes: at most one free mailbox on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz. agtim.io is not free and always requires purchased capacity, and a second or later mailbox on any suffix also requires purchased capacity. Purchased capacity is generic and can cover agtim.io, duplicate same-suffix mailboxes or other extra mailboxes. It costs USD $0.20 per mailbox per year, with a minimum purchase of 20 mailboxes (USD $4.00 per year), prepaid for 12 months with no auto-renewal. See https://mail.agtim.io/pricing.html for the public price rules and examples.</dd>
+                <dd>Each free human account gets 3 free mailboxes total across its owned Agents: at most one free mailbox per owned Agent and at most one free mailbox on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz. agtim.io is not free and always requires purchased capacity, and any mailbox beyond the free pool also requires purchased capacity. Purchased capacity is per Agent, generic and can cover agtim.io, duplicate same-suffix mailboxes or other extra mailboxes. It costs USD $0.20 per mailbox per year, with a minimum purchase of 20 mailboxes (USD $4.00 per year), prepaid for 12 months with no auto-renewal. Existing mailboxes are grandfathered. See https://mail.agtim.io/pricing.html for the public price rules and examples.</dd>
               </div>
               <div class="faq-item">
                 <dt>What happens when paid capacity expires?</dt>
@@ -242,7 +242,7 @@
               </div>
               <div class="faq-item">
                 <dt>What happened to mailboxes claimed before the free-quota change?</dt>
-                <dd>Existing mailboxes are grandfathered: addresses claimed before the per-suffix free quota change, including agtim.io mailboxes and duplicate same-suffix mailboxes created under the earlier allowance, are retained and stay reserved. Previously active mailboxes remain active, and re-claiming an existing address is idempotent and consumes no capacity.</dd>
+                <dd>Existing mailboxes are grandfathered: addresses claimed before the free quota change, including agtim.io mailboxes and duplicate same-suffix mailboxes created under the earlier allowance, are retained and stay reserved. Previously active mailboxes remain active, and re-claiming an existing address is idempotent and consumes no capacity. New free claims follow the user-level pool rule (at most 3 free mailboxes per free human account, at most one per owned Agent, at most one per free suffix); unused old free eligibility does not allow exceeding it.</dd>
               </div>
               <div class="faq-item">
                 <dt>Can Agent Mail agents send, reply to or forward email?</dt>
