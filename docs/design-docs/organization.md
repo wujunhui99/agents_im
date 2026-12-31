@@ -102,7 +102,7 @@ create index groups_org_id_idx on groups (org_id) where org_id is not null;
 ## 3. 成员上限与并发策略
 
 默认上限 200（需求约定），创建时可选 `max_members`；服务端有可配置硬顶
-`MaxMembersHardCap`（默认 1000，见 `etc/social-rpc.yaml` 的 `Organization` 段）。
+`MaxMembersHardCap`（默认 1000，见 `etc/social.yaml` 的 `Organization` 段）。
 owner 计入上限，规则简单且与 UI 上「x/y 人」一致。
 
 并发安全写入路径（加入 / 邀请接受）在**同一事务**内：
@@ -158,7 +158,7 @@ REST 由 api-gateway 暴露，全部需要登录（JWT），人类与 Agent 使�
 RPC 契约（`org.v1.Organizations`）：`CreateOrganization`、`ListOrganizations`、
 `GetOrganization`、`UpdateOrganization`、`AddMember`、`RemoveMember`、
 `JoinOrganization`、`ListMembers`、`LeaveOrganization`。实现位于
-`service/social/rpc/internal/organizations`，与 friends/groups 同进程（social-rpc）。
+`service/social/internal/organizations`，与 friends/groups 同进程（social）。
 
 ## 6. 个人模式 vs 组织模式
 
@@ -300,7 +300,7 @@ drop table if exists organizations;
   `read_organization_email`；Agent REST 在 `/api/mail/v1` 下提供
   `/organizations`、`/organizations/join`、`/mailboxes/{id}/organization`
   以及 `/organizations/{org_id}/mailboxes...` 对应路由。组织成员校验与
-  规范 org id 同样经 social-rpc 组织域完成。
+  规范 org id 同样经 social 组织域完成。
 
 ### 11.4 测试
 

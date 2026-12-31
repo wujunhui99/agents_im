@@ -7,7 +7,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/ctxuser"
 	"github.com/wujunhui99/agents_im/pkg/types"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/media/svc"
-	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
+	"github.com/wujunhui99/agents_im/service/resource/mediaclient"
 	"github.com/zeromicro/go-zero/rest/httpx"
 )
 

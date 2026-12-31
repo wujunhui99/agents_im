@@ -6,7 +6,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
-	"github.com/wujunhui99/agents_im/service/social/rpc/agentsocialv1"
+	"github.com/wujunhui99/agents_im/service/social/agentsocialv1"
 )
 
 // AgentCard is the public Agent Card projection (issue #738).
@@ -50,7 +50,7 @@ type AgentCardBackend interface {
 	ListOrgAgents(ctx context.Context, callerAgentID string) ([]OrgAgent, error)
 }
 
-// WithAgentSocial attaches the local social-rpc AgentSocial client.
+// WithAgentSocial attaches the local social AgentSocial client.
 func (b *RPCBackend) WithAgentSocial(client agentsocialv1.AgentSocialClient) *RPCBackend {
 	b.agentSocial = client
 	return b
@@ -81,7 +81,7 @@ func agentCardFromPB(item *agentownersv1.AgentCard) (*AgentCard, bool) {
 	}, true
 }
 
-// GetAgentCard enforces visibility through social-rpc CanViewAgentCard before
+// GetAgentCard enforces visibility through social CanViewAgentCard before
 // exposing the raw identity card. Unrelated/non-visible Agents map to NOT_FOUND
 // so the tool cannot be used as an existence oracle.
 func (b *RPCBackend) GetAgentCard(ctx context.Context, viewerID, targetID string) (*AgentCard, error) {

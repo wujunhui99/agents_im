@@ -1,9 +1,9 @@
-# msg-rpc 群消息扇出状态写优化 + 指标（issue #704 state-fanout）
+# messages 群消息扇出状态写优化 + 指标（issue #704 state-fanout）
 
 > 状态：已实现。只改代码/测试/配置/文档，未部署、未 push。
-> 相关代码：`service/msg/rpc/internal/stateapply`、`service/msg/rpc/internal/model`、
-> `service/msg/rpc/internal/pipeline`、`service/msg/rpc/internal/svc`、`pkg/observability`。
-> 相关配置：`etc/msg-rpc.yaml`、`deploy/k8s/etc/msg-rpc.yaml`、`deploy/chaos/app/etc/msg-rpc.yaml`。
+> 相关代码：`service/messages/internal/stateapply`、`service/messages/internal/model`、
+> `service/messages/internal/pipeline`、`service/messages/internal/svc`、`pkg/observability`。
+> 相关配置：`etc/messages.yaml`、`deploy/k8s/etc/messages.yaml`、`deploy/chaos/app/etc/messages.yaml`。
 
 ## 1. 问题
 
@@ -66,7 +66,7 @@ INSERT + C 条 UPDATE」，把批翻倍可再减少提交次数。它是配置�
 
 ## 3. 指标
 
-`/metrics`（msg-rpc probe，仅集群内可抓）新增：
+`/metrics`（messages probe，仅集群内可抓）新增：
 
 | 指标 | 类型 | 含义 |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ go build ./...
 
 # 状态写集成测试（本地 Postgres 需先 apply db/migrations）
 DATABASE_URL='postgres://agents_im:agents_im@127.0.0.1:55455/agents_im?sslmode=disable' \
-  go test -tags integration ./service/msg/rpc/internal/stateapply/ ./service/msg/rpc/internal/model/ -count=1
+  go test -tags integration ./service/messages/internal/stateapply/ ./service/messages/internal/model/ -count=1
 ```
 
 覆盖：
@@ -127,13 +127,13 @@ after = 本分支。
 
 ```bash
 DATABASE_URL='postgres://agents_im:agents_im@127.0.0.1:55455/agents_im?sslmode=disable' \
-  go test -tags integration ./service/msg/rpc/internal/stateapply/ \
+  go test -tags integration ./service/messages/internal/stateapply/ \
   -run '^$' -bench BenchmarkApplyBatchGroupFanout -benchtime 300x -count 3
 ```
 
 ### 5.2 单聊直连 gRPC（2 用户，`tools/msgsendbench`）
 
-本地 macOS arm64、Go 1.26.4、Docker Postgres 16、msg-rpc 本地单进程
+本地 macOS arm64、Go 1.26.4、Docker Postgres 16、messages 本地单进程
 （postgres seq allocator、state lane 8192/4/64）、gateway stub、每轮 12s
 （另有 3–5s warmup），错误数 0。
 

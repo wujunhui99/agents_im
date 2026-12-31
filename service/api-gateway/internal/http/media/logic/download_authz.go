@@ -2,7 +2,7 @@
 //
 // 微服务分层约定（见 AGENTS.md）：跨域聚合在 api(BFF) 层做，rpc 之间不互相调用。media-rpc 只暴露
 // GetMedia（元数据读）+ GetDownloadURL（纯签发），下载授权所需的 msg/friends/groups 跨域事实由
-// media-api 在这里聚合判定，避免 media-rpc↔msg-rpc 形成 rpc 调用环。
+// media-api 在这里聚合判定，避免 media-rpc↔messages 形成 rpc 调用环。
 package logic
 
 import (
@@ -10,10 +10,10 @@ import (
 	"strings"
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
-	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
-	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
-	"github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
-	"github.com/wujunhui99/agents_im/service/social/rpc/groupsclient"
+	"github.com/wujunhui99/agents_im/service/messages/msgclient"
+	"github.com/wujunhui99/agents_im/service/resource/mediaclient"
+	"github.com/wujunhui99/agents_im/service/social/friendsclient"
+	"github.com/wujunhui99/agents_im/service/social/groupsclient"
 	"google.golang.org/grpc"
 )
 
@@ -24,7 +24,7 @@ func publicOrInternal(public, internal string) string {
 	return strings.TrimSpace(internal)
 }
 
-// chat_type 取值（msg-rpc GetMessageRef 返回，对齐 msg model.ChatTypeSingle/Group）。
+// chat_type 取值（messages GetMessageRef 返回，对齐 msg model.ChatTypeSingle/Group）。
 const (
 	chatTypeSingle = "single"
 	chatTypeGroup  = "group"

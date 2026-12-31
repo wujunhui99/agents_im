@@ -1,7 +1,7 @@
 # ADR：public-id enrichment 的进程内 L1 缓存
 
-状态：**已实现**。适用 issue：#704（msg-rpc public-id enrichment 热路径）。
-范围：`service/msg/rpc` 的读/投递路径把 sender / receiver / group / trigger 的**内部 id**
+状态：**已实现**。适用 issue：#704（messages public-id enrichment 热路径）。
+范围：`service/messages` 的读/投递路径把 sender / receiver / group / trigger 的**内部 id**
 映射成对外 `public_id` 的那一步（`internal/publicmap` + `pkg/publicid/pg.Directory`）。
 
 ## 1. 背景
@@ -107,7 +107,7 @@ PublicMapCache:
 
 ### 2.5 指标暴露
 
-msg-rpc 之前没有任何 `/metrics` 监听；本轮把 **opt-in** 的 `Probe.ListenOn` HTTP
+messages 之前没有任何 `/metrics` 监听；本轮把 **opt-in** 的 `Probe.ListenOn` HTTP
 监听扩展为 `/healthz` + `/readyz` + `/metrics`，`/metrics` 走
 `observability.PrivateMetricsHandler()`（只允许集群内/loopback 调用，公网 ingress 得到
 404，与 api-gateway / mcp-gateway 一致）。默认 `Probe.ListenOn: ""` 不启动，不改变现有
@@ -149,8 +149,8 @@ msg-rpc 之前没有任何 `/metrics` 监听；本轮把 **opt-in** 的 `Probe.L
 ```bash
 go build ./...
 go test ./service/msg/... -count=1
-go test ./service/msg/rpc/internal/publicmap/ ./service/msg/rpc/internal/localcache/ -race -count=1
-go test ./pkg/observability/ ./service/msg/rpc/internal/config/ -count=1
+go test ./service/messages/internal/publicmap/ ./service/messages/internal/localcache/ -race -count=1
+go test ./pkg/observability/ ./service/messages/internal/config/ -count=1
 ```
 
 ## 5. 压测
@@ -159,8 +159,8 @@ go test ./pkg/observability/ ./service/msg/rpc/internal/config/ -count=1
 
 - 单机（Apple Silicon，8 核，macOS），本地 Docker PostgreSQL 16（迁移全部应用，
   accounts 预置 bench sender/receiver）。
-- msg-rpc **单实例**、`Storage.Backend: memory`、同步写链路、`AllowNonFriendSingleChat: true`
-  （单聊压测不依赖 social-rpc）、gateway 用空实现的本地 stub（避免投递管道因不可达目标堆积）。
+- messages **单实例**、`Storage.Backend: memory`、同步写链路、`AllowNonFriendSingleChat: true`
+  （单聊压测不依赖 social）、gateway 用空实现的本地 stub（避免投递管道因不可达目标堆积）。
 - 直连 gRPC：`tools/msgsendbench -n 2000 -c 50`（每轮全新进程，冷缓存 + 冷 PG 连接池）。
 - 前后各 8–13 轮；由于本机同时有其它 agent 的压测在跑（load average ≈ 37 / 8 核），
   绝对 RPS 抖动较大，所以采用 **before/after 交错执行**并取中位数；结论看相对值。
@@ -209,9 +209,9 @@ insert into accounts (account_id, email_normalized) values
   ('122378575487144960','bench-sender@example.com'),
   ('122378587482854400','bench-receiver@example.com');
 
-# msg-rpc：Storage.Backend=memory + Probe.ListenOn + PublicMapCache.Enabled=true
-go build -o /tmp/bench/msg-rpc ./service/msg/rpc
-/tmp/bench/msg-rpc -f /tmp/bench/msg-rpc.yaml
+# messages：Storage.Backend=memory + Probe.ListenOn + PublicMapCache.Enabled=true
+go build -o /tmp/bench/messages ./service/messages
+/tmp/bench/messages -f /tmp/bench/messages.yaml
 /tmp/bench/msgsendbench -addr 127.0.0.1:39098 -n 2000 -c 50 -tag run
 curl -s http://127.0.0.1:39099/metrics | grep publicmap_cache
 ```

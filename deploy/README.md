@@ -141,7 +141,7 @@ postgres ClusterIP + `--network host`），再调用 `deploy-k3s.sh` 且传入 `
 kubectl -n agents-im get deploy,pod,svc,ingress
 kubectl -n agents-im rollout status deploy/web
 kubectl -n agents-im get endpoints web identity-rpc api-gateway msg-gateway
-kubectl -n agents-im logs deploy/msg-rpc --tail=100
+kubectl -n agents-im logs deploy/messages --tail=100
 bash scripts/drone-watch.sh
 ```
 
@@ -149,8 +149,8 @@ CI 绿不等于 runtime 绿。影响线上行为的变更合入后，至少核�
 
 ## Zero-downtime rollout（issue #704）
 
-所有业务 Deployment（`identity-rpc`、`social-rpc`、`msg-rpc`、`api-gateway`、`msg-gateway`、
-`oauth`、`admin-rpc`、`resource-rpc`、`credit`、`mcp-gateway`、`mailbox`、`mailpay`、
+所有业务 Deployment（`identity-rpc`、`social`、`messages`、`api-gateway`、`msg-gateway`、
+`oauth`、`admin`、`resource`、`credit`、`mcp-gateway`、`mailbox`、`mailpay`、
 `subscription`、`web`）统一使用：
 
 ```yaml
@@ -166,7 +166,7 @@ lifecycle: { preStop: { exec: { command: ["sleep", "5"] } } }
 
 发布顺序（`scripts/deploy-k3s.sh` 的波次）：
 
-1. `social-rpc` / `msg-rpc` / `resource-rpc` / `admin-rpc`（互相独立）；
+1. `social` / `messages` / `resource` / `admin`（互相独立）；
 2. `identity-rpc`（启动 backfill 依赖这些 provider）；
 3. 其余应用（`api-gateway`、`msg-gateway`、`oauth`、`mcp-gateway`、`credit`、`web`）。
 

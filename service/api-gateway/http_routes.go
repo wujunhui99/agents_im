@@ -22,7 +22,7 @@ import (
 	subscriptionbff "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/subscription"
 	user "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/user/handler/user"
 	usersvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/user/svc"
-	"github.com/wujunhui99/agents_im/service/api-gateway/internal/routes"
+	"github.com/wujunhui99/agents_im/pkg/httproute"
 )
 
 // httpDomainContexts bundles the per-domain BFF service contexts built at startup.

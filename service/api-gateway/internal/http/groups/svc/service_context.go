@@ -8,7 +8,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/groups/config"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
-	"github.com/wujunhui99/agents_im/service/social/rpc/groupsclient"
+	"github.com/wujunhui99/agents_im/service/social/groupsclient"
 	"github.com/zeromicro/go-zero/rest"
 	"github.com/zeromicro/go-zero/zrpc"
 

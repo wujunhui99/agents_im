@@ -6,11 +6,11 @@ package svc
 import (
 	"errors"
 
-	"github.com/wujunhui99/agents_im/service/admin/rpc/adminclient"
+	"github.com/wujunhui99/agents_im/service/admin/adminclient"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/config"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
-	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
+	"github.com/wujunhui99/agents_im/service/messages/msgclient"
 	"github.com/zeromicro/go-zero/rest"
 	"github.com/zeromicro/go-zero/zrpc"
 
@@ -19,7 +19,7 @@ import (
 
 var (
 	ErrMsgRPCConfigRequired = errors.New("msg rpc client config is required")
-	// feedback 创建经 admin-rpc（feedback 数据层 owner），BFF 聚合不落本地 DB。
+	// feedback 创建经 admin（feedback 数据层 owner），BFF 聚合不落本地 DB。
 	ErrAdminRPCConfigRequired = errors.New("admin rpc client config is required")
 )
 

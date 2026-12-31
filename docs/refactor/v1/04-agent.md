@@ -49,14 +49,14 @@ internal/rpcgen/message   ← message-rpc 寄生于此
 ### AG-1 🚨 没有 `agent-rpc` 服务
 - `service/agent/api/` 完整存在，但没有 `service/agent/rpc/`；
 - `ARCHITECTURE.md` 明确写"当前没有真实 Agent RPC/proto contract，不能创建空 RPC scaffold 冒充服务边界"；
-- 结果是 msg-api / msggateway / msg-rpc 都直接 import `internal/agentim` 来跑 Agent；**Agent 没有独立服务边界**。
+- 结果是 msg-api / msggateway / messages 都直接 import `internal/agentim` 来跑 Agent；**Agent 没有独立服务边界**。
 
 > 修复方向：定义 `proto/agent.proto`，至少包含：
 > - `RunAgent(RunAgentRequest) returns (RunAgentResponse)`（trigger from message event）
 > - `GetConversationHostingConfig`
 > - `RecordAgentRunAudit`
 >
-> 让 msg-rpc 通过 `agentservice.AgentService.RunAgent` 调用，而不是 in-process 跑 runtime。
+> 让 messages 通过 `agentservice.AgentService.RunAgent` 调用，而不是 in-process 跑 runtime。
 
 ### AG-2 🚨 `internal/agentim/` 命名误导
 名字像"agent 的 IM 集成"，实际包含：
@@ -77,7 +77,7 @@ internal/rpcgen/message   ← message-rpc 寄生于此
 >   hosting/        (会话托管配置、幂等)
 >   audit/          (run audit、tool call audit)
 >   orchestrator/   (run lifecycle 编排)
->   imadapter/      (写回 IM 的 client，调用 msg-rpc gRPC)
+>   imadapter/      (写回 IM 的 client，调用 messages gRPC)
 > ```
 > `internal/agentim/` 整个删掉。
 
@@ -194,7 +194,7 @@ Eino 本身支持 ChatModel 抽象 — 但适配层把它和 `config.DeepSeekCon
        │ chat                                          │ write back
        ▼                                               ▼
 ┌──────────────┐                              ┌──────────────┐
-│  agentruntime│ (internal/agentruntime/)     │ msg-rpc  │
+│  agentruntime│ (internal/agentruntime/)     │ messages  │
 │   Eino +     │                              │ (IM write)   │
 │   LLM        │                              └──────────────┘
 │   provider   │
@@ -222,7 +222,7 @@ pythonexec create   adapter
 | `service/agent/rpc/internal/runtime/tools/` | tool 解析 + adapter。**无 DB**（catalog 通过参数注入）                  |
 | `pkg/pythonexec/`                  | 沙箱执行。**只跑 python**，不关心 agent（00-decisions D10）            |
 | `pkg/llmobs/`                      | LLM 观测 sink。批量异步发送（00-decisions D10）                        |
-| `service/agent/rpc/internal/imadapter/`     | 写回 IM 的 client。**唯一**调 msg-rpc 的位置                  |
+| `service/agent/rpc/internal/imadapter/`     | 写回 IM 的 client。**唯一**调 messages 的位置                  |
 
 ### 3.2 关键 RPC contract（草案）
 
@@ -257,16 +257,16 @@ service AgentService {
 ### 4.1 现在（重构前现状）
 
 ```
-msg-rpc.SendMessage()
+messages.SendMessage()
   ├ writes postgres + outbox          ⚠️ 重构后此步骤消失（00-decisions D1/D2）
   └ calls hostingService (in-process) ──> agentim.RunOrchestrator
                                               ├ agentruntime.Run
                                               └ message logic.SendMessage (写回 AI 消息)
 ```
 
-问题：写回 AI 消息发生在 msg-rpc 的 in-process call 链里，意味着：
-- msg-rpc 写消息要等 Agent run（LLM 几秒）；
-- Agent run 失败会拖累 msg-rpc；
+问题：写回 AI 消息发生在 messages 的 in-process call 链里，意味着：
+- messages 写消息要等 Agent run（LLM 几秒）；
+- Agent run 失败会拖累 messages；
 - 实际通过 hook 异步化了一部分（`MessageCreatedHook`），但仍同一进程内。
 
 ### 4.2 目标（重构后）
@@ -274,7 +274,7 @@ msg-rpc.SendMessage()
 按 00-decisions D1（无 outbox）+ D2（seq 在 transfer 分配）+ D5（topic 命名）+ **D15 / D16（2026-06-12 定稿，#499/#501 修正：toAgent 全量零分支，账号类型编进 account_id）**：
 
 ```
-msg-rpc.SendMessage()
+messages.SendMessage()
   └ producer.Publish(topic=msg.toTransfer.v1, key=conversation_id, value=...)
       （事件 schema 不为触发判定加字段——账号类型已在 account_id 类型位里，D16）
                                        │ ACK 立刻返回（不带 seq）
@@ -302,21 +302,21 @@ msg-rpc.SendMessage()
                                        │   幂等：trigger event_id 记 agent run audit
                                        │
                                        ├ runtime.Run（LLM + tools）
-                                       └ imadapter → msg-rpc.SendMessage（AI msg 再走完整链，
+                                       └ imadapter → messages.SendMessage（AI msg 再走完整链，
                                           agent-rpc 终判第 1 步被拦 → 递归终止）
 ```
 
 好处：完全异步 + 可独立扩容 agent worker + agent 故障不影响消息写入；
-**消息主链（msg-rpc / transfer）对 agent/user 域零同步依赖**（仅有的判定来源 = ID 类型位
+**消息主链（messages / transfer）对 agent/user 域零同步依赖**（仅有的判定来源 = ID 类型位
 与事件自带字段），托管裁决权留在数据 owner（agent 域）。每条人类消息的托管判定次数是
 不变量——全量 produce 只是把这次判定放到异步消费端，新增的只有运输成本。
 代价：trigger 链增加 1 hop kafka 延迟（百毫秒级，可接受）；量级需要时在 transfer 加
 托管会话集合缓存预过滤（只改发多发少，不动 topic/schema/消费逻辑）。
 
 > 渐进路径（与 B2 过渡态兼容，每步独立可验证，事件 schema 零变更）：现状 = trigger
-> 全量 produce、msg-rpc 内回流 consumer 判定（03 §9 B2 落地偏差）→ ①D16 账号 ID 切换
+> 全量 produce、messages 内回流 consumer 判定（03 §9 B2 落地偏差）→ ①D16 账号 ID 切换
 > + 测试数据清零 → ②transfer 加 toPush 类型过滤（toAgent 零改动）→ ③agent-rpc 以新
-> consumer group 消费（三步终判）→ ④删 msg-rpc 回流 consumer +
+> consumer group 消费（三步终判）→ ④删 messages 回流 consumer +
 > newConversationAIHostingRuntime 接线（解锁 03 §9 A4）。
 >
 > **接口先行（#503）**：②③的代码骨架已落地——`service/agent`（扁平 main，未部署，
@@ -328,10 +328,10 @@ msg-rpc.SendMessage()
 > `internal/agentruntime`→`.../internal/runtime` 整体迁入属主；mock driver 换真实——
 > `trigger.Judge` 三步终判（hosting 查询走 `hosting.Store` over `conversation_ai_hosting`）、
 > `consumer` 调 `ConversationHostingService.ScheduleTrigger`（幂等 + 已读 + 异步 run）、
-> `imadapter.MsgRPCSender` 经 msg-rpc gRPC 写回。`service/agent/rpc` 升为正式 gRPC
+> `imadapter.MsgRPCSender` 经 messages gRPC 写回。`service/agent/rpc` 升为正式 gRPC
 > server + worker 双角色（`agent.proto`，独立 consumer group `agent-trigger`）。同步删
-> msg-rpc 内回流 consumer（`agent_trigger.go`/`agent_sender.go`）+ `newConversationAIHostingRuntime`
-> 接线，msg-rpc 不再持 agent runtime/UserRPC/DeepSeek/PythonExecutor 配置。
+> messages 内回流 consumer（`agent_trigger.go`/`agent_sender.go`）+ `newConversationAIHostingRuntime`
+> 接线，messages 不再持 agent runtime/UserRPC/DeepSeek/PythonExecutor 配置。
 
 ---
 
@@ -342,7 +342,7 @@ msg-rpc.SendMessage()
 1. **AG-4 rename** `internal/agent/pythonexec` → `pkg/pythonexec`（00-decisions D10），纯 move。
 2. **AG-5 forbidden 黑名单加注释 + config-driven**。
 3. **AG-1 建 service/agent/rpc** ✅（#340）：`agent.proto`（AI 托管开关 CRUD）+ goctl/protoc 生成 + svc/server/main（gRPC server + Kafka worker 双角色）。
-4. **AG-2/AG-3 拆 internal/agentim** ✅（#340）：已搬到 `service/agent/rpc/internal/{trigger,orchestrator,runtime,hosting,imadapter}/`；agent-rpc 以新 consumer group 消费 `agent.trigger.v1`（D15 终判），已删 msg-rpc 内回流 consumer 与 `newConversationAIHostingRuntime` 整套接线（含 `service/msg/rpc/internal/aihosting`）——解锁 03 §9 A4。`audit` 复用 `internal/logic.AgentAuditLogic`（keystone，AG-6/D13 前）。
+4. **AG-2/AG-3 拆 internal/agentim** ✅（#340）：已搬到 `service/agent/rpc/internal/{trigger,orchestrator,runtime,hosting,imadapter}/`；agent-rpc 以新 consumer group 消费 `agent.trigger.v1`（D15 终判），已删 messages 内回流 consumer 与 `newConversationAIHostingRuntime` 整套接线（含 `service/messages/internal/aihosting`）——解锁 03 §9 A4。`audit` 复用 `internal/logic.AgentAuditLogic`（keystone，AG-6/D13 前）。
 5. **AG-6 数据层改 model**（D13）：agent_* 表全部改 goctl model 落 `service/agent/rpc/internal/model/`，废 repository 层。
 6. **AG-9 LLM provider 抽象**：`service/agent/rpc/internal/runtime/llm/{factory.go, deepseek, openai, anthropic}`（00-decisions D10）。
 7. **AG-10 agent-api 改 BFF only**：删 PythonExecutor、AgentLogic 在 api svc 的依赖，全部走 agent-rpc。
@@ -358,7 +358,7 @@ msg-rpc.SendMessage()
   - trigger event 含全量 trigger struct（不丢字段）；
   - agent run audit 仍以 trigger event_id 为 idempotency key；
   - 失败重试不能造成重复 Agent message（hosting 表已有幂等记录，要复用）。
-- `agent-rpc` 上线意味着 msg-rpc 多一个 RPC client 依赖，部署顺序：先 agent-rpc，再 msg-rpc 升级。
+- `agent-rpc` 上线意味着 messages 多一个 RPC client 依赖，部署顺序：先 agent-rpc，再 messages 升级。
 - 黑名单 hardcode → config 切换时，确保旧实例 fail-first 而不是默认放行。
 
 ---
@@ -368,7 +368,7 @@ msg-rpc.SendMessage()
 文档 03（消息链路）按 OpenIM 模型在 msgtransfer batch handler 里直接产生 `agent.trigger.v1`；本文 §4.2 是同一件事的 Agent 侧描述。约定（00-decisions D5 + D15）：
 
 - Kafka topic `agent.trigger.v1` 由 msgtransfer 在 categorize 阶段（即分配 seq、写 Redis cache 之后、produce toPostgres/toPush 同一批次）产生，**全量 produce、零分支**；toPush 按 recv_id 类型位过滤 agent 收件人（D16 零查询）；
-- agent-rpc 消费这个 topic（group `agent-trigger`）做**全部终判**（①origin 防递归 ②ID 类型位判 agent 收信 ③conversation_ai_hosting 判托管）后跑 RunOrchestrator——transfer 与 msg-rpc **不查**旁路域、不调旁路 RPC（D15/D16）；
-- 写回 IM 通过 msg-rpc gRPC（imadapter）→ msg-rpc 再 `producer.Publish(msg.toTransfer.v1)`，**AI 消息走与人类消息完全相同的 Kafka 链路**（00-decisions D1：没有 outbox 这种特殊路径）；
+- agent-rpc 消费这个 topic（group `agent-trigger`）做**全部终判**（①origin 防递归 ②ID 类型位判 agent 收信 ③conversation_ai_hosting 判托管）后跑 RunOrchestrator——transfer 与 messages **不查**旁路域、不调旁路 RPC（D15/D16）；
+- 写回 IM 通过 messages gRPC（imadapter）→ messages 再 `producer.Publish(msg.toTransfer.v1)`，**AI 消息走与人类消息完全相同的 Kafka 链路**（00-decisions D1：没有 outbox 这种特殊路径）；
 - 防递归第一道闸在 transfer 轻判（origin=ai 不 produce），trigger event 的 `source_agent_run_id` + `hostingService` 幂等表兜底，不依赖 outbox 字段；
-- ~~#463 临时塞进 msg.proto 的 `Get/UpdateConversationAIHosting` 随 agent-rpc 上线迁出（hosting 配置 owner = agent 域），msg-api 的 ai-hosting 路由改 BFF 调 agent-rpc。~~ **✅ 已落地（#340）**：两个 RPC 移到 `agent.proto`（`Agent.Get/UpdateConversationAIHosting`），从 msg.proto/msg-rpc 删除；msg-api ai-hosting 路由改调 agent-rpc。
+- ~~#463 临时塞进 msg.proto 的 `Get/UpdateConversationAIHosting` 随 agent-rpc 上线迁出（hosting 配置 owner = agent 域），msg-api 的 ai-hosting 路由改 BFF 调 agent-rpc。~~ **✅ 已落地（#340）**：两个 RPC 移到 `agent.proto`（`Agent.Get/UpdateConversationAIHosting`），从 msg.proto/messages 删除；msg-api ai-hosting 路由改调 agent-rpc。

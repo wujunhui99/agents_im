@@ -17,7 +17,7 @@ const (
 )
 
 // Config is the credit service configuration. It intentionally depends only on
-// PostgreSQL: there is no Redis/Kafka wiring and no admin-rpc client.
+// PostgreSQL: there is no Redis/Kafka wiring and no admin client.
 type Config struct {
 	rest.RestConf
 

@@ -138,15 +138,15 @@ DCR/CIMD 客户端是跨人类共享的标识（尤其是 CIMD 文档 URL 或共
 
 - `pkg/publicid/pg.Directory` 新增 `AgentsShareOwner` 与
   `OwnedSiblingAgents`（只读同库 `agent_owners`）。
-- social-rpc friends：
+- social friends：
   - `ListFriends` 在既有 accepted 好友外追加同 owner 的兄弟 Agent（去重，
     status=accepted）；
   - `GetFriendship` 对同 owner Agent 对恒定返回 accepted / is_friend=true，
     即使旧 `friendships` 行是 deleted/pending；
   - `AddFriend` 对兄弟 Agent 幂等返回 accepted（created=false），不写 pending；
   - `DeleteFriend` 对兄弟 Agent 返回 `INVALID_ARGUMENT`，不删除/修改行。
-- msg-rpc 单聊发送仍只通过 `GetFriendship(...).is_friend` 鉴权，因此兄弟
-  Agent 自动可私聊；跨 owner 仍需既有好友/群关系。msg-rpc 的 Redis 关系缓存
+- messages 单聊发送仍只通过 `GetFriendship(...).is_friend` 鉴权，因此兄弟
+  Agent 自动可私聊；跨 owner 仍需既有好友/群关系。messages 的 Redis 关系缓存
   TTL 内可能短暂缓存旧的 false（与既有好友变更一致性窗口相同）。
 - MCP `list_my_agents`（scope `mcp:contact.read`）由 identity-rpc 的
   `agentowners.v1.AgentOwners/ListMyAgents` 解析调用方 token 的 Agent：

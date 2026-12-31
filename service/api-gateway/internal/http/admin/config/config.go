@@ -8,7 +8,7 @@ import (
 )
 
 type Config struct {
-	// AdminRPC：admin-api 改纯 BFF 后，所有 DB 访问都走 admin-rpc（admin 域唯一碰 DB 的服务）。
+	// AdminRPC：admin-api 改纯 BFF 后，所有 DB 访问都走 admin（admin 域唯一碰 DB 的服务）。
 	AdminRPC zrpc.RpcClientConf
 	// UserRPC：BFF 编排「创建测试账户」——仅 user-rpc 建号（type=test），
 	// 人类密码登录移除后不再调用 auth-rpc 写密码凭据。

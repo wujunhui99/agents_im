@@ -21,12 +21,12 @@ Presence:
   HeartbeatTTLSeconds: 60
   KeyPrefix: agents_im:presence
 
-# WebSocket 命令经 msg-rpc 转发（4 个 ws command）。
+# WebSocket 命令经 messages 转发（4 个 ws command）。
 MsgRPC:
   Target: dns:///127.0.0.1:9098
   Timeout: 5000
 
-# 下行推送 gRPC server：msg-rpc 侧 Gateway.Target 指向本端口。
+# 下行推送 gRPC server：messages 侧 Gateway.Target 指向本端口。
 GatewayGRPC:
   ListenOn: 0.0.0.0:9101
 

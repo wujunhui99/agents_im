@@ -6,10 +6,10 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
-	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
-	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
-	"github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
-	"github.com/wujunhui99/agents_im/service/social/rpc/groupsclient"
+	"github.com/wujunhui99/agents_im/service/messages/msgclient"
+	"github.com/wujunhui99/agents_im/service/resource/mediaclient"
+	"github.com/wujunhui99/agents_im/service/social/friendsclient"
+	"github.com/wujunhui99/agents_im/service/social/groupsclient"
 	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"
 	"google.golang.org/grpc"
 )

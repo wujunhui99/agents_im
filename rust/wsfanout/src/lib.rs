@@ -5,7 +5,7 @@
 //! - [`protocol`] — `ws.v1` binary frames, `gateway.v1` push mapping, `msg.v1`;
 //! - [`auth`] — JWT HS256 + Redis jti session validation;
 //! - [`commands`] — `ws.v1.ClientFrame` → `msg.v1` mapping, error codes, limiter;
-//! - [`msg_rpc`] — msg-rpc gRPC client (one shared lazy channel);
+//! - [`msg_rpc`] — messages gRPC client (one shared lazy channel);
 //! - [`registry`] — local `user_id -> connections` registry, fanout, priority lane;
 //! - [`ws`] — WebSocket upgrade, per-connection writer/coalescing, commands;
 //! - [`push`] — `gateway.v1.GatewayService` gRPC entry;

@@ -19,7 +19,7 @@
 // message: RPC count drops from O(messages) to O(batches).
 //
 // NOTE: this package lives under pkg/gateway/gatewayclient because it is shared
-// by the msg-rpc producer and the msg-gateway contract; it is not owned by a
+// by the messages producer and the msg-gateway contract; it is not owned by a
 // single service binary.
 package gatewayclient
 

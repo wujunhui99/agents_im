@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/media/svc"
-	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
+	"github.com/wujunhui99/agents_im/service/resource/mediaclient"
 )
 
 // GetDownloadURL 是 media-api(BFF) 的下载入口：先聚合 msg/friends/groups 做下载授权

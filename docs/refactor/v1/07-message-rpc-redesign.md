@@ -1,12 +1,12 @@
-# 07 — msg-rpc 边界对比与改造
+# 07 — messages 边界对比与改造
 
-> 用户问的核心：OpenIM msg-rpc 是不是只把 gRPC 转 MQ？为什么不能塞 msggateway？答案见 [对话记录]：**msg-rpc 是消息域完整业务边界，40+ RPC，远不止发 MQ**。
+> 用户问的核心：OpenIM messages 是不是只把 gRPC 转 MQ？为什么不能塞 msggateway？答案见 [对话记录]：**messages 是消息域完整业务边界，40+ RPC，远不止发 MQ**。
 >
-> 本文：对照 OpenIM `internal/rpc/msg/`，把当前 agents_im **只有 4 个 RPC 的** msg-rpc 重新切分，明确"必做 / 可选 / 不做"三档，并给出 proto 草案 + 改造路径。
+> 本文：对照 OpenIM `internal/rpc/msg/`，把当前 agents_im **只有 4 个 RPC 的** messages 重新切分，明确"必做 / 可选 / 不做"三档，并给出 proto 草案 + 改造路径。
 >
 > 关联：00-decisions D1/D2/D5/D6/D8/**D10**、03 §3.1/§4、04 §4.2。
 >
-> **实施顺序：07 先于 03**——03 传输链路依赖 msg/rpc 的接口面（§3.1）与 `SendMessage → MsgToMQ` 改造（§4.2）。先定 msg-rpc 边界（本文），再接 gateway→transfer→push 链路（03）。
+> **实施顺序：07 先于 03**——03 传输链路依赖 msg/rpc 的接口面（§3.1）与 `SendMessage → MsgToMQ` 改造（§4.2）。先定 messages 边界（本文），再接 gateway→transfer→push 链路（03）。
 >
 > **路径约定**：本文出现的 `internal/rpc/msg/...`、`internal/push/...`、`internal/msgtransfer/...` 均指 **OpenIM 仓库**的源码路径（参考用）；`internal/handler/message/`、`internal/logic/message/` 等指 **agents_im 当前**的真实路径（重构前）。按 00-decisions D10，agents_im 重构后这些代码全部落到 `service/msg/{api,rpc}/internal/...`（业务）、`pkg/<name>/`（infra，如 `pkg/idgen` 用于 `server_msg_id` 生成）。
 
@@ -14,7 +14,7 @@
 
 ## 1. 现状对比
 
-### 1.1 agents_im 当前 msg-rpc
+### 1.1 agents_im 当前 messages
 来源：`proto/message.proto`（**4 个 RPC**）：
 
 | RPC                       | 输入要点                                                  | 输出要点                                  |
@@ -36,7 +36,7 @@
 - ❌ 流式消息 — AI streaming 没接口；
 - ❌ 会话最后一条消息批量查 — 侧边栏每条都 N+1。
 
-### 1.2 OpenIM msg-rpc（参考标杆）
+### 1.2 OpenIM messages（参考标杆）
 来源：`internal/rpc/msg/*.go`（**40+ RPC**，按文件分组）：
 
 | 文件             | 行数 | RPC（部分）                                                                                  |
@@ -73,7 +73,7 @@
 |---------------------|----------------|------|------|
 | `SendMsg`           | ✅ `SendMessage` | 🟢 | 改造（见 §4）：ACK 不再返回 seq，只发 Kafka |
 | `SendSimpleMsg`     | ❌             | 🟡 | 简化版（系统通知用）。可由 SendMessage 兼任，但 OpenIM 拆出来是为了让 conversation-rpc/group-rpc 调用更轻；P2 再做 |
-| `AppendStreamMsg`   | ❌             | 🟡 | **Agent 流式输出必需**。LLM token-by-token 流式回写时使用；agent-rpc → msg-rpc 调用。P1 |
+| `AppendStreamMsg`   | ❌             | 🟡 | **Agent 流式输出必需**。LLM token-by-token 流式回写时使用；agent-rpc → messages 调用。P1 |
 
 ### 2.2 拉历史
 
@@ -116,11 +116,11 @@
 | `RevokeMsg`                      | ❌         | 🟢 | **微信式 IM 必备**。2 分钟内可撤回；服务端写撤回标记，推送给会话所有成员 |
 | `DeleteMsgs`                     | ❌         | 🟡 | 用户删自己的消息（仅本人可见消失）；MVP 可不做，但前端常用 |
 | `ClearConversationsMsg`          | ❌         | 🟡 | 用户清空一个会话的消息；P1 |
-| `DeleteMsgPhysical`              | ❌         | ⚪ | 物理删除，admin 操作；放 admin-rpc，不在 msg-rpc |
+| `DeleteMsgPhysical`              | ❌         | ⚪ | 物理删除，admin 操作；放 admin，不在 messages |
 | `DeleteMsgPhysicalBySeq`         | ❌         | ⚪ | 同上 |
 | `DeleteUserAllMessagesInConv`    | ❌         | ⚪ | 单用户删整 conv 消息；admin/合规用 |
 | `UserClearAllMsg`                | ❌         | ⚪ | 用户清空所有自己消息；危险，admin only |
-| `ClearMsg`                       | ❌         | ⚪ | admin 全局清，放 admin-rpc |
+| `ClearMsg`                       | ❌         | ⚪ | admin 全局清，放 admin |
 | `DestructMsgs`                   | ❌         | ⚪ | 阅后即焚；产品不需要 |
 
 ### 2.6 服务器时间 / 状态 / 统计
@@ -129,14 +129,14 @@
 |-----------------------------------------------|------------|------|------|
 | `GetServerTime`                                | ❌         | 🟢 | 客户端时钟校准；调用极轻，必做 |
 | `SetSendMsgStatus` / `GetSendMsgStatus`        | ❌         | ⚪ | OpenIM 用于跨进程"是否在批量导入"互斥；我们没此场景 |
-| `GetActiveUser` / `GetActiveGroup`             | ❌         | ⚪ | 活跃度统计，admin BI，放 admin-rpc |
+| `GetActiveUser` / `GetActiveGroup`             | ❌         | ⚪ | 活跃度统计，admin BI，放 admin |
 | `GetActiveConversation`                        | ❌         | ⚪ | 同上 |
 
 ### 2.7 边界管理（admin 侧）
 
 | OpenIM RPC                                                                | 评级 | 说明 |
 |---------------------------------------------------------------------------|------|------|
-| `SetUserConversationsMinSeq` / `SetUserConversationMinSeq`                | ⚪   | 跳过历史消息；admin only，放 admin-rpc |
+| `SetUserConversationsMinSeq` / `SetUserConversationMinSeq`                | ⚪   | 跳过历史消息；admin only，放 admin |
 | `SetUserConversationMaxSeq`                                               | ⚪   | 同上 |
 
 ---
@@ -145,7 +145,7 @@
 
 按 §2 评级筛选，加入我们 Agent 相关的扩展。
 
-### 3.1 msg-rpc proto 草案
+### 3.1 messages proto 草案
 
 ```protobuf
 syntax = "proto3";
@@ -267,15 +267,15 @@ func (m *msgServer) SendMessage(ctx, req) (resp, error) {
 }
 ```
 
-> **`MsgToMQ` 是 msg-rpc 新模型下的唯一写原语**：旧版在 PG 事务里写 messages + outbox + 推进 max_seq；新版整条写路径坍缩成一次 `MsgToMQ`（Kafka publish）。持久化、seq、push 全部下沉 msgtransfer（03 §1.1/§5）。因此 msg-rpc 数据层（`service/msg/rpc/internal/model`）只在**读路径**碰 DB（PullMessages 的 PG 兜底），写路径无 DB。
+> **`MsgToMQ` 是 messages 新模型下的唯一写原语**：旧版在 PG 事务里写 messages + outbox + 推进 max_seq；新版整条写路径坍缩成一次 `MsgToMQ`（Kafka publish）。持久化、seq、push 全部下沉 msgtransfer（03 §1.1/§5）。因此 messages 数据层（`service/messages/internal/model`）只在**读路径**碰 DB（PullMessages 的 PG 兜底），写路径无 DB。
 
 ### 4.3 ACK 语义变化（重要）
 
 | 字段              | 旧 ACK | 新 ACK | 说明 |
 |-------------------|--------|--------|------|
-| `server_msg_id`   | ✅     | ✅     | msg-rpc 生成 |
+| `server_msg_id`   | ✅     | ✅     | messages 生成 |
 | `client_msg_id`   | ✅     | ✅     | 透传 |
-| `send_time`       | ✅     | ✅     | msg-rpc 设置 |
+| `send_time`       | ✅     | ✅     | messages 设置 |
 | `seq`             | ✅     | **❌** | 删除（transfer 异步分配） |
 | `deduplicated`    | ✅     | ❌     | 改由 transfer 端用 client_msg_id 去重；ACK 不再告诉客户端 |
 
@@ -310,18 +310,18 @@ agents_im 当前 SendMessage 缺这些校验（或散落各处）。
 
 ---
 
-## 5. 不放在 msg-rpc 的接口（边界澄清）
+## 5. 不放在 messages 的接口（边界澄清）
 
-按 00-decisions D8 和 04 文档 AG-1，以下接口虽然现在散落在 msg-api 里，**不应该在 msg-rpc**：
+按 00-decisions D8 和 04 文档 AG-1，以下接口虽然现在散落在 msg-api 里，**不应该在 messages**：
 
 | 当前位置                                                       | 应当归属      | 原因 |
 |----------------------------------------------------------------|---------------|------|
 | `internal/handler/message/get_conversation_a_i_hosting_handler.go` | **agent-rpc** | Agent 会话托管配置是 Agent 域 |
 | `internal/handler/message/update_conversation_a_i_hosting_handler.go` | **agent-rpc** | 同上 |
-| `internal/handler/message/create_feedback_handler.go`          | **feedback-rpc**（独立）或 admin-rpc | 用户反馈不是消息 |
-| 任何 `internal/logic/admin_*.go` 涉及消息回放                   | **admin-rpc** | admin 工具 |
+| `internal/handler/message/create_feedback_handler.go`          | **feedback-rpc**（独立）或 admin | 用户反馈不是消息 |
+| 任何 `internal/logic/admin_*.go` 涉及消息回放                   | **admin** | admin 工具 |
 
-msg-rpc 只承担消息域：write/read/seq/read-state/revoke/delete。
+messages 只承担消息域：write/read/seq/read-state/revoke/delete。
 
 ---
 
@@ -350,7 +350,7 @@ OpenIM `callback.go` 7 个 webhook 钩子：
 
 我们**第一版不做**，原因同 §6。但如果未来要接合规风控（关键词过滤外包给第三方）会用到。
 
-> 预留：proto 中保留 `before_send_hook_url` / `after_send_hook_url` 配置位（在 msg-rpc 自己的 yaml），第一版不实现。
+> 预留：proto 中保留 `before_send_hook_url` / `after_send_hook_url` 配置位（在 messages 自己的 yaml），第一版不实现。
 
 ---
 
@@ -387,8 +387,8 @@ OpenIM `callback.go` 7 个 webhook 钩子：
 ### Phase 4：把 ai_hosting / feedback 搬走（1 周）
 - `get_conversation_a_i_hosting` → 移到 agent-rpc；
 - `update_conversation_a_i_hosting` → 同上；
-- `create_feedback` → 移到 feedback-rpc 或 admin-rpc；
-- msg-api 改为只调 msg-rpc。
+- `create_feedback` → 移到 feedback-rpc 或 admin；
+- msg-api 改为只调 messages。
 
 ---
 
@@ -405,9 +405,9 @@ OpenIM `callback.go` 7 个 webhook 钩子：
 
 ## 10. 一致性钩子（同步状态）
 
-- **Phase 0 落地（#457 PR1）**：`service/msg/rpc` 已建——proto-first 10-RPC 接口面 + goctl 数据层（脱 `internal/repository`，迁移 019 给 `user_conversation_states` 加代理 PK），4 个 RPC（SendMessage/PullMessages/GetConversationsSeqState/MarkConversationAsRead）行为对齐旧实现（仍 PG 写 + seq 分配 + outbox，**未动 Kafka/§4.2 MsgToMQ**），新增 RPC 返回 Unimplemented。additive 部署（msg-rpc:9098，dormant `internal/rpcgen/message` 暂留）。跨域 inline 鉴权（群/媒体）作 keystone 例外暂依赖 internal。详见 [progress/02-microservices.md](progress/02-microservices.md) msg 行。
-- **PR2 落地（#457 PR2）**：`service/msg/api` 已建——.api-first→goctl 纯 BFF，4 消息路由 over gRPC 调 msg-rpc（msgclient + rpcerror.FromStatus，行为对齐旧 message-api 这 4 条）。additive 部署（msg-api:8090，未切流，message-api 保留 8083）。feedback/ai-hosting **不并入 msg-api**（in-process 接线重 + 注定迁 agent-rpc/feedback-rpc）→ 暂留 message-api。**待切流**：ingress 把 /messages + /conversations + /api/feedback 切到 msg-api、退休 message-api/rpcgen/message——需先把 ai-hosting/feedback 归位（ingress `/conversations` 前缀被 ai-hosting 共享，无法部分切）；gateway-ws 仍 in-process。
-- **#463 落地（03 §9 A1+A2 合并）**：message-api/message-rpc 已退役，msg-api 切流接管全部 HTTP 路由。msg.proto 在 10-RPC 之外**临时**新增 `GetConversationAIHosting`/`UpdateConversationAIHosting`（keystone 例外——web 走 REST 发消息，AI 托管触发钩子随 message-api 退役迁入 msg-rpc SendMessage（persist 后 fire，语义对齐原进程内钩子），hosting runtime 接线在 msg-rpc svc。触发点已随 03 §9 B1 迁 msgtransfer（trigger topic 无条件 produce、msg-rpc 内回流 consumer 过渡判定）；这 2 个 RPC 与 hosting runtime 接线待 agent-rpc 上线后迁出——判定分层与迁移路径见 00-decisions **D15** / 04 §4.2）。feedback 创建落 admin-rpc `CreateFeedback`，msg-api BFF 聚合。本文 Phase 4「ai_hosting/feedback 搬走」的 message-api 摘除部分已完成，**最终归属（agent-rpc/feedback-rpc）仍待**。
-- **00-decisions D10**：msg-rpc 接口范围以本文为准（10 个 RPC）——已落（#463 临时 +2 个 ai-hosting RPC，见上）。
-- **03-message-pipeline**：§0.1 已注明 msg-rpc 承担消息域全部 RPC，`SendMessage → MsgToMQ` 只是其中之一——已落。
-- **04-agent §3.1**：Agent runtime 写回 IM 走 msg-rpc.SendMessage，stream 模式走 AppendStreamMessage（§2.1）——待 04 确认。
+- **Phase 0 落地（#457 PR1）**：`service/messages` 已建——proto-first 10-RPC 接口面 + goctl 数据层（脱 `internal/repository`，迁移 019 给 `user_conversation_states` 加代理 PK），4 个 RPC（SendMessage/PullMessages/GetConversationsSeqState/MarkConversationAsRead）行为对齐旧实现（仍 PG 写 + seq 分配 + outbox，**未动 Kafka/§4.2 MsgToMQ**），新增 RPC 返回 Unimplemented。additive 部署（messages:9098，dormant `internal/rpcgen/message` 暂留）。跨域 inline 鉴权（群/媒体）作 keystone 例外暂依赖 internal。详见 [progress/02-microservices.md](progress/02-microservices.md) msg 行。
+- **PR2 落地（#457 PR2）**：`service/msg/api` 已建——.api-first→goctl 纯 BFF，4 消息路由 over gRPC 调 messages（msgclient + rpcerror.FromStatus，行为对齐旧 message-api 这 4 条）。additive 部署（msg-api:8090，未切流，message-api 保留 8083）。feedback/ai-hosting **不并入 msg-api**（in-process 接线重 + 注定迁 agent-rpc/feedback-rpc）→ 暂留 message-api。**待切流**：ingress 把 /messages + /conversations + /api/feedback 切到 msg-api、退休 message-api/rpcgen/message——需先把 ai-hosting/feedback 归位（ingress `/conversations` 前缀被 ai-hosting 共享，无法部分切）；gateway-ws 仍 in-process。
+- **#463 落地（03 §9 A1+A2 合并）**：message-api/message-rpc 已退役，msg-api 切流接管全部 HTTP 路由。msg.proto 在 10-RPC 之外**临时**新增 `GetConversationAIHosting`/`UpdateConversationAIHosting`（keystone 例外——web 走 REST 发消息，AI 托管触发钩子随 message-api 退役迁入 messages SendMessage（persist 后 fire，语义对齐原进程内钩子），hosting runtime 接线在 messages svc。触发点已随 03 §9 B1 迁 msgtransfer（trigger topic 无条件 produce、messages 内回流 consumer 过渡判定）；这 2 个 RPC 与 hosting runtime 接线待 agent-rpc 上线后迁出——判定分层与迁移路径见 00-decisions **D15** / 04 §4.2）。feedback 创建落 admin `CreateFeedback`，msg-api BFF 聚合。本文 Phase 4「ai_hosting/feedback 搬走」的 message-api 摘除部分已完成，**最终归属（agent-rpc/feedback-rpc）仍待**。
+- **00-decisions D10**：messages 接口范围以本文为准（10 个 RPC）——已落（#463 临时 +2 个 ai-hosting RPC，见上）。
+- **03-message-pipeline**：§0.1 已注明 messages 承担消息域全部 RPC，`SendMessage → MsgToMQ` 只是其中之一——已落。
+- **04-agent §3.1**：Agent runtime 写回 IM 走 messages.SendMessage，stream 模式走 AppendStreamMessage（§2.1）——待 04 确认。

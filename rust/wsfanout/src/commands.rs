@@ -1,7 +1,7 @@
 //! Phase A: client command proxy.
 //!
 //! Parses a `ws.v1.ClientFrame`, maps it onto the matching `msg.v1` RPC, calls
-//! msg-rpc and renders the result as the same `ServerEvent` shapes the Go
+//! messages and renders the result as the same `ServerEvent` shapes the Go
 //! gateway emits:
 //!
 //! - `heartbeat` → `ServerEvent.heartbeat_ack` (answered locally, never queued
@@ -17,7 +17,7 @@
 //! verified the JWT + Redis `jti`, and `ws::read_loop` re-runs the session check
 //! before every frame. `sender_id` is always taken from the connection's JWT
 //! `user_id`; the wire command has no sender field and a forged value can never
-//! reach msg-rpc.
+//! reach messages.
 
 use std::sync::Mutex;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -192,7 +192,7 @@ pub fn command_name(frame: &ws::ClientFrame) -> String {
 }
 
 /// `send_message`: sender is forced to the authenticated user. No other field
-/// is rewritten — msg-rpc owns normalization (`chat_type` trim/lowercase,
+/// is rewritten — messages owns normalization (`chat_type` trim/lowercase,
 /// content validation), exactly as it does for the Go gateway.
 pub fn send_message_request(
     user_id: &str,
@@ -393,7 +393,7 @@ fn log_rpc_error(command: &str, status: &Status) {
         command,
         grpc_code = ?status.code(),
         error = %status.message(),
-        "msg-rpc command failed"
+        "messages command failed"
     );
 }
 

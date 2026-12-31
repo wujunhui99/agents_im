@@ -7,7 +7,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/publicid"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
-	"github.com/wujunhui99/agents_im/service/social/rpc/organizationsclient"
+	"github.com/wujunhui99/agents_im/service/social/organizationsclient"
 	"google.golang.org/grpc/status"
 )
 
@@ -52,7 +52,7 @@ type OrgBackend interface {
 	RequireOrganizationMembership(ctx context.Context, accountID, orgID string) (*Organization, error)
 }
 
-// OrgRPCBackend maps the org tools onto social-rpc's org.v1.Organizations
+// OrgRPCBackend maps the org tools onto social's org.v1.Organizations
 // service.
 type OrgRPCBackend struct {
 	orgs organizationsclient.Organizations

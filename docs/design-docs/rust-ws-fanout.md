@@ -49,7 +49,7 @@ Go gateway 目前同时承担 HTTP API、WebSocket 连接管理、命令处理�
                        └──────────▲────────────────────┘
                                   │ BatchPushEvents (gRPC :9102)
                                   │
-                       msg-rpc / bench / future push path
+                       messages / bench / future push path
 ```
 
 进程内只有一个 tokio runtime；HTTP/WS 与 gRPC 共享 `AppState`（配置、指标、认证器、注册表、shutdown 标志）。
@@ -227,7 +227,7 @@ SIGTERM/SIGINT：
 | `fanout.max_events_per_frame` | 128 | `WSFANOUT_MAX_EVENTS_PER_FRAME` |
 | `fanout.queue_capacity` | 4096 | `WSFANOUT_QUEUE_CAPACITY` |
 | `fanout.overflow_policy` | disconnect | `WSFANOUT_OVERFLOW_POLICY` |
-| `msg_rpc.addr` | `msg-rpc.agents-im.svc.cluster.local:9098` | `WSFANOUT_MSG_RPC_ADDR` |
+| `msg_rpc.addr` | `messages.agents-im.svc.cluster.local:9098` | `WSFANOUT_MSG_RPC_ADDR` |
 | `msg_rpc.timeout_ms` | 5000 | `WSFANOUT_MSG_RPC_TIMEOUT_MS` |
 | `commands.rate_limit_per_second` | 20 | `WSFANOUT_COMMAND_RATE_LIMIT_PER_SECOND` |
 | `commands.rate_limit_burst` | 40 | `WSFANOUT_COMMAND_RATE_LIMIT_BURST` |
@@ -310,13 +310,13 @@ Phase 1 的边界是**同一份 proto、同一份 Redis 会话约定、不同的
 
 目标：客户端只连 wsfanout 也能收发命令。
 
-- 方案 A（推荐先做）：wsfanout 解析 `ClientFrame`，通过 gRPC 调 msg-rpc / 对应 RPC，把结果编码成 `CommandAck`；需要把 `user_id`、`trace_id`、限流、幂等键从 WS 上下文传入。
+- 方案 A（推荐先做）：wsfanout 解析 `ClientFrame`，通过 gRPC 调 messages / 对应 RPC，把结果编码成 `CommandAck`；需要把 `user_id`、`trace_id`、限流、幂等键从 WS 上下文传入。
 - 方案 B：wsfanout 作为反向代理，把命令帧转发给 Go gateway 的内部 WS/HTTP 面；多一跳，但复用现有命令实现最快。
 - 必须先补：命令级限流（Go 当前 20/s burst 40）、`ServerEvent` priority lane（heartbeat/error 不排队）、错误映射、ACK 顺序。
 
 ### 12.2 跨实例 fanout
 
-- 方案 A：沿用现有 push 广播模型。msg-rpc 的 `BatchPushEvents` 目标从 `gateway-headless` 扩展为 `gateway-headless + wsfanout-headless`；每个实例只 fanout 本地连接。灰度期同一用户可能同时连着 Go/Rust，客户端按 `server_msg_id` 幂等。
+- 方案 A：沿用现有 push 广播模型。messages 的 `BatchPushEvents` 目标从 `gateway-headless` 扩展为 `gateway-headless + wsfanout-headless`；每个实例只 fanout 本地连接。灰度期同一用户可能同时连着 Go/Rust，客户端按 `server_msg_id` 幂等。
 - 方案 B：Redis PubSub / Kafka 作为跨实例总线；wsfanout 订阅 `user_id` 或广播频道。多一跳延迟、需要去重和背压。
 - 方案 C：共享 presence 路由（Redis），push 按 `user_id -> instance` 定向，不再广播；最省带宽，但要维护 presence 一致性和实例故障清理。
 
@@ -393,7 +393,7 @@ Phase 1 的边界是**同一份 proto、同一份 Redis 会话约定、不同的
 Rust fanout 在纯下行场景快 7–9 倍，值得进入 Phase 2：
 
 1. 命令代理（上行帧转发给 Go gateway 内部接口）；
-2. 接入 `wsfanout-headless` 作为 msg-rpc 推送目标之一，灰度分流；
+2. 接入 `wsfanout-headless` 作为 messages 推送目标之一，灰度分流；
 3. 影子对比后再决定是否接管 `/ws`。
 
 
@@ -407,7 +407,7 @@ Scope: 让只连 wsfanout 的二进制客户端完成收发闭环；不改 Go �
 Phase A 在 Phase 1 的下行 fanout 之上增加上行命令：
 
 1. 解析 `ws.v1.ClientFrame`（binary，`agents-im.ws.v1` 子协议）；
-2. `send_message` / `pull_messages` / `get_conversation_seqs` / `mark_conversation_read` 通过 gRPC 调 msg-rpc；
+2. `send_message` / `pull_messages` / `get_conversation_seqs` / `mark_conversation_read` 通过 gRPC 调 messages；
 3. `heartbeat` 本地应答，不产生 gRPC 调用；
 4. 命令响应优先于普通 fanout 事件，同一连接的响应顺序等于请求顺序；
 5. 每连接命令限流；
@@ -443,7 +443,7 @@ client ── ws.v1.ClientFrame (u32 len + protobuf) ──▶ wsfanout read_loo
 每个连接只有一个 reader 顺序执行命令（与 Go 的 read loop 一致），因此：
 
 - 同一连接的响应顺序 = 请求顺序，无需额外序号重排；
-- 一个慢 msg-rpc 调用会阻塞该连接后续命令，但不会阻塞其它连接或下行 fanout writer；
+- 一个慢 messages 调用会阻塞该连接后续命令，但不会阻塞其它连接或下行 fanout writer；
 - 命令响应进入独立 priority lane，writer 永远先取 priority，再取普通事件。
 
 ### 15.3 `ClientFrame` → `msg.v1` 映射
@@ -459,7 +459,7 @@ client ── ws.v1.ClientFrame (u32 len + protobuf) ──▶ wsfanout read_loo
 | `mark_conversation_read` | `MarkConversationAsRead` | `user_id` ← JWT user_id；`conversation_id`/`has_read_seq` 原样 |
 | `raw` | 无 | 一律 `VALIDATION_ERROR: unsupported command type`（Phase A 不解释 `payload_json`） |
 
-“原样”指 WS 层不做 trim/大小写/内容校验，全部交给 msg-rpc 的 `normalize`（`chat_type` 小写、`content` 校验、好友/群成员预检等）。这与 Go gateway 的 WS→msg-rpc 适配层完全一致。
+“原样”指 WS 层不做 trim/大小写/内容校验，全部交给 messages 的 `normalize`（`chat_type` 小写、`content` 校验、好友/群成员预检等）。这与 Go gateway 的 WS→messages 适配层完全一致。
 
 ### 15.4 响应映射
 
@@ -491,13 +491,13 @@ Go binary 路径区分两类错误，Phase A 保持同样形状：
 
 | 来源 | gRPC code（如有） | Go `apperror` | WS `error.code` |
 | --- | --- | --- | --- |
-| msg-rpc 参数非法 | `InvalidArgument` | `INVALID_ARGUMENT` | `VALIDATION_ERROR` |
+| messages 参数非法 | `InvalidArgument` | `INVALID_ARGUMENT` | `VALIDATION_ERROR` |
 | 会话/令牌无效 | `Unauthenticated` | `UNAUTHENTICATED` | `UNAUTHORIZED` |
 | 无权限（非好友/非群成员） | `PermissionDenied` | `FORBIDDEN` | `FORBIDDEN` |
 | 目标不存在 | `NotFound` | `NOT_FOUND` | `NOT_FOUND` |
 | 幂等键冲突 | `AlreadyExists` | `ALREADY_EXISTS` | `CONFLICT` |
-| msg-rpc 背压/限流 | `ResourceExhausted` | `RATE_LIMITED` | `RATE_LIMITED` |
-| msg-rpc 不可达 | `Unavailable` | `SERVICE_UNAVAILABLE` | `INTERNAL`（保留上游 message） |
+| messages 背压/限流 | `ResourceExhausted` | `RATE_LIMITED` | `RATE_LIMITED` |
+| messages 不可达 | `Unavailable` | `SERVICE_UNAVAILABLE` | `INTERNAL`（保留上游 message） |
 | 超时 / Internal / Unknown | `DeadlineExceeded` 等 | `INTERNAL` | `INTERNAL`（`internal server error`） |
 | 本连接命令限流 | 无 | `RATE_LIMITED` | `RATE_LIMITED` |
 | 缺 `request_id` | 无 | `INVALID_ARGUMENT` | `VALIDATION_ERROR`（`request_id is required`） |
@@ -551,18 +551,18 @@ Go binary 路径区分两类错误，Phase A 保持同样形状：
 
 - 一个进程一个 tonic `Channel`，所有 WebSocket 连接共享；HTTP/2 多路复用，不需要“每条 WS 一条
   gRPC 连接”。
-- `Endpoint::connect_lazy()`：msg-rpc 滚动/启动期不可用不会阻塞 wsfanout 启动；首个命令得到
+- `Endpoint::connect_lazy()`：messages 滚动/启动期不可用不会阻塞 wsfanout 启动；首个命令得到
   `Unavailable` 并按错误表返回。
 - 每次 RPC 有 5s 硬超时（`msg_rpc.timeout_ms`）；超时映射为 `INTERNAL`。
 - `msg_rpc.addr` 接受 `host:port`、`http://`、`https://`；默认
-  `msg-rpc.agents-im.svc.cluster.local:9098`。
+  `messages.agents-im.svc.cluster.local:9098`。
 - 未做：把 `trace_id`/`traceparent` 注入 gRPC metadata；ACK 只回填 WS 帧的 `trace_id`。
 
 ### 15.10 配置
 
 ```toml
 [msg_rpc]
-addr = "msg-rpc.agents-im.svc.cluster.local:9098"
+addr = "messages.agents-im.svc.cluster.local:9098"
 timeout_ms = 5000
 
 [commands]
@@ -575,7 +575,7 @@ instance_id = "" # 空则 WSFANOUT_INSTANCE_ID → HOSTNAME → "wsfanout"
 
 | env | 默认 | 说明 |
 | --- | --- | --- |
-| `WSFANOUT_MSG_RPC_ADDR` | `msg-rpc.agents-im.svc.cluster.local:9098` | msg-rpc 地址 |
+| `WSFANOUT_MSG_RPC_ADDR` | `messages.agents-im.svc.cluster.local:9098` | messages 地址 |
 | `WSFANOUT_MSG_RPC_TIMEOUT_MS` | 5000 | 单命令超时 |
 | `WSFANOUT_COMMAND_RATE_LIMIT_PER_SECOND` | 20 | 每连接 QPS，0 关闭 |
 | `WSFANOUT_COMMAND_RATE_LIMIT_BURST` | 40 | 每连接 burst |
@@ -595,13 +595,13 @@ instance_id = "" # 空则 WSFANOUT_INSTANCE_ID → HOSTNAME → "wsfanout"
 
 - send/pull/seqs/mark_read 的请求字段、响应字段与 `sender_id` 强制；
 - `InvalidArgument` → `VALIDATION_ERROR`、`PermissionDenied` → `FORBIDDEN`、
-  `Unauthenticated` → `UNAUTHORIZED`，以及 msg-rpc 不可达/超时 → `INTERNAL`；
+  `Unauthenticated` → `UNAUTHORIZED`，以及 messages 不可达/超时 → `INTERNAL`；
 - 坏帧 → `ErrorEvent` 且连接可继续用；未知 `RawCommand` → 命令错误；heartbeat → `HeartbeatAck`；
 - 8 条连续命令的 ACK 顺序 = 请求顺序（mock 侧也验证 RPC 调用顺序）；
 - rate 1/burst 1 时第二条命令 `RATE_LIMITED`。
 
 未覆盖（需要真实依赖）：Redis 会话被顶替后的 4002 关闭（单测只能覆盖 Redis disabled 路径）；
-真实 msg-rpc 的字段规范化/好友/群成员校验（属主域测试已覆盖）。
+真实 messages 的字段规范化/好友/群成员校验（属主域测试已覆盖）。
 
 ### 15.12 兼容性
 
@@ -619,7 +619,7 @@ instance_id = "" # 空则 WSFANOUT_INSTANCE_ID → HOSTNAME → "wsfanout"
 - **JSON/text 命令**：仍由 Go gateway 处理。
 - **RawCommand 兼容执行**：Go 会按 `raw.command` 分发已知命令；Phase A 一律拒绝，避免出现第二条
   无类型命令路径。
-- **trace 传播到 msg-rpc**：只回填 WS ACK 的 trace_id，不注入 gRPC metadata/OTel span。
+- **trace 传播到 messages**：只回填 WS ACK 的 trace_id，不注入 gRPC metadata/OTel span。
 - **媒体 URL**：`ws.v1.Message` 没有 `media_url` 字段，命令 ACK 不带 presigned URL。
 - **命令并发**：每连接顺序执行；没有 per-connection 并发/取消。
 - **跨实例路由 / 离线推送 / `toOfflinePush`**：仍不在范围内。
@@ -632,18 +632,18 @@ instance_id = "" # 空则 WSFANOUT_INSTANCE_ID → HOSTNAME → "wsfanout"
 ### 15.14 Phase B 灰度方案
 
 1. **默认关闭命令代理**：给 `commands.enabled` 增加开关（默认 false），先只灰度下行；确认
-   msg-rpc 连接、错误率、超时后再按用户/客户端版本打开。
+   messages 连接、错误率、超时后再按用户/客户端版本打开。
 2. **双入口并存**：Go gateway 保持 `/ws` 默认入口；wsfanout 用独立 Service/域名；客户端按灰度
    开关或新版本切换，回滚只需把 URL 切回 Go。
 3. **影子对比**：用 bench/shadow 客户端分别连 Go 与 wsfanout，比较 ACK 状态分布、p50/p95/p99、
-   `RATE_LIMITED`/`INTERNAL` 比例与 msg-rpc 调用量。**不要对同一条 `send_message` 双写**；若必须
-   对比写路径，复用同一 `client_msg_id` 依赖 msg-rpc 幂等。
+   `RATE_LIMITED`/`INTERNAL` 比例与 messages 调用量。**不要对同一条 `send_message` 双写**；若必须
+   对比写路径，复用同一 `client_msg_id` 依赖 messages 幂等。
 4. **按用户/租户灰度**：5% → 25% → 50% → 100%，每步观察：
    - `wsfanout_commands_total{status="error"}` 与 `wsfanout_command_errors_total{code}`；
-   - `wsfanout_command_duration_seconds` p99 与 msg-rpc 超时；
+   - `wsfanout_command_duration_seconds` p99 与 messages 超时；
    - `wsfanout_command_rate_limited_total`（确认 20/40 适合真实客户端心跳频率）；
    - 连接数、重连率、4002 关闭数。
-5. **容量与依赖**：wsfanout 共享 msg-rpc，灰度前确认 msg-rpc QPS/连接数余量；gRPC channel 是
+5. **容量与依赖**：wsfanout 共享 messages，灰度前确认 messages QPS/连接数余量；gRPC channel 是
    进程级复用，不需要按连接扩容。
 6. **回滚**：客户端切回 Go gateway；wsfanout 可保留只做下行。无数据迁移、无协议变更。
 7. **对齐项**：先决定 §15.5 的 `PermissionDenied` 映射；再决定是否实现 presence 刷新与
@@ -662,10 +662,10 @@ instance_id = "" # 空则 WSFANOUT_INSTANCE_ID → HOSTNAME → "wsfanout"
 
 结论：
 
-- **发送吞吐由 msg-rpc/DB 决定**，两个 gateway 的 msg/s 基本持平（±10% 噪声）；
+- **发送吞吐由 messages/DB 决定**，两个 gateway 的 msg/s 基本持平（±10% 噪声）；
 - Rust 的优势体现在 **fanout（7–9x）和 CPU/内存占用（约 5x 更低）**，不是发送路径；
 - 命令限流默认 20/s burst 40，未关闭时 Rust 会出现 `RATE_LIMITED`（实测 18 条），Phase B 需与 Go 对齐；
-- 影子推送开启时 msg-rpc 会推两份，测得的 gateway CPU 包含这部分成本。
+- 影子推送开启时 messages 会推两份，测得的 gateway CPU 包含这部分成本。
 
 ### 复现
 

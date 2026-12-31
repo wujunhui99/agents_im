@@ -14,18 +14,18 @@ services:
     path: service/identity/rpc/**
     deploy: identity-rpc-uat
     container: identity-rpc
-  social-rpc:
-    path: service/social/rpc/**
-    deploy: social-rpc-uat
-    container: social-rpc
-  msg-rpc:
-    path: service/msg/rpc/**
-    deploy: msg-rpc-uat
-    container: msg-rpc
-  resource-rpc:
-    path: service/resource/rpc/**
-    deploy: resource-rpc-uat
-    container: resource-rpc
+  social:
+    path: service/social/**
+    deploy: social-uat
+    container: social
+  messages:
+    path: service/messages/**
+    deploy: messages-uat
+    container: messages
+  resource:
+    path: service/resource/**
+    deploy: resource-uat
+    container: resource
   api-gateway:
     path: service/api-gateway/**
     deploy: api-gateway-uat

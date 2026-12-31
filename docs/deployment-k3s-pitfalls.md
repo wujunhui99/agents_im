@@ -200,8 +200,8 @@ Residual risks:
 
 ### What changed
 
-All application Deployments (`identity-rpc`, `social-rpc`, `msg-rpc`,
-`api-gateway`, `msg-gateway`, `oauth`, `admin-rpc`, `resource-rpc`, `credit`,
+All application Deployments (`identity-rpc`, `social`, `messages`,
+`api-gateway`, `msg-gateway`, `oauth`, `admin`, `resource`, `credit`,
 `mcp-gateway`, `web`) used `strategy: Recreate`; everything except `web` also
 used `hostNetwork: true` + `dnsPolicy: ClusterFirstWithHostNet` and a fixed host
 port. `Recreate` deleted the only pod before the replacement was Ready, so every
@@ -218,7 +218,7 @@ lifecycle: { preStop: { exec: { command: ["sleep", "5"] } } }   # container
 
 `hostNetwork` and `dnsPolicy: ClusterFirstWithHostNet` were removed from every
 app Deployment. Inter-service calls already resolve ClusterIP DNS
-(`identity-rpc:9090`, `dns:///social-rpc:9092`,
+(`identity-rpc:9090`, `dns:///social:9092`,
 `msg-gateway-headless.agents-im.svc.cluster.local:9101`), so no config needed to
 change. `agents-im-minio-proxy` (the last `hostNetwork` + `Recreate` workload)
 was deleted: MinIO moved in-cluster and `agents-im-minio` selects `app: minio`.
@@ -245,7 +245,7 @@ kustomization).
 `scripts/deploy-k3s.sh` applies shared/infra resources first, then rolls app
 Deployments in dependency waves:
 
-1. providers: `social-rpc`, `msg-rpc`, `resource-rpc`, `admin-rpc`;
+1. providers: `social`, `messages`, `resource`, `admin`;
 2. `identity-rpc` (startup backfill depends on the providers);
 3. the rest: `api-gateway`, `msg-gateway`, `oauth`, `mcp-gateway`, `credit`, `web`.
 
@@ -273,7 +273,7 @@ pod therefore never starts against a half-migrated schema.
 
 ### Residual risks
 
-- **Snowflake machine id**: `msg-rpc` and `resource-rpc` pin
+- **Snowflake machine id**: `messages` and `resource` pin
   `AGENTS_IM_SNOWFLAKE_MACHINE_ID=0` because they are single-replica
   Deployments. During the maxSurge window two pods mint ids with machine 0; two
   ids minted in the same millisecond can collide. `messages.message_id` and the

@@ -27,7 +27,7 @@ pub struct Config {
     pub auth: AuthConfig,
     pub redis: RedisConfig,
     pub metrics: MetricsConfig,
-    /// Phase A: upstream msg-rpc used by the WebSocket command proxy.
+    /// Phase A: upstream messages used by the WebSocket command proxy.
     pub msg_rpc: MsgRpcConfig,
     /// Phase A: per-connection command token bucket.
     pub commands: CommandConfig,
@@ -74,7 +74,7 @@ impl Default for ServerConfig {
     }
 }
 
-/// msg-rpc endpoint used by the Phase A WebSocket command proxy.
+/// messages endpoint used by the Phase A WebSocket command proxy.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct MsgRpcConfig {
@@ -87,7 +87,7 @@ pub struct MsgRpcConfig {
 impl Default for MsgRpcConfig {
     fn default() -> Self {
         Self {
-            addr: "msg-rpc.agents-im.svc.cluster.local:9098".to_owned(),
+            addr: "messages.agents-im.svc.cluster.local:9098".to_owned(),
             timeout_ms: 5_000,
         }
     }
@@ -531,7 +531,7 @@ mod tests {
         assert_eq!(config.server.max_frame_bytes, 1 << 20);
         assert_eq!(
             config.msg_rpc.addr,
-            "msg-rpc.agents-im.svc.cluster.local:9098"
+            "messages.agents-im.svc.cluster.local:9098"
         );
         assert_eq!(config.msg_rpc.timeout_ms, 5_000);
         assert_eq!(config.commands.rate_limit_per_second, 20);

@@ -19,8 +19,8 @@
       "package": "./service/mcp-gateway"
     },
     {
-      "name": "resource-rpc",
-      "package": "./service/resource/rpc"
+      "name": "resource",
+      "package": "./service/resource"
     },
     {
       "name": "identity-rpc",
@@ -31,16 +31,16 @@
       "package": "./service/identity/oauth"
     },
     {
-      "name": "social-rpc",
-      "package": "./service/social/rpc"
+      "name": "social",
+      "package": "./service/social"
     },
     {
-      "name": "msg-rpc",
-      "package": "./service/msg/rpc"
+      "name": "messages",
+      "package": "./service/messages"
     },
     {
-      "name": "admin-rpc",
-      "package": "./service/admin/rpc"
+      "name": "admin",
+      "package": "./service/admin"
     },
     {
       "name": "credit",

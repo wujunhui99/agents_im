@@ -20,7 +20,7 @@ type ServiceContext struct {
 func NewServiceContext(c config.Config) *ServiceContext {
 	return &ServiceContext{
 		Config: c,
-		// 两个域共用同一个 Postgres DataSource 与 resource-rpc 客户端配置；
+		// 两个域共用同一个 Postgres DataSource 与 resource 客户端配置；
 		// 各自的 svc 只构造本域的 model / 下游 client。
 		User: usersvc.NewServiceContext(userconfig.Config{
 			DataSource:          c.DataSource,

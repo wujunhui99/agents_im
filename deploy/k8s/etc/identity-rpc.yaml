@@ -8,10 +8,10 @@ TokenAuth:
   AccessSecret: ${JWT_ACCESS_SECRET}
   AccessExpire: 86400
 
-# 头像 media 校验经属主 resource-rpc。
+# 头像 media 校验经属主 resource。
 ResourceRPC:
   Endpoints:
-    - resource-rpc:9096
+    - resource:9096
   Timeout: 5000
 
 # auth 读取用户资料走 user.v1.User；同进程回环调用。

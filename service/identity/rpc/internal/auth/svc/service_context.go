@@ -11,7 +11,7 @@ import (
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/auth/model"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/auth/passkey"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
-	"github.com/wujunhui99/agents_im/service/resource/rpc/mailclient"
+	"github.com/wujunhui99/agents_im/service/resource/mailclient"
 
 	"github.com/zeromicro/go-zero/core/stores/postgres"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -26,7 +26,7 @@ type ServiceContext struct {
 	Sessions middleware.SessionStore
 
 	// 下游微服务 client（直调，不再经 internal/auth adapter）：
-	// 注册/登录读用户资料经 user 域；注册验证码经 mail 服务（resource-rpc）。
+	// 注册/登录读用户资料经 user 域；注册验证码经 mail 服务（resource）。
 	Users userclient.User
 	// Accounts 是类型化账号查询（GetAccountByEmail / SetAccountEmailVerified），
 	// 与 Users 分开是因为同一邮箱可同时存在 human + agent。

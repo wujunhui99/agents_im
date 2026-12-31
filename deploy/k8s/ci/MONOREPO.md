@@ -8,16 +8,16 @@ deploy only the services affected by the changed paths.
 ```
 .woodpecker/
   identity-rpc.yaml
-  social-rpc.yaml
-  msg-rpc.yaml
+  social.yaml
+  messages.yaml
   msg-gateway.yaml
   api-gateway.yaml
-  resource-rpc.yaml
+  resource.yaml
   oauth.yaml
   credit.yaml
   web.yaml
   mcp-gateway.yaml   # build only (no UAT workload)
-  admin-rpc.yaml     # build only (no UAT workload)
+  admin.yaml     # build only (no UAT workload)
   payment-bff.yaml   # build only (shared with production)
   shared.yaml        # pkg/**, go.mod, Dockerfile, deploy/k8s/**
   migration.yaml     # db/migrations/**, run once

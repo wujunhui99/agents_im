@@ -5,7 +5,7 @@ TokenAuth:
   AccessSecret: dev-jwt-secret-change-me
   AccessExpire: 86400
 DataSource: ${DATABASE_URL}
-# ResourceRPC：user 域头像 media 校验与 auth 域注册验证码邮件都经 resource-rpc。
+# ResourceRPC：user 域头像 media 校验与 auth 域注册验证码邮件都经 resource。
 ResourceRPC:
   Endpoints:
     - 127.0.0.1:9096

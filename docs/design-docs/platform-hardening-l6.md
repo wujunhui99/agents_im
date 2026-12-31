@@ -39,7 +39,7 @@ Readiness:
 ```
 
 生产 `deploy/k8s/etc/api-gateway.yaml` 把 `admin` 与 `resource` 标为 optional：
-admin-rpc / resource-rpc 故障只影响对应 BFF 端点，不应让整个 REST BFF 下线。
+admin / resource 故障只影响对应 BFF 端点，不应让整个 REST BFF 下线。
 
 ### 响应示例
 

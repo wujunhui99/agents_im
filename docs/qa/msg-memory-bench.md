@@ -1,4 +1,4 @@
-# msg-rpc memory 模式压测（端到端无 PG）
+# messages memory 模式压测（端到端无 PG）
 
 日期：2026-12-05
 分支：`refactor/claude/issue-704-msg-memory-complete`
@@ -14,7 +14,7 @@
 | --- | --- |
 | 机器 | Apple M1 Pro，8 vCPU，macOS（darwin/arm64） |
 | Go | go1.26.4 darwin/arm64 |
-| msg-rpc | 本分支编译的 `/tmp/msg-rpc-bench`，`ListenOn 127.0.0.1:9098` |
+| messages | 本分支编译的 `/tmp/messages-bench`，`ListenOn 127.0.0.1:9098` |
 | 客户端 | `scripts/load/msg_grpc_bench`（直连 gRPC，c50） |
 | 下行 | 进程内 fake msg-gateway（`BatchPushEvents` 立即返回 delivered） |
 | 社交 | memory ACL（seed：1001↔1002 好友；群 5001 成员 1001/1002） |
@@ -42,7 +42,7 @@ go run ./scripts/load/msg_grpc_bench gateway -addr 127.0.0.1:9096
 DATABASE_URL='postgres://nobody:nobody@127.0.0.1:1/none?sslmode=disable&connect_timeout=1' \
 MESSAGES_MEMORY_SEED_FILE=etc/msg-memory-seed.example.json \
 PPROF_ADDR=127.0.0.1:6060 \
-  go run ./service/msg/rpc -f etc/msg-rpc.memory.example.yaml
+  go run ./service/messages -f etc/messages.memory.example.yaml
 
 # 3) c50 2000 条
 go run ./scripts/load/msg_grpc_bench load \
@@ -50,7 +50,7 @@ go run ./scripts/load/msg_grpc_bench load \
   -concurrency 50 -total 2000 -warmup 20 -verify
 
 # 4) cache 基线：同一份 config，把 PublicMap.Backend 改成 postgres，
-#    DATABASE_URL 指向有 accounts(1001/1002) 的 PG；或直接用 etc/msg-rpc.yaml。
+#    DATABASE_URL 指向有 accounts(1001/1002) 的 PG；或直接用 etc/messages.yaml。
 ```
 
 ## 3. 结果（5 轮中位数）
@@ -124,7 +124,7 @@ Duration: 15.13s, Total samples = 32.03s (211.71%)
 复现 profile 检查：
 
 ```bash
-go tool pprof -top /path/to/pprof.msg-rpc-bench.samples.cpu.pb.gz | grep -Ei 'pgx|publicidpg|database/sql|sqlx'
+go tool pprof -top /path/to/pprof.messages-bench.samples.cpu.pb.gz | grep -Ei 'pgx|publicidpg|database/sql|sqlx'
 # 预期无输出
 ```
 
@@ -141,5 +141,5 @@ go tool pprof -top /path/to/pprof.msg-rpc-bench.samples.cpu.pb.gz | grep -Ei 'pg
 4. **限制**：
    - memory 模式不持久化，目录对未 seed 的 public id 无法反查（哈希不可逆）；
    - admin 统计/最近会话/GetMessageRef 仍读 PG（见设计文档 §4）；
-   - 图片/文件附件校验仍走 media-rpc（不是 msg-rpc 的 PG）；
+   - 图片/文件附件校验仍走 media-rpc（不是 messages 的 PG）；
    - 本次压测只有单聊文本；群聊已由测试覆盖，但未单独压测。

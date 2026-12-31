@@ -9,7 +9,7 @@ import (
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/organizations/svc"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/organizations/types"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
-	"github.com/wujunhui99/agents_im/service/social/rpc/agentsocialv1"
+	"github.com/wujunhui99/agents_im/service/social/agentsocialv1"
 	"github.com/zeromicro/go-zero/core/logx"
 )
 

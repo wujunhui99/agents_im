@@ -159,11 +159,11 @@ msggateway 的 JWT handshake 解 claims 后调 `ctxuser.WithUserID`；REST 请�
 后果（历史）：
 - user-api 既负责账号又负责媒体（avatar/image/file upload）；
 - media routes 曾挂在 `internal/handler/media/`（user-api 的 `addMediaRoutes`）；
-- 同时 message 里的图片/文件消息也要访问 `media_objects` 表做 owner 校验，msg-rpc 直接读 media repo。
+- 同时 message 里的图片/文件消息也要访问 `media_objects` 表做 owner 校验，messages 直接读 media repo。
 
 > ✅ 已修复（#381，B 方案）：拆出 `service/media/{api,rpc}` 独立服务，ingress `/media` → media-api:8089（4 条路由 live）。Stage 4 Layer 1 已删孤儿 `internal/handler/media/` 与 message-api #380 临时头像路由+objectStore。
 > ✅ Stage 4 Layer 2（#389）：已删 usersvc legacy MediaLogic plumbing（`internal/servicecontext/user` 的 `NewServiceContextWithMedia`/`ConfigureMediaAttachmentAccess`/`MediaLogic` 等字段）、legacy `internal/logic/user` 头像逻辑、孤儿 `internal/logic/media/*`，连同 user/auth/friends/groups 仅测试用的 monolith handler/logic/servicecontext 与 gozero 测试一并清理。
-> ✅ 下载授权（#532，EPIC #527 §4，**BFF 聚合**）：`/media/:media_id/download-url` 加 `?msg_id`。鉴权编排在 **media-api(BFF)**：`media-rpc.GetMedia` 判 uploader 快速放行 → 否则 `msg-rpc.GetMessageRef` 链路校验（消息引用的 media_id 必须等于入参 media_id，防越权）+ 私聊单向好友（`friends.GetFriendship` 只看 requester→peer）/ 群成员（新增 `groups.IsMember`）校验 → 通过后 `media-rpc.GetDownloadURL` 纯签发。**media-rpc 不再依赖 `internal/repository`、也不发起 rpc→rpc 调用（保持叶子）**；旧 `AttachmentAccess.UserCanAccessMedia` 与管理员兜底退役，下载纯按当前关系判定。为何放 BFF：避免 `media-rpc ↔ msg-rpc` 形成 rpc 调用环（见 AGENTS.md「微服务分层」）。
+> ✅ 下载授权（#532，EPIC #527 §4，**BFF 聚合**）：`/media/:media_id/download-url` 加 `?msg_id`。鉴权编排在 **media-api(BFF)**：`media-rpc.GetMedia` 判 uploader 快速放行 → 否则 `messages.GetMessageRef` 链路校验（消息引用的 media_id 必须等于入参 media_id，防越权）+ 私聊单向好友（`friends.GetFriendship` 只看 requester→peer）/ 群成员（新增 `groups.IsMember`）校验 → 通过后 `media-rpc.GetDownloadURL` 纯签发。**media-rpc 不再依赖 `internal/repository`、也不发起 rpc→rpc 调用（保持叶子）**；旧 `AttachmentAccess.UserCanAccessMedia` 与管理员兜底退役，下载纯按当前关系判定。为何放 BFF：避免 `media-rpc ↔ messages` 形成 rpc 调用环（见 AGENTS.md「微服务分层」）。
 > 仍保留：message 媒体 owner 校验（`internal/logic/medialogic.go` `ValidateMessageMedia`）与 media-rpc 复用的 `internal/logic.MediaLogic`。
 
 ### XC-13 ⚠️ RustFS 与 PG `media_objects` 一致性

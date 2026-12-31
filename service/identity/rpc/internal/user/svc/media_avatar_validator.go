@@ -3,7 +3,7 @@ package svc
 import (
 	"context"
 
-	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
+	"github.com/wujunhui99/agents_im/service/resource/mediaclient"
 )
 
 // mediaRPCAvatarValidator 把 AvatarValidator 接口落到 media-rpc 上：头像 media 的存在/归属/

@@ -5,7 +5,7 @@
 #   9102 — gateway.v1.GatewayService/BatchPushEvents (gRPC)
 #
 # Not exposed through Traefik/Ingress in Phase 1; the bench client and a future
-# msg-rpc push path reach it through the cluster-internal Service.
+# messages push path reach it through the cluster-internal Service.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

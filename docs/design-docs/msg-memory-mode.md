@@ -1,7 +1,7 @@
-# ADR：msg-rpc memory 模式端到端无 PostgreSQL
+# ADR：messages memory 模式端到端无 PostgreSQL
 
 状态：**已实现（压测/单测专用）**。适用 issue：#704。
-范围：`service/msg/rpc` 的 SendMessage / PullMessages / GetConversationsSeqState 热路径。
+范围：`service/messages` 的 SendMessage / PullMessages / GetConversationsSeqState 热路径。
 默认行为不变：生产仍是 `postgres` 存储 + Postgres public-id 目录 + social RPC。
 
 ## 1. 背景
@@ -12,10 +12,10 @@ repository 换成了进程内实现，但热路径仍有两处跨域依赖：
 | 依赖 | 之前的行为 | 问题 |
 | --- | --- | --- |
 | public-id 目录 | `publicidpg.Directory` 批量查 `accounts` / `groups` / `messages` 的 `public_id` 列；`PublicMapCache` 只挡重复查询，首查/负缓存过期仍查 PG | memory 压测仍被 PG 延迟与连接池污染 |
-| 社交 ACL | 单聊 `friends-rpc GetFriendship`、群聊 `groups-rpc ListMembers` | 每次发送走 social-rpc，最终读 PG；压测必须额外起 social-rpc |
+| 社交 ACL | 单聊 `friends-rpc GetFriendship`、群聊 `groups-rpc ListMembers` | 每次发送走 social，最终读 PG；压测必须额外起 social |
 
 结果是：`Storage.Backend=memory` 只隔离了消息表，没有隔离 PostgreSQL。本设计把这两处
-也做成进程内实现，使 memory 模式的 Send/Pull/State 完全不访问 PG，也不调用 social-rpc。
+也做成进程内实现，使 memory 模式的 Send/Pull/State 完全不访问 PG，也不调用 social。
 
 ## 2. 配置
 
@@ -41,7 +41,7 @@ PublicMap:
 
 ### 3.1 内存 public-id 目录
 
-`internal/publicmap/memstore` 实现 `publicmap.Directory` 以及 msg-rpc 需要的
+`internal/publicmap/memstore` 实现 `publicmap.Directory` 以及 messages 需要的
 `Account` / `Group` / `Message` / `Media` 单实体查询：
 
 - seed 里的映射原样使用，并建立双向索引；
@@ -87,7 +87,7 @@ PublicMap:
   内不得重复；关系会去重。
 - 示例见 [`etc/msg-memory-seed.example.json`](../../etc/msg-memory-seed.example.json)，
   全是假 id，不含 secret / DSN / token；配套的最小启动配置见
-  [`etc/msg-rpc.memory.example.yaml`](../../etc/msg-rpc.memory.example.yaml)。
+  [`etc/messages.memory.example.yaml`](../../etc/messages.memory.example.yaml)。
 - 种子只读：启动加载一次，进程不写回。
 
 ## 4. 仍然读 PostgreSQL 的入口
@@ -104,7 +104,7 @@ memory 模式只覆盖 Send/Pull/State 热路径。以下入口仍是 PG（admin
 
 另外：
 
-- 图片/文件发送的附件归属校验走 media-rpc（resource 域），不是 msg-rpc 的 PG；
+- 图片/文件发送的附件归属校验走 media-rpc（resource 域），不是 messages 的 PG；
   纯文本发送不触发。
 - 上行/下行投递走 gateway（msg-gateway），不读 PG。
 - `/metrics`、`/healthz`、`/readyz` 不读 PG；memory 后端 `/readyz` 恒 ready。

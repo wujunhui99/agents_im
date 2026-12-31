@@ -24,20 +24,20 @@ resources:
   - ../../k8s/deployments.yaml
 
 configMapGenerator:
-  # Same keys as deploy/k8s/kustomization.yaml. `etc/msg-rpc.yaml` is the local
+  # Same keys as deploy/k8s/kustomization.yaml. `etc/messages.yaml` is the local
   # copy whose only difference is the namespaced gateway headless Service.
   - name: agents-im-etc
     namespace: agents-im-chaos
     files:
       - ../../k8s/etc/identity-rpc.yaml
-      - ../../k8s/etc/social-rpc.yaml
+      - ../../k8s/etc/social.yaml
       - ../../k8s/etc/api-gateway.yaml
       - ../../k8s/etc/msg-gateway.yaml
-      - etc/msg-rpc.yaml
+      - etc/messages.yaml
       - ../../k8s/etc/mcp-gateway.yaml
       - ../../k8s/etc/oauth.yaml
-      - ../../k8s/etc/resource-rpc.yaml
-      - ../../k8s/etc/admin-rpc.yaml
+      - ../../k8s/etc/resource.yaml
+      - ../../k8s/etc/admin.yaml
       - ../../k8s/etc/credit.yaml
   - name: agents-im-routes
     namespace: agents-im-chaos
@@ -57,15 +57,15 @@ images:
     newTag: ${CHAOS_IMAGE_TAG}
   - name: ghcr.io/wujunhui99/agents_im/identity-rpc
     newTag: ${CHAOS_IMAGE_TAG}
-  - name: ghcr.io/wujunhui99/agents_im/social-rpc
+  - name: ghcr.io/wujunhui99/agents_im/social
     newTag: ${CHAOS_IMAGE_TAG}
-  - name: ghcr.io/wujunhui99/agents_im/msg-rpc
+  - name: ghcr.io/wujunhui99/agents_im/messages
     newTag: ${CHAOS_IMAGE_TAG}
   - name: ghcr.io/wujunhui99/agents_im/oauth
     newTag: ${CHAOS_IMAGE_TAG}
-  - name: ghcr.io/wujunhui99/agents_im/admin-rpc
+  - name: ghcr.io/wujunhui99/agents_im/admin
     newTag: ${CHAOS_IMAGE_TAG}
-  - name: ghcr.io/wujunhui99/agents_im/resource-rpc
+  - name: ghcr.io/wujunhui99/agents_im/resource
     newTag: ${CHAOS_IMAGE_TAG}
   - name: ghcr.io/wujunhui99/agents_im/credit
     newTag: ${CHAOS_IMAGE_TAG}
@@ -137,7 +137,7 @@ patches:
         value: 0
   - target:
       kind: Deployment
-      name: resource-rpc
+      name: resource
     patch: |-
       - op: replace
         path: /spec/replicas

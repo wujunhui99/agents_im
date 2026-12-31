@@ -1,4 +1,4 @@
-// Package backend 把 ws.MessageBackend 落到 msg-rpc gRPC（03 §9 A3）。
+// Package backend 把 ws.MessageBackend 落到 messages gRPC（03 §9 A3）。
 // 字段映射对位 service/msg/api BFF 的 4 个消息路由；gRPC status 经
 // rpcerror.FromStatus 还原为 apperror，保证 ws error envelope 的 code 不变。
 package backend
@@ -9,7 +9,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/gateway"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
-	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
+	"github.com/wujunhui99/agents_im/service/messages/msgclient"
 	msgpb "github.com/wujunhui99/agents_im_protocol/msg/v1"
 )
 

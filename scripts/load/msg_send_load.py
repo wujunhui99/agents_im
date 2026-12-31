@@ -97,7 +97,7 @@ class Config:
 
 
 def parse_config(argv: list[str]) -> Config:
-    parser = argparse.ArgumentParser(description="msg-rpc SendMessage 写链路压测")
+    parser = argparse.ArgumentParser(description="messages SendMessage 写链路压测")
     parser.add_argument("--base-url", default=env("MSGLOAD_BASE_URL", "http://127.0.0.1:8080"))
     parser.add_argument("--token", default=env("MSGLOAD_TOKEN"))
     parser.add_argument("--chat-type", default=env("MSGLOAD_CHAT_TYPE", ""), choices=["", "single", "group"])

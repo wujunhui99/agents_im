@@ -47,7 +47,7 @@ import (
 	subscriptionbff "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/subscription"
 	usersvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/user/svc"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/ready"
-	"github.com/wujunhui99/agents_im/service/api-gateway/internal/routes"
+	"github.com/wujunhui99/agents_im/pkg/httproute"
 )
 
 func main() {

@@ -102,7 +102,7 @@ Do not scale `web` up permanently for UAT: the 2C4G node is the constraint, and
 Measured idle on the 2C4G node:
 
 ```
-8 UAT pods in deploy/k8s/uat.yaml (identity/social/msg-rpc/resource-rpc,
+8 UAT pods in deploy/k8s/uat.yaml (identity/social/messages/resource,
 api-gateway/msg-gateway/oauth/credit)
 requests: 8 x 20m CPU / 64Mi = 160m CPU / 512Mi
 limits:   8 x 200m CPU / 256Mi = 1.6 CPU / 2Gi

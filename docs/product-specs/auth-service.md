@@ -116,7 +116,7 @@
 ## 依赖关系
 
 - 依赖 `user` 的 `CreateUser`、按 email 查询与 email 唯一约束。
-- 验证码邮件经 resource-rpc mail 服务的 `SendTemplateEmail` 发送。
+- 验证码邮件经 resource mail 服务的 `SendTemplateEmail` 发送。
 - 跨域鉴权读（`AccountsGuard`）用于 Agent 凭证管理与管理员密码凭据设置；Passkey 使用独立账号状态只读投影。
 
 ## 扩展点

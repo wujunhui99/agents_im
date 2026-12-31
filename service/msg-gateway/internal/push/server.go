@@ -8,7 +8,7 @@
 // Since issue #704 P1 the surface has two entries:
 //
 //	BatchPushOneMsg — one event per RPC (kept, semantics unchanged);
-//	BatchPushEvents — a whole pipeline batch per RPC (msg-rpc 的 deliver 路径).
+//	BatchPushEvents — a whole pipeline batch per RPC (messages 的 deliver 路径).
 package push
 
 import (
@@ -24,7 +24,7 @@ import (
 	gatewaypb "github.com/wujunhui99/agents_im_protocol/gateway/v1"
 )
 
-// MaxBatchEvents caps one BatchPushEvents call. The msg-rpc pipeline sends at
+// MaxBatchEvents caps one BatchPushEvents call. The messages pipeline sends at
 // most 16 events per batch; the cap only bounds a misbehaving caller.
 const MaxBatchEvents = 128
 

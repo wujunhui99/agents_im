@@ -100,7 +100,7 @@ The canonical Go contract is [`../../internal/messaging/event.go`](../../interna
 }
 ```
 
-`at_user_ids` carries the account ids explicitly @-mentioned by an `at` content-type message (OpenIM AtText semantics — mentions live in the payload, not parsed from text). msg-rpc extracts them from `content.atUserList` at send time. The agent trigger judge uses it to gate group-chat agent wakeups: in a group an agent runs only when it is @-mentioned; a plain group message wakes no agent.
+`at_user_ids` carries the account ids explicitly @-mentioned by an `at` content-type message (OpenIM AtText semantics — mentions live in the payload, not parsed from text). messages extracts them from `content.atUserList` at send time. The agent trigger judge uses it to gate group-chat agent wakeups: in a group an agent runs only when it is @-mentioned; a plain group message wakes no agent.
 
 Canonical top-level fields:
 

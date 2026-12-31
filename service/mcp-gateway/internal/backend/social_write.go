@@ -4,8 +4,8 @@ import (
 	"context"
 
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
-	"github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
-	"github.com/wujunhui99/agents_im/service/social/rpc/groupsclient"
+	"github.com/wujunhui99/agents_im/service/social/friendsclient"
+	"github.com/wujunhui99/agents_im/service/social/groupsclient"
 )
 
 // FriendRequest is one pending friendship row projected to public ids.

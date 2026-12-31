@@ -14,7 +14,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/ctxuser"
 	"github.com/wujunhui99/agents_im/pkg/model"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
-	"github.com/wujunhui99/agents_im/service/admin/rpc/adminclient"
+	"github.com/wujunhui99/agents_im/service/admin/adminclient"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/audit"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/bootstrap"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/config"
@@ -42,7 +42,7 @@ type ServiceContext struct {
 	// UserRPC：BFF 编排「创建测试账户」（仅 user-rpc 建号；不再写密码凭据）。
 	UserRPC userclient.User
 	// DeviceAuth：admin 路由组中间件。先走 gateway/internal/auth 的 JWT + 活跃会话校验，
-	// 再过 admin 账号闸（经 admin-rpc 校验请求者是 admin）。健康检查/metrics 不挂此中间件。
+	// 再过 admin 账号闸（经 admin 校验请求者是 admin）。健康检查/metrics 不挂此中间件。
 	DeviceAuth rest.Middleware
 	// ConfigReader 只读 agents-im 命名空间的 ConfigMaps/Secrets。它通过
 	// in-cluster ServiceAccount 访问 K8s API；本地开发缺少挂载时构造失败，
@@ -114,7 +114,7 @@ func chainMiddlewares(mws ...rest.Middleware) rest.Middleware {
 	}
 }
 
-// adminOnlyMiddleware 校验请求者是 admin 账号。经 admin-rpc 取账号（admin-api 不碰 DB），
+// adminOnlyMiddleware 校验请求者是 admin 账号。经 admin 取账号（admin-api 不碰 DB），
 // 非 admin 返回 403。运行在 jwt + DeviceAuth 之后，请求者 user_id 已在 context。
 func adminOnlyMiddleware(adminRPC adminclient.Admin) rest.Middleware {
 	return func(next http.HandlerFunc) http.HandlerFunc {

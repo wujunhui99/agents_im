@@ -1,4 +1,4 @@
-Name: msg-rpc
+Name: messages
 ListenOn: 127.0.0.1:${MSG_RPC_PORT}
 
 # 关闭 go-zero 的逐条 SQL info 日志（issue #704 P0-1）：只保留 error。
@@ -6,7 +6,7 @@ Log:
   Level: error
 DataSource: ${DATABASE_URL}
 Telemetry:
-  Name: msg-rpc
+  Name: messages
   Endpoint: 127.0.0.1:${TEMPO_OTLP_GRPC_PORT}
   Sampler: 1.0
   Batcher: otlpgrpc
@@ -19,7 +19,7 @@ GroupsRPC:
   Endpoints:
     - 127.0.0.1:${GROUPS_RPC_PORT}
   Timeout: 5000
-# FriendsRPC：单聊好友校验经属主 friends-rpc（social-rpc 同端口）。
+# FriendsRPC：单聊好友校验经属主 friends-rpc（social 同端口）。
 FriendsRPC:
   Endpoints:
     - 127.0.0.1:${GROUPS_RPC_PORT}

@@ -7,7 +7,7 @@
 
 ## 1. 背景与目标
 
-`service/msg/rpc` 在 #704 的写路径优化（两阶段写、同会话组提交、号段、L1/L2 缓存）之后，
+`service/messages` 在 #704 的写路径优化（两阶段写、同会话组提交、号段、L1/L2 缓存）之后，
 业务规则、SQL、事务、缓存、投递与 proto 映射混在 `internal/logic` + `internal/model` 里：
 
 - `logic` 直接持有 `model` 的 `Transact` / `sqlx.Session`，改一条规则要同时理解 gRPC、
@@ -56,10 +56,10 @@ Phase 1 非目标：
 | 上下文 | 代码 | 拥有的数据 | 对 messages 的关系 |
 |---|---|---|---|
 | identity | `service/identity/rpc` | accounts、credentials、profile | 被引用（account_id）；messages 不直读表，也不反向调用 |
-| social | `service/social/rpc` | friendships、groups、group_members | 上游 ACL：单聊好友校验、群成员/成员集合 |
-| messages | `service/msg/rpc` | messages、conversation_threads、user_conversation_states | 本上下文 |
-| resource | `service/resource/rpc` | media_objects、mail | 上游 ACL：image/file 附件归属与存在性 |
-| admin | `service/admin/rpc` | 只读投影（无自有业务表） | 下游只读：stats / recent conversations / raw messages |
+| social | `service/social` | friendships、groups、group_members | 上游 ACL：单聊好友校验、群成员/成员集合 |
+| messages | `service/messages` | messages、conversation_threads、user_conversation_states | 本上下文 |
+| resource | `service/resource` | media_objects、mail | 上游 ACL：image/file 附件归属与存在性 |
+| admin | `service/admin` | 只读投影（无自有业务表） | 下游只读：stats / recent conversations / raw messages |
 | gateway | `service/gateway` | 连接、presence 路由（Redis） | 下游：接收 `message_received` push |
 | agent | `service/agent` + `pkg/agent*` | agent run、prompt/tool | 上游写者：以 AI 身份调用 SendMessage（`message_origin=ai`） |
 
@@ -160,7 +160,7 @@ bash scripts/verify/verify-ddd-boundaries.sh
 | social（群成员） | `port.ConversationAccessChecker`（读路径） / `groupsrpc.GroupMemberLister`（写路径预检） | `infrastructure/rpc.Access` + `internal/groupsrpc` + `membercache` | 群鉴权 RPC 故障 → Internal；无权 → Forbidden |
 | resource（附件） | `logic.mediaValidator`（`svc.MessageMediaValidator`） | `internal/svc/media_validator.go` → media-rpc | 校验失败 → InvalidArgument/对应错误码 |
 | gateway（下行） | `port.DeliveryPublisher` | `infrastructure/queue.DeliveryPublisher` → pipeline → gatewayclient | 尽力而为；失败只记指标，消息已持久化，客户端 pull 补齐 |
-| messages → admin | 只读 RPC | admin 直接调 msg-rpc | 无写路径 |
+| messages → admin | 只读 RPC | admin 直接调 messages | 无写路径 |
 
 约定：
 
@@ -181,7 +181,7 @@ bash scripts/verify/verify-ddd-boundaries.sh
 
 ```bash
 go build ./... && go test ./... -count=1 && go vet ./...
-go test -race ./service/msg/rpc/internal/... -count=1
+go test -race ./service/messages/internal/... -count=1
 kubectl kustomize deploy/k8s >/dev/null
 bash scripts/verify-static.sh
 ```

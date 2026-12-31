@@ -7,7 +7,7 @@
 # Environment:
 #   DATABASE_URL | AGENTS_IM_POSTGRES_DSN   required to run (test database!)
 #   TEST_DB_MIGRATE=1                       apply db/migrations first (needs psql)
-#   REDIS_ADDR                              enables ./service/msg/rpc/... tests
+#   REDIS_ADDR                              enables ./service/messages/... tests
 #   KAFKA_BROKERS (+ REDIS_ADDR)            enables ./service/msgtransfer/... tests
 set -uo pipefail
 # shellcheck source=../lib.sh
@@ -34,7 +34,7 @@ fi
 
 packages=("./db/..." "./tests/..." "./service/mcp-gateway/internal/store")
 if [[ -n "${REDIS_ADDR:-}" ]]; then
-  packages+=("./service/msg/rpc/...")
+  packages+=("./service/messages/...")
 fi
 if [[ -n "${KAFKA_BROKERS:-}" && -n "${REDIS_ADDR:-}" ]]; then
   packages+=("./service/msgtransfer/...")

@@ -86,10 +86,10 @@ func isPairedAgentRef(agent *userpb.UserEntity, ref string) bool {
 }
 
 // validateAgentConversationID enforces the agent-scoped boundary before the
-// request reaches msg-rpc. Only explicit single:<a>:<b> and group:<id>
+// request reaches messages. Only explicit single:<a>:<b> and group:<id>
 // conversation ids are addressable (opaque/arbitrary ids are rejected), and a
 // single-chat id must include the paired Agent. Group membership is verified
-// additionally by msg-rpc through groups-rpc with the paired Agent as requester.
+// additionally by messages through groups-rpc with the paired Agent as requester.
 func validateAgentConversationID(raw string, agent *userpb.UserEntity) error {
 	id := strings.TrimSpace(raw)
 	if id == "" {

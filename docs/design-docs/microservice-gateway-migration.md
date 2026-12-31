@@ -1,4 +1,4 @@
-# 迁移说明：8 个 `*-api` → 单一 `apigateway` + `resource-rpc`
+# 迁移说明：8 个 `*-api` → 单一 `apigateway` + `resource`
 
 > 状态：代码完成，本地端到端验证通过；线上部署与真实邮件验证待集群可访问后执行。
 > 分支：`refactor/gateway-architecture`
@@ -10,8 +10,8 @@
                       ├── /ws ──▶ msggateway（WebSocket 长连接 · presence · 下行广播）
                       └── /*  ──▶ apigateway（验签 · jti 会话 · 限流 · 路由）
                                       ├──▶ user-rpc / auth-rpc / friends-rpc / groups-rpc
-                                      ├──▶ msg-rpc / agent-rpc / admin-rpc
-                                      └──▶ resource-rpc（media + mail）
+                                      ├──▶ messages / agent-rpc / admin
+                                      └──▶ resource（media + mail）
 ```
 
 - **入口只有一个 HTTP 进程**：`apigateway`（8080）。原 8 个 `*-api` 的 handler 全部并入其中，
@@ -25,7 +25,7 @@
 | 之前 | 之后 |
 |---|---|
 | 8 个 `*-api` Deployment | 1 个 `apigateway` |
-| `media-rpc` + `third-rpc` | 1 个 `resource-rpc`（一个进程，两个 gRPC service） |
+| `media-rpc` + `third-rpc` | 1 个 `resource`（一个进程，两个 gRPC service） |
 | 22 个 Deployment | 14 个 |
 
 ## 2. 服务映射
@@ -33,8 +33,8 @@
 | 旧服务 | 新位置 | 说明 |
 |---|---|---|
 | `service/<domain>/api`（8 个） | `service/apigateway/internal/<domain>/{handler,logic,types,config,svc}` | 行为保持不变，仅合并进程 |
-| `service/media/rpc` | `service/resource/rpc/internal/media` | 对象存储生命周期 + 批量 presign |
-| `service/third/rpc` | `service/resource/rpc/internal/mail` | 腾讯云 SES；未配置凭据时降级为 `FailedPrecondition` |
+| `service/media/rpc` | `service/resource/internal/media` | 对象存储生命周期 + 批量 presign |
+| `service/third/rpc` | `service/resource/internal/mail` | 腾讯云 SES；未配置凭据时降级为 `FailedPrecondition` |
 | `service/*/rpc/*.proto` + 生成代码 | `github.com/wujunhui99/agents_im_protocol` v0.3.0 | 契约仓库（见 §4） |
 
 ## 3. 调用边变化（断环）
@@ -60,7 +60,7 @@
 ## 5. 媒体：presigned 直连对象存储
 
 - `media.v1.GetDownloadURLs`：批量签发（去重、跳过未 ready、上限 200）。
-- `msg-rpc.PullMessages` 在属主域内一次签齐图片/文件附件 URL，写入 `Message.media_url` /
+- `messages.PullMessages` 在属主域内一次签齐图片/文件附件 URL，写入 `Message.media_url` /
   `media_url_expires_at`（TTL 10 分钟）。
 - 客户端直接 GET RustFS，不再为每次下载做一次鉴权往返。
 - 兼容：`media_url` 为空（无附件或签发失败）时，前端回退 `GET /media/{id}/download-url`。
@@ -71,7 +71,7 @@
 - Traefik：所有 API 前缀 → `apigateway:8080`；`/ws` → `msggateway:8084`；`/agents-im-media`
   仍直连 RustFS；`/` 仍是 web。
 - k8s：新增 `apigateway` Deployment/Service，删除 8 个 `*-api`；`media-rpc` + `third-rpc`
-  合并为 `resource-rpc`（端口 9096）。
+  合并为 `resource`（端口 9096）。
 - 配置：`deploy/k8s/etc/apigateway.yaml` 使用嵌套域配置；`services.json` 决定镜像构建列表。
 - 本地：`scripts/dev-up.sh` 只启动一个 `apigateway`；Vite 所有 HTTP 前缀代理到 8080。
 
@@ -104,7 +104,7 @@ a9ad667 refactor(gateway): ...     # 8 api → apigateway
 eba1b5b feat(media): presigned ... # 附件 URL
 7b6aa3f refactor(events): ...      # user.created 断环
 bca36d4 refactor(contract): ...    # 契约模块
-6a2c0c5 refactor(resource): ...    # resource-rpc
+6a2c0c5 refactor(resource): ...    # resource
 ```
 
 部署回滚：恢复上一版 `deployments.yaml`/`services.yaml`（8 个 api + media/third）即可，

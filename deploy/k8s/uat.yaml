@@ -98,10 +98,10 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: social-rpc-uat
+  name: social-uat
   namespace: agents-im
   labels:
-    app: social-rpc-uat
+    app: social-uat
 spec:
   replicas: 1
   # 零停机滚动（与生产一致）：新 Pod Ready 后才摘旧 Pod，单节点只多一个 Pod。
@@ -113,16 +113,16 @@ spec:
   minReadySeconds: 10
   selector:
     matchLabels:
-      app: social-rpc-uat
+      app: social-uat
   template:
     metadata:
       labels:
-        app: social-rpc-uat
+        app: social-uat
     spec:
       terminationGracePeriodSeconds: 30
       containers:
-      - name: social-rpc
-        image: ghcr.io/wujunhui99/agents_im/social-rpc:uat1
+      - name: social
+        image: ghcr.io/wujunhui99/agents_im/social:uat1
         imagePullPolicy: IfNotPresent
         lifecycle:
           preStop:
@@ -137,7 +137,7 @@ spec:
             memory: 256Mi
         args:
         - -f
-        - /config/social-rpc.yaml
+        - /config/social.yaml
         envFrom:
         - configMapRef:
             name: agents-im-config
@@ -183,10 +183,10 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: msg-rpc-uat
+  name: messages-uat
   namespace: agents-im
   labels:
-    app: msg-rpc-uat
+    app: messages-uat
 spec:
   replicas: 1
   # 零停机滚动（与生产一致）：新 Pod Ready 后才摘旧 Pod，单节点只多一个 Pod。
@@ -198,16 +198,16 @@ spec:
   minReadySeconds: 10
   selector:
     matchLabels:
-      app: msg-rpc-uat
+      app: messages-uat
   template:
     metadata:
       labels:
-        app: msg-rpc-uat
+        app: messages-uat
     spec:
       terminationGracePeriodSeconds: 30
       containers:
-      - name: msg-rpc
-        image: ghcr.io/wujunhui99/agents_im/msg-rpc:uat1
+      - name: messages
+        image: ghcr.io/wujunhui99/agents_im/messages:uat1
         imagePullPolicy: IfNotPresent
         lifecycle:
           preStop:
@@ -222,7 +222,7 @@ spec:
             memory: 256Mi
         args:
         - -f
-        - /config/msg-rpc.yaml
+        - /config/messages.yaml
         env:
         - name: AGENTS_IM_SNOWFLAKE_MACHINE_ID
           value: '0'
@@ -272,10 +272,10 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: resource-rpc-uat
+  name: resource-uat
   namespace: agents-im
   labels:
-    app: resource-rpc-uat
+    app: resource-uat
 spec:
   replicas: 1
   # 零停机滚动（与生产一致）：新 Pod Ready 后才摘旧 Pod，单节点只多一个 Pod。
@@ -287,16 +287,16 @@ spec:
   minReadySeconds: 10
   selector:
     matchLabels:
-      app: resource-rpc-uat
+      app: resource-uat
   template:
     metadata:
       labels:
-        app: resource-rpc-uat
+        app: resource-uat
     spec:
       terminationGracePeriodSeconds: 30
       containers:
-      - name: resource-rpc
-        image: ghcr.io/wujunhui99/agents_im/resource-rpc:uat1
+      - name: resource
+        image: ghcr.io/wujunhui99/agents_im/resource:uat1
         imagePullPolicy: IfNotPresent
         lifecycle:
           preStop:
@@ -311,7 +311,7 @@ spec:
             memory: 256Mi
         args:
         - -f
-        - /config/resource-rpc.yaml
+        - /config/resource.yaml
         env:
         - name: AGENTS_IM_SNOWFLAKE_MACHINE_ID
           value: '0'
@@ -703,11 +703,11 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: social-rpc-uat
+  name: social-uat
   namespace: agents-im
 spec:
   selector:
-    app: social-rpc-uat
+    app: social-uat
   ports:
   - name: grpc
     port: 9092
@@ -716,11 +716,11 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: msg-rpc-uat
+  name: messages-uat
   namespace: agents-im
 spec:
   selector:
-    app: msg-rpc-uat
+    app: messages-uat
   ports:
   - name: grpc
     port: 9098
@@ -729,11 +729,11 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: resource-rpc-uat
+  name: resource-uat
   namespace: agents-im
 spec:
   selector:
-    app: resource-rpc-uat
+    app: resource-uat
   ports:
   - name: grpc
     port: 9096

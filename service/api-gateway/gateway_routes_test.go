@@ -24,7 +24,7 @@ import (
 	organizationssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/organizations/svc"
 	subscriptionbff "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/subscription"
 	usersvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/user/svc"
-	"github.com/wujunhui99/agents_im/service/api-gateway/internal/routes"
+	"github.com/wujunhui99/agents_im/pkg/httproute"
 )
 
 // routeTableFile is the canonical K8s ConfigMap content checked into deploy/.

@@ -1,0 +1,66 @@
+package svc
+
+import (
+	"log"
+
+	"github.com/wujunhui99/agents_im/pkg/publicid/pg"
+	"github.com/wujunhui99/agents_im/service/admin/internal/config"
+	"github.com/wujunhui99/agents_im/service/admin/internal/feedbackstore"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
+	"github.com/wujunhui99/agents_im/service/messages/msgclient"
+	"github.com/wujunhui99/agents_im/service/social/friendsclient"
+	"github.com/zeromicro/go-zero/core/stores/postgres"
+	"github.com/zeromicro/go-zero/zrpc"
+)
+
+// ServiceContext 持有 admin 的依赖。
+//
+// admin 是 admin 域的只读聚合器：feedback 是唯一自有表，其余跨域事实全部经属主 rpc
+// （#618 起已彻底脱顶层 internal/repository + MessageCreatedHook）：
+//   - Feedback 是 admin 自有数据层（feedbackstore goctl model 背靠 feedback 表，#678）；
+//     task_reports 随 agent 时代功能下线（issue #704），代码路径已删除。
+//   - UserRPC 跨域账号只读直调属主 user-rpc（gate #550）。
+//   - MsgRPC 会话消息只读经属主 messages gRPC（#618，取代 AdminMessageRepository 直读）。
+//   - FriendsRPC 好友关系只读经属主 friends-rpc gRPC（#618，取代 FriendshipRepository）。
+type ServiceContext struct {
+	Config config.Config
+
+	UserRPC    userclient.User
+	MsgRPC     msgclient.Msg
+	FriendsRPC friendsclient.Friends
+	Feedback   feedbackstore.Store
+
+	// Directory 是 issue #704 的过渡读模型：把跨域内部 id 映射成对外 public_id
+	//（feedback.user_id、admin 聚合里的账号引用）。只读、同库、不成环。
+	Directory *publicidpg.Directory
+}
+
+func NewServiceContext(c config.Config) *ServiceContext {
+	conn := postgres.New(c.DataSource)
+
+	return &ServiceContext{
+		Config:     c,
+		Directory:  publicidpg.New(conn),
+		UserRPC:    userclient.NewUser(mustRPCClient(c.UserRPC, "UserRPC")),
+		MsgRPC:     msgclient.NewMsg(mustRPCClient(c.MsgRPC, "MsgRPC")),
+		FriendsRPC: friendsclient.NewFriends(mustRPCClient(c.FriendsRPC, "FriendsRPC")),
+		Feedback:   feedbackstore.NewModelStore(c.DataSource),
+	}
+}
+
+// mustRPCClient 构造一个属主 rpc 客户端；缺配置或建连失败即启动失败（失败优先，不静默降级）。
+func mustRPCClient(conf zrpc.RpcClientConf, name string) zrpc.Client {
+	if !hasRPCClientConfig(conf) {
+		log.Fatalf("admin requires rpc client config (%s)", name)
+	}
+	client, err := zrpc.NewClient(conf)
+	if err != nil {
+		log.Fatalf("build %s rpc client: %v", name, err)
+	}
+	return client
+}
+
+// hasRPCClientConfig 判断 zrpc 客户端是否已配置(target / endpoints / etcd 任一)。
+func hasRPCClientConfig(conf zrpc.RpcClientConf) bool {
+	return conf.Target != "" || len(conf.Endpoints) > 0 || (len(conf.Etcd.Hosts) > 0 && conf.Etcd.Key != "")
+}

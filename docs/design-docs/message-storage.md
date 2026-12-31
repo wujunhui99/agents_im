@@ -421,10 +421,10 @@ Storage implementation is acceptable when these checks pass:
 - mark-as-read with a lower seq does not reduce `has_read_seq`;
 - static verification confirms storage docs are present.
 
-Message storage now lives in the owning `service/msg/rpc` (goctl `internal/model` + `internal/logic`); the old top-level `internal/repository` contract suite was retired together with the monolith `internal/` package (#618). Message seq/read/roundtrip behaviour is covered by the msg-rpc logic tests:
+Message storage now lives in the owning `service/messages` (goctl `internal/model` + `internal/logic`); the old top-level `internal/repository` contract suite was retired together with the monolith `internal/` package (#618). Message seq/read/roundtrip behaviour is covered by the messages logic tests:
 
 ```bash
-go test ./service/msg/rpc/...
+go test ./service/messages/...
 ```
 
 ## Risks and Tradeoffs

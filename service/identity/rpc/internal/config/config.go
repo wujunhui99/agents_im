@@ -19,8 +19,8 @@ type Config struct {
 	// (redis.RedisKeyConf), which go-zero would otherwise populate from this block
 	// and reject for a missing required Host. Holds auth 域的活跃会话存储连接。
 	SessionRedis commonconfig.RedisConfig `json:",optional"`
-	// ResourceRPC 是 resource-rpc 客户端：user 域校验头像 media，auth 域发送
-	// 注册验证码邮件（#533 起经 resource-rpc 的 media / mail 服务，不再直读数据表）。
+	// ResourceRPC 是 resource 客户端：user 域校验头像 media，auth 域发送
+	// 注册验证码邮件（#533 起经 resource 的 media / mail 服务，不再直读数据表）。
 	ResourceRPC zrpc.RpcClientConf
 	// UserRPC 保留给 auth 域读取用户资料（auth 注册/登录控制流耦合，见 #551）。
 	// 合并后指向本进程监听端口，仍走 user.v1.User 契约。

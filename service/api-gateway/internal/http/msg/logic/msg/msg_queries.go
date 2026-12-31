@@ -13,9 +13,9 @@ import (
 // getConversationSeqsForUser serves the seq-state read for one resolved user.
 // Existing human handlers pass the token user; the agent-scoped handlers pass
 // the server-resolved paired Agent. Ownership of every explicit conversation id
-// is enforced by msg-rpc's access checker, and the unfiltered list is filtered
+// is enforced by messages's access checker, and the unfiltered list is filtered
 // for the same user by the owning RPC.
-// An empty conversation id list is forwarded as-is: msg-rpc lists all of the
+// An empty conversation id list is forwarded as-is: messages lists all of the
 // user's states and filters them through its access checker (never a fake empty
 // gateway response).
 func getConversationSeqsForUser(ctx context.Context, svcCtx *svc.ServiceContext, userID string, req *types.ConversationSeqsReq) (*types.ConversationSeqsResp, error) {
@@ -40,7 +40,7 @@ func getConversationSeqsForUser(ctx context.Context, svcCtx *svc.ServiceContext,
 }
 
 // pullMessagesForUser reads one conversation page for one resolved user. The
-// owning msg-rpc authorizes the reader against the conversation participants
+// owning messages authorizes the reader against the conversation participants
 // (single) or group membership (group) before returning any message.
 func pullMessagesForUser(ctx context.Context, svcCtx *svc.ServiceContext, userID string, req *types.PullMessagesReq) (*types.PullMessagesResp, error) {
 	result, err := svcCtx.MsgRPC.PullMessages(ctx, &msgpb.PullMessagesRequest{
@@ -71,7 +71,7 @@ func pullMessagesForUser(ctx context.Context, svcCtx *svc.ServiceContext, userID
 }
 
 // markConversationAsReadForUser advances one resolved user's read watermark.
-// msg-rpc verifies that the user participates in the conversation.
+// messages verifies that the user participates in the conversation.
 func markConversationAsReadForUser(ctx context.Context, svcCtx *svc.ServiceContext, userID string, req *types.MarkConversationAsReadReq) (*types.MarkConversationAsReadResp, error) {
 	result, err := svcCtx.MsgRPC.MarkConversationAsRead(ctx, &msgpb.MarkConversationAsReadRequest{
 		UserId:         userID,

@@ -25,9 +25,9 @@ REST/Gateway 运行时上下文位于：
 | user-api | `internal/servicecontext/user` | `UserLogic`、Account repo、头像/media 上传展示依赖 |
 | friends-api | `internal/servicecontext/friends` | `FriendsLogic`、Account lookup |
 | groups-api | `internal/servicecontext/groups` | `GroupsLogic`、Groups repo、Account existence checker |
-| msg-rpc（AI 托管 runtime）| `service/msg/rpc/internal/aihosting`（message-api 已退役 #463，runtime 迁入 msg-rpc；#341/A4 重定位出 `internal/servicecontext/message`）| `MessageLogic`、Media validator、AI hosting/audit |
+| messages（AI 托管 runtime）| `service/messages/internal/aihosting`（message-api 已退役 #463，runtime 迁入 messages；#341/A4 重定位出 `internal/servicecontext/message`）| `MessageLogic`、Media validator、AI hosting/audit |
 | agent-api | `service/agent/api/internal/svc` | `AgentLogic`、Agent repo、Account type checker |
-| msggateway | 无（03 §9 A3 起不再用 servicecontext） | msg-rpc gRPC backend（`service/msggateway/internal/backend`）、JWT auth |
+| msggateway | 无（03 §9 A3 起不再用 servicecontext） | messages gRPC backend（`service/msggateway/internal/backend`）、JWT auth |
 | shared auth runtime | `internal/servicecontext/common` | JWT config、optional active-session repository |
 
 `internal/handler/**` 和 `internal/logic/<service>/*_logic.go` 只能 import 自己边界的 focused context，不能 import `github.com/wujunhui99/agents_im/internal/svc`。
@@ -45,7 +45,7 @@ Message Service 只持有 message-send media validation 所需的 media reposito
 - REST/Gateway entrypoint 继续在各自 main（如 `service/msggateway/msggateway.go`）显式构造 repository/object storage/presence，并用 `log.Fatalf(...)` fail fast。
 - 不允许为了简化 context wiring 在生产路径静默 fallback 到 memory repository、memory object store 或 nil validator。
 - friends-api 不再构造 object storage，因为它不服务 media routes；user-api 仍必须构造 object storage 并 `EnsureBucket`。
-- msggateway 不构造任何 message logic/repository：消息域 ws command 经 msg-rpc gRPC backend 转发（03 §9 A3），进程只持有 ws server、presence、session store 与 msg-rpc client。
+- msggateway 不构造任何 message logic/repository：消息域 ws command 经 messages gRPC backend 转发（03 §9 A3），进程只持有 ws server、presence、session store 与 messages client。
 
 ## 静态校验
 

@@ -31,22 +31,22 @@ assert_present "-q" service/api-gateway/api/msg.api -- \
 # --- message ordering contract (schema + code + tests, backend & web) ---
 assert_present "-q" db/migrations/001_init_postgres.sql -- \
   "messages_conversation_seq_uniq" "messages_sender_client_msg_uniq" "conversation_threads"
-# 消息存储契约随 msg 域迁入属主 service/msg/rpc（goctl model + logic）；顶层 internal/repository
+# 消息存储契约随 msg 域迁入属主 service/messages（goctl model + logic）；顶层 internal/repository
 # 已随 #618 退役删除。seq 分配（FOR UPDATE 串行化）在 conversation_threads_model，幂等键
 # （sender_account_id, client_msg_id）在 messages_model。
 assert_present "-q" \
-  service/msg/rpc/internal/model/conversation_threads_model.go \
-  service/msg/rpc/internal/model/messages_model.go \
+  service/messages/internal/model/conversation_threads_model.go \
+  service/messages/internal/model/messages_model.go \
   web/src/features/messages/MessagesPage.tsx \
   web/src/features/messages/utils/messageOrdering.ts \
   web/src/features/messages/utils/conversationUtils.ts -- \
   "set max_seq = max_seq" "FindBySenderClient" "orderedChatMessages" "conversationHasInFlightSend"
-assert_present "-q" service/msg/rpc/internal/logic/roundtrip_integration_test.go web/src/features/messages/MessagesPage.test.tsx -- \
+assert_present "-q" service/messages/internal/logic/roundtrip_integration_test.go web/src/features/messages/MessagesPage.test.tsx -- \
   "TestSingleTextReadPathRoundtrip" "HasReadSeq" \
   "renders shuffled server messages by authoritative seq" "one in-flight send per conversation"
 
 # --- agent conversation hosting contract ---
-assert_present "-q" db/migrations/003_agent_conversation_hosting.sql service/msg/rpc/internal/model/messages_model.go -- \
+assert_present "-q" db/migrations/003_agent_conversation_hosting.sql service/messages/internal/model/messages_model.go -- \
   "message_origin" "agent_account_id" "trigger_server_msg_id" "agent_run_id" "allow_recursive_trigger"
 assert_present "-q" service/api-gateway/api/msg.api web/src/api/messages.ts web/src/models/messages.ts web/src/features/messages/MessagesPage.tsx -- \
   "messageOrigin" "agentAccountId" "triggerServerMsgId" "agentRunId" "allowRecursiveTrigger"
@@ -54,12 +54,12 @@ assert_present "-q" service/api-gateway/api/msg.api web/src/api/messages.ts web/
 rpc_generated_servers=(
   "service/identity/rpc/internal/user/server/userserver.go:UserServer"
   "service/identity/rpc/internal/auth/server/authserver.go:AuthServer"
-  "service/social/rpc/internal/friends/server/friendsserver.go:FriendsServer"
-  "service/social/rpc/internal/groups/server/groupsserver.go:GroupsServer"
-  "service/social/rpc/internal/organizations/server/organizationsserver.go:OrganizationsServer"
-  "service/admin/rpc/internal/server/adminserver.go:AdminServer"
-  "service/msg/rpc/internal/server/msgserver.go:MsgServer"
-  "service/resource/rpc/internal/mail/server/mailserver.go:MailServer"
+  "service/social/internal/friends/server/friendsserver.go:FriendsServer"
+  "service/social/internal/groups/server/groupsserver.go:GroupsServer"
+  "service/social/internal/organizations/server/organizationsserver.go:OrganizationsServer"
+  "service/admin/internal/server/adminserver.go:AdminServer"
+  "service/messages/internal/server/msgserver.go:MsgServer"
+  "service/resource/internal/mail/server/mailserver.go:MailServer"
 )
 for server_spec in "${rpc_generated_servers[@]}"; do
   file="${server_spec%%:*}"
@@ -72,12 +72,12 @@ done
 rpc_generated_entrypoints=(
   "service/identity/rpc/identity.go:RegisterUserServer"
   "service/identity/rpc/identity.go:RegisterAuthServer"
-  "service/social/rpc/social.go:RegisterFriendsServer"
-  "service/social/rpc/social.go:RegisterGroupsServer"
-  "service/social/rpc/social.go:RegisterOrganizationsServer"
-  "service/admin/rpc/admin.go:RegisterAdminServer"
-  "service/msg/rpc/msg.go:RegisterMsgServer"
-  "service/resource/rpc/resource.go:RegisterMailServer"
+  "service/social/social.go:RegisterFriendsServer"
+  "service/social/social.go:RegisterGroupsServer"
+  "service/social/social.go:RegisterOrganizationsServer"
+  "service/admin/admin.go:RegisterAdminServer"
+  "service/messages/msg.go:RegisterMsgServer"
+  "service/resource/resource.go:RegisterMailServer"
 )
 for entrypoint_spec in "${rpc_generated_entrypoints[@]}"; do
   rg -q "${entrypoint_spec##*:}" "${entrypoint_spec%%:*}"
@@ -116,7 +116,7 @@ rg -q "TestWebSocketOriginPolicyUsesConfiguredExactOrigins" service/msg-gateway/
 assert_present "-q" pkg/gateway/delivery service/msg-gateway/internal/ws -- \
   "type Dispatcher interface" "DeliverToUser" "DeliverToConversation" "EventMessageReceived" "EventMessageDelivered" \
   "StatusOffline" "NewPresenceAwareDeliveryDispatcher" "PushToUser" "PushToConversation" "UserConnections"
-# 下行推送 gRPC 面（03 §6.2）：msg-gateway 暴露 GatewayService，msg-rpc 经 headless DNS 广播。
+# 下行推送 gRPC 面（03 §6.2）：msg-gateway 暴露 GatewayService，messages 经 headless DNS 广播。
 assert_present "-q" service/msg-gateway/internal/push -- \
   "BatchPushOneMsg" "type Server struct" "PushToConversation" "delivery.Event"
 rg -q "GatewayGRPC" service/msg-gateway/internal/config/config.go etc/msg-gateway.yaml
@@ -163,9 +163,9 @@ rg -q "FindAuthByEmailAndKind" service/identity/rpc/internal/auth/logic
 rg -q "CreateUser" service/identity/rpc/internal/auth/logic
 rg -q "PasswordHash" service/identity/rpc/internal/auth/model/auth_credentials_model.go
 
-# --- social MVP authorization contract（#617/#618：发送/群鉴权迁 msg-rpc/groups-rpc，脱 internal；
-#     群发活跃成员 recipient/visibility 覆盖由 msg-rpc + msgtransfer fanout 单测承接）---
-assert_present "-q" pkg/rpcerror service/msg/rpc/internal/logic service/social/rpc/internal/groups/logic -- \
+# --- social MVP authorization contract（#617/#618：发送/群鉴权迁 messages/groups-rpc，脱 internal；
+#     群发活跃成员 recipient/visibility 覆盖由 messages + msgtransfer fanout 单测承接）---
+assert_present "-q" pkg/rpcerror service/messages/internal/logic service/social/internal/groups/logic -- \
   "CodeForbidden" "sender is not a group member" "group membership validator is not configured" \
   "group owner cannot leave as the only active member"
 
@@ -173,9 +173,9 @@ assert_present "-q" pkg/rpcerror service/msg/rpc/internal/logic service/social/r
 assert_present "-qF" db/migrations/001_init_postgres.sql -- \
   "create table if not exists accounts" "create table if not exists profiles" \
   "account_id text primary key" "account_type smallint not null default 1"
-# #617：msg-rpc 群成员鉴权、agent-rpc runtime message 历史/已读读改走 owner gRPC
-# （msg-rpc PullMessages·MarkConversationAsRead、groups-rpc ListMembers），脱 internal 直读。
-rg -q "groupsrpc.NewClient" service/msg/rpc/internal/svc/servicecontext.go
+# #617：messages 群成员鉴权、agent-rpc runtime message 历史/已读读改走 owner gRPC
+# （messages PullMessages·MarkConversationAsRead、groups-rpc ListMembers），脱 internal 直读。
+rg -q "groupsrpc.NewClient" service/messages/internal/svc/servicecontext.go
 assert_present "-q" db/migrations/001_init_postgres.sql -- \
   "accounts" "profiles" "auth_credentials" "friendships" "groups" "group_members" \
   "media_objects" "messages" "conversation_threads" "user_conversation_states" "message_outbox"
@@ -185,8 +185,8 @@ rg -q "NewStore" pkg/objectstorage/factory.go
 rg -q "PresignPut" pkg/objectstorage/store.go pkg/objectstorage/s3.go
 # media 对象存储数据层已迁 service/media（media-rpc goctl MediaObjectsModel + objectstorage），
 # 内部 internal/repository media 工厂已退役（#609）。
-rg -q "NewMediaObjectsModel" service/resource/rpc/internal/media/svc/service_context.go
-rg -q "ValidateMessageMedia" service/msg/rpc/internal/svc/media_validator.go
+rg -q "NewMediaObjectsModel" service/resource/internal/media/svc/service_context.go
+rg -q "ValidateMessageMedia" service/messages/internal/svc/media_validator.go
 rg -q "media_objects" db/migrations/001_init_postgres.sql
 # 顶层 internal/repository 的 monolith postgres 构造器（NewPostgres{,Groups,Message}Repository）
 # 已随 #618 退役删除；数据层现由各 service/<domain>/rpc/internal/model goctl model 承接。

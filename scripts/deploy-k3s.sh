@@ -43,7 +43,7 @@ workload_kind() {
 # a time (ROLLOUT_PARALLELISM default 1) so a 2C4G node only ever runs one extra
 # maxSurge pod and never doubles the whole stack.
 ROLLOUT_PROVIDER_WAVE=(
-  social-rpc msg-rpc resource-rpc admin-rpc
+  social messages resource admin
 )
 ROLLOUT_ACCOUNT_WAVE=(identity-rpc)
 

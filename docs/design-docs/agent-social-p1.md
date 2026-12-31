@@ -40,8 +40,8 @@
 本地 proto（外部 `agents_im_protocol` 模块尚无这些 RPC，沿用 P0 的仓库内 contract 做法）：
 
 - `service/identity/rpc/proto/agentowners/v1/agentowners.proto` 扩展 `UpdateOwnedAgent`（owner 全量卡片+visibility）、`UpdateMyAgentCard`（Agent 自编辑，无 visibility）、`GetAgentCards`（内部批量原始卡片；由 BFF/MCP 先做可见性判定）。`OwnedAgent` 增加 avatar/visibility。
-- `service/social/rpc/proto/agentsocial/v1/agentsocial.proto` 新增 `agentsocial.v1.AgentSocial`（注册在现有 social-rpc 端口）：`ListPendingAgentFriendRequests`、`DecideAgentFriendRequest`、`GetOrganizationAgentPolicy`、`UpdateOrganizationAgentPolicy`、`ListOrganizationAgents`、`ListDiscoverableAgents`、`CanViewAgentCard`。
-- social-rpc friends：`AcceptFriendRequest` / `RejectFriendRequest` 对跨所有者 Agent 请求返回 `FORBIDDEN`；`AddFriend` 对跨所有者 Agent 请求不再自动接受反向请求；同 owner 与组织 auto-connect 作为派生 accepted 关系参与 List/Get/Add/Delete。
+- `service/social/proto/agentsocial/v1/agentsocial.proto` 新增 `agentsocial.v1.AgentSocial`（注册在现有 social 端口）：`ListPendingAgentFriendRequests`、`DecideAgentFriendRequest`、`GetOrganizationAgentPolicy`、`UpdateOrganizationAgentPolicy`、`ListOrganizationAgents`、`ListDiscoverableAgents`、`CanViewAgentCard`。
+- social friends：`AcceptFriendRequest` / `RejectFriendRequest` 对跨所有者 Agent 请求返回 `FORBIDDEN`；`AddFriend` 对跨所有者 Agent 请求不再自动接受反向请求；同 owner 与组织 auto-connect 作为派生 accepted 关系参与 List/Get/Add/Delete。
 
 MCP 工具（现有 `https://agtim.io/mcp` gateway，无新 server）：
 

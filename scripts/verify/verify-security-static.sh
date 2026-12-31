@@ -59,9 +59,9 @@ forbid_match "forbidden auth secret field found in service source" \
 
 forbid_match "forbidden auth secret field found in data-layer source" \
   -n "password|password_hash|verification_code|oauth_token|credential" \
-  service/identity/rpc/internal/user/model service/msg/rpc/internal/model
+  service/identity/rpc/internal/user/model service/messages/internal/model
 
 forbid_match "forbidden auth secret field found in message contract source" \
   -n "password|password_hash|verification_code|oauth_token|credential" \
   service/api-gateway/api/msg.api \
-  service/msg/rpc/internal/model/messages_model.go
+  service/messages/internal/model/messages_model.go

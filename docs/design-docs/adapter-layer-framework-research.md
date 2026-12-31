@@ -209,7 +209,7 @@ go list -deps go-zero/core/logx        →  138
 **发现 5：真正的 DDD 泄漏不在 transport，在 `logic` 和 `model`。**
 
 ```go
-// service/msg/rpc/internal/logic/send_message_logic.go
+// service/messages/internal/logic/send_message_logic.go
 type SendMessageLogic struct {
     ctx    context.Context
     svcCtx *svc.ServiceContext   // 服务定位器：model + 所有下游 client + 缓存
@@ -218,14 +218,14 @@ type SendMessageLogic struct {
 ```
 
 ```go
-// service/msg/rpc/internal/logic/message_rules.go  ← 号称“领域规则”
+// service/messages/internal/logic/message_rules.go  ← 号称“领域规则”
 import (
-    "github.com/wujunhui99/agents_im/service/msg/rpc/internal/model"
+    "github.com/wujunhui99/agents_im/service/messages/internal/model"
 )
 ```
 
 ```go
-// service/msg/rpc/internal/model/message_enums.go  ← 领域常量
+// service/messages/internal/model/message_enums.go  ← 领域常量
 import "github.com/jackc/pgx/v5/pgconn"   // 驱动错误判定进了“领域”文件
 ```
 

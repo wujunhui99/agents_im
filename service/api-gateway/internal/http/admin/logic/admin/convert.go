@@ -8,7 +8,7 @@ import (
 	adminpb "github.com/wujunhui99/agents_im_protocol/admin/v1"
 )
 
-// admin-api 是纯 BFF：把 admin-rpc 返回的 pb 转成对外 HTTP 契约类型（internal/types）。
+// admin-api 是纯 BFF：把 admin 返回的 pb 转成对外 HTTP 契约类型（internal/types）。
 
 var (
 	codeOK    = string(apperror.CodeOK)

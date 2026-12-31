@@ -40,11 +40,11 @@ type Config struct {
 	MsgRPC      zrpc.RpcClientConf
 	SocialRPC   zrpc.RpcClientConf
 	IdentityRPC zrpc.RpcClientConf
-	// AdminRPC is the feedback data owner (admin-rpc). Optional so the gateway
+	// AdminRPC is the feedback data owner (admin). Optional so the gateway
 	// keeps serving existing tools while the config is rolled out; when unset the
 	// submit_feedback tool fails closed with an explicit backend error.
 	AdminRPC zrpc.RpcClientConf `json:",optional"`
-	// ResourceRPC is the media owner (resource-rpc). Optional so the gateway
+	// ResourceRPC is the media owner (resource). Optional so the gateway
 	// can still serve non-media tools when it is not configured; media tools
 	// fail closed with an explicit "media backend is not configured" error.
 	ResourceRPC zrpc.RpcClientConf `json:",optional"`

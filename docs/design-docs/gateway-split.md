@@ -44,7 +44,7 @@
 - 二进制 `ws.v1` 帧、命令代理（send/pull/seqs/read/heartbeat）、下行 fanout、
   合并写（coalesce）、优先级队列、命令限流；
 - 下行推送 gRPC：`gateway.v1.GatewayService`（`BatchPushOneMsg` / `BatchPushEvents`），
-  接收 msg-rpc 的下行广播；
+  接收 messages 的下行广播；
 - 8084 上的 `/healthz`、`/readyz`、`/metrics`；
 - **不**装配任何 REST BFF 域、不读 `routes.yaml`。
 
@@ -86,7 +86,7 @@ service/msg-gateway/
   etc/msg-gateway.yaml
   internal/config/             # Auth/Redis/Presence/MsgRPC/GatewayWS/GatewayGRPC
   internal/ws/                 # 握手、连接表、wire、delivery、outbound、命令代理
-  internal/ws/backend/         # msg-rpc 命令后端
+  internal/ws/backend/         # messages 命令后端
   internal/push/               # gateway.v1 下行推送 gRPC server
 
 pkg/gateway/
@@ -94,7 +94,7 @@ pkg/gateway/
   config.go                    # SessionCacheConfig（两个服务共享默认值/env key）
   auth/                        # JWT + jti Authenticator（HTTP middleware / WS handshake）
   delivery/                    # 下行事件与 Dispatcher 契约
-  gatewayclient/               # msg-rpc 侧的 push 广播客户端（headless fan-out）
+  gatewayclient/               # messages 侧的 push 广播客户端（headless fan-out）
 ```
 
 `service/gateway` 已删除，不保留第二入口。
@@ -109,8 +109,8 @@ pkg/gateway/
 - `pkg/gateway/config.go`：`SessionCacheConfig`（`GATEWAY_SESSION_CACHE_TTL_MS` /
   `GATEWAY_SESSION_CACHE_MAX_ENTRIES`）；`api-gateway` 与 `msg-gateway` 各自
   embed 该类型，默认值/回滚开关只维护一处。
-- `pkg/gateway/gatewayclient`：msg-rpc 使用的 push 广播客户端（原先挂在
-  `service/gateway/gatewayclient`，因为调用方是 msg-rpc，不属于边缘服务二进制）。
+- `pkg/gateway/gatewayclient`：messages 使用的 push 广播客户端（原先挂在
+  `service/gateway/gatewayclient`，因为调用方是 messages，不属于边缘服务二进制）。
 - `pkg/gateway/delivery`、`pkg/gateway/contract.go`：已有共享契约。
 - 其余共享能力继续复用现有 `pkg/`：`ctxuser`、`apperror`、`rpcerror`、
   `response`、`middleware`、`observability`、`presence`、`health`。
@@ -130,15 +130,15 @@ pkg/gateway/
 
 `agents-im-routes` 只挂给 `api-gateway`；`msg-gateway` 不挂载、不读取。
 
-### 6.2 msg-rpc 的 Gateway push target
+### 6.2 messages 的 Gateway push target
 
-`msg-rpc` 的下行客户端从 `gateway-headless:9101` 改为
+`messages` 的下行客户端从 `gateway-headless:9101` 改为
 **`msg-gateway-headless:9101`**（集群内完整 DNS：
 `msg-gateway-headless.agents-im.svc.cluster.local:9101`）。同步更新：
 
-- `deploy/k8s/etc/msg-rpc.yaml`
-- `etc/msg-rpc.yaml`（本地默认 `127.0.0.1:9101`）
-- `scripts/dev/etc/msg-rpc.yaml.tmpl`（`127.0.0.1:${GATEWAY_GRPC_PORT}`）
+- `deploy/k8s/etc/messages.yaml`
+- `etc/messages.yaml`（本地默认 `127.0.0.1:9101`）
+- `scripts/dev/etc/messages.yaml.tmpl`（`127.0.0.1:${GATEWAY_GRPC_PORT}`）
 
 `gatewayclient` 的解析/广播逻辑不变：headless A 记录 → 每个实例一条 gRPC 长连 →
 `BatchPushEvents` 广播，每个 msg-gateway 只投递本进程连接。
@@ -158,14 +158,14 @@ pkg/gateway/
 1. **构建两个镜像**：`api-gateway`、`msg-gateway`（Dockerfile 仍按
    `scripts/services.json` 的 `package` 单服务构建，单 Go module 不变）。
 2. **准备配置**：确保 `agents-im-etc` 含 `api-gateway.yaml` / `msg-gateway.yaml`，
-   `agents-im-routes` 不变；确认 `msg-rpc.yaml` 的 `Gateway.Target` 指向
+   `agents-im-routes` 不变；确认 `messages.yaml` 的 `Gateway.Target` 指向
    `msg-gateway-headless`。
 3. **先删旧入口再起新进程**：旧的 `gateway` Deployment/Service 使用 hostNetwork，
    会占住节点上的 8080/8084/9101。`scripts/deploy-k3s.sh` 的
    `cleanup_obsolete_resources` 会先删除 `deployment/gateway`、
    `service/gateway`、`service/gateway-headless`，再 apply 新清单。
 4. **按依赖顺序滚动**：provider RPC → identity-rpc → 其余应用。
-   `msg-gateway` 与 `api-gateway` 属于应用波次；`msg-rpc` 启动时对
+   `msg-gateway` 与 `api-gateway` 属于应用波次；`messages` 启动时对
    `msg-gateway-headless` 有 30×2s 的重试等待，短暂 NXDOMAIN 不会 crashloop。
 5. **验证**：
    - `kubectl kustomize deploy/k8s` 同时包含 `api-gateway`、`msg-gateway`，
@@ -174,7 +174,7 @@ pkg/gateway/
    - `msg-gateway` 的 `/healthz`、`/readyz` 200；
    - 浏览器 `wss://<host>/ws?token=...` 握手成功，heartbeat 正常；
    - 发一条消息，在线端收到 `message_received`，离线端可 pull 补齐；
-   - msg-rpc 日志无 `gateway push client not ready` 持续刷屏。
+   - messages 日志无 `gateway push client not ready` 持续刷屏。
 
 ## 9. 回滚
 
@@ -183,7 +183,7 @@ pkg/gateway/
 1. 重新部署旧的合并版 `gateway` 镜像与清单（Deployment `gateway`、Service
    `gateway` / `gateway-headless`、`deploy/k8s/etc/gateway.yaml`）；
 2. 把 ingress 的 `/ws` 与其余 API 路径改回 `gateway`（8084 / 8080）；
-3. 把 `msg-rpc` 的 `Gateway.Target` 改回 `gateway-headless:9101`；
+3. 把 `messages` 的 `Gateway.Target` 改回 `gateway-headless:9101`；
 4. 删除 `api-gateway` / `msg-gateway` Deployment 与 Service（hostNetwork 端口需要释放）。
 
 由于 `api-gateway` 与 `msg-gateway` 共享同一 Redis 会话键与 JWT 配置，回滚过程中

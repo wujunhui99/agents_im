@@ -2,7 +2,7 @@ syntax = "v1"
 
 info (
 	title:   "Admin API"
-	desc:    "Admin console BFF HTTP API（纯 BFF，所有 DB 访问经 admin-rpc）"
+	desc:    "Admin console BFF HTTP API（纯 BFF，所有 DB 访问经 admin）"
 	author:  "Claude"
 	version: "v0.1.0"
 )

@@ -5,7 +5,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
-	"github.com/wujunhui99/agents_im/service/admin/rpc/adminclient"
+	"github.com/wujunhui99/agents_im/service/admin/adminclient"
 	adminv1 "github.com/wujunhui99/agents_im_protocol/admin/v1"
 	"google.golang.org/protobuf/types/known/structpb"
 )
@@ -33,7 +33,7 @@ type FeedbackBackend interface {
 	CreateFeedback(ctx context.Context, in CreateFeedbackInput) (CreateFeedbackResult, error)
 }
 
-// FeedbackRPCBackend talks to admin-rpc, the feedback data owner.
+// FeedbackRPCBackend talks to admin, the feedback data owner.
 type FeedbackRPCBackend struct {
 	admin adminclient.Admin
 }

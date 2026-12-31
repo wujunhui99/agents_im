@@ -123,9 +123,9 @@ if grep -q '^Kafka:' deploy/k8s/etc/msgtransfer.yaml; then
 fi
 
 # --- production push (03 §9 C2-C3) + msg-gateway gRPC push surface (§6.2) ---
-# msg-rpc 经 msg-gateway HEADLESS Service 广播在线投递（k8s 原生发现，无 etcd）。
-if ! grep -A4 '^Gateway:' deploy/k8s/etc/msg-rpc.yaml | grep -q 'Target: msg-gateway-headless\.agents-im\.svc\.cluster\.local:9101'; then
-  echo "production msg-rpc must broadcast via the msg-gateway headless service" >&2
+# messages 经 msg-gateway HEADLESS Service 广播在线投递（k8s 原生发现，无 etcd）。
+if ! grep -A4 '^Gateway:' deploy/k8s/etc/messages.yaml | grep -q 'Target: msg-gateway-headless\.agents-im\.svc\.cluster\.local:9101'; then
+  echo "production messages must broadcast via the msg-gateway headless service" >&2
   exit 1
 fi
 if ! grep -A4 '^Gateway:' deploy/k8s/etc/push.yaml | grep -q 'Target: msg-gateway-headless\.agents-im\.svc\.cluster\.local:9101'; then
@@ -1398,7 +1398,7 @@ for service in sorted(rollable):
         if isinstance(target, str) and target not in numbers:
             fail(f"Service/{service} targetPort {target!r} is not a named containerPort of Deployment/{service}")
 
-# msg-rpc broadcasts downlink pushes through the headless Service, so removing
+# messages broadcasts downlink pushes through the headless Service, so removing
 # hostNetwork must keep that discovery path (one A record per gateway pod).
 headless = services.get("msg-gateway-headless")
 headless_spec = (headless or {}).get("spec") or {}
@@ -1515,9 +1515,9 @@ uat_deployments = {
 }
 expected_uat = {
     "identity-rpc-uat",
-    "social-rpc-uat",
-    "msg-rpc-uat",
-    "resource-rpc-uat",
+    "social-uat",
+    "messages-uat",
+    "resource-uat",
     "api-gateway-uat",
     "msg-gateway-uat",
     "oauth-uat",

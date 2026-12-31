@@ -1,5 +1,5 @@
 > **架构变更（进行中）**：8 个 `*-api` 已合并为单一 `apigateway`，`media-rpc` + `third-rpc`
-> 已合并为 `resource-rpc`，契约迁移到独立仓库 `agents_im_protocol`。本文档描述的旧服务拆分
+> 已合并为 `resource`，契约迁移到独立仓库 `agents_im_protocol`。本文档描述的旧服务拆分
 > 仅在历史上下文中有效，最新形态见
 > [`docs/design-docs/microservice-gateway-migration.md`](./docs/design-docs/microservice-gateway-migration.md)。
 
@@ -59,7 +59,7 @@ IM 后端 MVP 范围和前端对接契约见 [`docs/product-specs/backend-mvp.md
 
 ### Message Service
 
-负责消息链路契约和实现：`msg-rpc` SendMessage 校验后把 `message.submitted` 事件 publish 到 Kafka `msg.toTransfer.v1`（acks=all，唯一写原语，03 §9 B2/B3b），ACK 带 `server_msg_id` 但 seq=0 占位；seq 分配（Redis Malloc + PG 播种）与批量落库由 msgtransfer 完成，客户端 seq 经自己的 `message_received` push 异步回填。读路径（按 seq 拉取消息、`user_id + conversation_id -> has_read_seq` 已读状态）仍由 msg-rpc 直读 PostgreSQL。这里的 `user_id` 是 V0 account id alias。当前文本、图片、文件消息均通过同一消息链路写入；图片/文件消息必须引用已就绪、归发送者所有的 `media_objects` 记录。设计见 [`docs/design-docs/message-chain-contract.md`](./docs/design-docs/message-chain-contract.md) 和 [`docs/refactor/v1/03-message-pipeline.md`](./docs/refactor/v1/03-message-pipeline.md)，产品规格见 [`docs/product-specs/message-chain.md`](./docs/product-specs/message-chain.md)。
+负责消息链路契约和实现：`messages` SendMessage 校验后把 `message.submitted` 事件 publish 到 Kafka `msg.toTransfer.v1`（acks=all，唯一写原语，03 §9 B2/B3b），ACK 带 `server_msg_id` 但 seq=0 占位；seq 分配（Redis Malloc + PG 播种）与批量落库由 msgtransfer 完成，客户端 seq 经自己的 `message_received` push 异步回填。读路径（按 seq 拉取消息、`user_id + conversation_id -> has_read_seq` 已读状态）仍由 messages 直读 PostgreSQL。这里的 `user_id` 是 V0 account id alias。当前文本、图片、文件消息均通过同一消息链路写入；图片/文件消息必须引用已就绪、归发送者所有的 `media_objects` 记录。设计见 [`docs/design-docs/message-chain-contract.md`](./docs/design-docs/message-chain-contract.md) 和 [`docs/refactor/v1/03-message-pipeline.md`](./docs/refactor/v1/03-message-pipeline.md)，产品规格见 [`docs/product-specs/message-chain.md`](./docs/product-specs/message-chain.md)。
 
 ### Media Service
 
@@ -87,7 +87,7 @@ IM 后端 MVP 范围和前端对接契约见 [`docs/product-specs/backend-mvp.md
 - 在线状态维护
 - 消息下发与重试
 
-在线状态和连接元数据通过 Redis presence 层保存为短期运行状态，设计见 [`docs/design-docs/redis-presence.md`](./docs/design-docs/redis-presence.md)。独立入口 `service/msggateway`（原 `service/gateway-ws`，03 §9 A3 改名）通过 `GET /ws` 建立 WebSocket 连接；Handshake 使用与 HTTP API 一致的 JWT 配置，优先支持 `Authorization: Bearer <token>`，`token` query param 仅在 `GatewayWS.AllowQueryToken=true` 时启用；浏览器 `Origin` 由 `GatewayWS.AllowedOrigins` 精确匹配，未配置时只允许 same-origin。连接通过内存 connection manager 按 `user_id`（account id alias）注册多端 `connection_id`，并同步写入 `PresenceStore`。Gateway command router 支持 `heartbeat`、`send_message`、`pull_messages`、`get_conversation_seqs`、`mark_conversation_read`，消息域 command 经 msg-rpc gRPC（`service/msggateway/internal/backend`）转发完成消息写入、拉取、seq 查询和已读推进，gateway 进程不再装配 monolith 业务逻辑/仓储；`send_message` ACK 同步透传 msg-rpc 响应，send 后 gateway 不做本地 fanout——`message_received`（含 sender 自己的 seq 回填）由 `service/push` 经 `GatewayService.BatchPushOneMsg` gRPC 广播下发（03 §9 C2，#342），每个 gateway 实例只投递自己持有的本地连接；heartbeat 和 WebSocket pong 会刷新 presence/last-seen，服务端按配置发送 ping 并按连接执行命令限流。Frontend reconnect sync 使用稳定 WebSocket ACK error envelope，并通过 `get_conversation_seqs`、`pull_messages`、`mark_conversation_read` 补偿缺失消息，产品契约见 [`docs/product-specs/frontend-sync-contract.md`](./docs/product-specs/frontend-sync-contract.md)，设计见 [`docs/design-docs/websocket-reconnect-sync.md`](./docs/design-docs/websocket-reconnect-sync.md)。Gateway push delivery 提供 `pkg/gateway/delivery.Dispatcher` 契约和本进程内 WebSocket fanout，可向在线连接主动下发 `message_received` / `message_delivered` event；本地 delivery 返回 per-user delivered/offline/failed 状态。这一本地投递由 `service/push` 经 `GatewayService.BatchPushOneMsg` gRPC（`service/msggateway/internal/grpcserver`）触发。Gateway 不拥有消息历史、会话 seq 或已读状态；这些数据由 msg-rpc 与 PostgreSQL 权威维护。设计见 [`docs/design-docs/websocket-gateway.md`](./docs/design-docs/websocket-gateway.md)、[`docs/design-docs/gateway-push-delivery.md`](./docs/design-docs/gateway-push-delivery.md) 和 [`docs/design-docs/gateway-presence-routing.md`](./docs/design-docs/gateway-presence-routing.md)。
+在线状态和连接元数据通过 Redis presence 层保存为短期运行状态，设计见 [`docs/design-docs/redis-presence.md`](./docs/design-docs/redis-presence.md)。独立入口 `service/msggateway`（原 `service/gateway-ws`，03 §9 A3 改名）通过 `GET /ws` 建立 WebSocket 连接；Handshake 使用与 HTTP API 一致的 JWT 配置，优先支持 `Authorization: Bearer <token>`，`token` query param 仅在 `GatewayWS.AllowQueryToken=true` 时启用；浏览器 `Origin` 由 `GatewayWS.AllowedOrigins` 精确匹配，未配置时只允许 same-origin。连接通过内存 connection manager 按 `user_id`（account id alias）注册多端 `connection_id`，并同步写入 `PresenceStore`。Gateway command router 支持 `heartbeat`、`send_message`、`pull_messages`、`get_conversation_seqs`、`mark_conversation_read`，消息域 command 经 messages gRPC（`service/msggateway/internal/backend`）转发完成消息写入、拉取、seq 查询和已读推进，gateway 进程不再装配 monolith 业务逻辑/仓储；`send_message` ACK 同步透传 messages 响应，send 后 gateway 不做本地 fanout——`message_received`（含 sender 自己的 seq 回填）由 `service/push` 经 `GatewayService.BatchPushOneMsg` gRPC 广播下发（03 §9 C2，#342），每个 gateway 实例只投递自己持有的本地连接；heartbeat 和 WebSocket pong 会刷新 presence/last-seen，服务端按配置发送 ping 并按连接执行命令限流。Frontend reconnect sync 使用稳定 WebSocket ACK error envelope，并通过 `get_conversation_seqs`、`pull_messages`、`mark_conversation_read` 补偿缺失消息，产品契约见 [`docs/product-specs/frontend-sync-contract.md`](./docs/product-specs/frontend-sync-contract.md)，设计见 [`docs/design-docs/websocket-reconnect-sync.md`](./docs/design-docs/websocket-reconnect-sync.md)。Gateway push delivery 提供 `pkg/gateway/delivery.Dispatcher` 契约和本进程内 WebSocket fanout，可向在线连接主动下发 `message_received` / `message_delivered` event；本地 delivery 返回 per-user delivered/offline/failed 状态。这一本地投递由 `service/push` 经 `GatewayService.BatchPushOneMsg` gRPC（`service/msggateway/internal/grpcserver`）触发。Gateway 不拥有消息历史、会话 seq 或已读状态；这些数据由 messages 与 PostgreSQL 权威维护。设计见 [`docs/design-docs/websocket-gateway.md`](./docs/design-docs/websocket-gateway.md)、[`docs/design-docs/gateway-push-delivery.md`](./docs/design-docs/gateway-push-delivery.md) 和 [`docs/design-docs/gateway-presence-routing.md`](./docs/design-docs/gateway-presence-routing.md)。
 
 ### Agent Service
 
@@ -95,7 +95,7 @@ IM 后端 MVP 范围和前端对接契约见 [`docs/product-specs/backend-mvp.md
 
 - 在账号系统中配合 `user` / `agent` / `admin` 账号类型，让 Agent 账号作为 IM 会话成员参与单聊和群聊。
 - `service/agent/api`（入口 `agent.go`）提供 Agent profile 管理 BFF，`service/agent/api/agent.api` 配置持久化到 `agents` 表；创建 Agent 必须通过 Account Service 资料能力验证绑定账号为 `account_type=agent`，验证不可用时必须失败。
-- `service/agent/rpc`（入口 `agent.go`，`agent.proto`，#340 落地）是 agent 域属主服务，**双角色单进程**：gRPC server 暴露 AI 托管开关 CRUD（`Get/UpdateConversationAIHosting`，数据 owner = agent 域，由 msg-api BFF 调用）；同时以独立 consumer group `agent-trigger` 消费 `agent.trigger.v1`，承载 D15 三步终判（origin 防递归 → D16 账号 ID 类型位判 agent 收信 → `conversation_ai_hosting` 托管），命中后经 `internal/orchestrator` 跑 runtime（LLM + tools）并由 `internal/imadapter` 经 msg-rpc gRPC `SendMessage` 写回 AI 消息（AI 消息走与人类消息完全相同的 Kafka 链路，递归闸门终止循环）。msg-rpc 不再跑任何 agent runtime、不消费 `agent.trigger.v1`。
+- `service/agent/rpc`（入口 `agent.go`，`agent.proto`，#340 落地）是 agent 域属主服务，**双角色单进程**：gRPC server 暴露 AI 托管开关 CRUD（`Get/UpdateConversationAIHosting`，数据 owner = agent 域，由 msg-api BFF 调用）；同时以独立 consumer group `agent-trigger` 消费 `agent.trigger.v1`，承载 D15 三步终判（origin 防递归 → D16 账号 ID 类型位判 agent 收信 → `conversation_ai_hosting` 托管），命中后经 `internal/orchestrator` 跑 runtime（LLM + tools）并由 `internal/imadapter` 经 messages gRPC `SendMessage` 写回 AI 消息（AI 消息走与人类消息完全相同的 Kafka 链路，递归闸门终止循环）。messages 不再跑任何 agent runtime、不消费 `agent.trigger.v1`。
 - 管理系统提示词、工具、Agent skills 和 Agent 配置，并将元数据持久化在 PostgreSQL。
 - 使用系统提示词、工具和 skills 组装 Agent runtime。
 - 通过 RustFS (S3-compatible) object storage 保存 Agent skill 文件；Agent 绑定 skill 后默认可读取该 skill 文件，但不能越权读取其他文件。
@@ -109,7 +109,7 @@ IM 后端 MVP 范围和前端对接契约见 [`docs/product-specs/backend-mvp.md
 - Python executor 契约位于 `pkg/pythonexec`（跨服务 infra，D10），disabled 默认实现；未配置真实沙箱时必须返回 `ErrPythonExecutorDisabled`，不得在 Go 主服务进程内直接运行 Python 或 shell。
 - Eino runtime core 位于 `service/agent/rpc/internal/runtime`：本地接口、领域请求/结果类型、fail-first 归一化校验，以及 Eino + DeepSeek ChatModel adapter。设计见 [`docs/design-docs/agent-runtime-eino.md`](./docs/design-docs/agent-runtime-eino.md)。
 - Agent 响应必须通过 Message Service 写回 IM，不能绕过 IM 消息链路或直接推送 WebSocket。
-- Agent-IM 编排契约位于 `service/agent/rpc/internal/orchestrator`：定义用户私聊 Agent、群聊 @Agent、管理员手动 run 三类触发；`AgentRunOrchestrator` 通过 `RuntimeRequestBuilder` 调用 `internal/runtime.Runtime`，响应 writer 经 `internal/imadapter`（msg-rpc gRPC `SendMessage`）写回，并通过 Agent 消息元数据默认阻止递归触发。会话托管由 agent-rpc 的 `agent.trigger.v1` consumer 经 `trigger.Judge` 终判后交给 `ConversationHostingService`，读取 `agent_conversation_hosting` / `conversation_ai_hosting` 配置和 `agent_trigger_idempotency`（幂等），再写回 AI 消息。
+- Agent-IM 编排契约位于 `service/agent/rpc/internal/orchestrator`：定义用户私聊 Agent、群聊 @Agent、管理员手动 run 三类触发；`AgentRunOrchestrator` 通过 `RuntimeRequestBuilder` 调用 `internal/runtime.Runtime`，响应 writer 经 `internal/imadapter`（messages gRPC `SendMessage`）写回，并通过 Agent 消息元数据默认阻止递归触发。会话托管由 agent-rpc 的 `agent.trigger.v1` consumer 经 `trigger.Judge` 终判后交给 `ConversationHostingService`，读取 `agent_conversation_hosting` / `conversation_ai_hosting` 配置和 `agent_trigger_idempotency`（幂等），再写回 AI 消息。
 
 ### Webhook Dispatcher
 
@@ -117,7 +117,7 @@ IM 后端 MVP 范围和前端对接契约见 [`docs/product-specs/backend-mvp.md
 
 ### Message Pipeline
 
-基于 Kafka（生产 Redpanda 单 broker，`deploy/k8s/middleware/redpanda.yaml`；本地 docker-compose redpanda）实现写路径异步解耦与削峰（03 §9 B0-B3）：msg-rpc publish `msg.toTransfer.v1`（acks=all）→ msgtransfer 分配 seq、批量落库并 produce `msg.toPostgres.v1` / `msg.toPush.v1` / `agent.trigger.v1` → push 经 msggateway 下发 `message_received`。同步 ACK 只表示 Kafka 已接受（seq=0 占位），持久化与 seq 由 push 异步回带；at-least-once 重放靠 Redis dedup 收敛。设计见 [`docs/refactor/v1/03-message-pipeline.md`](./docs/refactor/v1/03-message-pipeline.md)。
+基于 Kafka（生产 Redpanda 单 broker，`deploy/k8s/middleware/redpanda.yaml`；本地 docker-compose redpanda）实现写路径异步解耦与削峰（03 §9 B0-B3）：messages publish `msg.toTransfer.v1`（acks=all）→ msgtransfer 分配 seq、批量落库并 produce `msg.toPostgres.v1` / `msg.toPush.v1` / `agent.trigger.v1` → push 经 msggateway 下发 `message_received`。同步 ACK 只表示 Kafka 已接受（seq=0 占位），持久化与 seq 由 push 异步回带；at-least-once 重放靠 Redis dedup 收敛。设计见 [`docs/refactor/v1/03-message-pipeline.md`](./docs/refactor/v1/03-message-pipeline.md)。
 
 > 旧 PostgreSQL transactional outbox 链路（`message_outbox` → `internal/outboxpublisher` → transfer outbox consumer）已于 03 §9 B3b 退役删除；`message_outbox` 表保留 90 天观察后另行 DROP。历史设计见 `docs/design-docs/message-outbox.md`（已成历史文档）。
 
@@ -149,7 +149,7 @@ LLM observability is separate from system metrics/tracing. AI Hosting emits run/
 - deploy pipeline 先执行 `detect changes`（`scripts/ci/drone-detect-deploy.sh`）：业务/镜像相关变更输出受影响后端服务列表和 `web_required`；纯 `deploy/k8s/**`、`etc/<service>.yaml`、`scripts/deploy-k3s.sh` 等变更进入 config-only deploy；文档/Markdown-only 变更不部署。
 - 后端每个 Go API/RPC/worker 按动态服务矩阵构建独立镜像，web UI 仅在 web-owned 路径变更时构建独立镜像；镜像推送到 GHCR，并只打不可变 commit SHA tag。
 - k3s 运行应用工作负载，包括所有 Go API、RPC、Message Transfer worker、Gateway WebSocket 和 web UI。
-- 服务器中间件 PostgreSQL、Redis、RustFS、Redpanda 已迁入 k3s（manifests 在 `deploy/k8s/middleware/`）；本地开发用 Docker Compose 起 PostgreSQL、Redis、RustFS、Redpanda。消息写链路依赖 Kafka（03 §9 B2/B3b），msg-rpc / msgtransfer 缺 brokers 启动失败。
+- 服务器中间件 PostgreSQL、Redis、RustFS、Redpanda 已迁入 k3s（manifests 在 `deploy/k8s/middleware/`）；本地开发用 Docker Compose 起 PostgreSQL、Redis、RustFS、Redpanda。消息写链路依赖 Kafka（03 §9 B2/B3b），messages / msgtransfer 缺 brokers 启动失败。
 - `scripts/bootstrap-server.sh` 负责首次服务器初始化：写中间件 `.env`、启动 middleware、创建 k3s `agents-im-secrets`，并可创建 `ghcr-pull-secret`。
 - `scripts/deploy-k3s.sh` 负责常规发布：启动/确认中间件、从 k3s secret 读取 `DATABASE_URL` 执行 PostgreSQL migration、刷新 GHCR pull secret、应用已渲染且保留不可变镜像 tag 的 `deploy/k8s` manifests 并等待相关 rollout。选择性镜像发布通过 `IMAGE_SERVICES` 只更新已构建服务的镜像 tag；config-only deploy 会跳过镜像更新、middleware 和 migration，只对受影响 deployment 执行 `rollout restart` / `rollout status`。
 
@@ -160,8 +160,8 @@ LLM observability is separate from system metrics/tracing. AI Hosting emits run/
 ### 用户发送消息
 
 1. 客户端经 REST `POST /messages`（web 主路径）或 WebSocket `send_message` command 发送。
-2. msg-api / msggateway 校验 JWT 身份，把 token `user_id`（account id alias）注入请求并转发 msg-rpc gRPC。
-3. msg-rpc 校验（群成员、媒体引用）后 publish `message.submitted` 到 Kafka `msg.toTransfer.v1`（acks=all），ACK 返回 `server_msg_id`（seq=0 占位）；客户端以 client_msg_id 占位渲染。
+2. msg-api / msggateway 校验 JWT 身份，把 token `user_id`（account id alias）注入请求并转发 messages gRPC。
+3. messages 校验（群成员、媒体引用）后 publish `message.submitted` 到 Kafka `msg.toTransfer.v1`（acks=all），ACK 返回 `server_msg_id`（seq=0 占位）；客户端以 client_msg_id 占位渲染。
 4. msgtransfer 消费 toTransfer：Redis seq Malloc 分配会话内递增 seq、client_msg_id dedup，produce toPostgres / toPush / agent.trigger。
 5. persist consumer 批量事务写 PostgreSQL（messages / conversation_threads / user_conversation_states）。
 6. push 消费 toPush，经 k8s headless DNS 把 `GatewayService.BatchPushOneMsg` gRPC 广播到所有 msggateway 实例，fanout `message_received` 给会话成员（含 sender 自己，用于 seq 回填）；在线漏投的 user 二段式 produce `msg.toOfflinePush.v1`，由 push offline consumer 调厂商通道（首版 audit-only）。

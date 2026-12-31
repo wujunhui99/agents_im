@@ -1,9 +1,9 @@
 # messages 写链路优化（issue #704 / P0+P1+P2）
 
 > 环境：腾讯云轻量 `1.15.121.36`（2 vCPU / 3.6 GiB，k3s v1.37.2 单节点，loopback 压测）。
-> 目标服务：`agents-im/msg-rpc`（写链路）＋ `middleware` 命名空间的 `postgres`（P2）。
-> 基线镜像：`ghcr.io/wujunhui99/agents_im/msg-rpc:local-6b23ea06`；
-> 优化后镜像：`ghcr.io/wujunhui99/agents_im/msg-rpc:local-<newsha>`。
+> 目标服务：`agents-im/messages`（写链路）＋ `middleware` 命名空间的 `postgres`（P2）。
+> 基线镜像：`ghcr.io/wujunhui99/agents_im/messages:local-6b23ea06`；
+> 优化后镜像：`ghcr.io/wujunhui99/agents_im/messages:local-<newsha>`。
 
 本文档分三部分：**改了什么/为什么**、**怎么测出来的**（含前后对比表）、**怎么回滚**。
 压测数据表里「优化前」为 lead 在真实集群的实测值（来源已标注），「优化后」一列由 lead
@@ -15,7 +15,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 改动范围 | 仅 Go 代码 + `deploy/k8s` 的 msg-rpc / postgres 配置 |
+| 改动范围 | 仅 Go 代码 + `deploy/k8s` 的 messages / postgres 配置 |
 | 契约变化 | HTTP/WS 路径、字段、消息语义不变；**新增一条业务规则**：单聊要求好友关系（见 §5） |
 | 关键路径缩短 | 单条消息的事务语句从 6～8 条降到 2 条（`UPDATE … RETURNING` 分配 seq + `INSERT`） |
 | 每消息 RPC | 群聊：`ListMembers` → 命中缓存后 0 次；单聊：新增 `GetFriendship`，命中缓存后 0 次 |
@@ -64,10 +64,10 @@ curl -s https://agtim.io/friends/<USER_B> -H "Authorization: Bearer $TOKEN_A"
 
 ## 3. P0：低风险先行
 
-### 3.1 关闭 msg-rpc 的逐条 SQL info 日志
+### 3.1 关闭 messages 的逐条 SQL info 日志
 
-- **改动**：`deploy/k8s/etc/msg-rpc.yaml`、`etc/msg-rpc.yaml`、
-  `scripts/dev/etc/msg-rpc.yaml.tmpl` 三个文件各加
+- **改动**：`deploy/k8s/etc/messages.yaml`、`etc/messages.yaml`、
+  `scripts/dev/etc/messages.yaml.tmpl` 三个文件各加
 
   ```yaml
   Log:
@@ -79,15 +79,15 @@ curl -s https://agtim.io/friends/<USER_B> -H "Authorization: Bearer $TOKEN_A"
   走 k3s 的 json-file + Loki/Alloy 采集，同步成本更高）。
 - **预期**：CPU 占用下降，同并发下 P50/P95 改善；错误日志（error 级）与
   `ErrorLogUnaryServerInterceptor` 的 server-fault 日志全部保留，不影响排障。
-- **只改 msg-rpc**：其它服务的 yaml 一个字没动（避免连带噪声）。
-- **验证**：`kubectl -n agents-im logs deploy/msg-rpc` 里不再出现 `sql: ...` info 行。
-- **回滚**：删掉 `Log` 段（或把 Level 改回 `info`）→ 重启 msg-rpc。
+- **只改 messages**：其它服务的 yaml 一个字没动（避免连带噪声）。
+- **验证**：`kubectl -n agents-im logs deploy/messages` 里不再出现 `sql: ...` info 行。
+- **回滚**：删掉 `Log` 段（或把 Level 改回 `info`）→ 重启 messages。
 
 ### 3.2 群成员校验缓存（Redis）
 
-- **改动**：新增 `service/msg/rpc/internal/membercache`、
-  `service/msg/rpc/internal/groupsrpc/cached.go`（`CachedMemberLister`）、
-  `service/msg/rpc/internal/rediscache`（共享最小 Redis 适配层），在
+- **改动**：新增 `service/messages/internal/membercache`、
+  `service/messages/internal/groupsrpc/cached.go`（`CachedMemberLister`）、
+  `service/messages/internal/rediscache`（共享最小 Redis 适配层），在
   `svc.NewServiceContext` 里包在 `groupsrpc.Client` 外层。
 - **key**：`agents_im:group_members:{group_id}`，value 为 JSON `{"members":[...]}`（只存
   active 成员，去重、保序）。
@@ -98,7 +98,7 @@ curl -s https://agtim.io/friends/<USER_B> -H "Authorization: Bearer $TOKEN_A"
   gRPC 往返。这是 issue 里「（或按成员集合版本）」那一支的实现。
 - **TTL**：45s（配置可调，代码收敛到 30～60s）。即**成员变更的最终一致窗口 ≤ 45s**：
   被移出的成员最迟 45s 内仍能发消息，新入群成员最迟 45s 后才能发。
-- **主动失效**：本轮未接（groups 域无法回调 msg-rpc）。`Cache.Invalidate` 已导出，
+- **主动失效**：本轮未接（groups 域无法回调 messages）。`Cache.Invalidate` 已导出，
   后续加事件失效是一行的事。
 - **fail-open**：Redis 取/写/解析任一失败都按 miss 处理并 `Errorf` 记录，继续走
   groups-rpc；绝不因为缓存故障拒绝消息。空集合永不信任（否则会拒掉全群）。
@@ -110,8 +110,8 @@ curl -s https://agtim.io/friends/<USER_B> -H "Authorization: Bearer $TOKEN_A"
 
 ### 3.3 单聊好友校验 + 关系缓存（新增需求）
 
-- **改动**：新增 `service/msg/rpc/internal/friendsrpc`（`Client` + `CachedChecker`）与
-  `service/msg/rpc/internal/relationcache`；`SendMessage.normalize` 的 single 分支在
+- **改动**：新增 `service/messages/internal/friendsrpc`（`Client` + `CachedChecker`）与
+  `service/messages/internal/relationcache`；`SendMessage.normalize` 的 single 分支在
   **persist 之前**调用 `requireFriendship`。
 - **语义**：`friends.v1.Friends/GetFriendship(sender, receiver).is_friend` 必须为 true，
   否则返回 `Forbidden` → HTTP **403**，文案 `single chat requires friendship`。
@@ -160,7 +160,7 @@ curl -s https://agtim.io/friends/<USER_B> -H "Authorization: Bearer $TOKEN_A"
 
 ### 4.2 派生状态异步化（新 state lane）
 
-- **改动**：新增 `service/msg/rpc/internal/stateapply`（`Applier`）、`pipeline.StateEvent` +
+- **改动**：新增 `service/messages/internal/stateapply`（`Applier`）、`pipeline.StateEvent` +
   `EnqueueState` + state lane（独立 dispatcher / shard / worker / 批量）。
 - **为什么单独一条 lane**：下行推送可以丢（客户端 `pull_messages` 补齐），但
   `user_conversation_states` 行丢了用户**看不到会话**。所以 state lane 有独立容量
@@ -272,7 +272,7 @@ curl -s https://agtim.io/friends/<USER_B> -H "Authorization: Bearer $TOKEN_A"
 采集项：msg/s、P50/P95/P99、错误码分布、各会话 maxSeq 与成功条数是否一致
 （`/conversations/seqs` 或 DB `max_seq` vs `count(*)`）。
 
-### 7.2 优化前（lead 实测，2C4G，loopback，`msg-rpc:local-6b23ea06`）
+### 7.2 优化前（lead 实测，2C4G，loopback，`messages:local-6b23ea06`）
 
 | # | 场景 | msg/s | P50 | P95 | P99 | 错误 | maxSeq |
 |---|---|---|---|---|---|---|---|
@@ -310,12 +310,12 @@ curl -s https://agtim.io/friends/<USER_B> -H "Authorization: Bearer $TOKEN_A"
 
 ```bash
 # 缓存命中率（压测窗口前后各取一次 /metrics 相减）
-kubectl -n agents-im exec deploy/msg-rpc -- wget -qO- localhost:9101/metrics | \
+kubectl -n agents-im exec deploy/messages -- wget -qO- localhost:9101/metrics | \
   grep -E 'agents_im_(group_member|relation)_cache_total|messages_state_apply_total'
 # CPU（无 metrics-server 时用 crictl）
-sudo crictl stats | grep -i msg-rpc
+sudo crictl stats | grep -i messages
 # 日志量（P0-1 是否生效）
-kubectl -n agents-im logs deploy/msg-rpc --since=5m | grep -c 'sql:'
+kubectl -n agents-im logs deploy/messages --since=5m | grep -c 'sql:'
 ```
 
 ---
@@ -384,34 +384,34 @@ COPY etc /app/etc
 ENTRYPOINT ["/app/service"]
 ```
 
-### 8.3 只重建 msg-rpc（gateway 未改，无需重建）
+### 8.3 只重建 messages（gateway 未改，无需重建）
 
-本轮 **gateway 代码只改了 `service/gateway/gatewayclient`**（msg-rpc 依赖的推送客户端），
+本轮 **gateway 代码只改了 `service/gateway/gatewayclient`**（messages 依赖的推送客户端），
 `gateway` 服务自身的镜像**不需要重建**（它是这个包的调用方之外的另一侧；`gatewayclient`
-被编进 msg-rpc 二进制）。因此只重建 msg-rpc 即可。
+被编进 messages 二进制）。因此只重建 messages 即可。
 
 ```bash
 cd /opt/agents-im/src
 NEWSHA=$(git rev-parse --short=12 HEAD)
 sudo docker build -f Dockerfile.localbuild --target backend \
-  --build-arg SERVICE=msg-rpc \
-  -t ghcr.io/wujunhui99/agents_im/msg-rpc:local-$NEWSHA .
+  --build-arg SERVICE=messages \
+  -t ghcr.io/wujunhui99/agents_im/messages:local-$NEWSHA .
 
 # 导入 k3s（containerd）
-sudo docker save ghcr.io/wujunhui99/agents_im/msg-rpc:local-$NEWSHA \
+sudo docker save ghcr.io/wujunhui99/agents_im/messages:local-$NEWSHA \
   | sudo k3s ctr images import -
 
 # 优化后镜像留两个 tag + tar 归档
-sudo k3s ctr images tag ghcr.io/wujunhui99/agents_im/msg-rpc:local-$NEWSHA \
-  ghcr.io/wujunhui99/agents_im/msg-rpc:optimized-msgopt
-sudo docker tag ghcr.io/wujunhui99/agents_im/msg-rpc:local-$NEWSHA \
-  ghcr.io/wujunhui99/agents_im/msg-rpc:optimized-msgopt
+sudo k3s ctr images tag ghcr.io/wujunhui99/agents_im/messages:local-$NEWSHA \
+  ghcr.io/wujunhui99/agents_im/messages:optimized-msgopt
+sudo docker tag ghcr.io/wujunhui99/agents_im/messages:local-$NEWSHA \
+  ghcr.io/wujunhui99/agents_im/messages:optimized-msgopt
 sudo mkdir -p /opt/agents-im/images
-sudo docker save ghcr.io/wujunhui99/agents_im/msg-rpc:optimized-msgopt \
-  -o /opt/agents-im/images/msg-rpc-optimized-msgopt.tar
-sudo k3s ctr images export /opt/agents-im/images/msg-rpc-optimized-msgopt-containerd.tar \
-  ghcr.io/wujunhui99/agents_im/msg-rpc:local-$NEWSHA || true
-sudo docker images --digests | grep -E 'msg-rpc:(local-|optimized-msgopt|baseline-msgopt)'
+sudo docker save ghcr.io/wujunhui99/agents_im/messages:optimized-msgopt \
+  -o /opt/agents-im/images/messages-optimized-msgopt.tar
+sudo k3s ctr images export /opt/agents-im/images/messages-optimized-msgopt-containerd.tar \
+  ghcr.io/wujunhui99/agents_im/messages:local-$NEWSHA || true
+sudo docker images --digests | grep -E 'messages:(local-|optimized-msgopt|baseline-msgopt)'
 ```
 
 ### 8.4 apply（其它服务 tag 必须保持 `local-6b23ea06`）
@@ -423,23 +423,23 @@ deployment 填回去的；手工 apply 会让所有服务变成占位 tag。只�
 ```bash
 cd /opt/agents-im/src
 
-# 1) 只替换 msg-rpc 镜像，其它服务一个都不动
-sudo k3s kubectl -n agents-im set image deploy/msg-rpc \
-  msg-rpc=ghcr.io/wujunhui99/agents_im/msg-rpc:local-$NEWSHA
+# 1) 只替换 messages 镜像，其它服务一个都不动
+sudo k3s kubectl -n agents-im set image deploy/messages \
+  messages=ghcr.io/wujunhui99/agents_im/messages:local-$NEWSHA
 
-# 2) 更新 agents-im-etc（msg-rpc 的 Log/缓存/state lane 段都在这里；
+# 2) 更新 agents-im-etc（messages 的 Log/缓存/state lane 段都在这里；
 #    该 ConfigMap 由 kustomization 的 configMapGenerator 从 deploy/k8s/etc/*.yaml 生成，
 #    所以直接按同一份文件列表重建，不要用整目录 --from-file=deploy/k8s/etc/）
 sudo k3s kubectl -n agents-im create configmap agents-im-etc \
   --from-file=deploy/k8s/etc/identity-rpc.yaml \
-  --from-file=deploy/k8s/etc/social-rpc.yaml \
+  --from-file=deploy/k8s/etc/social.yaml \
   --from-file=deploy/k8s/etc/gateway.yaml \
-  --from-file=deploy/k8s/etc/msg-rpc.yaml \
-  --from-file=deploy/k8s/etc/resource-rpc.yaml \
-  --from-file=deploy/k8s/etc/admin-rpc.yaml \
+  --from-file=deploy/k8s/etc/messages.yaml \
+  --from-file=deploy/k8s/etc/resource.yaml \
+  --from-file=deploy/k8s/etc/admin.yaml \
   --dry-run=client -o yaml | sudo k3s kubectl apply -f -
-sudo k3s kubectl -n agents-im rollout restart deploy/msg-rpc
-sudo k3s kubectl -n agents-im rollout status deploy/msg-rpc
+sudo k3s kubectl -n agents-im rollout restart deploy/messages
+sudo k3s kubectl -n agents-im rollout status deploy/messages
 
 # 3) 只 apply postgres 清单（P2-6 的 synchronous_commit=off），并等它回来
 sudo k3s kubectl apply -f deploy/k8s/middleware/postgres.yaml
@@ -463,9 +463,9 @@ sudo k3s kubectl -n agents-im rollout status sts/postgres
 ### 8.5 导入 tar 恢复（containerd 镜像被误删时）
 
 ```bash
-sudo k3s ctr images import /opt/agents-im/images/msg-rpc-optimized-msgopt.tar
+sudo k3s ctr images import /opt/agents-im/images/messages-optimized-msgopt.tar
 # 或（docker 归档同样可被 ctr 导入）
-sudo k3s ctr images import /opt/agents-im/images/msg-rpc-baseline-msgopt.tar
+sudo k3s ctr images import /opt/agents-im/images/messages-baseline-msgopt.tar
 ```
 
 ---
@@ -477,7 +477,7 @@ sudo k3s ctr images import /opt/agents-im/images/msg-rpc-baseline-msgopt.tar
 | 批量 seq 分配 / 多行 insert | **后续已做**（§14） | 见 §4.3 当时的顾虑；§14 用「批内幂等查重 + 23505 重试 + 单事务」解决错误归属与回滚，并用「无并发不等窗口」消除延迟下限 |
 | 合并成一次 RPC 批量推送 | **后续已做**（§14） | 契约 v0.4.0 新增 `BatchPushEvents`（repeated PushEvent）；`BatchPushOneMsg` 保留 |
 | content JSON 再编码优化 | 未做 | 收益微秒级，且触碰对外可见的 ACK 归一化路径 |
-| 群成员/关系缓存的主动失效 | 未做 | groups/friends 域当前无法回调 msg-rpc；TTL 兜底（45s/60s） |
+| 群成员/关系缓存的主动失效 | 未做 | groups/friends 域当前无法回调 messages；TTL 兜底（45s/60s） |
 | 黑名单（blocklist） | 未做 | `friends.v1` 无该契约，需先扩协议 |
 | 真实集群前后压测数据 | **待 lead 补齐** | 本会话无集群 SSH 通道（详见交接说明），测量由 lead 执行 |
 
@@ -487,7 +487,7 @@ sudo k3s ctr images import /opt/agents-im/images/msg-rpc-baseline-msgopt.tar
 
 | 改动 | 回滚动作 | 粒度 |
 |---|---|---|
-| P0-1 SQL 日志 | 删 `Log` 段 → 重启 msg-rpc | 配置 |
+| P0-1 SQL 日志 | 删 `Log` 段 → 重启 messages | 配置 |
 | P0-2 群成员缓存 | `GroupMemberCache.Disabled: true` → 重启 | 配置 |
 | P0-3 好友缓存 | `RelationCache.Disabled: true` → 重启（只退缓存） | 配置 |
 | P0-3 好友校验 | 回滚代码（或 revert 该 commit） | 代码 |
@@ -505,20 +505,20 @@ sudo k3s ctr images import /opt/agents-im/images/msg-rpc-baseline-msgopt.tar
 
 ```bash
 # 切回优化前（baseline）
-sudo k3s kubectl -n agents-im set image deploy/msg-rpc \
-  msg-rpc=ghcr.io/wujunhui99/agents_im/msg-rpc:baseline-msgopt
+sudo k3s kubectl -n agents-im set image deploy/messages \
+  messages=ghcr.io/wujunhui99/agents_im/messages:baseline-msgopt
 
 # 切到优化后（optimized）
-sudo k3s kubectl -n agents-im set image deploy/msg-rpc \
-  msg-rpc=ghcr.io/wujunhui99/agents_im/msg-rpc:optimized-msgopt
+sudo k3s kubectl -n agents-im set image deploy/messages \
+  messages=ghcr.io/wujunhui99/agents_im/messages:optimized-msgopt
 ```
 
 归档路径（containerd 误删后 `k3s ctr images import` 恢复）：
 
 | 镜像 | tag | tar |
 |---|---|---|
-| msg-rpc（优化前） | `ghcr.io/wujunhui99/agents_im/msg-rpc:baseline-msgopt` | `/opt/agents-im/images/msg-rpc-baseline-msgopt.tar` |
-| msg-rpc（优化后） | `ghcr.io/wujunhui99/agents_im/msg-rpc:optimized-msgopt` | `/opt/agents-im/images/msg-rpc-optimized-msgopt.tar` |
+| messages（优化前） | `ghcr.io/wujunhui99/agents_im/messages:baseline-msgopt` | `/opt/agents-im/images/messages-baseline-msgopt.tar` |
+| messages（优化后） | `ghcr.io/wujunhui99/agents_im/messages:optimized-msgopt` | `/opt/agents-im/images/messages-optimized-msgopt.tar` |
 | gateway（优化前，本轮未重建） | `ghcr.io/wujunhui99/agents_im/gateway:baseline-msgopt` | `/opt/agents-im/images/gateway-baseline-msgopt.tar` |
 
 > 只**新增** tag/tar，不删除任何现有 `local-*` 镜像；其它服务镜像 tag 保持 `local-6b23ea06`。
@@ -526,8 +526,8 @@ sudo k3s kubectl -n agents-im set image deploy/msg-rpc \
 
 | 镜像:tag | digest |
 |---|---|
-| msg-rpc:baseline-msgopt | TBD |
-| msg-rpc:optimized-msgopt | TBD |
+| messages:baseline-msgopt | TBD |
+| messages:optimized-msgopt | TBD |
 | gateway:baseline-msgopt | TBD |
 
 ---
@@ -543,13 +543,13 @@ sudo k3s kubectl -n agents-im set image deploy/msg-rpc \
 3. **synchronous_commit=off**：断电/崩溃丢最近若干 ms 的提交。数据库一致性不受影响。
    若主机对持久性有硬要求，改为 `local`（本机 fsync，仍快于 on）后再评估。
 4. **缓存最终一致**：45s（群成员）/60s（好友）窗口内的权限判定可能是旧值。
-5. **`Redis` 键名易踩坑**：msg-rpc 的配置键必须是 `CacheRedis`，写成 `Redis` 会被
+5. **`Redis` 键名易踩坑**：messages 的配置键必须是 `CacheRedis`，写成 `Redis` 会被
    `zrpc.RpcServerConf` 内嵌的 go-zero 缓存配置校验拦下（`field "redis.Host" is not set`），
    已在 `config_test.go` 里加了部署 yaml 的绑定测试防回归。
 
 ## 12. 实测结果（真实集群，lead 执行）
 
-环境：腾讯云 2C4G 单机 k3s，`msg-rpc` 前后两版镜像，压测从本机 loopback 发起，10 秒/轮。
+环境：腾讯云 2C4G 单机 k3s，`messages` 前后两版镜像，压测从本机 loopback 发起，10 秒/轮。
 基线镜像 `baseline-msgopt`，优化镜像 `optimized-msgopt`。
 
 | 场景 | 并发 | 优化前 msg/s | 优化后 msg/s | 优化前 P50 | 优化后 P50 | 优化后错误 |
@@ -570,23 +570,23 @@ sudo k3s kubectl -n agents-im set image deploy/msg-rpc \
 
 | 用途 | tag | digest |
 |---|---|---|
-| 优化前 | `ghcr.io/wujunhui99/agents_im/msg-rpc:baseline-msgopt` | `sha256:5b83ac07d9ba…` |
-| 优化后 | `ghcr.io/wujunhui99/agents_im/msg-rpc:optimized-msgopt` | `sha256:e207d797c971…` |
+| 优化前 | `ghcr.io/wujunhui99/agents_im/messages:baseline-msgopt` | `sha256:5b83ac07d9ba…` |
+| 优化后 | `ghcr.io/wujunhui99/agents_im/messages:optimized-msgopt` | `sha256:e207d797c971…` |
 
-归档：`/opt/agents-im/images/msg-rpc-baseline-msgopt.tar`、`msg-rpc-optimized-msgopt.tar`。
+归档：`/opt/agents-im/images/messages-baseline-msgopt.tar`、`messages-optimized-msgopt.tar`。
 
 ```bash
 # 回滚
-sudo k3s kubectl -n agents-im set image deploy/msg-rpc \
-  msg-rpc=ghcr.io/wujunhui99/agents_im/msg-rpc:baseline-msgopt
+sudo k3s kubectl -n agents-im set image deploy/messages \
+  messages=ghcr.io/wujunhui99/agents_im/messages:baseline-msgopt
 # 恢复优化版
-sudo k3s kubectl -n agents-im set image deploy/msg-rpc \
-  msg-rpc=ghcr.io/wujunhui99/agents_im/msg-rpc:optimized-msgopt
+sudo k3s kubectl -n agents-im set image deploy/messages \
+  messages=ghcr.io/wujunhui99/agents_im/messages:optimized-msgopt
 # 镜像丢失时
-sudo k3s ctr images import /opt/agents-im/images/msg-rpc-baseline-msgopt.tar
+sudo k3s ctr images import /opt/agents-im/images/messages-baseline-msgopt.tar
 ```
 
-紧急关闭单聊好友校验（无需重建镜像）：给 `agents-im-secrets` 加 `MESSAGES_ALLOW_NON_FRIEND_SINGLE=true` 后滚动重启 msg-rpc。
+紧急关闭单聊好友校验（无需重建镜像）：给 `agents-im-secrets` 加 `MESSAGES_ALLOW_NON_FRIEND_SINGLE=true` 后滚动重启 messages。
 
 ---
 
@@ -604,9 +604,9 @@ sudo k3s ctr images import /opt/agents-im/images/msg-rpc-baseline-msgopt.tar
 |---|---|---|
 | 契约 | `gateway.v1` 新增 `BatchPushEvents`（`repeated PushEvent`：`event_type` / `conversation_id` / `push_to_user_ids` / `event_json` / `trace_id`）与 `BatchPushEventsResp`（按 `index` 对账）；`BatchPushOneMsg` 原样保留 | `agents_im_protocol` **v0.4.0** |
 | 推送客户端 | `BroadcastBatch`：一批事件 = **每个 gateway 实例 1 次 RPC**；单连接仍是快路径，多实例仍并发扇出，但 goroutine 数从 O(消息) 降到 O(gateway) | `service/gateway/gatewayclient` |
-| pipeline | delivery worker 一次排空 ≤16 条 → 一次 `PushBatch`；整批失败重试 1 次（间隔 20ms），仍失败才计 failed | `service/msg/rpc/internal/pipeline` |
+| pipeline | delivery worker 一次排空 ≤16 条 → 一次 `PushBatch`；整批失败重试 1 次（间隔 20ms），仍失败才计 failed | `service/messages/internal/pipeline` |
 | gateway | `BatchPushEvents` 逐条解码（坏事件只失败自己，不拖垮同批）；ws 侧按「用户 → 连接」分组：每用户每批一次 presence/route 查询，每连接每批一次写锁 + 一次 deadline | `service/gateway/internal/{gateway,ws}` |
-| 写路径 | 新增 `writebatch`：同会话并发请求组提交，一次 `update ... max_seq + N returning max_seq` 拿区间 + 一条多行 `insert ... values (...),(...)` | `service/msg/rpc/internal/writebatch`、`model` |
+| 写路径 | 新增 `writebatch`：同会话并发请求组提交，一次 `update ... max_seq + N returning max_seq` 拿区间 + 一条多行 `insert ... values (...),(...)` | `service/messages/internal/writebatch`、`model` |
 | 观测 | 新增 `agents_im_messages_push_batch_size`（每 RPC 事件数）与 `agents_im_messages_write_batch_size`（每事务行数）直方图 | `pkg/observability` |
 
 ### 14.2 原理
@@ -669,7 +669,7 @@ MSGLOAD_GROUP_ID=$GROUP_ID MSGLOAD_CONCURRENCY=10 MSGLOAD_DURATION=10 \
 python3 scripts/load/msg_send_load.py
 
 # 2) 批量是否生效（负载中采一次 /metrics）
-kubectl -n agents-im exec deploy/msg-rpc -- wget -qO- localhost:9101/metrics | \
+kubectl -n agents-im exec deploy/messages -- wget -qO- localhost:9101/metrics | \
   grep -E 'agents_im_messages_(push|write)_batch_size_bucket'
 
 # 3) 正确性：脚本结束时自动核对 maxSeq 增量 == 成功条数（同会话无空洞）
@@ -693,7 +693,7 @@ kubectl -n agents-im exec deploy/msg-rpc -- wget -qO- localhost:9101/metrics | \
 
 ```bash
 DATABASE_URL='postgres://agents:agents@127.0.0.1:55432/agents_im_test?sslmode=disable' \
-  go test -tags integration ./service/msg/rpc/internal/writebatch/ -count=1 -v
+  go test -tags integration ./service/messages/internal/writebatch/ -count=1 -v
 ```
 
 覆盖：区间分配 + 多行 insert（断言至少一次多行 INSERT 落到库）、幂等重放/冲突、
@@ -711,7 +711,7 @@ DATABASE_URL='postgres://agents:agents@127.0.0.1:55432/agents_im_test?sslmode=di
 | 整体 | 镜像切回 baseline（§11） | 镜像 |
 
 **灰度顺序很重要**：`BatchPushEvents` 是新 RPC，旧 gateway 会返回 UNIMPLEMENTED。
-必须先升 gateway、再升 msg-rpc；回滚顺序相反。批量推送失败只影响下行推送（消息已持久化，
+必须先升 gateway、再升 messages；回滚顺序相反。批量推送失败只影响下行推送（消息已持久化，
 客户端 `pull_messages` 补齐），不会丢消息，但会短时全部计 failed。
 
 ### 14.6 未做 / 边界
@@ -737,7 +737,7 @@ DATABASE_URL='postgres://agents:agents@127.0.0.1:55432/agents_im_test?sslmode=di
 
 ## 15. 批量推送 + SQL 批量实测（lead，2026-11-28）
 
-镜像：`msg-rpc:batch-msgopt` + `gateway:batch-msgopt`（同 commit `85b48b90`），协议 `agents_im_protocol v0.4.0`。
+镜像：`messages:batch-msgopt` + `gateway:batch-msgopt`（同 commit `85b48b90`），协议 `agents_im_protocol v0.4.0`。
 
 | 场景 | 并发 | 上一版（optimized） | 本版（batch） | P50 |
 |---|---|---|---|---|
@@ -753,20 +753,20 @@ DATABASE_URL='postgres://agents:agents@127.0.0.1:55432/agents_im_test?sslmode=di
 ### 镜像切换（批量版）
 
 ```bash
-# 升级顺序：先 gateway（新 BatchPushEvents RPC），再 msg-rpc
+# 升级顺序：先 gateway（新 BatchPushEvents RPC），再 messages
 sudo k3s kubectl -n agents-im set image deploy/gateway \
   gateway=ghcr.io/wujunhui99/agents_im/gateway:batch-msgopt
-sudo k3s kubectl -n agents-im set image deploy/msg-rpc \
-  msg-rpc=ghcr.io/wujunhui99/agents_im/msg-rpc:batch-msgopt
+sudo k3s kubectl -n agents-im set image deploy/messages \
+  messages=ghcr.io/wujunhui99/agents_im/messages:batch-msgopt
 
-# 回滚：先回 msg-rpc，再回 gateway
-sudo k3s kubectl -n agents-im set image deploy/msg-rpc \
-  msg-rpc=ghcr.io/wujunhui99/agents_im/msg-rpc:optimized-msgopt
+# 回滚：先回 messages，再回 gateway
+sudo k3s kubectl -n agents-im set image deploy/messages \
+  messages=ghcr.io/wujunhui99/agents_im/messages:optimized-msgopt
 sudo k3s kubectl -n agents-im set image deploy/gateway \
   gateway=ghcr.io/wujunhui99/agents_im/gateway:baseline-msgopt
 ```
 
-归档：`/opt/agents-im/images/{gateway,msg-rpc}-batch-msgopt.tar`。
+归档：`/opt/agents-im/images/{gateway,messages}-batch-msgopt.tar`。
 
 ## 16. 二进制 WS 协议 + 下行合并帧（issue #704 P2，2026-11-28）
 
@@ -951,20 +951,20 @@ cd /tmp/wt-protocol-ws && make verify && go build ./...
 
 分支 `refactor/claude/issue-704-perf-round2`（从 `87ee7077` 创建）。基线：生产 2C4G，
 40s 压测 **310 msg/s（有 shedding），P50 25.7ms**；crictl 采样 gateway CPU 25.9%
-（峰值 36%）、msg-rpc 24.9%（峰值 30%）、postgres 24.9%（峰值 48.5%）。pprof：
+（峰值 36%）、messages 24.9%（峰值 30%）、postgres 24.9%（峰值 48.5%）。pprof：
 
 - gateway：每请求 Redis 会话（jti）校验 **~19% CPU**；脱敏正则 `regexp.tryBacktrack`
-  **4.5%**；gRPC 调 msg-rpc 20.8%。
-- msg-rpc：PG 事务 syscall **43%**；`stateapply.ApplyBatch` **22%**。
+  **4.5%**；gRPC 调 messages 20.8%。
+- messages：PG 事务 syscall **43%**；`stateapply.ApplyBatch` **22%**。
 
 本节五项互相独立，可单独回滚；数字均为**设计预期**，真实 A/B 由 lead 执行（本分支
 未做 SSH/部署/压测）。
 
-### 18.1 合并 user_conversation_states 写入（msg-rpc）
+### 18.1 合并 user_conversation_states 写入（messages）
 
 **改动**
 
-- `service/msg/rpc/internal/stateapply`：不再对每条消息先 `UpsertVisible`（每个可见
+- `service/messages/internal/stateapply`：不再对每条消息先 `UpsertVisible`（每个可见
   成员一次）再 `UpsertSenderRead`（发送者再一次），而是先把整批事件按
   `(account_id, conversation_id)` 合并，再调用
   `UserConversationStatesModel.UpsertStates`；同一批内同一用户只保留一行。
@@ -993,7 +993,7 @@ cd /tmp/wt-protocol-ws && make verify && go build ./...
 「每个可见成员恰好 1 条」，且批内重复用户只写一次。一个 32 事件的同会话单聊
 batch 从旧路径 96 条语句降到 **2 条**（发送者 + 对端各一行）；群聊 N 个成员、
 B 条消息的 batch 从 B×(N+1) 降到 N 条。`ApplyBatch` 的 22% CPU 与 PG 事务
-syscall 应明显下降；msg-rpc CPU 预期 **-5%~-10%**，吞吐 **+5%~+10%**。
+syscall 应明显下降；messages CPU 预期 **-5%~-10%**，吞吐 **+5%~+10%**。
 
 ### 18.2 gateway 会话校验本地缓存
 
@@ -1030,8 +1030,8 @@ credential`，含大小写回退），不命中直接返回原串；命中才跑
 
 ### 18.4 写批量窗口 1ms → 3ms
 
-**改动**：`writebatch.DefaultWindow`、`service/msg/rpc/internal/config` 注释与
-`etc/msg-rpc.yaml`、`deploy/k8s/etc/msg-rpc.yaml`、`scripts/dev/etc/msg-rpc.yaml.tmpl`
+**改动**：`writebatch.DefaultWindow`、`service/messages/internal/config` 注释与
+`etc/messages.yaml`、`deploy/k8s/etc/messages.yaml`、`scripts/dev/etc/messages.yaml.tmpl`
 的 `WriteBatch.WindowMillis` 全部改为 3。
 
 **语义不变的部分**：只有队列里已经有 ≥2 条同会话请求时才等窗口；单条消息仍然立即
@@ -1043,7 +1043,7 @@ credential`，含大小写回退），不命中直接返回原串；命中才跑
 **预期**：同会话并发下批大小上升、PG 事务数下降，吞吐 **+3%~+8%**；单条/低并发
 延迟不变，P50 最多 +0~2ms。
 
-### 18.5 GOGC=200（gateway + msg-rpc 容器）
+### 18.5 GOGC=200（gateway + messages 容器）
 
 **改动**：只在 `deploy/k8s/deployments.yaml` 的两个容器里加
 
@@ -1056,13 +1056,13 @@ env:
 不写全局 ConfigMap，避免影响其它服务。GOGC 从 100 提到 200 意味着堆目标翻倍、GC
 次数减少：**用内存换 CPU**。回滚：把该 env 改为 `"100"`（或删掉）后滚动重启。
 
-**风险**：gateway 内存 limit 512Mi、msg-rpc 256Mi；堆峰值会上升。上线后必须盯
-`container_memory_working_set_bytes` 与 `OOMKilled`，msg-rpc 若接近 256Mi，先把
+**风险**：gateway 内存 limit 512Mi、messages 256Mi；堆峰值会上升。上线后必须盯
+`container_memory_working_set_bytes` 与 `OOMKilled`，messages 若接近 256Mi，先把
 GOGC 降回 100（或单独提高 limit，不在本分支做）。预期 CPU **-3%~-8%**。
 
 ### 18.6 预期收益汇总（设计预期，非实测）
 
-| 项 | gateway CPU | msg-rpc CPU | PG CPU | 吞吐 | P50 |
+| 项 | gateway CPU | messages CPU | PG CPU | 吞吐 | P50 |
 |---|---|---|---|---|---|
 | 18.1 state 合并 | — | -5%~-10% | -5%~-10% | +5%~+10% | 不变 |
 | 18.2 会话缓存 | -10%~-15% | — | — | +5%~+8% | 不变 |
@@ -1082,7 +1082,7 @@ GOGC 降回 100（或单独提高 limit，不在本分支做）。预期 CPU **-
 | 18.1 state 合并 | revert 本 commit（保留的 `UpsertVisible`/`UpsertSenderRead` 可立即恢复旧路径） | 代码 |
 | 18.2 会话缓存 | env `GATEWAY_SESSION_CACHE_TTL_MS=0` → 重启 gateway（每次回源 Redis） | 配置 |
 | 18.3 脱敏快路径 | revert 本 commit；正则与行为未变 | 代码 |
-| 18.4 3ms 窗口 | `WindowMillis: -1` 或 env `MESSAGES_WRITE_BATCH_WINDOW_MS=-1` → 重启 msg-rpc | 配置 |
+| 18.4 3ms 窗口 | `WindowMillis: -1` 或 env `MESSAGES_WRITE_BATCH_WINDOW_MS=-1` → 重启 messages | 配置 |
 | 18.5 GOGC | env `GOGC=100`（或删 env）→ 滚动重启；无需回镜像 | 配置 |
 | 18.6 整体 | 回退镜像 tag（同 §11） | 镜像 |
 
@@ -1117,29 +1117,29 @@ kubectl kustomize deploy/k8s >/dev/null
 - `config`：yaml 下发的 `WindowMillis` 断言从 1 改为 3；gateway 的 SessionCache 默认值
   （2000ms/20000）与 env tag 也有单测锁定。
 
-另外新增 `service/msg/rpc/internal/model/user_conversation_states_integration_test.go`
+另外新增 `service/messages/internal/model/user_conversation_states_integration_test.go`
 （build tag `integration`），用真实 Postgres 16 验证 SQL：纯可见行冲突不推进已读/不移动
 可见边界、发送者重放不回退、乱序批只前进到最大 seq、发送者新行插入值等于
 `max(visible_start, seq)`。本分支用本地 `postgres:16-alpine`（非集群）执行过：
 
 ```bash
 DATABASE_URL='postgres://postgres:pg@127.0.0.1:55499/postgres?sslmode=disable' \
-  go test -tags integration ./service/msg/rpc/internal/model/ -run TestUpsertStatesPostgres -count=1
+  go test -tags integration ./service/messages/internal/model/ -run TestUpsertStatesPostgres -count=1
 ```
 
-## 19. msg-rpc 群成员 / 单聊关系的进程内 L1 缓存
+## 19. messages 群成员 / 单聊关系的进程内 L1 缓存
 
 分支 `refactor/claude/issue-704-l1cache`（从 `d5913159` 创建）。上一轮（§18 之前）给
-msg-rpc 的 SendMessage 加了两层 Redis 缓存：群成员集合
+messages 的 SendMessage 加了两层 Redis 缓存：群成员集合
 `agents_im:group_members:{group_id}`（TTL 45s）和单聊好友关系
 `agents_im:relation:{min}:{max}`（TTL 60s）。它们省掉的是 groups-rpc / friends-rpc 的
-RPC，但**每条消息仍然要一次 Redis GET**；在热群、热好友对的压测里这仍是 msg-rpc 写
+RPC，但**每条消息仍然要一次 Redis GET**；在热群、热好友对的压测里这仍是 messages 写
 路径上固定的网络往返。本节在这两层 Redis（L2）前面再加一层**进程内 L1**，目标是让
 热 key 的消息不再走 Redis。
 
 ### 19.1 设计
 
-新增 `service/msg/rpc/internal/localcache`：泛型 `Cache[V]`，`container/list` 实现的
+新增 `service/messages/internal/localcache`：泛型 `Cache[V]`，`container/list` 实现的
 有界 LRU + 统一 TTL，`sync.Mutex` 保护，无新依赖、无后台 goroutine/定时器。
 
 - `New[V](ttl, capacity)`：`ttl <= 0` 返回 `nil`（L1 关闭）；`capacity <= 0` 用
@@ -1188,14 +1188,14 @@ RPC，但**每条消息仍然要一次 Redis GET**；在热群、热好友对的
 | 群成员 Redis TTL | 45s | `GroupMemberCache.TTLSeconds` | 30–60s 收敛，语义不变 |
 | 单聊 Redis TTL | 60s | `RelationCache.TTLSeconds` | 30–300s 收敛，语义不变 |
 
-三份配置均下发：`deploy/k8s/etc/msg-rpc.yaml`、`etc/msg-rpc.yaml`、
-`scripts/dev/etc/msg-rpc.yaml.tmpl`。**`LocalTTLMillis` 缺省（不写）等于 0，即 L1 关
+三份配置均下发：`deploy/k8s/etc/messages.yaml`、`etc/messages.yaml`、
+`scripts/dev/etc/messages.yaml.tmpl`。**`LocalTTLMillis` 缺省（不写）等于 0，即 L1 关
 闭**——这是有意的：旧 yaml 不会因为升级镜像而悄悄启用新缓存；部署 yaml 显式写 1000。
 `config_test` 会加载 k8s yaml 并锁定 1000ms/10000，防止"struct 加了字段但部署 yaml
 没下发"导致 L1 静默失效。
 
 容量 10000 条按单条 value 估算（成员集合 key 数十字节 + id 切片）在 10MB 量级以内，
-对 msg-rpc 256Mi 的 limit 安全；即便某个实例瞬间出现大量唯一 key，LRU 也会把内存压在
+对 messages 256Mi 的 limit 安全；即便某个实例瞬间出现大量唯一 key，LRU 也会把内存压在
 上限内。
 
 ### 19.3 失效语义（重要）
@@ -1225,20 +1225,20 @@ L1 是**纯进程内**缓存，没有 Pub/Sub、没有版本号、没有跨副�
 
 - 40s 持续压测下，同一批热群 / 热好友对的 L1 命中率应 **>90%**（1s 窗口，客户端持续
   发消息的间隔远小于 1s；冷启动、成员集合首次加载、L1 过期后的第一次仍会 miss）。
-- Redis GET（群成员 + 关系两类 key）预期下降 **80%+**；对应 msg-rpc 的 Redis 客户端
+- Redis GET（群成员 + 关系两类 key）预期下降 **80%+**；对应 messages 的 Redis 客户端
   CPU 与网络 syscall 下降。
-- msg-rpc CPU 预期 **-3%~-8%**，吞吐小幅上升，P50 不变或略降（命中路径是 map 查找 +
+- messages CPU 预期 **-3%~-8%**，吞吐小幅上升，P50 不变或略降（命中路径是 map 查找 +
   list 移动，无网络）。对 2C4G 的基线（§18：24.9% CPU、310 msg/s）而言，属于"消除
   固定小开销"的优化，不会改变 PG 仍为瓶颈的结论。
 - 观察项：`agents_im_msg_cache_l1_total` 的 hit 比例、`agents_im_group_member_cache_total`
-  与 `agents_im_relation_cache_total` 的绝对速率（应明显下降）、msg-rpc RSS（应基本
+  与 `agents_im_relation_cache_total` 的绝对速率（应明显下降）、messages RSS（应基本
   不变，容量有界）。
 
 ### 19.5 回滚
 
 | 粒度 | 动作 | 效果 |
 |---|---|---|
-| 只关 L1 | `GroupMemberCache.LocalTTLMillis: 0` 与 `RelationCache.LocalTTLMillis: 0`（或只关其中一个）→ 重启 msg-rpc | 立即退回"只走 Redis + RPC"的旧行为，无需回镜像 |
+| 只关 L1 | `GroupMemberCache.LocalTTLMillis: 0` 与 `RelationCache.LocalTTLMillis: 0`（或只关其中一个）→ 重启 messages | 立即退回"只走 Redis + RPC"的旧行为，无需回镜像 |
 | 整层缓存 | `GroupMemberCache.Disabled: true` / `RelationCache.Disabled: true` | 连 Redis 层一起关，每条消息回源 RPC |
 | 代码 | revert 本 commit | 接口未变，`WithLocalCache` 不传即旧行为 |
 
@@ -1249,7 +1249,7 @@ L1 是**纯进程内**缓存，没有 Pub/Sub、没有版本号、没有跨副�
 
 ```bash
 go build ./... && go test ./... -count=1 && go vet ./...
-go test -race ./service/msg/rpc/internal/{localcache,membercache,relationcache} -count=1
+go test -race ./service/messages/internal/{localcache,membercache,relationcache} -count=1
 kubectl kustomize deploy/k8s >/dev/null
 ```
 
@@ -1282,25 +1282,25 @@ kubectl kustomize deploy/k8s >/dev/null
 | singleflight 合并并发 miss | 未做 | 同一 key 的并发 miss 只会多几次 Redis GET（毫秒级），合并会引入额外同步与错误传播复杂度 |
 | 真实集群压测与 A/B | **待 lead** | 本分支只写代码/单测/文档，禁止 SSH/部署/压测；§19.4 是预期不是测量 |
 
-## 20. msg-rpc L1 缓存实测（lead，2026-11-29）
+## 20. messages L1 缓存实测（lead，2026-11-29）
 
-镜像 `msg-rpc:l1-msgopt`（commit 合并后），同参数 30s：
+镜像 `messages:l1-msgopt`（commit 合并后），同参数 30s：
 
 | 指标 | round2 | +L1 | 变化 |
 |---|---|---|---|
 | 群聊单群 10 并发 | 341.0 msg/s | **380.9 msg/s** | **+11.7%** |
 | P50 | 24.7 ms | **21.3 ms** | -14% |
-| msg-rpc CPU 均值 | 24.3% | **21.9%** | -10% |
+| messages CPU 均值 | 24.3% | **21.9%** | -10% |
 | Redis CPU 均值 | 4.8% | **3.6%** | -25% |
 | postgres CPU 均值 | 18.6% | 17.7% | -5% |
 | 10 群 30 并发 | 348.6 msg/s | 351.3 msg/s | 持平（25×500） |
 
 - L1：群成员/好友关系各 1s TTL、10000 条容量，只缓存正向结果；
-- 回滚：`GroupMemberCache.LocalTTLMillis: 0` + `RelationCache.LocalTTLMillis: 0`，重启 msg-rpc，不换镜像；
-- 归档：`/opt/agents-im/images/msg-rpc-l1-msgopt.tar`；
+- 回滚：`GroupMemberCache.LocalTTLMillis: 0` + `RelationCache.LocalTTLMillis: 0`，重启 messages，不换镜像；
+- 归档：`/opt/agents-im/images/messages-l1-msgopt.tar`；
 - 语义：踢人/删好友在热实例上最多 1s 陈旧。
 
-## 21. msg-rpc Postgres seq 号段预分配（issue #704，默认关闭）
+## 21. messages Postgres seq 号段预分配（issue #704，默认关闭）
 
 分支 `refactor/claude/issue-704-segment`（从 `8f783e0c` 创建）。§14 的写批量路径每个
 批次都要执行一次
@@ -1341,7 +1341,7 @@ ACK 仍然返回每条消息的真实 seq；`InsertBatchReturning` 的多行插�
 
 ### 21.2 开启方式
 
-yaml（`deploy/k8s/etc/msg-rpc.yaml`、`etc/msg-rpc.yaml`、`scripts/dev/etc/msg-rpc.yaml.tmpl`
+yaml（`deploy/k8s/etc/messages.yaml`、`etc/messages.yaml`、`scripts/dev/etc/messages.yaml.tmpl`
 都下发默认 0）：
 
 ```yaml
@@ -1356,9 +1356,9 @@ WriteBatch:
 不重建镜像的 A/B 用 env 覆盖 yaml：
 
 ```bash
-kubectl -n agents-im set env deploy/msg-rpc MESSAGES_WRITE_BATCH_SEGMENT_SIZE=100
+kubectl -n agents-im set env deploy/messages MESSAGES_WRITE_BATCH_SEGMENT_SIZE=100
 # 回滚
-kubectl -n agents-im set env deploy/msg-rpc MESSAGES_WRITE_BATCH_SEGMENT_SIZE=0
+kubectl -n agents-im set env deploy/messages MESSAGES_WRITE_BATCH_SEGMENT_SIZE=0
 ```
 
 env 在 yaml 之后解析，校验也在 env 覆盖之后：`MESSAGES_WRITE_BATCH_SEGMENT_SIZE`
@@ -1402,21 +1402,21 @@ env 在 yaml 之后解析，校验也在 env 覆盖之后：`MESSAGES_WRITE_BATC
   用 `rate(agents_im_messages_seq_segment_alloc_total[1m])` 对照消息速率验证；
   `pg_stat_statements` 里这条 UPDATE 的 `calls` 应同比下降。
 - 同会话批次不再每批抢 `conversation_threads` 行锁，热会话的锁等待应减少；预期
-  postgres CPU 小幅下降，msg-rpc CPU 小幅下降（少一次往返/加锁），吞吐不保证明显
+  postgres CPU 小幅下降，messages CPU 小幅下降（少一次往返/加锁），吞吐不保证明显
   变化（写路径还受 insert、鉴权校验、管道等支配）。
 - A/B 方法同 §19/§20：同一镜像，只切换 `MESSAGES_WRITE_BATCH_SEGMENT_SIZE`，相同
-  压测参数各跑 30s，记录吞吐、P50/P99、msg-rpc/postgres CPU、以及两个 seq 指标。
+  压测参数各跑 30s，记录吞吐、P50/P99、messages/postgres CPU、以及两个 seq 指标。
 
 ### 21.5 回滚
 
 `WriteBatch.SegmentSize: 0`（或 env `MESSAGES_WRITE_BATCH_SEGMENT_SIZE=0`）重启
-msg-rpc 即回到 §14 的逐批分配，无 schema 迁移、无数据修复。已经产生的空洞不需要
+messages 即回到 §14 的逐批分配，无 schema 迁移、无数据修复。已经产生的空洞不需要
 处理：它们只是「不存在的 seq」，`max_seq` 仍是预留上界，回滚后的第一批从它继续
 分配，不会复用已发过的号段。
 
 ### 21.6 测试
 
-`service/msg/rpc/internal/writebatch/batch_test.go`（fake model 统计
+`service/messages/internal/writebatch/batch_test.go`（fake model 统计
 `AllocateSeqRange` 调用次数）：
 
 - `SegmentSize=100`、每批 10 条、共 30 条 → `AllocateSeqRange` 只调用 1 次，
@@ -1434,13 +1434,13 @@ msg-rpc 即回到 §14 的逐批分配，无 schema 迁移、无数据修复。�
 
 ```bash
 go build ./... && go test ./... -count=1 && go vet ./...
-go test -race ./service/msg/rpc/internal/writebatch -count=1
+go test -race ./service/messages/internal/writebatch -count=1
 kubectl kustomize deploy/k8s >/dev/null
 ```
 
 ## 22. PG 号段 A/B 实测（lead，2026-11-29）
 
-镜像 `msg-rpc:segment-msgopt`，同一脚本 30s、10 并发、单群：
+镜像 `messages:segment-msgopt`，同一脚本 30s、10 并发、单群：
 
 | 指标 | SegmentSize=0（关） | SegmentSize=100（开） | 变化 |
 |---|---|---|---|
@@ -1448,7 +1448,7 @@ kubectl kustomize deploy/k8s >/dev/null
 | P50 | 21.7 ms | **19.5 ms** | -10% |
 | P95/P99 | 39.0 / 48.1 | 35.9 / 44.5 | 略降 |
 | 500/503 | 364 / 225 | **44 / 24** | 大幅减少 |
-| msg-rpc CPU | 22.5% | 22.4% | 持平 |
+| messages CPU | 22.5% | 22.4% | 持平 |
 | postgres CPU | 19.9% | 17.9% | -10% |
 | maxSeq vs 成功数 | 11696 / 11696（连续） | **13200 / 12880（差 320）** | 出现预留空洞 |
 
@@ -1461,7 +1461,7 @@ kubectl kustomize deploy/k8s >/dev/null
   该拆分已由 §23（分支 `refactor/claude/issue-704-reserved-seq`）实现；
 - 回滚：`MESSAGES_WRITE_BATCH_SEGMENT_SIZE=0`，无需换镜像。
 
-镜像归档：`/opt/agents-im/images/msg-rpc-segment-msgopt.tar`。
+镜像归档：`/opt/agents-im/images/messages-segment-msgopt.tar`。
 
 
 ## 23. reserved_seq 与 max_seq 拆分（issue #704 读路径修复）
@@ -1548,9 +1548,9 @@ WriteBatch:
 A/B 不重建镜像用 env：
 
 ```bash
-kubectl -n agents-im set env deploy/msg-rpc MESSAGES_WRITE_BATCH_SEGMENT_SIZE=100
+kubectl -n agents-im set env deploy/messages MESSAGES_WRITE_BATCH_SEGMENT_SIZE=100
 # 回滚
-kubectl -n agents-im set env deploy/msg-rpc MESSAGES_WRITE_BATCH_SEGMENT_SIZE=0
+kubectl -n agents-im set env deploy/messages MESSAGES_WRITE_BATCH_SEGMENT_SIZE=0
 ```
 
 语义差异只在「预留」这一步：开启后 `reserved_seq` 会超前于 `max_seq`，读路径
@@ -1586,7 +1586,7 @@ kubectl -n agents-im set env deploy/msg-rpc MESSAGES_WRITE_BATCH_SEGMENT_SIZE=0
 ### 23.6 回滚
 
 `WriteBatch.SegmentSize: 0`（或 env `MESSAGES_WRITE_BATCH_SEGMENT_SIZE=0`）重启
-msg-rpc 即回到逐批分配：`AllocateSeqRange` 同时推进两个水位。已产生的空洞不需要
+messages 即回到逐批分配：`AllocateSeqRange` 同时推进两个水位。已产生的空洞不需要
 处理（不存在的 seq 不会复活，`max_seq` 已等于最大已写 seq，新批次从它继续）。
 `reserved_seq` 列可以先保留（默认 0，旧代码不读它）；回滚后 `max_seq` 照旧推进、
 `reserved_seq` 不再变化（可能暂时小于 `max_seq`，没有读路径依赖它），再次开启号段时
@@ -1622,16 +1622,16 @@ msg-rpc 即回到逐批分配：`AllocateSeqRange` 同时推进两个水位。�
 
 ```bash
 go build ./... && go test ./... -count=1 && go vet ./...
-go test -race ./service/msg/rpc/internal/writebatch ./service/msg/rpc/internal/stateapply -count=1
+go test -race ./service/messages/internal/writebatch ./service/messages/internal/stateapply -count=1
 kubectl kustomize deploy/k8s >/dev/null
 # 集成（需本地 Postgres 16 + db/migrations，见 §23.7 的 DSN 约定）
 DATABASE_URL=postgres://agents_im:agents_im@127.0.0.1:55432/agents_im \
-  go test -tags integration ./db/ ./service/msg/rpc/internal/writebatch/ ./service/msg/rpc/internal/logic/ -count=1
+  go test -tags integration ./db/ ./service/messages/internal/writebatch/ ./service/messages/internal/logic/ -count=1
 ```
 
 ## 24. reserved_seq 拆分后 A/B（lead，2026-11-29）
 
-迁移 `029_conversation_threads_reserved_seq.sql` 已在生产执行（104 行回填）；镜像 `msg-rpc:reserved-msgopt`。
+迁移 `029_conversation_threads_reserved_seq.sql` 已在生产执行（104 行回填）；镜像 `messages:reserved-msgopt`。
 
 | 指标 | SegmentSize=0 | SegmentSize=100 | 变化 |
 |---|---|---|---|
@@ -1654,13 +1654,13 @@ DATABASE_URL=postgres://agents_im:agents_im@127.0.0.1:55432/agents_im \
 2. 失败批次回收 seq（仅当确定未提交时安全，否则会重复 seq，不建议）；
 3. 只对低价值/高吞吐场景开启（如大群广播），单聊保持逐批分配。
 
-镜像归档：`/opt/agents-im/images/msg-rpc-reserved-msgopt.tar`。
+镜像归档：`/opt/agents-im/images/messages-reserved-msgopt.tar`。
 
 ## 25. DDD 分层改造（Phase 1，issue #704 样板）
 
 ### 25.1 范围
 
-- 只改 `service/msg/rpc/internal/` 的内部分层：新增 `domain` / `application` / `infrastructure`，
+- 只改 `service/messages/internal/` 的内部分层：新增 `domain` / `application` / `infrastructure`，
   `logic/` 退化为 gRPC 适配器；
 - **行为不变**：proto、DB schema/迁移、`send_message`（批量、seq 号段、幂等）、`pull_messages`、
   `mark_read`、`conversation_seqs` 的语义、错误码、SQL 结果全部保持；现有单测/集成测试通过；
@@ -1673,7 +1673,7 @@ DATABASE_URL=postgres://agents_im:agents_im@127.0.0.1:55432/agents_im \
 ### 25.2 目录（in-place，无大规模移动）
 
 ```
-service/msg/rpc/internal/
+service/messages/internal/
 ├── domain/                          # 纯领域（无 proto/go-zero/pgx/redis/database/sql）
 │   ├── model/                       # Message/Content/Conversation/ConversationID/
 │   │                                #   MessageID/Seq/SeqRange/ReadProgress/ConversationState
@@ -1770,7 +1770,7 @@ static verification passed
 $ go build ./... && go test ./... -count=1 && go vet ./...
 EXIT 0（全量包通过；集成测试因无 DATABASE_URL 而 skip）
 
-$ go test -race ./service/msg/rpc/internal/... -count=1
+$ go test -race ./service/messages/internal/... -count=1
 ok  .../application/command  1.026s
 ok  .../application/query    1.024s
 ok  .../domain/model         1.021s
@@ -1787,7 +1787,7 @@ KUSTOMIZE_OK
 
 ```bash
 DATABASE_URL=postgres://agents_im:agents_im@127.0.0.1:55432/agents_im \
-  go test -tags integration ./service/msg/rpc/internal/infrastructure/persistence/postgres/ -count=1
+  go test -tags integration ./service/messages/internal/infrastructure/persistence/postgres/ -count=1
 ```
 
 ### 25.6 未做项（留到 Phase 2/3）
@@ -1820,22 +1820,22 @@ DATABASE_URL=postgres://agents_im:agents_im@127.0.0.1:55432/agents_im \
 | 指标 | 之前（默认 tags） | 之后（`-tags no_k8s`） | 变化 |
 |---|---|---|---|
 | gateway 镜像 | 100 MB | **53.3 MB** | **-47%** |
-| msg-rpc 镜像 | 107 MB | **60 MB** | **-44%** |
+| messages 镜像 | 107 MB | **60 MB** | **-44%** |
 | gateway 空闲内存 | 38.9 MB | **13.7 MB** | **-65%** |
-| msg-rpc 空闲内存 | 21.8 MB | **13.2 MB** | -39% |
+| messages 空闲内存 | 21.8 MB | **13.2 MB** | -39% |
 | gateway 压测内存峰值 | 42.3 MB | **19.7 MB** | -53% |
-| msg-rpc 压测内存峰值 | 31.0 MB | **27.1 MB** | -13% |
+| messages 压测内存峰值 | 31.0 MB | **27.1 MB** | -13% |
 | 吞吐（30s/10 并发） | 382.6 msg/s | 396.0 msg/s | +3.5%（噪声范围） |
 | P50 | 22.1 ms | 21.8 ms | 持平 |
 | 429 削峰 | 2295 | 2527 | 持平 |
 
 结论：
 
-- 镜像体积约减半，容器空闲内存 gateway 降 65%、msg-rpc 降 39%；
+- 镜像体积约减半，容器空闲内存 gateway 降 65%、messages 降 39%；
 - 吞吐/延迟在噪声范围内，**这不是吞吐优化**；
 - 前提：不使用 k8s/etcd 服务发现；将来若启用，去掉 tag 重新构建即可回滚。
 
-镜像归档：`/opt/agents-im/images/{gateway,msg-rpc}-nok8s-msgopt.tar`。
+镜像归档：`/opt/agents-im/images/{gateway,messages}-nok8s-msgopt.tar`。
 
 ## 27. Redis-Stream 异步写链路（issue #704，默认关闭）
 
@@ -1904,8 +1904,8 @@ AsyncWrite:
 ```
 
 - env `MESSAGES_ASYNC_WRITE=redis-stream` 覆盖 yaml 的 `Mode`（yaml 保持空，回滚只改 env）；
-- 三份 yaml 都已加入该段且默认空：`etc/msg-rpc.yaml`、`deploy/k8s/etc/msg-rpc.yaml`、
-  `scripts/dev/etc/msg-rpc.yaml.tmpl`；
+- 三份 yaml 都已加入该段且默认空：`etc/messages.yaml`、`deploy/k8s/etc/messages.yaml`、
+  `scripts/dev/etc/messages.yaml.tmpl`；
 - 打开时 Redis 是硬依赖：`CacheRedis`/`REDIS_ADDR` 缺失或 group 建不出来 → 启动失败；
 - `Mode` 只接受 `""` / `redis-stream`，拼错启动失败（不会静默走另一条路）；
 - 容量参数 0 表示包默认值（16 / 128 / 100000 / 30s / 24h）。
@@ -1959,7 +1959,7 @@ AsyncWrite:
   群聊使用发送时解析出的成员集；
 - 幂等重放（`Deduplicated=true`）只重放 state（自愈），**不重复推送**。
 
-`service/msg/rpc/internal/application/command/send_message_test.go` 的
+`service/messages/internal/application/command/send_message_test.go` 的
 `TestPersistBatchAssignsOrderedSeqsAndPushesSender` 直接断言了推送收件人
 `[usr_alice, usr_bob]`（sender 在前）。
 
@@ -2005,7 +2005,7 @@ AsyncWrite:
 ### 27.9 回滚
 
 1. 把 `MESSAGES_ASYNC_WRITE` 置空（或删掉 env，或把 yaml `AsyncWrite.Mode` 改回 `""`），
-   滚动重启 msg-rpc；不需要数据库迁移、不需要改 proto；
+   滚动重启 messages；不需要数据库迁移、不需要改 proto；
 2. 回滚前建议观察 `agents_im_async_write_lag` / `pending` 归零，让已 ACK 的消息先落库；
    若直接回滚，stream 里残留的消息会停留在 Redis，直到下次开启异步写才被消费
    （不会丢，但也不会被同步路径写入）；
@@ -2023,16 +2023,16 @@ go test ./... -count=1               # 通过（integration tag 未开，PG 用�
 go vet ./...                         # 通过
 kubectl kustomize deploy/k8s >/dev/null   # 通过
 bash scripts/verify-static.sh        # passed（layout / ddd / migration / static）
-go test -race ./service/msg/rpc/internal/asyncwrite/ \
-  ./service/msg/rpc/internal/writebatch/ ./service/msg/rpc/internal/application/... \
-  ./service/msg/rpc/internal/logic/ ./service/msg/rpc/internal/pipeline/ -count=1   # 通过
+go test -race ./service/messages/internal/asyncwrite/ \
+  ./service/messages/internal/writebatch/ ./service/messages/internal/application/... \
+  ./service/messages/internal/logic/ ./service/messages/internal/pipeline/ -count=1   # 通过
 
 # 真实依赖集成（本机 Redis 6379/DB15、Postgres 55432）：
 DATABASE_URL=postgres://agents_im:agents_im@127.0.0.1:55432/agents_im \
-  go test -tags integration ./service/msg/rpc/internal/writebatch/ \
+  go test -tags integration ./service/messages/internal/writebatch/ \
   -run TestPostgresSubmitBatchCommitsGroupInOrder -count=1          # PASS（1 条 6 行 insert）
 ASYNC_WRITE_TEST_REDIS_ADDR=127.0.0.1:6379 ASYNC_WRITE_TEST_REDIS_DB=15 \
-  go test -tags integration ./service/msg/rpc/internal/asyncwrite/ \
+  go test -tags integration ./service/messages/internal/asyncwrite/ \
   -run TestRealRedisProducerConsumerDrains -count=1                  # PASS
 ```
 
@@ -2089,14 +2089,14 @@ insert 与重放不写。
 
 ### 27.12 改动文件
 
-- 新增：`service/msg/rpc/internal/asyncwrite/{config,wire,producer,consumer}.go`、
-  `asyncwrite_test.go`、`service/msg/rpc/internal/svc/servicecontext_asyncwrite_test.go`；
+- 新增：`service/messages/internal/asyncwrite/{config,wire,producer,consumer}.go`、
+  `asyncwrite_test.go`、`service/messages/internal/svc/servicecontext_asyncwrite_test.go`；
 - 应用层：`application/command/send_message.go`（prepare/persist 拆分 + 异步分支）、
   `application/port/ports.go`（`AsyncWriter`）；
 - 持久化：`domain/repository/repository.go`、`infrastructure/persistence/postgres/message_repository.go`、
   `writebatch/batch.go`（`SubmitBatch`；组批不等待增长窗口）；
 - 装配/配置：`svc/servicecontext.go`、`svc/application.go`、`config/config.go`、
-  三份 `msg-rpc.yaml`、`go.mod`（miniredis 测试依赖）；
+  三份 `messages.yaml`、`go.mod`（miniredis 测试依赖）；
 - 指标：`pkg/observability/metrics.go`。
 
 ## 28. Web 客户端异步写状态机（issue #704，seq-less ACK + 推送回填）
@@ -2247,7 +2247,7 @@ $ npm --prefix web run lint
 
 ## 29. 异步写实测（Redis Stream，seq-less ACK）
 
-镜像：`msg-rpc:async2-msgopt`、`web:async-msgopt`；开关 `MESSAGES_ASYNC_WRITE=redis-stream`（已开启）。
+镜像：`messages:async2-msgopt`、`web:async-msgopt`；开关 `MESSAGES_ASYNC_WRITE=redis-stream`（已开启）。
 
 | 指标 | 同步写 | 异步写 | 变化 |
 |---|---|---|---|
@@ -2268,14 +2268,14 @@ $ npm --prefix web run lint
 - 幂等：`(sender_id, client_msg_id)` + Redis dedupe（重试返回首次 server_msg_id）；
 - 修复：Redis 连接池默认 10×GOMAXPROCS，容器 CPU limit 下 GOMAXPROCS=1 导致 16 个 BLOCK 消费者占满池、producer EVAL 超时；显式 `PoolSize=128` 解决。
 
-回滚：`kubectl set env deploy/msg-rpc MESSAGES_ASYNC_WRITE=` 并重启；客户端兼容两种模式，无需回滚 web。
+回滚：`kubectl set env deploy/messages MESSAGES_ASYNC_WRITE=` 并重启；客户端兼容两种模式，无需回滚 web。
 
-镜像归档：`/opt/agents-im/images/msg-rpc-async2-msgopt.tar`。
+镜像归档：`/opt/agents-im/images/messages-async2-msgopt.tar`。
 
 ## 30. 收件人状态行懒写（lazy state，issue #704）
 
 分支 `refactor/claude/issue-704-state-lazy`（从 `68fc9967` 创建）。本分支只改
-`service/msg/rpc` 的代码/测试与本文件；**未 SSH/部署/压测**，集群 A/B 由 lead 执行。
+`service/messages` 的代码/测试与本文件；**未 SSH/部署/压测**，集群 A/B 由 lead 执行。
 
 ### 30.1 写放大与目标
 
@@ -2355,7 +2355,7 @@ $ npm --prefix web run lint
 - 新旧代码**读写同一张表、同一组列**：新路径写入的行就是普通状态行
   （`last_read_seq` 为已读水位、`visible_start_seq` 为可见边界），旧代码可正常读取；
   旧代码回滚后会恢复「每条消息重写收件人行」的行为，但不会产生错误数据。
-- 镜像级回滚：按 §11 回退 `msg-rpc` 镜像 tag；无需回滚 web / 其它服务。
+- 镜像级回滚：按 §11 回退 `messages` 镜像 tag；无需回滚 web / 其它服务。
 
 ### 30.7 验证与实测
 
@@ -2412,7 +2412,7 @@ DATABASE_URL='postgres://agents_im:agents_im@127.0.0.1:55432/agents_im?sslmode=d
 （同一脚本、同一张表；`pg_stat_force_next_flush()` 后读 `pg_stat_user_tables`。
 集成测试里 3 人群的第 2 条消息同样断言 `ins=0 / upd=1`。）
 
-**注意**：`service/msg/rpc/internal/infrastructure/persistence/postgres/` 的既有集成
+**注意**：`service/messages/internal/infrastructure/persistence/postgres/` 的既有集成
 测试 helper 原来给第 1、2 条消息用了同一个 `message_id`（主键冲突），在基线上也会
 失败；本分支顺手改为第二条用 `uniq+1`，未改动被测逻辑。
 
@@ -2433,7 +2433,7 @@ DATABASE_URL='postgres://agents_im:agents_im@127.0.0.1:55432/agents_im?sslmode=d
 
 ## 31. P0–P3 写放大优化实测
 
-镜像 `msg-rpc:p0-msgopt`（懒状态 + BatchSize 512），PG：`wal_compression=zstd`、`fillfactor=100`、`checkpoint_completion_target=0.9`。
+镜像 `messages:p0-msgopt`（懒状态 + BatchSize 512），PG：`wal_compression=zstd`、`fillfactor=100`、`checkpoint_completion_target=0.9`。
 
 ### 写入量（10s 压测，6,006 条）
 
@@ -2453,7 +2453,7 @@ DATABASE_URL='postgres://agents_im:agents_im@127.0.0.1:55432/agents_im?sslmode=d
 ### 结论
 
 - 写放大从 ~5 行/消息降到 ~1.3 行/消息，状态表更新降 93%，WAL 约 820B/条；
-- **吞吐没有明显提升**：PG 已不是瓶颈，瓶颈转到 CPU（gateway 序列化/推送、msg-rpc 消费与编码）；
+- **吞吐没有明显提升**：PG 已不是瓶颈，瓶颈转到 CPU（gateway 序列化/推送、messages 消费与编码）；
 - 下一步优化应针对 CPU（pprof），而不是继续压 DB。
 
 回滚：`git revert` 对应 commit；无迁移。
@@ -2462,7 +2462,7 @@ DATABASE_URL='postgres://agents_im:agents_im@127.0.0.1:55432/agents_im?sslmode=d
 
 - 迁移 `030_drop_account_identifier.sql`：email 唯一索引确认、300 个账号回填（无邮箱用 `<identifier>@test.local`）、`identifier` 降为可空并删除唯一约束；
 - 契约 `agents_im_protocol v0.6.0`：Login/TestAccount/AdminUser 改 email，新增 GetUserByEmail/ExistsByEmail，旧 identifier RPC deprecated；
-- 已部署：identity-rpc、admin-rpc、gateway、web（`email-msgopt`）；
+- 已部署：identity-rpc、admin、gateway、web（`email-msgopt`）；
 - 冒烟：`admin@test.local` 登录 200，旧 `identifier=amin` 登录 400，建群/发消息 200（异步写 ACK seq=0）；
 - 事故与修复：gateway 启动时因 **routes ConfigMap 仍是旧版**（含已删除的 `user.get_user_by_identifier`）进入 CrashLoop；用仓库 `deploy/k8s/routes.yaml` 重建 `agents-im-routes` 并重启后恢复；
 - 回滚：回退镜像 + `identifier` 恢复 not null/唯一索引；协议回 v0.5.0。
@@ -2473,7 +2473,7 @@ DATABASE_URL='postgres://agents_im:agents_im@127.0.0.1:55432/agents_im?sslmode=d
 
 定位：
 
-- `POST /media/uploads` 正常返回 presigned PUT（resource-rpc 日志可见 1.7ms 成功）；
+- `POST /media/uploads` 正常返回 presigned PUT（resource 日志可见 1.7ms 成功）；
 - 浏览器随后直传 COS，失败在 **CORS preflight**；
 - 媒体桶 `agents-im-oss-prod-1258497695` **没有 CORS 配置**（`NoSuchCORSConfiguration`），此前只给静态站桶配过；
 - presigned PUT 把 `Content-Type` 和 `x-amz-checksum-sha256` 签进 SigV4，浏览器必须带这两个头，预检直接被拒。
@@ -2509,13 +2509,13 @@ MaxAgeSeconds: 600
   - 旧数字 ID 入站仍兼容（按 email 查询的 `/users/:id` 除外，这是去 identifier 后的既有行为）。
 - 已知小偏差：发送响应里的 `conversationId` 仍是内部 `group:<internal>`，而文档规划为对外 public 组件；前端 `group:${publicGroupId}` 入站可用，但出站不一致，列为 Phase 2 修正项。
 
-补充（同上，已修复）：`domainMessageToPB` 现在使用 `ConversationPublicID`，发送与拉取响应统一返回 `group:grp_...` / `single:hum_...:hum_...`；入站两种写法继续兼容。`msg-rpc:convpub` 已部署并冒烟通过。
+补充（同上，已修复）：`domainMessageToPB` 现在使用 `ConversationPublicID`，发送与拉取响应统一返回 `group:grp_...` / `single:hum_...:hum_...`；入站两种写法继续兼容。`messages:convpub` 已部署并冒烟通过。
 
 ## 35. gateway 拆分上线（api-gateway / msg-gateway）
 
 - 服务：`api-gateway:8080`（REST BFF）+ `msg-gateway:8084/9101`（WS、presence、push gRPC）；旧 `gateway` 已删除；
 - 配置：`agents-im-etc` 重建（新增 api-gateway/msg-gateway 配置），`routes.yaml` 只挂 api-gateway；
-- msg-rpc push target 改为 `msg-gateway-headless:9101`，重启后 gRPC 连接 ESTABLISHED；
+- messages push target 改为 `msg-gateway-headless:9101`，重启后 gRPC 连接 ESTABLISHED；
 - ingress：`/ws` → msg-gateway，其余 → api-gateway；Cloudflare Tunnel 指向本机 Traefik 不变；
 - 冒烟：登录 200、`/ws` 101、发消息 200、WS 收到二进制 push（`msg_...`）；
 - 部署顺序：先缩容旧 gateway 释放 hostNetwork 8080/8084/9101，再起新 Deployment，最后删旧资源；
@@ -2570,6 +2570,6 @@ MaxAgeSeconds: 600
 - 幂等重放不消耗新 seq；默认 fail-closed，可选 `fallback_postgres`（回退前必须把
   Redis 计数器抬到 PG 水位，`SyncAtLeast`，否则拒绝回退）。
 - 指标 `agents_im_seq_allocator_{redis,fallback,errors,wasted_seqs}_total`；
-  msg-rpc probe 新增只读 `/metrics`（集群内）。
+  messages probe 新增只读 `/metrics`（集群内）。
 - **未消除行锁**：`AdvanceMaxSeq` 仍锁 `conversation_threads` 行；本机 c50/c200
   压测未观察到可重复提升（详见 `docs/qa/msg-seq-allocator-redis.md` §8）。

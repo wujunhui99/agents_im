@@ -10,14 +10,14 @@
 
 ### D1 — Outbox 模式弃用 ❌
 - **不再使用** `message_outbox` 表 / `outboxpublisher` 包 / `outbox_consumer`。
-- msg-rpc 直接 `producer.Publish(msg.toTransfer.v1)`，不写 PG，不写 outbox。
+- messages 直接 `producer.Publish(msg.toTransfer.v1)`，不写 PG，不写 outbox。
 - 来源：03 §0 + §2.4。OpenIM 实测：`internal/rpc/msg/send.go:81` 只调 `MsgToMQ`。
 - **影响文档**：01（repository 拆分）、04（agent 触发链路图）、05（监控指标）、06（repository 列表）。
 
-### D2 — seq 生成位置：msgtransfer（不在 msg-rpc）
+### D2 — seq 生成位置：msgtransfer（不在 messages）
 - seq 由 msgtransfer batcher 用 Redis `seqConversation.Malloc(convID, len)` 原子分配。
 - 单调性保证靠 Kafka partition key=conversation_id + batcher 按 convID hash 固定 worker。
-- msg-rpc 不再生成 seq，**SendMessage 的 ACK 不返回 seq**——客户端用 client_msg_id 占位，收到 push event 后用 server_msg_id + seq 替换。
+- messages 不再生成 seq，**SendMessage 的 ACK 不返回 seq**——客户端用 client_msg_id 占位，收到 push event 后用 server_msg_id + seq 替换。
 - 来源：03 §1.1(b) + §4.2 + §11。
 - **影响文档**：02（friends/groups 类似 Kafka event 描述）、04（agent 写回 IM）、06（API 契约变化）。
 
@@ -28,7 +28,7 @@
 | 服务                 | 包路径                | 状态   | 备注                                |
 |----------------------|-----------------------|--------|-------------------------------------|
 | `msg-api`            | `service/msg/api`     | 重命名 | 原 `message-api`                    |
-| `msg-rpc`            | `service/msg/rpc`     | 重命名 | 原 `message-rpc`；D8 已用此名         |
+| `messages`            | `service/messages`     | 重命名 | 原 `message-rpc`；D8 已用此名         |
 | `msggateway`         | `service/msggateway`  | 重命名 | 原 `gateway-ws`，去掉 `-ws`          |
 | `msgtransfer`        | `service/msgtransfer` | 重命名 | 原 `message-transfer`               |
 | `push`               | `service/push`        | 新增   | 跨域投递，不带 `msg` 前缀（同 OpenIM） |
@@ -36,7 +36,7 @@
 | `agent-rpc`          | `service/agent/rpc`   | 新增   | 见文档 04 §3.1                      |
 | ~~outbox-publisher~~ | —                     | 不创建 | D1 决策；任何文档提到视为错误         |
 
-> 命名风格：消息域本体走 `<domain>-<role>`（`msg-api` / `msg-rpc`，同 `auth-api`/`auth-rpc`）；无 api/rpc 二分的单体服务走紧凑前缀（`msggateway` / `msgtransfer`，无连字符，同 OpenIM 目录）。
+> 命名风格：消息域本体走 `<domain>-<role>`（`msg-api` / `messages`，同 `auth-api`/`auth-rpc`）；无 api/rpc 二分的单体服务走紧凑前缀（`msggateway` / `msgtransfer`，无连字符，同 OpenIM 目录）。
 
 **为什么选扁平 msg* 家族（方案 A），而非 `service/message/{api,rpc,gateway,transfer,push}` 嵌套：**
 - **对齐姊妹仓 open-im-server**：本后端基于 OpenIM，其布局即 `msggateway` / `msgtransfer` / `push` + `rpc/msg`，无 `message` 父目录。同名 → porting 修复、对照逻辑、onboarding 成本最低。
@@ -55,7 +55,7 @@
 
 | Topic                  | Producer       | Consumer      | Key             | Group              |
 |------------------------|----------------|---------------|-----------------|--------------------|
-| `msg.toTransfer.v1`    | msg-rpc        | msgtransfer  | conversation_id | `msgtransfer`     |
+| `msg.toTransfer.v1`    | messages        | msgtransfer  | conversation_id | `msgtransfer`     |
 | `msg.toPostgres.v1`    | msgtransfer   | msgtransfer  | conversation_id | `msg-to-postgres`  |
 | `msg.toPush.v1`        | msgtransfer   | push          | user_id         | `push-online`      |
 | `msg.toOfflinePush.v1` | push           | push          | user_id         | `push-offline`     |
@@ -80,14 +80,14 @@
 
 ### D8 — msggateway 是纯连接层
 - msggateway 进程**禁止 import**：`service/<other>/internal/logic/*`、`service/<other>/internal/repository/*`、`service/agent/rpc/internal/*`、`service/auth/rpc/internal/credential/*`。
-- msggateway 只能依赖：msg-rpc / user-rpc / auth-rpc gRPC client、`pkg/presence`（D4 限定）、`pkg/observability`、`pkg/idgen`、`pkg/apperror`、`pkg/ctxuser`、`pkg/response`。
+- msggateway 只能依赖：messages / user-rpc / auth-rpc gRPC client、`pkg/presence`（D4 限定）、`pkg/observability`、`pkg/idgen`、`pkg/apperror`、`pkg/ctxuser`、`pkg/response`。
 - msggateway 注册 gRPC server `GatewayService.BatchPushOneMsg`，由 push 服务广播调用。
 - 来源：03 §7.1/§7.2。
 - **影响文档**：01（gateway 拆分目标）、04（agent 也不应该在 gateway 内运行）。
 
 ### D9 — 消息链路重构按文档 03 §9 的 Phase 0~5 顺序推进
 - Phase 0：清 outbox 残骸（D1）。
-- Phase 1：msg-rpc 改为只发 Kafka（D2 改 ACK 语义）。
+- Phase 1：messages 改为只发 Kafka（D2 改 ACK 语义）。
 - Phase 2：msgtransfer 实现 batcher + Redis Malloc（D2 + D5 + D6）。
 - Phase 3：拆 push 进程（D3 + D4）。
 - Phase 4：gateway 砍业务依赖（D8）。
@@ -161,23 +161,23 @@
 
 ### D15 — Agent 触发：单 topic 全量 produce + 终判收敛 agent-rpc
 
-> 修订史（均 2026-06-12）：#497 初稿 → #499 修正（触发判定字段退出事件契约——msg-rpc 不知道
+> 修订史（均 2026-06-12）：#497 初稿 → #499 修正（触发判定字段退出事件契约——messages 不知道
 > receiver 账号类型，携带 = 主链反查换位置）→ #501 二次修正（**D16** 账号类型编进 account_id
 > 后，"receiver 是否 agent"在任何位置都零查询可知：transfer 据此过滤 toPush；toAgent 全量
 > produce 不再设 origin 闸门，防递归检查移到 agent-rpc 终判第一步）。
 
 - **单 topic**：两类触发场景——①receiver 是 agent 账号（agent 收信）②会话开启 AI 托管（ai_host）——都走 `agent.trigger.v1`，**不拆双 topic**。理由：消费者同一个（agent-rpc）、处理代价同源（LLM）、顺序需求相同；同会话可能同时命中两类，拆开丢失 partition key（conversation_id）的会话内有序，幂等/防递归还要做两遍。触发类型是**消费端内部推导的概念**（用于分支/指标/限流），不进事件 schema。
-- **toAgent 全量 produce，transfer 零分支**：`agent.trigger.v1` 对每条存储消息无条件 produce（与 B1 现状一致）。每条人类消息本质上都要被问一次"是否托管"——判定次数是不变量，设计自由度只在**在哪问**（热路径 vs 异步消费）与**谁来问**（数据 owner vs 旁人）；全量 produce 把这次判定放到了异步消费端 + 域 owner，msg-rpc 热路径与 transfer 主链零负担。
+- **toAgent 全量 produce，transfer 零分支**：`agent.trigger.v1` 对每条存储消息无条件 produce（与 B1 现状一致）。每条人类消息本质上都要被问一次"是否托管"——判定次数是不变量，设计自由度只在**在哪问**（热路径 vs 异步消费）与**谁来问**（数据 owner vs 旁人）；全量 produce 把这次判定放到了异步消费端 + 域 owner，messages 热路径与 transfer 主链零负担。
 - **agent-rpc 消费端做全部终判**（consumer group `agent-trigger`，按序三步）：
   1. `message_origin=ai` 且未标 `allow_recursive_trigger` → 丢弃（**防递归闸门**，事件字段检查零查询）；
   2. receiver / 群成员 **ID 类型位 = agent**（D16，零查询）→ agent 收信触发；
   3. conversation ∈ **conversation_ai_hosting**（自己域内 goctl model，本地索引查询）→ 托管触发；都不命中即丢弃。
 - **toPush 按 recv_id 类型位过滤**（D16 后零查询）：agent 收件人不进 push fanout（单聊 recv_id / 群聊逐成员过滤）——把"agent 账号无连接面、不接收推送"从隐含假设（presence 落空 no-op）升格为显式语义，同时解决 03 §9 C3 离线推送的 agent 过滤。
-- **主链零旁路依赖（硬约束）**：**禁止 transfer 与 msg-rpc 为触发判定同步调 user-rpc / agent-rpc 或查旁路域表**——ID 类型位（D16）与事件自带字段（origin）是仅有的零依赖判定来源；需要查库的判定一律随数据 owner 走。
+- **主链零旁路依赖（硬约束）**：**禁止 transfer 与 messages 为触发判定同步调 user-rpc / agent-rpc 或查旁路域表**——ID 类型位（D16）与事件自带字段（origin）是仅有的零依赖判定来源；需要查库的判定一律随数据 owner 走。
 - **托管配置 owner = agent 域**：`conversation_ai_hosting` 表终态归 `service/agent/rpc/internal/model`（D13）；#463 临时塞进 msg.proto 的 2 个 ai-hosting RPC 随 agent-rpc 上线迁出，msg-api 的 ai-hosting 路由改 BFF 调 agent-rpc。
 - **流量预过滤是未来旋钮，不是现在的设计**：判定移走后新增的只有运输成本（每条消息一份 Kafka 事件写读，单 broker 顺序写）；量级需要时在 transfer 加"托管会话集合"Redis 缓存预过滤（只改发多发少，不改 topic/schema/消费逻辑）。
-- **agent-rpc 在 Kafka 上零生产面**：写回 IM 只经 imadapter 调 msg-rpc SendMessage（gRPC），AI 消息走与人类消息完全相同的链路。
-- **迁移路径**（与 B2 过渡态兼容，每步独立）：①D16 账号 ID 切换 + 数据清零 → ②transfer 加 toPush 的 recv_id 类型过滤（toAgent 已是全量，零改动）→ ③agent-rpc 以新 consumer group 消费（三步终判）→ ④删 msg-rpc 内回流 consumer 与 `newConversationAIHostingRuntime` 整套接线（含 `service/msg/rpc/internal/aihosting`，#341 已从 internal 重定位至此；同时解锁 A4 删 `internal/logic` 消息域剩余）。事件 schema 无需变更。
+- **agent-rpc 在 Kafka 上零生产面**：写回 IM 只经 imadapter 调 messages SendMessage（gRPC），AI 消息走与人类消息完全相同的链路。
+- **迁移路径**（与 B2 过渡态兼容，每步独立）：①D16 账号 ID 切换 + 数据清零 → ②transfer 加 toPush 的 recv_id 类型过滤（toAgent 已是全量，零改动）→ ③agent-rpc 以新 consumer group 消费（三步终判）→ ④删 messages 内回流 consumer 与 `newConversationAIHostingRuntime` 整套接线（含 `service/messages/internal/aihosting`，#341 已从 internal 重定位至此；同时解锁 A4 删 `internal/logic` 消息域剩余）。事件 schema 无需变更。
 - **来源**：本轮 Claude × 用户讨论（2026-06-12，#497 初稿 / #499 / #501 修正）。
 - **影响文档**：03（§10 反向影响重写）、04（§4.2 目标链路 + §7 交集约定）、07（ai-hosting RPC 临时性注记）。
 
@@ -232,14 +232,14 @@
 
 ### 3.1 01-project-structure.md
 - TD-7 描述：repository 拆分目标中 `outbox` 项删除；改为：被 D1 弃用，无需保留。
-- §3 target 布局：消息域服务按 D3 `msg*` 家族命名（`msg-api` / `msg-rpc` / `msggateway` / `msgtransfer` / `push`），去掉 `service/message/` 父目录与 `-ws` 后缀。
+- §3 target 布局：消息域服务按 D3 `msg*` 家族命名（`msg-api` / `messages` / `msggateway` / `msgtransfer` / `push`），去掉 `service/message/` 父目录与 `-ws` 后缀。
 
 ### 3.2 02-microservices.md
 - §4.3 group event hook：改为发 Kafka `group.member.added/removed.v1` topic（直接用 D6 wire format）。
 
 ### 3.3 04-agent.md
-- §4.1（现状描述）：保留"现 msg-rpc 同 tx 写 outbox"作为**重构前**事实陈述，但加一行"⚠️ 重构后见 D1/D2"。
-- §4.2（重构后）：流程图改为 msg-rpc → Kafka toTransfer → msgtransfer（在 categorize 阶段判断 Agent 触发）→ Kafka agent.trigger.v1 → agent-rpc。删 outbox publisher 节点。
+- §4.1（现状描述）：保留"现 messages 同 tx 写 outbox"作为**重构前**事实陈述，但加一行"⚠️ 重构后见 D1/D2"。
+- §4.2（重构后）：流程图改为 messages → Kafka toTransfer → msgtransfer（在 categorize 阶段判断 Agent 触发）→ Kafka agent.trigger.v1 → agent-rpc。删 outbox publisher 节点。
 - §7 行 326：把"AI 消息是新的 outbox event"改为"AI 消息走相同 Kafka 链路"。
 
 ### 3.4 05-observability-cicd.md

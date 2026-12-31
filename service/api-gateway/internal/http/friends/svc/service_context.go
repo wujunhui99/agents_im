@@ -9,8 +9,8 @@ import (
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/friends/config"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
-	"github.com/wujunhui99/agents_im/service/social/rpc/agentsocialv1"
-	"github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
+	"github.com/wujunhui99/agents_im/service/social/agentsocialv1"
+	"github.com/wujunhui99/agents_im/service/social/friendsclient"
 	"github.com/zeromicro/go-zero/rest"
 	"github.com/zeromicro/go-zero/zrpc"
 

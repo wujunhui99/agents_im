@@ -219,7 +219,7 @@ goctl 生成 client 包的目录名 = proto 里 `service` 名小写。当前 5 �
 | GR-3 | `GroupMember` 携带 `identifier/display_name/name/avatar_*` → 与 friends-rpc 同样的"跨域 hydrate"问题 |
 | GR-4 | `JoinGroup` 与 `AddMember` 并存：前者用户主动加，后者管理员加。两个 RPC 但实现往往交叉 |
 | GR-5 | `KickMember` 没有"是否允许踢管理员"的 ACL 边界文档；`groupslogic_acl_test.go` 是唯一防线 |
-| GR-6 | 群组 announcement、avatar、description 都是 group meta，但与"成员变更""消息分发"放在同一个 RPC 服务里——meta 操作放 rpc，messaging fanout 放 msg-rpc/transfer，**边界 OK 但当前 groups-rpc 没有任何 message 通知** |
+| GR-6 | 群组 announcement、avatar、description 都是 group meta，但与"成员变更""消息分发"放在同一个 RPC 服务里——meta 操作放 rpc，messaging fanout 放 messages/transfer，**边界 OK 但当前 groups-rpc 没有任何 message 通知** |
 
 ### 4.3 收敛建议
 1. 同 friends：删 internal 三件套（logic/handler/rpcgen + proto/groups.proto）。

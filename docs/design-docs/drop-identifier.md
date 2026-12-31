@@ -115,9 +115,9 @@ HTTP 兼容策略（明确）：
 | 位置 | 处理 |
 |------|------|
 | `service/gateway/internal/http/admin/logic/admin/create_test_account_logic.go` | `email` 建号；不再传 identifier |
-| `.../admin/logic/admin/convert.go`、`service/admin/rpc/internal/logic/convert.go` | 输出 email 代替 identifier |
-| `service/admin/rpc/internal/logic/users_logic.go` | 搜索直接透传 user-rpc（user-rpc 已改为 email 模糊） |
-| `service/admin/rpc/internal/feedbackstore/*_test.go` | 插入 fixture 不再依赖 identifier |
+| `.../admin/logic/admin/convert.go`、`service/admin/internal/logic/convert.go` | 输出 email 代替 identifier |
+| `service/admin/internal/logic/users_logic.go` | 搜索直接透传 user-rpc（user-rpc 已改为 email 模糊） |
+| `service/admin/internal/feedbackstore/*_test.go` | 插入 fixture 不再依赖 identifier |
 | `console-web/src/pages/AdminConsole.tsx`（issue #749 从 `web/` 迁移） | 测试账号表单改 email；用户列展示 email |
 
 ### 1.6 web

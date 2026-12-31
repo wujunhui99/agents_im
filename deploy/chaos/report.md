@@ -47,7 +47,7 @@ exit=0
 - 未替换的 `__IMAGE_TAG_REQUIRED__`
 
 渲染结果：29 个资源，全部 `namespace: agents-im-chaos`；`web` Service 为
-ClusterIP；所有 Deployment `hostNetwork: false`；`msg-rpc` 的
+ClusterIP；所有 Deployment `hostNetwork: false`；`messages` 的
 `Gateway.Target` 为 `msg-gateway-headless.agents-im-chaos.svc.cluster.local:9101`。
 
 ### 2.3 YAML 语法
@@ -106,7 +106,7 @@ $ nc -z -G 5 207.57.131.50 22     # exit 1
 ## 4. 静态代码审查发现（演练要验证/记录的预期）
 
 1. **`/readyz` 依赖覆盖不均**：只有 `mcp-gateway` 与 `oauth` 检查 PostgreSQL；
-   `api-gateway`/`msg-gateway`/`identity-rpc`/`social-rpc`/`msg-rpc` 不检查
+   `api-gateway`/`msg-gateway`/`identity-rpc`/`social`/`messages` 不检查
    PG/Redis，故障时仍 Ready。PG 断时后三者不会被摘流，调用方收到 gRPC 错误。
 2. **Redis 断是边缘 fail-closed**：`SessionStore.Validate` 读失败返回
    `Internal`，认证请求 5xx；2s 正向缓存过期后全面失败。`api-gateway` 的
@@ -114,8 +114,8 @@ $ nc -z -G 5 207.57.131.50 22     # exit 1
    这是本次最重要的观察项，不在演练中改代码。
 3. **MCP 对 PG fail-closed**：撤销查询失败 → 503；审计写失败只记日志、工具调用
    继续（best-effort 降级）。MCP 不依赖 Redis。
-4. **msg-rpc 缓存 fail-open**：群成员/好友缓存 Redis 错误当 miss，回源
-   `social-rpc`，不会拒绝消息；Redis 断时消息写只有在请求能过边缘（缓存命中或
+4. **messages 缓存 fail-open**：群成员/好友缓存 Redis 错误当 miss，回源
+   `social`，不会拒绝消息；Redis 断时消息写只有在请求能过边缘（缓存命中或
    已建立的 WS）时才可观察。
 5. **消息幂等/seq**：`(sender_account_id, client_msg_id)` 唯一；drill 的
    `SegmentSize=0` 保证 seq 连续；`checks.sql` 覆盖 max_seq、gap、last_message_id、
@@ -127,7 +127,7 @@ $ nc -z -G 5 207.57.131.50 22     # exit 1
 |---|---|
 | 单节点与生产共享 CPU/内存 | quota 1C/1Gi requests、4C/3Gi limits、20 pods；LimitRange；低峰执行；生产 pod 重启即回滚 |
 | 端口/网络冲突 | 全部 `hostNetwork: false`；web NodePort patch 成 ClusterIP；render 断言拒绝 NodePort/hostNetwork |
-| 演练消息误推到生产 | `msg-rpc` 的 Gateway target 改到 chaos headless；render 断言拒绝 `agents-im.svc.cluster.local` |
+| 演练消息误推到生产 | `messages` 的 Gateway target 改到 chaos headless；render 断言拒绝 `agents-im.svc.cluster.local` |
 | 复制 `ghcr-pull-secret` 泄露凭据 | 仅在获批时只读复制；优先新建只读 PAT；不打印 secret |
 | Chaos Mesh 安装是集群级变更 | 默认不安装；需要时 namespace-scoped values，单独审批 |
 | Toxiproxy 增加一跳，基线不可比 | 报告以“注入前基线”为对照，不拿生产数字直接比较 |
@@ -141,7 +141,7 @@ deploy/chaos/namespace.yaml              # namespace + quota + limitrange
 deploy/chaos/middleware.yaml             # 临时 PG/Redis（emptyDir）
 deploy/chaos/toxiproxy.yaml              # 故障注入代理 + 配置
 deploy/chaos/app/kustomization.yaml      # 隔离应用 overlay（选择性 base 文件）
-deploy/chaos/app/etc/msg-rpc.yaml        # 唯一差异：chaos headless DNS
+deploy/chaos/app/etc/messages.yaml        # 唯一差异：chaos headless DNS
 deploy/chaos/network-chaos-pg.yaml       # Chaos Mesh PG 30s partition
 deploy/chaos/network-chaos-redis.yaml    # Chaos Mesh Redis 60s partition
 deploy/chaos/latency-pg.yaml             # Chaos Mesh PG +300ms

@@ -13,7 +13,7 @@ import (
 
 // fakeBackend 是测试用 in-memory MessageBackend：seq 按会话自增、
 // client_msg_id 按 sender 去重、会话成员关系驱动 get_conversation_seqs，
-// 语义对齐 msg-rpc（同步写、ACK 带 seq）。仅测试 fixture 使用。
+// 语义对齐 messages（同步写、ACK 带 seq）。仅测试 fixture 使用。
 type fakeBackend struct {
 	mu            sync.Mutex
 	nextServerID  int64

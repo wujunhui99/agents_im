@@ -7,10 +7,10 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/publicid"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
-	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
-	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
-	"github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
-	"github.com/wujunhui99/agents_im/service/social/rpc/groupsclient"
+	"github.com/wujunhui99/agents_im/service/messages/msgclient"
+	"github.com/wujunhui99/agents_im/service/resource/mediaclient"
+	"github.com/wujunhui99/agents_im/service/social/friendsclient"
+	"github.com/wujunhui99/agents_im/service/social/groupsclient"
 )
 
 // CreateUploadIntentInput is the normalized media upload intent request.

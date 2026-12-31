@@ -1,6 +1,6 @@
 //! End-to-end Phase A command proxy tests.
 //!
-//! A real `wsfanout` process (axum WebSocket + tonic) talks to a mock msg-rpc
+//! A real `wsfanout` process (axum WebSocket + tonic) talks to a mock messages
 //! gRPC server over loopback. Every test drives a real WS client through the
 //! binary `ws.v1` wire format, so the assertions cover parsing, the gRPC hop,
 //! ACK mapping, error mapping and the rate limiter together.
@@ -286,7 +286,7 @@ impl Msg for MockMsg {
 async fn start_mock() -> (SocketAddr, Arc<MockState>) {
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("bind mock msg-rpc");
+        .expect("bind mock messages");
     let addr = listener.local_addr().expect("mock addr");
     let state = Arc::new(MockState::default());
     let service = MockMsg {
@@ -297,7 +297,7 @@ async fn start_mock() -> (SocketAddr, Arc<MockState>) {
             .add_service(MsgServer::new(service))
             .serve_with_incoming(TcpListenerStream::new(listener))
             .await
-            .expect("mock msg-rpc server");
+            .expect("mock messages server");
     });
     (addr, state)
 }
@@ -454,7 +454,7 @@ async fn send_pull_seqs_and_mark_read_map_responses_and_force_the_jwt_sender() {
     {
         let requests = mock_state.sends.lock().expect("sends lock");
         assert_eq!(requests.len(), 1);
-        // The client cannot spoof a sender: msg-rpc always sees the JWT user.
+        // The client cannot spoof a sender: messages always sees the JWT user.
         assert_eq!(requests[0].sender_id, "user-1");
         assert_eq!(requests[0].receiver_id, "user-2");
         assert_eq!(requests[0].chat_type, "single");

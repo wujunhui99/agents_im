@@ -65,7 +65,7 @@ s,  err := gen.NextString(hint)    // 十进制字符串传输形（见 #529）
 **全部取不到序号即返回错误**（fail-first），不猜。**显式禁用 `hash(pod name)`**：hash 会碰撞，碰撞即重复 ID（#527 §1 / #528 硬约束）。
 
 > 部署落地：
-> - **单副本（现状，media-rpc / msg-rpc 均 `kind: Deployment` `replicas: 1`）**：直接在各 Deployment 容器 `env:` 写死 `AGENTS_IM_SNOWFLAKE_MACHINE_ID="0"`（media 与 msg 是独立 ID 空间，都给 `0` 互不碰撞）。**扩副本前必须改下一条**——manifest 已就近注释该约束。
+> - **单副本（现状，media-rpc / messages 均 `kind: Deployment` `replicas: 1`）**：直接在各 Deployment 容器 `env:` 写死 `AGENTS_IM_SNOWFLAKE_MACHINE_ID="0"`（media 与 msg 是独立 ID 空间，都给 `0` 互不碰撞）。**扩副本前必须改下一条**——manifest 已就近注释该约束。
 > - **多副本**：改 **StatefulSet** 部署并用 downward API 注入 `POD_NAME`（`fieldRef: metadata.name`），靠稳定 ordinal 自动发号，**删掉**上面的常量；副本数上限受 `MachineBits` 约束（如 5 位 → 32 副本）。
 > - 真正构造 `RoutedFlake` 实例（读 env / 调 `ResolveMachineID`）在接入 media/msg 的子 issue #530/#531 内做，非本库职责。
 

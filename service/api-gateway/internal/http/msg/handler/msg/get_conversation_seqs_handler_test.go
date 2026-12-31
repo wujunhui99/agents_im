@@ -11,14 +11,14 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/ctxuser"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/svc"
-	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
+	"github.com/wujunhui99/agents_im/service/messages/msgclient"
 	msgpb "github.com/wujunhui99/agents_im_protocol/msg/v1"
 
 	"google.golang.org/grpc"
 )
 
-// fakeSeqsRPC records every msg-rpc call. Empty conversationIds must still reach
-// msg-rpc so it can list and access-filter all readable conversations.
+// fakeSeqsRPC records every messages call. Empty conversationIds must still reach
+// messages so it can list and access-filter all readable conversations.
 type fakeSeqsRPC struct {
 	msgclient.Msg
 	calls   int
@@ -60,7 +60,7 @@ func serveSeqs(t *testing.T, fake *fakeSeqsRPC, conversationIDs string, withPara
 
 // GET /conversations/seqs with empty, comma-only, whitespace-only or absent
 // conversationIds means "list all readable conversations": the gateway forwards
-// an empty id list to msg-rpc and returns the states msg-rpc reports.
+// an empty id list to messages and returns the states messages reports.
 func TestGetConversationSeqsHandlerEmptyIDsListsAllReadableStates(t *testing.T) {
 	cases := []struct {
 		name         string
@@ -95,25 +95,25 @@ func TestGetConversationSeqsHandlerEmptyIDsListsAllReadableStates(t *testing.T) 
 				t.Fatalf("code/message = %q/%q, want OK/ok", body.Code, body.Message)
 			}
 			if len(body.Data.States) != 2 {
-				t.Fatalf("states = %#v, want the 2 states from msg-rpc; body=%s", body.Data.States, recorder.Body.String())
+				t.Fatalf("states = %#v, want the 2 states from messages; body=%s", body.Data.States, recorder.Body.String())
 			}
 			if !strings.Contains(recorder.Body.String(), `"conversationId":"single:usr_test:usr_a"`) {
 				t.Fatalf("response missing readable state, body=%s", recorder.Body.String())
 			}
 			if fake.calls != 1 {
-				t.Fatalf("msg-rpc calls = %d, want 1 for empty conversationIds", fake.calls)
+				t.Fatalf("messages calls = %d, want 1 for empty conversationIds", fake.calls)
 			}
 			if fake.gotUser != "usr_test" {
-				t.Fatalf("msg-rpc user_id = %q, want token user usr_test", fake.gotUser)
+				t.Fatalf("messages user_id = %q, want token user usr_test", fake.gotUser)
 			}
 			if len(fake.gotIDs) != 0 {
-				t.Fatalf("msg-rpc conversation ids = %v, want empty list", fake.gotIDs)
+				t.Fatalf("messages conversation ids = %v, want empty list", fake.gotIDs)
 			}
 		})
 	}
 }
 
-// When msg-rpc reports no readable conversations, the response keeps a present
+// When messages reports no readable conversations, the response keeps a present
 // empty states array (not null) with 200.
 func TestGetConversationSeqsHandlerEmptyIDsEmptyStateArray(t *testing.T) {
 	fake := &fakeSeqsRPC{}
@@ -136,7 +136,7 @@ func TestGetConversationSeqsHandlerEmptyIDsEmptyStateArray(t *testing.T) {
 		t.Fatalf("states must serialize as [], got body=%s", recorder.Body.String())
 	}
 	if fake.calls != 1 || len(fake.gotIDs) != 0 {
-		t.Fatalf("msg-rpc calls=%d ids=%v, want 1 call with empty ids", fake.calls, fake.gotIDs)
+		t.Fatalf("messages calls=%d ids=%v, want 1 call with empty ids", fake.calls, fake.gotIDs)
 	}
 }
 
@@ -151,7 +151,7 @@ func TestGetConversationSeqsHandlerForwardsNonEmptyIDs(t *testing.T) {
 		t.Fatalf("status = %d, want 200; body=%s", recorder.Code, recorder.Body.String())
 	}
 	if fake.calls != 1 {
-		t.Fatalf("msg-rpc calls = %d, want 1", fake.calls)
+		t.Fatalf("messages calls = %d, want 1", fake.calls)
 	}
 	if got := strings.Join(fake.gotIDs, ","); got != "conv_a,conv_b" {
 		t.Fatalf("rpc conversation ids = %q, want conv_a,conv_b", got)

@@ -8,7 +8,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/ctxuser"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/svc"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/types"
-	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
+	"github.com/wujunhui99/agents_im/service/messages/msgclient"
 	msgpb "github.com/wujunhui99/agents_im_protocol/msg/v1"
 
 	"google.golang.org/grpc"

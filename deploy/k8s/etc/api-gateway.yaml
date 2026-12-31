@@ -42,7 +42,7 @@ AuthAPI:
 
 Friends:
   FriendsRPC:
-    Target: dns:///social-rpc:9092
+    Target: dns:///social:9092
     Timeout: 5000
   UserRPC:
     Endpoints:
@@ -51,7 +51,7 @@ Friends:
 
 Groups:
   GroupsRPC:
-    Target: dns:///social-rpc:9092
+    Target: dns:///social:9092
     Timeout: 5000
   UserRPC:
     Endpoints:
@@ -60,7 +60,7 @@ Groups:
 
 Organizations:
   OrganizationsRPC:
-    Target: dns:///social-rpc:9092
+    Target: dns:///social:9092
     Timeout: 5000
   UserRPC:
     Endpoints:
@@ -69,15 +69,15 @@ Organizations:
 
 Msg:
   MsgRPC:
-    Target: dns:///msg-rpc:9098
+    Target: dns:///messages:9098
     Timeout: 5000
   AdminRPC:
-    Target: dns:///admin-rpc:9097
+    Target: dns:///admin:9097
     Timeout: 5000
 
 Admin:
   AdminRPC:
-    Target: dns:///admin-rpc:9097
+    Target: dns:///admin:9097
     Timeout: 5000
   UserRPC:
     Endpoints:
@@ -91,19 +91,19 @@ Admin:
 Media:
   ResourceRPC:
     Endpoints:
-      - resource-rpc:9096
+      - resource:9096
     Timeout: 5000
   MsgRPC:
     Endpoints:
-      - msg-rpc:9098
+      - messages:9098
     Timeout: 5000
   FriendsRPC:
     Endpoints:
-      - social-rpc:9092
+      - social:9092
     Timeout: 5000
   GroupsRPC:
     Endpoints:
-      - social-rpc:9092
+      - social:9092
     Timeout: 5000
 
 Telemetry:

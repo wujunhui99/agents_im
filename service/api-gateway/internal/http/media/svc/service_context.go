@@ -4,10 +4,10 @@ import (
 	"errors"
 
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/media/config"
-	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
-	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
-	"github.com/wujunhui99/agents_im/service/social/rpc/friendsclient"
-	"github.com/wujunhui99/agents_im/service/social/rpc/groupsclient"
+	"github.com/wujunhui99/agents_im/service/messages/msgclient"
+	"github.com/wujunhui99/agents_im/service/resource/mediaclient"
+	"github.com/wujunhui99/agents_im/service/social/friendsclient"
+	"github.com/wujunhui99/agents_im/service/social/groupsclient"
 	"github.com/zeromicro/go-zero/rest"
 	"github.com/zeromicro/go-zero/zrpc"
 

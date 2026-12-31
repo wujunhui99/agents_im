@@ -15,7 +15,7 @@ import (
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/svc"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
-	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
+	"github.com/wujunhui99/agents_im/service/messages/msgclient"
 	msgpb "github.com/wujunhui99/agents_im_protocol/msg/v1"
 	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"
 	"github.com/zeromicro/go-zero/rest/httpx"
@@ -288,8 +288,8 @@ func TestAgentGetConversationSeqsResolvesPairedAgent(t *testing.T) {
 }
 
 // Empty/absent conversationIds for Agent mode must list all conversations that
-// msg-rpc considers readable for the resolved paired Agent. The gateway forwards
-// an empty id list with the paired Agent as user; msg-rpc does the access filter.
+// messages considers readable for the resolved paired Agent. The gateway forwards
+// an empty id list with the paired Agent as user; messages does the access filter.
 func TestAgentGetConversationSeqsEmptyQueryListsAllReadableStates(t *testing.T) {
 	for _, target := range []string{
 		"/agent/conversations/seqs?conversationIds=",
@@ -316,7 +316,7 @@ func TestAgentGetConversationSeqsEmptyQueryListsAllReadableStates(t *testing.T) 
 			envelope := requireAgentChatOK(t, recorder)
 			if !strings.Contains(string(envelope.Data), `"conversationId":"`+agentOwnedSingleConversation+`"`) ||
 				!strings.Contains(string(envelope.Data), `"conversationId":"group:grp_agent"`) {
-				t.Fatalf("data = %s, want all readable states from msg-rpc", envelope.Data)
+				t.Fatalf("data = %s, want all readable states from messages", envelope.Data)
 			}
 			if len(env.accounts.calls) != 1 {
 				t.Fatalf("empty query must still resolve the owned agent; owner calls = %d", len(env.accounts.calls))
@@ -766,7 +766,7 @@ func TestExistingHumanSendStillUsesTokenUserAndDefaultOrigin(t *testing.T) {
 		t.Fatalf("existing human send sender = %+v, want token user", got)
 	}
 	if got.GetMessageOrigin() != "" {
-		t.Fatalf("existing human send origin = %q, want empty (msg-rpc default human)", got.GetMessageOrigin())
+		t.Fatalf("existing human send origin = %q, want empty (messages default human)", got.GetMessageOrigin())
 	}
 	if len(env.users.calls) != 0 || len(env.accounts.calls) != 0 {
 		t.Fatalf("existing human send must not resolve owned agent: users=%v owners=%d", env.users.calls, len(env.accounts.calls))

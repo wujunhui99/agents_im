@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Email registration/login E2E: request a code -> captured by the local mock
 // SES -> register with that code (no password) -> request a login code ->
-// login with that email code. Exercises the real auth-rpc -> resource-rpc
+// login with that email code. Exercises the real auth-rpc -> resource
 // (mail) -> SES client path; only the final HTTPS call is mocked.
 //
 // Prerequisites:

@@ -1,8 +1,8 @@
-# msg-rpc Redis seq 分配器（issue #704 方案 B）
+# messages Redis seq 分配器（issue #704 方案 B）
 
 > 状态：已实现（默认 `postgres`，行为不变；`redis` 为可选后端）。
-> 相关代码：`service/msg/rpc/internal/seqalloc`、`service/msg/rpc/internal/writebatch/batch.go`、
-> `service/msg/rpc/internal/svc/seqallocator.go`、`pkg/observability/metrics.go`。
+> 相关代码：`service/messages/internal/seqalloc`、`service/messages/internal/writebatch/batch.go`、
+> `service/messages/internal/svc/seqallocator.go`、`pkg/observability/metrics.go`。
 > 压测工具：`tools/msgsendbench`。
 
 ## 1. 结论摘要
@@ -28,7 +28,7 @@
   直到提交。压测（§8）没有观察到可重复的吞吐提升；单热点会话的瓶颈是 PG 事务/
   状态管道，不是 seq 计数。
 - **可观测**：`agents_im_seq_allocator_{redis,fallback,errors,wasted_seqs}_total`，
-  经可选的 `/metrics`（msg-rpc probe 监听，仅集群内可抓取）暴露。
+  经可选的 `/metrics`（messages probe 监听，仅集群内可抓取）暴露。
 
 ## 2. 配置
 
@@ -100,7 +100,7 @@ seq_upper = INCRBY agents_im:seq:{conversation_id} N
   `greatest` 不会回退）。此时一个在窗口内按 `max_seq` 拉取的客户端可能先看到高号段、
   之后低号段才提交，从而漏掉后者。该窗口在既有的 Postgres 号段模式
   （`WriteBatch.SegmentSize > 0`）下同样存在，本方案没有让它变好也没有变坏；
-  当前部署 `msg-rpc` 是 `replicas: 1` + `Recreate`，同会话写批次在单进程内串行，
+  当前部署 `messages` 是 `replicas: 1` + `Recreate`，同会话写批次在单进程内串行，
   不会出现该乱序。**若将来改成多副本，需要先解决这个水位窗口（例如引入
   “最小在途 seq” 安全水位），再启用 Redis seq。**
 
@@ -158,11 +158,11 @@ redis-cli --scan --pattern 'agents_im:seq:*' | xargs -r redis-cli del
 
 ### 方法
 
-- 工具：`tools/msgsendbench`（直连 msg-rpc gRPC，`SendMessage`；同时起一个
+- 工具：`tools/msgsendbench`（直连 messages gRPC，`SendMessage`；同时起一个
   `gateway.v1` BatchPushEvents stub，避免异步投递管道积压干扰写路径）。
 - 配置：`WriteBatch: WindowMillis=3, MaxBatch=32`；`Storage.Backend=postgres`；
   单会话（同一对 sender/receiver）单热点；`warmup=2s`，测量窗口 `10s`。
-- 每个 A/B 轮次重启 msg-rpc、使用全新的 sender/receiver（全新会话）；pg/redis 交替
+- 每个 A/B 轮次重启 messages、使用全新的 sender/receiver（全新会话）；pg/redis 交替
   执行以抵消宿主机漂移。数据库是本机 Docker Postgres（`reservedseq-pg`，为压测
   设置 `ALTER DATABASE ... SET synchronous_commit=off`，仅本机压测库）。
 - 宿主机为 macOS + Colima/Docker，且**同一时间有另一个 agent 的压测在跑**，绝对
@@ -211,7 +211,7 @@ go test ./service/msg/... -count=1
 # 真实 PG + Redis 集成测试（需要 DATABASE_URL 指向已迁移库、REDIS_ADDR 可达）
 DATABASE_URL='postgres://agents_im:agents_im@127.0.0.1:55432/agents_im?sslmode=disable' \
 REDIS_ADDR=127.0.0.1:6379 \
-  go test -tags integration ./service/msg/rpc/internal/writebatch/ -run RedisSeq -count=1
+  go test -tags integration ./service/messages/internal/writebatch/ -run RedisSeq -count=1
 ```
 
 覆盖点：

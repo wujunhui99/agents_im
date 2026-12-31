@@ -508,7 +508,7 @@ GET /credit/ledger?owner_type=user&owner_id=hum_...&currency=USD&limit=50&cursor
 
 ### 9.1 Admin：共享 secret
 
-独立服务不依赖 admin-rpc，因此没有直接复用 api-gateway 的「JWT + admin role」
+独立服务不依赖 admin，因此没有直接复用 api-gateway 的「JWT + admin role」
 链路，而是按任务允许的 fallback：
 
 - `X-Admin-Token` 与服务端 `Admin.Token` 做 SHA-256 后的 constant-time 比较；

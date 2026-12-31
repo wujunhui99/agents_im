@@ -1,4 +1,4 @@
-Name: admin-rpc
+Name: admin
 ListenOn: 127.0.0.1:${ADMIN_RPC_PORT}
 DataSource: ${DATABASE_URL}
 UserRPC:
@@ -18,7 +18,7 @@ FriendsRPC:
     - 127.0.0.1:${FRIENDS_RPC_PORT}
   Timeout: 5000
 Telemetry:
-  Name: admin-rpc
+  Name: admin
   Endpoint: 127.0.0.1:${TEMPO_OTLP_GRPC_PORT}
   Sampler: 1.0
   Batcher: otlpgrpc

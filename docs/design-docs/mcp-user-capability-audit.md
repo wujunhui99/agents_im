@@ -23,8 +23,8 @@ organization sharing belong to issue #716 and were not touched here.
   `service/mcp-gateway/internal/gateway/rest_mail.go` (mail only, `/api/mail/v1`).
 - MCP: all tools registered by `service/mcp-gateway/internal/gateway`, and the
   mail tools/Agent REST API in `tools_mail.go` / `rest_mail.go`.
-- Backend: `msg-rpc`, `social-rpc` (friends/groups), `identity-rpc` (user/auth),
-  `resource-rpc` (media), `mailbox`, `mailpay`, and the `api-gateway` BFF logic
+- Backend: `messages`, `social` (friends/groups), `identity-rpc` (user/auth),
+  `resource` (media), `mailbox`, `mailpay`, and the `api-gateway` BFF logic
   that fronts them.
 
 ## Result summary
@@ -42,13 +42,13 @@ New MCP tools added by #715:
 
 Supporting backend changes:
 
-- `resource-rpc` media owner resolution now accepts `agt_` public ids as well as
-  `hum_` and legacy numeric ids (`service/resource/rpc/internal/media/logic/public_id.go`).
+- `resource` media owner resolution now accepts `agt_` public ids as well as
+  `hum_` and legacy numeric ids (`service/resource/internal/media/logic/public_id.go`).
   Agents own the media they upload; ownership is still checked on the resolved
   internal account id. This unblocks image/file messages and avatar uploads for
   Agent tokens.
 - `mcp-gateway` message projection now carries `media_url` /
-  `media_url_expires_at` from `msg-rpc` (short-lived presigned download URL).
+  `media_url_expires_at` from `messages` (short-lived presigned download URL).
 - `send_message` schema/description now points image/file callers at
   `create_upload_intent` + `complete_upload` instead of saying no upload tool
   exists.
@@ -89,18 +89,18 @@ in the human mail-web BFF.
 | Leave group | `api/groups.ts` (`DELETE /groups/:id/members/me`) | none | groups-rpc `LeaveGroup` | **Implemented** — `leave_group`. |
 | Kick group member | `GroupManagementPanel`, `api/groups.ts` (`DELETE /groups/:id/members/:user_id`) | none | groups-rpc `KickMember` (owner/admin rules) | **Implemented** — `kick_group_member`. |
 | Group avatar | `Group` type has avatar fields; update API only accepts name/description/announcement | none | No group avatar mutation RPC/request field exists | **Not backend-supported** — no real backend mutation path; excluded. |
-| List conversations / seq state | `MessagesPage`, `api/messages.ts` | `list_conversations`, `get_conversation_seqs` | msg-rpc `GetConversationsSeqState` | Already covered. |
-| Send message (text / @ / image / file) | `MessagesPage`, `api/messages.ts` (`POST /messages`) | `send_message`; image/file could not be composed end-to-end | msg-rpc `SendMessage` + media validation | Already covered; **extended** with media upload tools and message `media_url` projection. |
-| Pull messages / mark read | `MessagesPage`, `api/messages.ts` | `pull_messages`, `mark_conversation_read` | msg-rpc | Already covered. |
+| List conversations / seq state | `MessagesPage`, `api/messages.ts` | `list_conversations`, `get_conversation_seqs` | messages `GetConversationsSeqState` | Already covered. |
+| Send message (text / @ / image / file) | `MessagesPage`, `api/messages.ts` (`POST /messages`) | `send_message`; image/file could not be composed end-to-end | messages `SendMessage` + media validation | Already covered; **extended** with media upload tools and message `media_url` projection. |
+| Pull messages / mark read | `MessagesPage`, `api/messages.ts` | `pull_messages`, `mark_conversation_read` | messages | Already covered. |
 | Listen/watch new messages | WebSocket client (`api/websocketClient.ts`) | `register_listener`, `set_private_listen`, `set_group_listen`, `get_listener`, `await_inbox` + inbox resource | mcp-gateway listener store + msg state | Already covered (MCP long-poll/subscription path replaces WebSocket for Agents). |
-| Media upload intent / complete / download URL | `api/media.ts`, `utils/mediaTransfer.ts`, `MessagesPage`, `MePage`, `FeedbackPage` | none | resource-rpc media `CreateUploadIntent`, `CompleteUpload`, `GetDownloadURL`; download authorization is BFF aggregation | **Implemented** — `create_upload_intent`, `complete_upload`, `get_media_url` (uploader fast path; otherwise exact message reference + accepted friend/active group member, mirroring media-api BFF). |
+| Media upload intent / complete / download URL | `api/media.ts`, `utils/mediaTransfer.ts`, `MessagesPage`, `MePage`, `FeedbackPage` | none | resource media `CreateUploadIntent`, `CompleteUpload`, `GetDownloadURL`; download authorization is BFF aggregation | **Implemented** — `create_upload_intent`, `complete_upload`, `get_media_url` (uploader fast path; otherwise exact message reference + accepted friend/active group member, mirroring media-api BFF). |
 | Message search | none in web UI | none | No message search endpoint/RPC exists | **Not backend-supported** — excluded. |
 | Message recall/delete | none in web UI | none | No user-facing recall/delete endpoint/RPC exists | **Not backend-supported** — excluded. |
 | Notifications / notification settings | none (only unread counters in conversation state) | unread counts via `pull_messages` / `get_conversation_seqs` | No notification service/table/API | **Not backend-supported** — only unread state is covered. |
 | Moments / social posts / feed | none | none | No service/table/API exists | **Not backend-supported** — excluded. |
-| Feedback submission | `FeedbackPage`, `api/feedback.ts` (`POST /api/feedback`, optional image attachments via media upload) | `submit_feedback` on both MCP surfaces (issue #774) | api-gateway msg BFF → admin-rpc `CreateFeedback`; MCP gateway → admin-rpc `CreateFeedback` | **Implemented for Agents** — write-only agent bug/suggestion submission into the existing feedback queue with MCP provenance, durable `(user_id, client_request_id)` idempotency, 20/Agent/natural-day (Asia/Shanghai) quota, and no additional OAuth scope. Human submission/triage remains in the web UI/admin console. |
+| Feedback submission | `FeedbackPage`, `api/feedback.ts` (`POST /api/feedback`, optional image attachments via media upload) | `submit_feedback` on both MCP surfaces (issue #774) | api-gateway msg BFF → admin `CreateFeedback`; MCP gateway → admin `CreateFeedback` | **Implemented for Agents** — write-only agent bug/suggestion submission into the existing feedback queue with MCP provenance, durable `(user_id, client_request_id)` idempotency, 20/Agent/natural-day (Asia/Shanghai) quota, and no additional OAuth scope. Human submission/triage remains in the web UI/admin console. |
 | Credit balance / ledger / top-up | `MePage`, `CreditLedgerPage`, `api/credit.ts`, `api/payments.ts` | none | credit service + human payment providers | **Intentionally excluded** — human wallet and real-money payment approval; Agents must not top up/spend money. |
-| Organizations management + mail sharing | `OrganizationsPage`, `api/organizations.ts` | none | organizations in social-rpc + api-gateway; mail sharing owned by #716 | **Out of scope / deferred** — parallel issue #716 owns organization and mailbox-sharing schema/UI/MCP files; no org tools added here. |
+| Organizations management + mail sharing | `OrganizationsPage`, `api/organizations.ts` | none | organizations in social + api-gateway; mail sharing owned by #716 | **Out of scope / deferred** — parallel issue #716 owns organization and mailbox-sharing schema/UI/MCP files; no org tools added here. |
 | Admin console (users/feedback/config/secrets) | `AdminConsole` | none | admin-only BFF/RPC | **Intentionally excluded** — admin human-only session surface. |
 | WebMCP browser helpers (`app.get_state`, `app.switch_tab`, `app.open_conversation`, `app.send_message`, `app.search_contacts`) | `web/src/webmcp/tools.ts` | server equivalents: `send_message`, `list_contacts`, etc. | Browser-local navigation + existing REST send/search | **Not applicable** — these are client-side UI automation helpers, not server capabilities; the consequential one (`app.send_message`) is covered for Agents by `send_message`. |
 
@@ -138,7 +138,7 @@ in the human mail-web BFF.
 See the issue #715 handoff for exact commands. Focused packages:
 
 - `go test ./service/mcp-gateway/...`
-- `go test ./service/resource/rpc/internal/media/...`
+- `go test ./service/resource/internal/media/...`
 - `go test ./pkg/mcp/...`
 - `UPDATE_GOLDEN=1 go test ./service/mcp-gateway/internal/gateway -run '^TestToolsListGolden$'`
-- `go build ./service/mcp-gateway ./service/resource/rpc`
+- `go build ./service/mcp-gateway ./service/resource`

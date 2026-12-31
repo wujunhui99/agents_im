@@ -172,17 +172,17 @@ func TestTargetsFromConfigDedupesAndMarksOptional(t *testing.T) {
 	}
 	cfg.User.UserRPC = zrpc.RpcClientConf{Endpoints: []string{"identity-rpc:9090"}}
 	cfg.AuthAPI.AuthRPC = zrpc.RpcClientConf{Endpoints: []string{"identity-rpc:9090"}}
-	cfg.Friends.FriendsRPC = zrpc.RpcClientConf{Target: "dns:///social-rpc:9092"}
+	cfg.Friends.FriendsRPC = zrpc.RpcClientConf{Target: "dns:///social:9092"}
 	cfg.Friends.UserRPC = zrpc.RpcClientConf{Endpoints: []string{"identity-rpc:9090"}}
-	cfg.Msg.MsgRPC = zrpc.RpcClientConf{Endpoints: []string{"msg-rpc:9098"}}
-	cfg.Media.ResourceRPC = zrpc.RpcClientConf{Endpoints: []string{"resource-rpc:9096"}}
+	cfg.Msg.MsgRPC = zrpc.RpcClientConf{Endpoints: []string{"messages:9098"}}
+	cfg.Media.ResourceRPC = zrpc.RpcClientConf{Endpoints: []string{"resource:9096"}}
 
 	targets := TargetsFromConfig(cfg)
 	want := map[string]Target{
 		"identity|identity-rpc:9090": {Name: "identity", Addr: "identity-rpc:9090", Required: true},
-		"social|social-rpc:9092":     {Name: "social", Addr: "social-rpc:9092", Required: true},
-		"messages|msg-rpc:9098":      {Name: "messages", Addr: "msg-rpc:9098", Required: true},
-		"resource|resource-rpc:9096": {Name: "resource", Addr: "resource-rpc:9096", Required: false},
+		"social|social:9092":     {Name: "social", Addr: "social:9092", Required: true},
+		"messages|messages:9098":      {Name: "messages", Addr: "messages:9098", Required: true},
+		"resource|resource:9096": {Name: "resource", Addr: "resource:9096", Required: false},
 	}
 	if len(targets) != len(want) {
 		t.Fatalf("targets = %+v", targets)
@@ -213,7 +213,7 @@ func TestDialAddress(t *testing.T) {
 		ok   bool
 	}{
 		{name: "endpoints win", conf: zrpc.RpcClientConf{Endpoints: []string{" a:1 ", "b:2"}, Target: "dns:///c:3"}, want: "a:1", ok: true},
-		{name: "dns target", conf: zrpc.RpcClientConf{Target: "dns:///social-rpc:9092"}, want: "social-rpc:9092", ok: true},
+		{name: "dns target", conf: zrpc.RpcClientConf{Target: "dns:///social:9092"}, want: "social:9092", ok: true},
 		{name: "passthrough", conf: zrpc.RpcClientConf{Target: "passthrough:///127.0.0.1:9090"}, want: "127.0.0.1:9090", ok: true},
 		{name: "etcd not statically dialable", conf: zrpc.RpcClientConf{
 			Target: "etcd://etcd:2379/api",

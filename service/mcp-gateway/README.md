@@ -64,7 +64,7 @@ organization sharing owned by issue #716, unsupported features) live in
 
 ## Media uploads (image/file messages and avatars)
 
-The gateway binds `ResourceRPC` (`resource-rpc`) for media. The flow mirrors the
+The gateway binds `ResourceRPC` (`resource`) for media. The flow mirrors the
 web client (`utils/mediaTransfer.ts`):
 
 1. `create_upload_intent(purpose, filename, content_type, size_bytes, sha256)`
@@ -84,7 +84,7 @@ The uploader can always download its own media; otherwise `msg_id` must be a
 message that references this exact media object and the requester must still be
 an accepted friend (single chat) or active group member (group chat), mirroring
 the media-api BFF authorization. Message pulls also include the short-TTL
-`media_url` / `media_url_expires_at` when `msg-rpc` could sign it.
+`media_url` / `media_url_expires_at` when `messages` could sign it.
 
 ## Scopes
 
@@ -183,7 +183,7 @@ gateway calls the mailbox service over its internal HTTP API
 `/internal/organizations/{org_id}/mailboxes/{mailbox_id}/messages/{message_id}`)
 using `MAILBOX_INTERNAL_TOKEN` and, for owner-scoped calls, `X-Agent-ID`.
 Organization membership and organization creation/join/list are verified/called
-against the existing social-rpc `org.v1.Organizations` service with the
+against the existing social `org.v1.Organizations` service with the
 authenticated Agent as requester; shared organization reads call the mailbox
 service with the internal token only after that membership check and never send
 a client-supplied account or agent id. The mailbox service owns all mail
@@ -216,7 +216,7 @@ configured error.
   `other`), `title` (1-200 chars), `content` (1-10000 chars) and
   `client_request_id` (1-64 chars). Optional `product` is `im` or `mail` and
   defaults to the endpoint product; the mail-only endpoint accepts only `mail`.
-  The gateway writes the existing `feedback` table through admin-rpc, records
+  The gateway writes the existing `feedback` table through admin, records
   the authenticated Agent as `user_id`, and stores server-generated MCP
   provenance in `client_meta` (`source`, `surface`, `product`, `reporter_type`,
   `tool`, `oauth_client_id`, `mcp_protocol_version`, `trace_id`). Retries with

@@ -45,7 +45,7 @@ import (
 // hash of the pod name (see ResolveMachineID).
 //
 // RoutedFlake is a pure library: it is not wired to any domain or process-level
-// default here (EPIC #527 #528 non-goal). media-rpc / msg-rpc construct their own
+// default here (EPIC #527 #528 non-goal). media-rpc / messages construct their own
 // instance from config + ResolveMachineID.
 type RoutedFlake struct {
 	mu sync.Mutex
