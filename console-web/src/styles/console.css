@@ -1,0 +1,193 @@
+/* Standalone console shell: admin login page + logout action. */
+.console-login-shell {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--md-sys-color-surface-container);
+}
+
+.console-login-card {
+  width: min(440px, 100%);
+  display: grid;
+  gap: 24px;
+  padding: 32px;
+  background: var(--md-sys-color-surface);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--md-elevation-level2);
+}
+
+.console-login-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.console-login-mark {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  flex: 0 0 auto;
+  color: var(--md-sys-color-on-primary);
+  background: var(--md-sys-color-primary);
+  border-radius: var(--radius-md);
+}
+
+.console-login-kicker {
+  margin: 0 0 4px;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-12);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.console-login-header h1 {
+  margin: 0;
+  font-size: var(--md-type-size-24);
+  color: var(--md-sys-color-on-surface);
+}
+
+.console-login-description {
+  margin: 8px 0 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-14);
+  line-height: var(--md-line-height-normal);
+}
+
+.console-login-form {
+  display: grid;
+  gap: 14px;
+}
+
+.console-login-methods {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  background: var(--md-sys-color-surface-container);
+  border-radius: var(--radius-full);
+}
+
+.console-login-method {
+  min-height: var(--touch-target-min);
+  padding: 8px 12px;
+  border: none;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-14);
+  font-weight: var(--md-type-weight-medium);
+  cursor: pointer;
+}
+
+.console-login-method.is-active {
+  color: var(--md-sys-color-on-primary-container);
+  background: var(--md-sys-color-primary-container);
+}
+
+.console-login-code-panel {
+  display: grid;
+  gap: 14px;
+}
+
+.console-field {
+  display: grid;
+  gap: 6px;
+}
+
+.console-field label {
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-type-size-14);
+  font-weight: var(--md-type-weight-medium);
+}
+
+.console-field input {
+  width: 100%;
+  min-height: var(--touch-target-min);
+  padding: 10px 12px;
+  color: var(--md-sys-color-on-surface);
+  background: var(--md-sys-color-surface);
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: var(--radius-sm);
+}
+
+.console-field input[aria-invalid='true'] {
+  border-color: var(--md-sys-color-error);
+}
+
+.console-field-error {
+  margin: 0;
+  color: var(--md-sys-color-error);
+  font-size: var(--md-type-size-12);
+}
+
+.console-primary-button,
+.console-secondary-button {
+  min-height: var(--touch-target-min);
+  padding: 10px 16px;
+  border-radius: var(--radius-full);
+  font-size: var(--md-type-size-14);
+  font-weight: var(--md-type-weight-semibold);
+  cursor: pointer;
+}
+
+.console-primary-button {
+  color: var(--md-sys-color-on-primary);
+  background: var(--md-sys-color-primary);
+}
+
+.console-secondary-button {
+  color: var(--md-sys-color-on-primary-container);
+  background: var(--md-sys-color-primary-container);
+}
+
+.console-primary-button:disabled,
+.console-secondary-button:disabled {
+  cursor: not-allowed;
+  opacity: var(--md-state-disabled-opacity);
+}
+
+.console-error,
+.console-success {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  font-size: var(--md-type-size-14);
+  line-height: var(--md-line-height-normal);
+}
+
+.console-error {
+  color: var(--md-sys-color-on-error-container);
+  background: var(--md-sys-color-error-container);
+}
+
+.console-success {
+  color: var(--mail-success);
+  background: var(--mail-success-tint);
+}
+
+.admin-logout-button {
+  align-self: flex-start;
+  min-height: var(--touch-target-min);
+  padding: 10px 14px;
+  color: var(--md-sys-color-on-surface-variant);
+  background: transparent;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: var(--md-type-size-14);
+  cursor: pointer;
+}
+
+.admin-logout-button:hover {
+  color: var(--md-sys-color-on-primary-container);
+  background: var(--md-sys-color-primary-container);
+}
+
+@media (max-width: 640px) {
+  .console-login-card {
+    padding: 24px;
+  }
+}

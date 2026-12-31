@@ -1,10 +1,12 @@
-# Main public web hosts (issue #719, #743): https://agtim.io and the admin
-# console https://console.agtim.io serve the same chat SPA, browser API /auth
-# routes, OAuth authorize/token routes (`/oauth`), RFC 8414 metadata and
-# WebSocket. Protected-resource metadata (RFC 9728), /mcp and /api/mail/v1 live
-# in ingress-mcp-agtim.yaml; browser /api lives in api-host-prod.yaml
-# (strip-api). Old apex hosts redirect via ingress-legacy-redirect.yaml.
-# Retired legacy management hosts are gone (issue #743).
+# Main public web host (issue #719): https://agtim.io serves the chat SPA,
+# browser API /auth routes, OAuth authorize/token routes (`/oauth`), RFC 8414
+# metadata and WebSocket. The standalone admin console host
+# https://console.agtim.io (issue #749) serves only the console-web SPA from
+# the shared web service root /; it deliberately has no OAuth routes.
+# Protected-resource metadata (RFC 9728), /mcp and /api/mail/v1 live in
+# ingress-mcp-agtim.yaml; browser /api lives in api-host-prod.yaml (strip-api).
+# Old apex hosts redirect via ingress-legacy-redirect.yaml. Retired legacy
+# management hosts are gone (issue #743).
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -186,34 +188,6 @@ spec:
             name: api-gateway
             port:
               number: 8080
-      - path: /admin/dashboard
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway
-            port:
-              number: 8080
-      - path: /admin/conversations
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway
-            port:
-              number: 8080
-      - path: /admin/users
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway
-            port:
-              number: 8080
-      - path: /admin/test-accounts
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway
-            port:
-              number: 8080
       - path: /credit
         pathType: Prefix
         backend:
@@ -293,4 +267,11 @@ spec:
               number: 80
   - host: console.agtim.io
     http:
-      paths: *agtim-paths
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: web
+            port:
+              number: 80

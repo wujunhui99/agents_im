@@ -1,7 +1,7 @@
 # Admin Console 对齐：email-only 身份 + public id + 下线 agent 时代功能
 
 > 状态：Implemented（issue #704，admin 对齐）
-> 范围：`web/src/pages/AdminConsole.tsx`、`web/src/api/admin.ts`、`service/admin/rpc`、
+> 范围：`console-web/src/pages/AdminConsole.tsx`、`console-web/src/api/admin.ts`（issue #749 从 `web/` 迁出）、`service/admin/rpc`、
 > `service/api-gateway` 的 admin BFF、admin 路由表与 ingress。
 > 非目标：不改 msg / identity 的核心写路径；不引入新依赖；不做部署。
 
@@ -52,7 +52,7 @@ admin-rpc 的 proto 由独立契约仓（`agents_im_protocol`）定义，`ListTa
   `normalizeConversationRef` 兼容。
 - `POST /admin/test-accounts`：请求只认 `email`（裸名称补 `<name>@test.local`）+
   `displayName`（不再接受 password）；响应 `user.userId` 是 public id（`hum_...`），
-  不再返回密码。人类密码登录已移除（#729），测试账户需用可收信真实邮箱走邮箱验证码登录。
+  不再返回密码。普通用户/测试账户的密码登录已移除（#729），测试账户需用可收信真实邮箱走邮箱验证码登录；仅独立管理控制台的管理员可密码登录。
 - 所有响应里的 `user_id` / `sender_id` / `receiver_id` / `group_id` /
   `server_msg_id` / `avatar_media_id` 都取 public 层；旧数据缺 public id 时回落到内部 id
   （过渡期兼容，见 `publicOrInternal`）。
@@ -85,14 +85,14 @@ admin-rpc 的 proto 由独立契约仓（`agents_im_protocol`）定义，`ListTa
 
 ## 5. 测试
 
-- `web/src/pages/AdminConsole.test.tsx`
+- `console-web/src/pages/AdminConsole.test.tsx`（issue #749 迁移）
   - 导航不再出现 `Task Reports` / `Observability`；
   - email 搜索与 `hum_` 搜索；
   - user/好友/会话/消息 public id 展示（含 `msg_...`）；
   - 测试账号 email 归一化；
   - 删除的 `/admin/task-reports` 路由不再打开视图；
   - dashboard / 搜索 / 会话错误态展示后端 message。
-- `web/src/api/admin.test.ts`：feedback、email/hum_ 搜索、public id 路径、
+- `console-web/src/api/admin.test.ts`（issue #749 迁移）：feedback、email/hum_ 搜索、public id 路径、
   `group:grp_...` 编码、test-account email、错误 envelope。
 - `service/admin/rpc/internal/logic/convert_test.go`：`adminUserPB` / `adminMessagePB`
   的 public id 投影与旧 id 回落、内容脱敏。

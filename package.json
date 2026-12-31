@@ -3,7 +3,11 @@
     "frontend:dev": "npm --prefix web run dev",
     "frontend:build": "npm --prefix web run build",
     "frontend:test": "npm --prefix web run test:run",
-    "frontend:lint": "npm --prefix web run lint"
+    "frontend:lint": "npm --prefix web run lint",
+    "console:dev": "npm --prefix console-web run dev",
+    "console:build": "npm --prefix console-web run build",
+    "console:test": "npm --prefix console-web run test:run",
+    "console:lint": "npm --prefix console-web run lint"
   },
   "devDependencies": {}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/auth/svc"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/http/auth/types"
@@ -92,6 +93,8 @@ type recordingAuthRPC struct {
 	registerReq      *authpb.RegisterRequest
 	sendLoginReq     *authpb.LoginEmailCodeRequest
 	loginWithCodeReq *authpb.LoginWithEmailCodeRequest
+	adminLoginReq    *authpb.LoginRequest
+	adminLoginCalls  int
 	authResp         *authpb.AuthResponse
 	validateReq      *authpb.ValidateTokenRequest
 	validateResp     *authpb.ValidateTokenResponse
@@ -111,6 +114,16 @@ func (c *recordingAuthRPC) SendLoginEmailCode(_ context.Context, in *authpb.Logi
 func (c *recordingAuthRPC) LoginWithEmailCode(_ context.Context, in *authpb.LoginWithEmailCodeRequest, _ ...grpc.CallOption) (*authpb.AuthResponse, error) {
 	c.loginWithCodeReq = in
 	return c.authResp, nil
+}
+
+func (c *recordingAuthRPC) Login(_ context.Context, in *authpb.LoginRequest, _ ...grpc.CallOption) (*authpb.AuthResponse, error) {
+	c.adminLoginReq = in
+	c.adminLoginCalls++
+	return c.authResp, nil
+}
+
+func (c *recordingAuthRPC) EnsureAdminCredential(_ context.Context, in *authpb.EnsureAdminCredentialRequest, _ ...grpc.CallOption) (*authpb.EnsureAdminCredentialResponse, error) {
+	return &authpb.EnsureAdminCredentialResponse{UserId: in.GetUserId()}, nil
 }
 
 func (c *recordingAuthRPC) ValidateToken(_ context.Context, in *authpb.ValidateTokenRequest, _ ...grpc.CallOption) (*authpb.ValidateTokenResponse, error) {
@@ -202,5 +215,105 @@ func TestLoginWithEmailCodeRequiresEmailAndCode(t *testing.T) {
 	}
 	if client.loginWithCodeReq != nil {
 		t.Fatal("invalid request must not reach auth-rpc")
+	}
+}
+
+func TestLoginAdminWithPasswordForwardsCredentialsAndReturnsToken(t *testing.T) {
+	client := &recordingAuthRPC{authResp: &authpb.AuthResponse{
+		UserId:       "usr_admin",
+		PublicUserId: "hum_admin",
+		Email:        "admin@agenticim.xyz",
+		DisplayName:  "Admin",
+		AccountType:  "admin",
+		Token:        "[REDACTED]",
+		ExpiresAt:    "2026-05-27T00:00:00Z",
+	}}
+	svcCtx := &svc.ServiceContext{
+		AdminAuthRPC:      client,
+		AdminLoginLimiter: svc.NewFixedWindowAdminLoginLimiter(svc.AdminLoginLimit, svc.AdminLoginWindow),
+	}
+	ctx := WithClientIP(context.Background(), "203.0.113.7")
+
+	resp, err := NewLoginAdminWithPasswordLogic(ctx, svcCtx).LoginAdminWithPassword(&types.LoginReq{
+		Email:    "  admin@agenticim.xyz ",
+		Password: "correct-horse",
+		Device:   "web",
+	})
+	if err != nil {
+		t.Fatalf("LoginAdminWithPassword returned error: %v", err)
+	}
+	if client.adminLoginReq == nil {
+		t.Fatal("LoginAdminWithPassword did not call the admin login RPC")
+	}
+	if got := client.adminLoginReq.GetEmail(); got != "admin@agenticim.xyz" {
+		t.Fatalf("email = %q", got)
+	}
+	if got := client.adminLoginReq.GetPassword(); got != "correct-horse" {
+		t.Fatalf("password = %q", got)
+	}
+	if got := client.adminLoginReq.GetDevice(); got != "web" {
+		t.Fatalf("device = %q", got)
+	}
+	if got := client.adminLoginReq.GetLoginIp(); got != "203.0.113.7" {
+		t.Fatalf("login ip = %q", got)
+	}
+	if resp.Data.Token != "[REDACTED]" || resp.Data.AccountType != "admin" {
+		t.Fatalf("unexpected response: %+v", resp.Data)
+	}
+}
+
+func TestLoginAdminWithPasswordRejectsMissingInputAndLegacyIdentifier(t *testing.T) {
+	client := &recordingAuthRPC{}
+	svcCtx := &svc.ServiceContext{
+		AdminAuthRPC:      client,
+		AdminLoginLimiter: svc.NewFixedWindowAdminLoginLimiter(svc.AdminLoginLimit, svc.AdminLoginWindow),
+	}
+	logic := NewLoginAdminWithPasswordLogic(context.Background(), svcCtx)
+
+	if _, err := logic.LoginAdminWithPassword(&types.LoginReq{Identifier: "admin", Password: "correct-horse"}); err == nil || !strings.Contains(err.Error(), "use email") {
+		t.Fatalf("legacy identifier should fail with a use-email error, got %v", err)
+	}
+	if _, err := logic.LoginAdminWithPassword(&types.LoginReq{Email: "admin@agenticim.xyz"}); err == nil {
+		t.Fatal("missing password should fail")
+	}
+	if _, err := logic.LoginAdminWithPassword(&types.LoginReq{Password: "correct-horse"}); err == nil {
+		t.Fatal("missing email should fail")
+	}
+	if client.adminLoginCalls != 0 {
+		t.Fatal("invalid input must not reach the admin login RPC")
+	}
+}
+
+func TestLoginAdminWithPasswordRateLimitsRepeatedAttempts(t *testing.T) {
+	client := &recordingAuthRPC{authResp: &authpb.AuthResponse{Token: "[REDACTED]", AccountType: "admin"}}
+	svcCtx := &svc.ServiceContext{
+		AdminAuthRPC:      client,
+		AdminLoginLimiter: svc.NewFixedWindowAdminLoginLimiter(1, time.Minute),
+	}
+	logic := NewLoginAdminWithPasswordLogic(context.Background(), svcCtx)
+	req := &types.LoginReq{Email: "admin@agenticim.xyz", Password: "wrong-password"}
+
+	if _, err := logic.LoginAdminWithPassword(req); err != nil {
+		t.Fatalf("first attempt should reach the RPC: %v", err)
+	}
+	if _, err := logic.LoginAdminWithPassword(req); err == nil || !strings.Contains(err.Error(), "too many login attempts") {
+		t.Fatalf("second attempt should be rate limited, got %v", err)
+	}
+	if client.adminLoginCalls != 1 {
+		t.Fatalf("rate-limited attempt reached the RPC: calls = %d", client.adminLoginCalls)
+	}
+}
+
+func TestLoginAdminWithPasswordRequiresLimiter(t *testing.T) {
+	client := &recordingAuthRPC{}
+	svcCtx := &svc.ServiceContext{AdminAuthRPC: client}
+
+	if _, err := NewLoginAdminWithPasswordLogic(context.Background(), svcCtx).LoginAdminWithPassword(&types.LoginReq{
+		Email: "admin@agenticim.xyz", Password: "correct-horse",
+	}); err == nil {
+		t.Fatal("missing limiter should fail closed")
+	}
+	if client.adminLoginCalls != 0 {
+		t.Fatal("missing limiter must not call the admin login RPC")
 	}
 }

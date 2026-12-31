@@ -18,9 +18,9 @@ const (
 
 var _ AuthCredentialsModel = (*customAuthCredentialsModel)(nil)
 
-// CredentialAuth 是 Agent 账号密码登录校验所需的凭据投影：经
-// accounts.email_normalized 关联取得。人类账号不再使用密码登录，历史
-// auth_credentials 行保持原样但不再参与人类登录。
+// CredentialAuth 是 Agent 密码登录与管理员控制台密码登录校验所需的凭据投影：
+// 经 accounts.email_normalized 关联取得。人类账号中仅 account_type=admin 使用
+// 密码；user/test 人类账号不使用密码，历史 auth_credentials 行不参与其登录。
 type CredentialAuth struct {
 	AccountID       string       `db:"account_id"`
 	PasswordHash    string       `db:"password_hash"`
@@ -40,7 +40,7 @@ type (
 		// InsertCredential 为 Agent 注册新建凭据；account_id 已有凭据返回 AlreadyExists、account 不存在返回 NotFound。
 		InsertCredential(ctx context.Context, accountID string, passwordHash string, passwordAlgo int64) error
 		// FindAuthByEmailAndKind 按逻辑账号类型（human/agent）取登录凭据；
-		// 人类密码登录已移除，当前仅 Agent 登录使用。
+		// human 结果仅供管理员控制台密码登录使用，Agent 结果供 Agent 登录使用。
 		FindAuthByEmailAndKind(ctx context.Context, email string, kind sharemodel.AccountKind) (*CredentialAuth, error)
 		// EmailExists 判断该规范化邮箱是否已有人类账号（注册前查重，旧路径）。
 		EmailExists(ctx context.Context, emailNormalized string) (bool, error)

@@ -66,8 +66,18 @@ ARG VITE_API_BASE_URL=/api
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 RUN npm run build
 
+FROM node:22-alpine AS console-web-builder
+WORKDIR /src/console-web
+COPY console-web/package*.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
+COPY console-web ./
+ARG VITE_API_BASE_URL=/api
+ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
+RUN npm run build
+
 FROM nginx:1.29-alpine AS web
 COPY deploy/web/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=web-builder /src/web/dist /usr/share/nginx/html
 COPY --from=mail-web-builder /src/mail-web/dist /usr/share/nginx/mail
+COPY --from=console-web-builder /src/console-web/dist /usr/share/nginx/console
 EXPOSE 80

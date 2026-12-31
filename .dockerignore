@@ -5,6 +5,9 @@
 web/node_modules
 web/dist
 web/coverage
+console-web/node_modules
+console-web/dist
+console-web/coverage
 *.tsbuildinfo
 
 rust/wsfanout/target

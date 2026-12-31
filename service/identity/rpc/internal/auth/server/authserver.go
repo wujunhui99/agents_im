@@ -43,6 +43,18 @@ func (s *AuthServer) LoginWithEmailCode(ctx context.Context, in *auth.LoginWithE
 	return l.LoginWithEmailCode(in)
 }
 
+// Login is the administrator-only password login used by console.agtim.io.
+func (s *AuthServer) Login(ctx context.Context, in *auth.LoginRequest) (*auth.AuthResponse, error) {
+	l := logic.NewLoginAdminLogic(ctx, s.svcCtx)
+	return l.LoginAdmin(in)
+}
+
+// EnsureAdminCredential creates or resets the password credential of an admin account.
+func (s *AuthServer) EnsureAdminCredential(ctx context.Context, in *auth.EnsureAdminCredentialRequest) (*auth.EnsureAdminCredentialResponse, error) {
+	l := logic.NewEnsureAdminCredentialLogic(ctx, s.svcCtx)
+	return l.EnsureAdminCredential(in)
+}
+
 func (s *AuthServer) ValidateToken(ctx context.Context, in *auth.ValidateTokenRequest) (*auth.ValidateTokenResponse, error) {
 	l := logic.NewValidateTokenLogic(ctx, s.svcCtx)
 	return l.ValidateToken(in)

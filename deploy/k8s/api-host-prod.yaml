@@ -1,4 +1,4 @@
-# Browser same-origin API: https://agtim.io/api/* and https://console.agtim.io/api/* (issue #719, #743).
+# Browser same-origin API: https://agtim.io/api/* and https://console.agtim.io/api/* (issue #719, #743, #749).
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:

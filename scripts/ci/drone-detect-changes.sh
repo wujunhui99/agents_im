@@ -94,7 +94,7 @@ backend_required=false
 for path in "${changed_paths[@]}"; do
   path="${path#./}"
 
-  if [[ "${path}" == web/* ]]; then
+  if [[ "${path}" == web/* || "${path}" == console-web/* ]]; then
     frontend_required=true
   fi
 
@@ -102,7 +102,7 @@ for path in "${changed_paths[@]}"; do
     markdown_required=true
   fi
 
-  if [[ "${path}" != web/* && "${path}" != *.md ]]; then
+  if [[ "${path}" != web/* && "${path}" != console-web/* && "${path}" != *.md ]]; then
     backend_required=true
   fi
 done

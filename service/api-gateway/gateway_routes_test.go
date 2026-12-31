@@ -114,6 +114,7 @@ var expectedEndpoints = []string{
 	"POST /auth/register",
 	"POST /auth/login/email-code",
 	"POST /auth/login/with-email-code",
+	"POST /auth/login/admin-password",
 	"POST /auth/validate",
 	"GET /auth/session",
 	"POST /auth/logout",
@@ -325,6 +326,7 @@ func TestDefaultRouteTableKeepsPublicAllowlist(t *testing.T) {
 	want := []string{
 		"account-exists",
 		"account-get-by-email",
+		"auth-login-admin-password",
 		"auth-login-with-email-code",
 		"auth-logout",
 		"auth-session",

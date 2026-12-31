@@ -15,6 +15,8 @@ import (
 
 type (
 	AuthResponse                     = auth.AuthResponse
+	EnsureAdminCredentialRequest     = auth.EnsureAdminCredentialRequest
+	EnsureAdminCredentialResponse    = auth.EnsureAdminCredentialResponse
 	LoginRequest                     = auth.LoginRequest
 	LoginEmailCodeRequest            = auth.LoginEmailCodeRequest
 	LoginEmailCodeResponse           = auth.LoginEmailCodeResponse
@@ -92,6 +94,19 @@ func NewLoginAuth(cli zrpc.Client) LoginAuth {
 	return &defaultAuth{cli: cli}
 }
 
+// AdminAuth is the administrator-only password login and credential bootstrap
+// surface for the standalone console. It is declared separately so existing
+// fakes stay compatible; *defaultAuth implements it too.
+type AdminAuth interface {
+	Login(ctx context.Context, in *LoginRequest, opts ...grpc.CallOption) (*AuthResponse, error)
+	EnsureAdminCredential(ctx context.Context, in *EnsureAdminCredentialRequest, opts ...grpc.CallOption) (*EnsureAdminCredentialResponse, error)
+}
+
+// NewAdminAuth returns the administrator password surface over the same connection.
+func NewAdminAuth(cli zrpc.Client) AdminAuth {
+	return &defaultAuth{cli: cli}
+}
+
 // AgentAuth 是 Agent 身份 RPC 面。与 Auth 分开声明，避免给既有 fake/实现
 // 增加方法而破坏兼容；*defaultAuth 同时实现两者。
 type AgentAuth interface {
@@ -134,6 +149,17 @@ func (m *defaultAuth) SendLoginEmailCode(ctx context.Context, in *LoginEmailCode
 func (m *defaultAuth) LoginWithEmailCode(ctx context.Context, in *LoginWithEmailCodeRequest, opts ...grpc.CallOption) (*AuthResponse, error) {
 	client := auth.NewAuthClient(m.cli.Conn())
 	return client.LoginWithEmailCode(ctx, in, opts...)
+}
+
+// Login calls the protocol Login RPC, implemented as administrator-password-only.
+func (m *defaultAuth) Login(ctx context.Context, in *LoginRequest, opts ...grpc.CallOption) (*AuthResponse, error) {
+	client := auth.NewAuthClient(m.cli.Conn())
+	return client.Login(ctx, in, opts...)
+}
+
+func (m *defaultAuth) EnsureAdminCredential(ctx context.Context, in *EnsureAdminCredentialRequest, opts ...grpc.CallOption) (*EnsureAdminCredentialResponse, error) {
+	client := auth.NewAuthClient(m.cli.Conn())
+	return client.EnsureAdminCredential(ctx, in, opts...)
 }
 
 func (m *defaultAuth) ValidateToken(ctx context.Context, in *ValidateTokenRequest, opts ...grpc.CallOption) (*ValidateTokenResponse, error) {

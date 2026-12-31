@@ -1,7 +1,7 @@
 # GitHub 登录（人类账号）
 
 状态：Implemented（issue #704）
-> 更新（#729）：人类密码登录已移除；人类登录方式为邮箱验证码、Google、GitHub、Passkey。
+> 更新（#729）：普通用户的人类密码登录已移除；普通用户登录方式为邮箱验证码、Google、GitHub、Passkey。独立管理控制台保留仅限 admin 的密码登录（#749）。
 > 下文提及“密码登录”的段落仅描述本设计落地时的背景，现有替代为邮箱验证码登录。
 范围：`service/identity/oauth`（浏览器认证服务，端口 8089）、`account_identities`（迁移 036，通用表）、Web 登录页。
 

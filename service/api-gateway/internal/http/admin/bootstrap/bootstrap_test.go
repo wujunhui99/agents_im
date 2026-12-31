@@ -8,6 +8,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
 	commonconfig "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/admin/config"
+	authpb "github.com/wujunhui99/agents_im_protocol/auth/v1"
 	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"
 
 	"google.golang.org/grpc"
@@ -77,13 +78,27 @@ func (f *fakeBootstrapUserRPC) CreateTestAccount(context.Context, *userpb.Create
 	panic("fakeBootstrapUserRPC.CreateTestAccount: unused")
 }
 
+type fakeAdminCredentialEnsurer struct {
+	req     *authpb.EnsureAdminCredentialRequest
+	created bool
+	err     error
+}
+
+func (f *fakeAdminCredentialEnsurer) EnsureAdminCredential(_ context.Context, in *authpb.EnsureAdminCredentialRequest, _ ...grpc.CallOption) (*authpb.EnsureAdminCredentialResponse, error) {
+	f.req = in
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &authpb.EnsureAdminCredentialResponse{UserId: in.GetUserId(), Created: f.created}, nil
+}
+
 func TestEnsureAdminAccountCreatesAccountWithoutPasswordCredential(t *testing.T) {
 	users := &fakeBootstrapUserRPC{}
 
 	created, err := EnsureAdminAccount(context.Background(), commonconfig.AdminBootstrapConfig{
 		Email:       "amin@example.test",
 		DisplayName: "管理后台管理员",
-	}, users)
+	}, users, nil)
 	if err != nil {
 		t.Fatalf("EnsureAdminAccount: %v", err)
 	}
@@ -105,7 +120,7 @@ func TestEnsureAdminAccountUsesExistingAdmin(t *testing.T) {
 
 	created, err := EnsureAdminAccount(context.Background(), commonconfig.AdminBootstrapConfig{
 		Email: "amin@example.test",
-	}, users)
+	}, users, nil)
 	if err != nil {
 		t.Fatalf("EnsureAdminAccount: %v", err)
 	}
@@ -120,7 +135,7 @@ func TestEnsureAdminAccountUsesExistingAdmin(t *testing.T) {
 func TestEnsureAdminAccountDisabledWithoutEmail(t *testing.T) {
 	users := &fakeBootstrapUserRPC{}
 
-	created, err := EnsureAdminAccount(context.Background(), commonconfig.AdminBootstrapConfig{}, users)
+	created, err := EnsureAdminAccount(context.Background(), commonconfig.AdminBootstrapConfig{}, users, nil)
 	if err != nil {
 		t.Fatalf("EnsureAdminAccount: %v", err)
 	}
@@ -139,7 +154,7 @@ func TestEnsureAdminAccountRejectsExistingNonAdmin(t *testing.T) {
 
 	if _, err := EnsureAdminAccount(context.Background(), commonconfig.AdminBootstrapConfig{
 		Email: "amin@example.test",
-	}, users); err == nil {
+	}, users, nil); err == nil {
 		t.Fatal("existing non-admin account should fail")
 	}
 	if users.createReq != nil {
@@ -152,7 +167,7 @@ func TestEnsureAdminAccountPropagatesLookupError(t *testing.T) {
 
 	if _, err := EnsureAdminAccount(context.Background(), commonconfig.AdminBootstrapConfig{
 		Email: "amin@example.test",
-	}, users); err == nil {
+	}, users, nil); err == nil {
 		t.Fatal("user lookup error should propagate")
 	}
 }
@@ -160,8 +175,75 @@ func TestEnsureAdminAccountPropagatesLookupError(t *testing.T) {
 func TestEnsureAdminAccountRequiresUserRPC(t *testing.T) {
 	if _, err := EnsureAdminAccount(context.Background(), commonconfig.AdminBootstrapConfig{
 		Email: "amin@example.test",
-	}, nil); err == nil {
+	}, nil, nil); err == nil {
 		t.Fatal("missing user rpc should fail")
+	}
+}
+
+func TestEnsureAdminAccountWithPasswordCreatesCredential(t *testing.T) {
+	users := &fakeBootstrapUserRPC{}
+	credentials := &fakeAdminCredentialEnsurer{created: true}
+
+	created, err := EnsureAdminAccount(context.Background(), commonconfig.AdminBootstrapConfig{
+		Email:    "amin@example.test",
+		Password: "admin-secret-pw",
+	}, users, credentials)
+	if err != nil {
+		t.Fatalf("EnsureAdminAccount: %v", err)
+	}
+	if !created {
+		t.Fatal("first ensure with password should report created work")
+	}
+	if credentials.req == nil {
+		t.Fatal("password bootstrap did not call EnsureAdminCredential")
+	}
+	if credentials.req.GetUserId() != "admin-1" || credentials.req.GetPassword() != "admin-secret-pw" {
+		t.Fatalf("EnsureAdminCredential request = %+v", credentials.req)
+	}
+}
+
+func TestEnsureAdminAccountWithPasswordRotatesExistingCredential(t *testing.T) {
+	users := &fakeBootstrapUserRPC{users: map[string]*userpb.UserEntity{
+		"amin@example.test": {UserId: "admin-1", Email: "amin@example.test", AccountType: "admin"},
+	}}
+	credentials := &fakeAdminCredentialEnsurer{}
+
+	created, err := EnsureAdminAccount(context.Background(), commonconfig.AdminBootstrapConfig{
+		Email:    "amin@example.test",
+		Password: "rotated-admin-pw",
+	}, users, credentials)
+	if err != nil {
+		t.Fatalf("EnsureAdminAccount: %v", err)
+	}
+	if created {
+		t.Fatal("existing admin with rotated credential should not report account creation")
+	}
+	if credentials.req == nil || credentials.req.GetPassword() != "rotated-admin-pw" {
+		t.Fatalf("existing admin password was not reconciled: %+v", credentials.req)
+	}
+}
+
+func TestEnsureAdminAccountPasswordRequiresAuthRPC(t *testing.T) {
+	users := &fakeBootstrapUserRPC{}
+	if _, err := EnsureAdminAccount(context.Background(), commonconfig.AdminBootstrapConfig{
+		Email:    "amin@example.test",
+		Password: "admin-secret-pw",
+	}, users, nil); err == nil {
+		t.Fatal("configured password without auth rpc should fail")
+	}
+	if users.createReq == nil {
+		t.Fatal("admin account should still be ensured before credential setup fails")
+	}
+}
+
+func TestEnsureAdminAccountPasswordErrorPropagates(t *testing.T) {
+	users := &fakeBootstrapUserRPC{}
+	credentials := &fakeAdminCredentialEnsurer{err: rpcerror.ToStatus(apperror.InvalidArgument("password must be 8 to 128 characters"))}
+	if _, err := EnsureAdminAccount(context.Background(), commonconfig.AdminBootstrapConfig{
+		Email:    "amin@example.test",
+		Password: "short",
+	}, users, credentials); err == nil {
+		t.Fatal("credential setup error should propagate")
 	}
 }
 

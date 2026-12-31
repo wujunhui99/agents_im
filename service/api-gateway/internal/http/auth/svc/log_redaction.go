@@ -9,6 +9,8 @@ import "github.com/zeromicro/go-zero/zrpc"
 func init() {
 	for _, method := range []string{
 		"/auth.v1.Auth/LoginAgent",
+		"/auth.v1.Auth/Login",
+		"/auth.v1.Auth/EnsureAdminCredential",
 		"/auth.v1.Auth/LoginWithEmailCode",
 		"/auth.v1.Auth/Register",
 		"/auth.v1.Auth/RegisterAgent",

@@ -46,6 +46,8 @@ type AdminConsoleProps = {
   mailApi?: MailApi;
   /** 已登录管理员邮箱；仅用于侧栏账号展示。 */
   adminEmail?: string;
+  /** 退出登录：清除控制台会话并返回登录页。 */
+  onLogout?: () => void;
 };
 
 const navItems: Array<{ key: AdminView; labelKey: string }> = [
@@ -59,7 +61,7 @@ const navItems: Array<{ key: AdminView; labelKey: string }> = [
 
 const CONVERSATION_ID_PLACEHOLDER = 'group:grp_... 或 single:hum_...:hum_...';
 
-export function AdminConsole({ adminApi, mediaApi, mailApi, adminEmail }: AdminConsoleProps) {
+export function AdminConsole({ adminApi, mediaApi, mailApi, adminEmail, onLogout }: AdminConsoleProps) {
   const { t } = useI18n();
   const api = useMemo(() => adminApi ?? createAdminApi(), [adminApi]);
   const media = useMemo(() => mediaApi ?? createMediaApi(), [mediaApi]);
@@ -485,6 +487,11 @@ export function AdminConsole({ adminApi, mediaApi, mailApi, adminEmail }: AdminC
             </button>
           ))}
         </nav>
+        {onLogout ? (
+          <button type="button" className="admin-logout-button" onClick={onLogout}>
+            {t('admin.action.logout')}
+          </button>
+        ) : null}
       </aside>
 
       <section className="admin-main">
@@ -596,13 +603,18 @@ export function AdminConsole({ adminApi, mediaApi, mailApi, adminEmail }: AdminC
 
 function initialAdminViewFromPath(): AdminView {
   const { pathname } = window.location;
-  if (pathname === '/admin/mail' || pathname.startsWith('/admin/mail/')) {
+  const path = pathname.startsWith('/admin/')
+    ? pathname.slice('/admin'.length)
+    : pathname === '/admin'
+      ? '/'
+      : pathname;
+  if (path === '/mail' || path.startsWith('/mail/')) {
     return 'mail';
   }
-  if (pathname === '/admin/feedback' || pathname.startsWith('/admin/feedback/')) {
+  if (path === '/feedback' || path.startsWith('/feedback/')) {
     return 'feedback';
   }
-  if (pathname === '/admin/config' || pathname.startsWith('/admin/config/')) {
+  if (path === '/config' || path.startsWith('/config/')) {
     return 'config';
   }
   return 'dashboard';

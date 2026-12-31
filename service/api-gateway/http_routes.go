@@ -115,6 +115,7 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 		// auth domain (email-code login/register/validate public; Passkey login public).
 		{"auth.send_login_email_code", auth.SendLoginEmailCodeHandler(authCtx)},
 		{"auth.login_with_email_code", auth.LoginWithEmailCodeHandler(authCtx)},
+		{"auth.login_admin_with_password", auth.LoginAdminWithPasswordHandler(authCtx)},
 		{"auth.register", auth.RegisterHandler(authCtx)},
 		{"auth.request_registration_email_code", auth.RequestRegistrationEmailCodeHandler(authCtx)},
 		{"auth.validate_token", auth.ValidateTokenHandler(authCtx)},

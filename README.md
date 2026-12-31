@@ -53,7 +53,9 @@ etc/                 各服务本地和生产配置
 db/migrations/       PostgreSQL schema 迁移（append-only，已发布不可变）
 scripts/             本地启动、迁移、demo data、静态验证与 CI 脚本
 tests/               跨服务契约和 MVP smoke 测试
-web/                 React/Vite 前端
+web/                 React/Vite 主前端（普通用户）
+mail-web/            Agent Mail 独立前端（mail.agtim.io）
+console-web/         独立管理员控制台前端（console.agtim.io，管理员邮箱+密码登录，验证码备用）
 docs/                架构、产品规格、设计文档、执行计划和开发文档
 deploy/              k3s 应用部署清单、生产中间件 Compose、部署说明
 ```

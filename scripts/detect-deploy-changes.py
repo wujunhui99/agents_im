@@ -320,7 +320,7 @@ def classify_path(path: str, selection: DeploySelection) -> None:
         add_config_rollout(selection, service)
         return
 
-    if path.startswith("web/"):
+    if path.startswith("web/") or path.startswith("console-web/"):
         selection.add_web()
         return
 

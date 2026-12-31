@@ -36,8 +36,11 @@ type ServiceContext struct {
 	AuthConn     *grpc.ClientConn
 	AuthRPC      authclient.Auth
 	LoginAuthRPC authclient.LoginAuth
+	AdminAuthRPC authclient.AdminAuth
 	AgentAuthRPC authclient.AgentAuth
 	PasskeyAuth  authclient.PasskeyAuth
+	// AdminLoginLimiter throttles administrator password attempts per (IP, email).
+	AdminLoginLimiter AdminLoginLimiter
 	// Shared browser session (issue #730): cookie-backed /auth/session and
 	// /auth/logout. Both are wired in main; tests may inject fakes.
 	SessionManager SessionManager
@@ -53,12 +56,14 @@ func NewServiceContext(c config.Config) (*ServiceContext, error) {
 		return nil, err
 	}
 	return &ServiceContext{
-		AuthConn:     cli.Conn(),
-		Config:       c,
-		AuthRPC:      authclient.NewAuth(cli),
-		LoginAuthRPC: authclient.NewLoginAuth(cli),
-		AgentAuthRPC: authclient.NewAgentAuth(cli),
-		PasskeyAuth:  authclient.NewPasskeyAuth(cli),
+		AuthConn:          cli.Conn(),
+		Config:            c,
+		AuthRPC:           authclient.NewAuth(cli),
+		LoginAuthRPC:      authclient.NewLoginAuth(cli),
+		AdminAuthRPC:      authclient.NewAdminAuth(cli),
+		AgentAuthRPC:      authclient.NewAgentAuth(cli),
+		PasskeyAuth:       authclient.NewPasskeyAuth(cli),
+		AdminLoginLimiter: NewFixedWindowAdminLoginLimiter(AdminLoginLimit, AdminLoginWindow),
 	}, nil
 }
 
