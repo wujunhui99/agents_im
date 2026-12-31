@@ -34,6 +34,40 @@ func NewMemoryStore() *MemoryStore {
 func (s *MemoryStore) CreateFeedback(_ context.Context, feedback model.Feedback) (model.Feedback, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.createLocked(feedback)
+}
+
+func (s *MemoryStore) CreateFeedbackIdempotent(_ context.Context, feedback model.Feedback, quota Quota) (model.Feedback, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := strings.TrimSpace(feedback.ClientRequestID)
+	feedback.ClientRequestID = key
+	if key != "" {
+		for _, existing := range s.byID {
+			if existing.UserID == feedback.UserID && existing.ClientRequestID == key {
+				return existing.Clone(), true, nil
+			}
+		}
+		if quota.Max > 0 && !quota.Since.IsZero() {
+			count := 0
+			for _, existing := range s.byID {
+				if existing.UserID == feedback.UserID && existing.ClientRequestID != "" && !existing.CreatedAt.Before(quota.Since) {
+					count++
+				}
+			}
+			if count >= quota.Max {
+				return model.Feedback{}, false, apperror.RateLimited(fmt.Sprintf("daily feedback limit (%d) reached; try again tomorrow", quota.Max))
+			}
+		}
+	}
+	created, err := s.createLocked(feedback)
+	if err != nil {
+		return model.Feedback{}, false, err
+	}
+	return created, false, nil
+}
+
+func (s *MemoryStore) createLocked(feedback model.Feedback) (model.Feedback, error) {
 	if strings.TrimSpace(feedback.FeedbackID) == "" {
 		s.nextID++
 		feedback.FeedbackID = fmt.Sprintf("fb_%06d", s.nextID)

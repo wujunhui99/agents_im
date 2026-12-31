@@ -27,6 +27,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/auth/token"
 	"github.com/wujunhui99/agents_im/pkg/health"
 	"github.com/wujunhui99/agents_im/pkg/observability"
+	"github.com/wujunhui99/agents_im/service/admin/rpc/adminclient"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 	"github.com/wujunhui99/agents_im/service/mcp-gateway/internal/auth"
@@ -121,6 +122,14 @@ func run(configFile string) {
 			)
 		}
 	}
+	var feedbackBackend backend.FeedbackBackend
+	if c.AdminRPC.Target != "" || len(c.AdminRPC.Endpoints) > 0 || (len(c.AdminRPC.Etcd.Hosts) > 0 && c.AdminRPC.Etcd.Key != "") {
+		adminConn, err := zrpc.NewClient(c.AdminRPC)
+		if err != nil {
+			log.Fatalf("build admin rpc client: %v", err)
+		}
+		feedbackBackend = backend.NewFeedbackRPCBackend(adminclient.NewAdmin(adminConn))
+	}
 
 	tokens := token.NewHMACTokenManager(c.TokenAuth.AccessSecret, time.Hour)
 	// The revocation lookup is cached for TokenCache.TTLMillis (default 30s) so
@@ -143,6 +152,7 @@ func run(configFile string) {
 		Backend:   rpcBackend,
 		Mail:      mailBackend,
 		MailOrgs:  backend.NewOrgRPCBackend(organizationsclient.NewOrganizations(socialConn)),
+		Feedback:  feedbackBackend,
 		Listeners: st,
 		Audit:     st,
 		Validator: validator,

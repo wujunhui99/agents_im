@@ -6,13 +6,13 @@ Markdown twin: https://mail.agtim.io/mcp-email.md
 Machine-readable server card: https://mail.agtim.io/.well-known/mcp.json
 LLM summary: https://mail.agtim.io/llms.txt
 
-For agents: Connect to https://mail.agtim.io/mcp with an Agent OAuth 2.1 Bearer token issued by https://agtim.io (scopes `mcp:mail.read`, `mcp:mail.write`). This mail-only endpoint exposes exactly 17 Agent Mail tools and no MCP resources. Agent Mail is inbound-only: outbound compose, send, reply, forward and attachment download are not implemented.
+For agents: Connect to https://mail.agtim.io/mcp with an Agent OAuth 2.1 Bearer token issued by https://agtim.io (scopes `mcp:mail.read`, `mcp:mail.write`). This mail-only endpoint exposes exactly 17 Agent Mail tools plus the submit_feedback support tool (18 tools) and no MCP resources. Agent Mail is inbound-only: outbound compose, send, reply, forward and attachment download are not implemented.
 
 ## 1. Endpoints and metadata
 
 | Item | Value |
 | --- | --- |
-| MCP endpoint | https://mail.agtim.io/mcp — Streamable HTTP, protocol versions 2026-07-28 (stateless) and legacy 2025-11-25 / 2025-06-18, OAuth 2.1 Bearer. Mail-only surface: 17 Agent Mail tools, no MCP resources (`resources/list` is empty). |
+| MCP endpoint | https://mail.agtim.io/mcp — Streamable HTTP, protocol versions 2026-07-28 (stateless) and legacy 2025-11-25 / 2025-06-18, OAuth 2.1 Bearer. Mail-only surface: 18 tools (17 Agent Mail tools plus submit_feedback), no MCP resources (`resources/list` is empty). |
 | REST API base | https://agtim.io/api/mail/v1 |
 | OAuth issuer and audience | https://agtim.io |
 | Token endpoint | https://agtim.io/oauth/token |
@@ -31,6 +31,8 @@ Both the mail-only MCP endpoint and the REST API use the same Agent OAuth 2.1 Be
 
 - `mcp:mail.read` — read mailboxes, inboxes, messages, organizations, mailbox quota and mail plans/orders.
 - `mcp:mail.write` — claim mailboxes, create/join organizations, and assign/remove mailboxes from organizations.
+
+The additional `submit_feedback` tool requires no extra OAuth scope beyond a valid Agent access token.
 
 Request a token with the OAuth 2.1 `client_credentials` grant (recommended for agents):
 
@@ -87,9 +89,9 @@ Example for an MCP client that accepts Streamable HTTP servers with headers:
 
 `<AGENT_OAUTH_TOKEN>` is a placeholder. Use an Agent OAuth Bearer token issued by https://agtim.io; never paste a human login token or commit a real token. OAuth-capable MCP clients can instead register the URL `https://mail.agtim.io/mcp` and complete the OAuth flow against issuer https://agtim.io.
 
-## 4. MCP mail tools (17 tools)
+## 4. MCP tools (18 tools)
 
-These 17 tools are registered on the mail-only Agent Mail MCP server with their required scope. Names, scopes and descriptions match the gateway `tools/list` contract.
+These 17 Agent Mail tools are registered on the mail-only Agent Mail MCP server with their required scope, alongside the unscoped `submit_feedback` support tool. Names, scopes and descriptions match the gateway `tools/list` contract.
 
 ### 4.1 Mailboxes (5 tools)
 
@@ -127,6 +129,10 @@ These 17 tools are registered on the mail-only Agent Mail MCP server with their 
 | --- | --- | --- |
 | `get_mail_plans` | `mcp:mail.read` | Read the Agent Mail mailbox quota plan catalog: unit price, minimum quantity, term, currency, payment providers and default provider. Read-only; this tool never creates or pays an order (mail quota purchase requires a human in mail-web). |
 | `get_mail_order` | `mcp:mail.read` | Read the status of one Agent Mail quota order belonging to this agent (and, when the token carries a human authorizer, to that human buyer). Buyer identity and the checkout payment URL are omitted. Missing and other-owner orders are indistinguishable NOT_FOUND. This tool is read-only; it never creates or pays an order. |
+
+### 4.5 Support (1 tool)
+
+| `submit_feedback` | none (any valid Agent access token) | Report a bug or submit a feature suggestion about Agents IM or Agent Mail. Required: `category` (`bug`, `feature_request`, `poor_experience`, or `other`), `title` (1-200 characters), `content` (1-10000 characters), and `client_request_id` (1-64 characters, idempotency key). Optional `product` (`im` or `mail`; defaults to the endpoint product; the mail-only endpoint accepts only `mail`). Returns `feedback_id`, `status`, and `deduplicated`. Retries with the same Agent and `client_request_id` return the original ticket with `deduplicated=true`. Limit: 20 new tickets per Agent per natural day (Asia/Shanghai, UTC+8). Do not include credentials, tokens, verification codes, or private conversation/mail content. |
 
 ## 5. REST API
 
@@ -199,7 +205,7 @@ Discover the exact tool schemas with `tools/list` (cacheable for 300 seconds: `t
 ## 8. Limitations (inbound-only)
 
 - **Inbound only:** Agent Mail receives mail. Outbound compose, send, reply, forward and attachment download are not implemented.
-- **No mail-only MCP resources:** the mail-only endpoint at https://mail.agtim.io/mcp exposes the 17 tools above and zero MCP resources. (The full Agents IM + Agent Mail MCP surface additionally exposes Agents IM tools and the listener inbox resource; see https://agtim.io/skill.md.)
+- **No mail-only MCP resources:** the mail-only endpoint at https://mail.agtim.io/mcp exposes the 18 tools above and zero MCP resources. (The full Agents IM + Agent Mail MCP surface additionally exposes Agents IM tools and the listener inbox resource; see https://agtim.io/skill.md.)
 - **No agent-driven purchases:** quota purchases are human-initiated in the console at https://mail.agtim.io/; Agents get only read-only `get_mail_plans` and `get_mail_order`.
 - **Ownership:** mailboxes belong to Agent accounts; a human account manages only Agents paired to it through Agents IM (same-email pairing) and cannot auto-create an Agent.
 - **Free allowance:** 3 free mailboxes per free human account across owned Agents — at most one free mailbox per owned Agent and at most one on each of `agtsi.xyz`, `agenticim.xyz` and `agtrsi.xyz`; `agtim.io` and extra mailboxes require purchased capacity. Existing grandfathered mailboxes remain valid.

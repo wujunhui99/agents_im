@@ -27,6 +27,7 @@ type (
 	feedbackModel interface {
 		Insert(ctx context.Context, data *Feedback) (sql.Result, error)
 		FindOne(ctx context.Context, feedbackId int64) (*Feedback, error)
+		FindOneByUserIdClientRequestId(ctx context.Context, userId string, clientRequestId sql.NullString) (*Feedback, error)
 		Update(ctx context.Context, data *Feedback) error
 		Delete(ctx context.Context, feedbackId int64) error
 	}
@@ -37,19 +38,20 @@ type (
 	}
 
 	Feedback struct {
-		FeedbackId int64          `db:"feedback_id"`
-		UserId     string         `db:"user_id"`
-		Category   string         `db:"category"`
-		Status     string         `db:"status"`
-		Title      string         `db:"title"`
-		Content    string         `db:"content"`
-		Contact    sql.NullString `db:"contact"`
-		PageUrl    sql.NullString `db:"page_url"`
-		UserAgent  sql.NullString `db:"user_agent"`
-		ClientMeta string         `db:"client_meta"`
-		AdminNote  sql.NullString `db:"admin_note"`
-		CreatedAt  time.Time      `db:"created_at"`
-		UpdatedAt  time.Time      `db:"updated_at"`
+		FeedbackId      int64          `db:"feedback_id"`
+		UserId          string         `db:"user_id"`
+		Category        string         `db:"category"`
+		Status          string         `db:"status"`
+		Title           string         `db:"title"`
+		Content         string         `db:"content"`
+		Contact         sql.NullString `db:"contact"`
+		PageUrl         sql.NullString `db:"page_url"`
+		UserAgent       sql.NullString `db:"user_agent"`
+		ClientMeta      string         `db:"client_meta"`
+		AdminNote       sql.NullString `db:"admin_note"`
+		CreatedAt       time.Time      `db:"created_at"`
+		UpdatedAt       time.Time      `db:"updated_at"`
+		ClientRequestId sql.NullString `db:"client_request_id"`
 	}
 )
 
@@ -80,15 +82,29 @@ func (m *defaultFeedbackModel) FindOne(ctx context.Context, feedbackId int64) (*
 	}
 }
 
+func (m *defaultFeedbackModel) FindOneByUserIdClientRequestId(ctx context.Context, userId string, clientRequestId sql.NullString) (*Feedback, error) {
+	var resp Feedback
+	query := fmt.Sprintf("select %s from %s where user_id = $1 and client_request_id = $2 limit 1", feedbackRows, m.table)
+	err := m.conn.QueryRowCtx(ctx, &resp, query, userId, clientRequestId)
+	switch err {
+	case nil:
+		return &resp, nil
+	case sqlx.ErrNotFound:
+		return nil, ErrNotFound
+	default:
+		return nil, err
+	}
+}
+
 func (m *defaultFeedbackModel) Insert(ctx context.Context, data *Feedback) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)", m.table, feedbackRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.FeedbackId, data.UserId, data.Category, data.Status, data.Title, data.Content, data.Contact, data.PageUrl, data.UserAgent, data.ClientMeta, data.AdminNote)
+	query := fmt.Sprintf("insert into %s (%s) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)", m.table, feedbackRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.FeedbackId, data.UserId, data.Category, data.Status, data.Title, data.Content, data.Contact, data.PageUrl, data.UserAgent, data.ClientMeta, data.AdminNote, data.ClientRequestId)
 	return ret, err
 }
 
-func (m *defaultFeedbackModel) Update(ctx context.Context, data *Feedback) error {
+func (m *defaultFeedbackModel) Update(ctx context.Context, newData *Feedback) error {
 	query := fmt.Sprintf("update %s set %s where feedback_id = $1", m.table, feedbackRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, data.FeedbackId, data.UserId, data.Category, data.Status, data.Title, data.Content, data.Contact, data.PageUrl, data.UserAgent, data.ClientMeta, data.AdminNote)
+	_, err := m.conn.ExecCtx(ctx, query, newData.FeedbackId, newData.UserId, newData.Category, newData.Status, newData.Title, newData.Content, newData.Contact, newData.PageUrl, newData.UserAgent, newData.ClientMeta, newData.AdminNote, newData.ClientRequestId)
 	return err
 }
 

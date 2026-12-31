@@ -496,6 +496,53 @@ describe('AdminConsole', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('反馈已更新');
   });
 
+  it('shows MCP provenance for agent-submitted feedback', async () => {
+    const user = userEvent.setup();
+    const adminApi = createAdminApi({
+      listFeedback: vi.fn(async () => ({
+        items: [
+          {
+            feedbackId: 'fb_mcp',
+            userId: 'agt_AAAAAAAAAAAAAAAAAAAAAA',
+            category: 'bug',
+            status: 'new',
+            title: 'MCP bug',
+            content: 'details',
+            createdAt: '2026-05-25T01:00:00Z',
+            updatedAt: '2026-05-25T01:00:00Z',
+          },
+        ],
+      })),
+      getFeedback: vi.fn(async () => ({
+        feedback: {
+          feedbackId: 'fb_mcp',
+          userId: 'agt_AAAAAAAAAAAAAAAAAAAAAA',
+          category: 'bug',
+          status: 'new',
+          title: 'MCP bug',
+          content: 'details',
+          clientMeta: {
+            source: 'mcp',
+            surface: 'mail',
+            product: 'mail',
+            trace_id: 'trace-123',
+          },
+          createdAt: '2026-05-25T01:00:00Z',
+          updatedAt: '2026-05-25T01:00:00Z',
+        },
+      })),
+    });
+
+    render(<AdminConsole adminApi={adminApi} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Feedback' }));
+    const feedbackTable = await screen.findByRole('table', { name: 'Feedback list' });
+    await user.click(within(feedbackTable).getByRole('button', { name: 'Open feedback fb_mcp' }));
+
+    expect(await screen.findByText('MCP · Agent Mail · mail endpoint')).toBeInTheDocument();
+    expect(screen.getByText('trace-123')).toBeInTheDocument();
+  });
+
   it('shows a polished empty feedback state without treating empty data as an error', async () => {
     const user = userEvent.setup();
     const adminApi = createAdminApi({

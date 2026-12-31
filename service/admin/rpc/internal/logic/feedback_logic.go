@@ -3,6 +3,8 @@ package logic
 import (
 	"context"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/model"
@@ -15,6 +17,17 @@ import (
 )
 
 const adminFeedbackIDMaxLen = 128
+
+// MCP feedback quota: at most 20 new feedback rows per Agent per natural day
+// in Asia/Shanghai (UTC+8, no DST). Deduplicated replays do not count.
+const mcpFeedbackDailyLimit = 20
+
+var feedbackQuotaLocation = time.FixedZone("Asia/Shanghai", 8*60*60)
+
+func mcpFeedbackDayStart(now time.Time) time.Time {
+	local := now.In(feedbackQuotaLocation)
+	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, feedbackQuotaLocation)
+}
 
 // ---- ListFeedback ----
 
@@ -162,30 +175,49 @@ func (l *CreateFeedbackLogic) CreateFeedback(in *admin.FeedbackCreateRequest) (*
 	if title == "" {
 		return nil, rpcerror.ToStatus(apperror.InvalidArgument("feedback title is required"))
 	}
+	if utf8.RuneCountInString(title) > 200 {
+		return nil, rpcerror.ToStatus(apperror.InvalidArgument("feedback title is too long"))
+	}
 	content := strings.TrimSpace(in.GetContent())
 	if content == "" {
 		return nil, rpcerror.ToStatus(apperror.InvalidArgument("feedback content is required"))
+	}
+	if utf8.RuneCountInString(content) > 10000 {
+		return nil, rpcerror.ToStatus(apperror.InvalidArgument("feedback content is too long"))
+	}
+	clientRequestID := strings.TrimSpace(in.GetClientRequestId())
+	if in.GetClientRequestId() != "" && clientRequestID == "" {
+		return nil, rpcerror.ToStatus(apperror.InvalidArgument("feedback client_request_id is invalid"))
+	}
+	if utf8.RuneCountInString(clientRequestID) > 64 {
+		return nil, rpcerror.ToStatus(apperror.InvalidArgument("feedback client_request_id is too long"))
 	}
 	var clientMeta map[string]any
 	if in.GetClientMeta() != nil {
 		clientMeta = in.GetClientMeta().AsMap()
 	}
-	created, err := l.svcCtx.Feedback.CreateFeedback(l.ctx, model.Feedback{
-		UserID:     userID,
-		Category:   category,
-		Status:     model.FeedbackStatusNew,
-		Title:      title,
-		Content:    content,
-		Contact:    strings.TrimSpace(in.GetContact()),
-		PageURL:    strings.TrimSpace(in.GetPageUrl()),
-		UserAgent:  strings.TrimSpace(in.GetUserAgent()),
-		ClientMeta: clientMeta,
-	})
+	quota := feedbackstore.Quota{}
+	if clientRequestID != "" {
+		quota = feedbackstore.Quota{Max: mcpFeedbackDailyLimit, Since: mcpFeedbackDayStart(time.Now())}
+	}
+	created, deduplicated, err := l.svcCtx.Feedback.CreateFeedbackIdempotent(l.ctx, model.Feedback{
+		UserID:          userID,
+		Category:        category,
+		Status:          model.FeedbackStatusNew,
+		Title:           title,
+		Content:         content,
+		Contact:         strings.TrimSpace(in.GetContact()),
+		PageURL:         strings.TrimSpace(in.GetPageUrl()),
+		UserAgent:       strings.TrimSpace(in.GetUserAgent()),
+		ClientMeta:      clientMeta,
+		ClientRequestID: clientRequestID,
+	}, quota)
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
 	return &admin.FeedbackCreateResponse{
-		FeedbackId: created.FeedbackID,
-		Status:     string(created.Status),
+		FeedbackId:   created.FeedbackID,
+		Status:       string(created.Status),
+		Deduplicated: deduplicated,
 	}, nil
 }

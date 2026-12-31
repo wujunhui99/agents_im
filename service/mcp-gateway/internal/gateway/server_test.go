@@ -239,12 +239,13 @@ func (r revocationFake) IsAccessTokenActive(context.Context, string) (bool, erro
 }
 
 type testEnv struct {
-	handler http.Handler
-	tokens  *token.HMACTokenManager
-	backend *fakeBackend
-	mail    *fakeMailBackend
-	orgs    *fakeOrgBackend
-	audit   *fakeAudit
+	handler  http.Handler
+	tokens   *token.HMACTokenManager
+	backend  *fakeBackend
+	mail     *fakeMailBackend
+	orgs     *fakeOrgBackend
+	feedback *fakeFeedbackBackend
+	audit    *fakeAudit
 }
 
 func newTestEnv(t *testing.T, opts ...func(*config.Config)) *testEnv {
@@ -268,6 +269,7 @@ func newTestEnv(t *testing.T, opts ...func(*config.Config)) *testEnv {
 	}}}
 	mail := &fakeMailBackend{}
 	orgs := &fakeOrgBackend{}
+	feedback := &fakeFeedbackBackend{}
 	audit := &fakeAudit{}
 	tokens := token.NewHMACTokenManager(cfg.TokenAuth.AccessSecret, time.Hour)
 	validator := auth.New(tokens, cfg.PublicURL, cfg.IssuerURL, cfg.PublicURL+"/.well-known/oauth-protected-resource", revocationFake{active: true})
@@ -276,11 +278,12 @@ func newTestEnv(t *testing.T, opts ...func(*config.Config)) *testEnv {
 		Backend:   be,
 		Mail:      mail,
 		MailOrgs:  orgs,
+		Feedback:  feedback,
 		Audit:     audit,
 		Validator: validator,
 		Logger:    log.New(io.Discard, "", 0),
 	})
-	return &testEnv{handler: srv.Handler(), tokens: tokens, backend: be, mail: mail, orgs: orgs, audit: audit}
+	return &testEnv{handler: srv.Handler(), tokens: tokens, backend: be, mail: mail, orgs: orgs, feedback: feedback, audit: audit}
 }
 
 func (e *testEnv) accessToken(t *testing.T, scopes string) string {

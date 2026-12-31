@@ -42,6 +42,7 @@ var mailOnlyToolNames = []string{
 	"read_email",
 	"read_organization_email",
 	"remove_mailbox_organization",
+	"submit_feedback",
 }
 
 func newSurfacesTestEnv(t *testing.T, mailOnlyHosts ...string) *testEnv {
@@ -63,6 +64,7 @@ func newSurfacesTestEnv(t *testing.T, mailOnlyHosts ...string) *testEnv {
 	}}}
 	mail := &fakeMailBackend{}
 	orgs := &fakeOrgBackend{}
+	feedback := &fakeFeedbackBackend{}
 	audit := &fakeAudit{}
 	tokens := token.NewHMACTokenManager(cfg.TokenAuth.AccessSecret, time.Hour)
 	validator := auth.New(tokens, cfg.PublicURL, cfg.IssuerURL, cfg.PublicURL+"/.well-known/oauth-protected-resource", revocationFake{active: true})
@@ -71,11 +73,12 @@ func newSurfacesTestEnv(t *testing.T, mailOnlyHosts ...string) *testEnv {
 		Backend:   be,
 		Mail:      mail,
 		MailOrgs:  orgs,
+		Feedback:  feedback,
 		Audit:     audit,
 		Validator: validator,
 		Logger:    log.New(io.Discard, "", 0),
 	})
-	return &testEnv{handler: srv.Handler(), tokens: tokens, backend: be, mail: mail, orgs: orgs, audit: audit}
+	return &testEnv{handler: srv.Handler(), tokens: tokens, backend: be, mail: mail, orgs: orgs, feedback: feedback, audit: audit}
 }
 
 // mcpCallWithHost posts one JSON-RPC request to /mcp with an explicit Host and

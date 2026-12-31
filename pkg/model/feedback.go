@@ -33,8 +33,11 @@ type Feedback struct {
 	UserAgent  string
 	ClientMeta map[string]any
 	AdminNote  string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	// ClientRequestID is the client-generated idempotency key used by the MCP
+	// submit_feedback tool. Empty for human web submissions.
+	ClientRequestID string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 func NormalizeFeedbackCategory(value string) (FeedbackCategory, bool) {

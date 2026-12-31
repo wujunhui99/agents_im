@@ -37,6 +37,7 @@ type Server struct {
 	backend  backend.Backend
 	mail     backend.MailBackend
 	mailOrgs backend.OrgBackend
+	feedback backend.FeedbackBackend
 	audit    AuditRecorder
 	limiter  *ratelimit.Limiter
 	auth     *auth.Validator
@@ -50,6 +51,7 @@ type Server struct {
 	mcpServer *mcp.Server
 	listeners ListenerStore
 	hub       *InboxHub
+	mailOnly  bool
 }
 
 // AuditRecorder persists one tools/call row. *store.Postgres implements it.
@@ -66,7 +68,10 @@ type Options struct {
 	Mail backend.MailBackend
 	// MailOrgs is the organizations domain port used by the mail/org tools;
 	// nil makes organization-backed tools fail explicitly at call time.
-	MailOrgs  backend.OrgBackend
+	MailOrgs backend.OrgBackend
+	// Feedback is the admin-rpc feedback writer used by submit_feedback. It is
+	// optional; when nil the tool fails explicitly instead of reporting success.
+	Feedback  backend.FeedbackBackend
 	Listeners ListenerStore
 	Audit     AuditRecorder
 	Validator *auth.Validator
@@ -95,17 +100,19 @@ func New(opts Options) *Server {
 		backend:   opts.Backend,
 		mail:      opts.Mail,
 		mailOrgs:  opts.MailOrgs,
+		feedback:  opts.Feedback,
 		audit:     opts.Audit,
 		limiter:   limiter,
 		auth:      opts.Validator,
 		logger:    logger,
 		toolSpecs: make(map[string]toolSpec),
 		listeners: opts.Listeners,
+		mailOnly:  opts.MailOnly,
 	}
 	serverOptions := &mcp.ServerOptions{
 		Instructions: "Stateless MCP 2026-07-28 endpoint for agents_im agents. " +
 			"Every request is authenticated with an OAuth 2.1 agent access token; " +
-			"tools are scoped per tool and audited.",
+			"tools require their declared OAuth scopes where applicable and are audited.",
 		// Only the stateless 2026-07-28 protocol. Older initialize-based
 		// versions are rejected by the SDK before any tool runs.
 		// New stateless revision plus the legacy initialize-handshake revisions
@@ -141,6 +148,7 @@ func New(opts Options) *Server {
 		s.hub = newInboxHub(s.mcpServer, logger)
 		s.registerResources()
 	}
+	s.registerSupportTools()
 	return s
 }
 
@@ -306,9 +314,12 @@ func addTool[In, Out any](s *Server, spec toolSpec, handler func(context.Context
 			DestructiveHint: &destructive,
 			OpenWorldHint:   &openWorld,
 		},
-		// Scope is not an MCP annotation; expose it in _meta so a client can
-		// pre-check its token before calling.
-		Meta: mcp.Meta{"agents_im/scope": spec.Scope},
+	}
+	// Scope is not an MCP annotation; expose it in _meta so a client can
+	// pre-check its token before calling. A tool with no required scope (the
+	// authenticated-agent-only submit_feedback) omits the key entirely.
+	if spec.Scope != "" {
+		tool.Meta = mcp.Meta{"agents_im/scope": spec.Scope}
 	}
 	if outputSchema, err := jsonschema.ForType(reflect.TypeFor[Out](), nil); err == nil {
 		tool.OutputSchema = outputSchema
@@ -351,7 +362,7 @@ func addTool[In, Out any](s *Server, spec toolSpec, handler func(context.Context
 				return toolErrorResult(ctx, apperror.InvalidArgument("arguments must be a JSON object")), nil
 			}
 		}
-		output, err := handler(ctx, in, session)
+		output, err := handler(contextWithMCPProtocolVersion(ctx, req), in, session)
 		if err != nil {
 			status = store.StatusError
 			errorCode = errorCodeOf(err)
