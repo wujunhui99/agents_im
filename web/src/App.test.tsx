@@ -7,7 +7,7 @@ import App from './App';
 import type { UserProfile, UserProfilePatch } from './api/user';
 import type { WebSocketFactory, WebSocketLike } from './api/websocketClient';
 import { AUTH_STORAGE_KEY, type AuthSession } from './auth/session';
-import { navigateBackAfterLogin } from './auth/returnTo';
+import { PENDING_LOGIN_RETURN_KEY, navigateBackAfterLogin } from './auth/returnTo';
 import { I18nProvider, setLocale } from './i18n';
 
 vi.mock('./auth/returnTo', async (importOriginal) => {
@@ -172,6 +172,7 @@ describe('Auth flow', () => {
 
   beforeEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
     fetchMock.mockReset();
     vi.mocked(navigateBackAfterLogin).mockReset();
     vi.stubGlobal('fetch', fetchMock);
@@ -180,6 +181,7 @@ describe('Auth flow', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     localStorage.clear();
+    sessionStorage.clear();
     removeInstalledStyles();
     resetTestLocation();
   });
@@ -293,6 +295,34 @@ describe('Auth flow', () => {
     expect(JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) ?? '{}')).toMatchObject({
       token: 'login-token',
     });
+  });
+
+  it('returns an already signed-in browser from /login to the OAuth authorize page', async () => {
+    const authorize = 'https://agtim.io/oauth/authorize?client_id=mcp_1&state=s1';
+    setTestLocation(`https://agtim.io/login?return_to=${encodeURIComponent(authorize)}`);
+    storeSession();
+    vi.mocked(navigateBackAfterLogin).mockReturnValue('/oauth/authorize?client_id=mcp_1&state=s1');
+
+    render(<App />);
+
+    await waitFor(() => expect(navigateBackAfterLogin).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('tab', { name: /消息/i })).not.toBeInTheDocument();
+  });
+
+  it('remembers the OAuth authorize target before starting Google/GitHub login', async () => {
+    const user = userEvent.setup();
+    const authorize = 'https://agtim.io/oauth/authorize?client_id=mcp_1&state=s1';
+    setTestLocation(`https://agtim.io/login?return_to=${encodeURIComponent(authorize)}`);
+
+    render(<App />);
+
+    const google = screen.getByRole('link', { name: '使用 Google 登录' });
+    expect(google).toHaveAttribute('href', '/auth/google/start');
+    google.addEventListener('click', (event) => event.preventDefault());
+    await user.click(google);
+    expect(sessionStorage.getItem(PENDING_LOGIN_RETURN_KEY)).toBe(
+      '/oauth/authorize?client_id=mcp_1&state=s1',
+    );
   });
 
   it('shows a uniform login error without probing whether the email exists', async () => {

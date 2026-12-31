@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { ApiError } from '../api/client';
+import { navigateBackAfterLogin } from '../auth/returnTo';
 import { Avatar } from '../components/ui/Avatar';
 import { useI18n } from '../i18n';
 
@@ -66,6 +67,9 @@ export function OAuthCompletePage({ providerName, completeLogin, errorMessages }
 
     completeLogin(code)
       .then(() => {
+        if (navigateBackAfterLogin()) {
+          return;
+        }
         window.history.replaceState({}, '', '/');
       })
       .catch((caughtError) => {

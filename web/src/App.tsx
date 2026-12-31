@@ -13,7 +13,7 @@ import {
 import { Contact, MessageCircle, ShieldCheck, UserRound } from 'lucide-react';
 import { AuthProvider, KICKED_SESSION_MESSAGE, useAuth } from './auth/AuthContext';
 import { PasskeyLoginPrompt } from './components/PasskeyLoginPrompt';
-import { navigateBackAfterLogin } from './auth/returnTo';
+import { loginReturnTo, navigateBackAfterLogin, rememberLoginReturnTo } from './auth/returnTo';
 import type { AuthUser } from './auth/session';
 import { createAdminApi } from './api/admin';
 import { createAgentMessageApi, createMailApi, createPairedAgentApi } from './api/agents';
@@ -120,6 +120,21 @@ function AuthGate(props: AppProps) {
     [handleAuthFailure, session?.token],
   );
   const adminMailApi = useMemo(() => createMailApi(adminMailApiClient), [adminMailApiClient]);
+  const onLoginRoute = normalizePath(window.location.pathname) === '/login';
+  const loginReturnTarget = onLoginRoute ? loginReturnTo() : null;
+
+  // A browser that already has a session (localStorage or shared SSO cookie)
+  // must still return to the OAuth authorize page instead of rendering the
+  // authenticated home screen on the /login URL.
+  useEffect(() => {
+    if (session && loginReturnTarget) {
+      navigateBackAfterLogin();
+    }
+  }, [session, loginReturnTarget]);
+
+  if (session && loginReturnTarget) {
+    return <RouteFallback />;
+  }
 
   if (isAdminRoute()) {
     if (!session || session.user.accountType !== 'admin') {
@@ -759,9 +774,6 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
     setPasskeyBusy(true);
     try {
       await loginWithPasskey();
-      if (navigateBackAfterLogin()) {
-        return;
-      }
     } catch (caughtError) {
       setError(isPasskeyCancelled(caughtError) ? t('auth.passkey.cancelled') : t('auth.passkey.failed'));
     } finally {
@@ -829,15 +841,16 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
         });
       } else {
         await loginWithEmailCode(email.trim(), emailVerificationCode.trim());
-        if (navigateBackAfterLogin()) {
-          return;
-        }
       }
     } catch (caughtError) {
       setError(translateError(caughtError, 'auth.error.requestFailed', 'auth'));
     } finally {
       setSubmitting(false);
     }
+  }
+
+  function handleSocialLogin() {
+    rememberLoginReturnTo();
   }
 
   function switchMode(nextMode: AuthMode) {
@@ -1067,11 +1080,13 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
             href={adminMode ? adminOAuthStartHref('google') : '/auth/google/start'}
             label={t('auth.oauth.google')}
             provider="google"
+            onClick={handleSocialLogin}
           />
           <OAuthButton
             href={adminMode ? adminOAuthStartHref('github') : '/auth/github/start'}
             label={t('auth.oauth.github')}
             provider="github"
+            onClick={handleSocialLogin}
           />
         </div>
 

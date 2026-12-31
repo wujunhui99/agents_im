@@ -4,6 +4,12 @@ import { AuthProvider } from '../auth/AuthContext';
 import { AUTH_STORAGE_KEY, readStoredSession } from '../auth/session';
 import { GoogleCompletePage, googleLoginErrorMessage } from './GoogleCompletePage';
 
+const returnToMocks = vi.hoisted(() => ({ navigateBackAfterLogin: vi.fn() }));
+vi.mock('../auth/returnTo', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../auth/returnTo')>();
+  return { ...actual, navigateBackAfterLogin: returnToMocks.navigateBackAfterLogin };
+});
+
 // The callback issues a 256-bit base64url one-time code (43 characters today).
 const VALID_CODE = 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0UvW';
 
@@ -25,6 +31,7 @@ function renderPage() {
 
 beforeEach(() => {
   localStorage.removeItem(AUTH_STORAGE_KEY);
+  returnToMocks.navigateBackAfterLogin.mockReset();
   window.history.replaceState({}, '', '/auth/google/complete');
 });
 
@@ -73,6 +80,31 @@ describe('GoogleCompletePage', () => {
       expect(String(input)).not.toContain('agtim.xyz');
     }
     await waitFor(() => expect(window.location.pathname).toBe('/'));
+  });
+
+  it('returns to the OAuth authorize target after a login started by /oauth/authorize', async () => {
+    returnToMocks.navigateBackAfterLogin.mockReturnValue('/oauth/authorize?client_id=mcp_1&state=s1');
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      jsonResponse({
+        code: 'OK',
+        message: 'ok',
+        data: {
+          user_id: 'hum_AAAAAAAAAAAAAAAAAAAAAA',
+          email: 'alice@example.com',
+          display_name: 'Alice',
+          account_type: 'user',
+          token: 'google-token',
+          expires_at: '2026-04-30T12:00:00Z',
+        },
+      }),
+    );
+    vi.stubGlobal('fetch', fetcher);
+    window.history.replaceState({}, '', `/auth/google/complete?code=${VALID_CODE}`);
+
+    renderPage();
+
+    await waitFor(() => expect(returnToMocks.navigateBackAfterLogin).toHaveBeenCalledTimes(1));
+    expect(readStoredSession()?.token).toBe('google-token');
   });
 
   it('shows a readable error from the callback without calling the exchange endpoint', async () => {
