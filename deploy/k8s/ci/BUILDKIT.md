@@ -24,7 +24,11 @@ ci namespace
   不会删除缓存；只有显式删除 PVC 才会清空。
 - daemon 单副本、单 OCI worker；Woodpecker agent 当前配置
   `WOODPECKER_MAX_WORKFLOWS=2`（最多并发 2 个 workflow）。节点只有 3.6 GiB
-  内存，内存 request 紧张时第二个 workflow Pod 可能保持 Pending。
+  内存；`build` / `push` step 只是连接 daemon 的 `buildctl` 薄客户端，
+  因此每个 step Pod 只请求 `memory: 32Mi`（limit 仍为 512Mi），两个并发
+  workflow 共请求 64Mi。此前 128Mi 的 request 在节点仅剩约 80Mi request
+  余量时会让 step Pod 一直 Pending，并占用 agent workflow 槽位导致整个队列
+  卡住。
 - `buildkitd.toml` 的 `max-parallelism = 1` 保留，用来限制 BuildKit 并行
   exec slot，避免 step 级内存峰值。
 
