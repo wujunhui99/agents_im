@@ -30,6 +30,20 @@ RPC:
     Sampler: 1.0
     Batcher: otlpgrpc
 
+# Explicit loopback gRPC clients for the auth/user HTTP BFF hosted in this
+# process. Validate()/Normalize() also derive these from RPC.ListenOn.
+BFF:
+  AuthRPC:
+    Endpoints:
+      - 127.0.0.1:9090
+    NonBlock: true
+    Timeout: 5000
+  UserRPC:
+    Endpoints:
+      - 127.0.0.1:9090
+    NonBlock: true
+    Timeout: 5000
+
 HTTP:
   Host: 0.0.0.0
   Port: 8089

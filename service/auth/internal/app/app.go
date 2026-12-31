@@ -82,7 +82,7 @@ func LoadConfig(path string) (rootconfig.Config, error) {
 		return c, fmt.Errorf("load auth config: %w", err)
 	}
 	c = c.Normalize()
-	if err := c.Validate(); err != nil {
+	if err := c.ValidateNormalized(); err != nil {
 		return c, fmt.Errorf("auth config: %w", err)
 	}
 	return c, nil
@@ -92,7 +92,7 @@ func LoadConfig(path string) (rootconfig.Config, error) {
 // call Start to begin serving.
 func New(c rootconfig.Config) (*App, error) {
 	c = c.Normalize()
-	if err := c.Validate(); err != nil {
+	if err := c.ValidateNormalized(); err != nil {
 		return nil, err
 	}
 	if err := gatewayauth.ValidateSessionCookieConfig(); err != nil {

@@ -205,8 +205,12 @@ func (c Config) Normalize() Config {
 	return c
 }
 
-// Validate rejects configurations that cannot be served safely.
-func (c Config) Validate() error {
+// ValidateNormalized rejects configurations that cannot be served safely.
+// It is deliberately not named Validate: go-zero calls a Validate method from
+// conf.Load before LoadConfig can run Normalize, which would reject valid
+// configs that rely on Normalize defaults (for example the BFF loopback
+// clients or the default RPC listen address).
+func (c Config) ValidateNormalized() error {
 	if _, err := appconfig.ResolveAgentOwnerFreeQuota(c.AgentOwnerFreeQuota); err != nil {
 		return err
 	}

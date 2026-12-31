@@ -20,7 +20,7 @@ func TestLoadShippedMergedConfig(t *testing.T) {
 		t.Fatalf("load config: %v", err)
 	}
 	c = c.Normalize()
-	if err := c.Validate(); err != nil {
+	if err := c.ValidateNormalized(); err != nil {
 		t.Fatalf("validate config: %v", err)
 	}
 	if c.Name != "auth" {
@@ -90,7 +90,7 @@ func TestLoadShippedConfigEnablesSocialFromEnv(t *testing.T) {
 		t.Fatalf("load config: %v", err)
 	}
 	c = c.Normalize()
-	if err := c.Validate(); err != nil {
+	if err := c.ValidateNormalized(); err != nil {
 		t.Fatalf("validate config: %v", err)
 	}
 	if !c.HTTP.Google.Enabled() || !c.HTTP.GitHub.Enabled() {
@@ -141,7 +141,7 @@ func TestNormalizeDefaultsAndValidate(t *testing.T) {
 	if c.HTTP.GitHub.RedirectURL != "https://agtim.io/c/auth/github/complete" || c.HTTP.GitHub.CompleteURL != "https://agtim.io/c/auth/github/complete" {
 		t.Fatalf("GitHub defaults = %+v", c.HTTP.GitHub)
 	}
-	if err := c.Validate(); err == nil {
+	if err := c.ValidateNormalized(); err == nil {
 		t.Fatal("empty datasource/resource must be rejected")
 	}
 
@@ -150,7 +150,7 @@ func TestNormalizeDefaultsAndValidate(t *testing.T) {
 	c.HTTP.IssuerURL = "https://issuer.example/"
 	c.HTTP.ResourceURL = "https://mcp.example/"
 	c = c.Normalize()
-	if err := c.Validate(); err != nil {
+	if err := c.ValidateNormalized(); err != nil {
 		t.Fatalf("valid config rejected: %v", err)
 	}
 	if c.HTTP.IssuerURL != "https://issuer.example" || c.HTTP.ResourceURL != "https://mcp.example" {
@@ -158,7 +158,7 @@ func TestNormalizeDefaultsAndValidate(t *testing.T) {
 	}
 
 	c.ResourceRPC.Endpoints = nil
-	if err := c.Validate(); err == nil {
+	if err := c.ValidateNormalized(); err == nil {
 		t.Fatal("missing ResourceRPC must be rejected")
 	}
 }
@@ -174,7 +174,7 @@ func TestBFFLoopbackDefaultsAndOverrides(t *testing.T) {
 		},
 	}
 	c := base.Normalize()
-	if err := c.Validate(); err != nil {
+	if err := c.ValidateNormalized(); err != nil {
 		t.Fatalf("normalized config rejected: %v", err)
 	}
 	for name, rpc := range map[string]zrpc.RpcClientConf{"BFF.AuthRPC": c.BFF.AuthRPC, "BFF.UserRPC": c.BFF.UserRPC} {
@@ -202,33 +202,33 @@ func TestValidateRequiresSharedFields(t *testing.T) {
 	base.ResourceRPC.Endpoints = []string{"resource-rpc:9096"}
 	base.HTTP.IssuerURL = "https://issuer.example"
 	base.HTTP.ResourceURL = "https://mcp.example"
-	if err := base.Validate(); err != nil {
+	if err := base.ValidateNormalized(); err != nil {
 		t.Fatalf("base valid config rejected: %v", err)
 	}
 	noIssuer := base
 	noIssuer.HTTP.IssuerURL = ""
-	if err := noIssuer.Validate(); err == nil {
+	if err := noIssuer.ValidateNormalized(); err == nil {
 		t.Fatal("missing IssuerURL must be rejected")
 	}
 	noResource := base
 	noResource.HTTP.ResourceURL = ""
-	if err := noResource.Validate(); err == nil {
+	if err := noResource.ValidateNormalized(); err == nil {
 		t.Fatal("missing ResourceURL must be rejected")
 	}
 	noSecret := base
 	noSecret.TokenAuth.AccessSecret = ""
-	if err := noSecret.Validate(); err == nil {
+	if err := noSecret.ValidateNormalized(); err == nil {
 		t.Fatal("missing TokenAuth.AccessSecret must be rejected")
 	}
 
 	withGoogle := base
 	withGoogle.HTTP.Google.ClientID = "id"
 	withGoogle.HTTP.Google.ClientSecret = "secret"
-	if err := withGoogle.Validate(); err == nil {
+	if err := withGoogle.ValidateNormalized(); err == nil {
 		t.Fatal("social login without SessionRedis must be rejected")
 	}
 	withGoogle.SessionRedis.Addr = "redis:6379"
-	if err := withGoogle.Validate(); err != nil {
+	if err := withGoogle.ValidateNormalized(); err != nil {
 		t.Fatalf("social login config without UserRPC rejected: %v", err)
 	}
 }
@@ -248,7 +248,7 @@ func TestAgentOwnerFreeQuotaEnvOverride(t *testing.T) {
 	}
 	t.Setenv("AGENT_OWNER_FREE_QUOTA", "bogus")
 	c = c.Normalize()
-	if err := c.Validate(); err == nil {
+	if err := c.ValidateNormalized(); err == nil {
 		t.Fatal("invalid AGENT_OWNER_FREE_QUOTA must fail validation")
 	}
 }
