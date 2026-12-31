@@ -53,6 +53,10 @@
     {
       "name": "mailpay",
       "package": "./service/mailpay"
+    },
+    {
+      "name": "subscription",
+      "package": "./service/subscription"
     }
   ]
 }

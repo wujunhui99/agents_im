@@ -92,7 +92,7 @@ Ingress 路由要点（issue #719、#743）：
 `ingress-mail-mcp.yaml`；下列内容只作排查入口概览。
 
 - 所有公网 HTTP 入口必须永久跳转到 HTTPS，并对浏览器响应 HSTS。浏览器 WebSocket 使用 query token，禁止让用户页面停留在 `http://agtim.io` 后生成明文 `ws://agtim.io/ws?token=[REDACTED]`。
-- `agtim.io`：`/` -> `web`；`/ws` -> `msg-gateway`；`/mcp`、`/api/mail/v1`、`/.well-known/oauth-protected-resource` -> `mcp-gateway`；`/internal/inbound` -> `mailbox`；`/oauth`、`/.well-known/oauth-authorization-server`、`/auth/{google,github}/*` -> `oauth`；其余 `/auth`、`/me`、`/users`、`/friends`、`/groups`、`/messages`、`/conversations`、`/organizations`、`/media`、`/admin/*`、`/healthz`、`/readyz`、`/features` -> `api-gateway`；`/credit` -> `credit`。
+- `agtim.io`：`/` -> `web`；`/ws` -> `msg-gateway`；`/mcp`、`/api/mail/v1`、`/.well-known/oauth-protected-resource` -> `mcp-gateway`；`/internal/inbound` -> `mailbox`；`/oauth`、`/.well-known/oauth-authorization-server`、`/auth/{google,github}/*` -> `oauth`；`/me/credit`、`/me/subscription` -> `web`（main-web SPA 页面）；其余 `/auth`、`/me`、`/users`、`/friends`、`/groups`、`/messages`、`/conversations`、`/organizations`、`/media`、`/admin/*`、`/healthz`、`/readyz`、`/features` -> `api-gateway`；`/credit` -> `credit`。
 - `console.agtim.io`（管理员后台）：复用 `ingress-agtim.yaml` 中 `agtim.io` 的完整 web 路由集（SPA、`/auth/*`、OAuth、`/admin/*`、`/ws` 等），TLS 为 `console-agtim-io-tls`；`/api` 走 `api-host-prod.yaml` 的 `strip-api`，OAuth `return_to` allowlist 包含 `https://console.agtim.io`。
 - `agtim.io/api`（`strip-api` 中间件）-> `api-gateway`；`/api/credit` -> `credit`；`/payment-api` -> `payment-bff`。
 - `console.agtim.io/api`（`strip-api` 中间件）-> `api-gateway`；`/api/credit` -> `credit`。
@@ -121,6 +121,16 @@ postgres ClusterIP + `--network host`），再调用 `deploy-k3s.sh` 且传入 `
 - 迁移脚本读取 k3s `agents-im-secrets` 中的数据库连接信息，但日志不得输出连接串。
 - `scripts/migrate-postgres.sh` 通过 `schema_migrations` 跳过已应用版本。
 
+## Subscriptions（issue #767）
+
+- Deployment/Service `subscription`（ClusterIP，:8792，仅集群内访问；镜像由 `.woodpecker/subscription.yaml` 以 `SERVICE=subscription` 构建，仅 main push/manual 部署）。
+- 非密钥配置在 `deploy/k8s/configmap.yaml`：`SUBSCRIPTION_PUBLIC_BASE_URL`、`IDENTITY_INTERNAL_URL`、`MAILBOX_URL`、`SUBSCRIPTION_RECONCILE_INTERVAL`、`CREEM_API_BASE_URL`、`CREEM_ENV`、`SUBSCRIPTION_PRODUCT_{STARTER,PLUS,PRO,MAX}`。商品 ID 是占位符，部署前须在服务器上替换为 Creem `Agent IM` 店铺的真实 recurring/monthly 商品 ID。
+- Secret `subscription-prod`（必需，非 optional）：`CREEM_API_KEY`、`CREEM_WEBHOOK_SECRET`；缺失时 Pod 无法启动。示例见 `deploy/k8s/secrets.example.yaml`。
+- `agents-im-secrets` 新增/复用共享 key：`IDENTITY_INTERNAL_TOKEN`（oauth + subscription）、`SUBSCRIPTION_INTERNAL_TOKEN`（api-gateway + subscription）、`MAILBOX_GRANT_TOKEN`（mailbox/mailpay + subscription）。subscription Deployment 用显式 `secretKeyRef` 读取这三个 key 和 `DATABASE_URL`；api-gateway/oauth 也显式引用各自 token key，缺 key 时 Pod 启动失败。
+- 外部入口：API 为 `https://agtim.io/api/subscription/*`（`strip-api` 去掉 `/api` 后由 api-gateway 路由表处理）；Creem webhook 为 `https://agtim.io/api/subscription/webhook/creem`，由 api-gateway 透传 raw body 与 `creem-signature` 到 subscription `/webhook/creem`。`deploy/k8s/routes.yaml` 与 `deploy/k8s/etc/routes.yaml` 必须保持一致。
+- SPA 页面 `/me/subscription` 与 `/me/credit` 一样在 `ingress-agtim.yaml` 显式指向 `web`；`/pricing.html` 等静态页走 `/` catch-all 到 `web`。
+- 迁移 `054_subscription.sql`、`055_agent_plan_entitlements.sql`、`056_mailbox_owner_plan.sql` 由 migration workflow 在 main 自动应用。
+
 ## Operations
 
 优先使用只读检查：
@@ -138,7 +148,8 @@ CI 绿不等于 runtime 绿。影响线上行为的变更合入后，至少核�
 ## Zero-downtime rollout（issue #704）
 
 所有业务 Deployment（`identity-rpc`、`social-rpc`、`msg-rpc`、`api-gateway`、`msg-gateway`、
-`oauth`、`admin-rpc`、`resource-rpc`、`credit`、`mcp-gateway`、`web`）统一使用：
+`oauth`、`admin-rpc`、`resource-rpc`、`credit`、`mcp-gateway`、`mailbox`、`mailpay`、
+`subscription`、`web`）统一使用：
 
 ```yaml
 strategy:
