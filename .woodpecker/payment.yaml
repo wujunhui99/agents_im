@@ -2,8 +2,19 @@ when:
   - event: push
     path:
       include:
-        - "payment/**"
-        - "deploy/k8s/payment.yaml"
+        - "service/payment/**"
+        - "service/credit/**"
+        - "pkg/**"
+        - "go.mod"
+        - "go.sum"
+        - "Dockerfile"
+        - "deploy/k8s/deployments.yaml"
+        - "deploy/k8s/uat.yaml"
+        - "deploy/k8s/services.yaml"
+        - "deploy/k8s/etc/**"
+        - "db/migrations/**"
+        - "scripts/migrate-postgres.sh"
+        - "scripts/services.json"
 
 skip_clone: true
 steps:
@@ -31,15 +42,15 @@ steps:
       - |
         DOCKER_CONFIG=/tmp/.docker buildctl --addr "$BUILDKIT_HOST" build \
           --frontend dockerfile.v0 \
-          --local context="$CI_WORKSPACE/payment" \
-          --local dockerfile="$CI_WORKSPACE/payment" \
+          --local context="$CI_WORKSPACE" \
+          --local dockerfile="$CI_WORKSPACE" \
           --opt filename=Dockerfile \
-          --output "type=image,name=$ZOT_REGISTRY/agents-im/payment-bff:$CI_COMMIT_SHA,push=true,registry.insecure=true,oci-mediatypes=true"
+          --opt target=backend \
+          --opt build-arg:SERVICE=payment \
+          --output "type=image,name=$ZOT_REGISTRY/agents-im/payment:$CI_COMMIT_SHA,push=true,registry.insecure=true,oci-mediatypes=true"
     backend_options:
       kubernetes:
         resources:
-          # buildctl is a thin client; the daemon does the build work and
-          # has its own 1.5 CPU / 1.5 GiB limits.
           requests:
             cpu: 100m
             memory: 128Mi
@@ -53,8 +64,8 @@ steps:
         from_secret: kubeconfig
     commands:
       - printf '%s' "$KUBECONFIG_B64" | base64 -d > /tmp/kubeconfig
-      - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im set image deploy/payment-bff payment-bff=127.0.0.1:30500/agents-im/payment-bff:$CI_COMMIT_SHA
-      - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im rollout status deploy/payment-bff --timeout=180s
+      - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im set image deploy/payment payment=127.0.0.1:30500/agents-im/payment:$CI_COMMIT_SHA
+      - kubectl --kubeconfig=/tmp/kubeconfig -n agents-im rollout status deploy/payment --timeout=180s
     when:
       - event: [push, manual]
         branch: [main]

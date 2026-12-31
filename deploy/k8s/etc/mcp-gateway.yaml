@@ -54,7 +54,7 @@ Mailbox:
 # Read-only mailpay billing adapter (plans catalog + order status only;
 # Agents never create or pay orders through MCP).
 Mailpay:
-  BaseURL: http://mailpay:8790
+  BaseURL: http://payment:8788
   InternalToken: ${MAILPAY_INTERNAL_TOKEN}
   TimeoutMs: 10000
 

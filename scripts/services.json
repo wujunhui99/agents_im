@@ -51,12 +51,8 @@
       "package": "./service/mailbox"
     },
     {
-      "name": "mailpay",
-      "package": "./service/mailpay"
-    },
-    {
-      "name": "subscription",
-      "package": "./service/subscription"
+      "name": "payment",
+      "package": "./service/payment"
     }
   ]
 }

@@ -79,7 +79,7 @@ data:
   # IDENTITY_INTERNAL_TOKEN / SUBSCRIPTION_INTERNAL_TOKEN / MAILBOX_GRANT_TOKEN
   # keys live in agents-im-secrets.
   SUBSCRIPTION_PUBLIC_BASE_URL: "https://agtim.io"
-  IDENTITY_INTERNAL_URL: "http://oauth:8089"
+  IDENTITY_INTERNAL_URL: "http://auth:8089"
   MAILBOX_URL: "http://mailbox:8091"
   SUBSCRIPTION_RECONCILE_INTERVAL: "60s"
   CREEM_API_BASE_URL: "https://api.creem.io"
@@ -89,4 +89,4 @@ data:
   SUBSCRIPTION_PRODUCT_PRO: "prod_3bQqSqLllWw3295Pg9lfYX"
   SUBSCRIPTION_PRODUCT_MAX: "prod_3cgffN6wDQBjFKl4ewkYbv"
   # api-gateway BFF calls the internal subscription service (envFrom this ConfigMap).
-  SUBSCRIPTION_URL: "http://subscription:8792"
+  SUBSCRIPTION_URL: "http://127.0.0.1:8788"

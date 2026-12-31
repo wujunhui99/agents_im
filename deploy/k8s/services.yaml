@@ -138,6 +138,9 @@ spec:
     - name: http
       port: 8092
       targetPort: 8092
+    - name: grpc
+      port: 9099
+      targetPort: 9099
 ---
 apiVersion: v1
 kind: Service
@@ -154,23 +157,14 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: mailpay
+  name: payment
   namespace: agents-im
 spec:
-  selector: { app: mailpay }
+  selector: { app: payment }
   ports:
     - name: http
-      port: 8790
-      targetPort: 8790
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: subscription
-  namespace: agents-im
-spec:
-  selector: { app: subscription }
-  ports:
-    - name: http
-      port: 8792
-      targetPort: 8792
+      port: 8788
+      targetPort: 8788
+    - name: grpc
+      port: 9095
+      targetPort: 9095
