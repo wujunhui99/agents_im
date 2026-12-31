@@ -369,7 +369,7 @@ func TestMailOnlySurfaceUnauthenticatedIs401(t *testing.T) {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
 	challenge := rec.Header().Get("WWW-Authenticate")
-	if !strings.Contains(challenge, "resource_metadata=") || !strings.Contains(challenge, testPublic+"/.well-known/oauth-protected-resource") {
+	if !strings.Contains(challenge, "resource_metadata=") || !strings.Contains(challenge, "resource_metadata=\"https://mail.agtim.io/.well-known/oauth-protected-resource\"") {
 		t.Fatalf("WWW-Authenticate = %q", challenge)
 	}
 	if len(env.audit.records) != 0 {
@@ -388,6 +388,57 @@ func TestMailOnlySurfaceUnauthenticatedIs401(t *testing.T) {
 	rec, _ = mcpCallWithHost(t, env.handler, wrongAudience, "mail.agtim.io", "tools/list", nil, nil)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("mail-audience token status = %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestMailOnlyProtectedResourceMetadataPerHost(t *testing.T) {
+	env := newSurfacesTestEnv(t, "mail.agtim.io")
+	for _, path := range []string{
+		"/.well-known/oauth-protected-resource",
+		"/.well-known/oauth-protected-resource/mcp",
+	} {
+		for _, tc := range []struct {
+			host     string
+			resource string
+		}{
+			{host: "mail.agtim.io", resource: "https://mail.agtim.io"},
+			{host: "agtim.io", resource: testPublic},
+			{host: "unlisted.example", resource: testPublic},
+		} {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			req.Host = tc.host
+			rec := httptest.NewRecorder()
+			env.handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("%s %s status = %d body=%s", tc.host, path, rec.Code, rec.Body.String())
+			}
+			if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+				t.Fatalf("%s %s Content-Type = %q", tc.host, path, ct)
+			}
+			var meta map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &meta); err != nil {
+				t.Fatalf("%s %s decode: %v", tc.host, path, err)
+			}
+			if meta["resource"] != tc.resource {
+				t.Fatalf("%s %s resource = %v, want %q", tc.host, path, meta["resource"], tc.resource)
+			}
+			servers, _ := meta["authorization_servers"].([]any)
+			if len(servers) != 1 || servers[0] != testIssuer {
+				t.Fatalf("%s %s authorization_servers = %v, want [%s]", tc.host, path, meta["authorization_servers"], testIssuer)
+			}
+		}
+	}
+}
+
+func TestFullSurface401KeepsMainResourceMetadata(t *testing.T) {
+	env := newSurfacesTestEnv(t, "mail.agtim.io")
+	rec, _ := mcpCallWithHost(t, env.handler, "", "agtim.io", "tools/list", nil, nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	challenge := rec.Header().Get("WWW-Authenticate")
+	if !strings.Contains(challenge, "resource_metadata=\""+testPublic+"/.well-known/oauth-protected-resource\"") {
+		t.Fatalf("WWW-Authenticate = %q", challenge)
 	}
 }
 

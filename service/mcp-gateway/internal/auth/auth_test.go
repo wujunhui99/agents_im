@@ -175,6 +175,34 @@ func TestMiddlewareWrites401WithResourceMetadata(t *testing.T) {
 	}
 }
 
+func TestWithResourceMetadataURLClonesOnlyTheChallengeURL(t *testing.T) {
+	validator, tokens := newValidator(nil)
+	scoped := validator.WithResourceMetadataURL("https://mail.example/.well-known/oauth-protected-resource")
+	handler := scoped.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("handler must not run for an unauthenticated request")
+	}))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, requestWithToken(""))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if got := rec.Header().Get("WWW-Authenticate"); !strings.Contains(got, "resource_metadata=\"https://mail.example/.well-known/oauth-protected-resource\"") {
+		t.Fatalf("WWW-Authenticate = %q", got)
+	}
+	if got := validator.ScopeChallenge([]string{"mcp:mail.read"}); !strings.Contains(got, "resource_metadata=\"https://mcp.example/.well-known/oauth-protected-resource\"") {
+		t.Fatalf("original validator challenge changed: %q", got)
+	}
+	// The clone keeps the original audience/issuer: tokens minted for the
+	// configured audience still authenticate on the mail-only origin.
+	session, err := scoped.Authenticate(requestWithToken(agentToken(t, tokens, "mcp:mail.read")))
+	if err != nil || session.AgentID != "agt_AAAAAAAAAAAAAAAAAAAAAA" {
+		t.Fatalf("clone authenticate = %+v, %v", session, err)
+	}
+	if (*Validator)(nil).WithResourceMetadataURL("https://mail.example/.well-known/oauth-protected-resource") != nil {
+		t.Fatal("nil validator clone must stay nil")
+	}
+}
+
 func TestSessionContextRoundTrip(t *testing.T) {
 	session := Session{AgentID: "agt_x", ClientID: "agt_x", Scope: "mcp:message.read"}
 	ctx := WithSession(context.Background(), session)

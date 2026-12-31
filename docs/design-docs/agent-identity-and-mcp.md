@@ -538,12 +538,21 @@ Access token 复用 `pkg/auth/token` 的 HS256 基础设施（与人类/Agent �
 | `agtim.io` | `/mcp`（Prefix） | `mcp-gateway:8090` |
 | `agtim.io` | `/api/mail/v1`（Prefix） | `mcp-gateway:8090` |
 | `agtim.io` | `/.well-known/oauth-protected-resource` | `mcp-gateway:8090` |
+| `agtim.io` | `/.well-known/oauth-protected-resource/mcp` | `mcp-gateway:8090` |
 | `agtim.io` | `/.well-known/oauth-authorization-server` | `oauth:8089` |
 | `agtim.io` | `/oauth`（Prefix） | `oauth:8089` |
+| `mail.agtim.io` | `/.well-known/oauth-protected-resource`（Prefix，含 `/mcp`） | `mcp-gateway:8090` |
+| `mail.agtim.io` | `/.well-known/oauth-authorization-server` | `oauth:8089` |
 
 `agtim.io/.well-known/oauth-protected-resource` 由 mcp-gateway 自己提供；
 OAuth issuer/resource 与人类 Web 都在 `https://agtim.io`（issue #719），生产 TLS
 使用 `agtim-io-tls`。旧 `mcp.agtim.xyz` 已退役，不再配置 DNS/TLS/路由。
+
+issue #795：`mail.agtim.io/.well-known/oauth-protected-resource`（含 RFC 9728 路径插入的
+`/mcp` 形式）由 mcp-gateway 按请求 Host 返回 `resource=https://mail.agtim.io`、
+`authorization_servers=[https://agtim.io]`；mail-only MCP 的 401 `resource_metadata`
+指向 `https://mail.agtim.io/.well-known/oauth-protected-resource`。token audience/issuer
+仍为 `https://agtim.io`，两个 MCP 入口共享同一 Agent 身份与授权服务器。
 
 L6 起 mcp ingress 不再用 `/` catch-all（否则 `/metrics` 公网可读），只保留
 `/mcp`、`/api/mail/v1`、`/.well-known/oauth-protected-resource` 与

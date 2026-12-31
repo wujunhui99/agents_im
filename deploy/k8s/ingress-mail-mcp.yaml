@@ -4,8 +4,14 @@
 # Traefik computes router priority from rule length; the short Exact /mcp
 # rule would otherwise lose to the longer Prefix("/") catch-all on the same
 # host. Set the explicit priority only on this single-route Ingress so only
-# /mcp is raised; do not put this annotation on the general mail Ingress or
-# its catch-all / would outrank its auth/API paths.
+# MCP and its RFC 9728 metadata are raised; do not put this annotation on the
+# general mail Ingress or its catch-all / would outrank its auth/API paths.
+#
+# The protected-resource metadata is served by mcp-gateway for this origin
+# (resource=https://mail.agtim.io, authorization_servers=[https://agtim.io]).
+# The PathPrefix covers both the bare path and the RFC 9728 path-inserted
+# /.well-known/oauth-protected-resource/mcp form. Without these rules the mail
+# SPA catch-all answers with index HTML and OAuth discovery fails.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -26,6 +32,13 @@ spec:
         paths:
           - path: /mcp
             pathType: Exact
+            backend:
+              service:
+                name: mcp-gateway
+                port:
+                  number: 8090
+          - path: /.well-known/oauth-protected-resource
+            pathType: Prefix
             backend:
               service:
                 name: mcp-gateway
