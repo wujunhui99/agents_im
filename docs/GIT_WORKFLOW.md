@@ -7,9 +7,9 @@
 ## Branch Model
 
 - `main`: 唯一长期主分支和发布分支，改动通过 PR 合入。
-- Task branch: `<type>/<agent-id>/issue-<number>-<task-desc>`，例如 `fix/codex/issue-123-login-error`。
+- Task branch: `<type>/<agent-id>/issue-<number>-<task-desc>`，例如 `fix/deepseek/issue-123-login-error`。
 - 纯文档分支（`docs` 类型、免 Issue）：第三段用纯 `<task-desc>`，不带 `issue-<number>-`，例如 `docs/claude/agents-workflow-rebase`。
-- Current agent ids: `claude`, `codex`.
+- `<agent-id>` 不设白名单：任意小写 slug（字母、数字、`-`）均可，例如 `claude`、`codex`、`deepseek`。
 - Branch `type`: `feature`, `fix`, `refactor`, `docs`, `test`, `chore`, `ci`, `perf`, `style`, `hotfix`.
 
 CI gate `scripts/ci/verify-agent-branch-name.sh` enforces the task branch format for PR builds（`docs` 类型放行无 `issue-` 段的纯 slug，其余类型仍强制）。

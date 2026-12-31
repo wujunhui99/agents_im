@@ -5,10 +5,9 @@ set -euo pipefail
 # Required format:
 #   <type>/<agent-name>/issue-<number>-<task-desc>
 # Example:
-#   fix/codex/issue-20-login-ci
+#   fix/deepseek/issue-20-login-ci
 
 ALLOWED_TYPES=(feature fix refactor docs test chore ci perf style hotfix)
-TRUSTED_AGENTS=(claude codex)
 
 branch_name="${AGENT_BRANCH_NAME:-${DRONE_SOURCE_BRANCH:-${DRONE_COMMIT_BRANCH:-}}}"
 
@@ -40,16 +39,15 @@ CI requires source branches to use:
   <type>/<agent-name>/issue-<number>-<task-desc>
 
 Example:
-  fix/codex/issue-20-login-ci
+  fix/deepseek/issue-20-login-ci
 
 Rules:
   - first segment <type> must be one of: $(join_by ', ' "${ALLOWED_TYPES[@]}")
-  - second segment <agent-name> is required and must be one of: $(join_by ', ' "${TRUSTED_AGENTS[@]}")
+  - second segment <agent-name> is required and must be a lowercase slug
+    (letters, digits and hyphens); there is no fixed agent allowlist
   - third segment must start with issue-<number>-, for example issue-20-login-ci
     (exception: 'docs' branches skip the Issue, so a plain <task-desc> slug is allowed)
   - use lowercase English slugs separated by '-'
-
-Branches without a trusted agent name in the second path segment are rejected.
 MSG
   exit 1
 }
@@ -77,7 +75,7 @@ if ! contains "${branch_type}" "${ALLOWED_TYPES[@]}"; then
   fail
 fi
 
-if ! contains "${agent_name}" "${TRUSTED_AGENTS[@]}"; then
+if [[ ! "${agent_name}" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
   fail
 fi
 
