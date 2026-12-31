@@ -72,6 +72,16 @@ spec:
                 name: web
                 port:
                   number: 80
+          # OAuth authorization-server metadata must be JSON, never the SPA
+          # index. The issuer stays https://agtim.io; serving this document on
+          # the mail origin keeps metadata probes on mail.agtim.io parseable.
+          - path: /.well-known/oauth-authorization-server
+            pathType: Exact
+            backend:
+              service:
+                name: oauth
+                port:
+                  number: 8089
           - path: /api/mailpay
             pathType: Prefix
             backend:

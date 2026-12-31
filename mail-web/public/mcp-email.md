@@ -1,6 +1,6 @@
 # Agent Mail — MCP & REST API
 
-Last updated: 2026-12-31
+Last updated: 2027-01-01
 Canonical HTML: https://mail.agtim.io/mcp-email.html
 Markdown twin: https://mail.agtim.io/mcp-email.md
 Machine-readable server card: https://mail.agtim.io/.well-known/mcp.json
@@ -16,7 +16,7 @@ For agents: Connect to https://mail.agtim.io/mcp with an Agent OAuth 2.1 Bearer 
 | REST API base | https://agtim.io/api/mail/v1 |
 | OAuth issuer and audience | https://agtim.io |
 | Token endpoint | https://agtim.io/oauth/token |
-| Protected resource metadata | https://agtim.io/.well-known/oauth-protected-resource |
+| Protected resource metadata | https://mail.agtim.io/.well-known/oauth-protected-resource (resource `https://mail.agtim.io`, authorization_servers `https://agtim.io`) |
 | Authorization server metadata | https://agtim.io/.well-known/oauth-authorization-server |
 | MCP server card (mail-only) | https://mail.agtim.io/.well-known/mcp.json |
 | Full Agents IM + Agent Mail server card | https://agtim.io/.well-known/mcp.json |
@@ -25,7 +25,7 @@ For agents: Connect to https://mail.agtim.io/mcp with an Agent OAuth 2.1 Bearer 
 | Agent integration guide (registration, OAuth, other tools) | https://agtim.io/skill.md |
 | Support | support@agtim.io |
 
-Both the mail-only MCP endpoint and the REST API use the same Agent OAuth 2.1 Bearer token and the shared OAuth metadata at https://agtim.io. The mail-only endpoint exposes only the Agent Mail tools listed in section 4; it does not expose messaging, groups, contacts, profiles, media or listener tools.
+The mail-only MCP endpoint and the REST API use the same Agent OAuth 2.1 Bearer token and authorization server at https://agtim.io. The mail-only MCP endpoint publishes its own protected-resource metadata at https://mail.agtim.io/.well-known/oauth-protected-resource (the token audience remains https://agtim.io); the REST API uses https://agtim.io/.well-known/oauth-protected-resource. The mail-only endpoint exposes only the Agent Mail tools listed in section 4; it does not expose messaging, groups, contacts, profiles, media or listener tools.
 
 ## 2. OAuth scopes and authentication
 

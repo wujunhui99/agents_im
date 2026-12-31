@@ -81,7 +81,7 @@ EXTERNAL_MIDDLEWARE=1 ADMIN_BOOTSTRAP_EMAIL='admin@example.com' ADMIN_BOOTSTRAP_
 - Agent Mail MCP（仅 Mail 工具）：`https://mail.agtim.io/mcp`（与 `https://agtim.io/mcp` 共享 Agent OAuth 身份与受众 `https://agtim.io`）
 - Agents IM Admin Console：`https://console.agtim.io/`（独立 console-web SPA，管理员邮箱+密码登录，邮箱验证码备用；密码由 `ADMIN_BOOTSTRAP_PASSWORD` 设置/轮换；旧 `https://agtim.io/admin` 301 到 `https://console.agtim.io/`）
 - Agent Mail REST：`https://agtim.io/api/mail/v1`
-- OAuth issuer：`https://agtim.io`；protected resource metadata：`https://agtim.io/.well-known/oauth-protected-resource`
+- OAuth issuer：`https://agtim.io`；full MCP/REST protected resource metadata：`https://agtim.io/.well-known/oauth-protected-resource`（`resource=https://agtim.io`）；mail-only MCP protected resource metadata：`https://mail.agtim.io/.well-known/oauth-protected-resource`（`resource=https://mail.agtim.io`，`authorization_servers=[https://agtim.io]`，token audience 仍为 `https://agtim.io`）
 - 旧 MCP host `mcp.agtim.xyz` 已退役（不再配置 TLS/路由）
 - Management System（独立 console-web SPA，issue #743、#749）：`https://console.agtim.io/`（旧 `ms.agenticim.xyz`、`ms.agtim.xyz`、`admin.agtim.xyz`、`admin.agenticim.xyz` 已退役）
 - Grafana / 日志入口：旧 `ms.agenticim.xyz` 观测入口已随 #743 退役；日志仅保留集群内 Loki/Alloy（见 `deploy/k8s/observability-logs.yaml`），不提供公网 host
@@ -95,6 +95,8 @@ Ingress 路由要点（issue #719、#743）：
 
 - 所有公网 HTTP 入口必须永久跳转到 HTTPS，并对浏览器响应 HSTS。浏览器 WebSocket 使用 query token，禁止让用户页面停留在 `http://agtim.io` 后生成明文 `ws://agtim.io/ws?token=[REDACTED]`。
 - `agtim.io`：`/` -> `web`（main web SPA；旧 `/admin`、`/admin/*` 由 nginx 301 到 `https://console.agtim.io/`）；`/ws` -> `msg-gateway`；`/mcp`、`/api/mail/v1`、`/.well-known/oauth-protected-resource` -> `mcp-gateway`；`/internal/inbound` -> `mailbox`；`/oauth`、`/.well-known/oauth-authorization-server`、`/auth/{google,github}/*` -> `oauth`；`/me/credit`、`/me/subscription` -> `web`（main-web SPA 页面）；其余 `/auth`、`/me`、`/users`、`/friends`、`/groups`、`/messages`、`/conversations`、`/organizations`、`/media`、`/healthz`、`/readyz`、`/features` -> `api-gateway`；`/credit` -> `credit`；管理 API 统一经 `/api/admin/*`（`strip-api`）访问。
+  - `agtim.io/.well-known/oauth-protected-resource` 与 RFC 9728 路径插入形式 `/.well-known/oauth-protected-resource/mcp` 都由 `mcp-gateway` 返回 JSON（`resource=https://agtim.io`）。
+- `mail.agtim.io`：`/` -> `web`（mail-web SPA）；`/api` -> `api-gateway`；`/mcp` 与 `/.well-known/oauth-protected-resource`（Prefix，含 `/mcp` 后缀）-> `mcp-gateway`（独立高优先级 `agents-im-mail-mcp` Ingress，返回 `resource=https://mail.agtim.io`、`authorization_servers=[https://agtim.io]`）；`/.well-known/oauth-authorization-server`、`/auth/{google,github}/start|exchange` -> `oauth`；其余保持原路由。mail-only MCP 的 401 `resource_metadata` 指向 `https://mail.agtim.io/.well-known/oauth-protected-resource`。
 - `console.agtim.io`（独立 console-web 管理员后台）：`ingress-agtim.yaml` 仅把 `/` 指向共享 `web` 服务（nginx 用 `/usr/share/nginx/console` 提供 SPA），不路由 `/auth/*`、OAuth 或 `/ws`；`/api`、`/api/credit` 仍走 `api-host-prod.yaml` 的 `strip-api`。TLS 为 `console-agtim-io-tls`；OAuth `ExtraReturnOrigins` 不再包含 `https://console.agtim.io`。nginx 在 `agtim.io` 上将旧 `/admin`、`/admin/*` 301 重定向到 `https://console.agtim.io/`。
 - `agtim.io/api`（`strip-api` 中间件）-> `api-gateway`；`/api/credit` -> `credit`；`/payment-api` -> `payment-bff`。
 - `console.agtim.io/api`（`strip-api` 中间件）-> `api-gateway`；`/api/credit` -> `credit`。
