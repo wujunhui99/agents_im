@@ -36,6 +36,12 @@
 - 未实现入口继续显示明确 helper 或 `MVP 占位`，不能用视觉完成态暗示真实业务已实现。
 - 前端 API 错误必须继续显式展示；生产代码不得为了 UI 演示切换到 mock/default demo fallback。
 
+## 品牌图片与静态素材
+
+- Agents IM 的 favicon、顶部栏徽标和欢迎插画位于 `web/public/`：`favicon.svg` / `favicon-32.png` / `apple-touch-icon.png` 由 `index.html` 声明，`brand/im-glyph.svg` 用于消息页顶部模式栏与桌面 rail，`brand/im-welcome.svg` 用于会话列表欢迎卡片，登录页复用 `favicon.svg`。
+- Agent Mail 顶栏使用 `mail-web/public/brand/mail-emblem.svg`，favicon 也指向该文件。
+- 上述图形为仓库内自绘 SVG（祖母绿 `#0b6b4f` + 金色点缀），不依赖运行时外部图片服务；替换/新增素材时保持文件名与公开路径稳定，并同步更新引用与测试。
+
 ## 我的页资料字段
 
 `web/src/pages/MePage.tsx` 的资料编辑表单遵循以下约定，相关工具在 `web/src/utils/`：

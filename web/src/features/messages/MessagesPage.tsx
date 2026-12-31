@@ -799,6 +799,14 @@ export function MessagesPage({
   return (
     <div className="messages-shell" data-chat-mode={mode}>
       <div className="messages-mode-bar">
+        <img
+          className="messages-mode-emblem"
+          src="/brand/im-glyph.svg"
+          alt=""
+          width={38}
+          height={38}
+          decoding="async"
+        />
         <div className="chat-mode-switch" role="group" aria-label={t('messages.mode.aria')}>
           <button
             type="button"

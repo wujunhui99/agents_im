@@ -123,6 +123,9 @@ export const zhCN = {
   'error.auth.forbidden': '该账号无权登录此页面',
 
   // ── messages（首批覆盖：列表空态、状态、搜索）────────────────────────────
+  'messages.hero.kicker': 'AGENTS IM',
+  'messages.hero.title': '和重要的人与 Agent，保持连接',
+  'messages.hero.subtitle': '对话、协作和 AI 助手，都在这里。',
   'messages.search.placeholder': '搜索',
   'messages.list.aria': '消息列表',
   'messages.list.emptyHint': '开始一段新对话吧',

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="tile" x1="8" y1="4" x2="56" y2="62" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1a8a66"/>
+      <stop offset=".55" stop-color="#0b6b4f"/>
+      <stop offset="1" stop-color="#063d2d"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="42" y1="5" x2="57" y2="20" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f6dfa8"/>
+      <stop offset="1" stop-color="#d8b36a"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#tile)"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="14.25" stroke="#ffffff" stroke-opacity=".18" stroke-width="1.5"/>
+  <rect x="15" y="23" width="34" height="24" rx="7" stroke="#fbfefb" stroke-width="3"/>
+  <path d="M18 27l14 11 14-11" stroke="#fbfefb" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M48.5 8.5l1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5 4-1.5 1.5-4Z" fill="url(#gold)"/>
+</svg>

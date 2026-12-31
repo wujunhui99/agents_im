@@ -65,6 +65,21 @@ export function ConversationList({
 
   return (
     <div className="page-stack conversation-list-page">
+      <div className="conversation-hero">
+        <div className="conversation-hero-copy">
+          <p className="conversation-hero-kicker">{t('messages.hero.kicker')}</p>
+          <p className="conversation-hero-title">{t('messages.hero.title')}</p>
+          <p className="conversation-hero-subtitle">{t('messages.hero.subtitle')}</p>
+        </div>
+        <img
+          className="conversation-hero-art"
+          src="/brand/im-welcome.svg"
+          alt=""
+          width={640}
+          height={200}
+          decoding="async"
+        />
+      </div>
       <div className="conversation-list-toolbar">
         {workspaceSwitcher ? <div className="conversation-workspace">{workspaceSwitcher}</div> : null}
       </div>
