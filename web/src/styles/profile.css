@@ -1224,3 +1224,168 @@
   justify-content: flex-end;
   margin-bottom: var(--space-2);
 }
+
+.my-agents-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+}
+
+.my-agents-header {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.my-agents-icon {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-md);
+  color: var(--md-sys-color-primary);
+  background: var(--md-sys-color-primary-container);
+}
+
+.my-agents-header h2 {
+  margin: 0;
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-type-size-18);
+  font-weight: var(--md-type-weight-semibold);
+}
+
+.my-agents-header p {
+  margin: var(--space-1) 0 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-12);
+  line-height: 1.5;
+}
+
+.my-agents-quota {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.my-agents-quota-label {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-12);
+  font-weight: var(--md-type-weight-semibold);
+}
+
+.my-agents-quota-track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--md-shape-corner-full);
+  background: var(--md-sys-color-surface-container-highest);
+}
+
+.my-agents-quota-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--md-sys-color-primary);
+  transition: width 160ms ease;
+}
+
+.my-agents-status {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-14);
+}
+
+.my-agents-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.my-agents-item {
+  padding: var(--space-3) 0;
+  border-top: 1px solid rgba(113, 122, 117, 0.14);
+}
+
+.my-agents-item:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.my-agents-item:last-child {
+  padding-bottom: 0;
+}
+
+.my-agents-item-main {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.my-agents-item-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.my-agents-item-heading strong {
+  min-width: 0;
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-type-size-14);
+  font-weight: var(--md-type-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.my-agents-id {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-12);
+  overflow-wrap: anywhere;
+}
+
+.my-agents-description {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-12);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.my-agents-capabilities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.my-agents-capabilities li {
+  padding: 2px 8px;
+  border-radius: var(--md-shape-corner-full);
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-11, 11px);
+}
+
+.my-agents-rename-form {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.my-agents-rename-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+@media (max-width: 480px) {
+  .my-agents-card {
+    padding: var(--space-3);
+  }
+
+  .my-agents-item-heading {
+    align-items: flex-start;
+  }
+}

@@ -231,6 +231,18 @@ routes:
     kind: handler
     handler: user.update_me_avatar
 
+  - id: user-list-my-agents
+    method: GET
+    path: /me/agents
+    kind: handler
+    handler: user.list_my_agents
+
+  - id: user-rename-my-agent
+    method: PATCH
+    path: /me/agents/:agent_id
+    kind: handler
+    handler: user.rename_my_agent
+
   - id: user-create-user
     method: POST
     path: /users

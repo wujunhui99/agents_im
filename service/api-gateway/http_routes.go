@@ -99,6 +99,8 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 		{"user.get_me", user.GetMeHandler(userCtx)},
 		{"user.update_me", user.UpdateMeHandler(userCtx)},
 		{"user.update_me_avatar", user.UpdateMeAvatarHandler(userCtx)},
+		{"user.list_my_agents", user.ListMyAgentsHandler(userCtx)},
+		{"user.rename_my_agent", user.RenameMyAgentHandler(userCtx)},
 		{"user.create_user", user.CreateUserHandler(userCtx)},
 		{"user.create_account", user.CreateAccountHandler(userCtx)},
 		{"user.exists_user", user.ExistsUserHandler(userCtx)},

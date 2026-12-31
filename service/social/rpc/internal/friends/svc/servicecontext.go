@@ -17,17 +17,28 @@ type Directory interface {
 	AccountPublicIDs(ctx context.Context, internalIDs []string) (map[string]string, error)
 }
 
+// OwnershipDirectory resolves the explicit human -> Agent ownership relation
+// (agent_owners, migration 049). Same-owner Agents are derived as accepted
+// friends so they never need a friend request and cannot be unfriended.
+type OwnershipDirectory interface {
+	AgentsShareOwner(ctx context.Context, refA, refB string) (bool, error)
+	OwnedSiblingAgents(ctx context.Context, ref string) ([]string, error)
+}
+
 type ServiceContext struct {
 	Config          config.Config
 	FriendshipModel model.FriendshipsModel
 	Directory       Directory
+	Ownership       OwnershipDirectory
 }
 
 func NewServiceContext(c config.Config) *ServiceContext {
 	conn := postgres.New(c.DataSource)
+	dir := publicidpg.New(conn)
 	return &ServiceContext{
 		Config:          c,
 		FriendshipModel: model.NewFriendshipsModel(conn),
-		Directory:       publicidpg.New(conn),
+		Directory:       dir,
+		Ownership:       dir,
 	}
 }

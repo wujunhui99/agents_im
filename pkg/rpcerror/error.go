@@ -53,6 +53,9 @@ func FromStatus(err error) error {
 		if rest, ok := strings.CutPrefix(st.Message(), string(apperror.CodePasskeyLastCredential)+": "); ok {
 			return apperror.New(apperror.CodePasskeyLastCredential, rest)
 		}
+		if rest, ok := strings.CutPrefix(st.Message(), string(apperror.CodeAgentQuotaExceeded)+": "); ok {
+			return apperror.New(apperror.CodeAgentQuotaExceeded, rest)
+		}
 		return apperror.Internal("internal server error")
 	case codes.ResourceExhausted:
 		return apperror.RateLimited(st.Message())
@@ -94,6 +97,10 @@ func ToStatus(err error) error {
 	case apperror.CodePasskeyLastCredential:
 		// 与 org 成员上限同一策略：FailedPrecondition + 前缀，BFF 还原领域 code。
 		return status.Error(codes.FailedPrecondition, string(apperror.CodePasskeyLastCredential)+": "+appErr.Message)
+	case apperror.CodeAgentQuotaExceeded:
+		// Same FailedPrecondition + code-prefix convention so the BFF can
+		// reconstruct AGENT_QUOTA_EXCEEDED without overloading other domains.
+		return status.Error(codes.FailedPrecondition, string(apperror.CodeAgentQuotaExceeded)+": "+appErr.Message)
 	case apperror.CodeRateLimited:
 		return status.Error(codes.ResourceExhausted, appErr.Message)
 	case apperror.CodeServiceUnavailable:

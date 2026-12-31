@@ -252,7 +252,7 @@ func TestToolsExposeSchemaAnnotationsAndScope(t *testing.T) {
 		t.Fatalf("mark_conversation_read destructiveHint = %v, want false", mark.Annotations.DestructiveHint)
 	}
 
-	for _, name := range []string{"list_conversations", "list_groups", "list_group_members", "list_contacts"} {
+	for _, name := range []string{"list_conversations", "list_groups", "list_group_members", "list_contacts", "list_my_agents"} {
 		tool := findTool(t, tools, name)
 		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 			t.Fatalf("%s annotations = %+v, want readOnly=true", name, tool.Annotations)

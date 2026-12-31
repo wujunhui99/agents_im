@@ -66,15 +66,43 @@ func (s *Server) handleAuthorizeGet(w http.ResponseWriter, r *http.Request) {
 		writeAuthorizePageError(w, http.StatusForbidden, "此 MCP 客户端属于其他 Agent 账号，当前登录的人类账号无法授权。")
 		return
 	}
-	agent, err := s.store.FindAgentByEmail(r.Context(), human.Email)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		s.logger.Printf("oauth: find agent for human: %v", err)
-		writeAuthorizePageError(w, http.StatusInternalServerError, "the authorization server is unavailable")
-		return
+	var agent *store.Account
+	if client.Source == store.ClientSourceAgent {
+		// Legacy pre-provisioned clients keep their global oauth_clients.account_id
+		// binding (already guarded by the same-email clientOwner check above).
+		if client.AccountID != "" {
+			agent, err = s.store.FindAccount(r.Context(), client.AccountID)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				s.logger.Printf("oauth: find bound agent for client: %v", err)
+				writeAuthorizePageError(w, http.StatusInternalServerError, "the authorization server is unavailable")
+				return
+			}
+		}
+	} else {
+		// DCR/CIMD clients are shared identifiers: resolve only this human's own
+		// per-owner binding/legacy consent, never another human's Agent.
+		agent, err = s.store.FindAgentForClient(r.Context(), human.AccountID, client.ClientID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			s.logger.Printf("oauth: find agent for human: %v", err)
+			writeAuthorizePageError(w, http.StatusInternalServerError, "the authorization server is unavailable")
+			return
+		}
 	}
 	agentPublicID := ""
 	if agent != nil {
 		agentPublicID = agent.PublicID
+	}
+	quotaUsed := 0
+	if counted, countErr := s.store.CountOwnedAgents(r.Context(), human.AccountID); countErr == nil {
+		quotaUsed = counted
+	} else {
+		s.logger.Printf("oauth: count owned agents: %v", countErr)
+		writeAuthorizePageError(w, http.StatusInternalServerError, "the authorization server is unavailable")
+		return
+	}
+	quotaLimit := s.cfg.AgentOwnerFreeQuota
+	if quotaLimit <= 0 {
+		quotaLimit = 3
 	}
 	data := authorizePageData{
 		Params:             params,
@@ -82,6 +110,9 @@ func (s *Server) handleAuthorizeGet(w http.ResponseWriter, r *http.Request) {
 		HumanEmail:         human.Email,
 		AgentPublicID:      agentPublicID,
 		AgentWillBeCreated: agent == nil,
+		QuotaUsed:          quotaUsed,
+		QuotaLimit:         quotaLimit,
+		QuotaExceeded:      agent == nil && quotaUsed >= quotaLimit,
 		Scopes:             scopeViews(params.Scope),
 		ConsentToken:       s.newConsentToken(params, human.AccountID),
 	}
@@ -132,7 +163,7 @@ func (s *Server) handleAuthorizePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	provision, err := newAgentProvision(human.Email)
+	provision, err := newAgentProvision(human.Email, client.ClientName)
 	if err != nil {
 		s.logger.Printf("oauth: mint agent ids: %v", err)
 		writeAuthorizePageError(w, http.StatusInternalServerError, "failed to provision the agent account")
@@ -145,7 +176,11 @@ func (s *Server) handleAuthorizePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.now().UTC()
-	agent, err := s.store.EnsureAgentAndSaveGrant(r.Context(), *human, provision,
+	quota := s.cfg.AgentOwnerFreeQuota
+	if quota <= 0 {
+		quota = 3
+	}
+	agent, err := s.store.EnsureAgentAndSaveGrant(r.Context(), *human, client.ClientID, quota, provision,
 		store.AuthorizationCode{
 			CodeHash:      hashOpaqueToken(code),
 			ClientID:      client.ClientID,
@@ -159,11 +194,15 @@ func (s *Server) handleAuthorizePost(w http.ResponseWriter, r *http.Request) {
 			Scope:    params.Scope,
 		})
 	if err != nil {
+		if errors.Is(err, store.ErrAgentQuotaExceeded) {
+			redirectAuthorizeErrorDescription(w, r, params, "access_denied", "AGENT_QUOTA_EXCEEDED")
+			return
+		}
 		s.logger.Printf("oauth: save authorization grant: %v", err)
 		writeAuthorizePageError(w, http.StatusInternalServerError, "failed to issue the authorization code")
 		return
 	}
-	if client.AccountID != "" && agent.AccountID != client.AccountID {
+	if client.Source == store.ClientSourceAgent && client.AccountID != "" && agent.AccountID != client.AccountID {
 		writeAuthorizePageError(w, http.StatusForbidden, "此 MCP 客户端属于其他 Agent 账号，当前登录的人类账号无法授权。")
 		return
 	}
@@ -222,9 +261,10 @@ func (s *Server) humanSession(r *http.Request) (*store.Account, error) {
 
 // clientOwner enforces the legacy ownership rule for pre-provisioned Agent
 // clients (source=agent): only the human with the same email may authorize that
-// client. DCR/CIMD clients have no owner and return ok=true.
+// client. DCR/CIMD clients (including ones bound to an Agent after issue #737)
+// are not email-keyed and return ok=true; their ownership is tracked separately.
 func (s *Server) clientOwner(r *http.Request, client *store.Client, human *store.Account) (bool, error) {
-	if client.AccountID == "" {
+	if client.Source != store.ClientSourceAgent || client.AccountID == "" {
 		return true, nil
 	}
 	account, err := s.store.FindAccount(r.Context(), client.AccountID)
@@ -283,9 +323,11 @@ func (s *Server) authorizeOrigin(r *http.Request) string {
 	return scheme + "://" + r.Host
 }
 
-// newAgentProvision mints the internal account id and agt_ public id used only
-// when the human has no Agent account yet.
-func newAgentProvision(email string) (store.AgentProvision, error) {
+// newAgentProvision mints the internal account id and agt_ public id used when
+// a client has no bound Agent yet. Owner-provisioned Agents have blank email;
+// the display name prefers the MCP client name and falls back to the human's
+// email local part (bounded to the profile name limit of 64 runes).
+func newAgentProvision(email, clientName string) (store.AgentProvision, error) {
 	accountID, err := idgen.NewAccountString(idgen.FacetAgent)
 	if err != nil {
 		return store.AgentProvision{}, err
@@ -294,11 +336,18 @@ func newAgentProvision(email string) (store.AgentProvision, error) {
 	if err != nil {
 		return store.AgentProvision{}, err
 	}
+	displayName := strings.TrimSpace(clientName)
+	if displayName == "" || displayName == "MCP client" {
+		displayName = emailLocalPart(email)
+	}
+	if runes := []rune(displayName); len(runes) > 64 {
+		displayName = string(runes[:64])
+	}
 	return store.AgentProvision{
 		AccountID:   accountID,
 		PublicID:    publicID,
-		Email:       normalizeEmail(email),
-		DisplayName: emailLocalPart(email),
+		Email:       "",
+		DisplayName: displayName,
 	}, nil
 }
 
@@ -432,6 +481,9 @@ type authorizePageData struct {
 	HumanEmail         string
 	AgentPublicID      string
 	AgentWillBeCreated bool
+	QuotaUsed          int
+	QuotaLimit         int
+	QuotaExceeded      bool
 	Scopes             []consentScope
 	ConsentToken       string
 	Error              string
@@ -452,6 +504,12 @@ func (s *Server) renderAuthorizePage(w http.ResponseWriter, status int, data aut
 // redirectAuthorizeError returns an RFC 6749 error to an already-validated
 // redirect_uri.
 func redirectAuthorizeError(w http.ResponseWriter, r *http.Request, params authorizeParams, code string) {
+	redirectAuthorizeErrorDescription(w, r, params, code, "")
+}
+
+// redirectAuthorizeErrorDescription is redirectAuthorizeError with an RFC 6749
+// error_description (used for stable domain codes such as AGENT_QUOTA_EXCEEDED).
+func redirectAuthorizeErrorDescription(w http.ResponseWriter, r *http.Request, params authorizeParams, code, description string) {
 	redirect, err := url.Parse(params.RedirectURI)
 	if err != nil {
 		writeAuthorizePageError(w, http.StatusBadRequest, "redirect_uri is invalid")
@@ -459,6 +517,9 @@ func redirectAuthorizeError(w http.ResponseWriter, r *http.Request, params autho
 	}
 	query := redirect.Query()
 	query.Set("error", code)
+	if description != "" {
+		query.Set("error_description", description)
+	}
 	if params.State != "" {
 		query.Set("state", params.State)
 	}
@@ -517,7 +578,7 @@ var authorizeTemplate = template.Must(template.New("authorize").Parse(`<!doctype
   <dl class="rows">
     <div class="row"><dt>授权账号</dt><dd>{{.HumanEmail}}</dd></div>
     <div class="row"><dt>将要使用的 Agent</dt>
-      <dd>{{if .AgentPublicID}}{{.AgentPublicID}}{{else}}<span class="agent-created">尚未创建；授权后将自动创建与 {{.HumanEmail}} 配对的 Agent（agt_…）</span>{{end}}</dd>
+      <dd>{{if .AgentPublicID}}{{.AgentPublicID}}{{else}}{{if .QuotaExceeded}}<span class="notice-inline">AGENT_QUOTA_EXCEEDED：你已拥有 {{.QuotaUsed}}/{{.QuotaLimit}} 个 Agent，无法再为新的 MCP 客户端创建 Agent。</span>{{else}}<span class="agent-created">尚未创建；授权后将自动创建一个归属于你的新 Agent（agt_…，已拥有 {{.QuotaUsed}}/{{.QuotaLimit}}）</span>{{end}}{{end}}</dd>
     </div>
   </dl>
   <ul class="scopes">

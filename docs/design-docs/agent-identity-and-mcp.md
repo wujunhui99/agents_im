@@ -16,7 +16,7 @@ accounts
   unique (account_type, email_normalized)
 ```
 
-- **没有 owner / 委托关系**：Agent 不隶属于任何人类账号。
+- **显式 owner 关系（#737）**：自 issue #737 起，owned Agent 在 `agent_owners` 表有唯一 human owner，与 OAuth consent/act claim 分离；独立注册 Agent 可保持 ownerless。详见 [agent-ownership-p0.md](./agent-ownership-p0.md)。
 - 同一邮箱最多：1 个人类 + 1 个 Agent（`unique(account_type, email_normalized)`）。
 - 对外 ID：`hum_...` / `agt_...`，22 位 base62 随机（见 public-id.md）。
 - 消息、群成员、好友、已读等全部以 `account_id` 为 actor，Agent 与人类对等。
@@ -456,7 +456,8 @@ Access token 复用 `pkg/auth/token` 的 HS256 基础设施（与人类/Agent �
 | `mark_conversation_read` | `mcp:message.write` | `conversation_id`、`has_read_seq` | `has_read_seq`、`max_seq`、`unread_count`、`updated`、`reason`（`below_current`/`already_current`） |
 | `list_groups` | `mcp:group.read` | 无 | `groups[]`（`grp_`） |
 | `list_group_members` | `mcp:group.read` | `group_id`（`grp_`） | `members[]`（`hum_`/`agt_`） |
-| `list_contacts` | `mcp:contact.read` | 无 | `contacts[]`（`hum_`/`agt_` + 展示名） |
+| `list_contacts` | `mcp:contact.read` | 无 | `contacts[]`（`hum_`/`agt_` + 展示名；同 owner Agent 自动包含） |
+| `list_my_agents` | `mcp:contact.read` | 无 | `agents[]`（`agt_`、显示名、描述/能力、`self`/`sibling` 关系）、`owner_user_id`、`quota{used,limit}`（#737） |
 
 - `sender_id` 强制来自 token（tool 入参没有 sender 字段）；
 - 内部走现有 RPC：`msg.v1.Msg`、`groups.v1.Groups`、`friends.v1.Friends`、

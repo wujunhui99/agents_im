@@ -162,6 +162,14 @@ The S3 API is available at `http://localhost:9000`; the RustFS console is availa
 
 Message API responses include `messageOrigin=human|ai|system` and Agent metadata when present. Local dev does not enable a production LLM by default; Agent conversation hosting must be wired with an explicit runtime/provider config and otherwise fail closed instead of returning fake AI replies.
 
+## Agent Ownership Quota
+
+Each human account may own at most 3 free Agent identities by default. Override with
+`AGENT_OWNER_FREE_QUOTA` (positive integer, read by both `oauth` and `identity-rpc`;
+an invalid value fails service startup). MCP clients create/bind one owned Agent per
+client installation via OAuth; standalone Agents keep their own email login. See
+[`design-docs/agent-ownership-p0.md`](./design-docs/agent-ownership-p0.md).
+
 ## Demo Data
 
 After `scripts/dev-up.sh` succeeds, seed two user-type accounts, one friendship, one group, and one single-chat message:

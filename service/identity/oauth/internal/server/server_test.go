@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -38,6 +37,8 @@ type fakeStore struct {
 	consents    map[string]store.Consent
 	identities  map[string]*store.Identity
 	avatars     map[string]string
+	agentOwners map[string]string            // agent account id -> owner account id
+	bindings    map[string]map[string]string // owner account id -> client id -> agent account id
 }
 
 func newFakeStore() *fakeStore {
@@ -50,6 +51,8 @@ func newFakeStore() *fakeStore {
 		consents:    map[string]store.Consent{},
 		identities:  map[string]*store.Identity{},
 		avatars:     map[string]string{},
+		agentOwners: map[string]string{},
+		bindings:    map[string]map[string]string{},
 	}
 }
 
@@ -72,6 +75,9 @@ func (f *fakeStore) CreateClient(_ context.Context, client store.Client) error {
 	if _, exists := f.clients[client.ClientID]; exists {
 		return fmt.Errorf("client %q already exists", client.ClientID)
 	}
+	if client.Source != store.ClientSourceAgent {
+		client.AccountID = ""
+	}
 	copied := cloneClient(client)
 	f.clients[client.ClientID] = &copied
 	return nil
@@ -80,9 +86,14 @@ func (f *fakeStore) CreateClient(_ context.Context, client store.Client) error {
 func (f *fakeStore) UpsertClientMetadata(_ context.Context, client store.Client) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if existing, ok := f.clients[client.ClientID]; ok && existing.Source != store.ClientSourceCIMD {
-		return fmt.Errorf("client %q already exists with source %q", client.ClientID, existing.Source)
+	if existing, ok := f.clients[client.ClientID]; ok {
+		if existing.Source != store.ClientSourceCIMD {
+			return fmt.Errorf("client %q already exists with source %q", client.ClientID, existing.Source)
+		}
 	}
+	// Mirror the SQL upsert: CIMD metadata refreshes and the global account_id
+	// stays NULL; per-owner bindings live separately in agent_client_bindings.
+	client.AccountID = ""
 	copied := cloneClient(client)
 	f.clients[client.ClientID] = &copied
 	return nil
@@ -160,27 +171,168 @@ func (f *fakeStore) findAgentByEmailLocked(email string) (*store.Account, error)
 	return nil, store.ErrNotFound
 }
 
-func (f *fakeStore) EnsureAgentAndSaveGrant(_ context.Context, human store.Account, provision store.AgentProvision, code store.AuthorizationCode, consent store.Consent) (*store.Account, error) {
+// boundAgentFor returns the per-owner DCR/CIMD binding for (owner, client).
+func (f *fakeStore) boundAgentFor(ownerAccountID, clientID string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	agent, err := f.findAgentByEmailLocked(human.Email)
-	if err != nil {
-		if !errors.Is(err, store.ErrNotFound) {
-			return nil, err
+	if byClient, ok := f.bindings[ownerAccountID]; ok {
+		return byClient[clientID]
+	}
+	return ""
+}
+
+func (f *fakeStore) FindAgentForClient(_ context.Context, ownerAccountID, clientID string) (*store.Account, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if byClient, ok := f.bindings[ownerAccountID]; ok {
+		if agentID := byClient[clientID]; agentID != "" {
+			if account, ok := f.accounts[agentID]; ok && account.AccountTypeDB == 2 && f.agentOwners[agentID] == ownerAccountID {
+				copied := *account
+				return &copied, nil
+			}
 		}
-		if provision.AccountID == "" || provision.PublicID == "" {
-			return nil, fmt.Errorf("agent provision ids are required")
+	}
+	var earliest *store.Consent
+	for key, consent := range f.consents {
+		if consent.ClientID != clientID {
+			continue
 		}
-		created := store.Account{
-			AccountID:     provision.AccountID,
-			PublicID:      provision.PublicID,
-			Email:         strings.ToLower(strings.TrimSpace(human.Email)),
-			DisplayName:   provision.DisplayName,
-			AccountTypeDB: 2,
-			EmailVerified: true,
+		if account, ok := f.accounts[consent.AccountID]; !ok || account.AccountTypeDB != 2 {
+			continue
 		}
-		f.accounts[created.AccountID] = &created
-		agent = &created
+		if f.agentOwners[consent.AccountID] != ownerAccountID {
+			continue
+		}
+		if earliest == nil || consent.AccountID < earliest.AccountID {
+			copy := f.consents[key]
+			earliest = &copy
+		}
+	}
+	if earliest == nil {
+		return nil, store.ErrNotFound
+	}
+	account := f.accounts[earliest.AccountID]
+	copied := *account
+	return &copied, nil
+}
+
+func (f *fakeStore) CountOwnedAgents(_ context.Context, ownerAccountID string) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	count := 0
+	for agentID, ownerID := range f.agentOwners {
+		if ownerID == ownerAccountID {
+			if account, ok := f.accounts[agentID]; ok && account.AccountTypeDB == 2 {
+				count++
+			}
+		}
+	}
+	return count, nil
+}
+
+func (f *fakeStore) agentsOwnedBy(ownerAccountID string) []store.Account {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []store.Account
+	for agentID, ownerID := range f.agentOwners {
+		if ownerID != ownerAccountID {
+			continue
+		}
+		if account, ok := f.accounts[agentID]; ok && account.AccountTypeDB == 2 {
+			out = append(out, *account)
+		}
+	}
+	return out
+}
+
+func (f *fakeStore) EnsureAgentAndSaveGrant(_ context.Context, human store.Account, clientID string, quota int, provision store.AgentProvision, code store.AuthorizationCode, consent store.Consent) (*store.Account, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	client := f.clients[clientID]
+	var agent *store.Account
+	if client != nil && client.Source == store.ClientSourceAgent {
+		// Legacy pre-provisioned clients keep the global oauth_clients.account_id
+		// binding (falling back to the same-email paired Agent).
+		if client.AccountID != "" {
+			if account, ok := f.accounts[client.AccountID]; ok && account.AccountTypeDB == 2 {
+				copied := *account
+				agent = &copied
+			}
+		}
+		if agent == nil {
+			if found, err := f.findAgentByEmailLocked(human.Email); err == nil {
+				agent = found
+				client.AccountID = found.AccountID
+			}
+		}
+	} else {
+		// DCR/CIMD: per-owner binding first, then a legacy consent for an Agent
+		// owned by this human, then create a new owned Agent. Never write the
+		// global oauth_clients.account_id.
+		if byClient, ok := f.bindings[human.AccountID]; ok {
+			if agentID := byClient[clientID]; agentID != "" {
+				if account, ok := f.accounts[agentID]; ok && account.AccountTypeDB == 2 && f.agentOwners[agentID] == human.AccountID {
+					copied := *account
+					agent = &copied
+				}
+			}
+		}
+		if agent == nil {
+			var legacy *store.Consent
+			for key, existing := range f.consents {
+				if existing.ClientID != clientID {
+					continue
+				}
+				if account, ok := f.accounts[existing.AccountID]; !ok || account.AccountTypeDB != 2 {
+					continue
+				}
+				if f.agentOwners[existing.AccountID] != human.AccountID {
+					continue
+				}
+				if legacy == nil || existing.AccountID < legacy.AccountID {
+					copy := f.consents[key]
+					legacy = &copy
+				}
+			}
+			if legacy != nil {
+				account := f.accounts[legacy.AccountID]
+				copied := *account
+				agent = &copied
+			}
+		}
+		if agent == nil {
+			if provision.AccountID == "" || provision.PublicID == "" {
+				return nil, fmt.Errorf("agent provision ids are required")
+			}
+			limit := quota
+			if limit <= 0 {
+				limit = 3
+			}
+			owned := 0
+			for agentID, ownerID := range f.agentOwners {
+				if ownerID == human.AccountID {
+					if account, ok := f.accounts[agentID]; ok && account.AccountTypeDB == 2 {
+						owned++
+					}
+				}
+			}
+			if owned >= limit {
+				return nil, store.ErrAgentQuotaExceeded
+			}
+			created := store.Account{
+				AccountID:     provision.AccountID,
+				PublicID:      provision.PublicID,
+				DisplayName:   provision.DisplayName,
+				AccountTypeDB: 2,
+			}
+			f.accounts[created.AccountID] = &created
+			f.agentOwners[created.AccountID] = human.AccountID
+			agent = &created
+		}
+		if f.bindings[human.AccountID] == nil {
+			f.bindings[human.AccountID] = map[string]string{}
+		}
+		f.bindings[human.AccountID][clientID] = agent.AccountID
 	}
 	copied := *agent
 	code.AccountID = copied.AccountID
@@ -443,6 +595,22 @@ func (e *testEnv) agentsByEmail(email string) []store.Account {
 	var out []store.Account
 	for _, account := range e.store.accounts {
 		if account.AccountTypeDB == 2 && strings.EqualFold(account.Email, normalized) {
+			out = append(out, *account)
+		}
+	}
+	return out
+}
+
+// agentsOwnedBy returns the Agent accounts explicitly owned by ownerAccountID.
+func (e *testEnv) agentsOwnedBy(ownerAccountID string) []store.Account {
+	e.store.mu.Lock()
+	defer e.store.mu.Unlock()
+	var out []store.Account
+	for agentID, ownerID := range e.store.agentOwners {
+		if ownerID != ownerAccountID {
+			continue
+		}
+		if account, ok := e.store.accounts[agentID]; ok && account.AccountTypeDB == 2 {
 			out = append(out, *account)
 		}
 	}
@@ -918,11 +1086,14 @@ func TestAuthorizeAutoCreatesAgentForFirstConsent(t *testing.T) {
 	if rec.Code != http.StatusFound {
 		t.Fatalf("authorize = %d %s", rec.Code, rec.Body.String())
 	}
-	agents := env.agentsByEmail(email)
+	agents := env.agentsOwnedBy("9100")
 	if len(agents) != 1 {
-		t.Fatalf("agents for %s = %d, want 1", email, len(agents))
+		t.Fatalf("owned agents for %s = %d, want 1", email, len(agents))
 	}
 	agent := agents[0]
+	if agent.Email != "" || agent.EmailVerified {
+		t.Fatalf("owner-provisioned agent must have blank unverified email: %+v", agent)
+	}
 	if !strings.HasPrefix(agent.PublicID, "agt_") || agent.AccountID == "9100" {
 		t.Fatalf("auto-created agent = %+v", agent)
 	}
@@ -987,7 +1158,7 @@ func TestConcurrentFirstConsentCreatesOneAgent(t *testing.T) {
 			t.Fatalf("worker %d status = %d", i, status)
 		}
 	}
-	if agents := env.agentsByEmail(email); len(agents) != 1 {
+	if agents := env.agentsOwnedBy("9200"); len(agents) != 1 {
 		t.Fatalf("concurrent consent created %d agents, want 1", len(agents))
 	}
 }

@@ -21,6 +21,7 @@ import { fetchFeatureFlags } from './api/features';
 import { createApiClient } from './api/client';
 import { createContactsApi, type ContactsApi } from './api/contacts';
 import { createCreditApi } from './api/credit';
+import { createMyAgentsApi } from './api/myAgents';
 import { createFeedbackApi, type SubmitFeedbackRequest } from './api/feedback';
 import { createGroupsApi, type Group, type GroupsApi } from './api/groups';
 import { createMediaApi, type MediaApi } from './api/media';
@@ -230,6 +231,7 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   const groupsApi = useMemo(() => createGroupsApi(authedApiClient), [authedApiClient]);
   const organizationsApi = useMemo(() => createOrganizationsApi(authedApiClient), [authedApiClient]);
   const creditApi = useMemo(() => createCreditApi(authedApiClient), [authedApiClient]);
+  const myAgentsApi = useMemo(() => createMyAgentsApi(authedApiClient), [authedApiClient]);
   const creditTopUp = useCreditTopUp({ profile: currentUser });
   const adminApi = useMemo(() => createAdminApi(authedApiClient), [authedApiClient]);
   const activeWebSocketToken = webSocketToken ?? session?.token;
@@ -524,6 +526,7 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
                     uploadAvatar,
                     feedbackApi,
                     creditApi,
+                    myAgentsApi,
                     creditTopUp,
                     webSocketUrl,
                     activeWebSocketToken,
@@ -1080,6 +1083,7 @@ type RenderPageArgs = {
   uploadAvatar: (file: File) => Promise<UserProfile>;
   feedbackApi: ReturnType<typeof createFeedbackApi>;
   creditApi: ReturnType<typeof createCreditApi>;
+  myAgentsApi: ReturnType<typeof createMyAgentsApi>;
   creditTopUp: ReturnType<typeof useCreditTopUp>;
   webSocketUrl: string | undefined;
   activeWebSocketToken: string | undefined;
@@ -1157,6 +1161,7 @@ function renderPage(args: RenderPageArgs) {
       onOpenFeedback={() => navigateTo('/feedback')}
       onOpenCredit={() => navigateTo('/me/credit')}
       creditApi={args.creditApi}
+      myAgentsApi={args.myAgentsApi}
       onTopUp={args.creditTopUp.topUp}
       topUpBusy={args.creditTopUp.busy}
       topUpError={args.creditTopUp.error}

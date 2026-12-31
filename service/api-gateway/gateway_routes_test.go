@@ -133,6 +133,8 @@ var expectedEndpoints = []string{
 	"GET /me",
 	"PATCH /me",
 	"PATCH /me/avatar",
+	"GET /me/agents",
+	"PATCH /me/agents/:agent_id",
 	"POST /users",
 	"POST /accounts",
 	"GET /users/exists",

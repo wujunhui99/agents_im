@@ -359,6 +359,72 @@ func (d *Directory) MessagePublicIDs(ctx context.Context, internalIDs []string) 
 	return out, nil
 }
 
+// AgentsShareOwner reports whether refA and refB resolve to two distinct Agent
+// accounts with the same explicit human owner (agent_owners, migration 049).
+// Same-owner Agents are automatically contacts/friends (issue #737).
+func (d *Directory) AgentsShareOwner(ctx context.Context, refA, refB string) (bool, error) {
+	if err := d.ready(); err != nil {
+		return false, err
+	}
+	refA = strings.TrimSpace(refA)
+	refB = strings.TrimSpace(refB)
+	if refA == "" || refB == "" {
+		return false, nil
+	}
+	var shared bool
+	if err := d.conn.QueryRowCtx(ctx, &shared, `
+select exists (
+  select 1
+  from "accounts" a
+  join "agent_owners" oa on oa.agent_account_id = a.account_id
+  join "accounts" b on (b.account_id = $2 or b.public_id = $2) and b.account_type = 2
+  join "agent_owners" ob on ob.agent_account_id = b.account_id
+  where (a.account_id = $1 or a.public_id = $1)
+    and a.account_type = 2
+    and a.account_id <> b.account_id
+    and oa.owner_account_id = ob.owner_account_id
+)`, refA, refB); err != nil {
+		return false, err
+	}
+	return shared, nil
+}
+
+// OwnedSiblingAgents returns the internal account ids of every other Agent
+// owned by the same human as ref (empty when ref is not an owned Agent).
+func (d *Directory) OwnedSiblingAgents(ctx context.Context, ref string) ([]string, error) {
+	if err := d.ready(); err != nil {
+		return nil, err
+	}
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return nil, nil
+	}
+	var rows []struct {
+		Internal string `db:"internal"`
+	}
+	if err := d.conn.QueryRowsCtx(ctx, &rows, `
+with me as (
+  select o.owner_account_id, a.account_id
+  from "accounts" a
+  join "agent_owners" o on o.agent_account_id = a.account_id
+  where (a.account_id = $1 or a.public_id = $1) and a.account_type = 2
+  limit 1
+)
+select o.agent_account_id as internal
+from "agent_owners" o
+join "accounts" a on a.account_id = o.agent_account_id and a.account_type = 2
+join me on me.owner_account_id = o.owner_account_id
+where o.agent_account_id <> me.account_id
+order by o.created_at asc, o.agent_account_id asc`, ref); err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.Internal)
+	}
+	return out, nil
+}
+
 // TrimmedPublicIDs drops empty values and duplicates, preserving order. It is
 // useful for callers collecting ids from a page of rows before one lookup.
 func TrimmedPublicIDs(values []string) []string {

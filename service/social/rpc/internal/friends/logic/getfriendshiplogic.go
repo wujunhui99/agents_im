@@ -3,6 +3,7 @@ package logic
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
 	"github.com/wujunhui99/agents_im/service/social/rpc/internal/friends/model"
@@ -35,6 +36,28 @@ func (l *GetFriendshipLogic) GetFriendship(in *friends.GetFriendshipRequest) (*f
 	}
 	publicUserID := publicIDOrInternal(publicUsers, userID)
 	publicFriendID := publicIDOrInternal(publicUsers, friendID)
+
+	// Same-owner Agent siblings are always accepted friends, regardless of a
+	// stored row (e.g. one deleted before ownership existed or materialized).
+	sameOwner, err := areSameOwnerAgents(l.ctx, l.svcCtx, userID, friendID)
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	if sameOwner {
+		var existing *model.Friendships
+		if row, rowErr := l.svcCtx.FriendshipModel.FindOneByAccountIdFriendAccountId(l.ctx, userID, friendID); rowErr == nil {
+			existing = row
+		} else if !errors.Is(rowErr, model.ErrNotFound) {
+			return nil, rpcerror.ToStatus(rowErr)
+		}
+		var createdAt, updatedAt time.Time
+		if existing != nil {
+			createdAt = existing.CreatedAt
+			updatedAt = existing.UpdatedAt
+		}
+		view := friendshipView(userID, friendID, publicUserID, publicFriendID, model.FriendshipStatusAccepted, createdAt, updatedAt)
+		return &friends.GetFriendshipResponse{Friendship: view}, nil
+	}
 
 	row, err := l.svcCtx.FriendshipModel.FindOneByAccountIdFriendAccountId(l.ctx, userID, friendID)
 	if err == nil {

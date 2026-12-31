@@ -238,8 +238,10 @@ func (s *Server) handleRefreshToken(w http.ResponseWriter, r *http.Request, clie
 	})
 }
 
-// agentAccount loads the agent account and enforces the P1 policy: only agent
-// accounts with a verified email may receive tokens.
+// agentAccount loads the agent account and enforces the P1 policy: agent
+// accounts with an email must have it verified. Owner-provisioned Agents have
+// a blank email (issue #737) and are authorized by the human owner's OAuth
+// consent instead; standalone registered Agents keep their verified email.
 func (s *Server) agentAccount(r *http.Request, accountID string) (*store.Account, *oauthError) {
 	account, err := s.store.FindAccount(r.Context(), accountID)
 	if err != nil {
@@ -252,7 +254,7 @@ func (s *Server) agentAccount(r *http.Request, accountID string) (*store.Account
 	if account.AccountTypeDB != 2 {
 		return nil, errUnauthorizedClient("client is not an agent account")
 	}
-	if !account.EmailVerified {
+	if strings.TrimSpace(account.Email) != "" && !account.EmailVerified {
 		return nil, errUnauthorizedClient("agent email is not verified")
 	}
 	if strings.TrimSpace(account.PublicID) == "" {

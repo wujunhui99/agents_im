@@ -26,4 +26,7 @@ type Config struct {
 	// 合并后指向本进程监听端口，仍走 user.v1.User 契约。
 	UserRPC zrpc.RpcClientConf `json:",optional"`
 	// tracing 用 go-zero 自带 Telemetry（ServiceConf 内，由 yaml 配置），不再用 pkg/observability。
+	// AgentOwnerFreeQuota overrides the free owned-Agent limit per human
+	// (default 3; AGENT_OWNER_FREE_QUOTA env wins when set).
+	AgentOwnerFreeQuota int `json:",optional"`
 }

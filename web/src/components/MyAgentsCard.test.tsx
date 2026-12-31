@@ -1,0 +1,127 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../api/client';
+import type { MyAgentsApi, MyAgentsResponse } from '../api/myAgents';
+import { I18nProvider } from '../i18n';
+import { MyAgentsCard } from './MyAgentsCard';
+
+const response: MyAgentsResponse = {
+  agents: [
+    {
+      agent_id: 'agt_AAAAAAAAAAAAAAAAAAAAAA',
+      display_name: 'Claude Code',
+      description: 'Local coding agent',
+      capabilities: ['code', 'shell'],
+      created_at: '2026-12-31T00:00:00Z',
+    },
+    {
+      agent_id: 'agt_BBBBBBBBBBBBBBBBBBBBBB',
+      display_name: '',
+      name: 'Codex CLI',
+      capabilities: [],
+    },
+  ],
+  quota: { used: 2, limit: 3, remaining: 1 },
+};
+
+function renderCard(api: MyAgentsApi) {
+  return render(
+    <I18nProvider>
+      <MyAgentsCard api={api} />
+    </I18nProvider>,
+  );
+}
+
+describe('MyAgentsCard', () => {
+  it('lists owned agents, capabilities and quota usage', async () => {
+    const api: MyAgentsApi = {
+      listMyAgents: vi.fn(async () => response),
+      renameAgent: vi.fn(),
+    };
+    renderCard(api);
+
+    expect(screen.getByRole('region', { name: '我的 Agents' })).toBeInTheDocument();
+    expect(await screen.findByText('Claude Code')).toBeInTheDocument();
+    expect(screen.getByText('Codex CLI')).toBeInTheDocument();
+    expect(screen.getByText('agt_AAAAAAAAAAAAAAAAAAAAAA')).toBeInTheDocument();
+    expect(screen.getByText('已使用 2/3')).toBeInTheDocument();
+    const progress = screen.getByRole('progressbar', { name: '已拥有的 Agent 配额使用情况' });
+    expect(progress).toHaveAttribute('aria-valuenow', '2');
+    expect(progress).toHaveAttribute('aria-valuemax', '3');
+    expect(screen.getByRole('list', { name: 'Claude Code 的能力' })).toHaveTextContent('code');
+  });
+
+  it('shows an error state with retry when loading fails', async () => {
+    const listMyAgents = vi
+      .fn<MyAgentsApi['listMyAgents']>()
+      .mockRejectedValueOnce(new ApiError({ code: 'INTERNAL', message: 'boom', status: 500, data: null }))
+      .mockResolvedValueOnce(response);
+    const api: MyAgentsApi = { listMyAgents, renameAgent: vi.fn() };
+    renderCard(api);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('无法加载我的 Agents');
+    await userEvent.setup().click(screen.getByRole('button', { name: /重试/ }));
+    expect(await screen.findByText('Claude Code')).toBeInTheDocument();
+    expect(listMyAgents).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows an empty state when the owner has no agents', async () => {
+    const api: MyAgentsApi = {
+      listMyAgents: vi.fn(async () => ({ agents: [], quota: { used: 0, limit: 3, remaining: 3 } })),
+      renameAgent: vi.fn(),
+    };
+    renderCard(api);
+
+    expect(await screen.findByText('还没有归属于你的 Agent')).toBeInTheDocument();
+    expect(screen.getByText('已使用 0/3')).toBeInTheDocument();
+  });
+
+  it('renames an agent inline and updates the list', async () => {
+    const user = userEvent.setup();
+    const renameAgent = vi.fn(async (_id: string, displayName: string) => ({
+      agent: { ...response.agents[0], display_name: displayName },
+    }));
+    const api: MyAgentsApi = {
+      listMyAgents: vi.fn(async () => response),
+      renameAgent,
+    };
+    renderCard(api);
+    await screen.findByText('Claude Code');
+
+    await user.click(screen.getByRole('button', { name: '重命名 Claude Code' }));
+    const input = screen.getByLabelText('Agent 显示名称');
+    await user.clear(input);
+    await user.type(input, 'Renamed Agent');
+    await user.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() =>
+      expect(renameAgent).toHaveBeenCalledWith('agt_AAAAAAAAAAAAAAAAAAAAAA', 'Renamed Agent'),
+    );
+    expect(await screen.findByText('Renamed Agent')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Agent 显示名称')).not.toBeInTheDocument();
+  });
+
+  it('validates empty rename and shows backend errors', async () => {
+    const user = userEvent.setup();
+    const renameAgent = vi.fn(async () => {
+      throw new Error('rename failed');
+    });
+    const api: MyAgentsApi = { listMyAgents: vi.fn(async () => response), renameAgent };
+    renderCard(api);
+    await screen.findByText('Claude Code');
+
+    await user.click(screen.getByRole('button', { name: '重命名 Claude Code' }));
+    const input = screen.getByLabelText('Agent 显示名称');
+    await user.clear(input);
+    await user.click(screen.getByRole('button', { name: '保存' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('显示名称不能为空');
+    expect(renameAgent).not.toHaveBeenCalled();
+
+    await user.type(input, 'New Name');
+    await user.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() => expect(renameAgent).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole('alert')).toHaveTextContent('rename failed');
+  });
+});

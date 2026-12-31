@@ -6,6 +6,11 @@
 > `db/migrations/037_oauth_human_consent.sql`。
 > 关联文档：[agent-identity-and-mcp.md](agent-identity-and-mcp.md)、
 > [oauth-dcr-cimd.md](oauth-dcr-cimd.md)、[public-id.md](public-id.md)。
+>
+> **更新（issue #737）**：下列「按邮箱自动配对单个 Agent、无 owner 表」的首次授权
+> 行为已被 [agent-ownership-p0.md](agent-ownership-p0.md) 取代：现在每个独立 MCP
+> 客户端创建/绑定自己的 owned Agent（`agent_owners`），owner-provisioned Agent
+> 邮箱为空，免费配额默认 3。本文保留为 #704 历史设计与 token/consent/CSRF 契约说明。
 
 ## 1. 背景与目标
 

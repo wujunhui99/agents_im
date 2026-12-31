@@ -54,6 +54,9 @@ type Config struct {
 	AccessTokenTTL  int64 `json:",default=3600"`
 	RefreshTokenTTL int64 `json:",default=2592000"`
 	AuthCodeTTL     int64 `json:",default=300"`
+	// AgentOwnerFreeQuota is the maximum number of free owned Agent identities
+	// per human owner (default 3; AGENT_OWNER_FREE_QUOTA env wins when set).
+	AgentOwnerFreeQuota int `json:",optional"`
 
 	// TokenAuth carries the shared HS256 JWT secret used by login tokens and
 	// OAuth access tokens. AccessExpire is the human login-token TTL.
@@ -156,6 +159,12 @@ func (c Config) Normalize() Config {
 	if c.AuthCodeTTL <= 0 {
 		c.AuthCodeTTL = 300
 	}
+	if quota, err := appconfig.ResolveAgentOwnerFreeQuota(c.AgentOwnerFreeQuota); err == nil {
+		c.AgentOwnerFreeQuota = quota
+	} else {
+		// Validate reports the invalid env value at startup.
+		c.AgentOwnerFreeQuota = 0
+	}
 	c.Google = c.Google.normalize()
 	c.GitHub = c.GitHub.normalize()
 	return c
@@ -199,6 +208,9 @@ func (g GitHubOAuthConfig) normalize() GitHubOAuthConfig {
 
 // Validate rejects configurations the authorization server cannot serve safely.
 func (c Config) Validate() error {
+	if _, err := appconfig.ResolveAgentOwnerFreeQuota(c.AgentOwnerFreeQuota); err != nil {
+		return err
+	}
 	if strings.TrimSpace(c.DataSource) == "" {
 		return errors.New("oauth: DataSource (DATABASE_URL) is required")
 	}

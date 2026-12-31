@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import type { MyAgentsApi } from '../api/myAgents';
 import type { UserProfile } from '../api/user';
 import { I18nProvider } from '../i18n';
 import { MePage } from './MePage';
@@ -38,6 +39,34 @@ describe('MePage', () => {
     expect(screen.queryByText('1001')).not.toBeInTheDocument();
     expect(screen.getByText('邮箱：alice@example.test')).toBeInTheDocument();
     expect(screen.getByText('国家或地区：Shanghai')).toBeInTheDocument();
+  });
+
+  it('renders the My Agents section with owned agents and quota', async () => {
+    const myAgentsApi: MyAgentsApi = {
+      listMyAgents: vi.fn(async () => ({
+        agents: [
+          {
+            agent_id: 'agt_AAAAAAAAAAAAAAAAAAAAAA',
+            display_name: 'Claude Code',
+            capabilities: ['code'],
+          },
+        ],
+        quota: { used: 1, limit: 3, remaining: 2 },
+      })),
+      renameAgent: vi.fn(),
+    };
+    render(
+      <MePage
+        profile={profile}
+        onUpdateProfile={vi.fn()}
+        onUploadAvatar={vi.fn()}
+        myAgentsApi={myAgentsApi}
+      />,
+    );
+
+    expect(screen.getByRole('region', { name: '我的 Agents' })).toBeInTheDocument();
+    expect(await screen.findByText('Claude Code')).toBeInTheDocument();
+    expect(screen.getByText('已使用 1/3')).toBeInTheDocument();
   });
 
   it('keeps Me-scoped menu entries and marks placeholder entries as coming soon except feedback', () => {

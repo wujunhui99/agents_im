@@ -24,6 +24,9 @@ type ServiceContext struct {
 	Accounts      model.AccountsModel
 	Profiles      model.ProfilesModel
 	AgentProfiles model.AgentProfilesModel
+	AgentOwners   model.AgentOwnersModel
+	// AgentOwnerFreeQuota is the effective owned-Agent quota for this process.
+	AgentOwnerFreeQuota int
 
 	AvatarValidator AvatarValidator
 
@@ -37,6 +40,11 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	accountsModel := model.NewAccountsModel(conn)
 	profilesModel := model.NewProfilesModel(conn)
 	agentProfilesModel := model.NewAgentProfilesModel(conn)
+	agentOwnersModel := model.NewAgentOwnersModel(conn)
+	quota := c.AgentOwnerFreeQuota
+	if quota <= 0 {
+		quota = 3
+	}
 
 	// 头像 media 校验经 media-rpc（#533，脱 internal/mediavalidate 直读 media_objects）。
 	mediaCli, err := zrpc.NewClient(c.ResourceRPC)
@@ -45,12 +53,14 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	}
 
 	return &ServiceContext{
-		Config:          c,
-		Accounts:        accountsModel,
-		Profiles:        profilesModel,
-		AgentProfiles:   agentProfilesModel,
-		AvatarValidator: newResourceRPCAvatarValidator(mediaclient.NewMedia(mediaCli)),
-		Directory:       publicidpg.New(conn),
+		Config:              c,
+		Accounts:            accountsModel,
+		Profiles:            profilesModel,
+		AgentProfiles:       agentProfilesModel,
+		AgentOwners:         agentOwnersModel,
+		AgentOwnerFreeQuota: quota,
+		AvatarValidator:     newResourceRPCAvatarValidator(mediaclient.NewMedia(mediaCli)),
+		Directory:           publicidpg.New(conn),
 	}
 }
 

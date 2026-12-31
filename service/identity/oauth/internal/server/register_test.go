@@ -134,7 +134,14 @@ func TestDynamicClientRegistrationCodexStylePublicClient(t *testing.T) {
 	if err != nil {
 		t.Fatalf("validate access token: %v", err)
 	}
-	if claims.ClientID != clientID || claims.UserID != testClientID || claims.Scope != "mcp:message.read" {
+	if got := env.store.clients[clientID].AccountID; got != "" {
+		t.Fatalf("DCR client wrote global oauth_clients.account_id=%q, want empty", got)
+	}
+	bound := env.store.boundAgentFor(env.humanAccountID, clientID)
+	if bound == "" || bound == testAccountID {
+		t.Fatalf("DCR per-owner binding = %q, want a newly provisioned owned agent", bound)
+	}
+	if claims.ClientID != clientID || claims.UserID != env.store.accounts[bound].PublicID || claims.Scope != "mcp:message.read" {
 		t.Fatalf("claims = %+v", claims)
 	}
 
