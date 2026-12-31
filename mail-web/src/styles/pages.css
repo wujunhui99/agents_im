@@ -218,6 +218,13 @@
   font-weight: 600;
 }
 
+.quota-panel__hint {
+  margin-top: 10px;
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
 .legend-dot {
   display: inline-block;
   width: 7px;

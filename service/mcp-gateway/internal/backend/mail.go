@@ -35,7 +35,9 @@ type MailGrant struct {
 }
 
 // MailQuota is the agent's mailbox capacity view returned by the mailbox
-// service. base_quantity is the default allowance (currently 2), and grants
+// service. base_quantity is the free allowance (currently 3, earned as one
+// free mailbox on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz; agtim.io
+// and duplicate same-suffix mailboxes need purchased capacity), and grants
 // are time-bounded additions on top of it.
 type MailQuota struct {
 	BaseQuantity      int         `json:"base_quantity"`

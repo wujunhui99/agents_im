@@ -24,7 +24,7 @@ const (
 	EnvMaxRawBytes     = "MAILBOX_MAX_RAW_BYTES"
 	DefaultAddr        = ":8091"
 	DefaultDomain      = "agtim.xyz"
-	DefaultFreeQuota   = 2
+	DefaultFreeQuota   = 3
 	DefaultMaxRawBytes = int64(10 << 20) // 10 MiB
 )
 

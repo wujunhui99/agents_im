@@ -206,11 +206,11 @@ spec:
             - name: MAILBOX_DOMAIN
               value: "agtim.xyz"
             - name: MAILBOX_ALLOWED_DOMAINS
-              value: "agtim.io,agenticim.xyz,agtrsi.xyz"
+              value: "agtim.io,agenticim.xyz,agtrsi.xyz,agtsi.xyz"
             - name: MAILBOX_DEFAULT_DOMAIN
               value: "agtim.io"
             - name: MAILBOX_FREE_QUOTA
-              value: "2"
+              value: "3"
           envFrom:
             - configMapRef:
                 name: agents-im-config

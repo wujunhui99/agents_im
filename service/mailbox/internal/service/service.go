@@ -22,7 +22,7 @@ const (
 	defaultInboxLimit = 20
 	maxInboxLimit     = 50
 	defaultDomain     = "agtim.xyz"
-	defaultFreeQuota  = 2
+	defaultFreeQuota  = 3
 )
 
 // QuotaTx is the transactional view used by Claim while the Agent's
@@ -99,7 +99,8 @@ type Service struct {
 
 // New constructs the service. Domains are normalized to lowercase with one
 // trailing root dot removed. An empty allowed list means only Domain is
-// allowed. FreeQuota defaults to 2 when non-positive.
+// allowed. FreeQuota defaults to 3 when non-positive. The base quota grants
+// one free mailbox on each of the three free-eligible suffixes; see quota.go.
 func New(store Store, opts Options) *Service {
 	domain := NormalizeDomain(opts.Domain)
 	if domain == "" {
@@ -261,8 +262,8 @@ func (s *Service) Claim(ctx context.Context, agentID, rawPrefix, rawDomain strin
 		}
 		sortMailboxes(mailboxes)
 		quota := buildQuota(subject.BaseQuantity, grants, len(mailboxes), now)
-		if len(mailboxes) >= quota.ClaimCapacity {
-			return quotaExceeded("prefix", "mailbox quota exceeded; purchase additional mailbox capacity or use an existing mailbox")
+		if decision := checkClaimQuota(subject.BaseQuantity, grants, mailboxes, domain, now); decision != claimQuotaAllowed {
+			return claimQuotaError(decision, domain)
 		}
 
 		candidate := Mailbox{

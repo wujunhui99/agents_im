@@ -22,8 +22,9 @@ import (
 // TestPostgresStoreEndToEnd is the opt-in PostgreSQL integration test. It is
 // excluded from the default test build by the integration build tag and skips
 // unless MAILBOX_TEST_DATABASE_URL points at a disposable database that already
-// has migrations 044_mailbox.sql, 045_mailboxes_quota.sql and
-// 047_mailbox_organizations.sql applied. It never
+// has migrations 044_mailbox.sql, 045_mailboxes_quota.sql,
+// 047_mailbox_organizations.sql and 048_mailbox_free_quota_three.sql applied.
+// It never
 // reads DATABASE_URL, so a// normal service environment cannot be used accidentally.
 func TestPostgresStoreEndToEnd(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("MAILBOX_TEST_DATABASE_URL"))
@@ -40,7 +41,7 @@ func TestPostgresStoreEndToEnd(t *testing.T) {
 	t.Cleanup(postgres.Close)
 
 	nonce := strings.ReplaceAll(uuid.NewString(), "-", "")[:16]
-	const domain = "mailbox-it.test"
+	const domain = "agenticim.xyz"
 	agentA := "agt_it_a_" + nonce
 	agentB := "agt_it_b_" + nonce
 	agentC := "agt_it_c_" + nonce
@@ -49,7 +50,10 @@ func TestPostgresStoreEndToEnd(t *testing.T) {
 	prefixB := "itb-" + nonce
 	prefixA3 := "itc-" + nonce
 	prefixA4 := "itd-" + nonce
-	const secondDomain = "mailbox-it2.test"
+	prefixA5 := "ite-" + nonce
+	const secondDomain = "agtsi.xyz"
+	const thirdDomain = "agtrsi.xyz"
+	const paidDomain = "agtim.io"
 	t.Cleanup(func() {
 		cleanupCtx, cancelCleanup := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancelCleanup()
@@ -73,10 +77,10 @@ func TestPostgresStoreEndToEnd(t *testing.T) {
 
 	current := time.Now().UTC()
 	svc := service.New(postgres, service.Options{
-		Domain:         domain,
-		AllowedDomains: []string{domain, secondDomain},
+		Domain:         paidDomain,
+		AllowedDomains: []string{paidDomain, domain, secondDomain, thirdDomain},
 		DefaultDomain:  domain,
-		FreeQuota:      2,
+		FreeQuota:      3,
 		Now:            func() time.Time { return current },
 	})
 	claimA, err := svc.Claim(ctx, agentA, prefixA, "")
@@ -88,25 +92,37 @@ func TestPostgresStoreEndToEnd(t *testing.T) {
 		t.Fatalf("unexpected mailbox A: %#v", mailboxA)
 	}
 	if !mailboxA.IsPrimary || mailboxA.Status != service.MailboxStatusActive ||
-		claimA.Quota.BaseQuantity != 2 || claimA.Quota.UsedQuantity != 1 || claimA.Quota.AvailableQuantity != 1 {
+		claimA.Quota.BaseQuantity != 3 || claimA.Quota.UsedQuantity != 1 || claimA.Quota.AvailableQuantity != 2 {
 		t.Fatalf("first claim A = %#v", claimA)
 	}
 	if again, err := svc.Claim(ctx, agentA, prefixA, domain); err != nil || again.Mailbox.ID != mailboxA.ID || again.Quota.UsedQuantity != 1 {
 		t.Fatalf("idempotent claim = %#v, %v; want id %v", again, err, mailboxA.ID)
 	}
-	// A second mailbox on an allowed non-default domain consumes the second
-	// free slot; the free quota is now exhausted.
+	// A second mailbox on another free suffix consumes the second free slot.
 	claimA2, err := svc.Claim(ctx, agentA, prefixA2, secondDomain)
 	if err != nil {
 		t.Fatalf("Claim A second mailbox: %v", err)
 	}
 	if claimA2.Mailbox.IsPrimary || claimA2.Mailbox.Domain != secondDomain ||
 		claimA2.Mailbox.Status != service.MailboxStatusActive ||
-		claimA2.Quota.UsedQuantity != 2 || claimA2.Quota.AvailableQuantity != 0 {
+		claimA2.Quota.UsedQuantity != 2 || claimA2.Quota.AvailableQuantity != 1 {
 		t.Fatalf("second claim A = %#v", claimA2)
 	}
-	if _, err := svc.Claim(ctx, agentA, prefixA3, ""); !integrationError(err, service.CodeQuotaExceeded, "prefix") {
-		t.Fatalf("over-quota claim error = %v", err)
+	// The third free suffix consumes the third and final free slot.
+	claimA3, err := svc.Claim(ctx, agentA, prefixA3, thirdDomain)
+	if err != nil {
+		t.Fatalf("Claim A third free suffix: %v", err)
+	}
+	if claimA3.Quota.UsedQuantity != 3 || claimA3.Quota.AvailableQuantity != 0 ||
+		claimA3.Quota.ClaimCapacity != 3 || claimA3.Quota.ServiceCapacity != 3 {
+		t.Fatalf("third free claim A = %#v", claimA3)
+	}
+	// A duplicate suffix and paid-only agtim.io both need purchased capacity.
+	if _, err := svc.Claim(ctx, agentA, prefixA4, ""); !integrationError(err, service.CodeQuotaExceeded, "domain") {
+		t.Fatalf("duplicate suffix claim error = %v", err)
+	}
+	if _, err := svc.Claim(ctx, agentA, prefixA4, paidDomain); !integrationError(err, service.CodeQuotaExceeded, "domain") {
+		t.Fatalf("paid-only domain claim error = %v", err)
 	}
 	// A domain outside the allow-list is rejected for new claims.
 	if _, err := svc.Claim(ctx, agentB, prefixB, "not-allowed.example"); !integrationError(err, service.CodeInvalidArgument, "domain") {
@@ -337,8 +353,8 @@ where mailbox_id = $1`, mailboxA.ID).Scan(
 		t.Fatalf("CreateGrant: %v", err)
 	}
 	if granted.Grant.GrantID == uuid.Nil || granted.Grant.Status != service.GrantStatusActive ||
-		granted.Quota.BaseQuantity != 2 || granted.Quota.PurchasedQuantity != 1 ||
-		granted.Quota.ServiceCapacity != 3 || granted.Quota.UsedQuantity != 2 || granted.Quota.AvailableQuantity != 1 {
+		granted.Quota.BaseQuantity != 3 || granted.Quota.PurchasedQuantity != 1 ||
+		granted.Quota.ServiceCapacity != 4 || granted.Quota.UsedQuantity != 3 || granted.Quota.AvailableQuantity != 1 {
 		t.Fatalf("grant result = %#v", granted)
 	}
 	retried, err := svc.CreateGrant(ctx, grantRequest)
@@ -364,28 +380,28 @@ where mailbox_id = $1`, mailboxA.ID).Scan(
 	if _, err := svc.CreateGrant(ctx, expiredGrant); err != nil {
 		t.Fatalf("CreateGrant expired: %v", err)
 	}
-	// The active grant allows a third mailbox; the expired grant does not.
-	claimA3, err := svc.Claim(ctx, agentA, prefixA3, "")
+	// The active grant allows a paid-domain mailbox; the expired grant does not.
+	claimA4, err := svc.Claim(ctx, agentA, prefixA4, paidDomain)
 	if err != nil {
 		t.Fatalf("Claim with active grant: %v", err)
 	}
-	if claimA3.Quota.UsedQuantity != 3 || claimA3.Quota.PurchasedQuantity != 1 ||
-		claimA3.Quota.ServiceCapacity != 3 || claimA3.Quota.AvailableQuantity != 0 {
-		t.Fatalf("quota after active grant claim = %#v", claimA3.Quota)
+	if claimA4.Quota.UsedQuantity != 4 || claimA4.Quota.PurchasedQuantity != 1 ||
+		claimA4.Quota.ServiceCapacity != 4 || claimA4.Quota.AvailableQuantity != 0 {
+		t.Fatalf("quota after active grant claim = %#v", claimA4.Quota)
 	}
-	if _, err := svc.Claim(ctx, agentA, prefixA4, ""); !integrationError(err, service.CodeQuotaExceeded, "prefix") {
+	if _, err := svc.Claim(ctx, agentA, prefixA5, paidDomain); !integrationError(err, service.CodeQuotaExceeded, "domain") {
 		t.Fatalf("over-capacity claim error = %v", err)
 	}
 
-	// Expire the active grant: capacity falls to the free base of 2 and the
+	// Expire the active grant: capacity falls to the free base of 3 and the
 	// newest mailbox becomes read-only while still counting as used.
 	current = current.Add(2 * time.Hour)
 	quota, err := svc.GetQuota(ctx, agentA)
 	if err != nil {
 		t.Fatalf("GetQuota after expiry: %v", err)
 	}
-	if quota.BaseQuantity != 2 || quota.PurchasedQuantity != 0 || quota.ServiceCapacity != 2 ||
-		quota.ClaimCapacity != 2 || quota.UsedQuantity != 3 || quota.AvailableQuantity != 0 ||
+	if quota.BaseQuantity != 3 || quota.PurchasedQuantity != 0 || quota.ServiceCapacity != 3 ||
+		quota.ClaimCapacity != 3 || quota.UsedQuantity != 4 || quota.AvailableQuantity != 0 ||
 		quota.OverQuota != 1 || len(quota.Grants) != 2 ||
 		quota.Grants[0].Status != service.GrantStatusExpired || quota.Grants[1].Status != service.GrantStatusExpired {
 		t.Fatalf("quota after expiry = %#v", quota)
@@ -394,14 +410,15 @@ where mailbox_id = $1`, mailboxA.ID).Scan(
 	if err != nil {
 		t.Fatalf("ListMailboxes after expiry: %v", err)
 	}
-	if len(list.Mailboxes) != 3 || !list.Mailboxes[0].IsPrimary ||
+	if len(list.Mailboxes) != 4 || !list.Mailboxes[0].IsPrimary ||
 		list.Mailboxes[0].ID != mailboxA.ID ||
 		list.Mailboxes[0].Status != service.MailboxStatusActive ||
 		list.Mailboxes[1].Status != service.MailboxStatusActive ||
-		list.Mailboxes[2].Status != service.MailboxStatusReadOnly {
+		list.Mailboxes[2].Status != service.MailboxStatusActive ||
+		list.Mailboxes[3].Status != service.MailboxStatusReadOnly {
 		t.Fatalf("mailboxes after expiry = %#v", list.Mailboxes)
 	}
-	readOnly := list.Mailboxes[2]
+	readOnly := list.Mailboxes[3]
 	readOnlyRaw := []byte(fmt.Sprintf(
 		"From: sender@example.com\r\nTo: %s\r\nSubject: readonly %s\r\n\r\nbody",
 		readOnly.Address, nonce,
@@ -443,11 +460,11 @@ where mailbox_id = $1`, mailboxA.ID).Scan(
 	if err != nil {
 		t.Fatalf("CreateGrant recovery: %v", err)
 	}
-	if recovered.Quota.ServiceCapacity != 3 || recovered.Quota.OverQuota != 0 || recovered.Quota.PurchasedQuantity != 1 {
+	if recovered.Quota.ServiceCapacity != 4 || recovered.Quota.OverQuota != 0 || recovered.Quota.PurchasedQuantity != 1 {
 		t.Fatalf("quota after recovery = %#v", recovered.Quota)
 	}
 	recoverList, err := svc.ListMailboxes(ctx, agentA)
-	if err != nil || len(recoverList.Mailboxes) != 3 {
+	if err != nil || len(recoverList.Mailboxes) != 4 {
 		t.Fatalf("ListMailboxes after recovery = %#v, %v", list, err)
 	}
 	for _, mailbox := range recoverList.Mailboxes {

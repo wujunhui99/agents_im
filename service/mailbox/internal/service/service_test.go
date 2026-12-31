@@ -21,7 +21,22 @@ const (
 var testNow = time.Date(2026, 1, 2, 3, 4, 5, 123456789, time.UTC)
 
 func newTestService(store Store) *Service {
-	return New(store, Options{Domain: "agtim.xyz", Now: func() time.Time { return testNow }})
+	return New(store, Options{
+		Domain:         "agenticim.xyz",
+		AllowedDomains: []string{"agtim.io", "agenticim.xyz", "agtrsi.xyz", "agtsi.xyz", "agtim.xyz"},
+		DefaultDomain:  "agenticim.xyz",
+		Now:            func() time.Time { return testNow },
+	})
+}
+
+// newPerSuffixTestService mirrors the production domain configuration.
+func newPerSuffixTestService(store Store) *Service {
+	return New(store, Options{
+		Domain:         "agtim.io",
+		AllowedDomains: []string{"agtim.io", "agenticim.xyz", "agtrsi.xyz", "agtsi.xyz"},
+		DefaultDomain:  "agtim.io",
+		Now:            func() time.Time { return testNow },
+	})
 }
 
 func validGrantRequestFor(agentID string) GrantRequest {
@@ -48,7 +63,7 @@ func TestClaimNewAndIdempotent(t *testing.T) {
 		t.Fatalf("Claim: %v", err)
 	}
 	mailbox := result.Mailbox
-	if mailbox.Address != "clink-test@agtim.xyz" || mailbox.Prefix != "clink-test" || mailbox.Domain != "agtim.xyz" {
+	if mailbox.Address != "clink-test@agenticim.xyz" || mailbox.Prefix != "clink-test" || mailbox.Domain != "agenticim.xyz" {
 		t.Fatalf("unexpected mailbox: %#v", mailbox)
 	}
 	if !mailbox.IsPrimary || mailbox.Status != MailboxStatusActive {
@@ -61,15 +76,15 @@ func TestClaimNewAndIdempotent(t *testing.T) {
 		t.Fatal("Claim did not return a mailbox id")
 	}
 	quota := result.Quota
-	if quota.BaseQuantity != 2 || quota.PurchasedQuantity != 0 || quota.UsedQuantity != 1 ||
-		quota.AvailableQuantity != 1 || quota.ClaimCapacity != 2 || quota.ServiceCapacity != 2 || quota.OverQuota != 0 || len(quota.Grants) != 0 {
+	if quota.BaseQuantity != 3 || quota.PurchasedQuantity != 0 || quota.UsedQuantity != 1 ||
+		quota.AvailableQuantity != 2 || quota.ClaimCapacity != 3 || quota.ServiceCapacity != 3 || quota.OverQuota != 0 || len(quota.Grants) != 0 {
 		t.Fatalf("quota after first claim = %#v", quota)
 	}
-	if len(store.subjects) != 1 || store.subjects[testAgentA].BaseQuantity != 2 {
-		t.Fatalf("quota subject = %#v, want base 2", store.subjects)
+	if len(store.subjects) != 1 || store.subjects[testAgentA].BaseQuantity != 3 {
+		t.Fatalf("quota subject = %#v, want base 3", store.subjects)
 	}
 
-	again, err := svc.Claim(ctx, testAgentA, "clink-test", "agtim.xyz")
+	again, err := svc.Claim(ctx, testAgentA, "clink-test", "agenticim.xyz")
 	if err != nil {
 		t.Fatalf("idempotent Claim: %v", err)
 	}
@@ -87,29 +102,38 @@ func TestClaimMultipleMailboxesWithinFreeQuotaAndOverflow(t *testing.T) {
 	svc := newTestService(store)
 	ctx := context.Background()
 
-	first, err := svc.Claim(ctx, testAgentA, "clink-one", "")
+	first, err := svc.Claim(ctx, testAgentA, "clink-one", "agenticim.xyz")
 	if err != nil {
 		t.Fatalf("first Claim: %v", err)
 	}
-	second, err := svc.Claim(ctx, testAgentA, "clink-two", "")
+	second, err := svc.Claim(ctx, testAgentA, "clink-two", "agtsi.xyz")
 	if err != nil {
 		t.Fatalf("second Claim: %v", err)
+	}
+	thirdFree, err := svc.Claim(ctx, testAgentA, "clink-three", "agtrsi.xyz")
+	if err != nil {
+		t.Fatalf("third free Claim: %v", err)
 	}
 	if !first.Mailbox.IsPrimary || second.Mailbox.IsPrimary {
 		t.Fatalf("primary flags = %v / %v", first.Mailbox.IsPrimary, second.Mailbox.IsPrimary)
 	}
-	if second.Mailbox.Status != MailboxStatusActive || second.Quota.UsedQuantity != 2 ||
-		second.Quota.AvailableQuantity != 0 || second.Quota.ClaimCapacity != 2 {
-		t.Fatalf("second claim = %#v", second)
+	if second.Mailbox.Status != MailboxStatusActive || thirdFree.Mailbox.Status != MailboxStatusActive ||
+		thirdFree.Quota.UsedQuantity != 3 || thirdFree.Quota.AvailableQuantity != 0 ||
+		thirdFree.Quota.ClaimCapacity != 3 {
+		t.Fatalf("third free claim = %#v", thirdFree)
 	}
-	// Both existing addresses remain idempotently claimable even at capacity.
-	for _, prefix := range []string{"clink-one", "clink-two"} {
-		if again, err := svc.Claim(ctx, testAgentA, prefix, ""); err != nil || store.countMailboxes(testAgentA) != 2 {
-			t.Fatalf("idempotent claim %q = %#v, %v; count=%d", prefix, again, err, store.countMailboxes(testAgentA))
+	// All existing addresses remain idempotently claimable even at capacity.
+	for _, existing := range []struct{ prefix, domain string }{
+		{"clink-one", "agenticim.xyz"},
+		{"clink-two", "agtsi.xyz"},
+		{"clink-three", "agtrsi.xyz"},
+	} {
+		if again, err := svc.Claim(ctx, testAgentA, existing.prefix, existing.domain); err != nil || store.countMailboxes(testAgentA) != 3 {
+			t.Fatalf("idempotent claim %s@%s = %#v, %v; count=%d", existing.prefix, existing.domain, again, err, store.countMailboxes(testAgentA))
 		}
 	}
-	_, err = svc.Claim(ctx, testAgentA, "clink-three", "")
-	requireServiceError(t, err, CodeQuotaExceeded, "prefix")
+	_, err = svc.Claim(ctx, testAgentA, "clink-four", "agenticim.xyz")
+	requireServiceError(t, err, CodeQuotaExceeded, "domain")
 
 	// A paid grant adds claim capacity; the next claim uses it.
 	grant := validGrantRequestFor(testAgentA)
@@ -119,15 +143,217 @@ func TestClaimMultipleMailboxesWithinFreeQuotaAndOverflow(t *testing.T) {
 	if _, err := svc.CreateGrant(ctx, grant); err != nil {
 		t.Fatalf("CreateGrant: %v", err)
 	}
-	third, err := svc.Claim(ctx, testAgentA, "clink-three", "")
+	fourth, err := svc.Claim(ctx, testAgentA, "clink-four", "agenticim.xyz")
 	if err != nil {
 		t.Fatalf("Claim after grant: %v", err)
 	}
-	if third.Quota.PurchasedQuantity != 1 || third.Quota.ServiceCapacity != 3 ||
-		third.Quota.UsedQuantity != 3 || third.Quota.AvailableQuantity != 0 || third.Quota.OverQuota != 0 {
-		t.Fatalf("quota after grant claim = %#v", third.Quota)
+	if fourth.Quota.PurchasedQuantity != 1 || fourth.Quota.ServiceCapacity != 4 ||
+		fourth.Quota.UsedQuantity != 4 || fourth.Quota.AvailableQuantity != 0 || fourth.Quota.OverQuota != 0 {
+		t.Fatalf("quota after grant claim = %#v", fourth.Quota)
 	}
-	_, err = svc.Claim(ctx, testAgentA, "clink-four", "")
+	_, err = svc.Claim(ctx, testAgentA, "clink-five", "agtsi.xyz")
+	requireServiceError(t, err, CodeQuotaExceeded, "domain")
+}
+
+func TestFreeQuotaIsOneMailboxPerFreeSuffix(t *testing.T) {
+	store := newFakeStore(testNow)
+	svc := newPerSuffixTestService(store)
+	ctx := context.Background()
+
+	// agtim.io is not free: a new claim there fails even with no mailboxes and
+	// all free suffixes still unused.
+	_, err := svc.Claim(ctx, testAgentA, "paid-only", "agtim.io")
+	domainErr := requireServiceError(t, err, CodeQuotaExceeded, "domain")
+	if !strings.Contains(domainErr.Message, "agtim.io") || !strings.Contains(domainErr.Message, "free") {
+		t.Fatalf("agtim.io rejection message = %q", domainErr.Message)
+	}
+	if store.countMailboxes(testAgentA) != 0 {
+		t.Fatal("rejected agtim.io claim created a mailbox")
+	}
+
+	// The first mailbox on each of the three free suffixes is free.
+	freeSuffixes := []string{"agtsi.xyz", "agenticim.xyz", "agtrsi.xyz"}
+	var claimed []Mailbox
+	for i, domain := range freeSuffixes {
+		prefix := fmt.Sprintf("free-%d", i)
+		result, err := svc.Claim(ctx, testAgentA, prefix, domain)
+		if err != nil {
+			t.Fatalf("first claim on %s: %v", domain, err)
+		}
+		if result.Mailbox.Address != prefix+"@"+domain || result.Mailbox.Status != MailboxStatusActive {
+			t.Fatalf("claim on %s = %#v", domain, result.Mailbox)
+		}
+		claimed = append(claimed, result.Mailbox)
+	}
+	quota, err := svc.GetQuota(ctx, testAgentA)
+	if err != nil {
+		t.Fatalf("GetQuota: %v", err)
+	}
+	if quota.BaseQuantity != 3 || quota.PurchasedQuantity != 0 || quota.UsedQuantity != 3 ||
+		quota.AvailableQuantity != 0 || quota.ClaimCapacity != 3 || quota.ServiceCapacity != 3 || quota.OverQuota != 0 {
+		t.Fatalf("quota after three free suffixes = %#v", quota)
+	}
+	if got := store.subjects[testAgentA].BaseQuantity; got != 3 {
+		t.Fatalf("persisted base_quantity = %d, want 3", got)
+	}
+
+	// A second mailbox on an already-used free suffix requires purchased capacity.
+	_, err = svc.Claim(ctx, testAgentA, "free-again", "agtsi.xyz")
+	domainErr = requireServiceError(t, err, CodeQuotaExceeded, "domain")
+	if !strings.Contains(domainErr.Message, "agtsi.xyz") || !strings.Contains(domainErr.Message, "already used") {
+		t.Fatalf("duplicate free suffix message = %q", domainErr.Message)
+	}
+	// agtim.io still requires purchased capacity after the free slots are used.
+	_, err = svc.Claim(ctx, testAgentA, "paid-too", "agtim.io")
+	domainErr = requireServiceError(t, err, CodeQuotaExceeded, "domain")
+	if !strings.Contains(domainErr.Message, "agtim.io") {
+		t.Fatalf("agtim.io message = %q", domainErr.Message)
+	}
+
+	// Existing mailboxes stay idempotently claimable at capacity.
+	again, err := svc.Claim(ctx, testAgentA, "free-0", "agtsi.xyz")
+	if err != nil || again.Mailbox.ID != claimed[0].ID || again.Quota.UsedQuantity != 3 {
+		t.Fatalf("idempotent claim at capacity = %#v, %v", again, err)
+	}
+}
+
+func TestPurchasedCapacityCoversPaidAndDuplicateSuffixMailboxes(t *testing.T) {
+	store := newFakeStore(testNow)
+	svc := newPerSuffixTestService(store)
+	ctx := context.Background()
+
+	grant := validGrantRequestFor(testAgentA)
+	grant.Quantity = 2
+	if _, err := svc.CreateGrant(ctx, grant); err != nil {
+		t.Fatalf("CreateGrant: %v", err)
+	}
+
+	paid, err := svc.Claim(ctx, testAgentA, "paid-primary", "agtim.io")
+	if err != nil || !paid.Mailbox.IsPrimary || paid.Mailbox.Status != MailboxStatusActive {
+		t.Fatalf("paid agtim.io claim = %#v, %v", paid, err)
+	}
+	free1, err := svc.Claim(ctx, testAgentA, "free-agtsi", "agtsi.xyz")
+	if err != nil {
+		t.Fatalf("free agtsi claim: %v", err)
+	}
+	// The second agtsi mailbox consumes the second purchased slot.
+	duplicate, err := svc.Claim(ctx, testAgentA, "dup-agtsi", "agtsi.xyz")
+	if err != nil {
+		t.Fatalf("purchased duplicate-suffix claim: %v", err)
+	}
+	// Unused free suffixes remain free even though purchased slots are used.
+	free2, err := svc.Claim(ctx, testAgentA, "free-agenticim", "agenticim.xyz")
+	if err != nil {
+		t.Fatalf("unused free suffix agenticim: %v", err)
+	}
+	free3, err := svc.Claim(ctx, testAgentA, "free-agtrsi", "agtrsi.xyz")
+	if err != nil {
+		t.Fatalf("unused free suffix agtrsi: %v", err)
+	}
+	if free3.Quota.BaseQuantity != 3 || free3.Quota.PurchasedQuantity != 2 ||
+		free3.Quota.UsedQuantity != 5 || free3.Quota.AvailableQuantity != 0 ||
+		free3.Quota.ClaimCapacity != 5 || free3.Quota.ServiceCapacity != 5 || free3.Quota.OverQuota != 0 {
+		t.Fatalf("quota after paid and free claims = %#v", free3.Quota)
+	}
+	list, err := svc.ListMailboxes(ctx, testAgentA)
+	if err != nil || len(list.Mailboxes) != 5 {
+		t.Fatalf("ListMailboxes = %#v, %v", list, err)
+	}
+	for _, mailbox := range list.Mailboxes {
+		if mailbox.Status != MailboxStatusActive {
+			t.Fatalf("mailbox %s status = %q, want active", mailbox.Address, mailbox.Status)
+		}
+	}
+	for _, id := range []uuid.UUID{paid.Mailbox.ID, duplicate.Mailbox.ID, free1.Mailbox.ID, free2.Mailbox.ID, free3.Mailbox.ID} {
+		found := false
+		for _, mailbox := range list.Mailboxes {
+			if mailbox.ID == id {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("mailbox %v missing from list", id)
+		}
+	}
+
+	// Exhausted purchased capacity rejects both more agtim.io and duplicates.
+	_, err = svc.Claim(ctx, testAgentA, "paid-more", "agtim.io")
+	requireServiceError(t, err, CodeQuotaExceeded, "domain")
+	_, err = svc.Claim(ctx, testAgentA, "dup-again", "agtsi.xyz")
+	requireServiceError(t, err, CodeQuotaExceeded, "domain")
+}
+
+func TestExistingMailboxesAreGrandfatheredByPerSuffixRules(t *testing.T) {
+	store := newFakeStore(testNow)
+	store.seedQuotaSubject(testAgentA, 3)
+	legacyPrimary := store.addMailbox(testAgentA, "legacy-primary", "agtim.io", true, testNow.Add(-3*time.Hour))
+	legacyDuplicate := store.addMailbox(testAgentA, "legacy-dup", "agtim.io", false, testNow.Add(-2*time.Hour))
+	svc := newPerSuffixTestService(store)
+	ctx := context.Background()
+
+	// Pre-existing agtim.io mailboxes stay active and keep their addresses.
+	list, err := svc.ListMailboxes(ctx, testAgentA)
+	if err != nil || len(list.Mailboxes) != 2 {
+		t.Fatalf("ListMailboxes = %#v, %v", list, err)
+	}
+	if list.Mailboxes[0].ID != legacyPrimary.ID || list.Mailboxes[1].ID != legacyDuplicate.ID {
+		t.Fatalf("grandfathered order = %#v", list.Mailboxes)
+	}
+	for _, mailbox := range list.Mailboxes {
+		if mailbox.Status != MailboxStatusActive {
+			t.Fatalf("grandfathered mailbox %s status = %q, want active", mailbox.Address, mailbox.Status)
+		}
+	}
+	if list.Quota.BaseQuantity != 3 || list.Quota.PurchasedQuantity != 0 || list.Quota.UsedQuantity != 2 ||
+		list.Quota.AvailableQuantity != 1 || list.Quota.ServiceCapacity != 3 || list.Quota.OverQuota != 0 {
+		t.Fatalf("grandfathered quota = %#v", list.Quota)
+	}
+
+	// Re-claiming a grandfathered paid-only address is still idempotent.
+	again, err := svc.Claim(ctx, testAgentA, "legacy-primary", "agtim.io")
+	if err != nil || again.Mailbox.ID != legacyPrimary.ID || again.Mailbox.Status != MailboxStatusActive {
+		t.Fatalf("idempotent legacy claim = %#v, %v", again, err)
+	}
+
+	// The remaining base slot can still be used on an unused free suffix.
+	free, err := svc.Claim(ctx, testAgentA, "new-agtsi", "agtsi.xyz")
+	if err != nil || free.Mailbox.Status != MailboxStatusActive || free.Quota.UsedQuantity != 3 || free.Quota.AvailableQuantity != 0 {
+		t.Fatalf("free suffix claim for grandfathered Agent = %#v, %v", free, err)
+	}
+	// A new agtim.io mailbox still needs purchased capacity.
+	_, err = svc.Claim(ctx, testAgentA, "another-legacy", "agtim.io")
+	requireServiceError(t, err, CodeQuotaExceeded, "domain")
+	// A third free suffix has no base slot left and no purchased capacity.
+	_, err = svc.Claim(ctx, testAgentA, "new-agenticim", "agenticim.xyz")
+	requireServiceError(t, err, CodeQuotaExceeded, "prefix")
+}
+
+func TestOldBaseQuantityTwoIsReportedAndHonoredWithoutInvalidating(t *testing.T) {
+	store := newFakeStore(testNow)
+	store.seedQuotaSubject(testAgentA, 2)
+	legacy := store.addMailbox(testAgentA, "legacy-one", "agenticim.xyz", true, testNow.Add(-time.Hour))
+	svc := newPerSuffixTestService(store)
+	ctx := context.Background()
+
+	quota, err := svc.GetQuota(ctx, testAgentA)
+	if err != nil || quota.BaseQuantity != 2 || quota.PurchasedQuantity != 0 || quota.UsedQuantity != 1 ||
+		quota.AvailableQuantity != 1 || quota.ClaimCapacity != 2 || quota.ServiceCapacity != 2 || quota.OverQuota != 0 {
+		t.Fatalf("old base quota response = %#v, %v", quota, err)
+	}
+	list, err := svc.ListMailboxes(ctx, testAgentA)
+	if err != nil || len(list.Mailboxes) != 1 || list.Mailboxes[0].ID != legacy.ID || list.Mailboxes[0].Status != MailboxStatusActive {
+		t.Fatalf("old base mailboxes = %#v, %v", list, err)
+	}
+	// An un-migrated base 2 row still keeps its stored value and grants one
+	// remaining free suffix before the base quota is exhausted.
+	second, err := svc.Claim(ctx, testAgentA, "legacy-two", "agtsi.xyz")
+	if err != nil || second.Quota.BaseQuantity != 2 || second.Quota.UsedQuantity != 2 || second.Quota.AvailableQuantity != 0 {
+		t.Fatalf("second claim with old base = %#v, %v", second, err)
+	}
+	if store.subjects[testAgentA].BaseQuantity != 2 {
+		t.Fatalf("stored base_quantity = %d, want 2", store.subjects[testAgentA].BaseQuantity)
+	}
+	_, err = svc.Claim(ctx, testAgentA, "legacy-three", "agtrsi.xyz")
 	requireServiceError(t, err, CodeQuotaExceeded, "prefix")
 }
 
@@ -160,8 +386,11 @@ func TestClaimAddressConflictBeatsQuotaExceeded(t *testing.T) {
 	if _, err := svc.Claim(ctx, testAgentB, "b-one", ""); err != nil {
 		t.Fatalf("Claim B1: %v", err)
 	}
-	if _, err := svc.Claim(ctx, testAgentB, "b-two", ""); err != nil {
+	if _, err := svc.Claim(ctx, testAgentB, "b-two", "agtsi.xyz"); err != nil {
 		t.Fatalf("Claim B2: %v", err)
+	}
+	if _, err := svc.Claim(ctx, testAgentB, "b-three", "agtrsi.xyz"); err != nil {
+		t.Fatalf("Claim B3: %v", err)
 	}
 	// B is at capacity, but the requested address belongs to A: the address
 	// conflict takes precedence over QUOTA_EXCEEDED.
@@ -172,9 +401,9 @@ func TestClaimAddressConflictBeatsQuotaExceeded(t *testing.T) {
 func TestClaimInvalidAgentPrefixAndDomain(t *testing.T) {
 	store := newFakeStore(testNow)
 	svc := New(store, Options{
-		Domain:         "agtim.io",
-		AllowedDomains: []string{"agtim.io", "agtim.xyz"},
-		DefaultDomain:  "agtim.io",
+		Domain:         "agenticim.xyz",
+		AllowedDomains: []string{"agenticim.xyz", "agtsi.xyz"},
+		DefaultDomain:  "agenticim.xyz",
 		Now:            func() time.Time { return testNow },
 	})
 	ctx := context.Background()
@@ -193,43 +422,53 @@ func TestClaimInvalidAgentPrefixAndDomain(t *testing.T) {
 
 	// Default domain is used when omitted.
 	defaulted, err := svc.Claim(ctx, testAgentA, "clink-default", "")
-	if err != nil || defaulted.Mailbox.Domain != "agtim.io" || defaulted.Mailbox.Address != "clink-default@agtim.io" {
+	if err != nil || defaulted.Mailbox.Domain != "agenticim.xyz" || defaulted.Mailbox.Address != "clink-default@agenticim.xyz" {
 		t.Fatalf("default-domain claim = %#v, %v", defaulted, err)
 	}
 	// Any allowed domain can be requested; input is normalized.
-	legacy, err := svc.Claim(ctx, testAgentA, "clink-legacy", " AGTIM.XYZ. ")
-	if err != nil || legacy.Mailbox.Domain != "agtim.xyz" || legacy.Mailbox.Address != "clink-legacy@agtim.xyz" {
-		t.Fatalf("legacy-domain claim = %#v, %v", legacy, err)
+	secondSuffix, err := svc.Claim(ctx, testAgentA, "clink-other", " AGTSI.XYZ. ")
+	if err != nil || secondSuffix.Mailbox.Domain != "agtsi.xyz" || secondSuffix.Mailbox.Address != "clink-other@agtsi.xyz" {
+		t.Fatalf("other free suffix claim = %#v, %v", secondSuffix, err)
 	}
 }
 
 func TestClaimFallsBackToLegacyDefaultDomainWhenUnset(t *testing.T) {
 	store := newFakeStore(testNow)
 	svc := New(store, Options{Now: func() time.Time { return testNow }})
-	result, err := svc.Claim(context.Background(), testAgentA, "clink-test", "")
-	if err != nil || result.Mailbox.Domain != "agtim.xyz" {
-		t.Fatalf("claim = %#v, %v", result, err)
-	}
+	ctx := context.Background()
+	// The legacy default domain is not one of the three free suffixes, so a
+	// new claim there requires purchased capacity.
+	_, err := svc.Claim(ctx, testAgentA, "clink-test", "")
+	requireServiceError(t, err, CodeQuotaExceeded, "domain")
 	if svc.Domain() != "agtim.xyz" {
 		t.Fatalf("Domain() = %q", svc.Domain())
 	}
 	// With no allowed-list override only the legacy domain is claimable.
 	_, err = svc.Claim(context.Background(), testAgentA, "clink-other", "agtim.io")
 	requireServiceError(t, err, CodeInvalidArgument, "domain")
+	store.seedGrant(QuotaGrant{
+		AgentID: testAgentA, Quantity: 1, Source: "mailpay", OrderID: "mord_legacy", OrderLineID: "line_1",
+		StartsAt: testNow.Add(-time.Hour), ExpiresAt: testNow.Add(time.Hour), IdempotencyKey: "key_legacy",
+	})
+	result, err := svc.Claim(ctx, testAgentA, "clink-test", "")
+	if err != nil || result.Mailbox.Domain != "agtim.xyz" || result.Quota.PurchasedQuantity != 1 {
+		t.Fatalf("paid legacy claim = %#v, %v", result, err)
+	}
 }
 
 func TestDomainsReturnsConfiguredOrderAndDefault(t *testing.T) {
 	store := newFakeStore(testNow)
 	svc := New(store, Options{
 		Domain:         "agtim.xyz",
-		AllowedDomains: []string{" AGTIM.IO ", "agenticim.xyz", "agtim.io", "", "agtrsi.xyz."},
+		AllowedDomains: []string{" AGTIM.IO ", "agenticim.xyz", "agtim.io", "", "agtrsi.xyz.", "agtsi.xyz"},
 		DefaultDomain:  "agtim.io",
 		Now:            func() time.Time { return testNow },
 	})
 
 	domains := svc.Domains()
-	if len(domains.Domains) != 3 || domains.Domains[0] != "agtim.io" ||
-		domains.Domains[1] != "agenticim.xyz" || domains.Domains[2] != "agtrsi.xyz" {
+	if len(domains.Domains) != 4 || domains.Domains[0] != "agtim.io" ||
+		domains.Domains[1] != "agenticim.xyz" || domains.Domains[2] != "agtrsi.xyz" ||
+		domains.Domains[3] != "agtsi.xyz" {
 		t.Fatalf("Domains() = %#v", domains)
 	}
 	if domains.DefaultDomain != "agtim.io" {
@@ -285,7 +524,7 @@ func TestClaimInsertConflictReportsAlreadyExists(t *testing.T) {
 
 func TestQuotaSubjectIsCreatedLazilyAndFrozen(t *testing.T) {
 	store := newFakeStore(testNow)
-	svc := New(store, Options{Domain: "agtim.xyz", FreeQuota: 5, Now: func() time.Time { return testNow }})
+	svc := New(store, Options{Domain: "agenticim.xyz", FreeQuota: 5, Now: func() time.Time { return testNow }})
 	ctx := context.Background()
 
 	quota, err := svc.GetQuota(ctx, testAgentA)
@@ -314,7 +553,7 @@ func TestQuotaSubjectIsCreatedLazilyAndFrozen(t *testing.T) {
 	}
 	// A later process with a different MAILBOX_FREE_QUOTA must not change the
 	// frozen value.
-	later := New(store, Options{Domain: "agtim.xyz", FreeQuota: 9, Now: func() time.Time { return testNow }})
+	later := New(store, Options{Domain: "agenticim.xyz", FreeQuota: 9, Now: func() time.Time { return testNow }})
 	quota, err = later.GetQuota(ctx, testAgentA)
 	if err != nil || quota.BaseQuantity != 5 {
 		t.Fatalf("quota after config change = %#v, %v", quota, err)
@@ -412,7 +651,12 @@ func TestListMailboxesPrimaryFirstAndRetentionStatus(t *testing.T) {
 func TestGrantExpiryMakesMailboxesReadOnlyAndNewGrantRecovers(t *testing.T) {
 	current := testNow
 	store := newFakeStore(testNow)
-	svc := New(store, Options{Domain: "agtim.xyz", Now: func() time.Time { return current }})
+	svc := New(store, Options{
+		Domain:         "agenticim.xyz",
+		AllowedDomains: []string{"agtim.io", "agenticim.xyz", "agtrsi.xyz", "agtsi.xyz"},
+		DefaultDomain:  "agenticim.xyz",
+		Now:            func() time.Time { return current },
+	})
 	ctx := context.Background()
 
 	store.now = testNow
@@ -421,7 +665,7 @@ func TestGrantExpiryMakesMailboxesReadOnlyAndNewGrantRecovers(t *testing.T) {
 		t.Fatalf("Claim 1: %v", err)
 	}
 	store.now = testNow.Add(time.Second)
-	second, err := svc.Claim(ctx, testAgentA, "alpha-two", "")
+	second, err := svc.Claim(ctx, testAgentA, "alpha-two", "agtsi.xyz")
 	if err != nil {
 		t.Fatalf("Claim 2: %v", err)
 	}
@@ -436,7 +680,7 @@ func TestGrantExpiryMakesMailboxesReadOnlyAndNewGrantRecovers(t *testing.T) {
 		IdempotencyKey: "key_expiry",
 	})
 	store.now = testNow.Add(2 * time.Second)
-	third, err := svc.Claim(ctx, testAgentA, "alpha-three", "")
+	third, err := svc.Claim(ctx, testAgentA, "alpha-three", "agtrsi.xyz")
 	if err != nil {
 		t.Fatalf("Claim 3: %v", err)
 	}
@@ -446,20 +690,20 @@ func TestGrantExpiryMakesMailboxesReadOnlyAndNewGrantRecovers(t *testing.T) {
 		t.Fatalf("Claim 4: %v", err)
 	}
 	if third.Mailbox.Status != MailboxStatusActive || fourth.Mailbox.Status != MailboxStatusActive ||
-		fourth.Quota.ServiceCapacity != 4 || fourth.Quota.PurchasedQuantity != 2 {
+		fourth.Quota.ServiceCapacity != 5 || fourth.Quota.PurchasedQuantity != 2 {
 		t.Fatalf("third/fourth = %#v / %#v", third, fourth)
 	}
 
-	// Expire the grant: capacity drops to base 2, the two newest mailboxes go
-	// read-only, used stays 4 and over_quota becomes 2.
+	// Expire the grant: capacity drops to base 3, the newest mailbox goes
+	// read-only, used stays 4 and over_quota becomes 1.
 	current = testNow.Add(2 * time.Hour)
 	store.now = current
 	quota, err := svc.GetQuota(ctx, testAgentA)
 	if err != nil {
 		t.Fatalf("GetQuota expired: %v", err)
 	}
-	if quota.PurchasedQuantity != 0 || quota.ServiceCapacity != 2 || quota.ClaimCapacity != 2 ||
-		quota.UsedQuantity != 4 || quota.AvailableQuantity != 0 || quota.OverQuota != 2 {
+	if quota.PurchasedQuantity != 0 || quota.ServiceCapacity != 3 || quota.ClaimCapacity != 3 ||
+		quota.UsedQuantity != 4 || quota.AvailableQuantity != 0 || quota.OverQuota != 1 {
 		t.Fatalf("quota after expiry = %#v", quota)
 	}
 	if len(quota.Grants) != 1 || quota.Grants[0].Status != GrantStatusExpired {
@@ -471,7 +715,7 @@ func TestGrantExpiryMakesMailboxesReadOnlyAndNewGrantRecovers(t *testing.T) {
 	}
 	for i, mailbox := range list.Mailboxes {
 		want := MailboxStatusReadOnly
-		if i < 2 {
+		if i < 3 {
 			want = MailboxStatusActive
 		}
 		if mailbox.Status != want {
@@ -480,7 +724,7 @@ func TestGrantExpiryMakesMailboxesReadOnlyAndNewGrantRecovers(t *testing.T) {
 	}
 	// Expired capacity cannot be used for new claims.
 	_, err = svc.Claim(ctx, testAgentA, "alpha-five", "")
-	requireServiceError(t, err, CodeQuotaExceeded, "prefix")
+	requireServiceError(t, err, CodeQuotaExceeded, "domain")
 	// Re-claiming an existing (now read-only) address is still idempotent.
 	reclaimed, err := svc.Claim(ctx, testAgentA, "alpha-four", "")
 	if err != nil || reclaimed.Mailbox.ID != fourth.Mailbox.ID || reclaimed.Mailbox.Status != MailboxStatusReadOnly {
@@ -501,8 +745,8 @@ func TestGrantExpiryMakesMailboxesReadOnlyAndNewGrantRecovers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateGrant recover: %v", err)
 	}
-	if added.Quota.PurchasedQuantity != 2 || added.Quota.ServiceCapacity != 4 || added.Quota.OverQuota != 0 ||
-		added.Quota.AvailableQuantity != 0 || added.Quota.UsedQuantity != 4 {
+	if added.Quota.PurchasedQuantity != 2 || added.Quota.ServiceCapacity != 5 || added.Quota.OverQuota != 0 ||
+		added.Quota.AvailableQuantity != 1 || added.Quota.UsedQuantity != 4 {
 		t.Fatalf("quota after recovery = %#v", added.Quota)
 	}
 	list, err = svc.ListMailboxes(ctx, testAgentA)
@@ -536,12 +780,12 @@ func TestCreateGrantValidationIdempotencyAndConflicts(t *testing.T) {
 	if first.Grant.GrantID == uuid.Nil || first.Grant.Quantity != 5 || first.Grant.Status != GrantStatusActive {
 		t.Fatalf("grant = %#v", first.Grant)
 	}
-	if first.Quota.BaseQuantity != 2 || first.Quota.PurchasedQuantity != 5 || first.Quota.UsedQuantity != 0 ||
-		first.Quota.AvailableQuantity != 7 || first.Quota.ClaimCapacity != 7 || first.Quota.ServiceCapacity != 7 {
+	if first.Quota.BaseQuantity != 3 || first.Quota.PurchasedQuantity != 5 || first.Quota.UsedQuantity != 0 ||
+		first.Quota.AvailableQuantity != 8 || first.Quota.ClaimCapacity != 8 || first.Quota.ServiceCapacity != 8 {
 		t.Fatalf("quota after grant = %#v", first.Quota)
 	}
-	if got := store.subjects[testAgentA].BaseQuantity; got != 2 {
-		t.Fatalf("grant lazily created subject with base %d, want 2", got)
+	if got := store.subjects[testAgentA].BaseQuantity; got != 3 {
+		t.Fatalf("grant lazily created subject with base %d, want 3", got)
 	}
 
 	// Exact retry returns the same grant and does not stack capacity.
@@ -575,7 +819,7 @@ func TestCreateGrantValidationIdempotencyAndConflicts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second CreateGrant: %v", err)
 	}
-	if result.Quota.PurchasedQuantity != 8 || result.Quota.ServiceCapacity != 10 || len(store.grants) != 2 {
+	if result.Quota.PurchasedQuantity != 8 || result.Quota.ServiceCapacity != 11 || len(store.grants) != 2 {
 		t.Fatalf("cumulative quota = %#v, grants=%d", result.Quota, len(store.grants))
 	}
 	// Expired/revoked grants are listed but do not count.
@@ -584,7 +828,7 @@ func TestCreateGrantValidationIdempotencyAndConflicts(t *testing.T) {
 		StartsAt: testNow.Add(-2 * time.Hour), ExpiresAt: testNow.Add(-time.Hour), IdempotencyKey: "key_other",
 	})
 	quotaB, err := svc.GetQuota(ctx, testAgentB)
-	if err != nil || quotaB.PurchasedQuantity != 0 || quotaB.ServiceCapacity != 2 || len(quotaB.Grants) != 1 || quotaB.Grants[0].Status != GrantStatusExpired {
+	if err != nil || quotaB.PurchasedQuantity != 0 || quotaB.ServiceCapacity != 3 || len(quotaB.Grants) != 1 || quotaB.Grants[0].Status != GrantStatusExpired {
 		t.Fatalf("quota B = %#v, %v", quotaB, err)
 	}
 }

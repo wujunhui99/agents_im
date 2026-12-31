@@ -408,8 +408,8 @@ export function BillingPage() {
                 <Sparkles size={16} />
               </span>
               <div>
-                <strong>每 Agent 默认 2 个免费邮箱</strong>
-                <p>免费额度无需付费，已包含在默认配额中。</p>
+                <strong>每 Agent 默认 3 个免费邮箱</strong>
+                <p>@agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 各 1 个免费；@agtim.io 及同后缀额外邮箱使用已购买容量。</p>
               </div>
             </li>
             <li>

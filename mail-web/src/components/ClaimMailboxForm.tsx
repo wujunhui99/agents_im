@@ -133,6 +133,9 @@ export function ClaimMailboxForm({
     <p className="claim-card__desc">
       输入前缀并选择邮箱后缀。新地址会立即出现在邮箱列表中。
     </p>
+    <p className="claim-card__desc">
+      每个 Agent 有 3 个免费邮箱额度：@agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 各 1 个；@agtim.io 及同后缀额外邮箱需要购买额度。
+    </p>
 
     {domainsError ? (
       <div className="alert alert--error" role="alert">

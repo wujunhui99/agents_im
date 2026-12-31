@@ -35,6 +35,9 @@ func TestLoadDefaults(t *testing.T) {
 	if c.FreeQuota != DefaultFreeQuota {
 		t.Errorf("FreeQuota = %d, want %d", c.FreeQuota, DefaultFreeQuota)
 	}
+	if DefaultFreeQuota != 3 || c.FreeQuota != 3 {
+		t.Errorf("Default free quota = %d/%d, want 3", DefaultFreeQuota, c.FreeQuota)
+	}
 	if len(c.AllowedDomains) != 1 || c.AllowedDomains[0] != DefaultDomain {
 		t.Errorf("AllowedDomains = %v, want [%s]", c.AllowedDomains, DefaultDomain)
 	}
