@@ -1,7 +1,8 @@
-import { Bot, RefreshCw } from 'lucide-react';
+import { Bot, Plug, RefreshCw } from 'lucide-react';
+import { Link } from '../router';
 
 export const EMPTY_AGENT_COPY =
-  '还没有关联的 Agent。请先在 Agents IM 中连接一次 MCP，系统会为该账号创建/配对 Agent，然后回来刷新。';
+  '还没有关联的 Agent。请先通过 Agents IM MCP（完整功能）或 Agent Mail MCP（仅邮件）连接一次，系统会为该账号创建/配对 Agent，然后回来刷新。';
 
 export function EmptyAgentState({
   onRefresh,
@@ -22,19 +23,25 @@ export function EmptyAgentState({
       <p className="eyebrow">NO AGENT PAIRED</p>
       <h2 id="empty-agent-title">尚未配对 Agent</h2>
       <p className="empty-agent__copy">{EMPTY_AGENT_COPY}</p>
-      <button
-        type="button"
-        className="btn btn--primary"
-        onClick={onRefresh}
-        disabled={refreshing}
-      >
-        {refreshing ? (
-          <span className="spinner" aria-hidden="true" />
-        ) : (
-          <RefreshCw size={15} aria-hidden="true" />
-        )}
-        {refreshing ? '正在刷新…' : '刷新'}
-      </button>
+      <div className="empty-agent__actions">
+        <Link to="/integrations" className="btn btn--secondary">
+          <Plug size={15} aria-hidden="true" />
+          查看接入方式
+        </Link>
+        <button
+          type="button"
+          className="btn btn--primary"
+          onClick={onRefresh}
+          disabled={refreshing}
+        >
+          {refreshing ? (
+            <span className="spinner" aria-hidden="true" />
+          ) : (
+            <RefreshCw size={15} aria-hidden="true" />
+          )}
+          {refreshing ? '正在刷新…' : '刷新'}
+        </button>
+      </div>
       <p className="empty-agent__foot">配对完成后回到这里点击刷新即可。</p>
     </section>
   );

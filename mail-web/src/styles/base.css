@@ -881,7 +881,12 @@ code {
   font-size: 14px;
 }
 
-.empty-agent > .btn {
+.empty-agent__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
   margin-top: 10px;
 }
 
