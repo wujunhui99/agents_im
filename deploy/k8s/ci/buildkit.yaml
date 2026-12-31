@@ -26,9 +26,9 @@ data:
       reservedSpace = "2GB"
       maxUsedSpace = "15GB"
       minFreeSpace = "3GB"
-      # One exec slot per worker. Woodpecker already runs one workflow at a
-      # time (WOODPECKER_MAX_WORKFLOWS=1); this also avoids step-level memory
-      # spikes on the 3.6 GiB node.
+      # One exec slot per worker. Woodpecker currently allows up to two workflows
+      # (WOODPECKER_MAX_WORKFLOWS=2); this also avoids step-level memory spikes
+      # on the 3.6 GiB node.
       max-parallelism = 1
 
     [registry."docker.io"]
