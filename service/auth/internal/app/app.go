@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -27,6 +28,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/health"
 	"github.com/wujunhui99/agents_im/pkg/middleware"
 	"github.com/wujunhui99/agents_im/pkg/observability"
+	"github.com/wujunhui99/agents_im/pkg/response"
 	"github.com/wujunhui99/agents_im/service/auth/agentownersv1"
 	rootconfig "github.com/wujunhui99/agents_im/service/auth/internal/config"
 	"github.com/wujunhui99/agents_im/service/auth/internal/egress"
@@ -35,12 +37,18 @@ import (
 	"github.com/wujunhui99/agents_im/service/auth/internal/http/google"
 	oauthserver "github.com/wujunhui99/agents_im/service/auth/internal/http/server"
 	"github.com/wujunhui99/agents_im/service/auth/internal/http/store"
+	bffhttpapi "github.com/wujunhui99/agents_im/service/auth/internal/httpapi"
+	bffauthconfig "github.com/wujunhui99/agents_im/service/auth/internal/httpapi/auth/config"
+	bffauthsvc "github.com/wujunhui99/agents_im/service/auth/internal/httpapi/auth/svc"
+	bffuserconfig "github.com/wujunhui99/agents_im/service/auth/internal/httpapi/user/config"
+	bffusersvc "github.com/wujunhui99/agents_im/service/auth/internal/httpapi/user/svc"
 	authserver "github.com/wujunhui99/agents_im/service/auth/internal/rpc/auth/server"
 	authsvc "github.com/wujunhui99/agents_im/service/auth/internal/rpc/auth/svc"
 	rpcsvc "github.com/wujunhui99/agents_im/service/auth/internal/rpc/svc"
 	userserver "github.com/wujunhui99/agents_im/service/auth/internal/rpc/user/server"
 	authpb "github.com/wujunhui99/agents_im_protocol/auth/v1"
 	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"
+	"github.com/zeromicro/go-zero/rest/httpx"
 )
 
 // App holds every long-lived dependency of the merged auth process.
@@ -54,6 +62,9 @@ type App struct {
 
 	rpcServer  *zrpc.RpcServer
 	httpServer *http.Server
+
+	bffAuthCtx *bffauthsvc.ServiceContext
+	bffUserCtx *bffusersvc.ServiceContext
 
 	grpcDone chan struct{}
 	errCh    chan error
@@ -87,6 +98,10 @@ func New(c rootconfig.Config) (*App, error) {
 	if err := gatewayauth.ValidateSessionCookieConfig(); err != nil {
 		return nil, fmt.Errorf("auth session cookie config: %w", err)
 	}
+	// BFF handlers use go-zero httpx and must render the same error envelope
+	// as the old api-gateway. OAuth handlers write their own JSON and are
+	// unaffected by this global error handler.
+	httpx.SetErrorHandlerCtx(response.GoZeroErrorHandlerCtx)
 	httpCfg := c.OAuthConfig().Normalize()
 	logger := log.Default()
 
@@ -160,12 +175,22 @@ func New(c rootconfig.Config) (*App, error) {
 	}
 	oauthSrv := oauthserver.New(httpCfg, st, oauthTokens, logger, options...)
 
-	mux := oauthSrv.Handler(observability.MetricsHandler())
-	mux.HandleFunc("GET /healthz", health.LivenessHandler(c.Name))
-	mux.HandleFunc("GET /readyz", health.ReadinessHandler(c.Name, func(r *http.Request) []health.Check {
+	// Hosted auth / agent / user BFF handlers. Their ServiceContexts call this
+	// process's own gRPC listener over loopback (NonBlock clients) and the
+	// session manager reuses the shared JWT + Redis session store.
+	bffAuthCtx, bffUserCtx, bffHandler, err := newBFFHandler(c, sessions)
+	if err != nil {
+		closeIfNeeded(st, redisClient)
+		return nil, err
+	}
+
+	oauthMux := oauthSrv.Handler(observability.MetricsHandler())
+	oauthMux.HandleFunc("GET /healthz", health.LivenessHandler(c.Name))
+	oauthMux.HandleFunc("GET /readyz", health.ReadinessHandler(c.Name, func(r *http.Request) []health.Check {
 		err := st.Ping(r.Context())
 		return []health.Check{health.ComponentCheck("postgres", err == nil, errorMessage(err))}
 	}))
+	mux := dispatchHTTP(oauthMux, bffHandler)
 	httpServer := &http.Server{
 		Addr:              c.HTTPAddr(),
 		Handler:           observability.TraceMiddleware(mux),
@@ -183,6 +208,7 @@ func New(c rootconfig.Config) (*App, error) {
 		}
 	})
 	if err != nil {
+		closeBFFClients(bffAuthCtx, bffUserCtx)
 		closeIfNeeded(st, redisClient)
 		return nil, fmt.Errorf("build grpc server: %w", err)
 	}
@@ -197,6 +223,8 @@ func New(c rootconfig.Config) (*App, error) {
 		redis:      redisClient,
 		rpcServer:  rpcServer,
 		httpServer: httpServer,
+		bffAuthCtx: bffAuthCtx,
+		bffUserCtx: bffUserCtx,
 		grpcDone:   make(chan struct{}),
 		errCh:      make(chan error, 2),
 	}, nil
@@ -215,12 +243,6 @@ func closeIfNeeded(st *store.Postgres, redisClient *redis.Client) {
 // for the gRPC listener to accept connections.
 func (a *App) Start() error {
 	go func() {
-		err := a.httpServer.ListenAndServe()
-		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			a.reportError(fmt.Errorf("HTTP server failed: %w", err))
-		}
-	}()
-	go func() {
 		defer close(a.grpcDone)
 		defer func() {
 			if r := recover(); r != nil {
@@ -229,9 +251,56 @@ func (a *App) Start() error {
 		}()
 		a.rpcServer.Start()
 	}()
+	// Wait for the gRPC listener before serving HTTP: the hosted BFF handlers
+	// call this process's own gRPC services over loopback, so HTTP must not
+	// accept BFF traffic while the gRPC face is still binding.
+	if err := a.waitForGRPC(); err != nil {
+		return err
+	}
+	go func() {
+		err := a.httpServer.ListenAndServe()
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			a.reportError(fmt.Errorf("HTTP server failed: %w", err))
+		}
+	}()
 	a.logger.Printf("%s listening on gRPC %s and HTTP %s (issuer=%s resource=%s)",
 		a.cfg.Name, a.cfg.RPC.ListenOn, a.httpCfg.Addr(), a.httpCfg.IssuerURL, a.httpCfg.ResourceURL)
 	return nil
+}
+
+// waitForGRPC waits until the process gRPC listener accepts TCP connections or
+// the gRPC server reports a startup failure. BFF clients are NonBlock, so this
+// is only a readiness barrier and never dials from the client constructors.
+func (a *App) waitForGRPC() error {
+	addr := loopbackEndpoint(a.cfg.RPC.ListenOn)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		conn, err := net.DialTimeout("tcp", addr, 100*time.Millisecond)
+		if err == nil {
+			_ = conn.Close()
+			return nil
+		}
+		select {
+		case serverErr := <-a.errCh:
+			if serverErr != nil {
+				return serverErr
+			}
+		case <-a.grpcDone:
+			select {
+			case serverErr := <-a.errCh:
+				if serverErr != nil {
+					return serverErr
+				}
+			default:
+			}
+			return fmt.Errorf("gRPC server exited before listening on %s", a.cfg.RPC.ListenOn)
+		default:
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("gRPC server not ready on %s: %w", a.cfg.RPC.ListenOn, err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func (a *App) reportError(err error) {
@@ -318,8 +387,105 @@ func (a *App) Close() error {
 				closeErr = err
 			}
 		}
+		if err := closeBFFClients(a.bffAuthCtx, a.bffUserCtx); err != nil && closeErr == nil {
+			closeErr = err
+		}
 	})
 	return closeErr
+}
+
+// newBFFHandler builds the auth/user BFF ServiceContexts and their route-table
+// handler. Both RPC clients point at this process's own gRPC listener; the
+// shared browser-session manager validates real JWT + Redis active sessions.
+func newBFFHandler(c rootconfig.Config, sessions middleware.SessionStore) (*bffauthsvc.ServiceContext, *bffusersvc.ServiceContext, http.Handler, error) {
+	authCtx, err := bffauthsvc.NewServiceContext(bffauthconfig.Config{AuthRPC: c.BFF.AuthRPC})
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("build auth httpapi context: %w", err)
+	}
+	// DeviceAuth stays nil: authentication is enforced by the edge gateway
+	// and the moved user handlers do not use it; domainhttp restores claims.
+	userCtx, err := bffusersvc.NewServiceContext(bffuserconfig.Config{UserRPC: c.BFF.UserRPC}, nil)
+	if err != nil {
+		_ = closeBFFClients(authCtx, nil)
+		return nil, nil, nil, fmt.Errorf("build user httpapi context: %w", err)
+	}
+	authCtx.SessionManager = gatewayauth.New(c.TokenAuth, sessions)
+	authCtx.UserProfiles = userCtx.UserRPC
+	if authCtx.SessionManager == nil || authCtx.UserProfiles == nil || userCtx.UserRPC == nil || userCtx.AccountDirectory == nil || userCtx.AgentOwners == nil {
+		_ = closeBFFClients(authCtx, userCtx)
+		return nil, nil, nil, errors.New("auth httpapi: required BFF dependencies are missing")
+	}
+	handler, err := bffhttpapi.NewHandler(&bffhttpapi.Contexts{Auth: authCtx, User: userCtx})
+	if err != nil {
+		_ = closeBFFClients(authCtx, userCtx)
+		return nil, nil, nil, err
+	}
+	return authCtx, userCtx, handler, nil
+}
+
+func closeBFFClients(authCtx *bffauthsvc.ServiceContext, userCtx *bffusersvc.ServiceContext) error {
+	var err error
+	if authCtx != nil && authCtx.AuthConn != nil {
+		if closeErr := authCtx.AuthConn.Close(); closeErr != nil {
+			err = closeErr
+		}
+	}
+	if userCtx != nil && userCtx.UserConn != nil {
+		if closeErr := userCtx.UserConn.Close(); closeErr != nil && err == nil {
+			err = closeErr
+		}
+	}
+	return err
+}
+
+// dispatchHTTP keeps the OAuth/social/internal/probe surface on the existing
+// OAuth mux and sends only the moved BFF path families to the domain handler.
+// OAuth paths always win, so /c/auth/google/exchange etc. cannot be shadowed.
+func dispatchHTTP(oauth, bff http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.Path
+		switch {
+		case isOAuthHTTPPath(path):
+			oauth.ServeHTTP(w, r)
+		case isBFFHTTPPath(path):
+			bff.ServeHTTP(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+func isOAuthHTTPPath(path string) bool {
+	switch path {
+	case "/healthz", "/readyz", "/metrics":
+		return true
+	}
+	return strings.HasPrefix(path, "/.well-known/") ||
+		strings.HasPrefix(path, "/internal/entitlements/") ||
+		strings.HasPrefix(path, "/c/auth/oauth/") ||
+		strings.HasPrefix(path, "/c/auth/google/") ||
+		strings.HasPrefix(path, "/c/auth/github/")
+}
+
+func isBFFHTTPPath(path string) bool {
+	return strings.HasPrefix(path, "/c/auth/") ||
+		strings.HasPrefix(path, "/agent/auth/") ||
+		strings.HasPrefix(path, "/agent/credentials/")
+}
+
+// loopbackEndpoint maps a wildcard gRPC listen host to 127.0.0.1 so the BFF
+// clients in this process can reach the listener without relying on external
+// DNS or interfaces.
+func loopbackEndpoint(listenOn string) string {
+	listenOn = strings.TrimSpace(listenOn)
+	host, port, err := net.SplitHostPort(listenOn)
+	if err != nil || port == "" {
+		return listenOn
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	return net.JoinHostPort(host, port)
 }
 
 // newRedisClient builds the login-session Redis client. An empty Addr falls

@@ -27,6 +27,20 @@ AgentOwnerFreeQuota: 3
 # Bearer secret for /internal/entitlements/agents; empty returns 503.
 IdentityInternalToken: ${IDENTITY_INTERNAL_TOKEN}
 
+# BFF handlers hosted in this process (auth / agent / user HTTP APIs) call the
+# auth service's own gRPC listener over loopback. NonBlock is forced true at
+# startup so the HTTP handler is built before the gRPC listener is ready.
+# These values mirror the old api-gateway AuthAPI/User RPC timeouts (5000ms).
+BFF:
+  AuthRPC:
+    Endpoints:
+      - 127.0.0.1:9090
+    Timeout: 5000
+  UserRPC:
+    Endpoints:
+      - 127.0.0.1:9090
+    Timeout: 5000
+
 # gRPC server section. The three services user.v1.User, auth.v1.Auth and
 # agentowners.v1.AgentOwners are registered on this port.
 RPC:
