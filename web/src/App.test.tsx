@@ -1494,7 +1494,7 @@ describe('WeChat-inspired app shell', () => {
       if (path === '/features') {
         return Promise.resolve(jsonResponse({ payments_enabled: false, passkey_enabled: false }));
       }
-      if (path === '/subscription/plans') {
+      if (path === '/api/subscription/plans') {
         return Promise.resolve(
           jsonResponse({
             code: 'OK',
@@ -1511,7 +1511,7 @@ describe('WeChat-inspired app shell', () => {
           }),
         );
       }
-      if (path === '/subscription') {
+      if (path === '/api/subscription') {
         return Promise.resolve(
           jsonResponse({
             code: 'OK',

@@ -151,7 +151,9 @@ function requireSubscription(value: unknown): SubscriptionMutationResult {
   return value as unknown as SubscriptionMutationResult;
 }
 
-export function createSubscriptionApi(api: ApiClient = createApiClient()): SubscriptionApi {
+export function createSubscriptionApi(
+  api: ApiClient = createApiClient({ baseUrl: '/api' }),
+): SubscriptionApi {
   return {
     async getPlans(options: SubscriptionRequestOptions = {}) {
       const result = await api.get<SubscriptionCatalog>('/subscription/plans', { signal: options.signal });

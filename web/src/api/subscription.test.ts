@@ -60,7 +60,7 @@ function stubFetch(respond: (path: string, init?: RequestInit) => Response) {
 }
 
 function testApi() {
-  return createSubscriptionApi(createApiClient({ getToken: () => 'test-token' }));
+  return createSubscriptionApi(createApiClient({ baseUrl: '/api', getToken: () => 'test-token' }));
 }
 
 afterEach(() => {
@@ -68,11 +68,17 @@ afterEach(() => {
 });
 
 describe('subscription API', () => {
-  it('loads the public catalog from GET /subscription/plans with auth', async () => {
+  it('defaults to the same-origin /api BFF base path', async () => {
+    const fetchMock = stubFetch(() => envelope(catalog));
+    await expect(createSubscriptionApi().getPlans()).resolves.toEqual(catalog);
+    expect(fetchMock).toHaveBeenCalledWith('/api/subscription/plans', expect.objectContaining({ method: 'GET' }));
+  });
+
+  it('loads the public catalog from GET /api/subscription/plans with auth', async () => {
     const fetchMock = stubFetch(() => envelope(catalog));
     await expect(testApi().getPlans()).resolves.toEqual(catalog);
     expect(fetchMock).toHaveBeenCalledWith(
-      '/subscription/plans',
+      '/api/subscription/plans',
       expect.objectContaining({
         method: 'GET',
         headers: expect.objectContaining({ Authorization: 'Bearer test-token' }),
@@ -83,7 +89,7 @@ describe('subscription API', () => {
   it('loads subscription and usage from GET /subscription', async () => {
     const fetchMock = stubFetch(() => envelope(overview));
     await expect(testApi().getSubscription()).resolves.toEqual(overview);
-    expect(fetchMock).toHaveBeenCalledWith('/subscription', expect.objectContaining({ method: 'GET' }));
+    expect(fetchMock).toHaveBeenCalledWith('/api/subscription', expect.objectContaining({ method: 'GET' }));
   });
 
   it('creates checkout with only the plan code', async () => {
@@ -94,7 +100,7 @@ describe('subscription API', () => {
       checkout_url: 'https://creem.test/checkout/1',
     });
     expect(fetchMock).toHaveBeenCalledWith(
-      '/subscription/checkout',
+      '/api/subscription/checkout',
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify({ plan: 'plus' }),
@@ -104,7 +110,7 @@ describe('subscription API', () => {
 
   it('proxies upgrade, cancel, resume, and portal', async () => {
     const fetchMock = stubFetch((path) => {
-      if (path === '/subscription/portal') {
+      if (path === '/api/subscription/portal') {
         return envelope({ url: 'https://creem.test/portal/1' });
       }
       return envelope({ subscription });
@@ -116,12 +122,12 @@ describe('subscription API', () => {
     await expect(api.getPortal()).resolves.toEqual({ url: 'https://creem.test/portal/1' });
 
     expect(fetchMock).toHaveBeenCalledWith(
-      '/subscription/upgrade',
+      '/api/subscription/upgrade',
       expect.objectContaining({ method: 'POST', body: JSON.stringify({ plan: 'max' }) }),
     );
-    expect(fetchMock).toHaveBeenCalledWith('/subscription/cancel', expect.objectContaining({ method: 'POST' }));
-    expect(fetchMock).toHaveBeenCalledWith('/subscription/resume', expect.objectContaining({ method: 'POST' }));
-    expect(fetchMock).toHaveBeenCalledWith('/subscription/portal', expect.objectContaining({ method: 'POST' }));
+    expect(fetchMock).toHaveBeenCalledWith('/api/subscription/cancel', expect.objectContaining({ method: 'POST' }));
+    expect(fetchMock).toHaveBeenCalledWith('/api/subscription/resume', expect.objectContaining({ method: 'POST' }));
+    expect(fetchMock).toHaveBeenCalledWith('/api/subscription/portal', expect.objectContaining({ method: 'POST' }));
   });
 
   it('keeps the gateway 402 payment error code and message', async () => {
@@ -142,10 +148,10 @@ describe('subscription API', () => {
 
   it('rejects malformed success envelopes instead of pretending success', async () => {
     stubFetch((path) => {
-      if (path === '/subscription/plans') return envelope({ currency: 'USD' });
-      if (path === '/subscription/checkout') return envelope({ subscription }, 201);
-      if (path === '/subscription/portal') return envelope({});
-      if (path === '/subscription/upgrade') return envelope({});
+      if (path === '/api/subscription/plans') return envelope({ currency: 'USD' });
+      if (path === '/api/subscription/checkout') return envelope({ subscription }, 201);
+      if (path === '/api/subscription/portal') return envelope({});
+      if (path === '/api/subscription/upgrade') return envelope({});
       return envelope({});
     });
     const api = testApi();
