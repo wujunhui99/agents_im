@@ -427,11 +427,11 @@ where mailbox_id = $1`, mailboxA.ID).Scan(
 	if err != nil {
 		t.Fatalf("Inbound read-only: %v", err)
 	}
-	if result.Delivered != 0 || result.Ignored != 1 {
+	if result.Delivered != 1 || result.Ignored != 0 {
 		t.Fatalf("read-only inbound result = %+v", result)
 	}
 	readOnlyPage, err := svc.ListInbox(ctx, agentA, service.InboxQuery{Limit: "50", MailboxID: readOnly.ID.String()})
-	if err != nil || len(readOnlyPage.Messages) != 0 {
+	if err != nil || len(readOnlyPage.Messages) != 1 {
 		t.Fatalf("read-only mailbox inbox = %#v, %v", readOnlyPage, err)
 	}
 	// The primary mailbox still receives mail.

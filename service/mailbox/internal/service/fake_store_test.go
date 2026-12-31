@@ -34,7 +34,11 @@ type fakeStore struct {
 	grants    []QuotaGrant
 	// owners maps Agent id -> internal human owner account id. Agents absent
 	// from the map are ownerless/standalone and use the legacy quota rule.
-	owners     map[string]string
+	owners map[string]string
+	// ownerPlans maps internal owner account id -> owner plan entitlement.
+	ownerPlans map[string]OwnerPlanEntitlement
+	// humans maps public hum_... id -> internal owner account id.
+	humans     map[string]string
 	messages   map[uuid.UUID][]*fakeStoredMessage
 	nextSeq    int64
 	deliveries []fakeDelivery
@@ -71,10 +75,12 @@ type fakeStore struct {
 
 func newFakeStore(now time.Time) *fakeStore {
 	return &fakeStore{
-		now:      now,
-		subjects: map[string]QuotaSubject{},
-		owners:   map[string]string{},
-		messages: map[uuid.UUID][]*fakeStoredMessage{},
+		now:        now,
+		subjects:   map[string]QuotaSubject{},
+		owners:     map[string]string{},
+		messages:   map[uuid.UUID][]*fakeStoredMessage{},
+		ownerPlans: map[string]OwnerPlanEntitlement{},
+		humans:     map[string]string{},
 	}
 }
 
@@ -259,6 +265,10 @@ func (tx *fakeQuotaTx) InsertMailbox(ctx context.Context, mailbox Mailbox) (Mail
 	return tx.store.insertMailbox(ctx, mailbox)
 }
 
+func (tx *fakeQuotaTx) LoadOwnerQuotaState(ctx context.Context, ownerAccountID string) (OwnerQuotaState, error) {
+	return tx.store.LoadOwnerQuotaState(ctx, ownerAccountID)
+}
+
 func (f *fakeStore) insertMailbox(_ context.Context, mailbox Mailbox) (Mailbox, bool, error) {
 	if f.insertMailboxFn != nil {
 		return f.insertMailboxFn(context.Background(), mailbox)
@@ -377,6 +387,74 @@ func (f *fakeStore) InsertQuotaGrant(_ context.Context, grant QuotaGrant) (Quota
 	}
 	f.grants = append(f.grants, grant)
 	return grant, true, nil
+}
+
+func (f *fakeStore) GetAgentOwner(_ context.Context, agentID string) (string, error) {
+	return f.owners[agentID], nil
+}
+
+func (f *fakeStore) ResolveHumanAccountID(_ context.Context, publicID string) (string, bool, error) {
+	internal, ok := f.humans[publicID]
+	return internal, ok, nil
+}
+
+func (f *fakeStore) GetOwnerPlanEntitlement(_ context.Context, ownerAccountID string) (OwnerPlanEntitlement, bool, error) {
+	plan, ok := f.ownerPlans[ownerAccountID]
+	return plan, ok, nil
+}
+
+func (f *fakeStore) GetOwnerPlanEntitlementByIdempotencyKey(_ context.Context, key string) (OwnerPlanEntitlement, bool, error) {
+	for _, plan := range f.ownerPlans {
+		if plan.IdempotencyKey == key {
+			return plan, true, nil
+		}
+	}
+	return OwnerPlanEntitlement{}, false, nil
+}
+
+func (f *fakeStore) UpsertOwnerPlanEntitlement(_ context.Context, entitlement OwnerPlanEntitlement) (OwnerPlanEntitlement, error) {
+	for ownerID, existing := range f.ownerPlans {
+		if existing.IdempotencyKey == entitlement.IdempotencyKey && ownerID != entitlement.OwnerAccountID {
+			return OwnerPlanEntitlement{}, ErrOwnerPlanIdempotencyConflict
+		}
+	}
+	entitlement.UpdatedAt = f.now
+	f.ownerPlans[entitlement.OwnerAccountID] = entitlement
+	return entitlement, nil
+}
+
+func (f *fakeStore) LoadOwnerQuotaState(_ context.Context, ownerAccountID string) (OwnerQuotaState, error) {
+	state := OwnerQuotaState{
+		OwnerAccountID: ownerAccountID,
+		AgentIDs:       make([]string, 0),
+		Mailboxes:      make([]Mailbox, 0),
+		Subjects:       make(map[string]QuotaSubject),
+		Grants:         make(map[string][]QuotaGrant),
+	}
+	for agentID, ownerID := range f.owners {
+		if ownerID == ownerAccountID && ownerAccountID != "" {
+			state.AgentIDs = append(state.AgentIDs, agentID)
+		}
+	}
+	sort.Strings(state.AgentIDs)
+	for _, agentID := range state.AgentIDs {
+		if subject, ok := f.subjects[agentID]; ok {
+			state.Subjects[agentID] = subject
+		}
+		if grants := f.listGrants(agentID); len(grants) > 0 {
+			state.Grants[agentID] = grants
+		}
+	}
+	for _, mailbox := range f.mailboxes {
+		if f.owners[mailbox.AgentID] == ownerAccountID && ownerAccountID != "" {
+			state.Mailboxes = append(state.Mailboxes, mailbox)
+		}
+	}
+	if plan, ok := f.ownerPlans[ownerAccountID]; ok {
+		state.Plan = plan
+		state.HasPlan = true
+	}
+	return state, nil
 }
 
 func (f *fakeStore) MailboxesByAddresses(_ context.Context, addresses []string) (map[string]Mailbox, error) {
@@ -556,6 +634,20 @@ func (f *fakeStore) seedQuotaSubject(agentID string, baseQuantity int) {
 // seedOwner explicitly records that agentID is owned by ownerAccountID.
 func (f *fakeStore) seedOwner(agentID, ownerAccountID string) {
 	f.owners[agentID] = ownerAccountID
+}
+
+// seedHuman records the public hum_... -> internal account id mapping used by
+// the owner-plan endpoints.
+func (f *fakeStore) seedHuman(publicID, internalID string) {
+	f.humans[publicID] = internalID
+}
+
+// seedOwnerPlan stores an owner plan entitlement keyed by internal owner id.
+func (f *fakeStore) seedOwnerPlan(plan OwnerPlanEntitlement) {
+	if plan.UpdatedAt.IsZero() {
+		plan.UpdatedAt = f.now
+	}
+	f.ownerPlans[plan.OwnerAccountID] = plan
 }
 
 func (f *fakeStore) seedGrant(grant QuotaGrant) QuotaGrant {

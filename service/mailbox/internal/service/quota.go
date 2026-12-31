@@ -144,7 +144,7 @@ func checkLegacyClaimQuota(baseQuantity int, grants []QuotaGrant, mailboxes []Ma
 // allocation counts against these limits, but their stored base_quantity and
 // derived status are untouched. Anything beyond the free pool requires an
 // unused active purchased grant on the claiming Agent.
-func checkOwnedClaimQuota(baseQuantity int, grants []QuotaGrant, agentMailboxes, ownerMailboxes []Mailbox, domain string, now time.Time) claimQuotaDecision {
+func checkOwnedClaimQuota(baseQuantity int, grants []QuotaGrant, agentMailboxes, ownerMailboxes []Mailbox, domain string, now time.Time, ownerPlanSeats, ownerDedicatedCapacity int) claimQuotaDecision {
 	purchased := activeGrantQuantity(grants, now)
 	agentFree := freeMailboxCount(agentMailboxes)
 	paidUsed := 0
@@ -183,6 +183,15 @@ func checkOwnedClaimQuota(baseQuantity int, grants []QuotaGrant, agentMailboxes,
 		return claimQuotaExceeded
 	}
 	if paidUsed < purchased {
+		return claimQuotaAllowedPaid
+	}
+	// Agent grants are used first. When none remain, an effective owner plan
+	// allows a paid claim while the owner has a remaining plan seat: total
+	// mailboxes across the owner is below the sum of every owned Agent's
+	// dedicated capacity plus the effective plan seats. The new mailbox is
+	// recorded as paid (is_free=false). Without an effective plan this branch
+	// is inert, preserving the historical behavior exactly.
+	if ownerPlanSeats > 0 && len(ownerMailboxes) < ownerDedicatedCapacity+ownerPlanSeats {
 		return claimQuotaAllowedPaid
 	}
 	if !freeEligible {
@@ -244,19 +253,24 @@ func activeGrantQuantity(grants []QuotaGrant, now time.Time) int {
 
 // buildQuota derives all capacity fields. used counts every mailbox including
 // read-only ones; available never goes negative; over_quota is used minus
-// service_capacity when positive.
-func buildQuota(baseQuantity int, grants []QuotaGrant, used int, now time.Time) Quota {
-	purchased := activeGrantQuantity(grants, now)
+// service_capacity when positive. purchased_quantity includes active Agent
+// grants plus owner plan seats allocated to this Agent; ownerPlanQuantity is
+// the owner's effective plan seats and ownerPlanAllocated the seats allocated
+// to this Agent's overflow mailboxes.
+func buildQuota(baseQuantity int, grants []QuotaGrant, used int, now time.Time, ownerPlanQuantity, ownerPlanAllocated int) Quota {
+	purchased := activeGrantQuantity(grants, now) + ownerPlanAllocated
 	serviceCapacity := baseQuantity + purchased
 	quota := Quota{
-		BaseQuantity:      baseQuantity,
-		PurchasedQuantity: purchased,
-		UsedQuantity:      used,
-		ClaimCapacity:     serviceCapacity,
-		ServiceCapacity:   serviceCapacity,
-		OverQuota:         max(0, used-serviceCapacity),
-		AvailableQuantity: max(0, serviceCapacity-used),
-		Grants:            make([]QuotaGrantView, 0, len(grants)),
+		BaseQuantity:       baseQuantity,
+		PurchasedQuantity:  purchased,
+		UsedQuantity:       used,
+		ClaimCapacity:      serviceCapacity,
+		ServiceCapacity:    serviceCapacity,
+		OverQuota:          max(0, used-serviceCapacity),
+		AvailableQuantity:  max(0, serviceCapacity-used),
+		Grants:             make([]QuotaGrantView, 0, len(grants)),
+		OwnerPlanQuantity:  ownerPlanQuantity,
+		OwnerPlanAllocated: ownerPlanAllocated,
 	}
 	for _, grant := range grants {
 		quota.Grants = append(quota.Grants, QuotaGrantView{

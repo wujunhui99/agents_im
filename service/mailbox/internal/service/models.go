@@ -91,6 +91,13 @@ type Quota struct {
 	ServiceCapacity   int
 	OverQuota         int
 	Grants            []QuotaGrantView
+	// OwnerPlanQuantity is the owner's effective paid plan seats (active row
+	// inside [starts_at, expires_at)); OwnerPlanAllocated is how many of those
+	// seats are allocated to this Agent's overflow mailboxes. Both are 0 when
+	// the owner has no effective plan; per-Agent grants/free rules then behave
+	// exactly as before.
+	OwnerPlanQuantity  int
+	OwnerPlanAllocated int
 }
 
 // ClaimResult is returned by claim and the primary-mailbox lookup.
@@ -124,6 +131,86 @@ type GrantRequest struct {
 type GrantResult struct {
 	Grant QuotaGrant
 	Quota Quota
+}
+
+// Owner plan entitlement statuses and bounds (migration 056).
+const (
+	OwnerPlanStatusActive  = "active"
+	OwnerPlanStatusRevoked = "revoked"
+	OwnerPlanMaxSeats      = 100000
+)
+
+// OwnerPlanEntitlement is the persisted mailbox-seat entitlement for one human
+// owner, keyed by the internal public.accounts.account_id. Effective seats
+// count only while Status is active and StartsAt <= now < ExpiresAt.
+type OwnerPlanEntitlement struct {
+	OwnerAccountID string
+	SubscriptionID string
+	MailboxSeats   int
+	Status         string
+	StartsAt       time.Time
+	ExpiresAt      time.Time
+	IdempotencyKey string
+	UpdatedAt      time.Time
+}
+
+// OwnerPlanRequest is the raw JSON body for POST /internal/owner-plan.
+// MailboxSeats is a pointer so an omitted field is rejected while an explicit
+// 0 seat entitlement is accepted.
+type OwnerPlanRequest struct {
+	OwnerAccountID string `json:"owner_account_id"`
+	SubscriptionID string `json:"subscription_id"`
+	MailboxSeats   *int   `json:"mailbox_seats"`
+	Status         string `json:"status"`
+	StartsAt       string `json:"starts_at"`
+	ExpiresAt      string `json:"expires_at"`
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
+// OwnerPlanEntitlementView is the API projection of an owner entitlement.
+// OwnerAccountID is the public hum_... id, never the internal account id.
+type OwnerPlanEntitlementView struct {
+	OwnerAccountID string
+	SubscriptionID string
+	MailboxSeats   int
+	Status         string
+	StartsAt       time.Time
+	ExpiresAt      time.Time
+	IdempotencyKey string
+	UpdatedAt      time.Time
+}
+
+// OwnerPlanResult is returned by POST /internal/owner-plan.
+type OwnerPlanResult struct {
+	Entitlement OwnerPlanEntitlementView
+}
+
+// OwnerPlanQuota is the owner-level usage projection returned by
+// GET /internal/owner-plan/quota. PlanStatus is one of none, active, revoked,
+// pending (row active but starts_at is in the future) or expired.
+type OwnerPlanQuota struct {
+	OwnerAccountID    string
+	PlanSeats         int
+	PlanStatus        string
+	PlanExpiresAt     time.Time
+	BaseQuantity      int
+	PurchasedQuantity int
+	UsedQuantity      int
+	ServiceCapacity   int
+	AvailableQuantity int
+	OverQuota         int
+}
+
+// OwnerQuotaState carries every persisted input needed to derive owner-wide
+// mailbox allocation consistently for any owned Agent of one owner.
+type OwnerQuotaState struct {
+	OwnerAccountID string
+	AgentIDs       []string
+	Mailboxes      []Mailbox
+	Subjects       map[string]QuotaSubject
+	Grants         map[string][]QuotaGrant
+	Plan           OwnerPlanEntitlement
+	HasPlan        bool
 }
 
 // Attachment is metadata only. Binary attachment bytes are never persisted

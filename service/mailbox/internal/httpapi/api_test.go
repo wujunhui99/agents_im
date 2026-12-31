@@ -44,6 +44,8 @@ type stubApp struct {
 	assignOrgFn        func(ctx context.Context, agentID, rawMailboxID, rawOrgID string) (service.Mailbox, error)
 	removeOrgFn        func(ctx context.Context, agentID, rawMailboxID string) (service.Mailbox, error)
 	createGrantFn      func(ctx context.Context, req service.GrantRequest) (service.GrantResult, error)
+	upsertOwnerPlanFn  func(ctx context.Context, req service.OwnerPlanRequest) (service.OwnerPlanResult, error)
+	ownerPlanQuotaFn   func(ctx context.Context, rawOwnerAccountID string) (service.OwnerPlanQuota, error)
 	inboundFn          func(ctx context.Context, raw []byte) (service.InboundResult, error)
 
 	claimCalls            int
@@ -59,6 +61,8 @@ type stubApp struct {
 	assignOrgCalls        int
 	removeOrgCalls        int
 	createGrantCalls      int
+	upsertOwnerPlanCalls  int
+	ownerPlanQuotaCalls   int
 	inboundCalls          int
 
 	lastAgentID      string
@@ -71,6 +75,8 @@ type stubApp struct {
 	lastOrgMailboxID string
 	lastOrgMessageID string
 	lastGrant        service.GrantRequest
+	lastOwnerPlanReq service.OwnerPlanRequest
+	lastOwnerQuotaID string
 	lastInboundRaw   []byte
 }
 
@@ -222,6 +228,24 @@ func (s *stubApp) CreateGrant(ctx context.Context, req service.GrantRequest) (se
 		return s.createGrantFn(ctx, req)
 	}
 	return service.GrantResult{}, nil
+}
+
+func (s *stubApp) UpsertOwnerPlan(ctx context.Context, req service.OwnerPlanRequest) (service.OwnerPlanResult, error) {
+	s.upsertOwnerPlanCalls++
+	s.lastOwnerPlanReq = req
+	if s.upsertOwnerPlanFn != nil {
+		return s.upsertOwnerPlanFn(ctx, req)
+	}
+	return service.OwnerPlanResult{}, nil
+}
+
+func (s *stubApp) GetOwnerPlanQuota(ctx context.Context, rawOwnerAccountID string) (service.OwnerPlanQuota, error) {
+	s.ownerPlanQuotaCalls++
+	s.lastOwnerQuotaID = rawOwnerAccountID
+	if s.ownerPlanQuotaFn != nil {
+		return s.ownerPlanQuotaFn(ctx, rawOwnerAccountID)
+	}
+	return service.OwnerPlanQuota{}, nil
 }
 
 func (s *stubApp) Inbound(ctx context.Context, raw []byte) (service.InboundResult, error) {

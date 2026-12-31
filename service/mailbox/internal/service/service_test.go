@@ -1336,7 +1336,7 @@ func TestInboundDeliversExistingDomainOutsideAllowedList(t *testing.T) {
 	}
 }
 
-func TestInboundIgnoresReadOnlyMailboxes(t *testing.T) {
+func TestInboundDeliversToReadOnlyMailboxes(t *testing.T) {
 	store := newFakeStore(testNow)
 	svc := newTestService(store)
 	ctx := context.Background()
@@ -1355,14 +1355,15 @@ func TestInboundIgnoresReadOnlyMailboxes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Inbound: %v", err)
 	}
-	if result.Delivered != 1 || result.Ignored != 1 {
-		t.Fatalf("result = %+v, want delivered=1 ignored=1", result)
+	if result.Delivered != 2 || result.Ignored != 0 {
+		t.Fatalf("result = %+v, want delivered=2 ignored=0", result)
 	}
-	if len(store.deliveries) != 1 || len(store.deliveries[0].mailboxIDs) != 1 || store.deliveries[0].mailboxIDs[0] != primary.ID {
-		t.Fatalf("read-only mailbox received a copy: %#v", store.deliveries)
+	if len(store.deliveries) != 1 || len(store.deliveries[0].mailboxIDs) != 2 ||
+		store.deliveries[0].mailboxIDs[0] != primary.ID || store.deliveries[0].mailboxIDs[1] != secondary.ID {
+		t.Fatalf("deliveries = %#v, want primary and read-only secondary", store.deliveries)
 	}
-	if len(store.messages[secondary.ID]) != 0 {
-		t.Fatal("read-only mailbox received a stored message")
+	if len(store.messages[primary.ID]) != 1 || len(store.messages[secondary.ID]) != 1 {
+		t.Fatal("both active and read-only mailboxes must store the message")
 	}
 }
 
