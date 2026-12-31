@@ -8,7 +8,7 @@ export type AuthResponse = {
   gender?: string;
   birth_date?: string;
   region?: string;
-  account_type?: 'user' | 'agent' | 'admin';
+  account_type?: 'user' | 'agent' | 'admin' | 'test';
   avatar_media_id?: string;
   avatar_url?: string;
   token: string;
@@ -53,6 +53,8 @@ export type AuthApi = {
   startGoogle(returnTo?: string): Promise<SocialStartResponse>;
   /** Starts GitHub login: GET /c/auth/github/start returns the provider URL as JSON. */
   startGitHub(returnTo?: string): Promise<SocialStartResponse>;
+  /** Env-gated reviewer test-account password login (issue #796). */
+  loginReviewer(email: string, password: string): Promise<AuthResponse>;
   exchangeGoogle(input: SocialExchangeRequest): Promise<AuthResponse>;
   exchangeGitHub(input: SocialExchangeRequest): Promise<AuthResponse>;
   /** Reads the shared HttpOnly SSO cookie (agtim.io / mail.agtim.io). */
@@ -137,6 +139,13 @@ export function createAuthApi(
     },
     startGitHub(returnTo) {
       return startSocial('github', returnTo);
+    },
+    loginReviewer(email, password) {
+      return api.post<AuthResponse>(
+        '/c/auth/login/reviewer',
+        { email, password },
+        { auth: false },
+      );
     },
     exchangeGoogle(input) {
       return api.post<AuthResponse>('/c/auth/google/exchange', input, { auth: false });

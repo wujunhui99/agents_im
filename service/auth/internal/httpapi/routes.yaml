@@ -39,6 +39,11 @@ routes:
     path: /c/auth/login/admin-password
     kind: handler
     handler: auth.login_admin_with_password
+  - id: auth-login-reviewer
+    method: POST
+    path: /c/auth/login/reviewer
+    kind: handler
+    handler: auth.login_reviewer
 
   - id: auth-passkey-login-begin
     method: POST

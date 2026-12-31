@@ -59,6 +59,12 @@ routes:
   kind: handler
   handler: proxy.auth
   auth: public
+- id: auth-login-reviewer
+  method: POST
+  path: /c/auth/login/reviewer
+  kind: handler
+  handler: proxy.auth
+  auth: public
 - id: auth-passkey-login-begin
   method: POST
   path: /c/auth/passkey/login/begin

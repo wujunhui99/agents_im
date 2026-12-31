@@ -131,6 +131,7 @@ web/
 - 邮箱验证码登录：`POST /auth/login/email-code` 发送登录验证码 → `POST /auth/login/with-email-code` 换取 token。接口不可用时显示明确错误，不伪造成功。Passkey 登录失败/取消时保留邮箱验证码表单作为 fallback。
 - 登录页 Passkey 入口与登录后提示统一使用 Agents IM 绿色 token 体系；提示只在真实登录后出现一次（sessionStorage 一次性标记，刷新/恢复 session 不弹），并复用共享 `Modal` 的 focus trap、Esc 与焦点恢复。
 - OAuth 登录返回（#765）：`/login?return_to=<站内 /oauth/authorize...>` 在已有会话（localStorage 或共享 SSO cookie）时直接跳回授权地址而不是渲染主页；Google/GitHub 登录前把通过 `safeReturnTo` 校验的目标暂存在当前标签页 sessionStorage，完成页换取会话后优先跳回；邮箱验证码与 Passkey 在会话建立后经同一登录门控跳回。不安全或缺失的 `return_to` 不跳转，禁止开放重定向。
+- 评审账号登录（#796）：专用页面 `/review-login`（不挂在普通登录入口），邮箱 + 密码提交到 `POST /auth/login/reviewer`（`web/src/api/auth.ts` → `AuthContext.loginReviewer`），只持久化 `account_type=test` 的普通浏览器会话（与邮箱验证码登录相同的 `AUTH_STORAGE_KEY`），成功后经 `loginReturnTo` 校验安全 `return_to` 否则回 `/`；错误只显示通用文案（限流单独提示）。默认关闭，仅 env 配置的单个 test 账号可用。
 
 ## 本地命令
 

@@ -131,7 +131,10 @@ Success returns the same `data` shape as register. The `token` value is the bear
 
 > 普通用户的人类密码登录 `POST /auth/login` 与修改/重置密码 `POST /auth/password` 已按 #729 移除；
 > 普通用户只允许邮箱验证码、Google、GitHub、Passkey 登录。独立管理控制台的管理员（仅
-> `account_type=admin`）可使用 `POST /auth/login/admin-password`。
+> `account_type=admin`）可使用 `POST /auth/login/admin-password`。另有 #796 默认关闭的
+> `POST /auth/login/reviewer`：仅 `REVIEW_LOGIN_ENABLED` + `REVIEW_LOGIN_EMAIL` 指定的既有
+> `account_type=test` 评审账号可用邮箱+密码登录；admin/human/agent 一律拒绝，响应只可能是
+> test 账号会话并写共享 SSO cookie。
 
 ### Validate Token
 
@@ -152,6 +155,9 @@ There is no password login for ordinary users, and no registration password, cha
 forgot-password endpoint. Existing ordinary-user password rows remain dormant; those accounts sign
 in with email verification codes, Google, GitHub or Passkey. The standalone admin console has one
 administrator-only password endpoint, `POST /auth/login/admin-password` (`account_type=admin` only).
+Issue #796 adds a default-off, env-gated reviewer endpoint `POST /auth/login/reviewer` that only
+accepts the configured `REVIEW_LOGIN_EMAIL` when it resolves to an existing `account_type=test`
+account; it is off unless `REVIEW_LOGIN_ENABLED=true` and issues only a test-account session.
 
 ## Profile And Account Search
 

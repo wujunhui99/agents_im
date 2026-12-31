@@ -42,6 +42,7 @@ func TestAuthBFFRouteTableIsPublicCompleteAndAligned(t *testing.T) {
 		{"auth-send-login-email-code", "POST", "/c/auth/login/email-code", "auth.send_login_email_code"},
 		{"auth-login-with-email-code", "POST", "/c/auth/login/with-email-code", "auth.login_with_email_code"},
 		{"auth-login-admin-password", "POST", "/c/auth/login/admin-password", "auth.login_admin_with_password"},
+		{"auth-login-reviewer", "POST", "/c/auth/login/reviewer", "auth.login_reviewer"},
 		{"auth-passkey-login-begin", "POST", "/c/auth/passkey/login/begin", "auth.passkey_login_begin"},
 		{"auth-passkey-login-finish", "POST", "/c/auth/passkey/login/finish", "auth.passkey_login_finish"},
 		{"auth-passkey-register-begin", "POST", "/c/auth/passkey/register/begin", "auth.passkey_register_begin"},

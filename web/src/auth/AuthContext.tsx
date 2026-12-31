@@ -43,6 +43,8 @@ type AuthContextValue = {
   startGitHubLogin(): Promise<void>;
   completeGoogleLogin(input: SocialExchangeRequest): Promise<OAuthLoginResult>;
   completeGitHubLogin(input: SocialExchangeRequest): Promise<OAuthLoginResult>;
+  /** Env-gated reviewer test-account password login (issue #796). */
+  loginReviewer(email: string, password: string): Promise<AuthSession>;
   /** Passkey/WebAuthn 登录；失败时保留邮箱验证码登录路径。 */
   loginWithPasskey(): Promise<AuthSession>;
   loginAgent(input: AgentLoginInput): Promise<AuthSession>;
@@ -187,6 +189,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return persistSession(toSession(response));
   }
 
+  async function loginReviewer(email: string, password: string) {
+    const response = await api.loginReviewer(email, password);
+    // Defence in depth: only a test-account session may be persisted from the
+    // reviewer login route; admin/other sessions are rejected before storage.
+    if (response.account_type !== 'test') {
+      throw new ApiError({
+        code: 'UNAUTHENTICATED',
+        message: 'invalid email or password',
+        status: 401,
+        data: null,
+      });
+    }
+    // Review sign-in should not prompt the reviewer test account to add a
+    // passkey right after login; the normal session itself is unchanged.
+    return persistSession(toSession(response), { promptPasskey: false });
+  }
+
   async function loginWithPasskey() {
     const response = await runPasskeyLogin(passkeyApi);
     return persistSession(toSession(response));
@@ -317,6 +336,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loginWithEmailCode,
       startGoogleLogin,
       startGitHubLogin,
+      loginReviewer,
       completeGoogleLogin,
       completeGitHubLogin,
       loginAgent,
@@ -341,6 +361,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loginWithEmailCode,
       startGoogleLogin,
       startGitHubLogin,
+      loginReviewer,
       completeGoogleLogin,
       completeGitHubLogin,
       loginAgent,

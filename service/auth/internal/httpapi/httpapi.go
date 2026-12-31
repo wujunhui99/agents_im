@@ -46,6 +46,7 @@ func NewHandler(contexts *Contexts) (http.Handler, error) {
 		"auth.send_login_email_code":           authhandler.SendLoginEmailCodeHandler(authCtx),
 		"auth.login_with_email_code":           authhandler.LoginWithEmailCodeHandler(authCtx),
 		"auth.login_admin_with_password":       authhandler.LoginAdminWithPasswordHandler(authCtx),
+		"auth.login_reviewer":                   authhandler.LoginReviewerHandler(authCtx),
 		"auth.register":                        authhandler.RegisterHandler(authCtx),
 		"auth.request_registration_email_code": authhandler.RequestRegistrationEmailCodeHandler(authCtx),
 		"auth.validate_token":                  authhandler.ValidateTokenHandler(authCtx),
