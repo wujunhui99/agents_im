@@ -66,24 +66,25 @@ AGENTS_IM_CONFIRM_TRUNCATE=1 scripts/verify-postgres-local.sh
 
 If Docker or PostgreSQL is unavailable, report the blocker and run the closest static/unit checks.
 
-## Drone Checks
+## Woodpecker Checks
 
-`.drone.yml` runs `verification` on PRs targeting `main`.
+Active CI is Woodpecker at `https://ci.agtim.xyz` (repository id 1). `.drone.yml` and its scripts are legacy and are not the current gate.
 
-Key steps:
+- PRs targeting `main` run `.woodpecker/pr-verify.yaml`. Always-on `pr-policy` checks the source branch name, then steps are path-gated:
+  - `markdown-link-check` for changed Markdown files (`**/*.md`);
+  - `go-tests` for Go changes under `service/`, `pkg/`, `tests/`, `go.mod`, `go.sum` — runs only the affected Go packages, or the full suite for shared changes/unavailable changed-file list;
+  - `web-verify`, `console-web-verify`, `mail-web-verify` for their directories — `npm ci`, lint, `test:run`, build;
+  - `ci-tests` for `tests/ci/**`, `scripts/ci/**`, `scripts/detect-deploy-changes.py`, `scripts/services.json`, `.woodpecker/**`, `.drone.yml` — runs `python3 -m unittest discover -s tests/ci -t tests/ci -p 'test_*.py'`;
+  - `verify-static` for backend/infra paths — runs `scripts/verify-static.sh`.
+  Pure docs/skill Markdown changes only run `pr-policy` plus `markdown-link-check`; `.woodpecker/ci-config.yaml` validates all Woodpecker YAML on every PR targeting `main`.
+- Feature-branch pushes do not build or deploy service images. Service build/deploy workflows run only on `push` to `main`, with path `exclude` for `**/*_test.go`, `**/testdata/**`, `**/*.test.ts(x)`, `**/*.test.js(x)`, `**/*.spec.ts(x)`, `**/*.md`, and `**/__tests__/**`.
+- `push` to `main`: matching service workflows build the image and run `deploy-prod`; `migration.yaml` runs only for migration path changes on `main`; `shared.yaml` runs pkg tests when shared Go inputs change.
 
-- `detect changes`: always runs PR policy gates, computes the PR diff, and writes whether frontend, Markdown, and backend verification are required.
-- `backend-verification`: exits successfully without backend work when the diff is only `web/` and `.md` files; otherwise runs go-zero API validation, Go formatting check, `go test ./...`, `docker compose config -q`, and static verification.
-- `frontend-static-verification`: exits successfully unless a `web/` path changed; otherwise runs frontend static gates with `alpine/git:2.45.2` plus lightweight `bash`/`ripgrep` packages.
-- `frontend-verification`: exits successfully without npm work unless a `web/` path changed; otherwise runs `npm --prefix web ci`, lint, tests, and build.
-- `markdown-link-check`: exits successfully without link checking unless a `.md` path changed.
-- `postgres-integration`: exits successfully without PostgreSQL work when the diff is only `web/` and `.md` files; otherwise runs migrations against an isolated PostgreSQL service and then `go test -tags=integration ./tests`.
-
-`deploy-main` runs only after `main` receives a merge. It detects changed files, builds selected images, applies k3s manifests, and waits for rollout when deployment is required.
+Path filters only inspect file paths, not file contents: a comment-only edit to a non-test production source file still matches the path include and can trigger a build/deploy.
 
 ## Failure Handling
 
-- Read the failing Drone step log before patching.
+- Read the failing Woodpecker step log before patching.
 - Fix root cause in the same task branch when it is in scope.
 - If deployment/runtime fails for infrastructure unrelated to the PR logic, open or update a separate deploy issue.
 - Never convert broken API/config/dependency behavior into mock or fake success.

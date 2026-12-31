@@ -1,9 +1,21 @@
 when:
   - event: push
+    branch: main
     path:
       include:
         - "payment/**"
         - "deploy/k8s/payment.yaml"
+      exclude:
+        - "**/*_test.go"
+        - "**/testdata/**"
+        - "**/*.test.ts"
+        - "**/*.test.tsx"
+        - "**/*.test.js"
+        - "**/*.test.jsx"
+        - "**/*.spec.ts"
+        - "**/*.spec.tsx"
+        - "**/*.md"
+        - "**/__tests__/**"
 
 skip_clone: true
 steps:

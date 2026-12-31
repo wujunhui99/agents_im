@@ -1,5 +1,6 @@
 when:
   - event: push
+    branch: main
     path:
       include:
         - "service/msg/rpc/**"
@@ -11,6 +12,17 @@ when:
         - "deploy/k8s/uat.yaml"
         - "deploy/k8s/etc/**"
         - "scripts/services.json"
+      exclude:
+        - "**/*_test.go"
+        - "**/testdata/**"
+        - "**/*.test.ts"
+        - "**/*.test.tsx"
+        - "**/*.test.js"
+        - "**/*.test.jsx"
+        - "**/*.spec.ts"
+        - "**/*.spec.tsx"
+        - "**/*.md"
+        - "**/__tests__/**"
 
 skip_clone: true
 steps:

@@ -1,0 +1,131 @@
+when:
+  - event: pull_request
+    branch: main
+
+skip_clone: true
+
+steps:
+  - name: checkout
+    image: docker.m.daocloud.io/alpine/git:v2.47.2
+    commands:
+      - rm -rf "$CI_WORKSPACE"
+      - git init -q "$CI_WORKSPACE"
+      - git -C "$CI_WORKSPACE" remote add origin https://github.com/wujunhui99/agents_im.git
+      - git -C "$CI_WORKSPACE" fetch --depth=1 origin "$CI_COMMIT_SHA"
+      - git -C "$CI_WORKSPACE" checkout --detach FETCH_HEAD
+
+  - name: pr-policy
+    image: python:3.12-bookworm
+    commands:
+      - AGENT_BRANCH_NAME="$CI_COMMIT_SOURCE_BRANCH" bash scripts/ci/verify-agent-branch-name.sh
+
+  - name: markdown-link-check
+    image: node:20-bookworm-slim
+    commands:
+      - bash scripts/ci/pr-markdown-link-check.sh
+    when:
+      - path:
+          include:
+            - "**/*.md"
+
+  - name: go-tests
+    image: golang:1.25-bookworm
+    environment:
+      GOMAXPROCS: "2"
+      GOPROXY: "https://goproxy.cn,direct"
+      GOSUMDB: "sum.golang.google.cn"
+    commands:
+      - apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3 >/dev/null
+      - python3 scripts/ci/pr-go-tests.py
+    when:
+      - path:
+          include:
+            - "service/**/*.go"
+            - "pkg/**/*.go"
+            - "tests/**/*.go"
+            - "go.mod"
+            - "go.sum"
+
+  - name: web-verify
+    image: node:20-bookworm-slim
+    commands:
+      - npm --prefix web ci --prefer-offline
+      - npm --prefix web run lint
+      - npm --prefix web run test:run
+      - npm --prefix web run build
+    when:
+      - path:
+          include:
+            - "web/**"
+
+  - name: console-web-verify
+    image: node:20-bookworm-slim
+    commands:
+      - npm --prefix console-web ci --prefer-offline
+      - npm --prefix console-web run lint
+      - npm --prefix console-web run test:run
+      - npm --prefix console-web run build
+    when:
+      - path:
+          include:
+            - "console-web/**"
+
+  - name: mail-web-verify
+    image: node:20-bookworm-slim
+    commands:
+      - npm --prefix mail-web ci --prefer-offline
+      - npm --prefix mail-web run lint
+      - npm --prefix mail-web run test:run
+      - npm --prefix mail-web run build
+    when:
+      - path:
+          include:
+            - "mail-web/**"
+
+  - name: ci-tests
+    image: python:3.12-bookworm
+    commands:
+      - python3 -m unittest discover -s tests/ci -t tests/ci -p 'test_*.py'
+    when:
+      - path:
+          include:
+            - "tests/ci/**"
+            - "scripts/ci/**"
+            - "scripts/detect-deploy-changes.py"
+            - "scripts/services.json"
+            - ".woodpecker/**"
+            - ".drone.yml"
+
+  - name: verify-static
+    image: golang:1.25-bookworm
+    commands:
+      - apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ripgrep python3-yaml
+      - bash scripts/verify-static.sh
+    when:
+      - path:
+          include:
+            - "service/**"
+            - "pkg/**"
+            - "scripts/**"
+            - "deploy/**"
+            - "db/**"
+            - "etc/**"
+            - "ci/**"
+            - "tools/**"
+            - "Dockerfile"
+            - "go.mod"
+            - "go.sum"
+            - "docker-compose.yml"
+            - ".drone.yml"
+            - ".woodpecker/**"
+          exclude:
+            - "**/*_test.go"
+            - "**/testdata/**"
+            - "**/*.test.ts"
+            - "**/*.test.tsx"
+            - "**/*.test.js"
+            - "**/*.test.jsx"
+            - "**/*.spec.ts"
+            - "**/*.spec.tsx"
+            - "**/*.md"
+            - "**/__tests__/**"
