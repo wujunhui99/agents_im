@@ -1,7 +1,28 @@
 Name: resource
 ListenOn: 0.0.0.0:9096
+HTTPPort: 8095
 
 DataSource: ${DATABASE_URL}
+
+# media BFF HTTP handlers（issue #792）：本域 media gRPC + 下载授权所需跨域 RPC。
+# 本地占位地址与 api-gateway 本地示例一致；生产地址由部署 ConfigMap 注入。
+Media:
+  ResourceRPC:
+    Endpoints:
+      - 127.0.0.1:9096
+    Timeout: 5000
+  MsgRPC:
+    Endpoints:
+      - 127.0.0.1:9098
+    Timeout: 5000
+  FriendsRPC:
+    Endpoints:
+      - 127.0.0.1:9092
+    Timeout: 5000
+  GroupsRPC:
+    Endpoints:
+      - 127.0.0.1:9093
+    Timeout: 5000
 
 # 邮件通道（Tencent SES）。未配置凭据时 mail 能力降级为不可用，不影响 media。
 # TencentSES:

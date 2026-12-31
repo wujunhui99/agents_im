@@ -1,0 +1,38 @@
+# resource domain HTTP route table (issue #792).
+#
+# Served by service/resource's own HTTP port behind the edge gateway. Routes are
+# public at this layer: the edge gateway authenticates, rate-limits and injects
+# trusted X-Agents-* identity headers, which pkg/domainhttp restores as ctxuser
+# claims. Per-route auth/rate_limit are intentionally not configured here.
+version: 1
+defaults:
+  timeout: 5s
+  auth: public
+routes:
+  - id: media-create-upload
+    method: POST
+    path: /c/resource/uploads
+    kind: handler
+    handler: media.create_upload_intent
+    timeout: 5s
+
+  - id: media-complete-upload
+    method: POST
+    path: /c/resource/uploads/:media_id/complete
+    kind: handler
+    handler: media.complete_upload
+    timeout: 5s
+
+  - id: media-download-url
+    method: GET
+    path: /c/resource/:media_id/download-url
+    kind: handler
+    handler: media.get_download_url
+    timeout: 5s
+
+  - id: media-avatar
+    method: GET
+    path: /c/resource/avatars/:media_id
+    kind: handler
+    handler: media.get_avatar
+    timeout: 5s
