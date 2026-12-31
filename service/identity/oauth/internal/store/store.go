@@ -17,6 +17,10 @@ var ErrNotFound = errors.New("oauth store: not found")
 // Callers treat it as a concurrent link and re-read the row.
 var ErrConflict = errors.New("oauth store: conflict")
 
+// ErrAgentQuotaExceeded reports that the human owner reached the free owned
+// Agent quota while trying to provision a new Agent for a client.
+var ErrAgentQuotaExceeded = errors.New("oauth store: agent ownership quota exceeded")
+
 // Token types stored in oauth_tokens.token_type.
 const (
 	TokenTypeAccess  = "access"
@@ -192,13 +196,25 @@ type Store interface {
 	FindHumanAccountByPublicID(ctx context.Context, publicID string) (*Account, error)
 	// FindAgentByEmail finds the paired Agent account for a normalized email.
 	FindAgentByEmail(ctx context.Context, email string) (*Account, error)
+	// FindAgentForClient resolves the Agent for one human owner and a DCR/CIMD
+	// client: first the per-owner agent_client_bindings row, then a legacy
+	// consent row for an Agent owned by that same human. Source=agent
+	// pre-provisioned clients are resolved separately through their global
+	// oauth_clients.account_id binding.
+	FindAgentForClient(ctx context.Context, ownerAccountID, clientID string) (*Account, error)
+	// CountOwnedAgents counts the Agent identities explicitly owned by a human.
+	CountOwnedAgents(ctx context.Context, ownerAccountID string) (int, error)
 
-	// EnsureAgentAndSaveGrant atomically reuses or provisions the Agent account
-	// for human.Email and stores the authorization code plus the consent row.
-	// provision is only used when no Agent exists for that email; the insert is
-	// idempotent under concurrent first-time authorizations (unique index on
-	// (account kind, email_normalized) wins, the winner is re-read).
-	EnsureAgentAndSaveGrant(ctx context.Context, human Account, provision AgentProvision, code AuthorizationCode, consent Consent) (*Account, error)
+	// EnsureAgentAndSaveGrant atomically resolves/provisions the Agent for one
+	// human's OAuth authorization of clientID and stores the code plus consent:
+	//   - source=agent pre-provisioned clients reuse oauth_clients.account_id
+	//     (or the legacy same-email Agent), keeping the legacy global binding;
+	//   - DCR/CIMD clients reuse the per-(human, client) agent_client_bindings
+	//     row, then a legacy consent for an Agent owned by this human (binding
+	//     it per owner), else create a new owned Agent (blank email, owner=human)
+	//     under the per-human quota lock and insert the per-owner binding.
+	// Different humans authorizing the same DCR/CIMD client never share an Agent.
+	EnsureAgentAndSaveGrant(ctx context.Context, human Account, clientID string, quota int, provision AgentProvision, code AuthorizationCode, consent Consent) (*Account, error)
 
 	// SetAvatarURLIfEmpty stores an external avatar URL only when the human has
 	// no avatar yet (no uploaded media and no URL). It never overwrites a

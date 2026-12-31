@@ -69,4 +69,7 @@ data:
   PASSKEY_ORIGINS: "https://agtim.io,https://mail.agtim.io"
   PASSKEY_CHALLENGE_TTL: "5m"
   PASSKEY_REQUIRE_USER_VERIFICATION: "preferred"
+  # Free owned-Agent identities per human (issue #737); read by oauth and
+  # identity-rpc. Default 3 in code when unset; invalid values fail startup.
+  AGENT_OWNER_FREE_QUOTA: "3"
   PASSKEY_RESIDENT_KEY: "preferred"

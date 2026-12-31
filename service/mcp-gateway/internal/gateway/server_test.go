@@ -44,6 +44,10 @@ type fakeBackend struct {
 	members    []backend.GroupMember
 	contacts   []backend.Contact
 	pullResult []backend.Message
+
+	myAgents         *backend.MyAgentsResult
+	myAgentsErr      error
+	lastMyAgentsUser string
 }
 
 func (f *fakeBackend) SendMessage(_ context.Context, in backend.SendMessageInput) (*backend.Message, bool, error) {
@@ -105,6 +109,16 @@ func (f *fakeBackend) ListGroupMembers(context.Context, string, string) ([]backe
 
 func (f *fakeBackend) ListContacts(context.Context, string) ([]backend.Contact, error) {
 	return f.contacts, nil
+}
+
+func (f *fakeBackend) ListMyAgents(_ context.Context, agentID string) (*backend.MyAgentsResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastMyAgentsUser = agentID
+	if f.myAgentsErr != nil {
+		return nil, f.myAgentsErr
+	}
+	return f.myAgents, nil
 }
 
 func (f *fakeBackend) AddFriend(context.Context, string, string) (*backend.FriendRequest, error) {
@@ -385,7 +399,7 @@ func TestToolsListContainsP1ToolSet(t *testing.T) {
 	}
 	for _, want := range []string{
 		"send_message", "pull_messages", "list_conversations", "get_conversation_seqs",
-		"mark_conversation_read", "list_groups", "list_group_members", "list_contacts",
+		"mark_conversation_read", "list_groups", "list_group_members", "list_contacts", "list_my_agents",
 	} {
 		if !got[want] {
 			t.Fatalf("tools/list missing %q (got %v)", want, got)

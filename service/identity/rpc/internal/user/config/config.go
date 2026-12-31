@@ -13,4 +13,6 @@ type Config struct {
 	DataSource string `json:",optional"`
 	// ResourceRPC 用于头像 media 校验（#533，取代 internal/mediavalidate 直读 media_objects）。
 	ResourceRPC zrpc.RpcClientConf
+	// AgentOwnerFreeQuota is the free owned-Agent limit per human (default 3).
+	AgentOwnerFreeQuota int `json:",optional"`
 }

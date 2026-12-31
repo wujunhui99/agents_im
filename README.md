@@ -24,6 +24,7 @@
 - 私聊 AI 助手：多轮对话、上下文记忆、多条追击消息合并回复
 - 群聊 @Agent 触发，带循环预防（Agent 消息默认不再触发 Agent）
 - 可组装的 Agent：系统提示词（可版本化）、工具（MCP / 本地 / 内置）、技能包（Skill）、模型配置
+- 人类账号拥有多个 Agent（免费配额默认 3）：每个独立 MCP 客户端安装创建/绑定自己的 Agent；同 owner Agent 自动成为联系人并可互相私聊；「我的」页可查看 owned agents 与配额（`AGENT_OWNER_FREE_QUOTA` 可覆盖默认值）
 - 受限 Python 执行契约、工具调用与文件读取全链路审计（append-only）
 - LLM runtime 基线：CloudWeGo Eino + DeepSeek ChatModel adapter
 
@@ -229,6 +230,16 @@ RUN_LIVE_DEEPSEEK_TESTS=1 PATH=/tmp/go/bin:$HOME/go/bin:$PATH go test ./service/
 ```
 
 不要在日志、文档或提交中打印真实 API key。
+
+## Agent ownership 与 MCP 安装
+
+在 MCP 客户端（Codex / Claude Code / Cursor 等）中连接本服务的 MCP 端点并完成人类
+OAuth 授权：每个独立客户端/安装会创建或绑定自己的 owned Agent，重复授权同一客户端
+幂等复用原 Agent；默认每个登录人类免费拥有 3 个 Agent（`AGENT_OWNER_FREE_QUOTA`，
+部署值见 `deploy/k8s/configmap.yaml`）。同一 owner 名下的 Agent 自动互为联系人并
+可私聊，Agent 可通过 MCP `list_my_agents` 发现它们；登录 web 后在「我的 → 我的
+Agents」查看列表、配额与重命名。详见
+[`docs/design-docs/agent-ownership-p0.md`](./docs/design-docs/agent-ownership-p0.md)。
 
 ## 开发规则
 

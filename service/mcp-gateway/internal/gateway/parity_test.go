@@ -206,6 +206,7 @@ func TestUserCapabilityToolsListedWithScopesAndAnnotations(t *testing.T) {
 		"update_my_avatar":     {scope.AgentManage, false},
 		"get_user_profile":     {scope.ContactRead, true},
 		"get_user_by_email":    {scope.ContactRead, true},
+		"list_my_agents":       {scope.ContactRead, true},
 		"get_friendship":       {scope.ContactRead, true},
 		"delete_friend":        {scope.ContactWrite, false},
 		"create_group":         {scope.GroupWrite, false},

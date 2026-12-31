@@ -119,7 +119,14 @@ func TestCIMDClientEndToEnd(t *testing.T) {
 		t.Fatalf("CIMD client metadata was not persisted: %v", err)
 	}
 	if stored.Source != store.ClientSourceCIMD || stored.AccountID != "" || !stored.IsPublic() {
-		t.Fatalf("stored CIMD client = %+v", stored)
+		t.Fatalf("stored CIMD client = %+v, want source=cimd with empty global account_id", stored)
+	}
+	bound := env.store.boundAgentFor(env.humanAccountID, clientID)
+	if bound == "" {
+		t.Fatal("CIMD client has no per-owner agent binding")
+	}
+	if claims.UserID != env.store.accounts[bound].PublicID {
+		t.Fatalf("claims subject = %q, want bound agent %q", claims.UserID, env.store.accounts[bound].PublicID)
 	}
 	if !stored.HasRedirectURI(redirectURI) {
 		t.Fatalf("stored redirect_uris = %v", stored.RedirectURIs)
@@ -735,4 +742,88 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
 	return f(request)
+}
+
+func TestCIMDSameClientTwoHumansGetDistinctAgents(t *testing.T) {
+	env := newTestEnv(t)
+	const redirectURI = "http://127.0.0.1:1455/callback"
+	server, _ := cimdTestServer(t, func(selfURL string) any {
+		return map[string]any{
+			"client_id":                  selfURL,
+			"client_name":                "Shared CIMD Client",
+			"redirect_uris":              []string{redirectURI},
+			"grant_types":                []string{"authorization_code", "refresh_token"},
+			"response_types":             []string{"code"},
+			"token_endpoint_auth_method": "none",
+			"scope":                      "mcp:message.read",
+		}
+	})
+	allowTestCIMDAddresses(env, server)
+	clientID := server.URL + "/client.json"
+
+	env.addHumanSession(t, "9101", "hum_IIIIIIIIIIIIIIIIIIIIII", "first-cimd@example.test")
+	firstCode := env.authorizeClient(t, clientID, redirectURI, "mcp:message.read")
+	firstAgentID := env.store.boundAgentFor("9101", clientID)
+	if firstAgentID == "" {
+		t.Fatal("first human has no CIMD agent binding")
+	}
+	firstToken := env.tokenRequest(t, url.Values{
+		"grant_type":    {"authorization_code"},
+		"client_id":     {clientID},
+		"code":          {firstCode},
+		"redirect_uri":  {redirectURI},
+		"code_verifier": {testVerifier},
+	}, false)
+	if firstToken.Code != http.StatusOK {
+		t.Fatalf("first token = %d body=%s", firstToken.Code, firstToken.Body.String())
+	}
+	firstClaims, err := env.tokens.Validate(decodeJSONResponse(t, firstToken)["access_token"].(string))
+	if err != nil {
+		t.Fatalf("validate first token: %v", err)
+	}
+	if firstClaims.UserID != env.store.accounts[firstAgentID].PublicID || firstClaims.ActSubject != "hum_IIIIIIIIIIIIIIIIIIIIII" {
+		t.Fatalf("first claims = %+v", firstClaims)
+	}
+
+	env.addHumanSession(t, "9102", "hum_JJJJJJJJJJJJJJJJJJJJJJ", "second-cimd@example.test")
+	secondCode := env.authorizeClient(t, clientID, redirectURI, "mcp:message.read")
+	secondAgentID := env.store.boundAgentFor("9102", clientID)
+	if secondAgentID == "" || secondAgentID == firstAgentID {
+		t.Fatalf("second human CIMD binding = %q, first = %q; want distinct owned agents", secondAgentID, firstAgentID)
+	}
+	if owner := env.store.agentOwners[secondAgentID]; owner != "9102" {
+		t.Fatalf("second CIMD agent owner = %q, want 9102", owner)
+	}
+	secondToken := env.tokenRequest(t, url.Values{
+		"grant_type":    {"authorization_code"},
+		"client_id":     {clientID},
+		"code":          {secondCode},
+		"redirect_uri":  {redirectURI},
+		"code_verifier": {testVerifier},
+	}, false)
+	if secondToken.Code != http.StatusOK {
+		t.Fatalf("second token = %d body=%s", secondToken.Code, secondToken.Body.String())
+	}
+	secondClaims, err := env.tokens.Validate(decodeJSONResponse(t, secondToken)["access_token"].(string))
+	if err != nil {
+		t.Fatalf("validate second token: %v", err)
+	}
+	if secondClaims.UserID != env.store.accounts[secondAgentID].PublicID || secondClaims.ActSubject != "hum_JJJJJJJJJJJJJJJJJJJJJJ" {
+		t.Fatalf("second claims = %+v", secondClaims)
+	}
+	if firstClaims.UserID == secondClaims.UserID {
+		t.Fatal("two humans authorizing the same CIMD client got the same Agent subject")
+	}
+	if got := env.store.clients[clientID].AccountID; got != "" {
+		t.Fatalf("CIMD client wrote global oauth_clients.account_id=%q", got)
+	}
+
+	env.addHumanSession(t, "9101", "hum_IIIIIIIIIIIIIIIIIIIIII", "first-cimd@example.test")
+	env.authorizeClient(t, clientID, redirectURI, "mcp:message.read")
+	if got := env.store.boundAgentFor("9101", clientID); got != firstAgentID {
+		t.Fatalf("first human re-auth rebound CIMD client to %q, want %q", got, firstAgentID)
+	}
+	if got := len(env.agentsOwnedBy("9101")); got != 1 {
+		t.Fatalf("first human owns %d agents after re-auth, want 1", got)
+	}
 }

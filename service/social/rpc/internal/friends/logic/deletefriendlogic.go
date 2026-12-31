@@ -31,6 +31,16 @@ func (l *DeleteFriendLogic) DeleteFriend(in *friends.DeleteFriendRequest) (*frie
 		return nil, rpcerror.ToStatus(err)
 	}
 
+	// Same-owner Agent siblings are automatically friends and cannot be
+	// unfriended; deleting the stored row would not change the derived relation.
+	sameOwner, err := areSameOwnerAgents(l.ctx, l.svcCtx, userID, friendID)
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	if sameOwner {
+		return nil, rpcerror.ToStatus(apperror.InvalidArgument("same-owner agent relationship is automatic and cannot be removed"))
+	}
+
 	var row *model.Friendships
 	err = l.svcCtx.FriendshipModel.Transact(l.ctx, func(ctx context.Context, session sqlx.Session) error {
 		m := l.svcCtx.FriendshipModel.WithSession(session)

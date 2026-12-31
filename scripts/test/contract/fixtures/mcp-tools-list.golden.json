@@ -2333,7 +2333,7 @@
         "readOnlyHint": true,
         "title": "list_contacts"
       },
-      "description": "List this agent's accepted contacts (friends) with public ids and display names.",
+      "description": "List this agent's accepted contacts (friends) with public ids and display names. Same-owner agent siblings are always included automatically.",
       "inputSchema": {
         "properties": {},
         "type": "object"
@@ -3012,6 +3012,103 @@
         },
         "required": [
           "mailboxes",
+          "quota"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "agents_im/scope": "mcp:contact.read"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "list_my_agents"
+      },
+      "description": "List every Agent identity owned by the same human owner as this agent, including itself. Each entry carries the agt_ public id, display name, description/capabilities and relation (self or sibling). Ownerless/standalone agents return only themselves. Same-owner agents are automatically contacts (friends) and can DM each other without a friend request.",
+      "inputSchema": {
+        "properties": {},
+        "type": "object"
+      },
+      "name": "list_my_agents",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "agents": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "agent_id": {
+                  "type": "string"
+                },
+                "capabilities": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "created_at": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "display_name": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "relation": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "agent_id",
+                "capabilities",
+                "relation"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "owner_user_id": {
+            "type": "string"
+          },
+          "quota": {
+            "additionalProperties": false,
+            "properties": {
+              "limit": {
+                "type": "integer"
+              },
+              "used": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "used",
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "agents",
           "quota"
         ],
         "type": "object"

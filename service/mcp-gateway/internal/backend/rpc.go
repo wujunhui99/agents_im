@@ -6,6 +6,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 	"github.com/wujunhui99/agents_im/service/msg/rpc/msgclient"
 	"github.com/wujunhui99/agents_im/service/resource/rpc/mediaclient"
@@ -17,11 +18,12 @@ import (
 
 // RPCBackend maps the MCP tools onto the existing msg / social / identity RPCs.
 type RPCBackend struct {
-	msg     msgclient.Msg
-	groups  groupsclient.Groups
-	friends friendsclient.Friends
-	users   userclient.User
-	media   mediaclient.Media
+	msg         msgclient.Msg
+	groups      groupsclient.Groups
+	friends     friendsclient.Friends
+	users       userclient.User
+	media       mediaclient.Media
+	agentOwners agentownersv1.AgentOwnersClient
 }
 
 // NewRPCBackend wires the existing generated clients.

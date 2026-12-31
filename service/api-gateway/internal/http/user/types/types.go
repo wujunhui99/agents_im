@@ -72,3 +72,49 @@ type UserResp struct {
 	Message string `json:"message"`
 	Data    User   `json:"data"`
 }
+
+type OwnedAgent struct {
+	AgentID      string   `json:"agent_id"`
+	DisplayName  string   `json:"display_name"`
+	Name         string   `json:"name,optional"`
+	Description  string   `json:"description,optional"`
+	Capabilities []string `json:"capabilities"`
+	Model        string   `json:"model,optional"`
+	CreatedAt    string   `json:"created_at,optional"`
+	UpdatedAt    string   `json:"updated_at,optional"`
+}
+
+type OwnedAgentsQuota struct {
+	Used      int `json:"used"`
+	Limit     int `json:"limit"`
+	Remaining int `json:"remaining"`
+}
+
+type ListMyAgentsReq struct {
+}
+
+type ListMyAgentsData struct {
+	Agents []OwnedAgent     `json:"agents"`
+	Quota  OwnedAgentsQuota `json:"quota"`
+}
+
+type ListMyAgentsResp struct {
+	Code    string           `json:"code"`
+	Message string           `json:"message"`
+	Data    ListMyAgentsData `json:"data"`
+}
+
+type RenameMyAgentReq struct {
+	AgentID     string `path:"agent_id"`
+	DisplayName string `json:"display_name"`
+}
+
+type OwnedAgentData struct {
+	Agent OwnedAgent `json:"agent"`
+}
+
+type OwnedAgentResp struct {
+	Code    string         `json:"code"`
+	Message string         `json:"message"`
+	Data    OwnedAgentData `json:"data"`
+}

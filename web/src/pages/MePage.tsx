@@ -3,6 +3,7 @@ import { Laptop, Mail, MessageSquareWarning, Settings, ShieldCheck } from 'lucid
 import type { UserProfile, UserProfilePatch } from '../api/user';
 import { createApiClient } from '../api/client';
 import { createCreditApi, type CreditApi } from '../api/credit';
+import type { MyAgentsApi } from '../api/myAgents';
 import { prefetchCredit } from '../features/credit/creditSnapshot';
 import type { CreditTopUpSelection } from '../features/credit/creditPlans';
 import { readStoredSession } from '../auth/session';
@@ -11,6 +12,7 @@ import { Avatar } from '../components/ui/Avatar';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { CreditTopUpCard } from '../components/CreditTopUpCard';
+import { MyAgentsCard } from '../components/MyAgentsCard';
 import { PasskeySecurityItem } from '../components/PasskeySecurityItem';
 import { ListCard } from '../components/ui/ListCard';
 import { RegionSelect } from '../components/RegionSelect';
@@ -59,6 +61,8 @@ type MePageProps = {
   onOpenCredit?: () => void;
   /** App 注入带 JWT 的 client；独立渲染（测试）时回退到本地 session。 */
   creditApi?: CreditApi;
+  /** 我的 Agents（归属身份 + 免费配额）；测试可注入 fake。 */
+  myAgentsApi?: MyAgentsApi;
   /** 充值入口：具体支付链路由 App 注入（当前为 Pancake hosted checkout）。 */
   onTopUp?: (selection: CreditTopUpSelection) => void;
   topUpBusy?: boolean;
@@ -75,6 +79,7 @@ export function MePage({
   onOpenFeedback,
   onOpenCredit,
   creditApi,
+  myAgentsApi,
   onTopUp,
   topUpBusy,
   topUpError,
@@ -266,6 +271,8 @@ export function MePage({
         topUpBusy={topUpBusy}
         topUpError={topUpError}
       />
+
+      <MyAgentsCard api={myAgentsApi} />
 
       <Card className="account-security-card" variant="elevated">
         <header className="account-security-header">

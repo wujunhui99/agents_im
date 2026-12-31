@@ -30,6 +30,26 @@ func (l *AddFriendLogic) AddFriend(in *friends.AddFriendRequest) (*friends.AddFr
 		return nil, rpcerror.ToStatus(err)
 	}
 
+	// Same-owner Agent siblings are already accepted friends: adding one is
+	// an idempotent no-op that returns the accepted relation, never a request.
+	sameOwner, err := areSameOwnerAgents(l.ctx, l.svcCtx, userID, friendID)
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	if sameOwner {
+		var existing *model.Friendships
+		if row, rowErr := l.svcCtx.FriendshipModel.FindOneByAccountIdFriendAccountId(l.ctx, userID, friendID); rowErr == nil {
+			existing = row
+		} else if !errors.Is(rowErr, model.ErrNotFound) {
+			return nil, rpcerror.ToStatus(rowErr)
+		}
+		friendship, err := siblingFriendshipView(l.ctx, l.svcCtx, userID, friendID, existing)
+		if err != nil {
+			return nil, rpcerror.ToStatus(err)
+		}
+		return &friends.AddFriendResponse{Friendship: friendship, Created: false}, nil
+	}
+
 	var row *model.Friendships
 	created := true
 	err = l.svcCtx.FriendshipModel.Transact(l.ctx, func(ctx context.Context, session sqlx.Session) error {

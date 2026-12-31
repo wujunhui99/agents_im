@@ -27,6 +27,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/auth/token"
 	"github.com/wujunhui99/agents_im/pkg/health"
 	"github.com/wujunhui99/agents_im/pkg/observability"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/userclient"
 	"github.com/wujunhui99/agents_im/service/mcp-gateway/internal/auth"
 	"github.com/wujunhui99/agents_im/service/mcp-gateway/internal/backend"
@@ -94,7 +95,7 @@ func run(configFile string) {
 		groupsclient.NewGroups(socialConn),
 		friendsclient.NewFriends(socialConn),
 		userclient.NewUser(identityConn),
-	)
+	).WithAgentOwners(agentownersv1.NewAgentOwnersClient(identityConn.Conn()))
 	if c.ResourceRPC.Target != "" || len(c.ResourceRPC.Endpoints) > 0 || (len(c.ResourceRPC.Etcd.Hosts) > 0 && c.ResourceRPC.Etcd.Key != "") {
 		resourceConn, err := zrpc.NewClient(c.ResourceRPC)
 		if err != nil {

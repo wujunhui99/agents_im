@@ -54,6 +54,29 @@ func TestNormalizeAndValidate(t *testing.T) {
 	}
 }
 
+func TestAgentOwnerFreeQuotaDefaultAndEnvOverride(t *testing.T) {
+	t.Setenv("AGENT_OWNER_FREE_QUOTA", "")
+	c := Config{DataSource: "postgres://test", IssuerURL: "https://issuer.example", ResourceURL: "https://mcp.example"}
+	c.TokenAuth.AccessSecret = "secret"
+	c = c.Normalize()
+	if c.AgentOwnerFreeQuota != 3 {
+		t.Fatalf("default quota = %d, want 3", c.AgentOwnerFreeQuota)
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("valid default quota config rejected: %v", err)
+	}
+	t.Setenv("AGENT_OWNER_FREE_QUOTA", "5")
+	c = c.Normalize()
+	if c.AgentOwnerFreeQuota != 5 {
+		t.Fatalf("env quota = %d, want 5", c.AgentOwnerFreeQuota)
+	}
+	t.Setenv("AGENT_OWNER_FREE_QUOTA", "bogus")
+	c = c.Normalize()
+	if err := c.Validate(); err == nil {
+		t.Fatal("invalid AGENT_OWNER_FREE_QUOTA must fail validation")
+	}
+}
+
 func TestGoogleDefaultsAndDisabledByDefault(t *testing.T) {
 	c := Config{DataSource: "postgres://test", IssuerURL: "https://issuer.example", ResourceURL: "https://mcp.example"}
 	c.TokenAuth.AccessSecret = "secret"

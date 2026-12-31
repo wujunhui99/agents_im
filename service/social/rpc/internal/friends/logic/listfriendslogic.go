@@ -2,6 +2,7 @@ package logic
 
 import (
 	"context"
+	"time"
 
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
 	"github.com/wujunhui99/agents_im/service/social/rpc/internal/friends/model"
@@ -34,6 +35,39 @@ func (l *ListFriendsLogic) ListFriends(in *friends.ListFriendsRequest) (*friends
 	items, err := friendshipsFromRows(l.ctx, l.svcCtx, rows)
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
+	}
+	// Same-owner Agent siblings are automatically accepted contacts even when
+	// no friendship row exists (or an old row was deleted).
+	siblings, err := ownedSiblingAgentIDs(l.ctx, l.svcCtx, userID)
+	if err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
+	if len(siblings) > 0 {
+		accepted := make(map[string]bool, len(rows))
+		for _, row := range rows {
+			if row.Status == model.FriendshipStatusAccepted {
+				accepted[row.FriendAccountId] = true
+			}
+		}
+		displayIDs := append([]string{userID}, siblings...)
+		publicUsers, err := accountPublicIDs(l.ctx, l.svcCtx, displayIDs)
+		if err != nil {
+			return nil, rpcerror.ToStatus(err)
+		}
+		for _, siblingID := range siblings {
+			if siblingID == userID || accepted[siblingID] {
+				continue
+			}
+			items = append(items, friendshipView(
+				userID,
+				siblingID,
+				publicIDOrInternal(publicUsers, userID),
+				publicIDOrInternal(publicUsers, siblingID),
+				model.FriendshipStatusAccepted,
+				time.Time{},
+				time.Time{},
+			))
+		}
 	}
 	return &friends.ListFriendsResponse{Friends: items}, nil
 }

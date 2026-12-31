@@ -67,6 +67,51 @@ type UserResp {
 	Data    User   `json:"data"`
 }
 
+type OwnedAgent {
+	AgentID      string   `json:"agent_id"`
+	DisplayName  string   `json:"display_name"`
+	Name         string   `json:"name,optional"`
+	Description  string   `json:"description,optional"`
+	Capabilities []string `json:"capabilities"`
+	Model        string   `json:"model,optional"`
+	CreatedAt    string   `json:"created_at,optional"`
+	UpdatedAt    string   `json:"updated_at,optional"`
+}
+
+type OwnedAgentsQuota {
+	Used      int `json:"used"`
+	Limit     int `json:"limit"`
+	Remaining int `json:"remaining"`
+}
+
+type ListMyAgentsReq {}
+
+type ListMyAgentsData {
+	Agents []OwnedAgent     `json:"agents"`
+	Quota  OwnedAgentsQuota `json:"quota"`
+}
+
+type ListMyAgentsResp {
+	Code    string           `json:"code"`
+	Message string           `json:"message"`
+	Data    ListMyAgentsData `json:"data"`
+}
+
+type RenameMyAgentReq {
+	AgentID     string `path:"agent_id"`
+	DisplayName string `json:"display_name"`
+}
+
+type OwnedAgentData {
+	Agent OwnedAgent `json:"agent"`
+}
+
+type OwnedAgentResp {
+	Code    string         `json:"code"`
+	Message string         `json:"message"`
+	Data    OwnedAgentData `json:"data"`
+}
+
 type ExistsData {
 	Email string `json:"email"`
 	// Deprecated alias：值恒等于 email，保留一个发布周期。
@@ -94,6 +139,12 @@ service user-api {
 
 	@handler updateMeAvatar
 	patch /me/avatar (UpdateMeAvatarReq) returns (UserResp)
+
+	@handler listMyAgents
+	get /me/agents (ListMyAgentsReq) returns (ListMyAgentsResp)
+
+	@handler renameMyAgent
+	patch /me/agents/:agent_id (RenameMyAgentReq) returns (OwnedAgentResp)
 }
 
 @server (

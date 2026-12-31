@@ -25,6 +25,10 @@ const (
 	// available balance below zero. It is distinct from a generic conflict so
 	// clients can surface "余额不足" without string matching.
 	CodeInsufficientCredit Code = "INSUFFICIENT_CREDIT"
+	// CodeAgentQuotaExceeded is returned when an owner already owns the maximum
+	// number of free Agent identities and tries to provision another one.
+	// The field is "quota" so clients can render the stable limit error.
+	CodeAgentQuotaExceeded Code = "AGENT_QUOTA_EXCEEDED"
 	CodeServiceUnavailable Code = "SERVICE_UNAVAILABLE"
 	CodeInternal           Code = "INTERNAL"
 )
@@ -91,6 +95,11 @@ func InsufficientCredit(message string) *Error {
 	return New(CodeInsufficientCredit, message)
 }
 
+// AgentQuotaExceeded reports that the human owner reached the free Agent quota.
+func AgentQuotaExceeded(message string) *Error {
+	return New(CodeAgentQuotaExceeded, message).WithField("quota")
+}
+
 func RateLimited(message string) *Error {
 	return New(CodeRateLimited, message)
 }
@@ -131,7 +140,7 @@ func HTTPStatus(err error) int {
 		return http.StatusForbidden
 	case CodeNotFound:
 		return http.StatusNotFound
-	case CodeAlreadyExists, CodeOrgMemberLimitReached, CodeInsufficientCredit:
+	case CodeAlreadyExists, CodeOrgMemberLimitReached, CodeInsufficientCredit, CodeAgentQuotaExceeded:
 		return http.StatusConflict
 	case CodeRateLimited:
 		return http.StatusTooManyRequests

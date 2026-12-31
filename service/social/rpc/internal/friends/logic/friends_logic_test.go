@@ -25,16 +25,56 @@ const (
 
 type fakeDirectory struct {
 	byRef map[string]publicidpg.Resolved
+	// ownerOf maps internal agent account id -> internal human owner id.
+	ownerOf map[string]string
 }
 
 func newFakeDirectory() *fakeDirectory {
-	return &fakeDirectory{byRef: map[string]publicidpg.Resolved{}}
+	return &fakeDirectory{byRef: map[string]publicidpg.Resolved{}, ownerOf: map[string]string{}}
 }
 
 func (f *fakeDirectory) addAccount(internal, public string) {
 	resolved := publicidpg.Resolved{Internal: internal, Public: public}
 	f.byRef[internal] = resolved
 	f.byRef[public] = resolved
+}
+
+func (f *fakeDirectory) setOwner(agentInternal, ownerInternal string) {
+	f.ownerOf[agentInternal] = ownerInternal
+}
+
+func (f *fakeDirectory) internalRef(ref string) string {
+	if resolved, ok := f.byRef[ref]; ok && resolved.Internal != "" {
+		return resolved.Internal
+	}
+	return ref
+}
+
+func (f *fakeDirectory) AgentsShareOwner(_ context.Context, refA, refB string) (bool, error) {
+	a := f.internalRef(refA)
+	b := f.internalRef(refB)
+	if a == b {
+		return false, nil
+	}
+	ownerA, okA := f.ownerOf[a]
+	ownerB, okB := f.ownerOf[b]
+	return okA && okB && ownerA == ownerB, nil
+}
+
+func (f *fakeDirectory) OwnedSiblingAgents(_ context.Context, ref string) ([]string, error) {
+	self := f.internalRef(ref)
+	owner, ok := f.ownerOf[self]
+	if !ok {
+		return nil, nil
+	}
+	var out []string
+	for agent, agentOwner := range f.ownerOf {
+		if agentOwner == owner && agent != self {
+			out = append(out, agent)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
 }
 
 func (f *fakeDirectory) Account(_ context.Context, ref string) (publicidpg.Resolved, error) {
@@ -144,6 +184,9 @@ func newSvc(m model.FriendshipsModel, dirs ...svc.Directory) *svc.ServiceContext
 	svcCtx := &svc.ServiceContext{FriendshipModel: m}
 	if len(dirs) > 0 {
 		svcCtx.Directory = dirs[0]
+		if ownership, ok := dirs[0].(svc.OwnershipDirectory); ok {
+			svcCtx.Ownership = ownership
+		}
 	}
 	return svcCtx
 }

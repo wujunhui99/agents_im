@@ -7,9 +7,11 @@ package main
 import (
 	"flag"
 	"fmt"
+	"log"
 
 	appconfig "github.com/wujunhui99/agents_im/pkg/config"
 	"github.com/wujunhui99/agents_im/pkg/observability"
+	"github.com/wujunhui99/agents_im/service/identity/rpc/agentownersv1"
 	authserver "github.com/wujunhui99/agents_im/service/identity/rpc/internal/auth/server"
 	authsvc "github.com/wujunhui99/agents_im/service/identity/rpc/internal/auth/svc"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/config"
@@ -39,6 +41,11 @@ func run(configFile string) {
 	if c.TokenAuth.AccessSecret == "" {
 		c.TokenAuth.AccessSecret = appconfig.DefaultJWTAuthConfig().AccessSecret
 	}
+	quota, err := appconfig.ResolveAgentOwnerFreeQuota(c.AgentOwnerFreeQuota)
+	if err != nil {
+		log.Fatalf("identity-rpc config: %v", err)
+	}
+	c.AgentOwnerFreeQuota = quota
 	ctx := svc.NewServiceContext(c)
 	userSrv := userserver.NewUserServer(ctx.User)
 	// auth 读用户资料走进程内 user 实现，避免 dial 自身 9090 端口的额外一跳。
@@ -51,6 +58,7 @@ func run(configFile string) {
 		// 但共享端口、拦截器与 Telemetry。
 		userpb.RegisterUserServer(grpcServer, userSrv)
 		authpb.RegisterAuthServer(grpcServer, authserver.NewAuthServer(ctx.Auth))
+		agentownersv1.RegisterAgentOwnersServer(grpcServer, userserver.NewAgentOwnersServer(ctx.User))
 
 		if c.Mode == service.DevMode || c.Mode == service.TestMode {
 			reflection.Register(grpcServer)
