@@ -41,6 +41,8 @@ type Application interface {
 	AssignMailboxOrganization(ctx context.Context, agentID, rawMailboxID, rawOrgID string) (service.Mailbox, error)
 	RemoveMailboxOrganization(ctx context.Context, agentID, rawMailboxID string) (service.Mailbox, error)
 	CreateGrant(ctx context.Context, req service.GrantRequest) (service.GrantResult, error)
+	UpsertOwnerPlan(ctx context.Context, req service.OwnerPlanRequest) (service.OwnerPlanResult, error)
+	GetOwnerPlanQuota(ctx context.Context, rawOwnerAccountID string) (service.OwnerPlanQuota, error)
 	Inbound(ctx context.Context, raw []byte) (service.InboundResult, error)
 }
 
@@ -97,9 +99,12 @@ func New(app Application, ping func(context.Context) error, opts Options) *API {
 
 // Handler returns the complete HTTP handler, including health, auth and panic
 // recovery. Internal routes other than the signed inbound webhook require both
-// the shared bearer token and a valid X-Agent-ID. POST /internal/grants is the
-// exception: it accepts only MAILBOX_GRANT_TOKEN and never uses X-Agent-ID as
-// authorization.
+// the shared bearer token and a valid X-Agent-ID. POST /internal/grants and
+// POST /internal/owner-plan are the exceptions: they accept only
+// MAILBOX_GRANT_TOKEN and never use X-Agent-ID as authorization.
+// GET /internal/owner-plan/quota accepts only MAILBOX_INTERNAL_TOKEN and no
+// X-Agent-ID (the owner id is a query parameter resolved to an internal
+// human owner).
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", health.LivenessHandler(internalServiceName))
@@ -117,6 +122,8 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /internal/organizations/{org_id}/mailboxes/{mailbox_id}/messages", a.handleListOrganizationInbox)
 	mux.HandleFunc("GET /internal/organizations/{org_id}/mailboxes/{mailbox_id}/messages/{message_id}", a.handleGetOrganizationMessage)
 	mux.HandleFunc("POST /internal/grants", a.handleCreateGrant)
+	mux.HandleFunc("POST /internal/owner-plan", a.handleUpsertOwnerPlan)
+	mux.HandleFunc("GET /internal/owner-plan/quota", a.handleGetOwnerPlanQuota)
 	mux.HandleFunc("POST /internal/messages/send", a.handleSendUnsupported)
 	mux.HandleFunc("POST /internal/inbound", a.handleInbound)
 	mux.HandleFunc("/", a.handleNotFound)
@@ -340,6 +347,30 @@ func (a *API) handleCreateGrant(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (a *API) handleUpsertOwnerPlan(w http.ResponseWriter, r *http.Request) {
+	var request service.OwnerPlanRequest
+	if !a.decodeJSONStrict(w, r, &request) {
+		return
+	}
+	result, err := a.app.UpsertOwnerPlan(r.Context(), request)
+	if err != nil {
+		a.writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"entitlement": ownerPlanEntitlementResponseFrom(result.Entitlement),
+	})
+}
+
+func (a *API) handleGetOwnerPlanQuota(w http.ResponseWriter, r *http.Request) {
+	quota, err := a.app.GetOwnerPlanQuota(r.Context(), r.URL.Query().Get("owner_account_id"))
+	if err != nil {
+		a.writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ownerPlanQuotaResponseFrom(quota))
+}
+
 func (a *API) handleSendUnsupported(w http.ResponseWriter, _ *http.Request) {
 	writeAPIError(w, http.StatusNotImplemented, unsupportedSendCode, unsupportedSendMessage, "")
 }
@@ -356,6 +387,24 @@ func (a *API) decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 		return false
 	}
 	// Exactly one JSON value is allowed. Trailing whitespace ends in io.EOF.
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		a.writeDecodeError(w, err)
+		return false
+	}
+	return true
+}
+
+// decodeJSONStrict is decodeJSON plus DisallowUnknownFields, used for the
+// subscription-facing owner-plan endpoint so malformed/extra fields fail
+// visibly instead of being silently ignored.
+func (a *API) decodeJSONStrict(w http.ResponseWriter, r *http.Request, dst any) bool {
+	limited := http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
+	decoder := json.NewDecoder(limited)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(dst); err != nil {
+		a.writeDecodeError(w, err)
+		return false
+	}
 	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 		a.writeDecodeError(w, err)
 		return false
@@ -406,14 +455,14 @@ func statusForCode(code service.Code) int {
 func (a *API) withInternalAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if isInternalPath(r.URL.Path) && r.URL.Path != "/internal/inbound" {
-			if r.URL.Path == "/internal/grants" {
+			if r.URL.Path == "/internal/grants" || r.URL.Path == "/internal/owner-plan" {
 				token := bearerToken(r.Header.Get("Authorization"))
 				if a.grantToken == "" || token == "" || !secureEqualString(token, a.grantToken) {
 					writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "missing or invalid grant token", "")
 					return
 				}
-				// Grant routes never trust X-Agent-ID; the Agent id comes
-				// from the validated JSON body.
+				// Grant and owner-plan routes never trust X-Agent-ID; the Agent
+				// or owner id comes from the validated JSON body.
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -427,6 +476,13 @@ func (a *API) withInternalAuth(next http.Handler) http.Handler {
 				// has verified the requester's active organization membership.
 				// They are not acting as the owning Agent and do not require
 				// X-Agent-ID.
+				next.ServeHTTP(w, r)
+				return
+			}
+			if r.URL.Path == "/internal/owner-plan/quota" {
+				// Owner-level quota is called by the BFF for the logged-in
+				// human owner, not acting as a specific Agent: the internal
+				// bearer token is sufficient and X-Agent-ID is not required.
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -539,14 +595,52 @@ func quotaResponseFrom(quota service.Quota) quotaResponse {
 		})
 	}
 	return quotaResponse{
-		BaseQuantity:      quota.BaseQuantity,
-		PurchasedQuantity: quota.PurchasedQuantity,
-		UsedQuantity:      quota.UsedQuantity,
-		AvailableQuantity: quota.AvailableQuantity,
-		ClaimCapacity:     quota.ClaimCapacity,
-		ServiceCapacity:   quota.ServiceCapacity,
-		OverQuota:         quota.OverQuota,
-		Grants:            grants,
+		BaseQuantity:       quota.BaseQuantity,
+		PurchasedQuantity:  quota.PurchasedQuantity,
+		UsedQuantity:       quota.UsedQuantity,
+		AvailableQuantity:  quota.AvailableQuantity,
+		ClaimCapacity:      quota.ClaimCapacity,
+		ServiceCapacity:    quota.ServiceCapacity,
+		OverQuota:          quota.OverQuota,
+		Grants:             grants,
+		OwnerPlanQuantity:  quota.OwnerPlanQuantity,
+		OwnerPlanAllocated: quota.OwnerPlanAllocated,
+	}
+}
+
+func ownerPlanEntitlementResponseFrom(entitlement service.OwnerPlanEntitlementView) ownerPlanEntitlementResponse {
+	return ownerPlanEntitlementResponse{
+		OwnerAccountID: entitlement.OwnerAccountID,
+		SubscriptionID: entitlement.SubscriptionID,
+		MailboxSeats:   entitlement.MailboxSeats,
+		Status:         entitlement.Status,
+		StartsAt:       formatTime(entitlement.StartsAt),
+		ExpiresAt:      formatTime(entitlement.ExpiresAt),
+		IdempotencyKey: entitlement.IdempotencyKey,
+		UpdatedAt:      formatTime(entitlement.UpdatedAt),
+	}
+}
+
+func ownerPlanQuotaResponseFrom(quota service.OwnerPlanQuota) ownerPlanQuotaResponse {
+	expiresAt := ""
+	if !quota.PlanExpiresAt.IsZero() {
+		expiresAt = formatTime(quota.PlanExpiresAt)
+	}
+	return ownerPlanQuotaResponse{
+		OwnerAccountID: quota.OwnerAccountID,
+		Plan: ownerPlanStatusResponse{
+			Seats:     quota.PlanSeats,
+			Status:    quota.PlanStatus,
+			ExpiresAt: expiresAt,
+		},
+		Quota: ownerQuotaSummaryResponse{
+			BaseQuantity:      quota.BaseQuantity,
+			PurchasedQuantity: quota.PurchasedQuantity,
+			UsedQuantity:      quota.UsedQuantity,
+			ServiceCapacity:   quota.ServiceCapacity,
+			AvailableQuantity: quota.AvailableQuantity,
+			OverQuota:         quota.OverQuota,
+		},
 	}
 }
 
@@ -588,14 +682,48 @@ type quotaGrantResponse struct {
 }
 
 type quotaResponse struct {
-	BaseQuantity      int                  `json:"base_quantity"`
-	PurchasedQuantity int                  `json:"purchased_quantity"`
-	UsedQuantity      int                  `json:"used_quantity"`
-	AvailableQuantity int                  `json:"available_quantity"`
-	ClaimCapacity     int                  `json:"claim_capacity"`
-	ServiceCapacity   int                  `json:"service_capacity"`
-	OverQuota         int                  `json:"over_quota"`
-	Grants            []quotaGrantResponse `json:"grants"`
+	BaseQuantity       int                  `json:"base_quantity"`
+	PurchasedQuantity  int                  `json:"purchased_quantity"`
+	UsedQuantity       int                  `json:"used_quantity"`
+	AvailableQuantity  int                  `json:"available_quantity"`
+	ClaimCapacity      int                  `json:"claim_capacity"`
+	ServiceCapacity    int                  `json:"service_capacity"`
+	OverQuota          int                  `json:"over_quota"`
+	Grants             []quotaGrantResponse `json:"grants"`
+	OwnerPlanQuantity  int                  `json:"owner_plan_quantity"`
+	OwnerPlanAllocated int                  `json:"owner_plan_allocated"`
+}
+
+type ownerPlanEntitlementResponse struct {
+	OwnerAccountID string `json:"owner_account_id"`
+	SubscriptionID string `json:"subscription_id"`
+	MailboxSeats   int    `json:"mailbox_seats"`
+	Status         string `json:"status"`
+	StartsAt       string `json:"starts_at"`
+	ExpiresAt      string `json:"expires_at"`
+	IdempotencyKey string `json:"idempotency_key"`
+	UpdatedAt      string `json:"updated_at"`
+}
+
+type ownerPlanStatusResponse struct {
+	Seats     int    `json:"seats"`
+	Status    string `json:"status"`
+	ExpiresAt string `json:"expires_at"`
+}
+
+type ownerQuotaSummaryResponse struct {
+	BaseQuantity      int `json:"base_quantity"`
+	PurchasedQuantity int `json:"purchased_quantity"`
+	UsedQuantity      int `json:"used_quantity"`
+	ServiceCapacity   int `json:"service_capacity"`
+	AvailableQuantity int `json:"available_quantity"`
+	OverQuota         int `json:"over_quota"`
+}
+
+type ownerPlanQuotaResponse struct {
+	OwnerAccountID string                    `json:"owner_account_id"`
+	Plan           ownerPlanStatusResponse   `json:"plan"`
+	Quota          ownerQuotaSummaryResponse `json:"quota"`
 }
 
 type grantResponse struct {

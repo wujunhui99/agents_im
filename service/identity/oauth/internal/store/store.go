@@ -204,6 +204,21 @@ type Store interface {
 	FindAgentForClient(ctx context.Context, ownerAccountID, clientID string) (*Account, error)
 	// CountOwnedAgents counts the Agent identities explicitly owned by a human.
 	CountOwnedAgents(ctx context.Context, ownerAccountID string) (int, error)
+	// EffectiveAgentLimit returns freeQuota + active paid seats for the human
+	// owner at now (agent_owner_entitlements, migration 055).
+	EffectiveAgentLimit(ctx context.Context, ownerAccountID string, freeQuota int, now time.Time) (int, error)
+	// IsAgentSuspended reports whether the Agent account (internal id or agt_
+	// public id) is owned by a human and has agent_owners.suspended_at set.
+	IsAgentSuspended(ctx context.Context, agentAccountID string) (bool, error)
+	// UpsertAgentOwnerEntitlementAndReconcile applies one subscription grant for
+	// a hum_ owner (idempotent replay returns current state; a new subscription
+	// replaces the row) and reconciles agent_owners.suspended_at in the same
+	// transaction: owned Agents ordered by created_at asc, agent_account_id asc,
+	// the first freeQuota+effective_seats stay active, the rest suspended.
+	UpsertAgentOwnerEntitlementAndReconcile(ctx context.Context, input AgentEntitlementInput, freeQuota int, now time.Time) (*AgentEntitlementResult, error)
+	// FindAgentOwnerEntitlement reads the current entitlement and suspension
+	// state for one hum_ owner without writing anything.
+	FindAgentOwnerEntitlement(ctx context.Context, ownerPublicID string, freeQuota int, now time.Time) (*AgentEntitlementResult, error)
 
 	// EnsureAgentAndSaveGrant atomically resolves/provisions the Agent for one
 	// human's OAuth authorization of clientID and stores the code plus consent:
@@ -214,7 +229,7 @@ type Store interface {
 	//     it per owner), else create a new owned Agent (blank email, owner=human)
 	//     under the per-human quota lock and insert the per-owner binding.
 	// Different humans authorizing the same DCR/CIMD client never share an Agent.
-	EnsureAgentAndSaveGrant(ctx context.Context, human Account, clientID string, quota int, provision AgentProvision, code AuthorizationCode, consent Consent) (*Account, error)
+	EnsureAgentAndSaveGrant(ctx context.Context, human Account, clientID string, freeQuota int, now time.Time, provision AgentProvision, code AuthorizationCode, consent Consent) (*Account, error)
 
 	// SetAvatarURLIfEmpty stores an external avatar URL only when the human has
 	// no avatar yet (no uploaded media and no URL). It never overwrites a

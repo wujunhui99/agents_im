@@ -48,6 +48,12 @@ func errServerError() *oauthError {
 	return newOAuthError(http.StatusInternalServerError, "server_error", "the authorization server failed to process the request")
 }
 
+// errAgentSuspended rejects token issuance for an owned Agent whose owner quota
+// reconciliation set agent_owners.suspended_at.
+func errAgentSuspended() *oauthError {
+	return newOAuthError(http.StatusForbidden, "access_denied", "AGENT_SUSPENDED")
+}
+
 // writeOAuthJSON writes a token/error response with the RFC 6749 cache headers.
 func writeOAuthJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

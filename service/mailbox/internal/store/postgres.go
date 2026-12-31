@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/wujunhui99/agents_im/service/mailbox/internal/service"
@@ -326,6 +327,10 @@ func (q *quotaTx) InsertMailbox(ctx context.Context, mailbox service.Mailbox) (s
 	return insertMailbox(ctx, q.tx, mailbox)
 }
 
+func (q *quotaTx) LoadOwnerQuotaState(ctx context.Context, ownerAccountID string) (service.OwnerQuotaState, error) {
+	return loadOwnerQuotaState(ctx, q.tx, ownerAccountID)
+}
+
 // resolveAgentOwner performs a read-only lookup of the explicit human owner of
 // an Agent via P0's public.accounts + public.agent_owners tables (migration
 // 049). An Agent without an owner row (standalone/legacy) returns an empty
@@ -533,6 +538,221 @@ order by created_at asc, grant_id asc`, agentID)
 		return nil, fmt.Errorf("iterate quota grants: %w", err)
 	}
 	return grants, nil
+}
+
+const ownerPlanColumns = `owner_account_id, subscription_id, mailbox_seats, status,
+starts_at, expires_at, idempotency_key, updated_at`
+
+func scanOwnerPlanEntitlement(row pgx.Row) (service.OwnerPlanEntitlement, error) {
+	var entitlement service.OwnerPlanEntitlement
+	err := row.Scan(
+		&entitlement.OwnerAccountID,
+		&entitlement.SubscriptionID,
+		&entitlement.MailboxSeats,
+		&entitlement.Status,
+		&entitlement.StartsAt,
+		&entitlement.ExpiresAt,
+		&entitlement.IdempotencyKey,
+		&entitlement.UpdatedAt,
+	)
+	return entitlement, err
+}
+
+func queryOwnerPlanByOwner(ctx context.Context, q querier, ownerAccountID string) (service.OwnerPlanEntitlement, bool, error) {
+	entitlement, err := scanOwnerPlanEntitlement(q.QueryRow(ctx, `
+select `+ownerPlanColumns+`
+from mail.owner_plan_entitlements
+where owner_account_id = $1`, ownerAccountID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return service.OwnerPlanEntitlement{}, false, nil
+	}
+	if err != nil {
+		return service.OwnerPlanEntitlement{}, false, fmt.Errorf("query owner plan entitlement: %w", err)
+	}
+	return entitlement, true, nil
+}
+
+func queryOwnerPlanByIdempotencyKey(ctx context.Context, q querier, key string) (service.OwnerPlanEntitlement, bool, error) {
+	entitlement, err := scanOwnerPlanEntitlement(q.QueryRow(ctx, `
+select `+ownerPlanColumns+`
+from mail.owner_plan_entitlements
+where idempotency_key = $1`, key))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return service.OwnerPlanEntitlement{}, false, nil
+	}
+	if err != nil {
+		return service.OwnerPlanEntitlement{}, false, fmt.Errorf("query owner plan entitlement by idempotency key: %w", err)
+	}
+	return entitlement, true, nil
+}
+
+func upsertOwnerPlanEntitlement(ctx context.Context, q querier, entitlement service.OwnerPlanEntitlement) (service.OwnerPlanEntitlement, error) {
+	saved, err := scanOwnerPlanEntitlement(q.QueryRow(ctx, `
+insert into mail.owner_plan_entitlements (
+  owner_account_id, subscription_id, mailbox_seats, status,
+  starts_at, expires_at, idempotency_key, updated_at
+)
+values ($1, $2, $3, $4, $5, $6, $7, now())
+on conflict (owner_account_id) do update set
+  subscription_id = excluded.subscription_id,
+  mailbox_seats = excluded.mailbox_seats,
+  status = excluded.status,
+  starts_at = excluded.starts_at,
+  expires_at = excluded.expires_at,
+  idempotency_key = excluded.idempotency_key,
+  updated_at = now()
+returning `+ownerPlanColumns,
+		entitlement.OwnerAccountID,
+		entitlement.SubscriptionID,
+		entitlement.MailboxSeats,
+		entitlement.Status,
+		entitlement.StartsAt,
+		entitlement.ExpiresAt,
+		entitlement.IdempotencyKey,
+	))
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "owner_plan_entitlements_idempotency_key_unique" {
+			return service.OwnerPlanEntitlement{}, service.ErrOwnerPlanIdempotencyConflict
+		}
+		return service.OwnerPlanEntitlement{}, fmt.Errorf("upsert owner plan entitlement: %w", err)
+	}
+	return saved, nil
+}
+
+// GetAgentOwner resolves the internal owner account id of an owned Agent; an
+// ownerless/standalone Agent returns an empty id.
+func (s *PostgresStore) GetAgentOwner(ctx context.Context, agentID string) (string, error) {
+	return resolveAgentOwner(ctx, s.pool, agentID)
+}
+
+// ResolveHumanAccountID resolves a public hum_... id to the internal
+// public.accounts.account_id of a non-Agent account.
+func (s *PostgresStore) ResolveHumanAccountID(ctx context.Context, publicID string) (string, bool, error) {
+	var accountID string
+	err := s.pool.QueryRow(ctx, `
+select account_id
+from accounts
+where public_id = $1 and account_type <> 2
+limit 1`, publicID).Scan(&accountID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("resolve human account id: %w", err)
+	}
+	return accountID, true, nil
+}
+
+func (s *PostgresStore) GetOwnerPlanEntitlement(ctx context.Context, ownerAccountID string) (service.OwnerPlanEntitlement, bool, error) {
+	return queryOwnerPlanByOwner(ctx, s.pool, ownerAccountID)
+}
+
+func (s *PostgresStore) GetOwnerPlanEntitlementByIdempotencyKey(ctx context.Context, key string) (service.OwnerPlanEntitlement, bool, error) {
+	return queryOwnerPlanByIdempotencyKey(ctx, s.pool, key)
+}
+
+func (s *PostgresStore) UpsertOwnerPlanEntitlement(ctx context.Context, entitlement service.OwnerPlanEntitlement) (service.OwnerPlanEntitlement, error) {
+	return upsertOwnerPlanEntitlement(ctx, s.pool, entitlement)
+}
+
+// LoadOwnerQuotaState loads every persisted input needed for the owner-wide
+// mailbox allocation and quota: the owner plan row, all owned Agent ids, all
+// mailboxes across those Agents, their quota subjects and their grants.
+func loadOwnerQuotaState(ctx context.Context, q querier, ownerAccountID string) (service.OwnerQuotaState, error) {
+	state := service.OwnerQuotaState{
+		OwnerAccountID: ownerAccountID,
+		AgentIDs:       make([]string, 0),
+		Mailboxes:      make([]service.Mailbox, 0),
+		Subjects:       make(map[string]service.QuotaSubject),
+		Grants:         make(map[string][]service.QuotaGrant),
+	}
+
+	agentRows, err := q.Query(ctx, `
+select a.public_id
+from accounts a
+join agent_owners o on o.agent_account_id = a.account_id
+where o.owner_account_id = $1 and a.account_type = 2
+order by a.public_id asc`, ownerAccountID)
+	if err != nil {
+		return service.OwnerQuotaState{}, fmt.Errorf("query owned agent ids: %w", err)
+	}
+	for agentRows.Next() {
+		var agentID string
+		if err := agentRows.Scan(&agentID); err != nil {
+			agentRows.Close()
+			return service.OwnerQuotaState{}, fmt.Errorf("scan owned agent id: %w", err)
+		}
+		state.AgentIDs = append(state.AgentIDs, agentID)
+	}
+	if err := agentRows.Err(); err != nil {
+		agentRows.Close()
+		return service.OwnerQuotaState{}, fmt.Errorf("iterate owned agent ids: %w", err)
+	}
+	agentRows.Close()
+
+	mailboxes, err := queryMailboxesByOwner(ctx, q, ownerAccountID)
+	if err != nil {
+		return service.OwnerQuotaState{}, err
+	}
+	state.Mailboxes = mailboxes
+
+	subjectRows, err := q.Query(ctx, `
+select agent_id, base_quantity, created_at, updated_at
+from mail.quota_subjects
+where agent_id = any($1::text[])`, state.AgentIDs)
+	if err != nil {
+		return service.OwnerQuotaState{}, fmt.Errorf("query owner quota subjects: %w", err)
+	}
+	for subjectRows.Next() {
+		var subject service.QuotaSubject
+		if err := subjectRows.Scan(&subject.AgentID, &subject.BaseQuantity, &subject.CreatedAt, &subject.UpdatedAt); err != nil {
+			subjectRows.Close()
+			return service.OwnerQuotaState{}, fmt.Errorf("scan owner quota subject: %w", err)
+		}
+		state.Subjects[subject.AgentID] = subject
+	}
+	if err := subjectRows.Err(); err != nil {
+		subjectRows.Close()
+		return service.OwnerQuotaState{}, fmt.Errorf("iterate owner quota subjects: %w", err)
+	}
+	subjectRows.Close()
+
+	grantRows, err := q.Query(ctx, `
+select `+grantColumns+`
+from mail.quota_grants
+where agent_id = any($1::text[])
+order by agent_id asc, created_at asc, grant_id asc`, state.AgentIDs)
+	if err != nil {
+		return service.OwnerQuotaState{}, fmt.Errorf("query owner quota grants: %w", err)
+	}
+	for grantRows.Next() {
+		grant, err := scanQuotaGrant(grantRows)
+		if err != nil {
+			grantRows.Close()
+			return service.OwnerQuotaState{}, fmt.Errorf("scan owner quota grant: %w", err)
+		}
+		state.Grants[grant.AgentID] = append(state.Grants[grant.AgentID], grant)
+	}
+	if err := grantRows.Err(); err != nil {
+		grantRows.Close()
+		return service.OwnerQuotaState{}, fmt.Errorf("iterate owner quota grants: %w", err)
+	}
+	grantRows.Close()
+
+	plan, found, err := queryOwnerPlanByOwner(ctx, q, ownerAccountID)
+	if err != nil {
+		return service.OwnerQuotaState{}, err
+	}
+	if found {
+		state.Plan = plan
+		state.HasPlan = true
+	}
+	return state, nil
+}
+
+func (s *PostgresStore) LoadOwnerQuotaState(ctx context.Context, ownerAccountID string) (service.OwnerQuotaState, error) {
+	return loadOwnerQuotaState(ctx, s.pool, ownerAccountID)
 }
 
 // ListQuotaGrants returns all grants (active, expired and revoked) for an

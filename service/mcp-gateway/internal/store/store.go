@@ -77,13 +77,18 @@ values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
 	return nil
 }
 
-// IsAccessTokenActive reports whether the token hash is a live access token.
+// IsAccessTokenActive reports whether the token hash is a live access token
+// whose owned Agent is not suspended by an account subscription downgrade.
 func (p *Postgres) IsAccessTokenActive(ctx context.Context, tokenHash string) (bool, error) {
 	var active bool
 	if err := p.db.QueryRowContext(ctx, `
 select exists (
   select 1 from oauth_tokens
   where token_hash = $1 and token_type = 'access' and revoked_at is null and expires_at > now()
+    and not exists (
+      select 1 from agent_owners o
+      where o.agent_account_id = oauth_tokens.account_id and o.suspended_at is not null
+    )
 )`, tokenHash).Scan(&active); err != nil {
 		return false, fmt.Errorf("mcp-gateway store: check token revocation: %w", err)
 	}

@@ -13,7 +13,8 @@ export type AppRoute =
   | { name: 'me' }
   | { name: 'organizations' }
   | { name: 'feedback' }
-  | { name: 'credit' };
+  | { name: 'credit' }
+  | { name: 'subscription' };
 
 export type TopLevelTab = 'messages' | 'contacts' | 'me';
 
@@ -30,6 +31,7 @@ export const ROUTES = {
   organizations: '/workspaces',
   feedback: '/feedback',
   credit: '/me/credit',
+  subscription: '/me/subscription',
 } as const;
 
 export function normalizePathname(pathname: string): string {
@@ -64,6 +66,9 @@ export function parseRoute(pathname: string = window.location.pathname): AppRout
   if (path === '/me/credit') {
     return { name: 'credit' };
   }
+  if (path === '/me/subscription') {
+    return { name: 'subscription' };
+  }
   if (path === '/workspaces' || path.startsWith('/workspaces/')) {
     return { name: 'organizations' };
   }
@@ -95,6 +100,8 @@ export function routePath(route: AppRoute): string {
       return ROUTES.feedback;
     case 'credit':
       return ROUTES.credit;
+    case 'subscription':
+      return ROUTES.subscription;
   }
 }
 
@@ -113,7 +120,12 @@ export function tabForRoute(route: AppRoute): TopLevelTab | null {
 }
 
 export function isFullPageRoute(route: AppRoute): boolean {
-  return route.name === 'feedback' || route.name === 'credit' || route.name === 'organizations';
+  return (
+    route.name === 'feedback' ||
+    route.name === 'credit' ||
+    route.name === 'subscription' ||
+    route.name === 'organizations'
+  );
 }
 
 export type NavigationOptions = {

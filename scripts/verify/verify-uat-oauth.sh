@@ -57,15 +57,15 @@ expected = {
     "/auth/google/start": ("Exact", "oauth-uat", 8089),
     "/auth/google/callback": ("Exact", "oauth-uat", 8089),
     "/auth/google/exchange": ("Exact", "oauth-uat", 8089),
-    "/auth/google/complete": ("Prefix", "web", 80),
+    "/auth/google/complete": ("Prefix", "web-uat", 80),
     "/auth/github/start": ("Exact", "oauth-uat", 8089),
     "/auth/github/callback": ("Exact", "oauth-uat", 8089),
     "/auth/github/exchange": ("Exact", "oauth-uat", 8089),
-    "/auth/github/complete": ("Prefix", "web", 80),
+    "/auth/github/complete": ("Prefix", "web-uat", 80),
     "/auth": ("Prefix", "api-gateway-uat", 8080),
     "/credit": ("Prefix", "credit-uat", 8092),
     "/ws": ("Prefix", "msg-gateway-uat", 8084),
-    "/": ("Prefix", "web", 80),
+    "/": ("Prefix", "web-uat", 80),
 }
 for path, want in expected.items():
     got = routes.get(path)

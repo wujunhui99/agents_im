@@ -260,5 +260,13 @@ func (s *Server) agentAccount(r *http.Request, accountID string) (*store.Account
 	if strings.TrimSpace(account.PublicID) == "" {
 		return nil, errUnauthorizedClient("agent has no public id")
 	}
+	suspended, err := s.store.IsAgentSuspended(r.Context(), account.AccountID)
+	if err != nil {
+		s.logger.Printf("oauth: check agent suspension: %v", err)
+		return nil, errServerError()
+	}
+	if suspended {
+		return nil, errAgentSuspended()
+	}
 	return account, nil
 }

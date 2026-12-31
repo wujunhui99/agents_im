@@ -44,6 +44,7 @@ import (
 	mediasvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/media/svc"
 	msgsvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/svc"
 	organizationssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/organizations/svc"
+	subscriptionbff "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/subscription"
 	usersvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/user/svc"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/ready"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/routes"
@@ -134,6 +135,10 @@ func run(configFile string) {
 		log.Fatalf("build media api context: %v", err)
 	}
 	mailCtx := mailbff.NewServiceContext(mailbff.ConfigFromEnv(), userCtx.UserRPC, userCtx.AccountDirectory, organizationsCtx.OrganizationsRPC)
+	// Subscription BFF (issue #767): human-authenticated plan/checkout routes.
+	// Internal endpoints and tokens come from the gateway Deployment env; a
+	// missing token surfaces as 503 instead of a fake success.
+	subscriptionCtx := subscriptionbff.NewServiceContext(subscriptionbff.ConfigFromEnv(), userCtx.UserRPC, userCtx.AgentOwners)
 
 	// Real dependency readiness (issue #704 L6): one TCP dial per distinct
 	// downstream RPC address plus a Redis PING for the jti session store. The
@@ -174,6 +179,7 @@ func run(configFile string) {
 		Admin:         adminCtx,
 		Media:         mediaCtx,
 		Mail:          mailCtx,
+		Subscription:  subscriptionCtx,
 	}
 	catalog, err := buildUpstreamCatalog(contexts)
 	if err != nil {

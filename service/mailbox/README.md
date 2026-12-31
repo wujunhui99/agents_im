@@ -12,8 +12,11 @@ most one free mailbox per owned Agent, and at most one free mailbox on each of
 `agtsi.xyz`, `agenticim.xyz` and `agtrsi.xyz`; `agtim.io` and any mailbox
 beyond the free pool require purchased capacity. Ownerless/standalone Agents
 (no `agent_owners` row) keep the legacy per-Agent rule (base free slots, one
-per free suffix). An Agent can receive paid capacity
-through payment-service grants, lists each mailbox's inbox and reads messages.
+per free suffix). A human owner can also receive paid subscription seats
+(issue #767) through `POST /internal/owner-plan`; active plan seats stack on
+top of free/base capacity and per-Agent grants. An Agent can receive paid
+capacity through payment-service grants, lists each mailbox's inbox and reads
+messages.
 `agtsi.xyz` is an inbound-only claimable suffix like the other domains; there
 is no outbound SMTP/sending path. A mailbox can optionally be
 assigned to one organization (issue #716); organization members get read-only
@@ -47,7 +50,7 @@ mailbox resolved from the authenticated Agent.
 | `MAILBOX_FREE_QUOTA` | `3` | Legacy per-Agent free mailbox base for **ownerless/standalone** Agents, fixed into a new ownerless Agent's `quota_subjects` row on its first claim/grant (one free mailbox on each free suffix up to this base). Owned Agents in `agent_owners` use the confirmed option A pool: base `1` per new owned Agent, at most 3 free mailboxes total per owner, one per owned Agent and one per free suffix; `agtim.io` is always paid. Positive integer. |
 | `MAILBOX_INTERNAL_TOKEN` | required | Bearer token for Agent-scoped internal APIs. Never logged. |
 | `MAILBOX_INBOUND_SECRET` | required | HMAC-SHA256 secret for `/internal/inbound`. Never logged. |
-| `MAILBOX_GRANT_TOKEN` | required | Separate bearer token for `POST /internal/grants`. Must be distinct from `MAILBOX_INTERNAL_TOKEN`. Never logged. |
+| `MAILBOX_GRANT_TOKEN` | required | Separate bearer token for `POST /internal/grants` and `POST /internal/owner-plan`. Must be distinct from `MAILBOX_INTERNAL_TOKEN`. Never logged. |
 | `MAILBOX_MAX_RAW_BYTES` | `10485760` (10 MiB) | Maximum raw MIME request body. |
 
 There is no config file. Missing required variables, an invalid domain, a
@@ -56,11 +59,13 @@ invalid free quota/raw limit fail startup and name the offending variable
 without echoing secret values. The connection pool is bounded (max 10, min 2
 connections). The database must have migrations `044_mailbox.sql`,
 `045_mailboxes_quota.sql`, `047_mailbox_organizations.sql`,
-`048_mailbox_free_quota_three.sql`, `049_agent_ownership.sql` and
-`051_mailbox_user_free_pool.sql` applied; the service does not run migrations
+`048_mailbox_free_quota_three.sql`, `049_agent_ownership.sql`,
+`051_mailbox_user_free_pool.sql`, `053_mailbox_admin_reserved_exception.sql` and
+`056_mailbox_owner_plan.sql` applied; the service does not run migrations
 itself. If migrations run as a different role from the service, grant the runtime role
 `USAGE` on schema `mail` and `SELECT`/`INSERT`/`UPDATE` on `mailboxes`,
-`mail_messages`, `quota_subjects` and `quota_grants`, plus read-only
+`mail_messages`, `quota_subjects`, `quota_grants` and
+`owner_plan_entitlements`, plus read-only
 `USAGE` on schema `public` and `SELECT` on `public.accounts` and
 `public.agent_owners` for owner resolution. Missing read access to those
 identity tables fails claims/grants visibly (no fallback to the legacy rule).
@@ -140,6 +145,21 @@ claims from unrelated owners are not.
   unused active purchased grant. Grandfathered owned Agents with a stored
   base_quantity above 1 count only mailboxes beyond that stored base against
   purchased grants, preserving their old capacity.
+- **Owner plan seats (issue #767).** `mail.owner_plan_entitlements` stores one
+  row per human owner (internal `accounts.account_id`, resolved from the public
+  `hum_...` id). Effective plan seats count only while `status = active` and
+  `starts_at <= now < expires_at`. Per owned Agent, the first
+  `base_quantity + active Agent grants` mailboxes (primary first, then
+  `created_at, id`) stay active; all remaining overflow mailboxes across the
+  owner's owned Agents are sorted globally by `(created_at, id)` and the first
+  N = effective plan seats are active, the rest `read_only`. With no effective
+  plan (no row, `revoked`, `expired`, future `starts_at`, or 0 seats) behavior
+  is identical to the per-Agent rules above. At claim time, existing free-pool
+  rules are unchanged; a paid claim uses unused active Agent grants first, and
+  otherwise is allowed as `is_free = false` while the owner has a remaining
+  plan seat (`total owner mailboxes < sum of every owned Agent's dedicated
+  capacity + effective plan seats`). Plan seats never modify or delete mailbox
+  or message rows.
 - All claimable domains, including `agtsi.xyz`, are inbound-only for receiving
   mail; there is no outbound SMTP or send API.
 - An Agent may own several mailboxes. Full addresses (`prefix@domain`) are
@@ -167,8 +187,10 @@ claims from unrelated owners are not.
   `(created_at, id)` oldest first. The first `service_capacity` mailboxes are
   `active`; the rest are `read_only`. A read-only mailbox still keeps its
   history, still counts toward `used`, keeps its address reserved and is never
-  deleted. It cannot receive new mail. When capacity returns (a new grant), the
-  retained mailboxes become active again.
+  deleted. Inbound storage still accepts mail for read-only mailboxes so their
+  history is preserved, while the API reports them as read-only. When capacity
+  returns (a new grant or active plan seats), the retained mailboxes become
+  active again.
 - Every Agent with mailboxes has exactly one permanent `is_primary` mailbox.
   Existing single mailboxes were backfilled as primary; the first mailbox a new
   Agent claims becomes primary. The primary mailbox cannot be deleted or
@@ -204,10 +226,16 @@ X-Agent-ID: agt_...
 Missing/invalid credentials or an invalid Agent id return `401 UNAUTHENTICATED`.
 Token comparison is constant-time.
 
-`POST /internal/grants` accepts **only** `Authorization: Bearer
-<MAILBOX_GRANT_TOKEN>`; it does not require or trust `X-Agent-ID` (the Agent id
-is validated from the JSON body). Internal-token credentials are not accepted
-there, and the grant token is not accepted on Agent-scoped routes.
+`POST /internal/grants` and `POST /internal/owner-plan` accept **only**
+`Authorization: Bearer <MAILBOX_GRANT_TOKEN>`; they do not require or trust
+`X-Agent-ID` (the Agent id or owner id is validated from the JSON body).
+Internal-token credentials are not accepted there, and the grant token is not
+accepted on Agent-scoped routes.
+
+`GET /internal/owner-plan/quota?owner_account_id=hum_...` requires **only**
+`Authorization: Bearer <MAILBOX_INTERNAL_TOKEN>` and does **not** require
+`X-Agent-ID`: the BFF calls it for the logged-in human owner rather than acting
+as one Agent. A missing or invalid token returns `401 UNAUTHENTICATED`.
 
 Organization-shared read routes under `/internal/organizations/{org_id}/...`
 require the internal bearer token but **not** `X-Agent-ID`: the reader is an
@@ -266,6 +294,8 @@ Quota:
   "claim_capacity": 21,
   "service_capacity": 21,
   "over_quota": 0,
+  "owner_plan_quantity": 12,
+  "owner_plan_allocated": 1,
   "grants": [
     {
       "grant_id": "22222222-2222-4222-8222-222222222222",
@@ -278,8 +308,10 @@ Quota:
 }
 ```
 
-`purchased_quantity` counts only non-revoked grants with
-`starts_at <= now < expires_at`. `grants` lists all grants (active, expired or
+`purchased_quantity` counts active Agent grants with
+`starts_at <= now < expires_at` plus owner plan seats allocated to this Agent
+(`owner_plan_allocated`); `owner_plan_quantity` is the owner's effective plan
+seats (0 when no plan is effective). `grants` lists all grants (active, expired or
 revoked) with `status` `active`, `expired` or `revoked`; status is derived (a
 revoked grant is reported revoked; a future or ended window is reported expired).
 `base_quantity` reports the value stored in `quota_subjects`: a new owned Agent
@@ -542,6 +574,82 @@ optional `buyer_account_id`, `starts_at`, `expires_at`, derived `status`
 (`active`/`expired`/`revoked`), optional `reason`, `idempotency_key` and
 `created_at`.
 
+### `POST /internal/owner-plan`
+
+Authentication: `Authorization: Bearer <MAILBOX_GRANT_TOKEN>` only (see
+Authentication). This endpoint records the mailbox-seat entitlement written by
+`service/subscription`; it does not validate plan tiers/prices or payment
+status.
+
+Request (unknown JSON fields, trailing data and malformed JSON are rejected
+with `400 INVALID_ARGUMENT`):
+
+```json
+{
+  "owner_account_id": "hum_...",
+  "subscription_id": "sub_...",
+  "mailbox_seats": 12,
+  "status": "active",
+  "starts_at": "2026-01-02T03:04:05Z",
+  "expires_at": "2027-01-02T03:04:05Z",
+  "idempotency_key": "subscription:evt_..."
+}
+```
+
+Validation (`INVALID_ARGUMENT` with `field`): `owner_account_id` has the `hum_`
+shape and resolves through `public.accounts.public_id` to a non-Agent account
+(`account_type <> 2`); an unknown owner returns `404 NOT_FOUND`.
+`subscription_id` and `idempotency_key` are non-empty after trimming;
+`mailbox_seats` is required and must be an integer in `0..100000`; `status` is
+`active` or `revoked`; `starts_at`/`expires_at` are valid RFC 3339 timestamps
+with `expires_at > starts_at`.
+
+Idempotency/conflicts: retrying the same `idempotency_key` with the same owner
+and payload returns the stored entitlement without changing it; reusing the
+same key with a different owner or payload returns `409 ALREADY_EXISTS`
+(`field: "idempotency_key"`). A new key upserts the single row for that owner
+(one active subscription per human owner). The unique constraint on
+`idempotency_key` is the final arbiter.
+
+`200` response: `{"entitlement":{...}}` with `owner_account_id` (public hum_...),
+`subscription_id`, `mailbox_seats`, `status`, `starts_at`, `expires_at`,
+`idempotency_key` and `updated_at`.
+
+### `GET /internal/owner-plan/quota`
+
+Query: `owner_account_id=hum_...` (required; invalid/missing returns
+`400 INVALID_ARGUMENT` with `field: "owner_account_id"`; unknown owner returns
+`404 NOT_FOUND`). Authentication: `Bearer MAILBOX_INTERNAL_TOKEN`, no
+`X-Agent-ID`.
+
+Returns exactly:
+
+```json
+{
+  "owner_account_id": "hum_...",
+  "plan": {"seats": 12, "status": "active", "expires_at": "2027-01-02T03:04:05Z"},
+  "quota": {
+    "base_quantity": 3,
+    "purchased_quantity": 14,
+    "used_quantity": 20,
+    "service_capacity": 17,
+    "available_quantity": 0,
+    "over_quota": 3
+  }
+}
+```
+
+`plan.seats` is the effective plan seat count (0 unless `status = active` and
+`now` is within `[starts_at, expires_at)`); `plan.status` is `active`,
+`revoked`, `pending` (future `starts_at`), `expired` (outside the window) or
+`none` when the owner has no row (`expires_at` is then `""`). `base_quantity`
+is the sum of every owned Agent's base capacity; `purchased_quantity` is all
+active per-Agent grants plus effective plan seats; `service_capacity` is their
+sum; `used_quantity` counts every mailbox across the owner's owned Agents;
+`available_quantity = max(0, service_capacity - used_quantity)` and
+`over_quota = max(0, used_quantity - service_capacity)`. Mailboxes beyond
+`service_capacity` are `read_only`.
+
 ### `POST /internal/inbound` (Cloudflare Email Worker webhook)
 
 The request body is the raw RFC 822/MIME byte stream (`Content-Type` may be
@@ -561,9 +669,8 @@ Responses:
 
 - `202` `{"accepted":true,"delivered":N,"ignored":M}` — accepted for processing.
   `delivered` counts mailboxes that received a copy; `ignored` counts unique
-  recipient addresses that were unresolved (unknown, external/unclaimed) or
-  belong to a currently `read_only` mailbox. Addresses are not returned (and are
-  not logged by the service).
+  recipient addresses that were unresolved (unknown, external/unclaimed).
+  Addresses are not returned (and are not logged by the service).
 - `401 UNAUTHENTICATED` — missing, malformed, expired or wrong signature.
 - `413` — raw body exceeds `MAILBOX_MAX_RAW_BYTES`.
 - `400 INVALID_ARGUMENT` — empty body or unreadable top-level headers.
@@ -573,9 +680,9 @@ lowercased; duplicates across both headers are deduplicated. Each unique address
 is resolved by its exact full address in `mail.mailboxes` — the current
 allowed-domain list is **not** consulted, so a disabled domain still receives
 mail for existing addresses. Missing/unknown addresses are ignored. For an
-existing mailbox, delivery only happens when its derived status is `active`; a
-`read_only` mailbox is ignored and no message row is written for it. One raw
-message may create one row per active recipient mailbox (each with its own id,
+existing mailbox, delivery happens regardless of derived status; a `read_only`
+mailbox still stores the message so its history is preserved. One raw
+message may create one row per resolved recipient mailbox (each with its own id,
 `mail_seq` and read state). A malformed body still gets stored if the top-level
 headers are readable. The original raw MIME is always stored; parsed fields are
 best-effort.
@@ -729,6 +836,22 @@ migration drops and re-adds the constraint idempotently and does not insert
 any row; the operator provisions the mailbox explicitly. Rollback requires
 deleting that mailbox row first, then restoring the 044 check constraint.
 
+Migration `056_mailbox_owner_plan.sql` (issue #767) adds
+`mail.owner_plan_entitlements`:
+
+- columns `owner_account_id` (primary key, internal human account id),
+  `subscription_id`, `mailbox_seats` (0..100000), `status` (`active`|`revoked`),
+  `starts_at`, `expires_at` (`expires_at > starts_at`), unique
+  `idempotency_key`, `updated_at`, plus an index on `subscription_id`;
+- no cross-service foreign key and no mailbox/message rows are modified; the
+  migration uses `create table/index if not exists` and guarded comments, so it
+  is safe to re-run;
+- rollback (stop the mailbox service first): `drop table if exists
+  mail.owner_plan_entitlements;`. Rolling back the service binary while keeping
+  the table is safe (the old binary ignores it); rolling back the table while
+  the new service runs makes quota/list/claim reads fail visibly rather than
+  silently degrading.
+
 Rollback: stop the mailbox service first. Full cleanup is
 `drop schema if exists mail cascade;` (destroys mailboxes, messages, quota
 subjects and grants). Keeping data requires leaving the new schema/tables in
@@ -762,10 +885,14 @@ slot, grandfathered existing mailboxes and old base 2 responses), ownerless
 legacy per-Agent per-suffix allocation, primary-mailbox backward compatibility,
 inbox/read mailbox isolation and cursor binding, MIME text/html/attachments/
 encoded headers/multiple recipients, HMAC missing/wrong/expired/valid cases,
-unclaimed/read-only recipient ignoring, read isolation and unread marking,
+unclaimed recipient ignoring and read-only mailbox delivery, read isolation and unread marking,
 organization mailbox assign/remove owner scoping and idempotency, single-org
 moves, organization mailbox status derivation, read-only shared inbox/message
 isolation and non-mutating reads, plus HTTP route/auth/shape coverage.
+Owner-plan coverage includes 0-seat/no-plan parity, partial plan seats, global
+overflow allocation across owned Agents, stacking with Agent grants (grants
+used first), expiry/revocation status derivation, owner-level quota, endpoint
+auth/validation/idempotency and read-only inbound delivery.
 
 An opt-in PostgreSQL end-to-end test is excluded by the `integration` build tag
 and skips unless the dedicated variable is set. Point it only at a disposable

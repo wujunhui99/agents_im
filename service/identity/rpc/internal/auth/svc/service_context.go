@@ -39,6 +39,9 @@ type ServiceContext struct {
 	AgentCredentials   model.AgentCredentialsModel
 	// AccountsGuard 是跨域鉴权读 keystone 例外（详见 model/accounts_guard.go 注释）。
 	AccountsGuard model.AccountsGuardModel
+	// AgentSuspension 只读 agent_owners.suspended_at，拒绝已暂停 owned Agent
+	// 的 token 校验与登录签发（issue #767）。
+	AgentSuspension model.AgentSuspensionModel
 	// Passkeys 是 Passkey/WebAuthn 能力。PASSKEY_ENABLED=false 时所有方法返回
 	// ErrDisabled，不影响既有登录方式。
 	Passkeys *passkey.Service
@@ -67,6 +70,7 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		EmailVerifications: model.NewAuthEmailVerificationTokensModel(conn),
 		AgentCredentials:   model.NewAgentCredentialsModel(conn),
 		AccountsGuard:      model.NewAccountsGuardModel(conn),
+		AgentSuspension:    model.NewAgentSuspensionModel(conn),
 		Passkeys:           newPasskeyService(c, conn),
 	}
 }

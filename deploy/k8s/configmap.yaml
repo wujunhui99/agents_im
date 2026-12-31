@@ -73,3 +73,20 @@ data:
   # identity-rpc. Default 3 in code when unset; invalid values fail startup.
   AGENT_OWNER_FREE_QUOTA: "3"
   PASSKEY_RESIDENT_KEY: "preferred"
+  # Account subscriptions (issue #767): non-secret subscription service config.
+  # Product IDs point at the Creem "Agent IM" store's recurring/monthly products; the API key and
+  # webhook secret live in the subscription-prod Secret, and the shared
+  # IDENTITY_INTERNAL_TOKEN / SUBSCRIPTION_INTERNAL_TOKEN / MAILBOX_GRANT_TOKEN
+  # keys live in agents-im-secrets.
+  SUBSCRIPTION_PUBLIC_BASE_URL: "https://agtim.io"
+  IDENTITY_INTERNAL_URL: "http://oauth:8089"
+  MAILBOX_URL: "http://mailbox:8091"
+  SUBSCRIPTION_RECONCILE_INTERVAL: "60s"
+  CREEM_API_BASE_URL: "https://api.creem.io"
+  CREEM_ENV: "production"
+  SUBSCRIPTION_PRODUCT_STARTER: "prod_gVMJ9jW7LVC492qMh2esj"
+  SUBSCRIPTION_PRODUCT_PLUS: "prod_GAf1DfO59zSkuQv9Ms1uo"
+  SUBSCRIPTION_PRODUCT_PRO: "prod_3bQqSqLllWw3295Pg9lfYX"
+  SUBSCRIPTION_PRODUCT_MAX: "prod_3cgffN6wDQBjFKl4ewkYbv"
+  # api-gateway BFF calls the internal subscription service (envFrom this ConfigMap).
+  SUBSCRIPTION_URL: "http://subscription:8792"

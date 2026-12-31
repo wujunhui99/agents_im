@@ -32,5 +32,8 @@ func (l *ValidateTokenLogic) ValidateToken(in *auth.ValidateTokenRequest) (*auth
 	if err := l.svcCtx.Sessions.Validate(l.ctx, claims.UserID, claims.Device, claims.JTI); err != nil {
 		return nil, rpcerror.ToStatus(err)
 	}
+	if err := rejectSuspendedAgent(l.ctx, l.svcCtx, claims.UserID); err != nil {
+		return nil, rpcerror.ToStatus(err)
+	}
 	return toValidateTokenResponse(claims), nil
 }

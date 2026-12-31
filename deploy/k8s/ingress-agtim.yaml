@@ -142,6 +142,15 @@ spec:
             name: web
             port:
               number: 80
+      # Account subscription page is a main-web SPA route like /me/credit;
+      # keep it on web so the /me API prefix cannot intercept browser navigation.
+      - path: /me/subscription
+        pathType: Prefix
+        backend:
+          service:
+            name: web
+            port:
+              number: 80
       - path: /me
         pathType: Prefix
         backend:

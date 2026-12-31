@@ -162,3 +162,15 @@ spec:
     - name: http
       port: 8790
       targetPort: 8790
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: subscription
+  namespace: agents-im
+spec:
+  selector: { app: subscription }
+  ports:
+    - name: http
+      port: 8792
+      targetPort: 8792

@@ -152,6 +152,7 @@ func agentSvc(creds *agentCredentialsStub, users *stubUserRPC, agentCreds *agent
 		EmailVerifications: &stubEmailVerifications{},
 		AgentCredentials:   agentCreds,
 		AccountsGuard:      &accountsGuardStub{types: map[string]int64{}},
+		AgentSuspension:    &agentSuspensionStub{suspended: map[string]bool{}},
 		Mailer:             &mailerStub{},
 	}
 }

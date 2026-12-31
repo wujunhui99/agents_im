@@ -69,6 +69,9 @@ type AgentOwnersModel interface {
 	ListOwnedAgents(ctx context.Context, ownerAccountID string) ([]*OwnedAgentProfile, error)
 	// CountOwnedAgents counts the Agent identities owned by ownerAccountID.
 	CountOwnedAgents(ctx context.Context, ownerAccountID string) (int, error)
+	// ActivePaidAgentSeats returns the owner's active paid Agent seats at now
+	// (agent_owner_entitlements, migration 055). Missing rows contribute zero.
+	ActivePaidAgentSeats(ctx context.Context, ownerAccountID string, now time.Time) (int, error)
 	// FindOwnedAgent resolves one Agent owned by ownerAccountID.
 	FindOwnedAgent(ctx context.Context, ownerAccountID, agentRef string) (*OwnedAgentProfile, error)
 	// RenameOwnedAgent updates display_name/name of an Agent owned by owner.
@@ -312,6 +315,22 @@ where o.owner_account_id = $1`, ownerAccountID); err != nil {
 		return 0, err
 	}
 	return count, nil
+}
+
+func (m *customAgentOwnersModel) ActivePaidAgentSeats(ctx context.Context, ownerAccountID string, now time.Time) (int, error) {
+	ownerAccountID = strings.TrimSpace(ownerAccountID)
+	if ownerAccountID == "" {
+		return 0, nil
+	}
+	var seats int
+	if err := m.conn.QueryRowCtx(ctx, &seats, `
+select coalesce((
+  select agent_seats from agent_owner_entitlements
+  where owner_account_id = $1 and status = 'active' and starts_at <= $2 and expires_at > $2
+), 0)`, ownerAccountID, now); err != nil {
+		return 0, err
+	}
+	return seats, nil
 }
 
 func (m *customAgentOwnersModel) FindOwnedAgent(ctx context.Context, ownerAccountID, agentRef string) (*OwnedAgentProfile, error) {

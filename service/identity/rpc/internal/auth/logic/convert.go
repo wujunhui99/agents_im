@@ -16,6 +16,11 @@ func issueToken(ctx context.Context, svcCtx *svc.ServiceContext, user *userclien
 	if !ok {
 		accountType = sharemodel.AccountTypeUser
 	}
+	if sharemodel.AccountKindForType(accountType) == sharemodel.AccountKindAgent {
+		if err := rejectSuspendedAgent(ctx, svcCtx, user.GetUserId()); err != nil {
+			return nil, err
+		}
+	}
 	rawToken, claims, err := svcCtx.Tokens.IssueForAccount(
 		user.GetUserId(), user.GetPublicUserId(), user.GetEmail(),
 		string(sharemodel.AccountKindForType(accountType)), device, loginIP)

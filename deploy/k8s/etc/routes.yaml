@@ -668,6 +668,65 @@ routes:
     handler: mail.get_order
     timeout: 10s
 
+  # ---- subscription（账号订阅套餐，issue #767）----
+  - id: subscription-plans
+    method: GET
+    path: /subscription/plans
+    kind: handler
+    handler: subscription.get_plans
+    auth: public
+    timeout: 10s
+
+  - id: subscription-get
+    method: GET
+    path: /subscription
+    kind: handler
+    handler: subscription.get_subscription
+    timeout: 10s
+
+  - id: subscription-checkout
+    method: POST
+    path: /subscription/checkout
+    kind: handler
+    handler: subscription.create_checkout
+    timeout: 20s
+
+  - id: subscription-upgrade
+    method: POST
+    path: /subscription/upgrade
+    kind: handler
+    handler: subscription.upgrade
+    timeout: 20s
+
+  - id: subscription-cancel
+    method: POST
+    path: /subscription/cancel
+    kind: handler
+    handler: subscription.cancel
+    timeout: 20s
+
+  - id: subscription-resume
+    method: POST
+    path: /subscription/resume
+    kind: handler
+    handler: subscription.resume
+    timeout: 20s
+
+  - id: subscription-portal
+    method: POST
+    path: /subscription/portal
+    kind: handler
+    handler: subscription.portal
+    timeout: 20s
+
+  - id: subscription-webhook-creem
+    method: POST
+    path: /subscription/webhook/creem
+    kind: handler
+    handler: subscription.webhook_creem
+    auth: public
+    timeout: 20s
+
   # ---- admin（auth 由表下发；admin 账号闸仍在 handler 链里，避免重复 RPC）----
   - id: admin-dashboard
     method: GET

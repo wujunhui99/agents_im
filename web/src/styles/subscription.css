@@ -1,0 +1,228 @@
+/* ── Subscription page (/me/subscription) ─────────────────────────────── */
+.subscription-page {
+  gap: var(--md-space-4);
+}
+
+.subscription-loading,
+.subscription-checkout-notice,
+.subscription-action-notice,
+.subscription-action-error {
+  margin: 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--md-shape-corner-medium);
+  font-size: var(--md-type-body-small);
+  line-height: 1.45;
+}
+
+.subscription-checkout-notice,
+.subscription-action-notice {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.subscription-checkout-active {
+  background: rgba(182, 241, 217, 0.55);
+  color: var(--md-sys-color-on-surface);
+}
+
+.subscription-checkout-timeout {
+  background: rgba(255, 226, 190, 0.7);
+  color: var(--md-sys-color-on-surface);
+}
+
+.subscription-current-card,
+.subscription-usage-card {
+  margin: 0 12px;
+  padding: 16px;
+}
+
+.subscription-current-card {
+  background:
+    linear-gradient(135deg, rgba(182, 241, 217, 0.55), rgba(232, 245, 238, 0.72)),
+    var(--md-sys-color-surface);
+}
+
+.subscription-current-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--md-space-3);
+}
+
+.subscription-current-icon {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--md-shape-corner-medium);
+  color: var(--md-sys-color-on-primary-container);
+  background: var(--md-sys-color-primary-container);
+}
+
+.subscription-current-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.subscription-current-copy h2,
+.subscription-usage-card h2,
+.subscription-section-header h2 {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-label-medium);
+  font-weight: var(--md-type-weight-semibold);
+}
+
+.subscription-current-plan {
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-type-body-large);
+  font-variant-numeric: tabular-nums;
+}
+
+.subscription-status {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-body-small);
+  font-weight: var(--md-type-weight-semibold);
+}
+
+.subscription-status-active,
+.subscription-status-scheduled_cancel {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.subscription-empty,
+.subscription-date,
+.subscription-usage-note {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-body-small);
+  line-height: 1.45;
+}
+
+.subscription-date {
+  margin-top: 10px;
+}
+
+.subscription-pending-notice,
+.subscription-cancel-notice {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--md-shape-corner-medium);
+  background: rgba(255, 226, 190, 0.55);
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-type-body-small);
+  line-height: 1.45;
+}
+
+.subscription-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: 14px;
+}
+
+.subscription-usage-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--md-space-3);
+  margin: 12px 0 10px;
+}
+
+.subscription-usage-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.subscription-usage-item span,
+.subscription-usage-item small {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-body-small);
+}
+
+.subscription-usage-item strong {
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-type-body-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.subscription-plans-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 12px 16px;
+}
+
+.subscription-section-header p {
+  margin: 4px 0 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-body-small);
+  line-height: 1.45;
+}
+
+.subscription-plan-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-top: 6px;
+}
+
+.subscription-plan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+}
+
+.subscription-plan-head h3 {
+  margin: 0;
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-type-title-medium);
+}
+
+.subscription-plan-price {
+  margin: 4px 0 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-body-small);
+}
+
+.subscription-plan-price strong {
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-type-body-large);
+  font-variant-numeric: tabular-nums;
+}
+
+.subscription-plan-quota {
+  margin: 0;
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-type-body-small);
+  font-weight: var(--md-type-weight-semibold);
+  line-height: 1.4;
+}
+
+.subscription-plan-note {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-12);
+  line-height: 1.4;
+}
+
+.subscription-plan-action {
+  margin-top: auto;
+  width: 100%;
+}
+
+@media (max-width: 420px) {
+  .subscription-plan-grid,
+  .subscription-usage-grid {
+    grid-template-columns: 1fr;
+  }
+}

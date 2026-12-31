@@ -168,7 +168,7 @@ func (f *ownershipFixture) grant(human Account, clientID string, quota int, prov
 	f.t.Helper()
 	now := time.Now().UTC()
 	codeHash := fmt.Sprintf("it-own-code-%d-%s", f.uniq, tag)
-	return f.st.EnsureAgentAndSaveGrant(f.ctx, human, clientID, quota, provision, AuthorizationCode{
+	return f.st.EnsureAgentAndSaveGrant(f.ctx, human, clientID, quota, now, provision, AuthorizationCode{
 		CodeHash:      codeHash,
 		ClientID:      clientID,
 		RedirectURI:   "https://client.example/cb",

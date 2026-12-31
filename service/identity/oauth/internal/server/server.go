@@ -125,6 +125,11 @@ func (s *Server) Handler(metrics http.HandlerFunc) *http.ServeMux {
 	mux.HandleFunc("GET /oauth/authorize", s.handleAuthorizeGet)
 	mux.HandleFunc("POST /oauth/authorize", s.handleAuthorizePost)
 	mux.HandleFunc("POST /oauth/revoke", s.handleRevoke)
+	// Internal identity entitlement API (subscription service -> identity).
+	// /internal is not routed by the public ingress; requires the distinct
+	// IDENTITY_INTERNAL_TOKEN bearer secret.
+	mux.HandleFunc("POST /internal/entitlements/agents", s.handleInternalPutAgentEntitlement)
+	mux.HandleFunc("GET /internal/entitlements/agents", s.handleInternalGetAgentEntitlement)
 	// Human social login (issue #704). These are browser endpoints on the same
 	// issuer origin; the SPA exchange call returns the normal auth JSON envelope.
 	mux.HandleFunc("GET /auth/google/start", s.handleGoogleStart)
