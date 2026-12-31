@@ -16,7 +16,7 @@ import { PasskeyLoginPrompt } from './components/PasskeyLoginPrompt';
 import { navigateBackAfterLogin } from './auth/returnTo';
 import type { AuthUser } from './auth/session';
 import { createAdminApi } from './api/admin';
-import { createAgentMessageApi, createMailApi } from './api/agents';
+import { createAgentMessageApi, createMailApi, createPairedAgentApi } from './api/agents';
 import { fetchFeatureFlags } from './api/features';
 import { createApiClient } from './api/client';
 import { createContactsApi, type ContactsApi } from './api/contacts';
@@ -110,7 +110,16 @@ function AuthGate(props: AppProps) {
   );
   const adminApi = useMemo(() => createAdminApi(adminApiClient), [adminApiClient]);
   const adminMediaApi = useMemo(() => createMediaApi(adminApiClient), [adminApiClient]);
-  const adminMailApi = useMemo(() => createMailApi(adminApiClient), [adminApiClient]);
+  const adminMailApiClient = useMemo(
+    () =>
+      createApiClient({
+        baseUrl: '/api',
+        getToken: () => session?.token,
+        onAuthFailure: handleAuthFailure,
+      }),
+    [handleAuthFailure, session?.token],
+  );
+  const adminMailApi = useMemo(() => createMailApi(adminMailApiClient), [adminMailApiClient]);
 
   if (isAdminRoute()) {
     if (!session || session.user.accountType !== 'admin') {
@@ -229,7 +238,19 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
     [handleAuthFailure, session?.token],
   );
   const messageApi = useMemo(() => createMessageApi(authedApiClient), [authedApiClient]);
-  const mailApi = useMemo(() => createMailApi(authedApiClient), [authedApiClient]);
+  // The admin console Agent Mail view uses the shared browser API (/api/mail/*);
+  // the chat Agent mode uses the main-site paired-Agent API instead.
+  const browserApiClient = useMemo(
+    () =>
+      createApiClient({
+        baseUrl: '/api',
+        getToken: () => session?.token,
+        onAuthFailure: handleAuthFailure,
+      }),
+    [handleAuthFailure, session?.token],
+  );
+  const mailApi = useMemo(() => createMailApi(browserApiClient), [browserApiClient]);
+  const pairedAgentApi = useMemo(() => createPairedAgentApi(authedApiClient), [authedApiClient]);
   const agentMessageApi = useMemo(() => createAgentMessageApi(authedApiClient), [authedApiClient]);
   const feedbackApi = useMemo(() => createFeedbackApi(authedApiClient), [authedApiClient]);
   const mediaApi = useMemo(() => createMediaApi(authedApiClient), [authedApiClient]);
@@ -526,7 +547,7 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
                     contactsApi,
                     groupsApi,
                     messageApi,
-                    mailApi,
+                    pairedAgentApi,
                     agentMessageApi,
                     mediaApi,
                     uploadAvatar,
@@ -1089,7 +1110,7 @@ type RenderPageArgs = {
   contactsApi: ContactsApi;
   groupsApi: GroupsApi;
   messageApi: MessageApi;
-  mailApi: ReturnType<typeof createMailApi>;
+  pairedAgentApi: ReturnType<typeof createPairedAgentApi>;
   agentMessageApi: MessageApi;
   mediaApi: MediaApi;
   uploadAvatar: (file: File) => Promise<UserProfile>;
@@ -1127,7 +1148,7 @@ function renderPage(args: RenderPageArgs) {
         currentUserId={args.currentUser.user_id}
         userApi={args.userApi}
         messageApi={args.messageApi}
-        mailApi={args.mailApi}
+        pairedAgentApi={args.pairedAgentApi}
         agentMessageApi={args.agentMessageApi}
         mediaApi={args.mediaApi}
         contactsApi={args.contactsApi}

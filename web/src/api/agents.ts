@@ -27,6 +27,25 @@ export type MailAgentsResponse = {
   agents?: MailAgent[];
 };
 
+/** Main-site paired-Agent response from GET /me/paired-agent. */
+export type PairedAgentResponse = {
+  agent?: MailAgent | null;
+};
+
+export type PairedAgentApi = {
+  getPairedAgent: () => Promise<MailAgent | null>;
+};
+
+/** Main-site paired-Agent lookup; independent of the mail-web BFF URI. */
+export function createPairedAgentApi(api: ApiClient = createApiClient()): PairedAgentApi {
+  return {
+    async getPairedAgent() {
+      const response = await api.get<PairedAgentResponse>('/me/paired-agent');
+      return selectPairedAgent(response?.agent ? [response.agent] : []);
+    },
+  };
+}
+
 /** One Agent mailbox as returned inside GET /mail/agents/{agent_id}/summary. */
 export type MailMailbox = {
   id?: string;

@@ -117,6 +117,16 @@ spec:
             name: api-gateway
             port:
               number: 8080
+      # Main-site paired-Agent chat/identity API (issue #761): /agent/messages,
+      # /agent/conversations/* and /me/paired-agent are served by api-gateway.
+      # The broader Prefix also covers /agent/auth and /agent/credentials.
+      - path: /agent
+        pathType: Prefix
+        backend:
+          service:
+            name: api-gateway
+            port:
+              number: 8080
       - path: /me/credit
         pathType: Prefix
         backend:

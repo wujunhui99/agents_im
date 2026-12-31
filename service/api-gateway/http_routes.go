@@ -186,6 +186,8 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 		{"msg.agent_pull_messages", msg.AgentPullMessagesHandler(msgCtx)},
 		{"msg.agent_send_message", msg.AgentSendMessageHandler(msgCtx)},
 		{"msg.agent_mark_conversation_as_read", msg.AgentMarkConversationAsReadHandler(msgCtx)},
+		// Main-site paired-Agent identity (issue #761): human token only.
+		{"msg.get_paired_agent", msg.PairedAgentHandler(msgCtx)},
 
 		// admin domain (the handler chain enforces the admin account gate).
 		{"admin.dashboard", admin.DashboardHandler(adminCtx)},

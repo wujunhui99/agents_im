@@ -468,6 +468,8 @@ edge_expectations = {
         "/auth/google/start": ("oauth", 8089),
         "/groups": ("api-gateway", 8080),
         "/messages": ("api-gateway", 8080),
+        "/agent": ("api-gateway", 8080),
+        "/me": ("api-gateway", 8080),
         "/media": ("api-gateway", 8080),
         "/credit": ("credit", 8092),
         "/oauth": ("oauth", 8089),

@@ -5,8 +5,8 @@ describe('Vite local backend proxy', () => {
   it('proxies every backend contract prefix to the single gateway', () => {
     const proxy = viteConfig.server?.proxy ?? {};
 
-    // /api is the catch-all used by production builds (VITE_API_BASE_URL=/api):
-    // it strips the prefix and forwards the remaining backend path to the gateway.
+    // /api is the shared browser API prefix (strip-api) used by mail-web and the
+    // admin console Agent Mail view; it strips the prefix before the gateway.
     const apiProxy = proxy['/api'] as unknown as {
       target?: string;
       changeOrigin?: boolean;
@@ -30,7 +30,6 @@ describe('Vite local backend proxy', () => {
       '/admin/users',
       '/admin/test-accounts',
       '/auth',
-      '/mail',
       '/agent',
       '/me',
       '/users',

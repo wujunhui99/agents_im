@@ -113,7 +113,7 @@ web/
 
 ## 认证与 API Client
 
-- REST client 入口为 `web/src/api/client.ts`，默认同源请求；本地开发由 Vite proxy 将 `/auth`、`/me`、`/users`、`/friends`、`/messages`、`/conversations`、`/groups`、`/media`、`/admin/*`、`/api/admin/*`、`/api/feedback`、`/ws` 路由到对应后端微服务端口。proxy 事实源是 `web/vite.config.ts`。
+- REST client 入口为 `web/src/api/client.ts`，默认同源请求；本地开发由 Vite proxy 将 `/auth`、`/me`、`/users`、`/friends`、`/messages`、`/conversations`、`/groups`、`/media`、`/agent`、`/api`（strip prefix，含 mail/admin 共享浏览器 API）、`/admin/*`、`/ws` 路由到对应后端微服务端口。proxy 事实源是 `web/vite.config.ts`。
 - 后端响应必须使用统一 envelope：`{ "code": "OK", "message": "ok", "data": {} }`。`code !== "OK"` 或 HTTP 非 2xx 时抛出 typed `ApiError`。
 - 受保护接口由 client 注入 `Authorization: Bearer *** token。
 - MVP 认证状态使用 React Context 和 localStorage。保存内容限于 access token 与当前用户展示信息；遇到损坏 session 会清理并回到登录页。
@@ -168,6 +168,7 @@ make status
 
 ## REST Adapter 约定
 
+- `web/src/api/agents.ts`：主站 Agent 模式通过 `GET /me/paired-agent` 获取同一邮箱配对的 Agent（响应 `data.agent`，未配对为 `null`），聊天与会话读取使用 `/agent/*`；不得在主站直接复用 mail-web 的 `/mail/*` URI。管理后台 Agent Mail 视图保留 `createMailApi`，但传入 `baseUrl: '/api'` 的 client，即 `/api/mail/agents` 与 `/api/mail/agents/:id/summary`（与 mail-web 共用 `agents-im-browser-api` 的 strip-api 入口）。
 - `web/src/api/contacts.ts`：`listFriends` -> `GET /friends`，`addFriend` -> `POST /friends`，`deleteFriend` -> `DELETE /friends/:user_id`。
 - `web/src/api/groups.ts`：`listGroups` -> `GET /groups`，`getGroup` -> `GET /groups/:group_id`，`createGroup` -> `POST /groups`（支持 `member_user_ids`），`joinGroup` -> `POST /groups/:group_id/members`，`leaveGroup` -> `DELETE /groups/:group_id/members/me`，`listMembers` -> `GET /groups/:group_id/members`。
 - `web/src/api/messages.ts`：`sendMessage` -> `POST /messages`，`pullMessages` -> `GET /conversations/:conversation_id/messages`，`getConversationSeqs` -> `GET /conversations/seqs`，`markRead` -> `POST /conversations/:conversation_id/read`，`getAIHosting` -> `GET /conversations/:conversation_id/ai-hosting`，`updateAIHosting` -> `PUT /conversations/:conversation_id/ai-hosting`。

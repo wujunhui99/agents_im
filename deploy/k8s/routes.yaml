@@ -507,6 +507,15 @@ routes:
     kind: handler
     handler: msg.create_feedback
 
+  # ---- main-site paired-Agent identity (issue #761) ----
+  # Human token only; returns the same-email paired Agent or null. This is the
+  # main-site API; mail-web keeps GET /mail/agents for its own BFF.
+  - id: agent-paired-agent
+    method: GET
+    path: /me/paired-agent
+    kind: handler
+    handler: msg.get_paired_agent
+
   # ---- paired-Agent chat (issue #720) ----
   # Human token only; paired Agent is resolved server-side from the human.
   - id: agent-conversation-seqs

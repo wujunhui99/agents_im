@@ -47,10 +47,9 @@ export default defineConfig({
         bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined),
       },
       '/auth': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
-      // Agent Mail paired-Agent lookup and Agent-mode message surface. In
-      // production the app uses VITE_API_BASE_URL=/api, but local dev runs
-      // with an empty base and calls these prefixes directly.
-      '/mail': { target: httpTarget('GATEWAY_HTTP_PORT', 8080), changeOrigin: true },
+      // Main-site paired-Agent chat/identity surface. The main web build has an
+      // empty API base and calls backend prefixes directly (same as production
+      // ingress). Mail-web/admin mail calls go through /api/mail/* instead.
       '/agent': {
         target: httpTarget('GATEWAY_HTTP_PORT', 8080),
         changeOrigin: true,

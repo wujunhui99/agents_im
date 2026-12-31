@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { MailApi } from '../../api/agents';
+import type { MailAgent, PairedAgentApi } from '../../api/agents';
 import type { ContactsApi } from '../../api/contacts';
 import type { GroupsApi } from '../../api/groups';
 import type { MediaApi } from '../../api/media';
@@ -118,12 +118,12 @@ function createAgentApi(overrides: Partial<MessageApi> = {}): MessageApi {
 }
 
 function renderPage({
-  mailApi,
+  pairedAgentApi,
   agentApi = createAgentApi(),
   humanApi = createHumanMessageApi(),
   webSocketFactory,
 }: {
-  mailApi: MailApi;
+  pairedAgentApi: PairedAgentApi;
   agentApi?: MessageApi;
   humanApi?: MessageApi;
   webSocketFactory?: WebSocketFactory;
@@ -133,7 +133,7 @@ function renderPage({
       <MessagesPage
         currentUserId={humanId}
         messageApi={humanApi}
-        mailApi={mailApi}
+        pairedAgentApi={pairedAgentApi}
         agentMessageApi={agentApi}
         contactsApi={createContactsApi()}
         groupsApi={createGroupsApi()}
@@ -151,20 +151,21 @@ describe('Human / Agent chat mode switch', () => {
     const user = userEvent.setup();
     const humanApi = createHumanMessageApi();
     const agentApi = createAgentApi();
-    const mailApi: MailApi = {
-      listAgents: vi.fn(async () => ({
-        agents: [{ agent_id: agentId, email: 'agent@example.test', display_name: 'Alice Agent' }],
+    const pairedAgentApi: PairedAgentApi = {
+      getPairedAgent: vi.fn(async (): Promise<MailAgent> => ({
+        agent_id: agentId,
+        email: 'agent@example.test',
+        display_name: 'Alice Agent',
       })),
-      getAgentSummary: vi.fn(async () => ({})),
     };
-    renderPage({ mailApi, agentApi, humanApi });
+    renderPage({ pairedAgentApi, agentApi, humanApi });
 
     expect(await screen.findByText('暂无会话')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '人类' })).toHaveAttribute('aria-pressed', 'true');
 
     await user.click(screen.getByRole('button', { name: 'Agent' }));
 
-    expect(mailApi.listAgents).toHaveBeenCalledTimes(1);
+    expect(pairedAgentApi.getPairedAgent).toHaveBeenCalledTimes(1);
     expect(await screen.findByText(/配对 Agent：Alice Agent/)).toBeInTheDocument();
     expect(agentApi.getConversationSeqs).toHaveBeenCalledWith([]);
     const conversationButton = await screen.findByRole('button', { name: /hum_2/ });
@@ -214,11 +215,11 @@ describe('Human / Agent chat mode switch', () => {
     expect(within(sentRow).getByText('Human')).toBeInTheDocument();
   });
 
-  it('shows an explicit no-paired-Agent state and disables Agent chat when /mail/agents is empty', async () => {
+  it('shows an explicit no-paired-Agent state and disables Agent chat when no paired Agent exists', async () => {
     const user = userEvent.setup();
     const agentApi = createAgentApi();
-    const mailApi: MailApi = { listAgents: vi.fn(async () => ({ agents: [] })), getAgentSummary: vi.fn(async () => ({})) };
-    renderPage({ mailApi, agentApi });
+    const pairedAgentApi: PairedAgentApi = { getPairedAgent: vi.fn(async () => null) };
+    renderPage({ pairedAgentApi, agentApi });
 
     await screen.findByText('暂无会话');
     await user.click(screen.getByRole('button', { name: 'Agent' }));
@@ -234,38 +235,35 @@ describe('Human / Agent chat mode switch', () => {
 
   it('shows a loading state while the paired-Agent lookup is pending', async () => {
     const user = userEvent.setup();
-    let resolveAgents!: (value: { agents: Array<{ agent_id: string; email: string; display_name: string }> }) => void;
-    const listAgents = vi.fn(
+    let resolveAgent!: (value: MailAgent | null) => void;
+    const getPairedAgent = vi.fn(
       () =>
-        new Promise<{ agents: Array<{ agent_id: string; email: string; display_name: string }> }>((resolve) => {
-          resolveAgents = resolve;
+        new Promise<MailAgent | null>((resolve) => {
+          resolveAgent = resolve;
         }),
     );
-    const mailApi: MailApi = { listAgents, getAgentSummary: vi.fn(async () => ({})) };
-    renderPage({ mailApi });
+    const pairedAgentApi: PairedAgentApi = { getPairedAgent };
+    renderPage({ pairedAgentApi });
 
     await screen.findByText('暂无会话');
     await user.click(screen.getByRole('button', { name: 'Agent' }));
     expect(await screen.findByText('正在查找配对的 Agent…')).toBeInTheDocument();
 
     await act(async () => {
-      resolveAgents({ agents: [] });
+      resolveAgent(null);
     });
     expect(await screen.findByText('尚未配对 Agent')).toBeInTheDocument();
   });
 
   it('shows a retryable error when the paired-Agent lookup fails', async () => {
     const user = userEvent.setup();
-    const errorApi: MailApi = {
-      listAgents: vi
+    const errorApi: PairedAgentApi = {
+      getPairedAgent: vi
         .fn()
         .mockRejectedValueOnce(new Error('network down'))
-        .mockResolvedValueOnce({
-          agents: [{ agent_id: agentId, email: 'agent@example.test', display_name: 'Alice Agent' }],
-        }),
-      getAgentSummary: vi.fn(async () => ({})),
+        .mockResolvedValueOnce({ agent_id: agentId, email: 'agent@example.test', display_name: 'Alice Agent' }),
     };
-    renderPage({ mailApi: errorApi });
+    renderPage({ pairedAgentApi: errorApi });
     await screen.findByText('暂无会话');
     await user.click(screen.getByRole('button', { name: 'Agent' }));
 
@@ -284,7 +282,7 @@ describe('Human / Agent chat mode switch', () => {
       return socket;
     };
     renderPage({
-      mailApi: { listAgents: vi.fn(async () => ({ agents: [] })), getAgentSummary: vi.fn(async () => ({})) },
+      pairedAgentApi: { getPairedAgent: vi.fn(async () => null) },
       webSocketFactory: factory,
     });
 
