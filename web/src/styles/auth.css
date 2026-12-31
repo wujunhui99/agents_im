@@ -552,3 +552,25 @@
   padding: 0 10px;
   font-size: var(--md-type-size-12);
 }
+
+/* Login/register legal, pricing, and support links. */
+.auth-legal {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 14px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(113, 122, 117, 0.16);
+  font-size: var(--md-type-size-12);
+}
+
+.auth-legal a {
+  color: var(--md-sys-color-on-surface-variant);
+  text-decoration: none;
+}
+
+.auth-legal a:hover {
+  color: var(--md-sys-color-primary);
+  text-decoration: underline;
+}

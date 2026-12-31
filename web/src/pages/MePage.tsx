@@ -1,5 +1,5 @@
 import { ChangeEvent, FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Laptop, Mail, MessageSquareWarning, Settings, ShieldCheck } from 'lucide-react';
+import { CreditCard, Laptop, Mail, MessageSquareWarning, Settings, ShieldCheck } from 'lucide-react';
 import type { UserProfile, UserProfilePatch } from '../api/user';
 import { createApiClient } from '../api/client';
 import { createCreditApi, type CreditApi } from '../api/credit';
@@ -61,6 +61,8 @@ type MePageProps = {
   onOpenFeedback?: () => void;
   /** 打开 Credit 明细页（`/me/credit`）；未传时仅展示余额与充值入口。 */
   onOpenCredit?: () => void;
+  /** 打开订阅与套餐页（`/me/subscription`）。 */
+  onOpenSubscription?: () => void;
   /** App 注入带 JWT 的 client；独立渲染（测试）时回退到本地 session。 */
   creditApi?: CreditApi;
   /** 我的 Agents（归属身份 + 免费配额）；测试可注入 fake。 */
@@ -82,6 +84,7 @@ export function MePage({
   onAvatarUpdated,
   onOpenFeedback,
   onOpenCredit,
+  onOpenSubscription,
   creditApi,
   myAgentsApi,
   agentApprovalsApi,
@@ -405,6 +408,13 @@ export function MePage({
         <div id="me-more-items">
           {moreOpen ? (
             <ListCard>
+              <ActionRow
+                label={t('me.subscription.title')}
+                helper={t('me.subscription.helper')}
+                accent="green"
+                icon={CreditCard}
+                onClick={onOpenSubscription}
+              />
               <ActionRow
                 label={t('me.feedback.title')}
                 helper={t('me.feedback.helper')}

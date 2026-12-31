@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseRoute, routePath, tabForRoute } from './routing';
+import { isFullPageRoute, parseRoute, routePath, tabForRoute } from './routing';
 
 describe('app routing', () => {
   it('maps top-level destinations to URLs', () => {
@@ -9,6 +9,9 @@ describe('app routing', () => {
     expect(parseRoute('/profile')).toEqual({ name: 'me' });
     expect(parseRoute('/me')).toEqual({ name: 'me' });
     expect(parseRoute('/me/credit')).toEqual({ name: 'credit' });
+    expect(parseRoute('/me/subscription')).toEqual({ name: 'subscription' });
+    expect(routePath({ name: 'subscription' })).toBe('/me/subscription');
+    expect(isFullPageRoute({ name: 'subscription' })).toBe(true);
     expect(parseRoute('/feedback')).toEqual({ name: 'feedback' });
     expect(parseRoute('/workspaces')).toEqual({ name: 'organizations' });
   });
@@ -29,6 +32,7 @@ describe('app routing', () => {
     expect(tabForRoute({ name: 'contacts' })).toBe('contacts');
     expect(tabForRoute({ name: 'me' })).toBe('me');
     expect(tabForRoute({ name: 'organizations' })).toBeNull();
+    expect(tabForRoute({ name: 'subscription' })).toBeNull();
   });
 
   it('builds the conversation path with encoding', () => {

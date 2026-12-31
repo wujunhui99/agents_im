@@ -1697,6 +1697,78 @@ describe('WeChat-inspired app shell', () => {
     expect(await screen.findByRole('tabpanel', { name: '我的' })).toBeInTheDocument();
   });
 
+  it('opens the subscription page from Me as a dedicated route and returns with browser back', async () => {
+    const user = userEvent.setup();
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const path = fetchPath(input);
+      if (path === '/features') {
+        return Promise.resolve(jsonResponse({ payments_enabled: false, passkey_enabled: false }));
+      }
+      if (path === '/subscription/plans') {
+        return Promise.resolve(
+          jsonResponse({
+            code: 'OK',
+            message: 'ok',
+            data: {
+              currency: 'USD',
+              plans: [
+                { code: 'starter', name: 'Starter', price_usd: '4.99', price_cents: 499, agents: 12, mailboxes: 12, available: true },
+                { code: 'plus', name: 'Plus', price_usd: '9.99', price_cents: 999, agents: 27, mailboxes: 27, available: true },
+                { code: 'pro', name: 'Pro', price_usd: '19.99', price_cents: 1999, agents: 60, mailboxes: 60, available: true },
+                { code: 'max', name: 'Max', price_usd: '59.99', price_cents: 5999, agents: 200, mailboxes: 200, available: true },
+              ],
+            },
+          }),
+        );
+      }
+      if (path === '/subscription') {
+        return Promise.resolve(
+          jsonResponse({
+            code: 'OK',
+            message: 'ok',
+            data: {
+              subscription: {
+                id: 'ssub_abc',
+                owner_account_id: 'hum_alice',
+                plan: 'plus',
+                plan_name: 'Plus',
+                status: 'active',
+                pending_plan: null,
+                cancel_at_period_end: false,
+                current_period_start: '2026-12-01T00:00:00Z',
+                current_period_end: '2027-01-01T00:00:00Z',
+                entitlements: { agents: 27, mailboxes: 27 },
+                checkout_url: null,
+              },
+              usage: {
+                agents: { used: 1, limit: 30 },
+                mailboxes: { used: 1, service_capacity: 30, plan_seats: 27, base_quantity: 3, purchased_quantity: 0, available_quantity: 29, over_quota: 0 },
+              },
+            },
+          }),
+        );
+      }
+      return Promise.resolve(emptySeqsResponse());
+    });
+
+    render(<App initialUser={initialProfile} />);
+    await user.click(screen.getByRole('tab', { name: /我的/i }));
+    await user.click(await screen.findByRole('button', { name: '订阅与套餐' }));
+
+    expect(window.location.pathname).toBe('/me/subscription');
+    expect(await screen.findByRole('heading', { name: '当前订阅' })).toBeInTheDocument();
+    expect(await screen.findByText('当前套餐：Plus')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Starter' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /我的/i })).not.toBeInTheDocument();
+
+    act(() => {
+      window.history.back();
+    });
+
+    await waitFor(() => expect(window.location.pathname).toBe('/profile'));
+    expect(await screen.findByRole('tabpanel', { name: '我的' })).toBeInTheDocument();
+  });
+
   it('uses the logged-in bearer token when uploading feedback images', async () => {
     const user = userEvent.setup();
     fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {

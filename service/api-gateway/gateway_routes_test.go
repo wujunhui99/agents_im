@@ -22,6 +22,7 @@ import (
 	mediasvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/media/svc"
 	msgsvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/svc"
 	organizationssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/organizations/svc"
+	subscriptionbff "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/subscription"
 	usersvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/user/svc"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/routes"
 )
@@ -55,6 +56,7 @@ func testContexts() httpDomainContexts {
 		Admin:         &adminsvc.ServiceContext{},
 		Media:         &mediasvc.ServiceContext{},
 		Mail:          &mailbff.ServiceContext{},
+		Subscription:  &subscriptionbff.ServiceContext{},
 	}
 }
 
@@ -200,6 +202,14 @@ var expectedEndpoints = []string{
 	"GET /mail/plans",
 	"POST /mail/agents/:agent_id/orders",
 	"GET /mail/orders/:order_id",
+	"GET /subscription/plans",
+	"GET /subscription",
+	"POST /subscription/checkout",
+	"POST /subscription/upgrade",
+	"POST /subscription/cancel",
+	"POST /subscription/resume",
+	"POST /subscription/portal",
+	"POST /subscription/webhook/creem",
 	"GET /admin/dashboard",
 	"GET /admin/conversations/:conversation_id/messages",
 	"GET /admin/users",
@@ -336,6 +346,8 @@ func TestDefaultRouteTableKeepsPublicAllowlist(t *testing.T) {
 		"media-avatar",
 		"metrics",
 		"readyz",
+		"subscription-plans",
+		"subscription-webhook-creem",
 		"user-create-account",
 		"user-create-user",
 		"user-exists",
@@ -431,5 +443,39 @@ func TestPairedAgentRouteRequiresAuthAndUsesRegisteredHandler(t *testing.T) {
 	}
 	if !route.Auth.Required || len(route.Auth.Roles) != 0 {
 		t.Fatalf("route auth = %+v, want authenticated without role restriction", route.Auth)
+	}
+}
+
+func TestSubscriptionRoutesUseRegisteredHandlersAndAuth(t *testing.T) {
+	table := loadDefaultTable(t)
+	want := map[string]struct {
+		method  string
+		path    string
+		handler string
+		public  bool
+	}{
+		"subscription-plans":         {http.MethodGet, "/subscription/plans", "subscription.get_plans", true},
+		"subscription-get":           {http.MethodGet, "/subscription", "subscription.get_subscription", false},
+		"subscription-checkout":      {http.MethodPost, "/subscription/checkout", "subscription.create_checkout", false},
+		"subscription-upgrade":       {http.MethodPost, "/subscription/upgrade", "subscription.upgrade", false},
+		"subscription-cancel":        {http.MethodPost, "/subscription/cancel", "subscription.cancel", false},
+		"subscription-resume":        {http.MethodPost, "/subscription/resume", "subscription.resume", false},
+		"subscription-portal":        {http.MethodPost, "/subscription/portal", "subscription.portal", false},
+		"subscription-webhook-creem": {http.MethodPost, "/subscription/webhook/creem", "subscription.webhook_creem", true},
+	}
+	for id, expected := range want {
+		route, ok := table.Route(id)
+		if !ok {
+			t.Fatalf("route %s missing", id)
+		}
+		if route.Method != expected.method || route.Path != expected.path {
+			t.Fatalf("route %s = %s %s, want %s %s", id, route.Method, route.Path, expected.method, expected.path)
+		}
+		if route.Kind != routes.KindHandler || route.Handler != expected.handler {
+			t.Fatalf("route %s kind/handler = %s/%s, want handler/%s", id, route.Kind, route.Handler, expected.handler)
+		}
+		if route.Auth.Required == expected.public {
+			t.Fatalf("route %s auth required=%v, want public=%v", id, route.Auth.Required, expected.public)
+		}
 	}
 }

@@ -21,6 +21,7 @@ import { fetchFeatureFlags } from './api/features';
 import { createApiClient } from './api/client';
 import { createContactsApi, type ContactsApi } from './api/contacts';
 import { createCreditApi } from './api/credit';
+import { createSubscriptionApi } from './api/subscription';
 import { createMyAgentsApi } from './api/myAgents';
 import { createFeedbackApi, type SubmitFeedbackRequest } from './api/feedback';
 import { createGroupsApi, type Group, type GroupsApi } from './api/groups';
@@ -44,6 +45,7 @@ import { MessagesPage } from './features/messages/MessagesPage';
 import { OAuthButton } from './components/OAuthButtons';
 import { AgentAuthPage } from './pages/AgentAuthPage';
 import { CreditLedgerPage } from './pages/CreditLedgerPage';
+import { SubscriptionPage } from './pages/SubscriptionPage';
 import { useCreditTopUp } from './features/credit/useCreditTopUp';
 import { GitHubCompletePage } from './pages/GitHubCompletePage';
 import { GoogleCompletePage } from './pages/GoogleCompletePage';
@@ -273,6 +275,7 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
   const groupsApi = useMemo(() => createGroupsApi(authedApiClient), [authedApiClient]);
   const organizationsApi = useMemo(() => createOrganizationsApi(authedApiClient), [authedApiClient]);
   const creditApi = useMemo(() => createCreditApi(authedApiClient), [authedApiClient]);
+  const subscriptionApi = useMemo(() => createSubscriptionApi(authedApiClient), [authedApiClient]);
   const myAgentsApi = useMemo(() => createMyAgentsApi(authedApiClient), [authedApiClient]);
   const creditTopUp = useCreditTopUp({ profile: currentUser });
   const adminApi = useMemo(() => createAdminApi(authedApiClient), [authedApiClient]);
@@ -303,7 +306,9 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
         ? t('me.feedback.title')
         : route.name === 'credit'
           ? t('me.credit.title')
-          : route.name === 'organizations'
+          : route.name === 'subscription'
+            ? t('me.subscription.title')
+            : route.name === 'organizations'
               ? t('organizations.page.aria')
               : t(`nav.${activeTab}`);
     document.title = `${label} · ${t('common.app.name')}`;
@@ -504,6 +509,7 @@ function AuthenticatedApp({ authUser, initialUser, userApi, webSocketUrl, webSoc
       mediaApi,
       feedbackApi,
       creditApi,
+      subscriptionApi,
       organizationsApi,
       organizationContext,
       selectOrganization,
@@ -631,6 +637,7 @@ function renderFullPage({
   mediaApi,
   feedbackApi,
   creditApi,
+  subscriptionApi,
   organizationsApi,
   organizationContext,
   selectOrganization,
@@ -642,6 +649,7 @@ function renderFullPage({
   mediaApi: MediaApi;
   feedbackApi: ReturnType<typeof createFeedbackApi>;
   creditApi: ReturnType<typeof createCreditApi>;
+  subscriptionApi: ReturnType<typeof createSubscriptionApi>;
   organizationsApi: ReturnType<typeof createOrganizationsApi>;
   organizationContext: OrganizationContext | null;
   selectOrganization: (context: OrganizationContext | null) => void;
@@ -668,6 +676,13 @@ function renderFullPage({
       title: t('me.credit.title'),
       onBack: () => close({ name: 'me' }),
       content: <CreditLedgerPage profile={currentUser} creditApi={creditApi} />,
+    };
+  }
+  if (route.name === 'subscription') {
+    return {
+      title: t('me.subscription.title'),
+      onBack: () => close({ name: 'me' }),
+      content: <SubscriptionPage api={subscriptionApi} />,
     };
   }
   if (route.name === 'organizations') {
@@ -1020,11 +1035,11 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
                 />
                 <span>
                   {t('auth.register.termsPrefix')}{' '}
-                  <a href="https://agenticim.xyz/terms" target="_blank" rel="noreferrer">
+                  <a href="/terms.html" target="_blank" rel="noreferrer">
                     {t('auth.register.termsLabel')}
                   </a>{' '}
                   {t('auth.register.and')}{' '}
-                  <a href="https://agenticim.xyz/privacy" target="_blank" rel="noreferrer">
+                  <a href="/privacy.html" target="_blank" rel="noreferrer">
                     {t('auth.register.privacyLabel')}
                   </a>
                 </span>
@@ -1102,6 +1117,21 @@ export function AuthPage({ prompt = '', adminMode = false }: { prompt?: string; 
               </Button>
             )}
           </div>
+        ) : null}
+
+        {!adminMode ? (
+          <nav className="auth-legal" aria-label={t('auth.legal.label')}>
+            <a href="/pricing.html" target="_blank" rel="noreferrer">
+              {t('auth.legal.pricing')}
+            </a>
+            <a href="/terms.html" target="_blank" rel="noreferrer">
+              {t('auth.legal.terms')}
+            </a>
+            <a href="/privacy.html" target="_blank" rel="noreferrer">
+              {t('auth.legal.privacy')}
+            </a>
+            <a href="mailto:support@agtim.io">{t('auth.legal.support')}</a>
+          </nav>
         ) : null}
       </section>
     </main>
@@ -1208,6 +1238,7 @@ function renderPage(args: RenderPageArgs) {
       onUploadAvatar={args.uploadAvatar}
       onOpenFeedback={() => navigateTo('/feedback')}
       onOpenCredit={() => navigateTo('/me/credit')}
+      onOpenSubscription={() => navigateTo('/me/subscription')}
       creditApi={args.creditApi}
       myAgentsApi={args.myAgentsApi}
       onTopUp={args.creditTopUp.topUp}

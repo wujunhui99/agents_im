@@ -19,6 +19,7 @@ import (
 	msgsvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/msg/svc"
 	organizations "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/organizations/handler/organizations"
 	organizationssvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/organizations/svc"
+	subscriptionbff "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/subscription"
 	user "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/user/handler/user"
 	usersvc "github.com/wujunhui99/agents_im/service/api-gateway/internal/http/user/svc"
 	"github.com/wujunhui99/agents_im/service/api-gateway/internal/routes"
@@ -35,6 +36,7 @@ type httpDomainContexts struct {
 	Admin         *adminsvc.ServiceContext
 	Media         *mediasvc.ServiceContext
 	Mail          *mailbff.ServiceContext
+	Subscription  *subscriptionbff.ServiceContext
 }
 
 // buildUpstreamCatalog exposes the existing zrpc connections to the config-driven
@@ -90,6 +92,7 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 	adminCtx := contexts.Admin
 	mediaCtx := contexts.Media
 	mailCtx := contexts.Mail
+	subscriptionCtx := contexts.Subscription
 
 	entries := []struct {
 		name    string
@@ -228,6 +231,18 @@ func buildHandlerRegistry(contexts httpDomainContexts, probes map[string]http.Ha
 		{"mail.get_plans", mailbff.PlansHandler(mailCtx)},
 		{"mail.create_order", mailbff.CreateOrderHandler(mailCtx)},
 		{"mail.get_order", mailbff.GetOrderHandler(mailCtx)},
+
+		// subscription domain (issue #767): agtim.io plans and billing BFF.
+		// Only the public catalog and the signed provider webhook skip human
+		// auth; every owner-scoped route derives the hum_ id server-side.
+		{"subscription.get_plans", subscriptionbff.PlansHandler(subscriptionCtx)},
+		{"subscription.get_subscription", subscriptionbff.GetSubscriptionHandler(subscriptionCtx)},
+		{"subscription.create_checkout", subscriptionbff.CreateCheckoutHandler(subscriptionCtx)},
+		{"subscription.upgrade", subscriptionbff.UpgradeHandler(subscriptionCtx)},
+		{"subscription.cancel", subscriptionbff.CancelHandler(subscriptionCtx)},
+		{"subscription.resume", subscriptionbff.ResumeHandler(subscriptionCtx)},
+		{"subscription.portal", subscriptionbff.PortalHandler(subscriptionCtx)},
+		{"subscription.webhook_creem", subscriptionbff.WebhookCreemHandler(subscriptionCtx)},
 	}
 	for _, entry := range entries {
 		if err := registry.Register(entry.name, entry.handler); err != nil {

@@ -33,4 +33,12 @@ describe('auth form accessibility', () => {
     expect(screen.getByRole('link', { name: '使用 Google 登录' })).toHaveAttribute('href', '/auth/google/start');
     expect(screen.getByRole('link', { name: '使用 GitHub 登录' })).toHaveAttribute('href', '/auth/github/start');
   });
+
+  it('links to pricing, legal pages, and support from the login page', () => {
+    render(<App />);
+    expect(screen.getByRole('link', { name: '套餐价格' })).toHaveAttribute('href', '/pricing.html');
+    expect(screen.getByRole('link', { name: '服务条款' })).toHaveAttribute('href', '/terms.html');
+    expect(screen.getByRole('link', { name: '隐私政策' })).toHaveAttribute('href', '/privacy.html');
+    expect(screen.getByRole('link', { name: '技术支持' })).toHaveAttribute('href', 'mailto:support@agtim.io');
+  });
 });
