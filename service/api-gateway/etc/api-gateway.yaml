@@ -18,76 +18,21 @@ SessionCache:
   TTLMillis: 2000
   MaxEntries: 20000
 
-User:
-  UserRPC:
-    Endpoints:
-      - 127.0.0.1:9090
-    Timeout: 5000
+Readiness:
+  TimeoutMillis: 400
+  OptionalDependencies: []
 
-AuthAPI:
-  AuthRPC:
-    Endpoints:
-      - 127.0.0.1:9091
-    Timeout: 5000
+Domains:
+  auth: http://127.0.0.1:8089
+  social: http://127.0.0.1:8093
+  messages: http://127.0.0.1:8094
+  resource: http://127.0.0.1:8095
+  admin: http://127.0.0.1:8096
+  mailbox: http://127.0.0.1:8091
+  payment: http://127.0.0.1:8788
+  credit: http://127.0.0.1:8092
 
-Friends:
-  FriendsRPC:
-    Endpoints:
-      - 127.0.0.1:9092
-    Timeout: 5000
-  UserRPC:
-    Endpoints:
-      - 127.0.0.1:9090
-    Timeout: 5000
-
-Groups:
-  GroupsRPC:
-    Endpoints:
-      - 127.0.0.1:9093
-    Timeout: 5000
-  UserRPC:
-    Endpoints:
-      - 127.0.0.1:9090
-    Timeout: 5000
-
-Msg:
-  MsgRPC:
-    Endpoints:
-      - 127.0.0.1:9098
-    Timeout: 5000
-  AdminRPC:
-    Endpoints:
-      - 127.0.0.1:9097
-    Timeout: 5000
-
-Admin:
-  AdminRPC:
-    Endpoints:
-      - 127.0.0.1:9097
-    Timeout: 5000
-  UserRPC:
-    Endpoints:
-      - 127.0.0.1:9090
-    Timeout: 5000
-  AuthRPC:
-    Endpoints:
-      - 127.0.0.1:9091
-    Timeout: 5000
-
-Media:
-  ResourceRPC:
-    Endpoints:
-      - 127.0.0.1:9096
-    Timeout: 5000
-  MsgRPC:
-    Endpoints:
-      - 127.0.0.1:9098
-    Timeout: 5000
-  FriendsRPC:
-    Endpoints:
-      - 127.0.0.1:9092
-    Timeout: 5000
-  GroupsRPC:
-    Endpoints:
-      - 127.0.0.1:9093
-    Timeout: 5000
+AdminRPC:
+  Endpoints:
+    - 127.0.0.1:9097
+  Timeout: 5000
