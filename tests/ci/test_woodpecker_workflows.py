@@ -17,7 +17,7 @@ REQUIRED_EXCLUDES = (
 
 
 class WoodpeckerWorkflowGuardTest(unittest.TestCase):
-    def test_service_build_deploy_workflows_are_main_only_and_exclude_non_runtime_paths(self):
+    def test_service_build_deploy_workflows_build_only_on_main_and_uat_and_exclude_non_runtime_paths(self):
         deploy_workflows = [
             path
             for path in sorted(WOODPECKER.glob("*.yaml"))
@@ -27,10 +27,17 @@ class WoodpeckerWorkflowGuardTest(unittest.TestCase):
         for path in deploy_workflows:
             with self.subTest(workflow=path.name):
                 head = path.read_text(encoding="utf-8").split("steps:", 1)[0]
-                self.assertIn("branch: main", head)
+                self.assertIn("branch: [main, uat]", head)
                 self.assertIn("exclude:", head)
                 for pattern in REQUIRED_EXCLUDES:
                     self.assertIn(pattern, head)
+
+    def test_push_validation_workflows_are_limited_to_main_and_uat(self):
+        for name in ("shared.yaml", "ci-config.yaml"):
+            with self.subTest(workflow=name):
+                head = (WOODPECKER / name).read_text(encoding="utf-8").split("steps:", 1)[0]
+                self.assertIn("event: push", head)
+                self.assertIn("branch: [main, uat]", head)
 
     def test_pr_workflow_runs_on_main_pull_requests_with_path_gated_checks(self):
         text = (WOODPECKER / "pr-verify.yaml").read_text(encoding="utf-8")

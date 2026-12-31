@@ -3,6 +3,7 @@ when:
   # Docker-only and shell-only changes are handled by deploy-static.yaml.
   # `ci/pkg-test.Dockerfile` is the test recipe itself, so it must be included.
   - event: push
+    branch: [main, uat]
     path:
       include:
         - "pkg/**"

@@ -77,8 +77,8 @@ Active CI is Woodpecker at `https://ci.agtim.xyz` (repository id 1). `.drone.yml
   - `ci-tests` for `tests/ci/**`, `scripts/ci/**`, `scripts/detect-deploy-changes.py`, `scripts/services.json`, `.woodpecker/**`, `.drone.yml` — runs `python3 -m unittest discover -s tests/ci -t tests/ci -p 'test_*.py'`;
   - `verify-static` for backend/infra paths — runs `scripts/verify-static.sh`.
   Pure docs/skill Markdown changes only run `pr-policy` plus `markdown-link-check`; `.woodpecker/ci-config.yaml` validates all Woodpecker YAML on every PR targeting `main`.
-- Feature-branch pushes do not build or deploy service images. Service build/deploy workflows run only on `push` to `main`, with path `exclude` for `**/*_test.go`, `**/testdata/**`, `**/*.test.ts(x)`, `**/*.test.js(x)`, `**/*.spec.ts(x)`, `**/*.md`, and `**/__tests__/**`.
-- `push` to `main`: matching service workflows build the image and run `deploy-prod`; `migration.yaml` runs only for migration path changes on `main`; `shared.yaml` runs pkg tests when shared Go inputs change.
+- Feature-branch pushes do not build, test, or deploy service images. Service build/deploy workflows run only on `push` to `main` and `uat`, with path `exclude` for `**/*_test.go`, `**/testdata/**`, `**/*.test.ts(x)`, `**/*.test.js(x)`, `**/*.spec.ts(x)`, `**/*.md`, and `**/__tests__/**`.
+- Matching service workflows run `build-push` on `push` to `main` or `uat`; `deploy-prod` runs only on `main`. `migration.yaml` runs only for migration path changes on `main`; `shared.yaml` and push-triggered `ci-config.yaml` validation run only on `main`/`uat`.
 
 Path filters only inspect file paths, not file contents: a comment-only edit to a non-test production source file still matches the path include and can trigger a build/deploy.
 
