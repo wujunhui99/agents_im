@@ -29,6 +29,7 @@ import {
   createMediaApi,
   type MediaApi,
 } from '../api/media';
+import { MailInbox } from '../components/MailInbox';
 import { getLocale, useI18n, type TFunction } from '../i18n';
 
 type AdminView = 'dashboard' | 'conversation' | 'users' | 'mail' | 'feedback' | 'config';
@@ -114,6 +115,7 @@ export function AdminConsole({ adminApi, mediaApi, mailApi, adminEmail, onLogout
   const [mailLoading, setMailLoading] = useState(false);
   const [mailError, setMailError] = useState('');
   const [mailLoaded, setMailLoaded] = useState(false);
+  const [mailSelectedMailboxId, setMailSelectedMailboxId] = useState('');
   const configDetailRef = useRef<HTMLElement | null>(null);
 
   // 页面标题跟随当前管理页，便于浏览器多标签与自动化区分。
@@ -394,6 +396,7 @@ export function AdminConsole({ adminApi, mediaApi, mailApi, adminEmail, onLogout
   async function loadMail() {
     setMailLoading(true);
     setMailError('');
+    setMailSelectedMailboxId('');
     try {
       const data = await mail.listAgents();
       const agents = Array.isArray(data.agents) ? data.agents : [];
@@ -546,6 +549,9 @@ export function AdminConsole({ adminApi, mediaApi, mailApi, adminEmail, onLogout
             selectedAgentId: mailSelectedAgentId,
             summary: mailSummary,
             onReload: loadMail,
+            mailApi: mail,
+            selectedMailboxId: mailSelectedMailboxId,
+            onSelectMailbox: setMailSelectedMailboxId,
           })}
         {activeView === 'config' &&
           renderConfig({
@@ -1315,6 +1321,9 @@ function renderMail({
   selectedAgentId,
   summary,
   onReload,
+  mailApi,
+  selectedMailboxId,
+  onSelectMailbox,
 }: {
   t: TFunction;
   loading: boolean;
@@ -1324,10 +1333,14 @@ function renderMail({
   selectedAgentId: string;
   summary: MailAgentSummaryResponse | null;
   onReload: () => void;
+  mailApi: MailApi;
+  selectedMailboxId: string;
+  onSelectMailbox: (mailboxId: string) => void;
 }) {
   const selectedAgent = agents.find((agent) => agent.agent_id === selectedAgentId) ?? null;
   const mailboxes = summary?.mailboxes ?? [];
   const quota = summary?.quota ?? null;
+  const selectedMailbox = mailboxes.find((mailbox) => mailbox.id === selectedMailboxId) ?? null;
 
   return (
     <div className="admin-page admin-mail-page">
@@ -1337,9 +1350,6 @@ function renderMail({
           <p className="admin-page-copy">{t('admin.mail.copy')}</p>
         </div>
         <div className="admin-mail-actions">
-          <a className="admin-link" href="https://mail.agtim.io" target="_blank" rel="noreferrer">
-            {t('admin.mail.openInbox')}
-          </a>
           <button type="button" className="admin-secondary-button" onClick={() => void onReload()} disabled={loading}>
             <RefreshCw aria-hidden="true" size={16} />
             {t('admin.mail.refresh')}
@@ -1383,20 +1393,40 @@ function renderMail({
                   t('admin.mail.colCreated'),
                 ]}
               />
-              {mailboxes.map((mailbox, index) => (
-                <div
-                  className="admin-row-static admin-row-mailbox"
-                  role="row"
-                  key={mailbox.id || mailbox.address || String(index)}
-                >
-                  <span role="cell">{mailbox.address || '—'}</span>
-                  <span role="cell">{mailbox.domain || '—'}</span>
-                  <span role="cell">{mailbox.status || '—'}</span>
-                  <span role="cell">{booleanText(mailbox.is_primary, t)}</span>
-                  <span role="cell">{booleanText(mailbox.is_free, t)}</span>
-                  <span role="cell">{mailbox.created_at || '—'}</span>
-                </div>
-              ))}
+              {mailboxes.map((mailbox, index) => {
+                const key = mailbox.id || mailbox.address || String(index);
+                const cells = (
+                  <>
+                    <span role="cell">{mailbox.address || '—'}</span>
+                    <span role="cell">{mailbox.domain || '—'}</span>
+                    <span role="cell">{mailbox.status || '—'}</span>
+                    <span role="cell">{booleanText(mailbox.is_primary, t)}</span>
+                    <span role="cell">{booleanText(mailbox.is_free, t)}</span>
+                    <span role="cell">{mailbox.created_at || '—'}</span>
+                  </>
+                );
+                if (!mailbox.id) {
+                  return (
+                    <div className="admin-row-static admin-row-mailbox" role="row" key={key}>
+                      {cells}
+                    </div>
+                  );
+                }
+                const mailboxId = mailbox.id;
+                const selected = selectedMailboxId === mailboxId;
+                return (
+                  <button
+                    type="button"
+                    className={`admin-row admin-row-mailbox${selected ? ' admin-row-selected' : ''}`}
+                    key={key}
+                    onClick={() => onSelectMailbox(mailboxId)}
+                    aria-label={t('admin.mail.openMailbox', { address: mailbox.address || mailboxId })}
+                    aria-pressed={selected}
+                  >
+                    {cells}
+                  </button>
+                );
+              })}
             </div>
           )}
           <div className="admin-mail-quota" role="region" aria-label={t('admin.mail.quotaAria')}>
@@ -1417,6 +1447,15 @@ function renderMail({
             )}
           </div>
         </section>
+      ) : null}
+      {!loading && loaded && selectedAgent && selectedMailbox && selectedMailbox.id ? (
+        <MailInbox
+          key={`${selectedAgent.agent_id}:${selectedMailbox.id}`}
+          api={mailApi}
+          agentId={selectedAgent.agent_id}
+          mailbox={{ ...selectedMailbox, id: selectedMailbox.id }}
+          onClose={() => onSelectMailbox('')}
+        />
       ) : null}
     </div>
   );

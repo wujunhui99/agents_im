@@ -53,6 +53,12 @@ Admin API modules live under `src/api/` (`admin.ts`, `agents.ts` mail calls, `me
 attachment URLs) and are wired to the console session token. Existing AdminConsole behavior
 and tests were moved from `web/` to this app (issue #749).
 
+The Agent Mail view reads mail inside the console (issue #787): clicking a mailbox row lists
+`GET /api/mail/agents/{agent_id}/mailboxes/{mailbox_id}/messages` and clicking a message reads
+`GET /api/mail/agents/{agent_id}/mailboxes/{mailbox_id}/messages/{message_id}` with the console
+session token. It never links to `mail.agtim.io` (that origin uses a separate login state).
+Email HTML renders only through a `sandbox=""` iframe with sanitized markup and CSP.
+
 ## Tests
 
 - `src/App.test.tsx`: administrator password/email-code login UI, admin login, non-admin
@@ -60,7 +66,9 @@ and tests were moved from `web/` to this app (issue #749).
   401 expiry.
 - `src/pages/AdminConsole.test.tsx`: ported dashboard, conversation inspector, users,
   test-account creation, Agent Mail, feedback, and config viewer coverage.
-- `src/api/admin.test.ts`, `src/api/auth.test.ts`, `src/auth/session.test.ts`: API contract
-  and dedicated session storage.
+- `src/api/admin.test.ts`, `src/api/auth.test.ts`, `src/api/agents.test.ts`,
+  `src/auth/session.test.ts`: API contract and dedicated session storage.
+- `src/utils/sanitize.test.ts`: email HTML sanitization and sandboxed document construction.
 - `src/static.test.ts`: static deployment contract (console host served by `console-web`,
-  no Google/GitHub login code, console OAuth return origin removed, main web has no admin route).
+  no external `mail.agtim.io` link, no Google/GitHub login code, console OAuth return origin
+  removed, main web has no admin route).
