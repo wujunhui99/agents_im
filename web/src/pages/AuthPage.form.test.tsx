@@ -19,18 +19,18 @@ describe('auth form accessibility', () => {
     const email = screen.getByLabelText('邮箱');
     expect(email).toHaveAttribute('aria-invalid', 'true');
     expect(email).toHaveFocus();
-    expect(screen.queryByText('邮箱或密码错误')).not.toBeInTheDocument();
+    expect(screen.queryByText('邮箱或验证码错误')).not.toBeInTheDocument();
   });
 
-  it('toggles password visibility with a labelled 44px control', async () => {
-    const user = userEvent.setup();
+  it('offers only email-code login plus OAuth and no password/reset controls', () => {
     render(<App />);
-
-    const password = screen.getByLabelText('密码');
-    expect(password).toHaveAttribute('type', 'password');
-
-    await user.click(screen.getByRole('button', { name: '显示密码' }));
-    expect(password).toHaveAttribute('type', 'text');
-    expect(screen.getByRole('button', { name: '隐藏密码' })).toBeInTheDocument();
+    expect(screen.getByLabelText('邮箱')).toBeInTheDocument();
+    expect(screen.getByLabelText('验证码')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '发送验证码' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('密码')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '忘记密码？' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '重置密码' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '使用 Google 登录' })).toHaveAttribute('href', '/auth/google/start');
+    expect(screen.getByRole('link', { name: '使用 GitHub 登录' })).toHaveAttribute('href', '/auth/github/start');
   });
 });

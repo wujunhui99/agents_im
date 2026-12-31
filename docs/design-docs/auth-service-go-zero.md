@@ -1,97 +1,66 @@
 # Auth Service Go-Zero 实现设计
 
-状态：Draft
+状态：Current（#729 起人类账号密码认证已移除，Passkey / 邮箱验证码 / Google / GitHub 保留）
 
 ## 背景
 
-`auth` 服务依赖已稳定的 Account Service 契约完成注册流程。当前 REST 与 RPC transport 已按 goctl/go-zero 生成结构校准，旧手写 `internal/auth/rpc` wrapper 已移除；业务逻辑仍通过接口隔离真实 RPC client 与本地 Account/User compatibility logic adapter。
+`identity-rpc` 同时承载 `user.v1.User` 与 `auth.v1.Auth` 两个域；auth 域数据模型位于 `service/identity/rpc/internal/auth/model`，逻辑位于 `service/identity/rpc/internal/auth/logic`，Passkey 能力位于 `internal/auth/passkey`，BFF 位于 `service/api-gateway/internal/http/auth`。人类登录方式为邮箱验证码、Google、GitHub、Passkey；Agent 账号保留独立的 Agent 认证与 client credential 流程。
 
 ## 服务组成
 
-### auth-rpc
+### identity-rpc（auth.v1.Auth）
 
 职责：
 
-- 管理账号认证记录。
-- 负责密码哈希、salt 和密码校验。
-- 签发和校验 token。
-- 通过 Account adapter 调用 `ExistsByIdentifier` 和 `CreateUser`。
+- 人类邮箱验证码注册/登录、token 校验。
+- 人类 Passkey/WebAuthn 注册与登录。
+- Agent 注册/密码登录/邮箱验证/密码重置/凭证轮换与撤销。
+- 只读写 auth 域数据（`auth_credentials`、`auth_email_verification_tokens`、`agent_credentials`、`passkey_*`）。
+- 通过 user 域读取/创建账号资料（进程内 user server）。
 
-RPC 方法：
+RPC 方法（当前）：
 
-- `Register(RegisterRequest) returns (AuthResponse)`
-- `Login(LoginRequest) returns (AuthResponse)`
-- `ValidateToken(ValidateTokenRequest) returns (ValidateTokenResponse)`
-- `ParseToken(ValidateTokenRequest) returns (ValidateTokenResponse)`
-- `ChangePassword(ChangePasswordRequest) returns (ChangePasswordResponse)`（account_id 由 BFF 从 JWT 注入，仅人类账号）
+- `RequestRegistrationEmailCode(RegistrationEmailCodeRequest) returns (RegistrationEmailCodeResponse)`
+- `Register(RegisterRequest) returns (AuthResponse)`（仅邮箱验证码 + 资料，不保存密码）
+- `SendLoginEmailCode(LoginEmailCodeRequest) returns (LoginEmailCodeResponse)`
+- `LoginWithEmailCode(LoginWithEmailCodeRequest) returns (AuthResponse)`
+- `ValidateToken` / `ParseToken`
+- Passkey：`PasskeyRegistrationBegin/Finish`、`PasskeyLoginBegin/Finish`、`ListPasskeys`、`RenamePasskey`、`RevokePasskey`
+- Agent：`RegisterAgent`、`LoginAgent`、`VerifyAgentEmail`、`ResendAgentVerification`、`RequestAgentPasswordReset`、`ResetAgentPassword`、`RotateAgentCredential`、`RevokeAgentCredential`
+- 已移除（proto 兼容方法在 server 上不实现，返回 Unimplemented）：人类 `Login`、`ChangePassword`、`EnsureAdminCredential`、`EnsureTestCredential`。
 
-### auth-api
+### api-gateway auth BFF
 
-职责：
+对外 HTTP 接口：
 
-- 对外提供 HTTP 注册、登录和 token 校验接口。
-- 调用 auth logic 完成认证流程。
-- 使用统一响应结构，不泄露密码哈希或 salt。
+- 公开：`POST /auth/register/email-code`、`POST /auth/register`、`POST /auth/login/email-code`、`POST /auth/login/with-email-code`、`POST /auth/validate`、Passkey login begin/finish。
+- 需登录：Passkey 管理、`/agent/credentials/*`。
+- 已移除：`POST /auth/login`、`POST /auth/password`（路由表 `deploy/k8s/routes.yaml` 与本地副本同步删除）。
+- Agent：`/agent/auth/register|login|verify-email|resend-verification|forgot-password|reset-password`。
 
-HTTP 接口：
-
-- `POST /auth/register`
-- `POST /auth/login`
-- `POST /auth/validate`
-- `POST /auth/password`（需登录；忘记密码第二步）
-
-选择 `POST /auth/validate` 是为了避免与 `user-api` 的 `/me` 冲突；受保护 HTTP API 通过 go-zero JWT middleware 在本服务签发的 access token 中读取 `user_id`。
-
-## 目录结构
-
-```text
-api/auth.api
-cmd/auth-api/main.go
-cmd/auth-rpc/main.go
-etc/auth-api.yaml
-etc/auth-rpc.yaml
-internal/auth/logic
-internal/auth/model
-internal/auth/repository
-internal/auth/token
-internal/auth/useradapter
-internal/handler/auth
-internal/logic/auth
-internal/rpcgen/auth
-internal/servicecontext/auth
-proto/auth.proto
-tests/auth_service_test.go
-```
-
-Auth 的认证业务、模型、repository 仍放在 `internal/auth/...`。REST transport 与其它 go-zero API 一致：handler 位于 `internal/handler/auth`，REST adapter logic 位于 `internal/logic/auth`，运行时依赖注入位于 `internal/servicecontext/auth`。
+Google/GitHub OAuth 由 `service/identity/oauth` 提供（`/auth/google/*`、`/auth/github/*`），登录成功签发与邮箱验证码登录相同的 JWT/活跃会话并写 host-only HttpOnly 会话 cookie。
 
 ## 数据模型
 
-`auth` 内部认证记录：
+- `auth_credentials`：`account_id`、`password_hash`、`password_algo`。人类密码登录移除后，历史行保留但休眠、不再读取或写入；新的人类注册不创建行。当前只有 Agent 密码登录/重置与 Agent 注册仍写入/读取该表。
+- `auth_email_verification_tokens`：验证码哈希、用途（注册/登录/Agent 注册/Agent 重置）、过期与尝试次数。
+- `agent_credentials`、`passkey_accounts`、`passkey_credentials` 保持原有 schema。
+- 不做破坏性迁移；不删除历史密码列/行。
 
-- `UserID string`
-- `Email string`（账号唯一标识；不再有 identifier）
-- `PasswordHash string`
-- `Salt string`
-- `HashVersion string`
-- `CreatedAt time.Time`
-- `UpdatedAt time.Time`
+## 注册与登录流程
 
-约束：
+### 人类注册
 
-- `Identifier` 使用 Account Service 契约的规范化结果。
-- `PasswordHash` 和 `Salt` 只存在于 `internal/auth/model` 与 auth repository。
-- HTTP/RPC 响应只返回 `user_id`、`email`、`token`、`expires_at` 或 token 校验结果。`identifier` 已废弃（#704），服务端不再读写。
+1. 校验 `email`（trim + 小写归一化）与保留测试域（`@test.local` 拒绝公开注册）。
+2. 校验邮箱占用（`accounts.email_normalized`，在消费验证码之前）。
+3. 消费注册验证码（bcrypt 校验验证码哈希）。
+4. 调用 `CreateUser` 创建带 `email_verified_at` 的账号；不写 `auth_credentials`。
+5. 签发 token 并返回。
 
-## 注册流程
+### 人类邮箱验证码登录
 
-1. 校验 `email`（trim + 小写归一化）、验证码和 `password`。
-2. 查邮箱是否已被账号占用（`auth_credentials.EmailExists`，落 accounts.email_normalized）。
-3. 如果已存在，返回 `ALREADY_EXISTS`（在消费验证码之前）。
-4. 调用 Account adapter 的 `CreateUser(...)` 创建账号资料（email 必填、唯一）。
-5. 生成 salt 和 password_hash。
-6. 保存 auth credential。
-7. 签发 token 并返回。
+1. `SendLoginEmailCode` 只对已存在的人类账号发信，统一响应避免枚举。
+2. `LoginWithEmailCode` 统一失败文案，消费验证码后签发 token 与活跃会话。
 
 共享注册域策略（#728）：`auth` 注册与注册验证码发码前调用
 `service/identity/accountpolicy.ValidateHumanRegistrationEmail`，拒绝产品自有邮箱域
@@ -100,91 +69,40 @@ Auth 的认证业务、模型、repository 仍放在 `internal/auth/...`。REST 
 [human-registration-domain-block.md](./human-registration-domain-block.md)。`user-rpc CreateUser`
 也对人类账号创建执行同一策略兜底。
 
-当前 adapter 实现：
+### 密码哈希工具
 
-- `internal/auth/useradapter.LogicClient` 包装 `internal/logic.UserLogic` / Account compatibility logic。
-- 它调用 `ExistsByIdentifier` 和 `CreateUser`，模拟后续 `user-rpc` client。
-- 后续替换时只需要新增 go-zero RPC client adapter，auth logic 保持不变。
+`logic/password_rules.go` 的 bcrypt 哈希/校验仍用于 Agent 密码、Agent client secret 与邮箱验证码哈希；人类密码登录/修改密码逻辑已删除。
 
-## RPC entry bridge
+## Token 与错误处理
 
-`cmd/auth-rpc` 通过 `internal/rpcgen/auth/entry.Start` 启动 goctl 生成的 `internal/rpcgen/auth/internal/{config,server,svc}`。这是 Go `internal` 包可见性限制下的命令入口桥接：`cmd/auth-rpc` 不能直接 import `internal/rpcgen/auth/internal/*`。该 bridge 不承载业务依赖，业务 wiring 仍在 goctl service context seam 内。
+- HS256 JWT + Redis 活跃会话（per-device 单会话）；`ValidateToken`/`ParseToken` 校验签名、过期与活跃会话。
+- 统一 apperror：`InvalidArgument` 400、`Unauthenticated` 401、`AlreadyExists` 409、`Internal` 500。
+- 登录失败（验证码错误/过期、账号不存在）统一返回 `UNAUTHENTICATED`，避免账号枚举。
 
-## 密码哈希
+## Passkey fallback
 
-第一阶段不引入外部依赖，使用标准库实现：
+删除最后一个 Passkey 时只把“已验证邮箱（邮箱验证码登录）”视为其它登录方式；历史 `auth_credentials` 密码行不再计入 fallback。Passkey 登录成功写与邮箱验证码登录相同的 JWT/会话 cookie。
 
-- salt：`crypto/rand` 生成 16 字节随机值，base64url 编码。
-- hash：salt + password 经多轮 SHA-256 迭代后 base64url 编码。
-- 比较：使用 `hmac.Equal` 做常量时间比较。
+## Admin / Test 账号
 
-生产化前应替换为 Argon2id、bcrypt 或 scrypt，并增加密码强度、登录失败限制和审计日志。
+- 管理员 bootstrap 仅幂等确保管理员账号存在；不再调用 auth RPC 创建密码凭据。管理员需通过可收信的 `ADMIN_BOOTSTRAP_EMAIL` 走邮箱验证码登录。
+- `POST /admin/test-accounts` 只创建 `account_type=test` 账号，不生成密码；显式真实邮箱的测试账号可走邮箱验证码登录，`@test.local` 合成邮箱仅作数据种子。
+- 没有公开的 admin/test 密码登录例外。
 
-## Token
+## 测试与验证
 
-第一阶段 access token 是 HS256 JWT 三段结构：
-
-```text
-base64url(header).base64url(payload).base64url(signature)
-```
-
-payload 包含：
-
-- `user_id`
-- `email`（旧 token 可能只有已废弃的 `identifier` claim）
-- `iat`
-- `exp`
-
-校验规则：
-
-- 签名必须匹配当前 HMAC secret。
-- `exp` 必须晚于当前时间。
-- `user_id`（sub）和 `exp` 必须存在；`identifier` 缺失不影响旧 token 在过期前继续可用。
-
-配置：
-
-- `Auth.AccessSecret` 配置 JWT HMAC secret，本地 YAML 只使用开发 placeholder。
-- `Auth.AccessExpire` 配置 access token 过期秒数，当前本地开发值为 86400。
-- 后续应切换为配置中心或密钥管理系统，并支持密钥轮换。
-
-## 错误处理
-
-沿用现有 `internal/apperror`：
-
-- `InvalidArgument`：参数非法，HTTP 400。
-- `Unauthenticated`：密码错误、token 非法或 token 过期，HTTP 401。
-- `NotFound`：保留给后续需要区分不存在资源的场景。
-- `AlreadyExists`：重复注册，HTTP 409。
-- `Internal`：未预期错误，HTTP 500。
-
-登录时不存在账号和密码错误均返回 `UNAUTHENTICATED`，避免账号枚举。
-
-## 测试方式
-
-必须覆盖：
-
-- 注册成功。
-- 重复账号。
-- 登录成功。
-- 密码错误。
-- token 校验。
-- Bearer token 可访问受保护 `/me`。
-- 旧 `X-User-Id` header 不能绕过受保护路由。
+- identity auth 包单测覆盖：邮箱验证码注册（不写密码凭据）、邮箱验证码登录、token 校验、Agent 流程、Passkey fallback 仅验证邮箱。
+- api-gateway 路由表测试固定公开路由清单，确认 `/auth/login` 与 `/auth/password` 不在路由表中；两份 route YAML 必须一致。
+- Web 单测覆盖：邮箱验证码登录/注册、Passkey 登录与 fallback、无密码/忘记密码/重置密码 UI、Google/GitHub 入口。
 
 验证命令：
 
 ```bash
-PATH=/tmp/go/bin:$PATH gofmt -w $(find . -name '*.go' -print)
-PATH=/tmp/go/bin:$PATH go test ./...
-PATH=/tmp/go/bin:$PATH scripts/verify-static.sh
+go test ./service/identity/rpc/internal/auth/...
+go test ./service/api-gateway/...
+npm --prefix web run test:run
+npm --prefix web run lint
+npm --prefix web run build
+scripts/verify-static.sh
+git diff --check
 ```
-
-`goctl` 当前不可用，需在任务文档记录 blocker。
-
-## 后续演进
-
-- 使用 `goctl api go` 和 `goctl rpc protoc` 校准生成骨架。
-- 将内存 auth repository 替换为 PostgreSQL repository，并增加唯一索引和迁移脚本。
-- 用真实 Account Service RPC client 替换本地 Account/User compatibility logic adapter。
-- 增加账号锁定、密码强度策略、审计日志、刷新 token 和 token 吊销。
-- 增加手机号验证码、微信扫码等认证方式。

@@ -71,9 +71,7 @@ Content-Type: application/json
 ```json
 {
   "email": "alice@example.com",
-  "email": "alice@example.com",
   "email_verification_code": "123456",
-  "password": "[REDACTED]",
   "display_name": "Alice",
   "gender": "female",
   "birth_date": "1996-05-02",
@@ -104,21 +102,35 @@ Success:
 }
 ```
 
-### Login
+### Email-code login
 
 ```http
-POST /auth/login
+POST /auth/login/email-code
+Content-Type: application/json
+```
+
+```json
+{
+  "email": "alice@example.com"
+}
+```
+
+```http
+POST /auth/login/with-email-code
 Content-Type: application/json
 ```
 
 ```json
 {
   "email": "alice@example.com",
-  "password": "[REDACTED]"
+  "code": "123456"
 }
 ```
 
 Success returns the same `data` shape as register. The `token` value is the bearer token used by REST and WebSocket clients.
+
+> 人类密码登录 `POST /auth/login` 与修改/重置密码 `POST /auth/password` 已按 #729 移除；
+> 人类账号只允许邮箱验证码、Google、GitHub、Passkey 登录。
 
 ### Validate Token
 
@@ -133,23 +145,11 @@ Content-Type: application/json
 }
 ```
 
-### Change Password (Forgot Password)
+### Password endpoints removed (#729)
 
-The forgot-password flow reuses email-code login: send the login code with `POST /auth/login/email-code`, log in with `POST /auth/login/with-email-code`, then set the new password with the returned bearer token. The production web app does not render an email-code login tab; those two endpoints exist only for this reset flow.
-
-```http
-POST /auth/password
-Authorization: Bearer <access_token>
-Content-Type: application/json
-```
-
-```json
-{
-  "password": "[REDACTED]"
-}
-```
-
-The account is taken from the JWT; the body must not carry `account_id` or `email`. Success returns `{"code":"OK","message":"ok","data":{"changed":true}}`. Only human accounts (`user`/`admin`/`test`) may change the password; agent tokens and unknown accounts both return `403`, validation failures return `400`, missing/invalid tokens return `401`, and the endpoint is limited to 10 attempts per account per minute (`429` beyond that). The current session stays valid after the change.
+There is no human password login, registration password, change-password or forgot-password endpoint.
+Existing password rows remain dormant; existing accounts sign in with email verification codes,
+Google, GitHub or Passkey.
 
 ## Profile And Account Search
 

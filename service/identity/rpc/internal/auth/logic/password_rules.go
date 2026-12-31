@@ -9,11 +9,12 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// passwordAlgoDBBcrypt 是 auth_credentials.password_algo / code_hash_algo 的 bcrypt 取值。
-// bcrypt 哈希自带盐与 cost，无需 salt 列。退役 internal/auth 后哈希实现统一在此。
+// passwordAlgoDBBcrypt 是 auth_credentials.password_algo / code_hash_algo 的 bcrypt
+// 取值。bcrypt 哈希自带盐与 cost，无需 salt 列。人类密码登录已移除；这里仅用于
+// Agent 密码/凭证哈希与邮箱验证码哈希。
 const passwordAlgoDBBcrypt = model.PasswordAlgoBcrypt
 
-// validatePassword 注册/凭据密码规则：非空、8~128 字符。
+// validatePassword 校验 Agent 注册/登录/重置密码规则：非空、8~128 字符。
 func validatePassword(password string) error {
 	if strings.TrimSpace(password) == "" {
 		return apperror.InvalidArgument("password is required")

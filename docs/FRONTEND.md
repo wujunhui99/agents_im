@@ -18,11 +18,11 @@
 
 1. **消息**：会话列表、未读数、最近消息预览；登录和恢复会话后默认通过 `GET /conversations/seqs`、`GET /conversations/:conversation_id/messages` 拉真实后端消息，不依赖先发送新消息，并通过 `POST /messages` 发送。会话搜索真实过滤 `title` / `preview`；首屏失败显示错误原因与重试，不渲染「暂无会话」。无会话时支持通过 email 搜索用户并发起单聊。
 2. **联系人**：新的朋友、群聊、标签、公众号入口；进入联系人页后自动调用 `GET /friends` 拉真实好友列表，`刷新好友` 仅作为失败后的手动重试；支持 email 搜索用户、添加好友动作，均走真实 `user/friends` REST adapter。群聊入口调用 `GET /groups` 列出本人 active 群聊，并可从已接受好友中选择成员调用 `POST /groups` 创建群聊。`标签 / 公众号` 入口在第一阶段明确标记为 `暂未开放`。
-3. **我的**：个人资料卡、账号与安全（含重置密码）、积分、通行密钥、反馈与退出登录；支持编辑 `display_name`、`gender`、`birth_date`、`region` 等可变资料字段。资料字段编辑约定见下文「我的页资料字段」。
+3. **我的**：个人资料卡、账号与安全（邮箱、通行密钥、登录设备）、积分、反馈与退出登录；支持编辑 `display_name`、`gender`、`birth_date`、`region` 等可变资料字段。资料字段编辑约定见下文「我的页资料字段」。
 
 工作空间（组织）不再占用一级 Tab：桌面 rail 和消息列表头部提供工作空间切换器，`/workspaces` 是整页管理路由。生产版本不含朋友动态（Moments），因此消息列表、桌面 rail 与「我的」都不提供动态入口；`/discover` 不再是产品入口。
 
-当前 `web/src/api/{auth,user,contacts,groups,messages}.ts` 均基于统一 `createApiClient` 封装 REST contract，共享 envelope 解析、错误处理和 bearer token 注入。认证页调用真实 `/auth/login`、`/auth/register/email-code` 与 `/auth/register`；我的页通过 typed user API adapter 调用 `PATCH /me` 更新资料。
+当前 `web/src/api/{auth,user,contacts,groups,messages}.ts` 均基于统一 `createApiClient` 封装 REST contract，共享 envelope 解析、错误处理和 bearer token 注入。认证页调用真实 `/auth/login/email-code`、`/auth/login/with-email-code`、`/auth/register/email-code` 与 `/auth/register`；我的页通过 typed user API adapter 调用 `PATCH /me` 更新资料。
 
 ## Material 3-inspired 轻量设计系统
 
@@ -117,8 +117,8 @@ web/
 - 后端响应必须使用统一 envelope：`{ "code": "OK", "message": "ok", "data": {} }`。`code !== "OK"` 或 HTTP 非 2xx 时抛出 typed `ApiError`。
 - 受保护接口由 client 注入 `Authorization: Bearer *** token。
 - MVP 认证状态使用 React Context 和 localStorage。保存内容限于 access token 与当前用户展示信息；遇到损坏 session 会清理并回到登录页。
-- 未登录时显示登录/注册页；注册页要求邮箱格式校验、60s 验证码冷却、6 位数字验证码、Terms/Privacy 勾选后再提交 `/auth/register`。登录或注册成功后进入 `消息 / 联系人 / 我的` 三 Tab。`我的` 页展示当前用户昵称、email、账号类型和地区，不展示内部 user/account ID，并提供退出登录（带确认）。
-- 忘记密码走「重置密码」：`POST /auth/login/email-code` 发送登录验证码 → `POST /auth/login/with-email-code` 换取 token → `POST /auth/password`（Bearer token，body `{password}`）重置密码。前端在 `resetPasswordWithEmailCode` 中完成串联，重置成功后才持久化 session；接口不可用时显示明确错误，不伪造成功。登录页不提供「邮箱验证码登录」tab；这两个登录验证码接口只服务忘记密码流程。
+- 未登录时显示登录/注册页。人类账号登录只提供邮箱验证码、Google、GitHub 与 Passkey；邮箱+密码登录、修改密码与忘记密码/重置密码流程已移除（#729）。注册页要求邮箱格式校验、60s 验证码冷却、6 位数字验证码、Terms/Privacy 勾选后再提交 `/auth/register`（请求不含 password）。登录或注册成功后进入 `消息 / 联系人 / 我的` 三 Tab。`我的` 页展示当前用户昵称、email、账号类型和地区，不展示内部 user/account ID，并提供退出登录（带确认）。
+- 邮箱验证码登录：`POST /auth/login/email-code` 发送登录验证码 → `POST /auth/login/with-email-code` 换取 token。接口不可用时显示明确错误，不伪造成功。Passkey 登录失败/取消时保留邮箱验证码表单作为 fallback。
 - 登录页 Passkey 入口与登录后提示统一使用 Agents IM 绿色 token 体系；提示只在真实登录后出现一次（sessionStorage 一次性标记，刷新/恢复 session 不弹），并复用共享 `Modal` 的 focus trap、Esc 与焦点恢复。
 
 ## 本地命令
@@ -170,5 +170,5 @@ make status
 - `web/src/api/groups.ts`：`listGroups` -> `GET /groups`，`getGroup` -> `GET /groups/:group_id`，`createGroup` -> `POST /groups`（支持 `member_user_ids`），`joinGroup` -> `POST /groups/:group_id/members`，`leaveGroup` -> `DELETE /groups/:group_id/members/me`，`listMembers` -> `GET /groups/:group_id/members`。
 - `web/src/api/messages.ts`：`sendMessage` -> `POST /messages`，`pullMessages` -> `GET /conversations/:conversation_id/messages`，`getConversationSeqs` -> `GET /conversations/seqs`，`markRead` -> `POST /conversations/:conversation_id/read`，`getAIHosting` -> `GET /conversations/:conversation_id/ai-hosting`，`updateAIHosting` -> `PUT /conversations/:conversation_id/ai-hosting`。
 - `web/src/api/feedback.ts`：用户反馈提交使用 `POST /api/feedback`，不要提交到 `/feedback`，因为 `/feedback` 是 SPA 页面路由。
-- `web/src/api/admin.ts`：dashboard 使用 `GET /admin/dashboard`，会话使用 `GET /admin/conversations/:conversation_id/messages`，用户/好友/测试账号使用 `/admin/users*` 与 `POST /admin/test-accounts`；反馈管理使用 `GET/PATCH /api/admin/feedback`。不要用 `/admin/feedback` 作为 JSON fetch 目标（它是 SPA 页面路由）。
+- `web/src/api/admin.ts`：dashboard 使用 `GET /admin/dashboard`，会话使用 `GET /admin/conversations/:conversation_id/messages`，用户/好友/测试账号使用 `/admin/users*` 与 `POST /admin/test-accounts`（仅创建/返回账号，不再生成或返回密码）；反馈管理使用 `GET/PATCH /api/admin/feedback`。不要用 `/admin/feedback` 作为 JSON fetch 目标（它是 SPA 页面路由）。
 - Adapter 接受可注入 `fetcher` 和 bearer token；示例 token 只能使用 `***` 或测试 fixture 值。

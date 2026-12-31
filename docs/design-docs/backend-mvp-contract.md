@@ -16,26 +16,36 @@ Content-Type: application/json
 ```json
 {
   "email": "alice@example.com",
-  "password": "[REDACTED]",
+  "email_verification_code": "123456",
   "displayName": "Alice"
 }
 ```
 
 Response returns user identity and an access token when supported by the existing auth flow.
 
-### Login
+### Email-code login
 
 ```http
-POST /auth/login
+POST /auth/login/email-code
 Content-Type: application/json
 ```
 
 ```json
 {
-  "email": "alice@example.com",
-  "password": "[REDACTED]"
+  "email": "alice@example.com"
 }
 ```
+
+Then exchange the emailed code with `POST /auth/login/with-email-code`:
+
+```json
+{
+  "email": "alice@example.com",
+  "code": "123456"
+}
+```
+
+Human password login/registration/change/reset endpoints were removed in #729.
 
 Success returns:
 

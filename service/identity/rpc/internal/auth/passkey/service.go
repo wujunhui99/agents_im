@@ -375,8 +375,8 @@ func (s *Service) Rename(ctx context.Context, accountID, credentialID, name stri
 	return s.creds.FindActiveCredentialByID(ctx, accountID, s.cfg.RPID, strings.TrimSpace(credentialID))
 }
 
-// Revoke 撤销自己的 credential。删除最后一个时必须保留密码或已验证邮箱；否则
-// 返回 ErrLastCredential，避免账号失去唯一登录方式。
+// Revoke 撤销自己的 credential。删除最后一个时必须保留已验证邮箱（邮箱验证码
+// 登录）；否则返回 ErrLastCredential，避免账号失去唯一登录方式。
 func (s *Service) Revoke(ctx context.Context, accountID, credentialID string) (int64, error) {
 	if err := s.ready(); err != nil {
 		return 0, err
@@ -443,9 +443,8 @@ func fallbackLoginAvailable(state *model.AccountLoginState) bool {
 	if state == nil {
 		return false
 	}
-	if state.HasPassword {
-		return true
-	}
+	// 人类密码登录已移除；只有已验证邮箱（邮箱验证码登录）算其它登录方式。
+	// 历史 auth_credentials 密码行处于休眠状态，不再计入 fallback。
 	return state.EmailVerifiedAt.Valid && strings.TrimSpace(state.EmailNormalized) != ""
 }
 

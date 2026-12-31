@@ -82,9 +82,9 @@ describe('auth shell fills the viewport instead of using the phone card', () => 
       expect(frame).toHaveClass('phone-frame');
       expect(frame).toHaveClass('auth-frame-form');
       expect(screen.getByRole('heading', { name: '登录 Agents IM' }).closest('.auth-frame')).toBe(frame);
-      // The method tabs are the first thing in the form: they must sit inside
+      // The email-code form is the first thing in the frame: it must sit inside
       // the frame and never be pushed above the scroll origin.
-      expect(frame).toContainElement(screen.getByLabelText('密码'));
+      expect(frame).toContainElement(screen.getByLabelText('邮箱'));
       expect(frame).toContainElement(screen.getByRole('button', { name: '登录' }));
 
       unmount();
@@ -92,7 +92,7 @@ describe('auth shell fills the viewport instead of using the phone card', () => 
     }
   });
 
-  it('keeps the register and reset routes inside the same frame', async () => {
+  it('keeps the register and login modes inside the same frame', async () => {
     const user = userEvent.setup();
     installStyles();
     render(<App />);
@@ -103,10 +103,10 @@ describe('auth shell fills the viewport instead of using the phone card', () => 
     expect(screen.getByRole('link', { name: '使用 Google 登录' }).closest('.auth-frame')).not.toBeNull();
 
     await user.click(screen.getByRole('button', { name: '已有账号，去登录' }));
-    await user.click(screen.getByRole('button', { name: '忘记密码？' }));
-    expect(screen.getByRole('heading', { name: '重置密码' })).toBeInTheDocument();
-    expect(screen.getByLabelText('新密码').closest('.auth-frame')).toBe(document.querySelector('.auth-frame'));
-    expect(screen.getByLabelText('确认新密码').closest('.auth-frame')).toBe(document.querySelector('.auth-frame'));
+    expect(screen.getByRole('heading', { name: '登录 Agents IM' })).toBeInTheDocument();
+    expect(screen.getByLabelText('验证码').closest('.auth-frame')).toBe(document.querySelector('.auth-frame'));
+    expect(screen.queryByLabelText('密码')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '忘记密码？' })).not.toBeInTheDocument();
   });
 });
 
@@ -137,7 +137,7 @@ describe('kicked-session banner', () => {
     const alert = screen.getByRole('alert');
     expect(alert).toHaveClass('auth-kicked');
     expect(alert).toHaveTextContent('账号已在其他设备登录，请重新登录');
-    expect(alert).toHaveTextContent('如非本人操作，建议立即重置密码。');
-    expect(screen.getByRole('button', { name: '重置密码' })).toBeInTheDocument();
+    expect(alert).toHaveTextContent('请使用邮箱验证码、Google、GitHub 或通行密钥重新登录。');
+    expect(screen.queryByRole('button', { name: '重置密码' })).not.toBeInTheDocument();
   });
 });

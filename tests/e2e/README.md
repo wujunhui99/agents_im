@@ -2,6 +2,12 @@
 
 This directory contains permanent regression harnesses that can run against production or a local dev stack. Generated evidence belongs under `/tmp/...` and must never be committed.
 
+> 更新（#729）：人类密码登录 `POST /auth/login` 已移除，`POST /auth/register` 也不再接受 password。
+> 依赖旧密码注册/登录的 harness（`auth_register_login_regression.mjs`、`ws_live_push_regression.mjs`、
+> `ws_bidirectional_send_regression.mjs`、`group_chat_regression.mjs`、`avatar_upload_visibility_regression.mjs`、
+> `image_message_regression.mjs`）尚未迁移到邮箱验证码登录或内部测试会话，不能作为当前回归依据；
+> 仅 `email_register_login_regression.mjs` 已迁移到“注册验证码 → 无密码注册 → 邮箱验证码登录”。
+
 ## Playwright setup
 
 Playwright is intentionally not added as a repo dependency. If it is not already available, install it outside the checkout and expose it with `NODE_PATH`:
@@ -154,7 +160,9 @@ Artifacts default to `/tmp/agents-im-group-chat-e2e/<timestamp>/`.
 
 ## Auth register-login regression
 
-`auth_register_login_regression.mjs` is an API-only regression harness for the auth credential persistence path. It creates a fresh unique account through the real `/auth/register`, then logs in through the real `/auth/login` with the exact same identifier/password.
+`auth_register_login_regression.mjs` is a historical API-only harness for the removed password
+register/login path. Since #729 human password login/registration is gone; the harness is no longer
+applicable and needs to be replaced with an email-code login harness (see the mock-SES harness below).
 
 Production:
 
@@ -223,9 +231,10 @@ The script redacts tokens, presigned URLs, signatures, download URLs, avatar URL
 
 ## 邮件注册回归（本地 mock SES）
 
-`email_register_login_regression.mjs` 覆盖真实注册链路：`/auth/register/email-code`
+`email_register_login_regression.mjs` 覆盖真实注册与登录链路：`/auth/register/email-code`
 → auth-rpc 生成验证码 → resource-rpc 邮件通道 → SES 客户端 HTTP 调用（被本地 mock 捕获）
-→ 用捕获到的验证码 `/auth/register` → `/auth/login`。只有最后一步 HTTPS 发送是 mock，
+→ 用捕获到的验证码 `/auth/register`（无密码）→ `/auth/login/email-code` 再捕获登录验证码
+→ `/auth/login/with-email-code`。只有最后一步 HTTPS 发送是 mock，
 验证码生成、落库、校验、会话签发都是真实代码。
 
 ```bash

@@ -31,8 +31,7 @@ func NewCreateTestAccountLogic(ctx context.Context, svcCtx *svc.ServiceContext) 
 }
 
 // CreateTestAccount 创建管理后台用的测试账户（account_type=test）。
-// 只建 accounts+profiles；登录凭据是 auth 域数据，由 admin-api BFF 编排调用
-// auth 域 EnsureTestCredential 写入。
+// 只建 accounts+profiles；人类密码登录已移除（#729），不再写入认证凭据记录。
 // email 是唯一标识：为空时由 display_name 生成 "<slug>@test.local"。
 // 幂等：email 已存在且为 test 账户时返回该账户（already_exists=true），便于
 // BFF 在「建号成功但设凭据失败」后重试，也支撑同邮箱重复创建 = 重置密码的语义。

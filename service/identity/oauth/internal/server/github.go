@@ -206,7 +206,7 @@ func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleGitHubExchange swaps the one-time login code for the same JWT/user
-// payload /auth/login returns. The code is consumed atomically.
+// payload /auth/login/with-email-code returns. The code is consumed atomically.
 func (s *Server) handleGitHubExchange(w http.ResponseWriter, r *http.Request) {
 	if !s.githubReady(w) {
 		return

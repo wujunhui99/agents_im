@@ -6,7 +6,8 @@
 
 ## 背景
 
-identity 域现有登录方式为邮箱 + 密码（`/auth/login`）与 Google/GitHub OAuth。
+identity 域当前人类登录方式为邮箱验证码（`/auth/login/email-code` + `/auth/login/with-email-code`）、
+Google/GitHub OAuth 与 Passkey；邮箱+密码登录已按 #729 移除。
 本设计参考 `~/code/clink/research/agent-portal-clink-passkey-2026-09-08.md` 的结论，
 在 agents_im 自己的 RP（Relying Party）内增加 Passkey，复用现有 JWT + Redis
 活跃会话，不新建会话体系，也不引入身份 SaaS。
@@ -18,7 +19,7 @@ identity 域现有登录方式为邮箱 + 密码（`/auth/login`）与 Google/Gi
 - 多凭证、可撤销；删除最后一个凭证必须保留其它登录方式。
 - 不把 Passkey 当作支付/Visa 授权；本功能不触碰 credit/payment 域。
 - 不使用前端传入的邮箱决定账号；`account_id` 只来自 BFF 的 JWT。
-- 保留邮箱 + 密码 / OAuth 作为 fallback，不自动发 OTP、不自动提交其它登录。
+- 保留邮箱验证码 / OAuth 作为 fallback，不自动发 OTP、不自动提交其它登录。
 
 ## 目标 / 非目标
 
@@ -97,7 +98,7 @@ created_at, last_used_at, revoked_at)`
 - `GET /auth/passkey/credentials`：仅自己的凭证；返回
   `fallback_login_available` 供前端提示最后一个凭证风险。
 - `PATCH /auth/passkey/credentials/:id`：重命名，归属不符返回 404。
-- `DELETE /auth/passkey/credentials/:id`：软删；删除最后一个且账号无密码/已验证邮箱时
+- `DELETE /auth/passkey/credentials/:id`：软删；删除最后一个且账号无已验证邮箱时
   返回 `PASSKEY_LAST_CREDENTIAL`（HTTP 409）。撤销在账号级 Postgres advisory lock
   事务内检查 active 数量，避免两个并发撤销把最后一种登录方式删光。
 
@@ -172,7 +173,7 @@ gRPC（`auth.v1.Auth`，协议仓库 v0.11.0）：`PasskeyRegistrationBegin/Fini
 ## 前端
 
 - 登录页：仅在 `PublicKeyCredential` 存在且 `/features.passkey_enabled=true` 时
-  显示「使用通行密钥登录」；取消/失败有独立文案；邮箱+密码表单始终保留，
+  显示「使用通行密钥登录」；取消/失败有独立文案；邮箱验证码表单始终保留，
   不自动发 OTP、不自动提交。
 - 「我的」页 `PasskeySettings`：添加、列表（名称/创建/最后使用/备份标记）、
   重命名、两步确认撤销；最后一个凭证且无 fallback 时显示警告并禁用撤销。
@@ -226,8 +227,7 @@ cd web && npm run lint && npx vitest run && npm run build
   若产品需要真正禁用账号，应新增统一状态并让所有登录路径检查。
 - ceremony 只靠不可猜测的 `ceremony_id` 绑定，没有额外 host-only cookie/浏览器
   事务绑定；CSRF 风险低（finish 需要有效 assertion），但可作为加固项。
-- 删除最后一个凭证的 fallback 判定为“密码或已验证邮箱”。当前 main 尚未合并
-  邮箱验证码登录，已验证邮箱主要用于恢复/OAuth 关联；产品需确认该 fallback
-  是否足够。
+- 删除最后一个凭证的 fallback 判定为“已验证邮箱（邮箱验证码登录）”；人类密码登录已移除，
+  历史 `auth_credentials` 密码行不再计入 fallback。
 - Passkey 登录不消除 localStorage JWT 被 XSS 窃取的风险；本 PR 不改变会话存储。
 - 未做真实设备与跨环境 RP 隔离的运行态验收；未部署、未改生产数据。

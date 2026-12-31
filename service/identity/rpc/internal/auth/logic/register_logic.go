@@ -31,10 +31,9 @@ func NewRegisterLogic(ctx context.Context, svcCtx *svc.ServiceContext) *Register
 	}
 }
 
+// Register 只接受 email + 邮箱验证码；人类账号不设置密码，注册成功后可用
+// 邮箱验证码、Google、GitHub 或 Passkey 登录。
 func (l *RegisterLogic) Register(in *auth.RegisterRequest) (*auth.AuthResponse, error) {
-	if err := validatePassword(in.GetPassword()); err != nil {
-		return nil, rpcerror.ToStatus(err)
-	}
 	email, err := normalizeEmail(in.GetEmail())
 	if err != nil {
 		return nil, rpcerror.ToStatus(err)
@@ -74,14 +73,6 @@ func (l *RegisterLogic) Register(in *auth.RegisterRequest) (*auth.AuthResponse, 
 		return nil, rpcerror.ToStatus(rpcerror.FromStatus(err))
 	}
 	user := created.GetUser()
-
-	hash, err := hashPassword(in.GetPassword())
-	if err != nil {
-		return nil, rpcerror.ToStatus(err)
-	}
-	if err := l.svcCtx.Credentials.InsertCredential(l.ctx, user.GetUserId(), hash, passwordAlgoDBBcrypt); err != nil {
-		return nil, rpcerror.ToStatus(err)
-	}
 
 	resp, err := issueToken(l.ctx, l.svcCtx, user, in.GetDevice(), in.GetLoginIp())
 	if err != nil {

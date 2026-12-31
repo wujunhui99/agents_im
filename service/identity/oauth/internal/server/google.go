@@ -38,7 +38,7 @@ const googleProvider = "google"
 // The Redis state is still the source of truth and is consumed exactly once.
 const googleStateCookie = "agtim_google_state"
 
-// authData mirrors the /auth/login JSON payload field-for-field so the SPA can
+// authData mirrors the /auth/login/with-email-code JSON payload field-for-field so the SPA can
 // persist a social-login session with the same code path as password login.
 type authData struct {
 	UserID        string `json:"user_id"`
@@ -234,7 +234,7 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleGoogleExchange swaps the one-time login code for the same JWT/user
-// payload /auth/login returns. The code is consumed atomically.
+// payload /auth/login/with-email-code returns. The code is consumed atomically.
 func (s *Server) handleGoogleExchange(w http.ResponseWriter, r *http.Request) {
 	if !s.googleReady(w) {
 		return

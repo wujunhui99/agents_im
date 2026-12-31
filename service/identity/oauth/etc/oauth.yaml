@@ -33,7 +33,7 @@ SessionRedis:
   DB: 0
 
 # Google OIDC：ClientID/ClientSecret 为空时 /auth/google/* 返回 503，
-# 不影响密码登录。本地联调时 export 这两个 env 并配置 Google Console 的
+# 不影响邮箱验证码 / Passkey 登录。本地联调时 export 这两个 env 并配置 Google Console 的
 # Authorized redirect URI（默认 http://127.0.0.1:8089/auth/google/callback）。
 Google:
   ClientID: ${GOOGLE_CLIENT_ID}
@@ -43,7 +43,7 @@ Google:
   CompleteURL: ${GOOGLE_COMPLETE_URL}
 
 # GitHub OAuth 2.0（非 OIDC）：ClientID/ClientSecret 为空时 /auth/github/*
-# 返回 503，不影响密码 / Google 登录。RedirectURL 必须与 GitHub OAuth App
+# 返回 503，不影响邮箱验证码 / Passkey / Google 登录。RedirectURL 必须与 GitHub OAuth App
 # 的 Authorization callback URL 逐字节一致（默认
 # http://127.0.0.1:8089/auth/github/callback）。
 GitHub:

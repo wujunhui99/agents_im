@@ -15,35 +15,27 @@ import { emailHandle } from '../utils/profileDisplay';
 import { runPasskeyLogin } from '../utils/passkey';
 import { hasSsoHint } from './sso';
 
-type LoginInput = {
+type RegisterInput = {
   email: string;
-  password: string;
-};
-
-type RegisterInput = LoginInput & {
   emailVerificationCode: string;
   displayName: string;
 };
 
-type AgentLoginInput = LoginInput;
+type AgentLoginInput = {
+  email: string;
+  password: string;
+};
 
 type AuthContextValue = {
   session: AuthSession | null;
   authPrompt: string;
-  login(input: LoginInput): Promise<AuthSession>;
   register(input: RegisterInput): Promise<AuthSession>;
   requestRegistrationEmailCode(email: string): Promise<RegistrationEmailCodeData>;
   sendLoginEmailCode(email: string): Promise<LoginEmailCodeData>;
   loginWithEmailCode(email: string, code: string): Promise<AuthSession>;
-  /**
-   * Forgot-password contract: verify the email code by exchanging it for a
-   * token, then POST /auth/password with that Bearer token. The session is
-   * persisted only after the password call succeeds.
-   */
-  resetPasswordWithEmailCode(email: string, code: string, password: string): Promise<AuthSession>;
   completeGoogleLogin(code: string): Promise<AuthSession>;
   completeGitHubLogin(code: string): Promise<AuthSession>;
-  /** Passkey/WebAuthn 登录；失败时保留密码/邮箱登录路径。 */
+  /** Passkey/WebAuthn 登录；失败时保留邮箱验证码登录路径。 */
   loginWithPasskey(): Promise<AuthSession>;
   loginAgent(input: AgentLoginInput): Promise<AuthSession>;
   registerAgent(input: AgentRegisterRequest): Promise<AgentRegisterResponse>;
@@ -163,11 +155,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [syncSharedSession]);
 
-  async function login(input: LoginInput) {
-    const response = await api.login(input);
-    return persistSession(toSession(response));
-  }
-
   async function register(input: RegisterInput) {
     const response = await api.register(input);
     return persistSession(toSession(response, input.displayName));
@@ -184,12 +171,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function loginWithEmailCode(email: string, code: string) {
     const response = await api.loginWithEmailCode(email, code);
     return persistSession(toSession(response));
-  }
-
-  async function resetPasswordWithEmailCode(email: string, code: string, password: string) {
-    const response = await api.loginWithEmailCode(email, code);
-    await api.resetPassword(password, response.token);
-    return persistSession(toSession(response), { promptPasskey: false });
   }
 
   async function loginWithPasskey() {
@@ -300,13 +281,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       session,
       authPrompt,
-      login,
       register,
       loginWithPasskey,
       requestRegistrationEmailCode,
       sendLoginEmailCode,
       loginWithEmailCode,
-      resetPasswordWithEmailCode,
       completeGoogleLogin,
       completeGitHubLogin,
       loginAgent,
@@ -323,13 +302,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authPrompt,
       handleAuthFailure,
       session,
-      login,
       register,
       loginWithPasskey,
       requestRegistrationEmailCode,
       sendLoginEmailCode,
       loginWithEmailCode,
-      resetPasswordWithEmailCode,
       completeGoogleLogin,
       completeGitHubLogin,
       loginAgent,

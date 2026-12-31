@@ -1,114 +1,68 @@
-# Auth Service 第一阶段产品规格
+# Auth Service 产品规格
 
-状态：Draft
+状态：Current（#729 起人类账号不再使用密码认证）
 
 ## 背景
 
-`auth` 是认证边界，负责注册、登录、密码哈希和 token 签发。Account Service 已提供账号资料权威能力，`auth` 注册流程必须依赖 V0 `user-rpc` 的 `ExistsByIdentifier` 和 `CreateUser`，但不能把密码、密码哈希、salt、验证码或第三方登录凭据写入 Account profile 模型或响应。
+`auth`（identity-rpc 的 auth 域）是认证边界，负责人账号注册、人类登录（邮箱验证码 / Google / GitHub / Passkey）、Agent 认证、token 签发与校验。Account Service 提供账号资料权威能力，注册流程通过 `user-rpc` 创建/读取账号资料；密码哈希、验证码哈希、第三方登录凭据等认证秘密只存在于 auth 域，不写入 Account profile 模型或响应。
 
-## 目标
+## 目标与允许的登录方式
 
-- 支持账号密码注册。
-- 支持账号密码登录。
-- 注册前按唯一标识符检查账号是否已存在。
-- 注册成功时创建 account 资料，并在 auth 内部保存密码哈希与 salt。
-- 登录成功后签发带过期时间的 JWT access token。
-- 提供 token 校验接口，便于后续 gateway 或其他服务验证登录态。
-- 为手机号验证码、微信扫码登录等后续方式保留扩展点，但第一阶段不实现。
+人类账号（`user` / `admin` / `test`）允许的登录方式：
 
-## 非目标
+- 邮箱验证码登录（`POST /auth/login/email-code` → `POST /auth/login/with-email-code`）。
+- Google OAuth（`/auth/google/start` → `POST /auth/google/exchange`）。
+- GitHub OAuth（`/auth/github/start` → `POST /auth/github/exchange`）。
+- Passkey / WebAuthn（`/auth/passkey/login/begin` + `finish`）。
 
-- 不实现手机号验证码注册或登录。
-- 不实现微信扫码、OAuth 或第三方登录。
-- 不实现密码找回、多因素认证、设备管理、刷新 token 或登出黑名单。
-- 不维护账号展示资料、好友关系或群成员关系。
-- 不把 `password`、`password_hash`、`salt` 等认证秘密写入 Account Service。
+人类密码登录、密码注册、修改密码与忘记密码流程已按 #729 移除：
+
+- 移除公开端点：`POST /auth/login`、`POST /auth/password`。
+- `POST /auth/register` 不再接受或保存密码。
+- identity-rpc 不再提供人类 `Login` / `ChangePassword` / `EnsureAdminCredential` / `EnsureTestCredential`。
+- `auth_credentials` 表中的历史密码行保留但休眠，不做破坏性迁移；历史账号改用上述 passwordless 方式登录。
+- Agent 账号（`account_type=agent`）仍使用独立的 Agent 注册/密码登录/密码重置与 client credential 流程（`/agent/auth/*`），不属于人类密码认证。
 
 ## 用户场景
 
-### 账号密码注册
+### 邮箱验证码注册
 
-1. 客户端提交 `email`、邮箱验证码和 `password`，可选提交 `display_name`、`name`、`gender`、`birth_date`、`region`。`identifier` 已废弃（#704），传了会被拒绝。
-2. `auth` 校验邮箱并检查 `accounts.email_normalized` 是否已被占用。
-3. 如果邮箱已存在，注册失败。
-4. 如果不存在，`auth` 调用或适配 Account Service 的 `CreateUser` 创建基础资料。
-5. `auth` 生成 password_hash，并仅在 auth 内部保存认证记录。
-6. `auth` 签发 token 并返回 `user_id`、`email`、`token`、`expires_at`。
+1. `POST /auth/register/email-code` 向邮箱发送 6 位验证码（只保存哈希与过期/尝试元数据）。
+2. 客户端提交 `email`、`email_verification_code` 与可选资料字段（`display_name`、`name`、`gender`、`birth_date`、`region`）；`identifier` 已废弃（#704），传了会被拒绝。
+3. `auth` 校验邮箱格式与占用情况（在消费验证码之前检查重复邮箱），消费注册验证码，调用 `CreateUser` 创建带 `email_verified_at` 的账号。
+4. 不创建 `auth_credentials` 密码行；签发 token 并返回 `user_id`、`email`、`token`、`expires_at`。
 
 验收标准：
 
 - 重复 `email` 返回明确冲突错误（大小写归一化后比较）。
-- 注册响应不包含明文密码、密码哈希或 salt。
-- Account profile 模型与 Account Service 响应不出现任何认证秘密字段。
-- 注册成功后可用返回 token 通过 auth token 校验。
+- 注册请求中即使带有 `password` 也不会被校验、哈希或保存。
+- 注册响应不包含密码/密码哈希。
+- 注册成功后可用返回 token 通过 token 校验。
 
-### 账号密码登录
+### 邮箱验证码登录
 
-1. 客户端提交 `email`（trim + 小写归一化）和 `password`。
-2. `auth` 经 `accounts.email_normalized` 查询内部认证记录。
-3. `auth` 使用 password_hash 校验密码。
-4. 校验通过时签发新 token。
-
-验收标准：
-
-- 不存在账号或密码错误均返回同一条认证失败文案，不泄露账号是否存在。
-- 登录成功返回 `user_id`、`email`、`token`、`expires_at`。
-- 登录响应不包含明文密码、密码哈希或 salt。
+1. `POST /auth/login/email-code` 仅对已存在的人类账号发送登录验证码；不存在邮箱/冷却期内/邮件失败对外保持同一响应形状，避免枚举账号。
+2. `POST /auth/login/with-email-code` 消费验证码并签发 token。
+3. 账号不存在、验证码错误/过期/尝试次数过多统一返回 `UNAUTHENTICATED`。
 
 ### Token 校验
 
-1. 调用方提交 token。
-2. `auth` 校验 token 签名和过期时间。
-3. 校验成功时返回 `valid=true`、`user_id`、`expires_at`。
+`POST /auth/validate` 校验 HS256 JWT 签名、过期时间与活跃会话，返回 `valid`、`user_id`、`expires_at`。
 
-验收标准：
-
-- token 必须有过期时间。
-- 过期、签名非法或格式错误的 token 返回未认证错误。
-- 第一阶段 token 使用 HS256 JWT compact serialization；受保护 API 使用 Bearer token 鉴权。
-
-## 第一阶段接口
+## 接口
 
 ### `POST /auth/register/email-code`
 
-注册前请求邮箱验证码。Auth 生成 6 位数字验证码，只保存验证码哈希与过期/尝试元数据，并通过内部 `third-rpc` 调用 `SendTemplateEmail` 发送模板邮件；Auth 不直接调用腾讯云 SES。
+请求 `{"email":"alice@example.com"}`，响应 `{"code":"OK","message":"ok","data":{"email":"alice@example.com","expire_minutes":10}}`。
 
-请求：
-
-```json
-{
-  "email": "alice@example.com"
-}
-```
-
-响应：
-
-```json
-{
-  "code": "OK",
-  "message": "ok",
-  "data": {
-    "email": "alice@example.com",
-    "expire_minutes": 10
-  }
-}
-```
-
-失败语义：
-
-- 邮箱格式非法返回参数错误。
-- 发送过于频繁返回限流错误。
-- mail RPC 未配置或调用失败时显式失败，不假成功。
+失败语义：邮箱非法 400；发送过于频繁限流；mail RPC 未配置或调用失败显式失败，不假成功。
 
 ### `POST /auth/register`
-
-请求：
 
 ```json
 {
   "email": "alice@example.com",
   "email_verification_code": "123456",
-  "password": "example-password",
   "display_name": "Alice",
   "name": "Alice",
   "gender": "female",
@@ -117,106 +71,50 @@
 }
 ```
 
-注册必须携带与 `email` 匹配的未过期、未使用验证码。验证码错误、过期、重复使用或尝试次数过多均拒绝注册。
+必须携带与 `email` 匹配的未过期、未使用验证码。验证码错误、过期、重复使用或尝试次数过多均拒绝注册。响应同登录（`data.token` / `data.expires_at`）。
 
-响应：
+### `POST /auth/login/email-code`
 
-```json
-{
-  "code": "OK",
-  "message": "ok",
-  "data": {
-    "user_id": "443081672744960000",
-    "email": "alice@example.com",
-    "token": "<token>",
-    "expires_at": "2026-04-29T12:00:00Z"
-  }
-}
-```
+请求 `{"email":"alice@example.com"}`，响应 `{"code":"OK","message":"ok","data":{"email":"alice@example.com","expire_minutes":10}}`。
 
-### `POST /auth/login`
+### `POST /auth/login/with-email-code`
 
-请求：
-
-```json
-{
-  "email": "alice@example.com",
-  "password": "example-password"
-}
-```
-
-响应同注册。
+请求 `{"email":"alice@example.com","code":"123456","device":"web"}`，响应包含 `user_id`、`email`、`token`、`expires_at`。
 
 ### `POST /auth/validate`
 
-请求：
+请求 `{"token":"<token>"}`，响应 `{"code":"OK","message":"ok","data":{"valid":true,"user_id":"...","expires_at":"..."}}`。
 
-```json
-{
-  "token": "<token>"
-}
-```
+### Passkey / WebAuthn
 
-响应：
+- 公开：`POST /auth/passkey/login/begin`、`POST /auth/passkey/login/finish`。
+- 需登录：`POST /auth/passkey/register/begin`、`POST /auth/passkey/register/finish`、`GET /auth/passkey/credentials`、`PATCH /auth/passkey/credentials/:id`、`DELETE /auth/passkey/credentials/:id`。
+- 删除最后一个 Passkey 时仅当账号邮箱已验证（可走邮箱验证码登录）才允许；历史密码行不再计入 fallback。
 
-```json
-{
-  "code": "OK",
-  "message": "ok",
-  "data": {
-    "valid": true,
-    "user_id": "443081672744960000",
-    "expires_at": "2026-04-29T12:00:00Z"
-  }
-}
-```
+### Google / GitHub OAuth
 
-### `POST /auth/password`
+由 `service/identity/oauth` 提供：`GET /auth/google/start`、`GET /auth/google/callback`、`POST /auth/google/exchange`；GitHub 同理。登录成功写入与邮箱验证码登录相同的活跃会话与 JWT，并设置 `/oauth/authorize` 使用的 host-only HttpOnly 会话 cookie。
 
-忘记密码第三步（不是找回密码）：用户先用邮箱验证码登录拿到 JWT，再带 Bearer token 设置新密码。生产 Web 不展示「邮箱验证码登录」入口；`POST /auth/login/email-code` 与 `POST /auth/login/with-email-code` 仅由忘记密码流程调用，但接口本身是 passwordless 登录能力，部署与安全评审需要知悉。
+### 已移除端点（#729）
 
-请求头：`Authorization: Bearer <access_token>`。体里只有新密码，账号由 token 决定，**不接受客户端自报 account_id/email**：
+- `POST /auth/login`（人类邮箱+密码登录）：已移除，路由表不再注册。
+- `POST /auth/password`（已登录修改/重置密码）：已移除，路由表不再注册。
+- 旧客户端应迁移到邮箱验证码登录；历史密码账号可直接用邮箱验证码/Google/GitHub/Passkey 登录。
 
-```json
-{
-  "password": "new-example-password"
-}
-```
+## Admin / Test 账号影响
 
-响应：
-
-```json
-{
-  "code": "OK",
-  "message": "ok",
-  "data": {
-    "changed": true
-  }
-}
-```
-
-规则：
-
-- 只允许人类账号（`user`/`admin`/`test`）；`agent` 账号、未知账号统一返回 403 `FORBIDDEN`，不泄露账号是否存在。
-- 密码沿用现有注册规则：8~128 字符；不合规返回 400。
-- 只更新 `auth_credentials` 的 bcrypt 哈希；当前 JWT 与既有单设备会话保持有效，不会把本次请求踢下线。
-- 按账号固定窗口限流：10 次/分钟，超出返回 429。
+- 管理员 bootstrap（`EnsureAdminAccount`）只按 `ADMIN_BOOTSTRAP_EMAIL` 幂等确保 admin 账号存在，不再创建密码凭据；`ADMIN_BOOTSTRAP_PASSWORD` 不再读取。管理员通过邮箱验证码登录，因此配置的邮箱必须是可收信的真实邮箱；默认 `@test.local` 合成地址无法收信，无法登录。
+- 测试账号创建（`POST /admin/test-accounts`）仍幂等创建 `account_type=test` 账号，但不再生成/重置密码，响应不再返回密码。使用显式真实邮箱创建的测试账号可走邮箱验证码登录；`@test.local` 合成邮箱仅作数据种子，不能登录。
+- 未提供任何公开的 admin/test 密码登录例外或后门。
 
 ## 依赖关系
 
-- `auth` 依赖 `user` 的 `CreateUser` 与 email 唯一约束（`ExistsByEmail` 用于查询）。
-- 当前无真实 RPC 网络时，允许通过接口 adapter 调用 user logic/repository。
-- 后续接入 go-zero RPC 后，将 adapter 实现替换为 `user-rpc` client，auth 业务逻辑不直接依赖 user repository。
+- 依赖 `user` 的 `CreateUser`、按 email 查询与 email 唯一约束。
+- 验证码邮件经 resource-rpc mail 服务的 `SendTemplateEmail` 发送。
+- 跨域鉴权读（`AccountsGuard`）仅用于 Agent 凭证管理；Passkey 使用独立账号状态只读投影。
 
 ## 扩展点
 
-- 手机号验证码：后续新增验证码发送、校验、手机号绑定和手机号登录 adapter。
-- 微信扫码：后续新增扫码会话、二维码状态轮询、微信身份绑定和登录 adapter。
-- token：当前签发 JWT access token，payload 至少包含 `user_id`、`email`、`iat`、`exp`；后续支持刷新 token、登出吊销、密钥轮换和 gateway 统一鉴权。
-- 密码哈希：第一阶段使用标准库实现的 salted iterative SHA-256；生产化前应切换为 Argon2id、bcrypt 或 scrypt。
-
-## 风险与待决
-
-- `auth` 创建 user 资料后再保存密码哈希，跨服务场景需要补偿、幂等或事务外盒机制处理部分失败。
-- token 密钥管理、轮换策略和刷新 token 生命周期需要后续安全设计。
-- 账号锁定、登录失败次数限制、密码强度策略第一阶段只做最小校验，后续需要加强。
+- 手机号验证码、微信扫码等后续登录方式可新增 adapter；当前不实现。
+- token：支持刷新 token、登出吊销、密钥轮换和 gateway 统一鉴权属于后续工作。
+- OAuth/OIDC 登录与 mail-web SSO 由独立 issue（#730）处理，本服务保留既有 OAuth 边界。

@@ -15,12 +15,8 @@ export type AuthResponse = {
   expires_at?: string;
 };
 
-export type LoginRequest = {
+export type RegisterRequest = {
   email: string;
-  password: string;
-};
-
-export type RegisterRequest = LoginRequest & {
   emailVerificationCode: string;
   displayName: string;
 };
@@ -36,13 +32,10 @@ export type LoginEmailCodeData = {
 };
 
 export type AuthApi = {
-  login(input: LoginRequest): Promise<AuthResponse>;
   register(input: RegisterRequest): Promise<AuthResponse>;
   requestRegistrationEmailCode(email: string): Promise<RegistrationEmailCodeData>;
   sendLoginEmailCode(email: string): Promise<LoginEmailCodeData>;
   loginWithEmailCode(email: string, code: string): Promise<AuthResponse>;
-  /** Set a new password with the Bearer token from a fresh email-code login. */
-  resetPassword(password: string, token: string): Promise<unknown>;
   exchangeGoogle(code: string): Promise<AuthResponse>;
   exchangeGitHub(code: string): Promise<AuthResponse>;
   /** Reads the shared HttpOnly SSO cookie (agtim.io / mail.agtim.io). */
@@ -53,20 +46,12 @@ export type AuthApi = {
 
 export function createAuthApi(api: ApiClient = createApiClient()): AuthApi {
   return {
-    login(input) {
-      return api.post<AuthResponse>(
-        '/auth/login',
-        { email: input.email, password: input.password },
-        { auth: false },
-      );
-    },
     register(input) {
       return api.post<AuthResponse>(
         '/auth/register',
         {
           email: input.email,
           email_verification_code: input.emailVerificationCode,
-          password: input.password,
           display_name: input.displayName,
         },
         { auth: false },
@@ -84,9 +69,6 @@ export function createAuthApi(api: ApiClient = createApiClient()): AuthApi {
         { email, code },
         { auth: false },
       );
-    },
-    resetPassword(password, token) {
-      return api.post('/auth/password', { password }, { token });
     },
     exchangeGoogle(code) {
       return api.post<AuthResponse>('/auth/google/exchange', { code }, { auth: false });

@@ -147,8 +147,8 @@ describe('backend error code mapping', () => {
   });
 
   it('uses auth-context wording for ambiguous codes', () => {
-    const error = apiError('UNAUTHENTICATED', 'invalid email or password', 401);
-    expect(localizeError(error, enT, hasTranslation, 'error.generic', 'auth')).toBe('Incorrect email or password');
+    const error = apiError('UNAUTHENTICATED', 'email verification code is invalid or expired', 401);
+    expect(localizeError(error, enT, hasTranslation, 'error.generic', 'auth')).toBe('Incorrect email or verification code');
     // 非认证上下文下同一 code 表达“会话失效”。
     expect(localizeError(error, zhT, hasTranslation)).toBe('登录状态已失效，请重新登录');
   });

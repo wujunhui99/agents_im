@@ -15,10 +15,6 @@ import (
 
 type (
 	AuthResponse                     = auth.AuthResponse
-	EnsureAdminCredentialRequest     = auth.EnsureAdminCredentialRequest
-	EnsureAdminCredentialResponse    = auth.EnsureAdminCredentialResponse
-	EnsureTestCredentialRequest      = auth.EnsureTestCredentialRequest
-	EnsureTestCredentialResponse     = auth.EnsureTestCredentialResponse
 	LoginRequest                     = auth.LoginRequest
 	LoginEmailCodeRequest            = auth.LoginEmailCodeRequest
 	LoginEmailCodeResponse           = auth.LoginEmailCodeResponse
@@ -55,19 +51,11 @@ type (
 	RenamePasskeyRequest             = auth.RenamePasskeyRequest
 	RevokePasskeyRequest             = auth.RevokePasskeyRequest
 	RevokePasskeyResponse            = auth.RevokePasskeyResponse
-	ChangePasswordRequest            = auth.ChangePasswordRequest
-	ChangePasswordResponse           = auth.ChangePasswordResponse
-
-	Auth interface {
+	Auth                             interface {
 		RequestRegistrationEmailCode(ctx context.Context, in *RegistrationEmailCodeRequest, opts ...grpc.CallOption) (*RegistrationEmailCodeResponse, error)
 		Register(ctx context.Context, in *RegisterRequest, opts ...grpc.CallOption) (*AuthResponse, error)
-		Login(ctx context.Context, in *LoginRequest, opts ...grpc.CallOption) (*AuthResponse, error)
 		ValidateToken(ctx context.Context, in *ValidateTokenRequest, opts ...grpc.CallOption) (*ValidateTokenResponse, error)
 		ParseToken(ctx context.Context, in *ValidateTokenRequest, opts ...grpc.CallOption) (*ValidateTokenResponse, error)
-		// EnsureTestCredential 为测试账户（account_type=test）创建/重置登录凭据。
-		EnsureTestCredential(ctx context.Context, in *EnsureTestCredentialRequest, opts ...grpc.CallOption) (*EnsureTestCredentialResponse, error)
-		// EnsureAdminCredential 为管理员账号补齐首次登录凭据。
-		EnsureAdminCredential(ctx context.Context, in *EnsureAdminCredentialRequest, opts ...grpc.CallOption) (*EnsureAdminCredentialResponse, error)
 	}
 
 	defaultAuth struct {
@@ -92,20 +80,8 @@ func NewPasskeyAuth(cli zrpc.Client) PasskeyAuth {
 	return &defaultAuth{cli: cli}
 }
 
-// PasswordAuth 是「已登录修改密码」RPC 面。单独声明，避免给既有 Auth fake
-// 增加方法；*defaultAuth 同时实现。
-type PasswordAuth interface {
-	ChangePassword(ctx context.Context, in *ChangePasswordRequest, opts ...grpc.CallOption) (*ChangePasswordResponse, error)
-}
-
-// NewPasswordAuth returns the change-password surface over the same connection.
-func NewPasswordAuth(cli zrpc.Client) PasswordAuth {
-	return &defaultAuth{cli: cli}
-}
-
-// LoginAuth is the email-code login RPC surface. It is declared separately from
-// Auth so existing fakes stay compatible; *defaultAuth implements both. The
-// product only exposes it through the password-reset flow, not as a login tab.
+// LoginAuth is the human email-code login RPC surface. It is declared separately
+// from Auth so existing fakes stay compatible; *defaultAuth implements both.
 type LoginAuth interface {
 	SendLoginEmailCode(ctx context.Context, in *LoginEmailCodeRequest, opts ...grpc.CallOption) (*LoginEmailCodeResponse, error)
 	LoginWithEmailCode(ctx context.Context, in *LoginWithEmailCodeRequest, opts ...grpc.CallOption) (*AuthResponse, error)
@@ -150,11 +126,6 @@ func (m *defaultAuth) Register(ctx context.Context, in *RegisterRequest, opts ..
 	return client.Register(ctx, in, opts...)
 }
 
-func (m *defaultAuth) Login(ctx context.Context, in *LoginRequest, opts ...grpc.CallOption) (*AuthResponse, error) {
-	client := auth.NewAuthClient(m.cli.Conn())
-	return client.Login(ctx, in, opts...)
-}
-
 func (m *defaultAuth) SendLoginEmailCode(ctx context.Context, in *LoginEmailCodeRequest, opts ...grpc.CallOption) (*LoginEmailCodeResponse, error) {
 	client := auth.NewAuthClient(m.cli.Conn())
 	return client.SendLoginEmailCode(ctx, in, opts...)
@@ -173,18 +144,6 @@ func (m *defaultAuth) ValidateToken(ctx context.Context, in *ValidateTokenReques
 func (m *defaultAuth) ParseToken(ctx context.Context, in *ValidateTokenRequest, opts ...grpc.CallOption) (*ValidateTokenResponse, error) {
 	client := auth.NewAuthClient(m.cli.Conn())
 	return client.ParseToken(ctx, in, opts...)
-}
-
-// EnsureTestCredential 为测试账户（account_type=test）创建/重置登录凭据。
-func (m *defaultAuth) EnsureTestCredential(ctx context.Context, in *EnsureTestCredentialRequest, opts ...grpc.CallOption) (*EnsureTestCredentialResponse, error) {
-	client := auth.NewAuthClient(m.cli.Conn())
-	return client.EnsureTestCredential(ctx, in, opts...)
-}
-
-// EnsureAdminCredential 为管理员账号补齐首次登录凭据。
-func (m *defaultAuth) EnsureAdminCredential(ctx context.Context, in *EnsureAdminCredentialRequest, opts ...grpc.CallOption) (*EnsureAdminCredentialResponse, error) {
-	client := auth.NewAuthClient(m.cli.Conn())
-	return client.EnsureAdminCredential(ctx, in, opts...)
 }
 
 func (m *defaultAuth) RegisterAgent(ctx context.Context, in *RegisterAgentRequest, opts ...grpc.CallOption) (*RegisterAgentResponse, error) {
@@ -260,9 +219,4 @@ func (m *defaultAuth) RenamePasskey(ctx context.Context, in *RenamePasskeyReques
 func (m *defaultAuth) RevokePasskey(ctx context.Context, in *RevokePasskeyRequest, opts ...grpc.CallOption) (*RevokePasskeyResponse, error) {
 	client := auth.NewAuthClient(m.cli.Conn())
 	return client.RevokePasskey(ctx, in, opts...)
-}
-
-func (m *defaultAuth) ChangePassword(ctx context.Context, in *ChangePasswordRequest, opts ...grpc.CallOption) (*ChangePasswordResponse, error) {
-	client := auth.NewAuthClient(m.cli.Conn())
-	return client.ChangePassword(ctx, in, opts...)
 }

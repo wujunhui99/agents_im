@@ -55,7 +55,7 @@ service/
 - `/*`：HTTP；`GET /ws`（Upgrade）：WebSocket。同一进程、两个端口。
 - JWT 校验（当前 HS256，后续可换非对称）+ Redis `jti` 会话校验，全部在 gateway 完成；下游不再验签。
 - 身份通过 gRPC metadata 透传：`x-user-id`、`x-jti`、`x-device`、`x-request-id`；下游只信任来自 gateway 的流量（NetworkPolicy）。
-- 公开路由白名单：`/auth/login`、`/auth/register`、`/auth/register/email-code`、`/healthz`、`/readyz`、`/metrics`。
+- 公开路由白名单：`/auth/login/email-code`、`/auth/login/with-email-code`、`/auth/register`、`/auth/register/email-code`、`/auth/validate`、`/healthz`、`/readyz`、`/metrics`（人类密码登录 `/auth/login` 已移除，#729）。
 - WebSocket：`Authorization: Bearer` 优先，`?token=` 需显式开启；校验一次连接，命令级鉴权仍在 `messages`。
 
 ### 4.2 路由配置（配置中心）

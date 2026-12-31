@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Email registration E2E: request a code -> captured by the local mock SES ->
-// register with that code -> login. Exercises the real auth-rpc -> resource-rpc
+// Email registration/login E2E: request a code -> captured by the local mock
+// SES -> register with that code (no password) -> request a login code ->
+// login with that email code. Exercises the real auth-rpc -> resource-rpc
 // (mail) -> SES client path; only the final HTTPS call is mocked.
 //
 // Prerequisites:
@@ -85,9 +86,7 @@ async function main() {
   await mkdir(config.outputDir, { recursive: true });
   const suffix = `${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
   const account = {
-    email: `e2e_mail_${suffix}@e2e.test`,
     email: `e2e_${suffix}@example.test`,
-    password: `QaMail-${suffix}-${crypto.randomBytes(6).toString('hex')}`,
     displayName: `E2E Mail ${suffix}`,
   };
 
@@ -105,19 +104,24 @@ async function main() {
 
     const registerResult = await postJson('/auth/register', {
       email: account.email,
-      email: account.email,
       email_verification_code: code,
-      password: account.password,
       display_name: account.displayName,
     });
     if (!ok(registerResult)) throw new Error(`register failed: status=${registerResult.status} body=${registerResult.raw.slice(0, 300)}`);
     record('register-with-email-code', 'completed', { userId: registerResult.body?.data?.user_id });
 
-    const loginResult = await postJson('/auth/login', { email: account.email, password: account.password });
+    const loginCodeResult = await postJson('/auth/login/email-code', { email: account.email });
+    if (!ok(loginCodeResult)) throw new Error(`request login code failed: status=${loginCodeResult.status} body=${loginCodeResult.raw.slice(0, 200)}`);
+    record('request-login-code', 'completed');
+
+    const loginCode = await waitForCode(account.email);
+    record('capture-login-code-from-mock-ses', 'completed', { codeLength: loginCode.length });
+
+    const loginResult = await postJson('/auth/login/with-email-code', { email: account.email, code: loginCode });
     if (!ok(loginResult)) throw new Error(`login failed: status=${loginResult.status} body=${loginResult.raw.slice(0, 300)}`);
     const token = loginResult.body?.data?.token ?? '';
     if (!token) throw new Error('login succeeded without token');
-    record('login-with-email-registered-account', 'completed');
+    record('login-with-email-code', 'completed');
 
     classification = 'email-register-login-success';
   } catch (error) {
@@ -128,7 +132,7 @@ async function main() {
   const report = {
     classification,
     reason,
-    account: { email: account.email, email: account.email },
+    account: { email: account.email },
     config: { baseUrl: config.baseUrl, mockDir: config.mockDir },
     steps,
   };

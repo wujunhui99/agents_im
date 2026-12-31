@@ -92,7 +92,7 @@ describe('admin API adapter', () => {
         email: 'test_user1@test.local',
         displayName: '测试账户',
       });
-      return jsonResponse({ code: 'OK', message: 'ok', data: { password: 'pw' } });
+      return jsonResponse({ code: 'OK', message: 'ok', data: { alreadyExisted: false } });
     });
     const api = createAdminApi(createApiClient({ fetchImpl }));
 

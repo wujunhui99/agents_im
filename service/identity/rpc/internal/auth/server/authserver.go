@@ -33,11 +33,6 @@ func (s *AuthServer) Register(ctx context.Context, in *auth.RegisterRequest) (*a
 	return l.Register(in)
 }
 
-func (s *AuthServer) Login(ctx context.Context, in *auth.LoginRequest) (*auth.AuthResponse, error) {
-	l := logic.NewLoginLogic(ctx, s.svcCtx)
-	return l.Login(in)
-}
-
 func (s *AuthServer) SendLoginEmailCode(ctx context.Context, in *auth.LoginEmailCodeRequest) (*auth.LoginEmailCodeResponse, error) {
 	l := logic.NewSendLoginEmailCodeLogic(ctx, s.svcCtx)
 	return l.SendLoginEmailCode(in)
@@ -56,18 +51,6 @@ func (s *AuthServer) ValidateToken(ctx context.Context, in *auth.ValidateTokenRe
 func (s *AuthServer) ParseToken(ctx context.Context, in *auth.ValidateTokenRequest) (*auth.ValidateTokenResponse, error) {
 	l := logic.NewParseTokenLogic(ctx, s.svcCtx)
 	return l.ParseToken(in)
-}
-
-// EnsureTestCredential 为测试账户（account_type=test）创建/重置登录凭据。
-func (s *AuthServer) EnsureTestCredential(ctx context.Context, in *auth.EnsureTestCredentialRequest) (*auth.EnsureTestCredentialResponse, error) {
-	l := logic.NewEnsureTestCredentialLogic(ctx, s.svcCtx)
-	return l.EnsureTestCredential(in)
-}
-
-// EnsureAdminCredential 为管理员账号补齐首次登录凭据。
-func (s *AuthServer) EnsureAdminCredential(ctx context.Context, in *auth.EnsureAdminCredentialRequest) (*auth.EnsureAdminCredentialResponse, error) {
-	l := logic.NewEnsureAdminCredentialLogic(ctx, s.svcCtx)
-	return l.EnsureAdminCredential(in)
 }
 
 func (s *AuthServer) RegisterAgent(ctx context.Context, in *auth.RegisterAgentRequest) (*auth.RegisterAgentResponse, error) {
@@ -145,10 +128,4 @@ func (s *AuthServer) RenamePasskey(ctx context.Context, in *auth.RenamePasskeyRe
 func (s *AuthServer) RevokePasskey(ctx context.Context, in *auth.RevokePasskeyRequest) (*auth.RevokePasskeyResponse, error) {
 	l := logic.NewRevokePasskeyLogic(ctx, s.svcCtx)
 	return l.RevokePasskey(in)
-}
-
-// ChangePassword 更新已认证人类账号的密码（toC 忘记密码，v0.12.0）。
-func (s *AuthServer) ChangePassword(ctx context.Context, in *auth.ChangePasswordRequest) (*auth.ChangePasswordResponse, error) {
-	l := logic.NewChangePasswordLogic(ctx, s.svcCtx)
-	return l.ChangePassword(in)
 }

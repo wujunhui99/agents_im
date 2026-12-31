@@ -12,6 +12,7 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 
+	sharemodel "github.com/wujunhui99/agents_im/pkg/model"
 	"github.com/wujunhui99/agents_im/service/identity/rpc/internal/auth/model"
 	"github.com/zeromicro/go-zero/core/stores/postgres"
 )
@@ -58,16 +59,16 @@ func TestCredentialLookupUsesNormalizedEmail(t *testing.T) {
 
 	credentials := model.NewAuthCredentialsModel(postgres.New(dsn))
 
-	cred, err := credentials.FindAuthByEmail(ctx, email)
+	cred, err := credentials.FindAuthByEmailAndKind(ctx, email, sharemodel.AccountKindHuman)
 	if err != nil {
-		t.Fatalf("FindAuthByEmail: %v", err)
+		t.Fatalf("FindAuthByEmailAndKind: %v", err)
 	}
 	if cred.AccountID != accountID {
 		t.Fatalf("credential account_id = %q, want %q", cred.AccountID, accountID)
 	}
 
 	// 大小写归一化由 logic 层保证；模型只按已规范化的值精确匹配。
-	if _, err := credentials.FindAuthByEmail(ctx, "IT704_AUTH_"+fmt.Sprintf("%d", base)+"@TEST.LOCAL"); err == nil {
+	if _, err := credentials.FindAuthByEmailAndKind(ctx, "IT704_AUTH_"+fmt.Sprintf("%d", base)+"@TEST.LOCAL", sharemodel.AccountKindHuman); err == nil {
 		t.Fatal("mixed-case email must not match without normalization")
 	}
 

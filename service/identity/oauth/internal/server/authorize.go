@@ -39,7 +39,9 @@ type consentScope struct {
 }
 
 // handleAuthorizeGet renders the human consent page. The human is identified by
-// the HttpOnly session cookie set by /auth/login; no password form is rendered.
+// the HttpOnly session cookie set by human login routes (for example
+// /auth/login/with-email-code, Google/GitHub exchange and Passkey login); no
+// password form is rendered.
 func (s *Server) handleAuthorizeGet(w http.ResponseWriter, r *http.Request) {
 	params, client, oauthErr := s.parseAuthorize(r)
 	if oauthErr != nil {
@@ -180,7 +182,7 @@ func (s *Server) handleAuthorizePost(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, redirect.String(), http.StatusFound)
 }
 
-// humanSession resolves the human account from the /auth/login session cookie.
+// humanSession resolves the human account from the human-login session cookie.
 // Validation is HS256 + exp (token.Validate), typ must be human (an empty typ is
 // a legacy human token), and the subject must project to a hum_ public id.
 //

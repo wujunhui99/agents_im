@@ -93,7 +93,7 @@ def main() -> int:
         reporter.skip(
             "authenticated",
             "WEB_TOKEN is not set — authenticated REST calls (/me, /friends, /groups) were not exercised; "
-            "obtain a QA user JWT from POST /auth/login and export WEB_TOKEN",
+            "obtain a QA user JWT from POST /auth/login/email-code + /auth/login/with-email-code and export WEB_TOKEN",
         )
         return reporter.finish()
 

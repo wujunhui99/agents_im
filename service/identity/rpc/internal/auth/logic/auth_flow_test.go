@@ -35,14 +35,6 @@ func newStubCredentials() *stubCredentials {
 	}
 }
 
-func (s *stubCredentials) FindAuthByEmail(_ context.Context, email string) (*model.CredentialAuth, error) {
-	cred, ok := s.byEmail[email]
-	if !ok {
-		return nil, model.ErrNotFound
-	}
-	return &cred, nil
-}
-
 func (s *stubCredentials) EmailExists(_ context.Context, email string) (bool, error) {
 	return s.emails[email], nil
 }
@@ -140,52 +132,6 @@ func codeOf(err error) codes.Code {
 	return status.Code(err)
 }
 
-// --- Login ---
-
-func TestLoginSuccessIssuesTokenWithProfile(t *testing.T) {
-	creds := newStubCredentials()
-	creds.byEmail["alice@example.test"] = model.CredentialAuth{AccountID: "usr_1", PasswordHash: mustBcrypt(t, "correct-horse"), PasswordAlgo: model.PasswordAlgoBcrypt}
-	users := &stubUserRPC{byID: &userclient.UserResponse{User: &userclient.UserEntity{UserId: "usr_1", DisplayName: "Alice", Email: "alice@example.test"}}}
-	l := NewLoginLogic(context.Background(), newFlowSvc(creds, &stubEmailVerifications{}, users))
-
-	// 大小写与空白必须归一化后再匹配。
-	resp, err := l.Login(&auth.LoginRequest{Email: "  Alice@Example.Test ", Password: "correct-horse", Device: "web"})
-	if err != nil {
-		t.Fatalf("Login: %v", err)
-	}
-	if resp.GetUserId() != "usr_1" || resp.GetDisplayName() != "Alice" || resp.GetEmail() != "alice@example.test" {
-		t.Fatalf("profile fields not hydrated from user domain: %+v", resp)
-	}
-	if resp.GetToken() == "" || resp.GetExpiresAt() == "" {
-		t.Fatal("login did not issue a token")
-	}
-}
-
-func TestLoginFailuresDoNotLeakAccountExistence(t *testing.T) {
-	creds := newStubCredentials()
-	creds.byEmail["alice@example.test"] = model.CredentialAuth{AccountID: "usr_1", PasswordHash: mustBcrypt(t, "correct-horse"), PasswordAlgo: model.PasswordAlgoBcrypt}
-	l := NewLoginLogic(context.Background(), newFlowSvc(creds, &stubEmailVerifications{}, &stubUserRPC{}))
-
-	wrongPassword, err := l.Login(&auth.LoginRequest{Email: "alice@example.test", Password: "wrong-password"})
-	if codeOf(err) != codes.Unauthenticated || wrongPassword != nil {
-		t.Fatalf("wrong password = (%v, %v), want Unauthenticated", wrongPassword, codeOf(err))
-	}
-	unknownEmail, err := l.Login(&auth.LoginRequest{Email: "ghost@example.test", Password: "whatever-pw"})
-	if codeOf(err) != codes.Unauthenticated || unknownEmail != nil {
-		t.Fatalf("unknown email = (%v, %v), want Unauthenticated", unknownEmail, codeOf(err))
-	}
-	if status.Convert(err).Message() != "invalid email or password" {
-		t.Fatalf("unknown email message leaks details: %q", status.Convert(err).Message())
-	}
-}
-
-func TestLoginRejectsMalformedEmail(t *testing.T) {
-	l := NewLoginLogic(context.Background(), newFlowSvc(newStubCredentials(), &stubEmailVerifications{}, &stubUserRPC{}))
-	if _, err := l.Login(&auth.LoginRequest{Email: "not-an-email", Password: "whatever-pw"}); codeOf(err) != codes.Unauthenticated {
-		t.Fatalf("malformed email code = %v, want Unauthenticated", codeOf(err))
-	}
-}
-
 // --- ValidateToken ---
 
 func TestValidateTokenRoundTrip(t *testing.T) {
@@ -234,7 +180,7 @@ func validEmailToken(t *testing.T, email, code string) *model.AuthEmailVerificat
 	}
 }
 
-func TestRegisterSuccessCreatesUserAndCredential(t *testing.T) {
+func TestRegisterSuccessCreatesVerifiedUserWithoutPasswordCredential(t *testing.T) {
 	creds := newStubCredentials()
 	evs := &stubEmailVerifications{latest: validEmailToken(t, "alice@example.test", "123456")}
 	users := &stubUserRPC{
@@ -242,19 +188,15 @@ func TestRegisterSuccessCreatesUserAndCredential(t *testing.T) {
 	}
 	l := NewRegisterLogic(context.Background(), newFlowSvc(creds, evs, users))
 
-	resp, err := l.Register(&auth.RegisterRequest{Email: "Alice@Example.Test", EmailVerificationCode: "123456", Password: "correct-horse", Device: "web"})
+	resp, err := l.Register(&auth.RegisterRequest{Email: "Alice@Example.Test", EmailVerificationCode: "123456", Device: "web"})
 	if err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 	if resp.GetUserId() != "usr_1" || resp.GetToken() == "" {
 		t.Fatalf("register did not return authed session: %+v", resp)
 	}
-	cred, ok := creds.inserted["usr_1"]
-	if !ok || cred.PasswordAlgo != model.PasswordAlgoBcrypt {
-		t.Fatalf("credential not inserted with bcrypt: %+v ok=%v", cred, ok)
-	}
-	if bcrypt.CompareHashAndPassword([]byte(cred.PasswordHash), []byte("correct-horse")) != nil {
-		t.Fatal("inserted hash does not verify the password")
+	if len(creds.inserted) != 0 {
+		t.Fatalf("human registration must not create a password credential: %+v", creds.inserted)
 	}
 	if len(users.createReqs) != 1 {
 		t.Fatalf("expected one CreateUser call, got %+v", users.createReqs)
@@ -272,7 +214,7 @@ func TestRegisterDuplicateEmailAlreadyExists(t *testing.T) {
 	creds.emails["alice@example.test"] = true
 	l := NewRegisterLogic(context.Background(), newFlowSvc(creds, &stubEmailVerifications{}, &stubUserRPC{}))
 
-	if _, err := l.Register(&auth.RegisterRequest{Email: "ALICE@example.test", EmailVerificationCode: "123456", Password: "correct-horse"}); codeOf(err) != codes.AlreadyExists {
+	if _, err := l.Register(&auth.RegisterRequest{Email: "ALICE@example.test", EmailVerificationCode: "123456"}); codeOf(err) != codes.AlreadyExists {
 		t.Fatalf("duplicate email code = %v, want AlreadyExists", codeOf(err))
 	}
 }
@@ -282,7 +224,7 @@ func TestRegisterRejectsReservedTestDomain(t *testing.T) {
 	evs := &stubEmailVerifications{latest: validEmailToken(t, "tester@test.local", "123456")}
 	l := NewRegisterLogic(context.Background(), newFlowSvc(creds, evs, &stubUserRPC{}))
 
-	if _, err := l.Register(&auth.RegisterRequest{Email: "tester@test.local", EmailVerificationCode: "123456", Password: "correct-horse"}); codeOf(err) != codes.InvalidArgument {
+	if _, err := l.Register(&auth.RegisterRequest{Email: "tester@test.local", EmailVerificationCode: "123456"}); codeOf(err) != codes.InvalidArgument {
 		t.Fatalf("reserved domain code = %v, want InvalidArgument", codeOf(err))
 	}
 }
@@ -291,7 +233,7 @@ func TestRegisterWrongCodeInvalidArgument(t *testing.T) {
 	evs := &stubEmailVerifications{latest: validEmailToken(t, "alice@example.test", "123456")}
 	l := NewRegisterLogic(context.Background(), newFlowSvc(newStubCredentials(), evs, &stubUserRPC{}))
 
-	if _, err := l.Register(&auth.RegisterRequest{Email: "alice@example.test", EmailVerificationCode: "000000", Password: "correct-horse"}); codeOf(err) != codes.InvalidArgument {
+	if _, err := l.Register(&auth.RegisterRequest{Email: "alice@example.test", EmailVerificationCode: "000000"}); codeOf(err) != codes.InvalidArgument {
 		t.Fatalf("wrong code result = %v, want InvalidArgument", codeOf(err))
 	}
 }

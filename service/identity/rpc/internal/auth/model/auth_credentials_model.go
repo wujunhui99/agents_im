@@ -18,8 +18,9 @@ const (
 
 var _ AuthCredentialsModel = (*customAuthCredentialsModel)(nil)
 
-// CredentialAuth 是登录校验所需的凭据投影：经 accounts.email_normalized 关联取得。
-// auth_credentials 不存 email（#014 后归 accounts），登录后用 user 域取资料。
+// CredentialAuth 是 Agent 账号密码登录校验所需的凭据投影：经
+// accounts.email_normalized 关联取得。人类账号不再使用密码登录，历史
+// auth_credentials 行保持原样但不再参与人类登录。
 type CredentialAuth struct {
 	AccountID       string       `db:"account_id"`
 	PasswordHash    string       `db:"password_hash"`
@@ -33,17 +34,13 @@ type (
 	// and implement the added methods in customAuthCredentialsModel.
 	AuthCredentialsModel interface {
 		authCredentialsModel
-		// UpsertPassword 创建或重置 account_id 对应凭据的密码（测试账户设置/重置密码用）。
+		// UpsertPassword 创建或重置 account_id 对应凭据的密码（Agent 密码重置用）。
 		// 已有凭据时只更新 password_hash/password_algo；返回 created=true 表示新建、false 表示重置。
 		UpsertPassword(ctx context.Context, accountID string, passwordHash string, passwordAlgo int64) (created bool, err error)
-		// InsertPasswordIfAbsent 仅在 account_id 没有凭据时创建密码；已有凭据不覆盖。
-		InsertPasswordIfAbsent(ctx context.Context, accountID string, passwordHash string, passwordAlgo int64) (created bool, err error)
-		// InsertCredential 为注册新建凭据；account_id 已有凭据返回 AlreadyExists、account 不存在返回 NotFound。
+		// InsertCredential 为 Agent 注册新建凭据；account_id 已有凭据返回 AlreadyExists、account 不存在返回 NotFound。
 		InsertCredential(ctx context.Context, accountID string, passwordHash string, passwordAlgo int64) error
-		// FindAuthByEmail 经 accounts.email_normalized 取人类账号（admin/user/test）
-		// 的登录凭据；无记录返回 ErrNotFound。旧登录路径使用。
-		FindAuthByEmail(ctx context.Context, email string) (*CredentialAuth, error)
-		// FindAuthByEmailAndKind 按逻辑账号类型（human/agent）取登录凭据。
+		// FindAuthByEmailAndKind 按逻辑账号类型（human/agent）取登录凭据；
+		// 人类密码登录已移除，当前仅 Agent 登录使用。
 		FindAuthByEmailAndKind(ctx context.Context, email string, kind sharemodel.AccountKind) (*CredentialAuth, error)
 		// EmailExists 判断该规范化邮箱是否已有人类账号（注册前查重，旧路径）。
 		EmailExists(ctx context.Context, emailNormalized string) (bool, error)
@@ -91,21 +88,6 @@ returning (xmax = 0) as created`
 	return created, nil
 }
 
-func (m *customAuthCredentialsModel) InsertPasswordIfAbsent(ctx context.Context, accountID string, passwordHash string, passwordAlgo int64) (bool, error) {
-	var created bool
-	query := `insert into ` + m.table + ` (account_id, password_hash, password_algo)
-values ($1, $2, $3)
-on conflict (account_id) do nothing
-returning true as created`
-	if err := m.conn.QueryRowCtx(ctx, &created, query, accountID, passwordHash, passwordAlgo); err != nil {
-		if errors.Is(err, sqlx.ErrNotFound) {
-			return false, nil
-		}
-		return false, err
-	}
-	return created, nil
-}
-
 func (m *customAuthCredentialsModel) InsertCredential(ctx context.Context, accountID string, passwordHash string, passwordAlgo int64) error {
 	query := `insert into ` + m.table + ` (account_id, password_hash, password_algo) values ($1, $2, $3)`
 	if _, err := m.conn.ExecCtx(ctx, query, accountID, passwordHash, passwordAlgo); err != nil {
@@ -121,10 +103,6 @@ func (m *customAuthCredentialsModel) InsertCredential(ctx context.Context, accou
 }
 
 const credentialAccountKindPredicate = `((a.account_type = $2) = $3)`
-
-func (m *customAuthCredentialsModel) FindAuthByEmail(ctx context.Context, email string) (*CredentialAuth, error) {
-	return m.findAuthByEmailKind(ctx, email, sharemodel.AccountKindHuman)
-}
 
 func (m *customAuthCredentialsModel) FindAuthByEmailAndKind(ctx context.Context, email string, kind sharemodel.AccountKind) (*CredentialAuth, error) {
 	return m.findAuthByEmailKind(ctx, email, kind)

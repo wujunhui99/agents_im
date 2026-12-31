@@ -216,12 +216,11 @@ func testPasskeyConfig() config.PasskeyConfig {
 	}
 }
 
-func (f *passkeyFixture) addAccount(accountID string, withPassword bool, verified bool) {
+func (f *passkeyFixture) addAccount(accountID string, verified bool) {
 	f.accounts.states[accountID] = &model.AccountLoginState{
 		AccountID:       accountID,
 		AccountType:     sharemodel.AccountTypeDBUser,
 		EmailNormalized: accountID + "@example.test",
-		HasPassword:     withPassword,
 		HasProfile:      true,
 	}
 	if verified {
@@ -411,7 +410,7 @@ func (a *virtualAuthenticator) authData(flags byte, signCount uint32, attested b
 
 func TestPasskeyRegistrationAndLoginSucceeds(t *testing.T) {
 	fixture := newPasskeyFixture(t)
-	fixture.addAccount("acct_alice", true, true)
+	fixture.addAccount("acct_alice", true)
 	ctx := context.Background()
 	authenticator := newVirtualAuthenticator(t)
 
@@ -462,7 +461,7 @@ func TestPasskeyRegistrationAndLoginSucceeds(t *testing.T) {
 
 func TestPasskeyBeginLoginIsDiscoverable(t *testing.T) {
 	fixture := newPasskeyFixture(t)
-	fixture.addAccount("acct_alice", true, true)
+	fixture.addAccount("acct_alice", true)
 	ctx := context.Background()
 
 	options, err := fixture.service.BeginLogin(ctx, "203.0.113.10")
@@ -483,7 +482,7 @@ func TestPasskeyBeginLoginIsDiscoverable(t *testing.T) {
 
 func TestPasskeyCeremonyExpires(t *testing.T) {
 	fixture := newPasskeyFixture(t)
-	fixture.addAccount("acct_alice", true, true)
+	fixture.addAccount("acct_alice", true)
 	ctx := context.Background()
 	authenticator := newVirtualAuthenticator(t)
 
@@ -502,7 +501,7 @@ func TestPasskeyCeremonyExpires(t *testing.T) {
 
 func TestPasskeyCeremonyIsSingleUse(t *testing.T) {
 	fixture := newPasskeyFixture(t)
-	fixture.addAccount("acct_alice", true, true)
+	fixture.addAccount("acct_alice", true)
 	ctx := context.Background()
 	authenticator := newVirtualAuthenticator(t)
 
@@ -531,7 +530,7 @@ func TestPasskeyCeremonyIsSingleUse(t *testing.T) {
 
 func TestPasskeyRejectsTamperedChallenge(t *testing.T) {
 	fixture := newPasskeyFixture(t)
-	fixture.addAccount("acct_alice", true, true)
+	fixture.addAccount("acct_alice", true)
 	ctx := context.Background()
 	authenticator := newVirtualAuthenticator(t)
 
@@ -560,8 +559,8 @@ func TestPasskeyRejectsTamperedChallenge(t *testing.T) {
 
 func TestPasskeyUnknownCredentialAndIneligibleAccountFailUniformly(t *testing.T) {
 	fixture := newPasskeyFixture(t)
-	fixture.addAccount("acct_alice", true, true)
-	fixture.addAccount("acct_bob", true, true)
+	fixture.addAccount("acct_alice", true)
+	fixture.addAccount("acct_bob", true)
 	ctx := context.Background()
 	alice := newVirtualAuthenticator(t)
 	bob := newVirtualAuthenticator(t)
@@ -624,7 +623,7 @@ func TestPasskeyUnknownCredentialAndIneligibleAccountFailUniformly(t *testing.T)
 
 func TestPasskeySignCountRegressionIsRejected(t *testing.T) {
 	fixture := newPasskeyFixture(t)
-	fixture.addAccount("acct_alice", true, true)
+	fixture.addAccount("acct_alice", true)
 	ctx := context.Background()
 	authenticator := newVirtualAuthenticator(t)
 
@@ -659,7 +658,7 @@ func TestPasskeySignCountRegressionIsRejected(t *testing.T) {
 
 func TestPasskeyZeroSignCountIsAllowed(t *testing.T) {
 	fixture := newPasskeyFixture(t)
-	fixture.addAccount("acct_alice", true, true)
+	fixture.addAccount("acct_alice", true)
 	ctx := context.Background()
 	authenticator := newVirtualAuthenticator(t)
 
@@ -686,10 +685,11 @@ func TestPasskeyZeroSignCountIsAllowed(t *testing.T) {
 
 func TestPasskeyRevokeLastCredentialRequiresFallback(t *testing.T) {
 	fixture := newPasskeyFixture(t)
-	// 没有密码、邮箱未验证：删掉唯一 Passkey 会失去登录方式。
-	fixture.addAccount("acct_no_fallback", false, false)
-	fixture.addAccount("acct_multi", false, false)
-	fixture.addAccount("acct_with_password", true, false)
+	// 邮箱未验证（无邮箱验证码登录方式）：删掉唯一 Passkey 会失去登录方式。
+	fixture.addAccount("acct_no_fallback", false)
+	fixture.addAccount("acct_multi", false)
+	// 已验证邮箱可走邮箱验证码登录，允许撤销唯一 Passkey。
+	fixture.addAccount("acct_with_email", true)
 	ctx := context.Background()
 
 	register := func(accountID string) *model.PasskeyCredential {
@@ -711,9 +711,9 @@ func TestPasskeyRevokeLastCredentialRequiresFallback(t *testing.T) {
 		t.Fatalf("revoking only passkey without fallback error = %v, want ErrLastCredential", err)
 	}
 
-	withPassword := register("acct_with_password")
-	if remaining, err := fixture.service.Revoke(ctx, "acct_with_password", withPassword.ID); err != nil || remaining != 0 {
-		t.Fatalf("revoke with password fallback = %d, %v", remaining, err)
+	withEmail := register("acct_with_email")
+	if remaining, err := fixture.service.Revoke(ctx, "acct_with_email", withEmail.ID); err != nil || remaining != 0 {
+		t.Fatalf("revoke with verified-email fallback = %d, %v", remaining, err)
 	}
 
 	// 有多个凭证时，即使没有 fallback 也允许逐个撤销，最后一个仍受保护。
@@ -729,8 +729,8 @@ func TestPasskeyRevokeLastCredentialRequiresFallback(t *testing.T) {
 
 func TestPasskeyCannotTouchAnotherAccountsCredential(t *testing.T) {
 	fixture := newPasskeyFixture(t)
-	fixture.addAccount("acct_alice", true, true)
-	fixture.addAccount("acct_bob", true, true)
+	fixture.addAccount("acct_alice", true)
+	fixture.addAccount("acct_bob", true)
 	ctx := context.Background()
 
 	authenticator := newVirtualAuthenticator(t)

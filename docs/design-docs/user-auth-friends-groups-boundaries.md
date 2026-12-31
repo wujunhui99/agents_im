@@ -145,8 +145,9 @@ client
 
 ### auth service
 
-- `POST /auth/register`：账号密码注册。
-- `POST /auth/login`：账号密码登录。
+- `POST /auth/register`：邮箱验证码注册（不设置密码）。
+- `POST /auth/login/email-code` + `POST /auth/login/with-email-code`：邮箱验证码登录。
+- Google / GitHub OAuth 与 Passkey 登录；人类密码登录已移除（#729）。
 - 后续预留但暂不实现：手机号验证码、微信扫码登录。
 
 ### friends service

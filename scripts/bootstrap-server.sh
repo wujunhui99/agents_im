@@ -17,7 +17,8 @@
 #       TAVILY_API_KEY（可选，web.search 联网搜索工具；缺失则该工具 fail-closed 不可用）
 #       TENCENT_SES_SECRET_ID / TENCENT_SES_SECRET_KEY / TENCENT_SES_REGION /
 #         TENCENT_SES_FROM_EMAIL / TENCENT_SES_DEFAULT_TEMPLATE_ID
-#   - ADMIN_BOOTSTRAP_PASSWORD 经环境变量传入（管理后台 admin 账号密码）
+#   - ADMIN_BOOTSTRAP_EMAIL 经环境变量传入（管理后台管理员邮箱，须为可收信邮箱；
+#     人类密码登录已移除，管理员通过邮箱验证码登录）
 #
 # 应用部署不在本脚本内：bootstrap 完成后由 Drone deploy-main（merge 到 main）部署，
 # 或手工 `IMAGE_TAG=<sha> SKIP_MIGRATIONS=true ./scripts/deploy-k3s.sh`。
@@ -50,7 +51,7 @@ if [[ ! -f "${CREDS_FILE}" ]]; then
   echo "missing ${CREDS_FILE}; create it (0600) with third-party credentials first" >&2
   exit 1
 fi
-: "${ADMIN_BOOTSTRAP_PASSWORD:?ADMIN_BOOTSTRAP_PASSWORD env is required}"
+: "${ADMIN_BOOTSTRAP_EMAIL:?ADMIN_BOOTSTRAP_EMAIL env is required (real mailbox for email-code admin login)}"
 
 install -d -m 0700 "${APP_DIR}"
 install -d -m 0755 "${APP_DIR}/backups"
@@ -91,8 +92,7 @@ kubectl apply -f deploy/k8s/cert-manager-issuers.yaml
 # ---------- 3. 应用 secrets ----------
 kubectl -n "${NAMESPACE}" create secret generic agents-im-secrets \
   --from-literal=JWT_ACCESS_SECRET="${JWT_ACCESS_SECRET}" \
-  --from-literal=ADMIN_BOOTSTRAP_EMAIL="${ADMIN_BOOTSTRAP_EMAIL:-admin@test.local}" \
-  --from-literal=ADMIN_BOOTSTRAP_PASSWORD="${ADMIN_BOOTSTRAP_PASSWORD}" \
+  --from-literal=ADMIN_BOOTSTRAP_EMAIL="${ADMIN_BOOTSTRAP_EMAIL}" \
   --from-literal=ADMIN_BOOTSTRAP_DISPLAY_NAME="${ADMIN_BOOTSTRAP_DISPLAY_NAME:-管理后台管理员}" \
   --from-literal=DATABASE_URL="${DATABASE_URL}" \
   --from-literal=POSTGRES_USER="${POSTGRES_USER}" \

@@ -51,7 +51,8 @@ admin-rpc 的 proto 由独立契约仓（`agents_im_protocol`）定义，`ListTa
   `group:grp_...` / `single:hum_...:hum_...`；旧内部 id 入站由 msg-rpc
   `normalizeConversationRef` 兼容。
 - `POST /admin/test-accounts`：请求只认 `email`（裸名称补 `<name>@test.local`）+
-  `displayName` / `password`；响应 `user.userId` 是 public id（`hum_...`）。
+  `displayName`（不再接受 password）；响应 `user.userId` 是 public id（`hum_...`），
+  不再返回密码。人类密码登录已移除（#729），测试账户需用可收信真实邮箱走邮箱验证码登录。
 - 所有响应里的 `user_id` / `sender_id` / `receiver_id` / `group_id` /
   `server_msg_id` / `avatar_media_id` 都取 public 层；旧数据缺 public id 时回落到内部 id
   （过渡期兼容，见 `publicOrInternal`）。
@@ -71,7 +72,7 @@ admin-rpc 的 proto 由独立契约仓（`agents_im_protocol`）定义，`ListTa
 - 用户搜索 label 改为 `Email or user ID`；结果、详情、好友表增加 public `User ID`
   （`hum_...`）列。
 - 测试账号表单按 email 创建：输入 `Test_User1` → 发送 `test_user1@test.local`；
-  响应展示 public user id 与一次性密码。
+  响应展示 public user id（不展示密码；`@test.local` 账号无法收信，仅作数据种子）。
 - 会话列表/消息详情展示 `group:grp_...` / `single:hum_...:hum_...`；消息行展示
   `msg_...` server id、public sender/receiver/group。
 - 群/好友：admin 没有独立群管理页（无对应只读 RPC 之外的数据源），群维度只通过
@@ -110,7 +111,7 @@ admin-rpc 的 proto 由独立契约仓（`agents_im_protocol`）定义，`ListTa
 | Friends | friends-rpc `ListFriends` + user-rpc 资料补全 |
 | User conversations | msg-rpc `GetConversationsSeqState` |
 | Feedback | admin `feedback` 表（`feedbackstore`） |
-| Test account | user-rpc `CreateTestAccount` + auth-rpc `EnsureTestCredential` |
+| Test account | user-rpc `CreateTestAccount`（仅建号，不写密码凭据） |
 
 ## 7. 未做项 / 风险
 

@@ -71,7 +71,6 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
   const [userError, setUserError] = useState('');
   const [testAccountInput, setTestAccountInput] = useState('');
   const [testAccountDisplayName, setTestAccountDisplayName] = useState('');
-  const [testAccountPassword, setTestAccountPassword] = useState('');
   const [testAccountResult, setTestAccountResult] = useState<AdminTestAccountCreateResponse | null>(null);
   const [testAccountError, setTestAccountError] = useState('');
   const [testAccountLoading, setTestAccountLoading] = useState(false);
@@ -266,12 +265,10 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
       const data = await api.createTestAccount({
         email,
         displayName: testAccountDisplayName.trim() || undefined,
-        password: testAccountPassword || undefined,
       });
       setTestAccountResult(data);
       setTestAccountInput('');
       setTestAccountDisplayName('');
-      setTestAccountPassword('');
       await loadUsers(userQuery);
     } catch (error) {
       setTestAccountError(errorMessage(error, 'Could not create test account'));
@@ -473,8 +470,6 @@ export function AdminConsole({ adminApi, mediaApi, adminEmail }: AdminConsolePro
             setTestAccountInput,
             testAccountDisplayName,
             setTestAccountDisplayName,
-            testAccountPassword,
-            setTestAccountPassword,
             testAccountResult,
             testAccountError,
             testAccountLoading,
@@ -766,8 +761,6 @@ function renderUsers({
   setTestAccountInput,
   testAccountDisplayName,
   setTestAccountDisplayName,
-  testAccountPassword,
-  setTestAccountPassword,
   testAccountResult,
   testAccountError,
   testAccountLoading,
@@ -789,8 +782,6 @@ function renderUsers({
   setTestAccountInput: (value: string) => void;
   testAccountDisplayName: string;
   setTestAccountDisplayName: (value: string) => void;
-  testAccountPassword: string;
-  setTestAccountPassword: (value: string) => void;
   testAccountResult: AdminTestAccountCreateResponse | null;
   testAccountError: string;
   testAccountLoading: boolean;
@@ -821,7 +812,7 @@ function renderUsers({
       <section className="admin-detail-panel" role="region" aria-label="Create test account">
         <h3>Create test account</h3>
         <p className="admin-hint">
-          按 email 创建测试账户：可填完整邮箱，或只填名称（服务端补成 &lt;name&gt;@test.local）。同邮箱重复创建会重置该测试账户的密码。
+          按 email 创建测试账户：可填完整邮箱，或只填名称（服务端补成 &lt;name&gt;@test.local）。测试账户通过邮箱验证码登录，需使用可收信的邮箱；密码登录已移除。
         </p>
         <form className="admin-inline-form" onSubmit={onCreateTestAccount}>
           <label>
@@ -839,14 +830,6 @@ function renderUsers({
               onChange={(event) => setTestAccountDisplayName(event.target.value)}
             />
           </label>
-          <label>
-            <span>Password (optional, auto-generated)</span>
-            <input
-              value={testAccountPassword}
-              onChange={(event) => setTestAccountPassword(event.target.value)}
-              autoComplete="new-password"
-            />
-          </label>
           <button type="submit" className="admin-primary-button" disabled={testAccountLoading}>
             <Users aria-hidden="true" size={16} />
             {testAccountLoading ? 'Creating…' : 'Create test account'}
@@ -854,17 +837,13 @@ function renderUsers({
         </form>
         {testAccountError && <p className="admin-error">{testAccountError}</p>}
         {testAccountResult && (
-          <dl className="admin-definition-grid" aria-label="Test account credentials">
+          <dl className="admin-definition-grid" aria-label="Test account details">
             <dt>Email</dt>
             <dd>{testAccountResult.user.email}</dd>
             <dt>User ID</dt>
             <dd><code>{testAccountResult.user.userId}</code></dd>
-            <dt>Password</dt>
-            <dd>
-              <code>{testAccountResult.password}</code>（仅本次显示，请立即保存）
-            </dd>
             <dt>Status</dt>
-            <dd>{testAccountResult.alreadyExisted ? '已存在的测试账户，密码已重置' : '新建成功'}</dd>
+            <dd>{testAccountResult.alreadyExisted ? '已存在的测试账户' : '新建成功'}</dd>
           </dl>
         )}
       </section>
