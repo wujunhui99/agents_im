@@ -11,7 +11,10 @@ web/node_modules/
 web/dist/
 web/coverage/
 console-web/node_modules/
+mail-web/node_modules/
 console-web/dist/
+mail-web/dist/
+mail-web/coverage/
 console-web/coverage/
 
 # TypeScript build info
