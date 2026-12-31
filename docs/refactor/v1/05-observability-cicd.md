@@ -51,13 +51,13 @@
 
 ### OB-1 🚨 **CI 双轨：Drone + GitHub Actions 并存**
 
-`ARCHITECTURE.md` 描述部署是"GitHub Actions + GHCR + k3s + Docker Compose"，但实际仓库根有 `.drone.yml` 又承担了 verify + deploy。CLAUDE.md（项目级）声明"Drone CI 是部署事实"，AGENTS.md 又说"GitHub Actions deploy.yml 是发布入口"。
+`ARCHITECTURE.md` 描述部署是"GitHub Actions + GHCR + k3s + Docker Compose"，但实际仓库根有 `.drone.yml` 又承担了 verify + deploy。AGENTS.md 又说"GitHub Actions deploy.yml 是发布入口"。
 
 **两份文档矛盾**，且：
 - `.github/workflows/ci.yml`、`.github/workflows/deploy.yml` 是否还在跑？
 - 哪个是真相？哪个是历史遗留？
 
-> 修复：选定一个（建议保留 Drone，因为它跑在自有 k3s 节点上、能直接 kubectl）。删掉另一个；同步 ARCHITECTURE.md 与 AGENTS.md 与 CLAUDE.md。
+> 修复：选定一个（建议保留 Drone，因为它跑在自有 k3s 节点上、能直接 kubectl）。删掉另一个；同步 ARCHITECTURE.md 与 AGENTS.md。
 >
 > **决定（2026-05-30）**：只保留 Drone。GHA 已在代码层删除，剩 `ARCHITECTURE.md` / `AGENTS.md` / `RELIABILITY.md` 等文档同步（纯文档活，P0）。
 
@@ -443,6 +443,6 @@ deploy-main (main push)
 
 ## 10. 文档治理
 
-可观测性与部署的多份文档当前已有分裂（`ARCHITECTURE.md` vs `CLAUDE.md` vs `AGENTS.md` vs `docs/RELIABILITY.md` vs `docs/deployment-k3s-pitfalls.md` vs `deploy/README.md`）。
+可观测性与部署的多份文档当前已有分裂（`ARCHITECTURE.md` vs `AGENTS.md` vs `docs/RELIABILITY.md` vs `docs/deployment-k3s-pitfalls.md` vs `deploy/README.md`）。
 
 > 建议：本次重构后，部署只留一份权威文档 `deploy/README.md`；其它文档引用它，不复述细节。`docs/deployment-k3s-pitfalls.md` 是历史 incident 记录，价值高，保留。

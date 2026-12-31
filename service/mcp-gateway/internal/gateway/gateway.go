@@ -116,7 +116,7 @@ func New(opts Options) *Server {
 		// Only the stateless 2026-07-28 protocol. Older initialize-based
 		// versions are rejected by the SDK before any tool runs.
 		// New stateless revision plus the legacy initialize-handshake revisions
-		// still used by Codex, Claude Code and Trae.
+		// still used by Codex and Trae.
 		SupportedProtocolVersions: []string{"2026-07-28", "2025-11-25", "2025-06-18"},
 		Capabilities: &mcp.ServerCapabilities{
 			Tools: &mcp.ToolCapabilities{},

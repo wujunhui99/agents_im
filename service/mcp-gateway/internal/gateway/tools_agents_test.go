@@ -18,7 +18,7 @@ func TestListMyAgentsReturnsOwnerScopedAgentsIncludingSelf(t *testing.T) {
 		Agents: []backend.OwnedAgent{
 			{
 				AgentID:      testAgentID,
-				DisplayName:  "Claude Code",
+				DisplayName:  "DeepSeek Code",
 				Description:  "Local coding agent",
 				Capabilities: []string{"code"},
 				Relation:     "self",

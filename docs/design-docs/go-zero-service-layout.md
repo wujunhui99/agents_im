@@ -1,6 +1,6 @@
 # go-zero service layout migration guide
 
-本指南是 agents_im 后续 go-zero 服务渐进重构的执行手册。迁移其他服务时先读本文件，再读 `.claude/skills/refactor-domain-to-service/SKILL.md`（goctl 数据层 + BFF 聚合的复刻 playbook）。
+本指南是 agents_im 后续 go-zero 服务渐进重构的执行手册。迁移其他服务时先读本文件，再读 `.agents/skills/refactor-domain-to-service/SKILL.md`（goctl 数据层 + BFF 聚合的复刻 playbook）。
 
 ## 目标结构
 

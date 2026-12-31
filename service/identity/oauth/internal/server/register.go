@@ -15,7 +15,7 @@ import (
 
 // Dynamic Client Registration (RFC 7591) at POST /oauth/register.
 //
-// Codex / Claude / Cursor and other standard MCP clients register themselves
+// Codex / Cursor and other standard MCP clients register themselves
 // before the user logs in, so a DCR client has no account_id and no Agent
 // credential. Public clients (token_endpoint_auth_method=none) authenticate at
 // the token endpoint with PKCE only; confidential clients receive a secret that

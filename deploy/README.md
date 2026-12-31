@@ -54,7 +54,7 @@ EXTERNAL_MIDDLEWARE=1 ADMIN_BOOTSTRAP_EMAIL='admin@example.com' ADMIN_BOOTSTRAP_
 - `telegram_bot_token`
 - `telegram_chat_id`
 
-只核验 secret 名称是否存在，不打印、不记录 secret 值。Claude Code 后台执行 `scripts/drone-watch.sh`；Codex 前台执行或自行轮询后台日志，必须报告 Drone 结果。
+只核验 secret 名称是否存在，不打印、不记录 secret 值。后台执行 `scripts/drone-watch.sh`；前台执行或自行轮询后台日志，必须报告 Drone 结果。
 
 ## Deploy Selection
 

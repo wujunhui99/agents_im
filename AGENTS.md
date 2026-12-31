@@ -1,6 +1,6 @@
 # AGENTS.md
 
-本文件是 AI Agent(Codex,Claude Code) 在本仓库的唯一共享入口,本文件应保持为**项目目录 + 必要约束**。
+本文件是 AI Agent 在本仓库的唯一共享入口,本文件应保持为**项目目录 + 必要约束**。
 
 ## 工作流
 
@@ -10,10 +10,10 @@
   git fetch origin
   [ "$(git rev-parse origin/main)" = "$(git ls-remote origin main | cut -f1)" ] || { echo "origin/main 滞后,重 fetch"; exit 1; }
   ```
-- 分支命名：`<type>/<agent-id>/issue-<number>-<task-desc>`；`<type>` 用全称（`feature` 非 `feat`，取值见 GIT_WORKFLOW.md）、`<agent-id>` 为任意小写 slug（不设 Agent 白名单，例如 `claude`/`codex`/`deepseek`），CI 用 `scripts/ci/verify-agent-branch-name.sh` 校验格式。纯文档分支（`docs` 类型、免 Issue）第三段用 `<task-desc>`，不带 `issue-<number>-`。commit 用 Agent identity、规范 subject 与 trailers。
+- 分支命名：`<type>/<agent-id>/issue-<number>-<task-desc>`；`<type>` 用全称（`feature` 非 `feat`，取值见 GIT_WORKFLOW.md）、`<agent-id>` 为任意小写 slug（不设 Agent 白名单，例如 `codex`/`deepseek`），CI 用 `scripts/ci/verify-agent-branch-name.sh` 校验格式。纯文档分支（`docs` 类型、免 Issue）第三段用 `<task-desc>`，不带 `issue-<number>-`。commit 用 Agent identity、规范 subject 与 trailers。
 - 纯文档改动免 Issue：仍走 worktree + `docs` 任务分支、rebase、push、PR、CI（与标准流程一致，仅去掉创建 Issue）；分支第三段用 `<task-desc>`，PR body 无 `Closes #`。
 - 解决 GitHub Issue 后必须评论一次，简要说明实现方式。
-- Claude Code 后台执行 `scripts/drone-watch.sh`；Codex 前台执行或自行轮询后台日志，必须报告 Drone 结果。
+- 后台执行 `scripts/drone-watch.sh`；前台执行或自行轮询后台日志，必须报告 Drone 结果。
 - Git/PR 操作细节与本地验证命令见 [`docs/GIT_WORKFLOW.md`](./docs/GIT_WORKFLOW.md)。
 
 ## 自我进化
@@ -21,7 +21,7 @@
 - 改了项目就改文档：结构、入口、接口、流程、部署或验证方式变更时，同一 PR 内更新受影响文档。
 - 执行中发现入口文档、专题文档或 skill 文档与实际代码/流程不一致时，按任务范围修正事实源；skill 文档只在任务明确涉及该 skill 时修改。
 - 任务后有对应 skill 就考虑改进，没有就考虑是否创建；修改文档时顺手精简冗长或重复描述。
-- `AGENTS.md` 是唯一共享入口事实源；`CLAUDE.md` 只能保留一行 `@AGENTS.md`。
+- `AGENTS.md` 是唯一共享入口事实源。
 
 ## 必须遵守
 
@@ -38,7 +38,7 @@
    bash scripts/migrate-postgres.sh
    goctl model pg datasource -url <本地临时PG> -table "<t1>,<t2>" -dir service/<domain>/rpc/internal/model --style go_zero
    ```
-8. **禁止重建顶层 `internal/`**：`agents_im/internal`（monolith god-package）已于 #618 退役删除，无存量 keystone 例外；新代码不得重建顶层 `internal/`。数据层用 goctl model 生成到 `service/<domain>/rpc/internal/model`（无 repository 层），跨域数据经 BFF/属主 rpc 聚合，做法见 `.claude/skills/refactor-domain-to-service`。
+8. **禁止重建顶层 `internal/`**：`agents_im/internal`（monolith god-package）已于 #618 退役删除，无存量 keystone 例外；新代码不得重建顶层 `internal/`。数据层用 goctl model 生成到 `service/<domain>/rpc/internal/model`（无 repository 层），跨域数据经 BFF/属主 rpc 聚合，做法见 `.agents/skills/refactor-domain-to-service`。
 9. **微服务分层：跨域聚合走 BFF(api)，rpc 间默认不互调**：每个 `<domain>-rpc` 只拥有并读写**本域**数据（goctl model）+ 本域纯逻辑，应是依赖图上的**叶子**；**跨域读取/编排/鉴权放在 `<domain>-api`(BFF)** —— 由 api 调多个 rpc 聚合，再回写或签发。**禁止把跨域调用塞进 rpc**，否则极易形成 `a-rpc ↔ b-rpc` 调用环（即便 `zrpc` 默认 `NonBlock` 不死锁，环也是分层坏味、难推理/难部署）。例：媒体下载授权需 msg/friends/groups 三域事实，放 `media-api` 聚合（`media-rpc.GetMedia` 判属主 → `msg/friends/groups-rpc` 判关系 → `media-rpc.GetDownloadURL` 纯签发），media-rpc 保持叶子（#532，EPIC #527 §4）。例外（keystone 过渡）：msg-rpc 写路径附件校验调 media-rpc 属可接受的**单向**边（非环）；新增依赖务必确认不成环。
 
 ## 项目目录

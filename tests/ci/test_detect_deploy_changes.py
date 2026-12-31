@@ -77,12 +77,12 @@ class DetectDeployChangesTest(unittest.TestCase):
         self.assertNotIn("api-gateway", out["rollout_services"])
 
     def test_non_release_ref_is_inert(self):
-        out = self.detect(["service/api-gateway/main.go"], ref="refs/heads/fix/claude/issue-1-x")
+        out = self.detect(["service/api-gateway/main.go"], ref="refs/heads/fix/codex/issue-1-x")
         self.assertEqual(out["build_required"], "false")
         self.assertEqual(out["deploy_required"], "false")
 
     def test_meta_dotpaths_do_not_deploy(self):
-        out = self.detect([".claude/settings.json", ".gitignore", ".hermes/state"])
+        out = self.detect([".agents/settings.json", ".gitignore", ".hermes/state"])
         self.assertEqual(out["build_required"], "false")
         self.assertEqual(out["deploy_required"], "false")
 
