@@ -1,0 +1,222 @@
+# social 域自己的静态 HTTP 路由表（friends / groups / organizations 的 BFF handler）。
+# 由 service/social 进程通过 pkg/domainhttp 编译并挂载；边缘 api-gateway 负责
+# 公网鉴权、角色与限流，本层默认全部 public，不配置 auth/rate_limit。
+# 路径从 api-gateway 的旧路径迁到 /c/social 前缀，handler 名保持不变。
+version: 1
+defaults:
+  timeout: 5s
+  auth: public
+
+routes:
+  # ---- friends ----
+  - id: friends-add
+    method: POST
+    path: /c/social/friends
+    kind: handler
+    handler: friends.add_friend
+    timeout: 5s
+
+  - id: friends-list
+    method: GET
+    path: /c/social/friends
+    kind: handler
+    handler: friends.list_friends
+    timeout: 5s
+
+  - id: friends-list-requests
+    method: GET
+    path: /c/social/friends/requests
+    kind: handler
+    handler: friends.list_friend_requests
+    timeout: 5s
+
+  - id: friends-accept-request
+    method: POST
+    path: /c/social/friends/requests/:user_id/accept
+    kind: handler
+    handler: friends.accept_friend_request
+    timeout: 5s
+
+  - id: friends-reject-request
+    method: POST
+    path: /c/social/friends/requests/:user_id/reject
+    kind: handler
+    handler: friends.reject_friend_request
+    timeout: 5s
+
+  - id: friends-delete
+    method: DELETE
+    path: /c/social/friends/:user_id
+    kind: handler
+    handler: friends.delete_friend
+    timeout: 5s
+
+  - id: friends-list-agent-friend-requests
+    method: GET
+    path: /c/social/agent-friend-requests
+    kind: handler
+    handler: friends.list_agent_friend_requests
+    timeout: 5s
+
+  - id: friends-approve-agent-friend-request
+    method: POST
+    path: /c/social/agent-friend-requests/approve
+    kind: handler
+    handler: friends.approve_agent_friend_request
+    timeout: 5s
+
+  - id: friends-reject-agent-friend-request
+    method: POST
+    path: /c/social/agent-friend-requests/reject
+    kind: handler
+    handler: friends.reject_agent_friend_request
+    timeout: 5s
+
+  - id: friends-get
+    method: GET
+    path: /c/social/friends/:user_id
+    kind: handler
+    handler: friends.get_friendship
+    timeout: 5s
+
+  # ---- groups ----
+  - id: groups-create
+    method: POST
+    path: /c/social/groups
+    kind: handler
+    handler: groups.create_group
+    timeout: 5s
+
+  - id: groups-list
+    method: GET
+    path: /c/social/groups
+    kind: handler
+    handler: groups.list_groups
+    timeout: 5s
+
+  - id: groups-get
+    method: GET
+    path: /c/social/groups/:group_id
+    kind: handler
+    handler: groups.get_group
+    timeout: 5s
+
+  - id: groups-update
+    method: PATCH
+    path: /c/social/groups/:group_id
+    kind: handler
+    handler: groups.update_group
+    timeout: 5s
+
+  - id: groups-add-member
+    method: POST
+    path: /c/social/groups/:group_id/members
+    kind: handler
+    handler: groups.add_member
+    timeout: 5s
+
+  - id: groups-list-members
+    method: GET
+    path: /c/social/groups/:group_id/members
+    kind: handler
+    handler: groups.list_members
+    timeout: 5s
+
+  - id: groups-kick-member
+    method: DELETE
+    path: /c/social/groups/:group_id/members/:user_id
+    kind: handler
+    handler: groups.kick_member
+    timeout: 5s
+
+  - id: groups-leave
+    method: DELETE
+    path: /c/social/groups/:group_id/members/me
+    kind: handler
+    handler: groups.leave_group
+    timeout: 5s
+
+  # ---- organizations ----
+  - id: organizations-create
+    method: POST
+    path: /c/social/organizations
+    kind: handler
+    handler: organizations.create_organization
+    timeout: 5s
+
+  - id: organizations-list
+    method: GET
+    path: /c/social/organizations
+    kind: handler
+    handler: organizations.list_organizations
+    timeout: 5s
+
+  - id: organizations-join
+    method: POST
+    path: /c/social/organizations/join
+    kind: handler
+    handler: organizations.join_organization
+    timeout: 5s
+
+  - id: organizations-get
+    method: GET
+    path: /c/social/organizations/:org_id
+    kind: handler
+    handler: organizations.get_organization
+    timeout: 5s
+
+  - id: organizations-update
+    method: PATCH
+    path: /c/social/organizations/:org_id
+    kind: handler
+    handler: organizations.update_organization
+    timeout: 5s
+
+  - id: organizations-add-member
+    method: POST
+    path: /c/social/organizations/:org_id/members
+    kind: handler
+    handler: organizations.add_member
+    timeout: 5s
+
+  - id: organizations-list-members
+    method: GET
+    path: /c/social/organizations/:org_id/members
+    kind: handler
+    handler: organizations.list_members
+    timeout: 5s
+
+  - id: organizations-remove-member
+    method: DELETE
+    path: /c/social/organizations/:org_id/members/:account_id
+    kind: handler
+    handler: organizations.remove_member
+    timeout: 5s
+
+  - id: organizations-leave
+    method: POST
+    path: /c/social/organizations/:org_id/leave
+    kind: handler
+    handler: organizations.leave_organization
+    timeout: 5s
+
+  - id: organizations-list-agents
+    method: GET
+    path: /c/social/organizations/:org_id/agents
+    kind: handler
+    handler: organizations.list_organization_agents
+    timeout: 5s
+
+  - id: organizations-get-agent-policy
+    method: GET
+    path: /c/social/organizations/:org_id/agent-policy
+    kind: handler
+    handler: organizations.get_organization_agent_policy
+    timeout: 5s
+
+  - id: organizations-update-agent-policy
+    method: PUT
+    path: /c/social/organizations/:org_id/agent-policy
+    kind: handler
+    handler: organizations.update_organization_agent_policy
+    timeout: 5s
