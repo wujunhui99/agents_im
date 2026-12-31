@@ -34,6 +34,15 @@ type LoginReq struct {
 	Device     string `json:"device,optional"`
 }
 
+// ReviewerLoginReq is the env-gated reviewer test-account password login
+// (issue #796). Only the configured REVIEW_LOGIN_EMAIL and account_type=test
+// are accepted by POST /auth/login/reviewer.
+type ReviewerLoginReq struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+	Device   string `json:"device,optional"`
+}
+
 type LoginEmailCodeReq struct {
 	Email string `json:"email"`
 }

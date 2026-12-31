@@ -8,7 +8,7 @@ export type AuthResponse = {
   gender?: string;
   birth_date?: string;
   region?: string;
-  account_type?: 'user' | 'agent' | 'admin';
+  account_type?: 'user' | 'agent' | 'admin' | 'test';
   avatar_media_id?: string;
   avatar_url?: string;
   token: string;
@@ -36,6 +36,8 @@ export type AuthApi = {
   requestRegistrationEmailCode(email: string): Promise<RegistrationEmailCodeData>;
   sendLoginEmailCode(email: string): Promise<LoginEmailCodeData>;
   loginWithEmailCode(email: string, code: string): Promise<AuthResponse>;
+  /** Env-gated reviewer test-account password login (issue #796). */
+  loginReviewer(email: string, password: string): Promise<AuthResponse>;
   exchangeGoogle(code: string): Promise<AuthResponse>;
   exchangeGitHub(code: string): Promise<AuthResponse>;
   /** Reads the shared HttpOnly SSO cookie (agtim.io / mail.agtim.io). */
@@ -69,6 +71,13 @@ export function createAuthApi(api: ApiClient = createApiClient()): AuthApi {
       return api.post<AuthResponse>(
         '/auth/login/with-email-code',
         { email, code },
+        { auth: false },
+      );
+    },
+    loginReviewer(email, password) {
+      return api.post<AuthResponse>(
+        '/auth/login/reviewer',
+        { email, password },
         { auth: false },
       );
     },

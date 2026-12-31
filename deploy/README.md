@@ -35,6 +35,32 @@ EXTERNAL_MIDDLEWARE=1 ADMIN_BOOTSTRAP_EMAIL='admin@example.com' ADMIN_BOOTSTRAP_
 部署）见脚本结尾输出。真实 secret 只能保存在服务器、k3s Secret 或 Drone repository secrets 中，
 文档、Issue、PR 和聊天里只写 `[REDACTED]`。
 
+## Reviewer password login（issue #796，默认关闭）
+
+仅用于市场评审窗口：让**一个**指定的 `account_type=test` 测试账号在专用页面
+`https://agtim.io/review-login` 用邮箱 + 密码登录，无需邮箱验证码/MFA；普通用户、
+管理员和 Agent 账号一律拒绝，管理员控制台密码登录不变。评审账号登录后再连接
+OAuth，共享 SSO 会话与邮箱验证码登录一致。
+
+- 环境变量（占位值见 `.env.example` 与 `deploy/k8s/secrets.example.yaml`）：
+  - `REVIEW_LOGIN_ENABLED`：默认 `false`；`api-gateway` 与 `identity-rpc` 都读取。
+  - `REVIEW_LOGIN_EMAIL`：白名单邮箱；两个服务都读取，只有该精确邮箱可进入评审分支。
+  - `REVIEW_LOGIN_PASSWORD_HASH`：bcrypt 哈希（**不要提交/写入明文**）；仅 `identity-rpc` 读取。
+  - `REVIEW_LOGIN_EXPIRES_AT`（可选）：RFC3339 过期时间；仅 `identity-rpc` 读取。
+  - 缺失、非法或关闭时 fail closed；`REVIEW_LOGIN_ENABLED` 未设置时其他残留值不会生效。
+- 启用/轮换：把上述 keys 写入 `agents-im-secrets`（真实值只存在 k8s Secret），然后重启
+  `api-gateway` 与 `identity-rpc`：
+
+  ```bash
+  kubectl -n agents-im rollout restart deployment/api-gateway deployment/identity-rpc
+  ```
+
+  两个 Deployment 已通过 `envFrom` 引用 `agents-im-secrets`，所以不需要在 manifests 中新增
+  显式 `secretKeyRef`；未配置这些 keys 不会阻塞 Pod 启动，功能保持关闭。
+- 评审窗口结束后：从 Secret 删除 `REVIEW_LOGIN_*`（或设 `REVIEW_LOGIN_ENABLED=false`），
+  重启同样两个 Deployment，并轮换评审账号密码。审计日志只记录脱敏邮箱/用户 ID 与 IP，
+  不记录密码或哈希。
+
 ## Drone
 
 当前流水线：

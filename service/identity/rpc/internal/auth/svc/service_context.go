@@ -45,6 +45,9 @@ type ServiceContext struct {
 	// Passkeys 是 Passkey/WebAuthn 能力。PASSKEY_ENABLED=false 时所有方法返回
 	// ErrDisabled，不影响既有登录方式。
 	Passkeys *passkey.Service
+	// ReviewLogin 是 env 配置的评审测试账号密码登录（issue #796）。默认关闭；
+	// 缺失/非法配置一律保持关闭，只有显式启用且配置合法时才生效。
+	ReviewLogin config.ReviewLoginConfig
 }
 
 func NewServiceContext(c config.Config) *ServiceContext {
@@ -72,7 +75,19 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		AccountsGuard:      model.NewAccountsGuardModel(conn),
 		AgentSuspension:    model.NewAgentSuspensionModel(conn),
 		Passkeys:           newPasskeyService(c, conn),
+		ReviewLogin:        loadReviewLoginConfig(),
 	}
+}
+
+// loadReviewLoginConfig 从环境变量加载评审登录配置。配置非法时记录错误并
+// 保持关闭（fail closed），不影响既有邮箱验证码/管理员/Passkey 登录。
+func loadReviewLoginConfig() config.ReviewLoginConfig {
+	reviewLogin, err := config.LoadReviewLoginConfigFromEnv(os.Getenv)
+	if err != nil {
+		log.Printf("review login disabled: %v", err)
+		return config.ReviewLoginConfig{}
+	}
+	return reviewLogin
 }
 
 // newPasskeyService 从环境变量加载 RP 配置并构造 Passkey 服务。配置非法时直接

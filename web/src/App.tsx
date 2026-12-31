@@ -50,6 +50,7 @@ import { GitHubCompletePage } from './pages/GitHubCompletePage';
 import { GoogleCompletePage } from './pages/GoogleCompletePage';
 import { MePage } from './pages/MePage';
 import { OrganizationsPage, type OrganizationContext } from './pages/OrganizationsPage';
+import { ReviewLoginPage } from './pages/ReviewLoginPage';
 import { useI18n, type TFunction } from './i18n';
 import { uploadAvatarForProfile } from './utils/avatarUpload';
 import { isPasskeyCancelled, isPasskeySupported } from './utils/passkey';
@@ -136,6 +137,12 @@ function AuthGate(props: AppProps) {
 
   if (syncingReturn) {
     return <RouteFallback />;
+  }
+
+  // Dedicated env-gated reviewer password login (issue #796). It must render
+  // even when another local session exists so reviewers can sign in directly.
+  if (isReviewLoginRoute()) {
+    return <ReviewLoginPage />;
   }
 
   if (session && loginReturnTarget) {
@@ -1228,6 +1235,10 @@ function renderPage(args: RenderPageArgs) {
 
 function isAgentRoute() {
   return window.location.pathname === '/agent' || window.location.pathname.startsWith('/agent/');
+}
+
+function isReviewLoginRoute() {
+  return normalizePath(window.location.pathname) === '/review-login';
 }
 
 function normalizePath(pathname: string): string {

@@ -8,7 +8,7 @@ export type UserProfile = {
   gender: string;
   birth_date: string;
   region: string;
-  account_type?: 'user' | 'agent' | 'admin';
+  account_type?: 'user' | 'agent' | 'admin' | 'test';
   avatar_media_id?: string;
   avatar_url?: string;
   avatar_url_expires_at?: number;

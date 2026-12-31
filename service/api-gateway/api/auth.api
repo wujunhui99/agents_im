@@ -49,6 +49,14 @@ type LoginReq {
 	Device     string `json:"device,optional"`
 }
 
+// ReviewerLoginReq 是 env 开关控制的评审测试账号密码登录（issue #796）。
+// 仅接受 REVIEW_LOGIN_EMAIL 指定的邮箱且 account_type=test 的账号。
+type ReviewerLoginReq {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+	Device   string `json:"device,optional"`
+}
+
 // LoginEmailCodeReq 请求发送登录验证码。
 type LoginEmailCodeReq {
 	Email string `json:"email"`
@@ -326,6 +334,10 @@ service auth-api {
 	// 管理员密码登录（仅 account_type=admin；普通用户端保持无密码）。
 	@handler loginAdminWithPassword
 	post /auth/login/admin-password (LoginReq) returns (AuthResp)
+
+	// 评审测试账号密码登录（默认关闭；仅 REVIEW_LOGIN_EMAIL + account_type=test）。
+	@handler loginReviewer
+	post /auth/login/reviewer (ReviewerLoginReq) returns (AuthResp)
 
 	@handler validateToken
 	post /auth/validate (ValidateTokenReq) returns (ValidateTokenResp)

@@ -11,7 +11,7 @@ export type AuthUser = {
   gender?: string;
   birth_date?: string;
   region?: string;
-  accountType?: 'user' | 'agent' | 'admin';
+  accountType?: 'user' | 'agent' | 'admin' | 'test';
   avatarMediaId?: string;
   avatarUrl?: string;
 };

@@ -36,7 +36,7 @@ RPC 方法（当前）：
 
 对外 HTTP 接口：
 
-- 公开：`POST /auth/register/email-code`、`POST /auth/register`、`POST /auth/login/email-code`、`POST /auth/login/with-email-code`、`POST /auth/login/admin-password`（仅 admin 账号；按 IP+email 限流）、`POST /auth/validate`、Passkey login begin/finish。
+- 公开：`POST /auth/register/email-code`、`POST /auth/register`、`POST /auth/login/email-code`、`POST /auth/login/with-email-code`、`POST /auth/login/admin-password`（仅 admin 账号；按 IP+email 限流）、`POST /auth/login/reviewer`（#796 默认关闭；仅 `REVIEW_LOGIN_ENABLED` + `REVIEW_LOGIN_EMAIL` 指定的 `account_type=test` 账号；独立 IP+email 限流并写共享 SSO cookie）、`POST /auth/validate`、Passkey login begin/finish。
 - 需登录：Passkey 管理、`/agent/credentials/*`。
 - 已移除：通用人类密码登录 `POST /auth/login`、`POST /auth/password`（路由表 `deploy/k8s/routes.yaml` 与本地副本同步删除）；管理员独立密码入口为新端点 `/auth/login/admin-password`。
 - Agent：`/agent/auth/register|login|verify-email|resend-verification|forgot-password|reset-password`。
@@ -90,12 +90,12 @@ Google/GitHub OAuth 由 `service/identity/oauth` 提供（`/auth/google/*`、`/a
 
 - 管理员 bootstrap 幂等确保管理员账号存在；配置 `ADMIN_BOOTSTRAP_PASSWORD` 时还会调用 `EnsureAdminCredential` 创建/重置该 admin 的密码凭据（更新 secret 并重启 api-gateway 即轮换）。未配置密码时仍可通过 `ADMIN_BOOTSTRAP_EMAIL` 的邮箱验证码登录。
 - `POST /admin/test-accounts` 只创建 `account_type=test` 账号，不生成密码；显式真实邮箱的测试账号可走邮箱验证码登录，`@test.local` 合成邮箱仅作数据种子。
-- 没有 test 密码登录例外；admin 密码登录端点公开但服务端强制 `account_type=admin`，普通用户/test/Agent 一律返回统一 401，且按 (IP, email) 限流。
+- 唯一的 env 门控 test 密码登录例外是 #796 的评审登录 `/auth/login/reviewer`：默认关闭，只接受 `REVIEW_LOGIN_EMAIL` 指定且 `account_type=test` 的已存在账号，密码哈希来自 `REVIEW_LOGIN_PASSWORD_HASH`（bcrypt），可用 `REVIEW_LOGIN_EXPIRES_AT` 过期；管理员、普通用户、Agent 与未知账号一律拒绝。admin 密码登录端点公开但服务端强制 `account_type=admin`，按 (IP, email) 限流；两条路径的 limiter 相互独立。
 
 ## 测试与验证
 
-- identity auth 包单测覆盖：邮箱验证码注册（不写密码凭据）、邮箱验证码登录、管理员密码登录与凭据设置、token 校验、Agent 流程、Passkey fallback 仅验证邮箱。
-- api-gateway 路由表测试固定公开路由清单（含 `/auth/login/admin-password`），确认通用 `/auth/login` 与 `/auth/password` 不在路由表中；两份 route YAML 必须一致。
+- identity auth 包单测覆盖：邮箱验证码注册（不写密码凭据）、邮箱验证码登录、管理员密码登录与凭据设置、评审登录（默认关闭/邮箱不匹配/非 test 拒绝/错误密码/合法 bcrypt 签发 token/非法或缺失哈希 fail closed/过期配置）、token 校验、Agent 流程、Passkey fallback 仅验证邮箱。
+- api-gateway 路由表测试固定公开路由清单（含 `/auth/login/admin-password` 与 `/auth/login/reviewer`），确认通用 `/auth/login` 与 `/auth/password` 不在路由表中；两份 route YAML 必须一致。评审登录 handler/logic 单测覆盖开关与白名单、独立限流、通用错误、只接受 test 响应、成功写共享 SSO cookie。
 - Web 单测覆盖：邮箱验证码登录/注册、Passkey 登录与 fallback、无密码/忘记密码/重置密码 UI、Google/GitHub 入口。
 
 验证命令：

@@ -115,6 +115,7 @@ var expectedEndpoints = []string{
 	"POST /auth/login/email-code",
 	"POST /auth/login/with-email-code",
 	"POST /auth/login/admin-password",
+	"POST /auth/login/reviewer",
 	"POST /auth/validate",
 	"GET /auth/session",
 	"POST /auth/logout",
@@ -327,6 +328,7 @@ func TestDefaultRouteTableKeepsPublicAllowlist(t *testing.T) {
 		"account-exists",
 		"account-get-by-email",
 		"auth-login-admin-password",
+		"auth-login-reviewer",
 		"auth-login-with-email-code",
 		"auth-logout",
 		"auth-session",
@@ -479,5 +481,22 @@ func TestSubscriptionRoutesUseRegisteredHandlersAndAuth(t *testing.T) {
 		if route.Auth.Required == expected.public {
 			t.Fatalf("route %s auth required=%v, want public=%v", id, route.Auth.Required, expected.public)
 		}
+	}
+}
+
+func TestReviewLoginRouteIsPublicDedicatedHandler(t *testing.T) {
+	table := loadDefaultTable(t)
+	route, ok := table.Route("auth-login-reviewer")
+	if !ok {
+		t.Fatal("route auth-login-reviewer missing")
+	}
+	if route.Method != http.MethodPost || route.Path != "/auth/login/reviewer" {
+		t.Fatalf("route = %s %s, want POST /auth/login/reviewer", route.Method, route.Path)
+	}
+	if route.Kind != routes.KindHandler || route.Handler != "auth.login_reviewer" {
+		t.Fatalf("route kind/handler = %s/%s, want handler/auth.login_reviewer", route.Kind, route.Handler)
+	}
+	if route.Auth.Required {
+		t.Fatalf("review login route auth = %+v, want public with handler-side config gate and rate limit", route.Auth)
 	}
 }
