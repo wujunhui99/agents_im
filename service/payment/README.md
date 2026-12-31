@@ -37,6 +37,7 @@ service/payment/
   main.go                        one process: HTTP + optional gRPC + subscription reaper + Alipay reconciler + graceful shutdown
   internal/config/               merged env loader + key namespacing
   internal/server/               composed HTTP mux, CORS/prefix stripping, /healthz, /readyz, /readyz/{module}
+  internal/http/subscriptionbff/ human subscription BFF moved from api-gateway (plans/status/checkout/upgrade/cancel/resume/portal)
   internal/mailpay/              config, provider, payment, store, httpapi
   internal/subscription/         config, plans, provider, subscription, store, httpapi
   internal/topup/                config, money, provider, payment, store, creditclient, grpcserver, legacyimport, httpapi
@@ -87,7 +88,33 @@ Webhooks (no Bearer; provider signature):
 Payloads/response shapes and the reaper/sync state machine are unchanged from
 `service/subscription/README.md`. Webhook (Creem signature):
 `POST /webhook/creem`, `POST /subscription/webhook/creem`,
-`POST /api/subscription/webhook/creem` (all aliases kept; no redirects).
+`POST /api/subscription/webhook/creem` (all aliases kept; no redirects) and
+the new gateway path `POST /c/payment/webhook/subscription/creem`.
+
+### Subscription BFF (human-authenticated; gateway injects `X-Agents-*` claims)
+
+Moved from `service/api-gateway/internal/http/subscription` into
+`internal/http/subscriptionbff`. `internal/server` wraps the composed handler in
+`domainhttp.TrustedIdentity` so the moved handlers read the gateway's
+authenticated claims without re-validating JWTs. Route auth/roles/rate limits
+remain enforced by api-gateway according to `deploy/k8s/routes.yaml`.
+
+- `GET /c/payment/subscription/plans` (public catalog)
+- `GET /c/payment/subscription` (subscription projection + agent/mailbox usage)
+- `POST /c/payment/subscription/checkout`
+- `POST /c/payment/subscription/upgrade`
+- `POST /c/payment/subscription/cancel`
+- `POST /c/payment/subscription/resume`
+- `POST /c/payment/subscription/portal`
+
+The BFF calls this process's subscription internal API over
+`SUBSCRIPTION_URL`; when unset it self-calls
+`http://127.0.0.1:${PAYMENT_HTTP_PORT:-8788}` (per request, after the HTTP
+listener starts). Identity lookups use `IDENTITY_RPC_ENDPOINT` (falling back to
+`AUTH_RPC_ENDPOINT`, default `127.0.0.1:9090`). Mailbox quota reads use
+`MAILBOX_URL` and `MAILBOX_INTERNAL_TOKEN`. Missing tokens/endpoints surface as
+explicit `503 SERVICE_UNAVAILABLE` (or startup failure for a malformed RPC
+endpoint), never a fake success.
 
 ### Credit top-up browser API (unchanged paths; no internal Bearer)
 
@@ -98,6 +125,19 @@ Payloads/response shapes and the reaper/sync state machine are unchanged from
 - `POST /api/payments/webhook` (Waffo), `POST /api/payments/webhook/waffo`, `POST /api/payments/webhook/creem`, `POST /api/payments/webhook/alipay`
 - `GET /api/payments/alipay/pay/{id}`, `GET /payment/success`
 - Also accepted with the `/payment-api` prefix.
+
+### New gateway payment paths (`proxy.payment` in `deploy/k8s/routes.yaml`)
+
+These are aliases over the same module handlers (legacy paths above stay
+available for compatibility):
+
+- `POST /c/payment/topups` (same body/response as `POST /api/payments/checkout`)
+- `GET /c/payment/topups/{topup_id}`
+- `POST /c/payment/topups/{topup_id}/sync`
+- `GET /c/payment/alipay/pay/{topup_id}`
+- `POST /c/payment/webhook/topup/waffo|creem|alipay`
+- `POST /c/payment/webhook/mailpay/waffo|creem`
+- `POST /c/payment/webhook/subscription/creem`
 
 ### gRPC
 
@@ -146,6 +186,9 @@ via `secretKeyRef` (or create one combined Secret with renamed keys):
 | `SUBSCRIPTION_CREEM_API_BASE_URL`, `SUBSCRIPTION_CREEM_ENV` | ConfigMap `CREEM_API_BASE_URL`, `CREEM_ENV` (or defaults) |
 | `CREEM_*`, `WAFFO_*`, `ALIPAY_*` (bare) | existing top-up/payment ConfigMap/Secret |
 | `MAILPAY_INTERNAL_TOKEN`, `SUBSCRIPTION_INTERNAL_TOKEN`, `IDENTITY_INTERNAL_TOKEN`, `MAILBOX_GRANT_TOKEN`, `CREDIT_INTERNAL_TOKEN`, `DATABASE_URL` | `agents-im-secrets` |
+| `MAILBOX_INTERNAL_TOKEN` | mailbox internal read token for the subscription BFF (keep distinct from `MAILBOX_GRANT_TOKEN`) |
+| `IDENTITY_RPC_ENDPOINT` (or `AUTH_RPC_ENDPOINT`) | identity/auth RPC Service address, e.g. `identity-rpc:9090`; default `127.0.0.1:9090` |
+| `SUBSCRIPTION_URL` | optional; leave empty to self-call `http://127.0.0.1:${PAYMENT_HTTP_PORT:-8788}` (do not keep the retired `http://subscription:8792`) |
 | `MAILBOX_URL`, `IDENTITY_INTERNAL_URL`, `SUBSCRIPTION_PUBLIC_BASE_URL`, `SUBSCRIPTION_PRODUCT_*`, `SUBSCRIPTION_RECONCILE_INTERVAL`, `MAILPAY_*` pricing/public URLs | ConfigMap / existing mailpay env |
 | `PAYMENT_HTTP_PORT` | `8788` (falls back to `PORT`, default 8788) |
 | `PAYMENT_GRPC_PORT` | `9095` (falls back to `GRPC_PORT`, default 9095; 0 disables) |

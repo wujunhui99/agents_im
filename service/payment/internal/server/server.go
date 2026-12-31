@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/wujunhui99/agents_im/pkg/domainhttp"
 	"github.com/wujunhui99/agents_im/pkg/health"
+	subscriptionbff "github.com/wujunhui99/agents_im/service/payment/internal/http/subscriptionbff"
 	mailpayhttp "github.com/wujunhui99/agents_im/service/payment/internal/mailpay/httpapi"
 	subscriptionhttp "github.com/wujunhui99/agents_im/service/payment/internal/subscription/httpapi"
 	topuphttp "github.com/wujunhui99/agents_im/service/payment/internal/topup/httpapi"
@@ -20,6 +22,9 @@ type Modules struct {
 	Mailpay      *mailpayhttp.API
 	Subscription *subscriptionhttp.API
 	Topup        *topuphttp.API
+	// SubscriptionBFF is the human-authenticated subscription BFF moved from
+	// api-gateway. Its routes live under /c/payment/subscription/*.
+	SubscriptionBFF *subscriptionbff.ServiceContext
 	// TopupHealth returns the non-secret top-up provider/pricing health view.
 	TopupHealth func() any
 	Logger      *slog.Logger
@@ -46,6 +51,7 @@ type Server struct {
 //   - /api/payments/*            (top-up browser edge; /payment-api prefix tolerated)
 //   - /mailpay/webhook/*, /api/mailpay/webhook/*     (provider signature)
 //   - /webhook/creem, /subscription/webhook/creem, /api/subscription/webhook/creem
+//   - /c/payment/*               (gateway public paths; /c/payment/subscription/* is the BFF)
 //   - /healthz, /readyz, /readyz/{mailpay,subscription,topup}
 func New(modules Modules, opts Options) *Server {
 	logger := opts.Logger
@@ -62,6 +68,7 @@ func (s *Server) Handler() http.Handler {
 	s.modules.Mailpay.Register(mux)
 	s.modules.Subscription.Register(mux)
 	s.modules.Topup.Register(mux)
+	s.registerSubscriptionBFF(mux)
 
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /readyz", s.readiness(""))
@@ -76,7 +83,45 @@ func (s *Server) Handler() http.Handler {
 
 	handler := topuphttp.StripPaymentAPIPrefix(mux)
 	handler = s.corsMiddleware(handler)
+	// api-gateway injects X-Agents-* after authenticating; restore those claims
+	// for the moved subscription BFF without re-validating a JWT here.
+	handler = domainhttp.TrustedIdentity(handler)
 	return s.withRecovery(handler)
+}
+
+type subscriptionBFFRoute struct {
+	pattern string
+	handler func(*subscriptionbff.ServiceContext) http.HandlerFunc
+}
+
+var subscriptionBFFRoutes = []subscriptionBFFRoute{
+	{"GET /c/payment/subscription/plans", subscriptionbff.PlansHandler},
+	{"GET /c/payment/subscription", subscriptionbff.GetSubscriptionHandler},
+	{"POST /c/payment/subscription/checkout", subscriptionbff.CreateCheckoutHandler},
+	{"POST /c/payment/subscription/upgrade", subscriptionbff.UpgradeHandler},
+	{"POST /c/payment/subscription/cancel", subscriptionbff.CancelHandler},
+	{"POST /c/payment/subscription/resume", subscriptionbff.ResumeHandler},
+	{"POST /c/payment/subscription/portal", subscriptionbff.PortalHandler},
+}
+
+func (s *Server) registerSubscriptionBFF(mux *http.ServeMux) {
+	if s.modules.SubscriptionBFF == nil {
+		unavailable := func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+				"error": map[string]string{
+					"code":    "service_unavailable",
+					"message": "subscription service is not configured",
+				},
+			})
+		}
+		for _, route := range subscriptionBFFRoutes {
+			mux.HandleFunc(route.pattern, unavailable)
+		}
+		return
+	}
+	for _, route := range subscriptionBFFRoutes {
+		mux.HandleFunc(route.pattern, route.handler(s.modules.SubscriptionBFF))
+	}
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {

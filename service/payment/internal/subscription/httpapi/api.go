@@ -92,7 +92,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /internal/subscription/cancel", a.requireInternalToken(a.handleCancel))
 	mux.HandleFunc("POST /internal/subscription/resume", a.requireInternalToken(a.handleResume))
 	mux.HandleFunc("POST /internal/subscription/portal", a.requireInternalToken(a.handlePortal))
-	for _, path := range []string{"/webhook/creem", "/subscription/webhook/creem", "/api/subscription/webhook/creem"} {
+	for _, path := range []string{"/webhook/creem", "/subscription/webhook/creem", "/api/subscription/webhook/creem", "/c/payment/webhook/subscription/creem"} {
 		mux.HandleFunc("POST "+path, a.handleWebhook)
 	}
 }

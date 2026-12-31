@@ -32,6 +32,7 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
 	"github.com/wujunhui99/agents_im/service/payment/internal/config"
+	subscriptionbff "github.com/wujunhui99/agents_im/service/payment/internal/http/subscriptionbff"
 	mailpayconfig "github.com/wujunhui99/agents_im/service/payment/internal/mailpay/config"
 	mailpayhttp "github.com/wujunhui99/agents_im/service/payment/internal/mailpay/httpapi"
 	mailpaypayment "github.com/wujunhui99/agents_im/service/payment/internal/mailpay/payment"
@@ -190,6 +191,24 @@ func run() error {
 		InternalToken: cfg.Subscription.InternalToken,
 	})
 
+	// ---- subscription BFF (moved from api-gateway) ----
+	// The BFF talks to the subscription module's internal HTTP API. That API is
+	// served by this same process, so when SUBSCRIPTION_URL is unset it calls
+	// the local listener on 127.0.0.1:<PAYMENT_HTTP_PORT> (default 8788). Calls
+	// happen per request, after ListenAndServe has started, so there is no
+	// startup ordering deadlock.
+	bffConfig := subscriptionbff.ConfigForHTTPPort(cfg.HTTPPort)
+	identityClients, err := subscriptionbff.NewIdentityClients(bffConfig.IdentityRPCEndpoint)
+	if err != nil {
+		return fmt.Errorf("subscription bff identity rpc: %w", err)
+	}
+	defer func() {
+		if err := identityClients.Close(); err != nil {
+			logger.Warn("subscription bff identity rpc close failed", "error", err)
+		}
+	}()
+	subscriptionBFF := subscriptionbff.NewServiceContext(bffConfig, identityClients.Users, identityClients.AgentOwners)
+
 	// ---- credit top-up module ----
 	rate, err := topupmoney.ParseRate(cfg.Topup.USDToCNY)
 	if err != nil {
@@ -279,11 +298,12 @@ func run() error {
 
 	// ---- composed HTTP server ----
 	httpHandler := server.New(server.Modules{
-		Mailpay:      mailpayAPI,
-		Subscription: subscriptionAPI,
-		Topup:        topupAPI,
-		TopupHealth:  func() any { return topupSvc.Health(cfg.Topup.Waffo.WebhookEnv) },
-		Logger:       logger,
+		Mailpay:         mailpayAPI,
+		Subscription:    subscriptionAPI,
+		Topup:           topupAPI,
+		SubscriptionBFF: subscriptionBFF,
+		TopupHealth:     func() any { return topupSvc.Health(cfg.Topup.Waffo.WebhookEnv) },
+		Logger:          logger,
 	}, server.Options{CORSOrigins: cfg.Topup.CORSOrigins, Logger: logger}).Handler()
 	httpServer := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.HTTPPort),

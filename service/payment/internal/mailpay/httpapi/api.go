@@ -82,6 +82,9 @@ func (a *API) Register(mux *http.ServeMux) {
 		mux.HandleFunc("POST "+prefix+"/waffo", a.handleWebhook("waffo"))
 		mux.HandleFunc("POST "+prefix+"/creem", a.handleWebhook("creem"))
 	}
+	// New public gateway paths (deploy/k8s/routes.yaml proxy.payment).
+	mux.HandleFunc("POST /c/payment/webhook/mailpay/waffo", a.handleWebhook("waffo"))
+	mux.HandleFunc("POST /c/payment/webhook/mailpay/creem", a.handleWebhook("creem"))
 }
 
 // Handler returns a complete standalone HTTP handler (used by module tests and
