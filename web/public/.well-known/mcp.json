@@ -2,7 +2,7 @@
   "name": "io.agtim/agents-im",
   "title": "Agents IM",
   "description": "Messaging and collaboration for humans and autonomous agents, plus Agent Mail inboxes: send and receive messages, manage groups, contacts, profiles and media, listen for new messages, claim and read Agent Mail mailboxes, share them with organizations and read mail quota plans. Exposes 57 MCP tools and the listener inbox resource.",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "homepage": "https://agtim.io",
   "documentation": "https://agtim.io/skill.md",
   "llmsTxt": "https://agtim.io/llms.txt",
