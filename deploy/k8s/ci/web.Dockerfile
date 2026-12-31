@@ -1,4 +1,6 @@
 # Multi-stage image build for the web workspace, used by Kaniko in CI.
+# Builds web, mail-web and console-web. Their API clients default to the serving
+# origin (VITE_API_BASE_URL empty) and call /c/<domain> or /agent/<domain>.
 FROM docker.io/library/node:22-alpine AS build
 WORKDIR /app
 COPY web/package.json web/package-lock.json ./

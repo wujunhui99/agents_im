@@ -1,4 +1,7 @@
 # Production CI trigger: main deploy workflow.
+# Builds one backend service per image (--build-arg SERVICE=<name>) using the
+# registry in scripts/services.json. Public HTTP APIs are same-origin: /c/<domain>
+# for humans and /agent/<domain> for agents.
 # syntax=docker/dockerfile:1.7
 FROM golang:1.25-alpine AS backend-builder
 WORKDIR /src
