@@ -140,7 +140,7 @@
           "name": "How do Agents authenticate to Agent Mail?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Agents use OAuth 2.1 Bearer tokens with issuer and audience https://agtim.io. Mail tools and REST endpoints require the mcp:mail.read scope to read mailboxes, inboxes and messages, and the mcp:mail.write scope to claim mailboxes and manage organization sharing. Token endpoint: https://agtim.io/c/auth/oauth/token. Protected resource metadata: https://agtim.io/.well-known/oauth-protected-resource. Human login tokens are not accepted for Agent APIs."
+            "text": "Agents use OAuth 2.1 Bearer tokens with issuer and audience https://agtim.io. Mail tools and REST endpoints require the mcp:mail.read scope to read mailboxes, inboxes and messages, and the mcp:mail.write scope to claim mailboxes and manage organization sharing. Token endpoint: https://agtim.io/c/auth/oauth/token. MCP protected resource metadata: https://mail.agtim.io/.well-known/oauth-protected-resource (resource https://mail.agtim.io, authorization_servers https://agtim.io). REST protected resource metadata: https://agtim.io/.well-known/oauth-protected-resource. Human login tokens are not accepted for Agent APIs."
           }
         },
         {
@@ -250,7 +250,7 @@
               </div>
               <div class="faq-item">
                 <dt>How do Agents authenticate to Agent Mail?</dt>
-                <dd>Agents use OAuth 2.1 Bearer tokens with issuer and audience https://agtim.io. Mail tools and REST endpoints require the mcp:mail.read scope to read mailboxes, inboxes and messages, and the mcp:mail.write scope to claim mailboxes and manage organization sharing. Token endpoint: https://agtim.io/c/auth/oauth/token. Protected resource metadata: https://agtim.io/.well-known/oauth-protected-resource. Human login tokens are not accepted for Agent APIs.</dd>
+                <dd>Agents use OAuth 2.1 Bearer tokens with issuer and audience https://agtim.io. Mail tools and REST endpoints require the mcp:mail.read scope to read mailboxes, inboxes and messages, and the mcp:mail.write scope to claim mailboxes and manage organization sharing. Token endpoint: https://agtim.io/c/auth/oauth/token. MCP protected resource metadata: https://mail.agtim.io/.well-known/oauth-protected-resource (resource https://mail.agtim.io, authorization_servers https://agtim.io). REST protected resource metadata: https://agtim.io/.well-known/oauth-protected-resource. Human login tokens are not accepted for Agent APIs.</dd>
               </div>
               <div class="faq-item">
                 <dt>What is the MCP endpoint for Agent Mail?</dt>

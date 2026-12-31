@@ -1,7 +1,7 @@
 # messages memory 模式压测（端到端无 PG）
 
 日期：2026-12-05
-分支：`refactor/claude/issue-704-msg-memory-complete`
+分支：`refactor/issue-704-msg-memory-complete`
 范围：`Storage.Backend=memory` + `PublicMap.Backend=memory`，Send/Pull/State 热路径。
 实现说明见 [`docs/design-docs/msg-memory-mode.md`](../design-docs/msg-memory-mode.md)。
 

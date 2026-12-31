@@ -116,7 +116,7 @@ func New(opts Options) *Server {
 		// Only the stateless 2026-07-28 protocol. Older initialize-based
 		// versions are rejected by the SDK before any tool runs.
 		// New stateless revision plus the legacy initialize-handshake revisions
-		// still used by Codex, Claude Code and Trae.
+		// still used by Codex and Trae.
 		SupportedProtocolVersions: []string{"2026-07-28", "2025-11-25", "2025-06-18"},
 		Capabilities: &mcp.ServerCapabilities{
 			Tools: &mcp.ToolCapabilities{},
@@ -177,6 +177,7 @@ func (s *Server) Handler() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle("POST /mcp", s.mcpHandler())
 	mux.HandleFunc("GET /.well-known/oauth-protected-resource", s.handleProtectedResourceMetadata)
+	mux.HandleFunc("GET /.well-known/oauth-protected-resource/mcp", s.handleProtectedResourceMetadata)
 	s.registerMailREST(mux)
 	return mux
 }
@@ -184,12 +185,12 @@ func (s *Server) Handler() *http.ServeMux {
 // Surfaces is the combined mcp-gateway process: the full Agents IM + Agent Mail
 // surface and, when Config.MailOnlyHosts is non-empty, a mail-only surface
 // selected by the request Host. Both servers share the same backend, audit
-// store, auth validator and rate limiter, so identity, scopes, quota authority
-// and audit behavior are identical.
+// store, rate limiter and token validation policy (audience/issuer/revocation),
+// so identity, scopes, quota authority and audit behavior are identical. Each
+// mail-only origin gets its own RFC 9728 metadata document and 401 challenge URL.
 type Surfaces struct {
-	full          *Server
-	mailOnly      *Server
-	mailOnlyHosts map[string]struct{}
+	full     *Server
+	mailOnly map[string]*Server
 }
 
 // NewSurfaces builds the full MCP server and, when Config.MailOnlyHosts has
@@ -203,45 +204,64 @@ func NewSurfaces(opts Options) *Surfaces {
 	fullOpts := opts
 	fullOpts.MailOnly = false
 	full := New(fullOpts)
-	surfaces := &Surfaces{full: full, mailOnlyHosts: make(map[string]struct{})}
+	surfaces := &Surfaces{full: full, mailOnly: make(map[string]*Server)}
 	for _, raw := range opts.Config.MailOnlyHosts {
-		if host := normalizeHost(raw); host != "" {
-			surfaces.mailOnlyHosts[host] = struct{}{}
+		host := normalizeHost(raw)
+		if host == "" {
+			continue
 		}
-	}
-	if len(surfaces.mailOnlyHosts) > 0 {
+		if _, exists := surfaces.mailOnly[host]; exists {
+			continue
+		}
 		mailOpts := opts
 		mailOpts.MailOnly = true
-		surfaces.mailOnly = New(mailOpts)
+		// RFC 9728: this origin is the protected resource. The OAuth audience
+		// and authorization server stay Config.PublicURL / Config.IssuerURL
+		// (https://agtim.io); only the metadata document and the 401 challenge
+		// URL are host-specific.
+		resourceOrigin := "https://" + host
+		mailOpts.Config.PublicURL = resourceOrigin
+		mailOpts.Validator = opts.Validator.WithResourceMetadataURL(resourceOrigin + "/.well-known/oauth-protected-resource")
+		surfaces.mailOnly[host] = New(mailOpts)
 	}
 	return surfaces
 }
 
-// Handler returns the combined HTTP mux. Only POST /mcp is host-dispatched;
-// RFC 9728 metadata and the Agent mail REST surface are shared.
+// Handler returns the combined HTTP mux. POST /mcp and the RFC 9728 protected
+// resource metadata are host-dispatched; the Agent mail REST surface is shared.
 func (s *Surfaces) Handler() *http.ServeMux {
 	mux := http.NewServeMux()
 	fullMCP := s.full.mcpHandler()
-	if s.mailOnly == nil {
+	if len(s.mailOnly) == 0 {
 		mux.Handle("POST /mcp", fullMCP)
 	} else {
-		mailMCP := s.mailOnly.mcpHandler()
+		mailMCP := make(map[string]http.Handler, len(s.mailOnly))
+		for host, server := range s.mailOnly {
+			mailMCP[host] = server.mcpHandler()
+		}
 		mux.HandleFunc("POST /mcp", func(w http.ResponseWriter, r *http.Request) {
-			if s.isMailOnlyHost(r.Host) {
-				mailMCP.ServeHTTP(w, r)
+			if handler, ok := mailMCP[normalizeHost(r.Host)]; ok {
+				handler.ServeHTTP(w, r)
 				return
 			}
 			fullMCP.ServeHTTP(w, r)
 		})
 	}
-	mux.HandleFunc("GET /.well-known/oauth-protected-resource", s.full.handleProtectedResourceMetadata)
+	mux.HandleFunc("GET /.well-known/oauth-protected-resource", s.handleProtectedResourceMetadata)
+	mux.HandleFunc("GET /.well-known/oauth-protected-resource/mcp", s.handleProtectedResourceMetadata)
 	s.full.registerMailREST(mux)
 	return mux
 }
 
-func (s *Surfaces) isMailOnlyHost(raw string) bool {
-	_, ok := s.mailOnlyHosts[normalizeHost(raw)]
-	return ok
+// handleProtectedResourceMetadata serves the RFC 9728 document for the origin
+// addressed by the request Host. Only the configured mail-only hosts use their
+// own document; every other host keeps the main agtim.io document.
+func (s *Surfaces) handleProtectedResourceMetadata(w http.ResponseWriter, r *http.Request) {
+	if server := s.mailOnly[normalizeHost(r.Host)]; server != nil {
+		server.handleProtectedResourceMetadata(w, r)
+		return
+	}
+	s.full.handleProtectedResourceMetadata(w, r)
 }
 
 // normalizeHost lowercases a Host header or allowlist entry, strips an optional

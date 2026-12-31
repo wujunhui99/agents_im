@@ -95,6 +95,20 @@ func New(tokens *token.HMACTokenManager, audience, issuer, resourceMetadataURL s
 	}
 }
 
+// WithResourceMetadataURL returns a copy of v whose WWW-Authenticate challenges
+// advertise resourceMetadataURL. The token audience and issuer stay the same:
+// an additional public origin of the same resource (the mail-only MCP surface)
+// identifies itself with its own RFC 9728 document without minting a new
+// audience. A nil validator stays nil.
+func (v *Validator) WithResourceMetadataURL(resourceMetadataURL string) *Validator {
+	if v == nil {
+		return nil
+	}
+	clone := *v
+	clone.resourceMetadataURL = resourceMetadataURL
+	return &clone
+}
+
 // Middleware authenticates POST /mcp requests. It rejects requests before the
 // MCP handler sees them, so an unauthenticated client never reaches a tool.
 func (v *Validator) Middleware(next http.Handler) http.Handler {

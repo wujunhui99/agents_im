@@ -30,7 +30,7 @@ describe('console auth API', () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       calls.push({ url: fetchPath(input), init });
-      if (fetchPath(input).endsWith('/auth/login/email-code')) {
+      if (fetchPath(input).endsWith('/c/auth/login/email-code')) {
         return jsonResponse({ code: 'OK', message: 'ok', data: { email: 'admin@agenticim.xyz', expire_minutes: 10 } });
       }
       return jsonResponse({

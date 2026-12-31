@@ -2,7 +2,7 @@
 
 > 状态：Draft（调研结论，待评审）
 > 调研截止：**2026-11-30**
-> 基线 commit：`ba163b1d`；分支 `refactor/claude/issue-704-adapter-research`；worktree `/tmp/wt-adapter-research`
+> 基线 commit：`ba163b1d`；分支 `refactor/issue-704-adapter-research`；worktree `/tmp/wt-adapter-research`
 > 性质：纯调研。未改 `go.mod`、未改业务代码、未部署、未 push。
 > 关联：issue #704（按 DDD 收敛）；Phase 1 messages 进行中
 

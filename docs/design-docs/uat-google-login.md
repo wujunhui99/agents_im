@@ -1,6 +1,6 @@
 # UAT Google 登录 404 修复记录
 
-状态：已修复（`refactor/claude/issue-704-uat-google`）
+状态：已修复（`refactor/issue-704-uat-google`）
 范围：`deploy/k8s/ingress-uat.yaml`、`deploy/k8s/uat.yaml`、`web/src/App.tsx`、
 `web/src/pages/OAuthCompletePage.tsx`、回归测试与 UAT 文档。
 

@@ -652,6 +652,7 @@ for path, expected_backend in (
     ("/c/auth/google/complete", ("web", 80)),
     ("/c/auth/github/complete", ("web", 80)),
     ("/c", ("api-gateway", 8080)),
+    ("/.well-known/oauth-authorization-server", ("auth", 8089)),
     ("/", ("web", 80)),
 ):
     got = backend_for(mail_rule, path)
@@ -712,13 +713,35 @@ mail_mcp_paths = [
     item.get("path")
     for item in mail_mcp_rule.get("http", {}).get("paths", []) or []
 ]
-if mail_mcp_paths != ["/mcp"]:
+for required_path in ("/mcp", "/.well-known/oauth-protected-resource"):
+    if required_path not in mail_mcp_paths:
+        print(
+            f"deploy/k8s/ingress-mail-mcp.yaml: {required_path} route is required",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+mail_mcp = next(
+    (
+        item
+        for item in mail_mcp_rule.get("http", {}).get("paths", []) or []
+        if item.get("path") == "/mcp"
+    ),
+    {},
+)
+mail_metadata = next(
+    (
+        item
+        for item in mail_mcp_rule.get("http", {}).get("paths", []) or []
+        if item.get("path") == "/.well-known/oauth-protected-resource"
+    ),
+    {},
+)
+if mail_metadata.get("pathType") != "Prefix" or backend_for(mail_mcp_rule, "/.well-known/oauth-protected-resource") != ("mcp-gateway", 8090):
     print(
-        f"deploy/k8s/ingress-mail-mcp.yaml: paths = {mail_mcp_paths!r}, want ['/mcp']",
+        "deploy/k8s/ingress-mail-mcp.yaml: /.well-known/oauth-protected-resource (Prefix) must route to mcp-gateway:8090",
         file=sys.stderr,
     )
     sys.exit(1)
-mail_mcp = (mail_mcp_rule.get("http", {}).get("paths") or [{}])[0]
 if mail_mcp.get("pathType") != "Exact":
     print(
         "deploy/k8s/ingress-mail-mcp.yaml: /mcp must use pathType Exact so /mcp-email.html stays on web",
@@ -818,6 +841,7 @@ for required_path in (
     "/mcp",
     "/agent/mailbox/v1",
     "/.well-known/oauth-protected-resource",
+    "/.well-known/oauth-protected-resource/mcp",
     "/internal/inbound",
 ):
     if required_path not in mcp_paths:
@@ -1134,8 +1158,8 @@ if mail_auth.get("authorizationServers") != ["https://agtim.io"] or mail_auth.ge
 if set(mail_auth.get("scopes") or []) != {"mcp:mail.read", "mcp:mail.write"}:
     print(f"{mail_card_path}: scopes must be exactly mcp:mail.read and mcp:mail.write", file=sys.stderr)
     sys.exit(1)
-if mail_auth.get("protectedResourceMetadata") != "https://agtim.io/.well-known/oauth-protected-resource":
-    print(f"{mail_card_path}: protectedResourceMetadata must use https://agtim.io", file=sys.stderr)
+if mail_auth.get("protectedResourceMetadata") != "https://mail.agtim.io/.well-known/oauth-protected-resource":
+    print(f"{mail_card_path}: protectedResourceMetadata must use https://mail.agtim.io", file=sys.stderr)
     sys.exit(1)
 if mail_card.get("resources") != []:
     print(f"{mail_card_path}: mail-only server has no MCP resources", file=sys.stderr)

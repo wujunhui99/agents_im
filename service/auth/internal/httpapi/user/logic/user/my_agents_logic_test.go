@@ -67,7 +67,7 @@ func TestListMyAgentsUsesAuthenticatedOwnerAndQuota(t *testing.T) {
 			QuotaUsed:   2,
 			QuotaLimit:  3,
 			Agents: []*agentownersv1.OwnedAgent{
-				{AgentId: "agt_AAAAAAAAAAAAAAAAAAAAAA", DisplayName: "Claude Code", Description: "Coding", Capabilities: []string{"code"}},
+				{AgentId: "agt_AAAAAAAAAAAAAAAAAAAAAA", DisplayName: "DeepSeek Code", Description: "Coding", Capabilities: []string{"code"}},
 				{AgentId: "agt_BBBBBBBBBBBBBBBBBBBBBB", DisplayName: "Codex CLI"},
 			},
 		},
@@ -146,7 +146,7 @@ func TestUpdateMyAgentCardForwardsOwnerCardAndVisibility(t *testing.T) {
 		DisplayName:   "  Card Name ",
 		Description:   " Intro ",
 		Capabilities:  []string{"code", "review"},
-		Model:         "claude-x",
+		Model:         "deepseek-x",
 		AvatarMediaID: "med_AAAAAAAAAAAAAAAAAAAAAA",
 		Visibility:    "organization",
 	})
@@ -157,13 +157,13 @@ func TestUpdateMyAgentCardForwardsOwnerCardAndVisibility(t *testing.T) {
 	if req.GetOwnerUserId() != "usr_1" || req.GetAgentId() != "agt_AAAAAAAAAAAAAAAAAAAAAA" || req.GetVisibility() != "organization" {
 		t.Fatalf("update forwarded = %+v", req)
 	}
-	if req.GetDescription() != " Intro " || req.GetModel() != "claude-x" || req.GetAvatarMediaId() != "med_AAAAAAAAAAAAAAAAAAAAAA" {
+	if req.GetDescription() != " Intro " || req.GetModel() != "deepseek-x" || req.GetAvatarMediaId() != "med_AAAAAAAAAAAAAAAAAAAAAA" {
 		t.Fatalf("card fields forwarded = %+v", req)
 	}
 	if got := req.GetCapabilities().GetValues(); len(got) != 2 || got[1] != "review" {
 		t.Fatalf("capabilities forwarded = %+v", got)
 	}
-	if resp.Data.Agent.Visibility != "organization" || resp.Data.Agent.Model != "claude-x" {
+	if resp.Data.Agent.Visibility != "organization" || resp.Data.Agent.Model != "deepseek-x" {
 		t.Fatalf("response agent = %+v", resp.Data.Agent)
 	}
 

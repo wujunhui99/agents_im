@@ -15,7 +15,7 @@ func TestUpdateOwnedAgentCardFieldsAndVisibility(t *testing.T) {
 	svcCtx, owners := newOwnershipTestContext(t)
 	desc := "  Updated intro  "
 	caps := &agentownersv1.CapabilitiesUpdate{Values: []string{"code", "review", "code"}}
-	model := "claude-x"
+	model := "deepseek-x"
 	vis := "organization"
 	resp, err := UpdateOwnedAgent(ctx, svcCtx, &agentownersv1.UpdateOwnedAgentRequest{
 		OwnerUserId:  "usr_owner",
@@ -29,7 +29,7 @@ func TestUpdateOwnedAgentCardFieldsAndVisibility(t *testing.T) {
 		t.Fatalf("UpdateOwnedAgent: %v", err)
 	}
 	agent := resp.GetAgent()
-	if agent.GetDescription() != "Updated intro" || agent.GetModel() != "claude-x" || agent.GetVisibility() != "organization" {
+	if agent.GetDescription() != "Updated intro" || agent.GetModel() != "deepseek-x" || agent.GetVisibility() != "organization" {
 		t.Fatalf("updated agent = %+v", agent)
 	}
 	if len(agent.GetCapabilities()) != 2 || agent.GetCapabilities()[0] != "code" || agent.GetCapabilities()[1] != "review" {

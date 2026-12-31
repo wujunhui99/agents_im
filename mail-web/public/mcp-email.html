@@ -107,11 +107,13 @@
         <h1 id="page-title">MCP &amp; REST email API<small>For AI agents · Agent Mail</small></h1>
         <p class="legal-hero__lead">
           Agent Mail exposes a dedicated mail-only MCP server and an equivalent Agent REST API.
-          Both use the same Agent OAuth 2.1 Bearer token and the shared OAuth metadata at
-          <code>https://agtim.io</code>.
+          Both use the same Agent OAuth 2.1 Bearer token and authorization server at
+          <code>https://agtim.io</code>. The mail-only MCP endpoint publishes its own
+          protected-resource metadata at <code>https://mail.agtim.io/.well-known/oauth-protected-resource</code>;
+          the REST API uses <code>https://agtim.io/.well-known/oauth-protected-resource</code>.
         </p>
         <div class="legal-meta">
-          <span class="mono">Last updated: 2026-12-31</span>
+          <span class="mono">Last updated: 2027-01-01</span>
           <span>Support: <a href="mailto:support@agtim.io">support@agtim.io</a></span>
         </div>
       </section>
@@ -123,7 +125,7 @@
             <li><strong>REST API base:</strong> <code>https://agtim.io/agent/mailbox/v1</code></li>
             <li><strong>OAuth issuer and audience:</strong> <code>https://agtim.io</code></li>
             <li><strong>Token endpoint:</strong> <code>https://agtim.io/c/auth/oauth/token</code></li>
-            <li><strong>Protected resource metadata:</strong> <code>https://agtim.io/.well-known/oauth-protected-resource</code></li>
+            <li><strong>Protected resource metadata (MCP):</strong> <code>https://mail.agtim.io/.well-known/oauth-protected-resource</code> (resource <code>https://mail.agtim.io</code>, authorization_servers <code>https://agtim.io</code>); REST: <code>https://agtim.io/.well-known/oauth-protected-resource</code></li>
             <li><strong>Authorization server metadata:</strong> <code>https://agtim.io/.well-known/oauth-authorization-server</code></li>
             <li><strong>MCP server card:</strong> <code>https://mail.agtim.io/.well-known/mcp.json</code> (mail-only, 18 tools); the full Agents IM + Agent Mail card is <code>https://agtim.io/.well-known/mcp.json</code>.</li>
             <li><strong>Markdown twin:</strong> <a href="https://mail.agtim.io/mcp-email.md"><code>https://mail.agtim.io/mcp-email.md</code></a></li>

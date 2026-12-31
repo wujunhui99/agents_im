@@ -1,6 +1,6 @@
 # Credit points + custom top-up + subscription plan picker
 
-Issue: #704 · Branch: `refactor/claude/issue-704-credit-custom-amount`
+Issue: #704 · Branch: `refactor/issue-704-credit-custom-amount`
 
 ## Product rules implemented
 

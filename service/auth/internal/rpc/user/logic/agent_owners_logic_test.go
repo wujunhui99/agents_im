@@ -188,7 +188,7 @@ func newOwnershipTestContext(t *testing.T) (*svc.ServiceContext, *fakeAgentOwner
 	owners.humans["hum_owner1"] = "owner1"
 	owners.agents["agent1"] = &model.OwnedAgentProfile{
 		AccountID: "agent1", PublicID: "agt_AAAAAAAAAAAAAAAAAAAAAA",
-		DisplayName: "Claude Code", Description: "Coding", Capabilities: []string{"code"},
+		DisplayName: "DeepSeek Code", Description: "Coding", Capabilities: []string{"code"},
 		CreatedAt: now, UpdatedAt: now,
 	}
 	owners.agents["agent2"] = &model.OwnedAgentProfile{

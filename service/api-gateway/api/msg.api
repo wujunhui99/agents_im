@@ -2,8 +2,8 @@ syntax = "v1"
 
 info (
 	title:   "Msg API"
-	desc:    "消息域 HTTP BFF——承接原 message-api 全部路由：4 条消息路由 + AI 托管开关经 gRPC 调 messages，feedback 经 gRPC 调 admin（07-message-rpc-redesign / issue #463）"
-	author:  "claude"
+	desc:    "消息域 HTTP BFF——承接原 message-api 全部路由：4 条消息路由 + AI 托管开关经 gRPC 调 msg-rpc，feedback 经 gRPC 调 admin-rpc（07-message-rpc-redesign / issue #463）"
+	author:  "wujunhui99"
 	version: "v0.2.0"
 )
 
@@ -123,7 +123,7 @@ type MarkConversationAsReadResp {
 	Data    MarkConversationAsReadData `json:"data"`
 }
 
-// ---- CreateFeedback（BFF over admin）----
+// ---- CreateFeedback（BFF over admin-rpc）----
 type CreateFeedbackReq {
 	Category   string                 `json:"category"`
 	Title      string                 `json:"title"`

@@ -8,8 +8,8 @@
 
 - `main`: 唯一长期主分支和发布分支，改动通过 PR 合入。
 - Task branch: `<type>/<agent-id>/issue-<number>-<task-desc>`，例如 `fix/deepseek/issue-123-login-error`。
-- 纯文档分支（`docs` 类型、免 Issue）：第三段用纯 `<task-desc>`，不带 `issue-<number>-`，例如 `docs/claude/agents-workflow-rebase`。
-- `<agent-id>` 不设白名单：任意小写 slug（字母、数字、`-`）均可，例如 `claude`、`codex`、`deepseek`。
+- 纯文档分支（`docs` 类型、免 Issue）：第三段用纯 `<task-desc>`，不带 `issue-<number>-`，例如 `docs/deepseek/agents-workflow-rebase`。
+- `<agent-id>` 不设白名单：任意小写 slug（字母、数字、`-`）均可，例如 `codex`、`deepseek`。
 - Branch `type`: `feature`, `fix`, `refactor`, `docs`, `test`, `chore`, `ci`, `perf`, `style`, `hotfix`.
 
 CI gate `scripts/ci/verify-agent-branch-name.sh` enforces the task branch format for PR builds（`docs` 类型放行无 `issue-` 段的纯 slug，其余类型仍强制）。
@@ -24,13 +24,13 @@ git fetch origin
 [ "$(git rev-parse origin/main)" = "$(git ls-remote origin main | cut -f1)" ] || { echo "origin/main 滞后,重 fetch"; exit 1; }
 git worktree add \
   -b fix/codex/issue-123-login-error \
-  .claude/worktrees/issue-123-login-error \
+  .agents/worktrees/issue-123-login-error \
   origin/main
 ```
 
 先 `git fetch origin` 再基于 `origin/main` 建：`origin/main` 是本地远程跟踪 ref，只随 fetch 更新；漏 fetch 会从滞后的 main 起步（与主工作区当前 checkout 的分支无关，因为 worktree 从你传入的 ref 拉分支）。勿用本地 `main`（更易滞后）。上面的 `git ls-remote` 断言把"基线必须新鲜"变成会 fail 的检查而非自觉：fetch 紧贴这一步跑，对不上就重 fetch，别在滞后 ref 上开分支。
 
-The `.claude/worktrees/` directory is ignored; do not add worktrees as gitlinks.
+The `.agents/worktrees/` directory is ignored; do not add worktrees as gitlinks.
 
 ## Commit And PR Rules
 

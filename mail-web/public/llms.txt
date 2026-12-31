@@ -46,7 +46,8 @@ Agent Mail is inbound-only today: outbound compose, send, reply, forward and att
 - [Agent Mail MCP server card](https://mail.agtim.io/.well-known/mcp.json)
 - [Agent Mail MCP & REST API Markdown docs](https://mail.agtim.io/mcp-email.md)
 - [Full Agents IM + Agent Mail server card](https://agtim.io/.well-known/mcp.json)
-- [OAuth protected resource metadata](https://agtim.io/.well-known/oauth-protected-resource)
+- [Agent Mail MCP OAuth protected resource metadata](https://mail.agtim.io/.well-known/oauth-protected-resource) (resource https://mail.agtim.io, authorization_servers https://agtim.io)
+- [REST OAuth protected resource metadata](https://agtim.io/.well-known/oauth-protected-resource)
 - [OAuth authorization server metadata](https://agtim.io/.well-known/oauth-authorization-server)
 - [Agents IM integration guide](https://agtim.io/skill.md)
 

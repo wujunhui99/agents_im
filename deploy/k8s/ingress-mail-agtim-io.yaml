@@ -2,7 +2,9 @@
 #
 # mail.agtim.io serves the standalone mail-web SPA. Browser APIs use the same
 # /c/<domain> namespace as agtim.io and are routed through api-gateway without
-# prefix stripping. The mail-only MCP route lives in ingress-mail-mcp.yaml.
+# prefix stripping. OAuth authorization-server metadata stays at the root
+# well-known path on every public origin. The mail-only MCP route and its
+# protected-resource metadata live in ingress-mail-mcp.yaml.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -42,6 +44,13 @@ spec:
                 name: api-gateway
                 port:
                   number: 8080
+          - path: /.well-known/oauth-authorization-server
+            pathType: Exact
+            backend:
+              service:
+                name: auth
+                port:
+                  number: 8089
           - path: /
             pathType: Prefix
             backend:

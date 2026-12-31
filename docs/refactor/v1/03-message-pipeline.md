@@ -45,7 +45,7 @@
 | （无）                             | `service/push`                      | 新建可部署单元 |
 | `internal/outboxpublisher` 等      | 删除                                | §9 B3（灰度稳定后退役）|
 
-[`refactor-domain-to-service` skill]: ../../../.claude/skills/refactor-domain-to-service/SKILL.md
+[`refactor-domain-to-service` skill]: ../../../.agents/skills/refactor-domain-to-service/SKILL.md
 
 ---
 

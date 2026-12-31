@@ -52,10 +52,6 @@ KNOWN_AGENTS = {
         "mention": "@gaia_hermes_bot",
         "email": "gaia@agents.noreply.local",
     },
-    "claude": {
-        "mention": "",
-        "email": "claude@agents.noreply.local",
-    },
     "codex": {
         "mention": "",
         "email": "codex@agents.noreply.local",

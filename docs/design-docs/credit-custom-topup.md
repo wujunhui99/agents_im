@@ -1,7 +1,7 @@
 # Credit 自定义金额充值
 
 > 状态：Implemented（payment BFF + web + tests）
-> 分支：`refactor/claude/issue-704-credit-custom-amount`
+> 分支：`refactor/issue-704-credit-custom-amount`
 > 代码：`payment/src/{server.ts,amount.ts}`、`web/src/features/credit/*`、
 > `web/src/components/CreditTopUpCard.tsx`、`web/src/api/payments.ts`
 

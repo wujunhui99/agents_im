@@ -41,6 +41,14 @@ spec:
                 name: mcp-gateway
                 port:
                   number: 8090
+          # RFC 9728 path-inserted variant for resource https://agtim.io/mcp.
+          - path: /.well-known/oauth-protected-resource/mcp
+            pathType: Exact
+            backend:
+              service:
+                name: mcp-gateway
+                port:
+                  number: 8090
           # Cloudflare Email Worker 入站 webhook.
           - path: /internal/inbound
             pathType: Exact

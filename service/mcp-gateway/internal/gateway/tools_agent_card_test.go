@@ -93,7 +93,7 @@ func TestUpdateAgentCardValidatesAndForwardsPatch(t *testing.T) {
 		"email":        "  agent@example.test  ",
 		"description":  "  New intro ",
 		"capabilities": []string{"code", "review", "code"},
-		"model":        "claude-x",
+		"model":        "deepseek-x",
 	})
 	if result.IsError {
 		t.Fatalf("update_agent_card = %+v", result)
@@ -105,7 +105,7 @@ func TestUpdateAgentCardValidatesAndForwardsPatch(t *testing.T) {
 	if patch.DisplayName == nil || *patch.DisplayName != "New Name" ||
 		patch.Email == nil || *patch.Email != "agent@example.test" ||
 		patch.Description == nil || *patch.Description != "New intro" ||
-		patch.Model == nil || *patch.Model != "claude-x" ||
+		patch.Model == nil || *patch.Model != "deepseek-x" ||
 		patch.Capabilities == nil || len(*patch.Capabilities) != 2 {
 		t.Fatalf("patch = %+v", patch)
 	}

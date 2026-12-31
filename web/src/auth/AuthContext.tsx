@@ -52,6 +52,7 @@ type AuthContextValue = {
   requestAgentPasswordReset(email: string): Promise<AgentEmailCodeData>;
   resetAgentPassword(email: string, code: string, password: string): Promise<AgentResetPasswordData>;
   updateSessionUser(input: Partial<AuthUser>): void;
+  syncSharedSessionFromToken(token: string): Promise<AuthResponse>;
   logout(): void;
   handleAuthFailure(input?: AuthFailureInput): void;
 };
@@ -300,6 +301,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return nextSession;
   }
 
+  const syncSharedSessionFromToken = useCallback(
+    async (token: string) => ssoApi.syncSharedSession(token),
+    [ssoApi],
+  );
+
   const value = useMemo(
     () => ({
       session,
@@ -320,6 +326,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       requestAgentPasswordReset,
       resetAgentPassword,
       updateSessionUser,
+      syncSharedSessionFromToken,
       logout,
       handleAuthFailure,
     }),
@@ -342,6 +349,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       resendAgentVerification,
       requestAgentPasswordReset,
       resetAgentPassword,
+      syncSharedSessionFromToken,
     ],
   );
 

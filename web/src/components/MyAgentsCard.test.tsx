@@ -11,7 +11,7 @@ const response: MyAgentsResponse = {
   agents: [
     {
       agent_id: 'agt_AAAAAAAAAAAAAAAAAAAAAA',
-      display_name: 'Claude Code',
+      display_name: 'DeepSeek Code',
       description: 'Local coding agent',
       capabilities: ['code', 'shell'],
       created_at: '2026-12-31T00:00:00Z',
@@ -44,14 +44,14 @@ describe('MyAgentsCard', () => {
     renderCard(api);
 
     expect(screen.getByRole('region', { name: '我的 Agents' })).toBeInTheDocument();
-    expect(await screen.findByText('Claude Code')).toBeInTheDocument();
+    expect(await screen.findByText('DeepSeek Code')).toBeInTheDocument();
     expect(screen.getByText('Codex CLI')).toBeInTheDocument();
     expect(screen.getByText('agt_AAAAAAAAAAAAAAAAAAAAAA')).toBeInTheDocument();
     expect(screen.getByText('已使用 2/3')).toBeInTheDocument();
     const progress = screen.getByRole('progressbar', { name: '已拥有的 Agent 配额使用情况' });
     expect(progress).toHaveAttribute('aria-valuenow', '2');
     expect(progress).toHaveAttribute('aria-valuemax', '3');
-    expect(screen.getByRole('list', { name: 'Claude Code 的能力' })).toHaveTextContent('code');
+    expect(screen.getByRole('list', { name: 'DeepSeek Code 的能力' })).toHaveTextContent('code');
   });
 
   it('shows an error state with retry when loading fails', async () => {
@@ -65,7 +65,7 @@ describe('MyAgentsCard', () => {
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('无法加载我的 Agents');
     await userEvent.setup().click(screen.getByRole('button', { name: /重试/ }));
-    expect(await screen.findByText('Claude Code')).toBeInTheDocument();
+    expect(await screen.findByText('DeepSeek Code')).toBeInTheDocument();
     expect(listMyAgents).toHaveBeenCalledTimes(2);
   });
 
@@ -107,7 +107,7 @@ describe('MyAgentsCard', () => {
         <MyAgentsCard api={api} />
       </I18nProvider>,
     );
-    await screen.findByText('Claude Code');
+    await screen.findByText('DeepSeek Code');
 
     expect(screen.getByText('Install with your Agent')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy install prompt' })).toBeInTheDocument();
@@ -133,9 +133,9 @@ describe('MyAgentsCard', () => {
       updateAgentCard: vi.fn(),
     };
     renderCard(api);
-    await screen.findByText('Claude Code');
+    await screen.findByText('DeepSeek Code');
 
-    await user.click(screen.getByRole('button', { name: '重命名 Claude Code' }));
+    await user.click(screen.getByRole('button', { name: '重命名 DeepSeek Code' }));
     const input = screen.getByLabelText('Agent 显示名称');
     await user.clear(input);
     await user.type(input, 'Renamed Agent');
@@ -155,9 +155,9 @@ describe('MyAgentsCard', () => {
     });
     const api: MyAgentsApi = { listMyAgents: vi.fn(async () => response), renameAgent, updateAgentCard: vi.fn() };
     renderCard(api);
-    await screen.findByText('Claude Code');
+    await screen.findByText('DeepSeek Code');
 
-    await user.click(screen.getByRole('button', { name: '重命名 Claude Code' }));
+    await user.click(screen.getByRole('button', { name: '重命名 DeepSeek Code' }));
     const input = screen.getByLabelText('Agent 显示名称');
     await user.clear(input);
     await user.click(screen.getByRole('button', { name: '保存' }));
@@ -187,25 +187,25 @@ describe('MyAgentsCard', () => {
       updateAgentCard,
     };
     renderCard(api);
-    await screen.findByText('Claude Code');
+    await screen.findByText('DeepSeek Code');
 
-    await user.click(screen.getByRole('button', { name: '编辑 Claude Code 的卡片' }));
+    await user.click(screen.getByRole('button', { name: '编辑 DeepSeek Code 的卡片' }));
     const description = screen.getByLabelText('简介');
     await user.clear(description);
     await user.type(description, 'Updated intro');
     const capabilities = screen.getByLabelText('能力（用逗号分隔）');
     await user.clear(capabilities);
     await user.type(capabilities, 'review, ops');
-    await user.type(screen.getByLabelText('模型（可选）'), 'claude-x');
+    await user.type(screen.getByLabelText('模型（可选）'), 'deepseek-x');
     await user.selectOptions(screen.getByLabelText('可见范围'), 'organization');
     await user.click(screen.getByRole('button', { name: '保存' }));
 
     await waitFor(() =>
       expect(updateAgentCard).toHaveBeenCalledWith('agt_AAAAAAAAAAAAAAAAAAAAAA', {
-        display_name: 'Claude Code',
+        display_name: 'DeepSeek Code',
         description: 'Updated intro',
         capabilities: ['review', 'ops'],
-        model: 'claude-x',
+        model: 'deepseek-x',
         avatar_media_id: '',
         visibility: 'organization',
       }),
@@ -233,10 +233,10 @@ describe('MyAgentsCard', () => {
       updateAgentCard,
     };
     renderCard(api);
-    await screen.findByText('Claude Code');
+    await screen.findByText('DeepSeek Code');
     expect(screen.getAllByText('邮箱未设置')).toHaveLength(2);
 
-    await user.click(screen.getByRole('button', { name: '编辑 Claude Code 的卡片' }));
+    await user.click(screen.getByRole('button', { name: '编辑 DeepSeek Code 的卡片' }));
     await user.type(screen.getByLabelText('邮箱（可选，只能设置一次）'), 'agent@example.test');
     await user.click(screen.getByRole('button', { name: '保存' }));
 
@@ -248,7 +248,7 @@ describe('MyAgentsCard', () => {
     );
     expect(await screen.findByText('邮箱：agent@example.test')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: '编辑 Claude Code 的卡片' }));
+    await user.click(screen.getByRole('button', { name: '编辑 DeepSeek Code 的卡片' }));
     expect(screen.getByText('邮箱：agent@example.test（已设置，不可修改）')).toBeInTheDocument();
     expect(screen.queryByLabelText('邮箱（可选，只能设置一次）')).not.toBeInTheDocument();
   });

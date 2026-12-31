@@ -144,8 +144,8 @@ cherry-pick(goctl scaffold 会盖手写代码):
   `scripts/verify-static.sh` + `scripts/verify/verify-contract-markers.sh`（清单）全部补 `<svc>-rpc`。
   验证：CI detect-changes 日志里 `backend_services`/`rollout_services` 应含新服务，deploy 步骤应 `verified image service=<svc>-rpc ... ready=True`。
 
-## 交付（按 CLAUDE.md 工作流）
-issue → worktree（`.claude/worktrees/<branch>`，从 main）→ commit → PR → merge（`--delete-branch`；本地 main 被
+## 交付（按 AGENTS.md 工作流）
+issue → worktree（`.agents/worktrees/<branch>`，从 main）→ commit → PR → merge（`--delete-branch`；本地 main 被
 worktree 占用导致 gh 报 “main already used by worktree” 属正常，merge 已成功，事后 `git worktree remove`）→
 `bash scripts/drone-watch.sh`（后台监控 CI）→ prod 冒烟 → 更新进度文档（逐域表 + §剩余/后续）。
 

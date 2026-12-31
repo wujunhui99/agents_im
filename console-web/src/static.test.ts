@@ -70,6 +70,14 @@ describe('standalone console deployment contract', () => {
     expect(oauth).not.toContain('console.agtim.io');
   });
 
+  it('reads mail inside the console without any external mail.agtim.io link', () => {
+    const files = sourceFiles(join(repoRoot, 'console-web/src'));
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      expect(readFileSync(file, 'utf8'), file).not.toContain('mail.agtim.io');
+    }
+  });
+
   it('ships no Google/GitHub/OAuth/passkey login code in console-web', () => {
     const files = sourceFiles(join(repoRoot, 'console-web/src'));
     expect(files.length).toBeGreaterThan(0);

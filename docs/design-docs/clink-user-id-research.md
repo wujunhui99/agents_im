@@ -35,7 +35,7 @@
 | `clink-cwallet` | `uat` | `150277721` 2026-11-28 | C 端前台、OAuth、Passkey |
 | `clinkpay` | `origin/main`（工作树分支落后） | `f6eff1a` 2026-11-30 | Leaf 客户端、二方契约 |
 | `clink-payment` | `main` | `10e9c6f8` 2026-09-24 | 支付交易 ID / 幂等参考 |
-| `agents-im` | `refactor/claude/issue-704-clink-user-research` | `30a999d8` 2026-12-02 | 对比对象（本文所在 worktree） |
+| `agents-im` | `refactor/issue-704-clink-user-research` | `30a999d8` 2026-12-02 | 对比对象（本文所在 worktree） |
 
 ### 0.3 一个必须先说清楚的前提
 

@@ -1,7 +1,7 @@
 # 混沌演练交付报告（隔离 `agents-im-chaos`）
 
 日期：2026-12-05
-分支：`refactor/claude/issue-704-chaos`（基于 `022017ae`）
+分支：`refactor/issue-704-chaos`（基于 `022017ae`）
 Worktree：`/tmp/wt-chaos`
 
 ## 1. 执行结论

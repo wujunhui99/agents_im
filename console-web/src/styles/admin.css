@@ -861,3 +861,208 @@
   color: var(--md-sys-color-on-primary);
   background: var(--md-sys-color-primary);
 }
+
+/* In-console Agent Mail inbox: list + message detail, populated with the console session. */
+.admin-mail-inbox {
+  gap: 14px;
+}
+
+.admin-mail-inbox-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-mail-inbox-header h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.admin-mail-inbox-body {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.9fr) minmax(0, 1.4fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.admin-mail-message-list {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  max-height: 560px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.admin-mail-message-item {
+  width: 100%;
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid #d9dee7;
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  color: #1f2933;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.admin-mail-message-item:hover {
+  border-color: #2f855a;
+  background: #f3fbf7;
+}
+
+.admin-mail-message-item-active,
+.admin-mail-message-item-active:hover {
+  border-color: #0f6b45;
+  background: #e7f5ee;
+  box-shadow: inset 3px 0 0 #0f6b45;
+}
+
+.admin-mail-message-item-unread .admin-mail-message-item-subject {
+  font-weight: 700;
+}
+
+.admin-mail-message-item-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.admin-mail-message-item-sender {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.admin-mail-message-item-time {
+  flex: none;
+  color: #697586;
+  font-size: var(--md-type-size-12);
+  white-space: nowrap;
+}
+
+.admin-mail-message-item-subject {
+  overflow-wrap: anywhere;
+}
+
+.admin-mail-message-item-snippet {
+  color: #52606d;
+  font-size: var(--md-type-size-12);
+  overflow-wrap: anywhere;
+}
+
+.admin-mail-message-item-attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #52606d;
+  font-size: var(--md-type-size-12);
+}
+
+.admin-mail-unread-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: #176b4d;
+}
+
+.admin-mail-message-detail {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  padding: 14px;
+  border: 1px solid #d9dee7;
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+}
+
+.admin-mail-message {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.admin-mail-message-toolbar {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.admin-mail-message-subject {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-mail-body-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+  color: #344054;
+}
+
+.admin-mail-html-frame {
+  width: 100%;
+  min-height: 420px;
+  border: 1px solid #d9dee7;
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+}
+
+.admin-mail-state {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 16px;
+  border: 1px dashed #a7b0bf;
+  border-radius: var(--radius-sm);
+  color: #52606d;
+}
+
+.admin-mail-state h4,
+.admin-mail-state p {
+  margin: 0;
+}
+
+.admin-mail-state h4 {
+  color: #1f2933;
+  font-size: var(--md-type-size-16);
+}
+
+.admin-mail-attachments h4 {
+  margin: 0 0 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--md-type-size-14);
+}
+
+.admin-mail-attachment-list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  color: #344054;
+}
+
+.admin-mail-attachment-list li {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px) {
+  .admin-mail-inbox-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-mail-message-list {
+    max-height: none;
+  }
+}
