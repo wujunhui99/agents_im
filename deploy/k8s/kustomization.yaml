@@ -20,6 +20,7 @@ resources:
   - ingress-legacy-redirect.yaml
   - ingress-mcp-agtim.yaml
   - ingress-mail-agtim-io.yaml
+  - ingress-mail-mcp.yaml
   # Browser same-origin /api (strip-api middleware) and api.agtim.xyz.
   - api-host-prod.yaml
   - cert-manager-issuers.yaml

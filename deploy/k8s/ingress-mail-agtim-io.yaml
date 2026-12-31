@@ -5,6 +5,10 @@
 # api-gateway BFF, while the longer `/api/mailpay` prefix reaches the dedicated
 # mailpay service after the same prefix strip (its public webhook paths are
 # therefore `/mailpay/webhook/{waffo,creem}` inside the process).
+#
+# The mail-only MCP route does not live here: it is a separate high-priority
+# Ingress in ingress-mail-mcp.yaml (issue #753). Traefik's rule-length
+# priority lets the catch-all `/` outrank a short Exact `/mcp` path.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -68,17 +72,6 @@ spec:
                 name: web
                 port:
                   number: 80
-          # Agent Mail-only MCP endpoint (issue #751). Exact match so
-          # /mcp-email.html stays on the mail-web SPA; /mcp itself never had a
-          # web page. Traefik preserves Host: mail.agtim.io, which selects the
-          # mail-only profile in mcp-gateway (shared OAuth/resource: agtim.io).
-          - path: /mcp
-            pathType: Exact
-            backend:
-              service:
-                name: mcp-gateway
-                port:
-                  number: 8090
           - path: /api/mailpay
             pathType: Prefix
             backend:

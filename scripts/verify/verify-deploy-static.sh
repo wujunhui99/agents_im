@@ -354,7 +354,8 @@ with open("deploy/k8s/ingress.yaml", encoding="utf-8") as f:
 #   ingress-mcp-agtim.yaml       MCP + Agent REST + RFC 9728 metadata + inbound
 #   api-host-prod.yaml           browser /api with strip-api + api.agtim.xyz
 #   ingress-legacy-redirect.yaml old apex+www hosts -> web (301 to agtim.io)
-#   ingress-mail-agtim-io.yaml   mail.agtim.io host (+ mail-only /mcp, issue #751)
+#   ingress-mail-agtim-io.yaml   mail.agtim.io web/API/auth host
+#   ingress-mail-mcp.yaml        mail.agtim.io /mcp with explicit Traefik priority
 #   payment.yaml                 /payment-api on agtim.io
 for _ingress_file in (
     "deploy/k8s/ingress-agtim.yaml",
@@ -362,6 +363,7 @@ for _ingress_file in (
     "deploy/k8s/api-host-prod.yaml",
     "deploy/k8s/ingress-legacy-redirect.yaml",
     "deploy/k8s/ingress-mail-agtim-io.yaml",
+    "deploy/k8s/ingress-mail-mcp.yaml",
     "deploy/k8s/payment.yaml",
 ):
     with open(_ingress_file, encoding="utf-8") as f:
@@ -619,7 +621,6 @@ if mail_hosts != ["mail.agtim.io"]:
     sys.exit(1)
 mail_rule = (mail_ingress.get("spec", {}).get("rules") or [{}])[0]
 for path, expected_backend in (
-    ("/mcp", ("mcp-gateway", 8090)),
     ("/api/mailpay", ("mailpay", 8790)),
     ("/api", ("api-gateway", 8080)),
     ("/", ("web", 80)),
@@ -635,20 +636,9 @@ mail_paths = [
     item.get("path")
     for item in mail_rule.get("http", {}).get("paths", []) or []
 ]
-if "/mcp" not in mail_paths or "/" not in mail_paths or mail_paths.index("/mcp") > mail_paths.index("/"):
+if "/mcp" in mail_paths:
     print(
-        "deploy/k8s/ingress-mail-agtim-io.yaml: /mcp must route to mcp-gateway before catch-all /",
-        file=sys.stderr,
-    )
-    sys.exit(1)
-mail_mcp = next(
-    item
-    for item in mail_rule.get("http", {}).get("paths", []) or []
-    if item.get("path") == "/mcp"
-)
-if mail_mcp.get("pathType") != "Exact":
-    print(
-        "deploy/k8s/ingress-mail-agtim-io.yaml: /mcp must use pathType Exact so /mcp-email.html stays on web",
+        "deploy/k8s/ingress-mail-agtim-io.yaml: /mcp must live in the dedicated high-priority agents-im-mail-mcp ingress (issue #753)",
         file=sys.stderr,
     )
     sys.exit(1)
@@ -663,11 +653,88 @@ for middleware in ("agents-im-public-web-chain@kubernetescrd", "agents-im-strip-
         )
         sys.exit(1)
 
+# The mail-only MCP route is a separate Ingress with an explicit priority.
+# Traefik computes router priority from rule length, so the short Exact /mcp
+# rule would otherwise lose to the longer PathPrefix("/") catch-all.
+mail_mcp_ingress = next(
+    (
+        doc
+        for doc in docs
+        if doc.get("kind") == "Ingress"
+        and doc.get("metadata", {}).get("name") == "agents-im-mail-mcp"
+    ),
+    None,
+)
+if not mail_mcp_ingress:
+    print("deploy/k8s/ingress-mail-mcp.yaml: missing agents-im-mail-mcp ingress", file=sys.stderr)
+    sys.exit(1)
+mail_mcp_hosts = [
+    rule.get("host")
+    for rule in mail_mcp_ingress.get("spec", {}).get("rules", []) or []
+]
+if mail_mcp_hosts != ["mail.agtim.io"]:
+    print(
+        f"deploy/k8s/ingress-mail-mcp.yaml: hosts = {mail_mcp_hosts!r}, want ['mail.agtim.io']",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+mail_mcp_rule = (mail_mcp_ingress.get("spec", {}).get("rules") or [{}])[0]
+mail_mcp_paths = [
+    item.get("path")
+    for item in mail_mcp_rule.get("http", {}).get("paths", []) or []
+]
+if mail_mcp_paths != ["/mcp"]:
+    print(
+        f"deploy/k8s/ingress-mail-mcp.yaml: paths = {mail_mcp_paths!r}, want ['/mcp']",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+mail_mcp = (mail_mcp_rule.get("http", {}).get("paths") or [{}])[0]
+if mail_mcp.get("pathType") != "Exact":
+    print(
+        "deploy/k8s/ingress-mail-mcp.yaml: /mcp must use pathType Exact so /mcp-email.html stays on web",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+if backend_for(mail_mcp_rule, "/mcp") != ("mcp-gateway", 8090):
+    print(
+        f"deploy/k8s/ingress-mail-mcp.yaml: /mcp routes to {backend_for(mail_mcp_rule, '/mcp')}, want ('mcp-gateway', 8090)",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+mail_mcp_annotations = mail_mcp_ingress.get("metadata", {}).get("annotations", {})
+if mail_mcp_annotations.get("traefik.ingress.kubernetes.io/router.priority") != "1000":
+    print(
+        "deploy/k8s/ingress-mail-mcp.yaml: router priority must be 1000 so /mcp beats the mail catch-all",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+mail_mcp_tls = mail_mcp_ingress.get("spec", {}).get("tls", []) or []
+if not any(
+    entry.get("secretName") == "mail-agtim-io-tls" and "mail.agtim.io" in (entry.get("hosts") or [])
+    for entry in mail_mcp_tls
+):
+    print(
+        "deploy/k8s/ingress-mail-mcp.yaml: must use the mail.agtim.io TLS secret mail-agtim-io-tls",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+mail_mcp_middlewares = mail_mcp_annotations.get(
+    "traefik.ingress.kubernetes.io/router.middlewares", ""
+)
+for middleware in ("agents-im-public-web-chain@kubernetescrd", "agents-im-strip-api@kubernetescrd"):
+    if middleware not in mail_mcp_middlewares:
+        print(
+            f"deploy/k8s/ingress-mail-mcp.yaml: missing middleware {middleware}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
 # The /api router (strip-api) must be part of the kustomization; the MCP
 # ingress owns /api/mail/v1 without stripping and must not expose /metrics.
 with open("deploy/k8s/kustomization.yaml", encoding="utf-8") as f:
     kustomization_resources = set(yaml.safe_load(f).get("resources") or [])
-for resource in ("api-host-prod.yaml", "ingress-legacy-redirect.yaml", "ingress-mcp-agtim.yaml"):
+for resource in ("api-host-prod.yaml", "ingress-legacy-redirect.yaml", "ingress-mcp-agtim.yaml", "ingress-mail-mcp.yaml"):
     if resource not in kustomization_resources:
         print(f"deploy/k8s/kustomization.yaml: {resource} must be a resource", file=sys.stderr)
         sys.exit(1)
