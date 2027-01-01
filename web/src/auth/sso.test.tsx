@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthProvider, useAuth } from './AuthContext';
+import { AuthProvider, LOGOUT_FAILED_MESSAGE, useAuth } from './AuthContext';
 import { AUTH_STORAGE_KEY, readStoredSession } from './session';
 import { hasSsoHint, SSO_HINT_COOKIE } from './sso';
 
@@ -13,10 +13,11 @@ function jsonResponse(body: unknown) {
 }
 
 function Probe() {
-  const { session, logout } = useAuth();
+  const { authPrompt, session, logout } = useAuth();
   return (
     <div>
       <span>{session ? session.user.email || session.user.userId : 'anonymous'}</span>
+      <span data-testid="prompt">{authPrompt}</span>
       <button type="button" onClick={logout}>
         sign out
       </button>
@@ -152,5 +153,57 @@ describe('web shared SSO session', () => {
         headers: expect.objectContaining({ Authorization: 'Bearer local-token' }),
       }),
     );
+  });
+
+  it('clears local state and reports failure when the server logout request fails', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(
+      AUTH_STORAGE_KEY,
+      JSON.stringify({
+        token: 'local-token',
+        user: { userId: '1001', email: 'local@example.com', displayName: 'Local' },
+      }),
+    );
+    document.cookie = `${SSO_HINT_COOKIE}=1; path=/`;
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      if (String(input) === '/c/auth/session') {
+        return jsonResponse({
+          code: 'OK',
+          message: 'ok',
+          data: { ...SHARED_AUTH, token: 'local-token', email: 'local@example.com' },
+        });
+      }
+      return new Response(
+        JSON.stringify({ code: 'FORBIDDEN', message: 'cross-origin logout is not allowed', data: null }),
+        { status: 403, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    vi.stubGlobal('fetch', fetcher);
+
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'sign out' }));
+
+    expect(screen.getByText('anonymous')).toBeInTheDocument();
+    expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('prompt')).toHaveTextContent(LOGOUT_FAILED_MESSAGE));
+    expect(fetcher).toHaveBeenCalledWith(
+      '/c/auth/logout',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ Authorization: 'Bearer local-token' }),
+      }),
+    );
+
+    // A stale shared cookie must not silently re-adopt the session after the
+    // user explicitly signed out.
+    window.dispatchEvent(new Event('focus'));
+    await waitFor(() =>
+      expect(fetcher.mock.calls.filter(([input]) => String(input) === '/c/auth/session')).toHaveLength(1),
+    );
+    expect(screen.getByText('anonymous')).toBeInTheDocument();
   });
 });

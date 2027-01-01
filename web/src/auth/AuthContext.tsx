@@ -66,6 +66,7 @@ export type OAuthLoginResult = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 export const KICKED_SESSION_MESSAGE = '账号已在其他设备登录，请重新登录';
+export const LOGOUT_FAILED_MESSAGE = '已清除本机登录状态，但服务端退出请求失败，请刷新页面后重试';
 
 type AuthFailureInput = {
   token?: string | null;
@@ -266,13 +267,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthPrompt('');
     setSession(null);
     // Revoke the browser session and clear the shared agtim.io cookies so the
-    // sibling origin signs out too. Best-effort: local logout already happened.
+    // sibling origin signs out too. Local logout already happened; if the
+    // revoke fails, surface it instead of silently pretending logout succeeded.
     void ssoApi
       .logout(token)
       .then(() => {
         suppressSsoSyncRef.current = false;
       })
-      .catch(() => undefined);
+      .catch(() => {
+        // Keep SSO sync suppressed until the next explicit sign-in so a
+        // still-valid shared cookie cannot silently log this tab back in.
+        setAuthPrompt(LOGOUT_FAILED_MESSAGE);
+      });
   }
 
   const handleAuthFailure = useCallback((input: AuthFailureInput = {}) => {
