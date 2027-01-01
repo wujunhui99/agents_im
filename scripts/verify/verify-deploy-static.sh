@@ -964,6 +964,11 @@ for path in ("mail-web/public/privacy.html", "mail-web/public/terms.html", "mail
     if "<script" in Path(path).read_text(encoding="utf-8"):
         print(f"{path}: legal pages must stay script-free", file=sys.stderr)
         sys.exit(1)
+mail_index = Path("mail-web/index.html").read_text(encoding="utf-8")
+for stale in ("1 per Agent", "paired Agents", "/api/mail/v1"):
+    if stale in mail_index:
+        print(f"mail-web/index.html: stale copy must be removed: {stale}", file=sys.stderr)
+        sys.exit(1)
 
 guides = [
     ("web/public/guides/connect-ai-agent-mcp.html", "https://agtim.io/guides/connect-ai-agent-mcp.html"),
