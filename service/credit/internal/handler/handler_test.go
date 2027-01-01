@@ -142,7 +142,7 @@ func TestBusinessJWTAllowsOwnOwner(t *testing.T) {
 	humanID := "hum_AAAAAAAAAAAAAAAAAAAAAA"
 
 	recorder, decoded := perform(t, handler.Balance(), http.MethodGet,
-		"/credit/balance?owner_type=user&owner_id="+humanID+"&currency=USD", "",
+		"/c/credit/balance?owner_type=user&owner_id="+humanID+"&currency=USD", "",
 		bearer(humanToken(t, humanID)))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
@@ -161,13 +161,13 @@ func TestBusinessJWTRejectsOtherOwnerAndOrg(t *testing.T) {
 	tokenHeaders := bearer(humanToken(t, humanID))
 
 	recorder, _ := perform(t, handler.Balance(), http.MethodGet,
-		"/credit/balance?owner_type=user&owner_id=hum_BBBBBBBBBBBBBBBBBBBBBB", "", tokenHeaders)
+		"/c/credit/balance?owner_type=user&owner_id=hum_BBBBBBBBBBBBBBBBBBBBBB", "", tokenHeaders)
 	if recorder.Code != http.StatusForbidden {
 		t.Fatalf("other owner status = %d, want 403", recorder.Code)
 	}
 
 	recorder, _ = perform(t, handler.Balance(), http.MethodGet,
-		"/credit/balance?owner_type=org&owner_id=org_BBBBBBBBBBBBBBBBBBBBBB", "", tokenHeaders)
+		"/c/credit/balance?owner_type=org&owner_id=org_BBBBBBBBBBBBBBBBBBBBBB", "", tokenHeaders)
 	if recorder.Code != http.StatusForbidden {
 		t.Fatalf("org status = %d, want 403", recorder.Code)
 	}
@@ -180,7 +180,7 @@ func TestAgentTokenSpendsOwnCreditAndCannotSpoofOperator(t *testing.T) {
 	headers["X-Operator-Id"] = "someone-else"
 
 	body := `{"owner_type":"agent","owner_id":"` + agentID + `","amount":"1","currency":"USD","biz_type":"mcp_call","biz_id":"call-1","reason":"tool"}`
-	recorder, _ := perform(t, handler.Spend(), http.MethodPost, "/credit/spend", body, headers)
+	recorder, _ := perform(t, handler.Spend(), http.MethodPost, "/c/credit/spend", body, headers)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -195,7 +195,7 @@ func TestAgentTokenSpendsOwnCreditAndCannotSpoofOperator(t *testing.T) {
 func TestMissingTokenIsUnauthorized(t *testing.T) {
 	handler, _ := newTestHandler(t)
 	recorder, _ := perform(t, handler.Balance(), http.MethodGet,
-		"/credit/balance?owner_type=user&owner_id=hum_AAAAAAAAAAAAAAAAAAAAAA", "", nil)
+		"/c/credit/balance?owner_type=user&owner_id=hum_AAAAAAAAAAAAAAAAAAAAAA", "", nil)
 	if recorder.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want 401", recorder.Code)
 	}
@@ -207,7 +207,7 @@ func TestInternalTokenAllowsOrgOwner(t *testing.T) {
 	headers := map[string]string{"X-Internal-Token": "internal-secret", "X-Operator-Id": "svc-billing"}
 
 	recorder, _ := perform(t, handler.Balance(), http.MethodGet,
-		"/credit/balance?owner_type=org&owner_id="+orgID, "", headers)
+		"/c/credit/balance?owner_type=org&owner_id="+orgID, "", headers)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -263,7 +263,7 @@ func TestInsufficientCreditMapsToConflict(t *testing.T) {
 	agentID := "agt_AAAAAAAAAAAAAAAAAAAAAA"
 	body := `{"owner_type":"agent","owner_id":"` + agentID + `","amount":"2","biz_type":"mcp_call","biz_id":"call-1"}`
 
-	recorder, decoded := perform(t, handler.Spend(), http.MethodPost, "/credit/spend", body, bearer(agentToken(t, agentID)))
+	recorder, decoded := perform(t, handler.Spend(), http.MethodPost, "/c/credit/spend", body, bearer(agentToken(t, agentID)))
 	if recorder.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409", recorder.Code)
 	}
@@ -279,7 +279,7 @@ func TestLedgerParsesCursorAndLimit(t *testing.T) {
 		CreatedAt: time.Date(2026, time.December, 5, 1, 2, 3, 0, time.UTC),
 		TxID:      "ctx_AAAAAAAAAAAAAAAAAAAAAA",
 	})
-	target := "/credit/ledger?owner_type=user&owner_id=" + humanID + "&limit=2&cursor=" + cursor
+	target := "/c/credit/ledger?owner_type=user&owner_id=" + humanID + "&limit=2&cursor=" + cursor
 
 	recorder, _ := perform(t, handler.Ledger(), http.MethodGet, target, "", bearer(humanToken(t, humanID)))
 	if recorder.Code != http.StatusOK {
@@ -290,7 +290,7 @@ func TestLedgerParsesCursorAndLimit(t *testing.T) {
 	}
 
 	recorder, _ = perform(t, handler.Ledger(), http.MethodGet,
-		"/credit/ledger?owner_type=user&owner_id="+humanID+"&cursor=not-a-cursor", "", bearer(humanToken(t, humanID)))
+		"/c/credit/ledger?owner_type=user&owner_id="+humanID+"&cursor=not-a-cursor", "", bearer(humanToken(t, humanID)))
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("invalid cursor status = %d, want 400", recorder.Code)
 	}
@@ -341,5 +341,36 @@ func TestAdminReconcileForwardsRequest(t *testing.T) {
 	}
 	if service.reconcileInput.OwnerType != "agent" || service.reconcileInput.OwnerID != "agt_AAAAAAAAAAAAAAAAAAAAAA" {
 		t.Fatalf("reconcile input = %+v", service.reconcileInput)
+	}
+}
+
+func TestCreditRoutesUsePublicCPrefix(t *testing.T) {
+	handler, _ := newTestHandler(t)
+	registered := make(map[string]bool)
+	for _, route := range creditRoutes(handler) {
+		registered[route.Method+" "+route.Path] = true
+	}
+	for _, want := range []string{
+		"GET /healthz",
+		"POST /admin/credit/grant",
+		"POST /admin/credit/revoke",
+		"POST /admin/credit/expire",
+		"POST /admin/credit/reconcile",
+		"POST /c/credit/spend",
+		"GET /c/credit/balance",
+		"GET /c/credit/ledger",
+	} {
+		if !registered[want] {
+			t.Errorf("missing credit route %s", want)
+		}
+	}
+	for _, legacy := range []string{
+		"POST /credit/spend",
+		"GET /credit/balance",
+		"GET /credit/ledger",
+	} {
+		if registered[legacy] {
+			t.Errorf("legacy unprefixed credit route still registered: %s", legacy)
+		}
 	}
 }

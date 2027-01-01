@@ -41,18 +41,25 @@ func NewHandler(service CreditService, auth *Authenticator) *Handler {
 	return &Handler{service: service, auth: auth}
 }
 
-// Register attaches all credit routes to the go-zero REST server.
-func Register(server *rest.Server, handler *Handler) {
-	server.AddRoutes([]rest.Route{
+// creditRoutes is the credit HTTP surface. Public business endpoints live under
+// /c/credit/* to match the gateway route table and the other domain services;
+// admin and health endpoints stay unprefixed for in-cluster callers.
+func creditRoutes(handler *Handler) []rest.Route {
+	return []rest.Route{
 		{Method: http.MethodGet, Path: "/healthz", Handler: handler.Healthz()},
 		{Method: http.MethodPost, Path: "/admin/credit/grant", Handler: handler.AdminGrant()},
 		{Method: http.MethodPost, Path: "/admin/credit/revoke", Handler: handler.AdminRevoke()},
 		{Method: http.MethodPost, Path: "/admin/credit/expire", Handler: handler.AdminForceExpire()},
 		{Method: http.MethodPost, Path: "/admin/credit/reconcile", Handler: handler.AdminReconcile()},
-		{Method: http.MethodPost, Path: "/credit/spend", Handler: handler.Spend()},
-		{Method: http.MethodGet, Path: "/credit/balance", Handler: handler.Balance()},
-		{Method: http.MethodGet, Path: "/credit/ledger", Handler: handler.Ledger()},
-	})
+		{Method: http.MethodPost, Path: "/c/credit/spend", Handler: handler.Spend()},
+		{Method: http.MethodGet, Path: "/c/credit/balance", Handler: handler.Balance()},
+		{Method: http.MethodGet, Path: "/c/credit/ledger", Handler: handler.Ledger()},
+	}
+}
+
+// Register attaches all credit routes to the go-zero REST server.
+func Register(server *rest.Server, handler *Handler) {
+	server.AddRoutes(creditRoutes(handler))
 }
 
 type grantRequest struct {
@@ -222,7 +229,7 @@ func (h *Handler) AdminReconcile() http.HandlerFunc {
 	})
 }
 
-// Spend implements POST /credit/spend.
+// Spend implements POST /c/credit/spend.
 func (h *Handler) Spend() http.HandlerFunc {
 	return h.auth.Business(func(w http.ResponseWriter, r *http.Request) {
 		var req spendRequest
@@ -252,7 +259,7 @@ func (h *Handler) Spend() http.HandlerFunc {
 	})
 }
 
-// Balance implements GET /credit/balance.
+// Balance implements GET /c/credit/balance.
 func (h *Handler) Balance() http.HandlerFunc {
 	return h.auth.Business(func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
@@ -273,7 +280,7 @@ func (h *Handler) Balance() http.HandlerFunc {
 	})
 }
 
-// Ledger implements GET /credit/ledger.
+// Ledger implements GET /c/credit/ledger.
 func (h *Handler) Ledger() http.HandlerFunc {
 	return h.auth.Business(func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()

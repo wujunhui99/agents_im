@@ -31,7 +31,7 @@ type balanceSnapshot struct {
 	expiresAt time.Time
 }
 
-// balanceCache is a process-local snapshot cache for GET /credit/balance.
+// balanceCache is a process-local snapshot cache for GET /c/credit/balance.
 //
 // It is intentionally not shared between pods (no Redis): the whole payload is
 // one indexed row read on the same PostgreSQL the service already depends on,

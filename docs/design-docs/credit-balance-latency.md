@@ -15,7 +15,7 @@
 - 不做长期不失效的缓存。
 
 本次排查只读生产/UAT 的外部 HTTP 与本地可复现环境，**没有 SSH、没有部署、没有写
-UAT 数据**。UAT 的 `GET /credit/balance` 没有可用测试账号 JWT，因此只能量到鉴权
+UAT 数据**。UAT 的 `GET /c/credit/balance` 没有可用测试账号 JWT，因此只能量到鉴权
 失败的 401 往返；DB 与服务内部耗时在本地同构环境（同一份迁移 + 同一份二进制）实测。
 
 ## 2. 实测数据
@@ -27,11 +27,11 @@ UAT 数据**。UAT 的 `GET /credit/balance` 没有可用测试账号 JWT，因�
 | 请求 | 耗时 | 说明 |
 | --- | --- | --- |
 | `GET /features` | 367.0 / 375.7 / 379.2 / 381.5 ms（4 次） | 纯 gateway 环境变量 handler，**无 DB** |
-| `GET /credit/balance`（无 token） | 407.3 ms | 401；只经过 ingress + credit 鉴权中间件，未进 DB |
+| `GET /c/credit/balance`（无 token） | 407.3 ms | 401；只经过 ingress + credit 鉴权中间件，未进 DB |
 | 冷启动 `curl` `/features`（含 DNS+TLS） | 1533 ms（首次）/ 760-960ms（后续） | 首次连接成本 |
 
 结论：外部单次请求 ≈ 370-400ms，几乎全是网络往返；`/features` 服务端没有可优化
-空间。前端旧实现先 `/features` 再 `/credit/balance`，**串行 ≈ 770ms 起步**（冷 TLS
+空间。前端旧实现先 `/features` 再 `/c/credit/balance`，**串行 ≈ 770ms 起步**（冷 TLS
 更高），这就是「加载中」的主要来源。
 
 ### 2.2 本地 credit 服务 + PostgreSQL（同一台 Mac，排除网络）
@@ -58,7 +58,7 @@ expiring grant、到期 grant 各一组。
 | 缓存未命中（无锁 SELECT） | 0.74 ms | 2.95 ms | 无 BEGIN/COMMIT、无行锁 |
 | 同账户 16 并发 × 20 次 | 0.35 ms | 4.88 ms | 墙钟 54.7ms（前 723ms），无锁竞争 |
 
-### 2.3 明细页 `GET /credit/ledger`
+### 2.3 明细页 `GET /c/credit/ledger`
 
 - 服务端 p50 **2.29ms**、p95 4.58ms，响应 5.7KB（20 条）；
 - `EXPLAIN (ANALYZE)`：命中 `credit_ledger_account_created_idx`，执行 **0.45ms**，
@@ -73,10 +73,10 @@ expiring grant、到期 grant 各一组。
 ### 2.4 根因
 
 1. **前端串行**：`CreditTopUpCard` 先等 `/features` 返回 `enabled`，再发
-   `/credit/balance`，把两个**互不依赖**的请求排成 2 个 RTT；
+   `/c/credit/balance`，把两个**互不依赖**的请求排成 2 个 RTT；
 2. **没有首屏快照**：即使数据在 1 个 RTT 后到达，首帧也只能渲染「加载中…」，
    没有任何可立即展示的上次值；
-3. **服务端读路径过重（次要）**：`GET /credit/balance` 为了懒过期，把一次单行读
+3. **服务端读路径过重（次要）**：`GET /c/credit/balance` 为了懒过期，把一次单行读
    包成事务 + `FOR UPDATE`，同账户并发读互相阻塞（16 并发 p50 30ms），并让
    Me/明细页两个并发读在同一行上排队；
 4. **DB 本身不慢**：单行读 ~0.7ms、ledger 索引分页 0.45ms，均不是用户可感知的量级。
@@ -85,7 +85,7 @@ expiring grant、到期 grant 各一组。
 
 ### 3.1 服务端：无锁读 + 2 秒余额快照
 
-- `GET /credit/balance` 先做一次无事务、无锁的单行 `SELECT`；只有
+- `GET /c/credit/balance` 先做一次无事务、无锁的单行 `SELECT`；只有
   `next_expiry_at <= now()` 才升级为原来的锁 + 懒过期 + 重读事务。语义不变：
   - 单行 SELECT 是原子的 MVCC 快照；
   - 读不再阻塞写、读与读不再互相阻塞；
@@ -103,7 +103,7 @@ expiring grant、到期 grant 各一组。
 ### 3.2 Web：并行 + 首屏快照 + 预取 + 骨架
 
 - `CreditTopUpCard`：
-  - `/features` 与 `/credit/balance` **并行**（`enabled === null` 时也发余额请求）；
+  - `/features` 与 `/c/credit/balance` **并行**（`enabled === null` 时也发余额请求）；
   - 上一帧的 feature flag 与余额快照从 `localStorage` 同步读取，**首帧直接显示上次
     余额**，随后后台 revalidate；刷新失败时保留快照，不退回错误态；
   - 卡片行 `pointerenter` / `focus` 触发 `prefetchCredit`（余额 + 明细第一页，30s
@@ -196,5 +196,5 @@ bash scripts/verify-static.sh
 
 本地复现注意：`service/credit` 的 SQL 使用不带 `credit.` 前缀的表名（与既有代码
 一致），本地 role 需要 `search_path` 包含 `credit`，否则 `/admin/credit/*` 与
-`/credit/balance` 会返回 500（`relation "credit_account" does not exist`）。生产/UAT
+`/c/credit/balance` 会返回 500（`relation "credit_account" does not exist`）。生产/UAT
 由 `CREDIT_DATABASE_URL` 的 role 设置负责；本次未改动这一点。
