@@ -110,6 +110,9 @@ export function MePage({
   const [moreOpen, setMoreOpen] = useState(true);
   const useNativeDateInput = useMediaQuery('(max-width: 767px)');
   const visibleProfile = { ...profile, avatar_url: avatarURL };
+  // OAuth 首登会把 provider 头像 URL 写入 avatar_url，但 avatar_media_id 仍为空：
+  // 用户并未在站内设置头像，加载失败时应静默回退默认头像，不提示“头像加载失败”。
+  const hasConfiguredAvatar = Boolean(profile.avatar_media_id?.trim());
   const fallbackCreditApi = useMemo(
     () => createCreditApi(createApiClient({ getToken: () => readStoredSession()?.token })),
     [],
@@ -219,6 +222,13 @@ export function MePage({
     setDraft((current) => ({ ...current, birth_date: normalizeBirthDateText(current.birth_date) }));
   }
 
+  function handleAvatarLoadError() {
+    if (!hasConfiguredAvatar) {
+      return;
+    }
+    setAvatarStatus(t('me.avatar.loadFailed'));
+  }
+
   return (
     <div className="page-stack me-page">
       <Card className="profile-card" variant="elevated">
@@ -229,7 +239,7 @@ export function MePage({
             size="large"
             src={visibleProfile.avatar_url}
             alt={t('common.avatarAlt', { name: profileDisplayName(visibleProfile) })}
-            onImageError={() => setAvatarStatus(t('me.avatar.loadFailed'))}
+            onImageError={handleAvatarLoadError}
           />
           <label className={`avatar-upload-control${isUploadingAvatar ? ' is-disabled' : ''}`}>
             <span>{isUploadingAvatar ? t('me.avatar.uploading') : t('me.avatar.change')}</span>
