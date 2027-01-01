@@ -87,8 +87,39 @@ export function AuthProvider({
     [t],
   );
 
+  const adoptSession = useCallback(
+    (next: MailSession, options: { navigateHome?: boolean } = {}) => {
+      suppressSsoSyncRef.current = false;
+      writeStoredSession(next);
+      sessionRef.current = next;
+      setSession(next);
+      setNotice(null);
+      if (options.navigateHome && window.location.pathname !== '/') {
+        navigate('/', { replace: true });
+      }
+    },
+    [navigate],
+  );
+
+  // Assigned once syncSharedSession is defined below. Auth failures call it to
+  // adopt a newer shared SSO cookie before giving up on the local session.
+  const syncSharedSessionRef = useRef<() => Promise<void>>(async () => {});
+
   const onAuthFailure = useCallback(
-    (_error: ApiError) => {
+    (_error: ApiError, failedToken: string | null) => {
+      const current = sessionRef.current;
+      if (!current) {
+        return;
+      }
+      // A request sent with an older token must not clear a newer session that
+      // was just adopted from the shared SSO cookie.
+      if (failedToken && current.token !== failedToken) {
+        return;
+      }
+      if (hasSsoHint()) {
+        void syncSharedSessionRef.current();
+        return;
+      }
       expireSession(t('auth.notice.invalid'));
     },
     [expireSession, t],
@@ -149,20 +180,6 @@ export function AuthProvider({
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  const adoptSession = useCallback(
-    (next: MailSession, options: { navigateHome?: boolean } = {}) => {
-      suppressSsoSyncRef.current = false;
-      writeStoredSession(next);
-      sessionRef.current = next;
-      setSession(next);
-      setNotice(null);
-      if (options.navigateHome && window.location.pathname !== '/') {
-        navigate('/', { replace: true });
-      }
-    },
-    [navigate],
-  );
-
   // Shared SSO: adopt a session created on agtim.io (or a re-login there) from
   // the HttpOnly agtim.io cookie; clear the local session when that cookie's
   // marker disappears after a logout on the sibling origin.
@@ -209,6 +226,7 @@ export function AuthProvider({
       setNotice(t('auth.notice.signedOut'));
     }
   }, [adoptSession, api, t]);
+  syncSharedSessionRef.current = syncSharedSession;
 
   useEffect(() => {
     void syncSharedSession();

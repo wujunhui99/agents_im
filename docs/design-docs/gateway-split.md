@@ -31,6 +31,7 @@
 - 现有全部 HTTP 路由：`auth` / `user` / `friends` / `groups` / `messages` /
   `conversations` / `media` / `admin` / `api/*` / `healthz` / `readyz` / `metrics`；
 - JWT 中间件、jti 活跃会话校验（含进程内正向缓存）、CORS / 路由限流 / 错误映射；
+- 网关自身产生的错误（鉴权、角色、限流、超时）统一经 `response.GoZeroErrorHandlerCtx` 输出 `{code,message,data}` JSON envelope 和对应 HTTP 状态（鉴权失败为 401），不得回退到 go-zero 默认的 400 `text/plain`；
 - 配置驱动路由表 `routes.yaml`（ConfigMap `agents-im-routes` 挂载 + fsnotify 热加载）；
 - 下游 RPC 客户端（identity/social/msg/admin/resource）；
 - **不**持有 WS 连接、presence 或 push gRPC server。

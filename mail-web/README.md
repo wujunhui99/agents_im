@@ -72,7 +72,7 @@ Agent 令牌（`typ=agent`）继续支持 Agent REST API 与 `https://agtim.io/m
 ## 认证与安全
 
 - 登录态仍缓存在独立 key `agents_im.mail.auth.v1`（不写 `agents_im.auth.v1`），但浏览器登录态与 agtim.io 共享：后端写入 `.agtim.io` HttpOnly `agents_im_session` Cookie 和非敏感标记 Cookie `agents_im_sso`，mail-web 在加载/focus/可见性/30 秒内通过 `GET /api/auth/session` 采纳共享会话，在标记消失时清理本地会话。
-- 退出登录会清本地并 `POST /api/auth/logout` 吊销服务端会话、清理共享 Cookie，agtim.io 随之退出；401 或本地过期时间到达时自动清空登录态并回到登录画面。API 请求仍只使用人类登录 Bearer token。
+- 退出登录会清本地并 `POST /api/auth/logout` 吊销服务端会话、清理共享 Cookie，agtim.io 随之退出；本地过期时间到达时自动清空登录态并回到登录画面。API 返回 401 时会忽略旧 token 的迟到响应，存在 `agents_im_sso` 时先通过 `GET /c/auth/session` 采纳共享会话，共享 Cookie 也失效才清空登录态。API 请求仍只使用人类登录 Bearer token。
 - AuthResponse 请求带 `device: "web"`，与主站 OAuth 会话槽一致；登录页提供邮箱验证码、Google、GitHub，以及跳转 `agtim.io/login?return_to=...` 的 Passkey 共享登录，不再提供密码登录/注册/重置 UI 或调用密码接口。
 - 领取邮箱只提交 `{prefix, domain}`；创建订单只提交 `{quantity, provider}`，金额/买家/归属均由后端根据登录态决定。
 - 邮箱与 Owner 路由均为人类账号作用域（`/c/mailbox/summary`、`/c/mailbox/mailboxes`、`/c/mailbox/orders` 等），前端不传也不信任 Agent、账号或配额 ID。
