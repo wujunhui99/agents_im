@@ -32,6 +32,8 @@
   `conversations` / `media` / `admin` / `api/*` / `healthz` / `readyz` / `metrics`；
 - JWT 中间件、jti 活跃会话校验（含进程内正向缓存）、CORS / 路由限流 / 错误映射；
 - 网关自身产生的错误（鉴权、角色、限流、超时）统一经 `response.GoZeroErrorHandlerCtx` 输出 `{code,message,data}` JSON envelope 和对应 HTTP 状态（鉴权失败为 401），不得回退到 go-zero 默认的 400 `text/plain`；
+- 路由表未匹配返回 JSON envelope：404 `NOT_FOUND`，方法不匹配返回 405 `METHOD_NOT_ALLOWED` 并保留 `Allow` 头；未显式配置 `OPTIONS` 路由时沿用方法不匹配语义；
+- 请求解析/校验失败（非法 JSON、字段类型错误、缺少必填字段）由 `response.GoZeroErrorHandlerCtx` 归类为 400 `INVALID_ARGUMENT`，真实内部错误仍为 500 `INTERNAL`；
 - 配置驱动路由表 `routes.yaml`（ConfigMap `agents-im-routes` 挂载 + fsnotify 热加载）；
 - 下游 RPC 客户端（identity/social/msg/admin/resource）；
 - **不**持有 WS 连接、presence 或 push gRPC server。
@@ -39,6 +41,7 @@
 ### `service/msg-gateway`（实时网关，有状态，单实例）
 
 - `GET /ws` 握手、JWT 鉴权（Bearer 或按配置允许的 query token）、Origin 精确匹配；
+- 握手阶段拒绝（配置错误/后端未就绪 503 `SERVICE_UNAVAILABLE`、鉴权失败 401 `UNAUTHENTICATED`）在升级前返回 `{code,message,data}` JSON envelope；
 - 连接注册表、presence 心跳 / TTL、内部下行与 presence HTTP 路由：
   - `/internal/delivery/conversation`
   - `/internal/presence/user`

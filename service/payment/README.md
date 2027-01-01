@@ -135,6 +135,13 @@ endpoint), never a fake success.
 - `GET /api/payments/alipay/pay/{id}`, `GET /payment/success`
 - Also accepted with the `/payment-api` prefix.
 
+`GET /api/payments/alipay/pay/{id}`, `GET /c/payment/alipay/pay/{topup_id}` and
+`GET /payment/success` are browser-facing navigation pages: failures render a
+minimal HTML error page with the correct HTTP status (404 not found, 503
+provider/service unavailable) instead of bare `text/plain`. JSON top-up APIs
+keep their JSON error bodies, and the Alipay webhook keeps its plain-text
+`success`/`fail` HTTP 200 response contract.
+
 ### New gateway payment paths (`proxy.payment` in `deploy/k8s/routes.yaml`)
 
 These are aliases over the same module handlers (legacy paths above stay

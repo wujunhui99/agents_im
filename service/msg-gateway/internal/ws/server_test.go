@@ -91,6 +91,7 @@ func TestWebSocketQueryTokenAuthIsDisabledByDefault(t *testing.T) {
 	if responseStatus(resp) != http.StatusUnauthorized {
 		t.Fatalf("query-token default status = %v, want 401", responseStatus(resp))
 	}
+	assertHandshakeErrorEnvelope(t, resp, http.StatusUnauthorized, "UNAUTHENTICATED")
 }
 
 func TestWebSocketQueryTokenAuthCanBeEnabled(t *testing.T) {
@@ -138,12 +139,39 @@ func TestWebSocketHandshakeRejectsInactiveSessionToken(t *testing.T) {
 	if responseStatus(inactiveResp) != http.StatusUnauthorized {
 		t.Fatalf("inactive-session status = %v, want 401", responseStatus(inactiveResp))
 	}
+	assertHandshakeErrorEnvelope(t, inactiveResp, http.StatusUnauthorized, "UNAUTHENTICATED")
 
 	activeConn, activeResp, err := websocket.DefaultDialer.Dial(testWSURL(server.URL, ""), bearerHeader(activeToken))
 	if err != nil {
 		t.Fatalf("active-session websocket dial: status=%v err=%v", responseStatus(activeResp), err)
 	}
 	_ = activeConn.Close()
+}
+
+func TestWebSocketHandshakeConfigErrorReturnsJSONEnvelope(t *testing.T) {
+	_, server, cleanup := newWSTestServer(t, WithGatewayWSConfig(gwconfig.GatewayWSConfig{
+		AllowedOrigins:            []string{"*"},
+		CommandRateLimitPerSecond: 100,
+		CommandRateLimitBurst:     100,
+	}))
+	defer cleanup()
+
+	_, resp, err := websocket.DefaultDialer.Dial(testWSURL(server.URL, ""), authHeader(t, "usr_ws_config_error"))
+	if err == nil {
+		t.Fatal("websocket dial succeeded with invalid gateway config")
+	}
+	assertHandshakeErrorEnvelope(t, resp, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
+}
+
+func TestWebSocketHandshakeNilBackendReturnsJSONEnvelope(t *testing.T) {
+	server := httptest.NewServer(NewServer(testAuthConfig(), nil))
+	defer server.Close()
+
+	_, resp, err := websocket.DefaultDialer.Dial(testWSURL(server.URL, ""), authHeader(t, "usr_ws_no_backend"))
+	if err == nil {
+		t.Fatal("websocket dial succeeded without a message backend")
+	}
+	assertHandshakeErrorEnvelope(t, resp, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
 }
 
 func TestWebSocketPingLoopSendsPingFrames(t *testing.T) {
@@ -608,6 +636,37 @@ func responseStatus(resp *http.Response) int {
 		return 0
 	}
 	return resp.StatusCode
+}
+
+func assertHandshakeErrorEnvelope(t *testing.T, resp *http.Response, wantStatus int, wantCode string) {
+	t.Helper()
+	if resp == nil {
+		t.Fatalf("handshake response is nil, want status %d code %s", wantStatus, wantCode)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != wantStatus {
+		t.Fatalf("handshake status = %d, want %d", resp.StatusCode, wantStatus)
+	}
+	if contentType := resp.Header.Get("Content-Type"); !strings.HasPrefix(contentType, "application/json") {
+		t.Fatalf("handshake Content-Type = %q, want application/json", contentType)
+	}
+	var envelope struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+		Data    any    `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
+		t.Fatalf("decode handshake error envelope: %v", err)
+	}
+	if envelope.Code != wantCode {
+		t.Fatalf("handshake code = %q, want %q", envelope.Code, wantCode)
+	}
+	if strings.TrimSpace(envelope.Message) == "" {
+		t.Fatalf("handshake error message is empty")
+	}
+	if envelope.Data != nil {
+		t.Fatalf("handshake error data = %v, want null", envelope.Data)
+	}
 }
 
 type recordingDeliveryDispatcher struct {

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 type apiRepo struct {
 	topups map[string]*store.Topup
 	events map[string]string
+	getErr error
 }
 
 func newAPIRepo() *apiRepo {
@@ -34,6 +36,9 @@ func (m *apiRepo) InsertTopup(_ context.Context, t *store.Topup) error {
 	return nil
 }
 func (m *apiRepo) GetTopup(_ context.Context, id string) (*store.Topup, error) {
+	if m.getErr != nil {
+		return nil, m.getErr
+	}
 	t, ok := m.topups[id]
 	if !ok {
 		return nil, &store.ErrNotFound{ID: id}
@@ -110,6 +115,23 @@ type apiHarness struct {
 }
 
 func newAPIHarness(t *testing.T) *apiHarness {
+	return newAPIHarnessWithProviders(t, nil, provider.NameCreem, provider.NameWaffo, provider.NameAlipay)
+}
+
+type apiFormProvider struct {
+	*apiProvider
+	form string
+	err  error
+}
+
+func (p *apiFormProvider) BuildTopupPaymentForm(provider.CheckoutInput) (string, error) {
+	if p.err != nil {
+		return "", p.err
+	}
+	return p.form, nil
+}
+
+func newAPIHarnessWithProviders(t *testing.T, overrides map[provider.Name]provider.Provider, names ...provider.Name) *apiHarness {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "provider"), []byte("creem"), 0o600); err != nil {
@@ -121,7 +143,21 @@ func newAPIHarness(t *testing.T) *apiHarness {
 	creem := &apiProvider{name: provider.NameCreem, currency: "USD"}
 	alipay := &apiProvider{name: provider.NameAlipay, currency: "CNY"}
 	waffo := &apiProvider{name: provider.NameWaffo, currency: "USD"}
-	router := provider.NewRouter(map[provider.Name]provider.Provider{provider.NameCreem: creem, provider.NameWaffo: waffo, provider.NameAlipay: alipay}, dir, "", provider.NameWaffo)
+	allProviders := map[provider.Name]provider.Provider{
+		provider.NameCreem:  creem,
+		provider.NameWaffo:  waffo,
+		provider.NameAlipay: alipay,
+	}
+	for name, p := range overrides {
+		allProviders[name] = p
+	}
+	selectedProviders := map[provider.Name]provider.Provider{}
+	for _, name := range names {
+		if p, ok := allProviders[name]; ok {
+			selectedProviders[name] = p
+		}
+	}
+	router := provider.NewRouter(selectedProviders, dir, "", provider.NameWaffo)
 	rate, _ := money.ParseRate("6.70")
 	repo := newAPIRepo()
 	credit := &apiCredit{}
@@ -257,5 +293,140 @@ func TestTopupReadyzReflectsDatabaseAndProvider(t *testing.T) {
 	rec := h.do(t, http.MethodGet, "/payment-api/readyz", "", nil)
 	if rec.Code != http.StatusServiceUnavailable || !bytes.Contains(rec.Body.Bytes(), []byte(`"not_ready"`)) {
 		t.Fatalf("unwired readiness = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAlipayPayPageErrorsRenderEscapedHTML(t *testing.T) {
+	h := newAPIHarness(t)
+	h.repo.topups["topup_alipay_pending"] = &store.Topup{
+		ID: "topup_alipay_pending", Kind: store.KindTopup, Provider: "alipay", Status: store.StatusPending,
+		BuyerIdentity: "hum_1", AmountUSD: "1.00", CreditAmount: 200, Environment: "uat",
+	}
+	h.repo.topups["topup_alipay_done"] = &store.Topup{
+		ID: "topup_alipay_done", Kind: store.KindTopup, Provider: "alipay", Status: store.StatusCompleted,
+		BuyerIdentity: "hum_1", AmountUSD: "1.00", CreditAmount: 200, Environment: "uat",
+	}
+	h.repo.topups["topup_creem"] = &store.Topup{
+		ID: "topup_creem", Kind: store.KindTopup, Provider: "creem", Status: store.StatusPending,
+		BuyerIdentity: "hum_1", AmountUSD: "1.00", CreditAmount: 200, Environment: "uat",
+	}
+
+	cases := []struct {
+		name        string
+		path        string
+		wantStatus  int
+		wantMessage string
+	}{
+		{
+			name:        "missing topup legacy path",
+			path:        "/payment-api/api/payments/alipay/pay/missing",
+			wantStatus:  http.StatusNotFound,
+			wantMessage: "payment not found",
+		},
+		{
+			name:        "missing topup new path",
+			path:        "/payment-api/c/payment/alipay/pay/missing",
+			wantStatus:  http.StatusNotFound,
+			wantMessage: "payment not found",
+		},
+		{
+			name:        "non-alipay topup",
+			path:        "/payment-api/api/payments/alipay/pay/topup_creem",
+			wantStatus:  http.StatusNotFound,
+			wantMessage: "payment not found",
+		},
+		{
+			name:        "provider cannot render form",
+			path:        "/payment-api/api/payments/alipay/pay/topup_alipay_pending",
+			wantStatus:  http.StatusServiceUnavailable,
+			wantMessage: "Alipay provider cannot render a payment form",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := h.do(t, http.MethodGet, tc.path, "", nil)
+			assertPaymentErrorPage(t, rec, tc.wantStatus, tc.wantMessage)
+		})
+	}
+
+	rec := h.do(t, http.MethodGet, "/payment-api/api/payments/alipay/pay/topup_alipay_done", "", nil)
+	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") ||
+		!strings.Contains(rec.Body.String(), "Payment complete") {
+		t.Fatalf("completed topup page = %d %q %s", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
+	}
+}
+
+func TestAlipayPayPageProviderUnavailableRendersHTML(t *testing.T) {
+	h := newAPIHarnessWithProviders(t, nil, provider.NameCreem, provider.NameWaffo)
+	h.repo.topups["topup_alipay_1"] = &store.Topup{
+		ID: "topup_alipay_1", Kind: store.KindTopup, Provider: "alipay", Status: store.StatusPending,
+		BuyerIdentity: "hum_1", AmountUSD: "1.00", CreditAmount: 200, Environment: "uat",
+	}
+	rec := h.do(t, http.MethodGet, "/payment-api/api/payments/alipay/pay/topup_alipay_1", "", nil)
+	assertPaymentErrorPage(t, rec, http.StatusServiceUnavailable, "Alipay provider unavailable")
+}
+
+func TestAlipayPayPageFormBuildFailureAndSuccess(t *testing.T) {
+	base := &apiProvider{name: provider.NameAlipay, currency: "CNY"}
+	formProvider := &apiFormProvider{apiProvider: base, form: "<!doctype html><html><body>alipay form</body></html>"}
+	h := newAPIHarnessWithProviders(t, map[provider.Name]provider.Provider{provider.NameAlipay: formProvider}, provider.NameCreem, provider.NameWaffo, provider.NameAlipay)
+	h.repo.topups["topup_alipay_1"] = &store.Topup{
+		ID: "topup_alipay_1", Kind: store.KindTopup, Provider: "alipay", Status: store.StatusPending,
+		BuyerIdentity: "hum_1", AmountUSD: "1.00", CreditAmount: 200, Environment: "uat",
+	}
+
+	rec := h.do(t, http.MethodGet, "/payment-api/api/payments/alipay/pay/topup_alipay_1", "", nil)
+	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") ||
+		rec.Header().Get("Cache-Control") != "no-store" || !strings.Contains(rec.Body.String(), "alipay form") {
+		t.Fatalf("alipay form page = %d %q cache=%q body=%s", rec.Code, rec.Header().Get("Content-Type"), rec.Header().Get("Cache-Control"), rec.Body.String())
+	}
+
+	formProvider.err = errors.New("signing key failure")
+	rec = h.do(t, http.MethodGet, "/payment-api/api/payments/alipay/pay/topup_alipay_1", "", nil)
+	assertPaymentErrorPage(t, rec, http.StatusServiceUnavailable, "Alipay payment is unavailable")
+	if strings.Contains(rec.Body.String(), "signing key failure") {
+		t.Fatalf("internal build error leaked to browser: %s", rec.Body.String())
+	}
+}
+
+func TestAlipayPayPageStoreFailureReturns503HTML(t *testing.T) {
+	h := newAPIHarness(t)
+	h.repo.getErr = errors.New("postgres unavailable")
+	rec := h.do(t, http.MethodGet, "/payment-api/api/payments/alipay/pay/any", "", nil)
+	assertPaymentErrorPage(t, rec, http.StatusServiceUnavailable, "payment service is unavailable")
+	if strings.Contains(rec.Body.String(), "postgres") {
+		t.Fatalf("store error leaked to browser: %s", rec.Body.String())
+	}
+}
+
+func TestWritePaymentErrorPageEscapesMessage(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writePaymentErrorPage(rec, http.StatusBadRequest, `<script>alert("x")</script>`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+	if rec.Header().Get("Content-Type") != "text/html; charset=utf-8" {
+		t.Fatalf("Content-Type = %q", rec.Header().Get("Content-Type"))
+	}
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("Cache-Control = %q", rec.Header().Get("Cache-Control"))
+	}
+	body := rec.Body.String()
+	if strings.Contains(body, "<script>") || !strings.Contains(body, "&lt;script&gt;") {
+		t.Fatalf("error message not escaped: %s", body)
+	}
+}
+
+func assertPaymentErrorPage(t *testing.T, rec *httptest.ResponseRecorder, wantStatus int, wantMessage string) {
+	t.Helper()
+	if rec.Code != wantStatus {
+		t.Fatalf("status = %d, want %d; body=%s", rec.Code, wantStatus, rec.Body.String())
+	}
+	if contentType := rec.Header().Get("Content-Type"); !strings.HasPrefix(contentType, "text/html") {
+		t.Fatalf("Content-Type = %q, want text/html", contentType)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "<!doctype html>") || !strings.Contains(body, "<p>"+wantMessage+"</p>") {
+		t.Fatalf("body = %s, want minimal HTML containing %q", body, wantMessage)
 	}
 }

@@ -6,8 +6,12 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/wujunhui99/agents_im/pkg/apperror"
+	"github.com/wujunhui99/agents_im/pkg/response"
 	"github.com/zeromicro/go-zero/rest/pathvar"
 )
+
+const codeMethodNotAllowed = "METHOD_NOT_ALLOWED"
 
 // Middleware is the subset of go-zero rest.Middleware the gateway injects
 // (JWT + active jti session validation).
@@ -91,10 +95,10 @@ func (t *Table) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if route == nil {
 		if len(allowed) > 0 {
 			w.Header().Set("Allow", strings.Join(allowed, ", "))
-			http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+			response.WriteJSON(w, http.StatusMethodNotAllowed, codeMethodNotAllowed, "method not allowed", nil)
 			return
 		}
-		http.NotFound(w, r)
+		response.WriteJSON(w, http.StatusNotFound, string(apperror.CodeNotFound), "route not found", nil)
 		return
 	}
 	if len(params) > 0 {

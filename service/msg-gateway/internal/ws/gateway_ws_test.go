@@ -68,6 +68,7 @@ func TestWebSocketGatewayRejectsMissingAndInvalidToken(t *testing.T) {
 	if missingResp == nil || missingResp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("missing token status = %v, want 401", responseStatus(missingResp))
 	}
+	assertHandshakeErrorEnvelope(t, missingResp, http.StatusUnauthorized, "UNAUTHENTICATED")
 
 	header := http.Header{}
 	header.Set("Authorization", "Bearer invalid-token")
@@ -78,6 +79,7 @@ func TestWebSocketGatewayRejectsMissingAndInvalidToken(t *testing.T) {
 	if invalidResp == nil || invalidResp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("invalid token status = %v, want 401", responseStatus(invalidResp))
 	}
+	assertHandshakeErrorEnvelope(t, invalidResp, http.StatusUnauthorized, "UNAUTHENTICATED")
 }
 
 func TestWebSocketGatewayAcceptsValidTokenFromHeaderAndConfiguredQuery(t *testing.T) {

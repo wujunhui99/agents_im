@@ -29,6 +29,7 @@ This document is the MVP frontend handoff for the Go backend. It describes the f
 ```
 
 - Common REST error codes are `INVALID_ARGUMENT`, `UNAUTHENTICATED`, `NOT_FOUND`, `ALREADY_EXISTS`, and `INTERNAL`.
+- Malformed JSON, wrong field types and missing required fields return HTTP 400 with code `INVALID_ARGUMENT`; routes that match no path return 404 `NOT_FOUND`, and unsupported methods return 405 `METHOD_NOT_ALLOWED` with the same envelope.
 - REST field names are snake_case for account/social services and camelCase for message payloads. Frontend adapters should preserve the field names shown below.
 - Example passwords and tokens are redacted. Do not commit real credentials.
 - Account is the identity/profile domain. V0 public fields named `user_id` are account id aliases and are intentionally preserved for frontend compatibility.
