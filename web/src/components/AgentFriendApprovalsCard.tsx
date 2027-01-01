@@ -11,6 +11,7 @@ import { useI18n } from '../i18n';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
 import { ErrorState } from './ui/ErrorState';
+import { Modal } from './ui/Modal';
 
 type AgentFriendApprovalsCardProps = {
   api?: AgentApprovalsApi;
@@ -34,6 +35,7 @@ export function AgentFriendApprovalsCard({ api }: AgentFriendApprovalsCardProps)
   const [message, setMessage] = useState('');
   const [busyKey, setBusyKey] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  const [detailKey, setDetailKey] = useState<string | null>(null);
 
   useEffect(() => {
     if (!hasToken) {
@@ -71,6 +73,10 @@ export function AgentFriendApprovalsCard({ api }: AgentFriendApprovalsCardProps)
     return null;
   }
 
+  function displayName(value: string | undefined) {
+    return value?.trim() || t('me.approvals.unnamedAgent');
+  }
+
   async function decide(request: AgentFriendRequest, approve: boolean) {
     const key = requestKeys(request);
     setBusyKey(key);
@@ -83,6 +89,7 @@ export function AgentFriendApprovalsCard({ api }: AgentFriendApprovalsCardProps)
         await effectiveApi.rejectAgentFriendRequest(request.target_agent_id, request.requester_agent_id);
       }
       setRequests((current) => current.filter((item) => requestKeys(item) !== key));
+      setDetailKey((current) => (current === key ? null : current));
       setMessage(t(approve ? 'me.approvals.approved' : 'me.approvals.rejected'));
     } catch (caughtError) {
       setError(translateError(caughtError, 'me.approvals.actionFailed'));
@@ -90,6 +97,10 @@ export function AgentFriendApprovalsCard({ api }: AgentFriendApprovalsCardProps)
       setBusyKey('');
     }
   }
+
+  const detailRequest = detailKey
+    ? requests.find((item) => requestKeys(item) === detailKey) ?? null
+    : null;
 
   return (
     <Card className="agent-approvals-card me-card" variant="elevated" ariaLabel={t('me.approvals.title')}>
@@ -118,18 +129,25 @@ export function AgentFriendApprovalsCard({ api }: AgentFriendApprovalsCardProps)
       ) : (
         <ul className="agent-approvals-list" aria-label={t('me.approvals.listAria')}>
           {requests.map((request) => {
-            const requester = request.requester_display_name?.trim() || request.requester_agent_id;
-            const target = request.target_display_name?.trim() || request.target_agent_id;
+            const requester = displayName(request.requester_display_name);
+            const target = displayName(request.target_display_name);
             const key = requestKeys(request);
             const busy = busyKey === key;
             return (
               <li className="agent-approvals-item" key={key}>
                 <div className="agent-approvals-copy">
                   <strong>{t('me.approvals.requestLine', { requester, target })}</strong>
-                  <code>{request.requester_agent_id}</code>
                   {request.requester_description ? <p>{request.requester_description}</p> : null}
                 </div>
                 <div className="agent-approvals-actions">
+                  <Button
+                    variant="text"
+                    size="small"
+                    aria-label={t('me.approvals.detailsAria', { requester, target })}
+                    onClick={() => setDetailKey(key)}
+                  >
+                    {t('common.action.details')}
+                  </Button>
                   <Button
                     variant="tonal"
                     size="small"
@@ -165,6 +183,30 @@ export function AgentFriendApprovalsCard({ api }: AgentFriendApprovalsCardProps)
           {message}
         </p>
       ) : null}
+
+      <Modal
+        open={Boolean(detailRequest)}
+        title={t('me.approvals.detailTitle')}
+        closeLabel={t('common.action.close')}
+        onClose={() => setDetailKey(null)}
+      >
+        {detailRequest ? (
+          <dl className="entity-detail">
+            <div className="entity-detail-row">
+              <dt>{t('me.approvals.detail.requester')}</dt>
+              <dd>
+                <code>{detailRequest.requester_agent_id}</code>
+              </dd>
+            </div>
+            <div className="entity-detail-row">
+              <dt>{t('me.approvals.detail.target')}</dt>
+              <dd>
+                <code>{detailRequest.target_agent_id}</code>
+              </dd>
+            </div>
+          </dl>
+        ) : null}
+      </Modal>
     </Card>
   );
 }

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
@@ -36,6 +36,7 @@ function renderCard(api: MyAgentsApi) {
 
 describe('MyAgentsCard', () => {
   it('lists owned agents, capabilities and quota usage', async () => {
+    const user = userEvent.setup();
     const api: MyAgentsApi = {
       listMyAgents: vi.fn(async () => response),
       renameAgent: vi.fn(),
@@ -46,12 +47,18 @@ describe('MyAgentsCard', () => {
     expect(screen.getByRole('region', { name: '我的 Agents' })).toBeInTheDocument();
     expect(await screen.findByText('DeepSeek Code')).toBeInTheDocument();
     expect(screen.getByText('Codex CLI')).toBeInTheDocument();
-    expect(screen.getByText('agt_AAAAAAAAAAAAAAAAAAAAAA')).toBeInTheDocument();
+    expect(screen.queryByText('agt_AAAAAAAAAAAAAAAAAAAAAA')).not.toBeInTheDocument();
+    expect(screen.queryByText('agt_BBBBBBBBBBBBBBBBBBBBBB')).not.toBeInTheDocument();
     expect(screen.getByText('已使用 2/3')).toBeInTheDocument();
     const progress = screen.getByRole('progressbar', { name: '已拥有的 Agent 配额使用情况' });
     expect(progress).toHaveAttribute('aria-valuenow', '2');
     expect(progress).toHaveAttribute('aria-valuemax', '3');
     expect(screen.getByRole('list', { name: 'DeepSeek Code 的能力' })).toHaveTextContent('code');
+
+    await user.click(screen.getByRole('button', { name: '查看 DeepSeek Code 的详情' }));
+    const dialog = await screen.findByRole('dialog', { name: 'DeepSeek Code 的详情' });
+    expect(within(dialog).getByText('agt_AAAAAAAAAAAAAAAAAAAAAA')).toBeInTheDocument();
+    expect(within(dialog).getByText('邮箱未设置')).toBeInTheDocument();
   });
 
   it('shows an error state with retry when loading fails', async () => {

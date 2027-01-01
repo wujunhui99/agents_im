@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Building2, Copy, LogIn, LogOut, Plus, RefreshCw, UserPlus, UsersRound } from 'lucide-react';
+import { Building2, Copy, Info, LogIn, LogOut, Plus, RefreshCw, UserPlus, UsersRound } from 'lucide-react';
 import {
   createOrganizationsApi,
   type Organization,
@@ -11,6 +11,7 @@ import {
 import { Avatar } from '../components/ui/Avatar';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { Modal } from '../components/ui/Modal';
 import { TextField } from '../components/ui/TextField';
 import { useI18n } from '../i18n';
 
@@ -34,8 +35,18 @@ function shortOrgId(orgId: string) {
   return trimmed.length > 8 ? trimmed.slice(-8) : trimmed;
 }
 
-function memberName(member: OrganizationMember): string {
-  return member.display_name?.trim() || member.name?.trim() || member.account_id;
+function memberName(
+  member: OrganizationMember,
+  t: (key: string, vars?: Record<string, string | number>) => string,
+): string {
+  return member.display_name?.trim() || member.name?.trim() || t('organizations.member.unnamed');
+}
+
+function agentName(
+  agent: OrganizationAgent,
+  t: (key: string, vars?: Record<string, string | number>) => string,
+): string {
+  return agent.display_name?.trim() || agent.name?.trim() || t('organizations.agents.unnamed');
 }
 
 function memberKindLabel(
@@ -75,6 +86,8 @@ export function OrganizationsPage({ api = createOrganizationsApi(), context, onS
   const [agentStatus, setAgentStatus] = useState('');
   const [directoryStatus, setDirectoryStatus] = useState('');
   const [policySaving, setPolicySaving] = useState(false);
+  const [detailAgentId, setDetailAgentId] = useState<string | null>(null);
+  const [detailMemberId, setDetailMemberId] = useState<string | null>(null);
 
   const loadOrganizations = useCallback(async () => {
     setListStatus(t('organizations.list.loading'));
@@ -146,6 +159,8 @@ export function OrganizationsPage({ api = createOrganizationsApi(), context, onS
   const openOrganization = useCallback(
     async (orgId: string) => {
       setActionMessage('');
+      setDetailAgentId(null);
+      setDetailMemberId(null);
       try {
         const detail = await organizationsApi.getOrganization(orgId);
         setSelected(detail);
@@ -266,7 +281,7 @@ export function OrganizationsPage({ api = createOrganizationsApi(), context, onS
       setActionMessage(
         result.already_member
           ? t('organizations.member.alreadyMember')
-          : t('organizations.member.added', { id: result.member.account_id }),
+          : t('organizations.member.added', { name: memberName(result.member, t) }),
       );
       await loadMembers(selected.org_id, 0);
       const refreshed = await organizationsApi.getOrganization(selected.org_id);
@@ -287,7 +302,8 @@ export function OrganizationsPage({ api = createOrganizationsApi(), context, onS
     setActionMessage('');
     try {
       await organizationsApi.removeMember(selected.org_id, member.account_id);
-      setActionMessage(t('organizations.member.removed', { name: memberName(member) }));
+      setDetailMemberId((current) => (current === member.account_id ? null : current));
+      setActionMessage(t('organizations.member.removed', { name: memberName(member, t) }));
       await loadMembers(selected.org_id, 0);
       const refreshed = await organizationsApi.getOrganization(selected.org_id);
       setSelected(refreshed);
@@ -365,6 +381,12 @@ export function OrganizationsPage({ api = createOrganizationsApi(), context, onS
   }
 
   const canManage = selected?.current_user_role === 'owner' || selected?.current_user_role === 'admin';
+  const detailAgent = detailAgentId
+    ? directoryAgents.find((agent) => agent.agent_id === detailAgentId) ?? null
+    : null;
+  const detailMember = detailMemberId
+    ? members.find((member) => member.account_id === detailMemberId) ?? null
+    : null;
 
   return (
     <section className="page-stack organizations-page" aria-label={t('organizations.page.aria')}>
@@ -584,15 +606,12 @@ export function OrganizationsPage({ api = createOrganizationsApi(), context, onS
             {directoryAgents.length > 0 ? (
               <ul className="org-agent-list" aria-label={t('organizations.agents.directoryAria')}>
                 {directoryAgents.map((agent) => {
-                  const name = agent.display_name?.trim() || agent.name?.trim() || agent.agent_id;
+                  const name = agentName(agent, t);
                   return (
                     <li className="org-agent" key={agent.agent_id}>
                       <Avatar label={name.slice(0, 1)} color="green" />
                       <div className="org-agent-copy">
                         <strong>{name}</strong>
-                        <span className="org-helper">
-                          {t('organizations.agents.owner', { owner: agent.owner_account_id })} · {agent.agent_id}
-                        </span>
                         {agent.description ? <p>{agent.description}</p> : null}
                         {agent.capabilities?.length ? (
                           <ul
@@ -611,6 +630,17 @@ export function OrganizationsPage({ api = createOrganizationsApi(), context, onS
                             {t('organizations.agents.model', { model: agent.model })}
                           </span>
                         ) : null}
+                      </div>
+                      <div className="org-agent-actions">
+                        <Button
+                          variant="text"
+                          size="small"
+                          aria-label={t('organizations.agents.detailsAria', { name })}
+                          onClick={() => setDetailAgentId(agent.agent_id)}
+                        >
+                          <Info size={14} aria-hidden="true" />
+                          {t('common.action.details')}
+                        </Button>
                       </div>
                     </li>
                   );
@@ -645,23 +675,38 @@ export function OrganizationsPage({ api = createOrganizationsApi(), context, onS
             {memberStatus}
           </p>
           <ul className="org-member-list">
-            {members.map((member) => (
-              <li key={`${member.org_id}:${member.account_id}`} className="org-member">
-                <Avatar label={memberName(member).slice(0, 1)} color={member.account_kind === 'agent' ? 'green' : 'blue'} />
-                <span className="org-member-copy">
-                  <strong>{memberName(member)}</strong>
-                  <span className="org-helper">
-                    {member.role} · {member.account_id}
-                    {memberKindLabel(member, t) ? ` · ${memberKindLabel(member, t)}` : ''}
+            {members.map((member) => {
+              const name = memberName(member, t);
+              const kind = memberKindLabel(member, t);
+              return (
+                <li key={`${member.org_id}:${member.account_id}`} className="org-member">
+                  <Avatar label={name.slice(0, 1)} color={member.account_kind === 'agent' ? 'green' : 'blue'} />
+                  <span className="org-member-copy">
+                    <strong>{name}</strong>
+                    <span className="org-helper">
+                      {member.role}
+                      {kind ? ` · ${kind}` : ''}
+                    </span>
                   </span>
-                </span>
-                {canManage && member.role !== 'owner' ? (
-                  <Button variant="text" size="small" onClick={() => void handleRemoveMember(member)} disabled={busy}>
-                    {t('organizations.member.remove')}
-                  </Button>
-                ) : null}
-              </li>
-            ))}
+                  <div className="org-member-actions">
+                    <Button
+                      variant="text"
+                      size="small"
+                      aria-label={t('organizations.member.detailsAria', { name })}
+                      onClick={() => setDetailMemberId(member.account_id)}
+                    >
+                      <Info size={14} aria-hidden="true" />
+                      {t('common.action.details')}
+                    </Button>
+                    {canManage && member.role !== 'owner' ? (
+                      <Button variant="text" size="small" onClick={() => void handleRemoveMember(member)} disabled={busy}>
+                        {t('organizations.member.remove')}
+                      </Button>
+                    ) : null}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
           {members.length < memberTotal ? (
             <Button variant="outlined" size="small" onClick={() => void loadMembers(selected.org_id, members.length)}>
@@ -670,6 +715,76 @@ export function OrganizationsPage({ api = createOrganizationsApi(), context, onS
           ) : null}
         </Card>
       ) : null}
+
+      <Modal
+        open={Boolean(detailAgent)}
+        title={detailAgent ? t('organizations.agents.detailTitle', { name: agentName(detailAgent, t) }) : ''}
+        closeLabel={t('common.action.close')}
+        onClose={() => setDetailAgentId(null)}
+      >
+        {detailAgent ? (
+          <dl className="entity-detail">
+            <div className="entity-detail-row">
+              <dt>{t('organizations.agents.detail.id')}</dt>
+              <dd>
+                <code>{detailAgent.agent_id}</code>
+              </dd>
+            </div>
+            <div className="entity-detail-row">
+              <dt>{t('organizations.agents.detail.owner')}</dt>
+              <dd>
+                <code>{detailAgent.owner_account_id}</code>
+              </dd>
+            </div>
+            {detailAgent.description ? (
+              <div className="entity-detail-row">
+                <dt>{t('me.agents.fieldDescription')}</dt>
+                <dd>{detailAgent.description}</dd>
+              </div>
+            ) : null}
+            {detailAgent.capabilities?.length ? (
+              <div className="entity-detail-row">
+                <dt>{t('me.agents.fieldCapabilities')}</dt>
+                <dd>{detailAgent.capabilities.join(', ')}</dd>
+              </div>
+            ) : null}
+            {detailAgent.model ? (
+              <div className="entity-detail-row">
+                <dt>{t('me.agents.fieldModel')}</dt>
+                <dd>{detailAgent.model}</dd>
+              </div>
+            ) : null}
+          </dl>
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={Boolean(detailMember)}
+        title={detailMember ? t('organizations.member.detailTitle', { name: memberName(detailMember, t) }) : ''}
+        closeLabel={t('common.action.close')}
+        onClose={() => setDetailMemberId(null)}
+      >
+        {detailMember ? (
+          <dl className="entity-detail">
+            <div className="entity-detail-row">
+              <dt>{t('organizations.member.detail.id')}</dt>
+              <dd>
+                <code>{detailMember.account_id}</code>
+              </dd>
+            </div>
+            <div className="entity-detail-row">
+              <dt>{t('organizations.member.role')}</dt>
+              <dd>{detailMember.role}</dd>
+            </div>
+            {memberKindLabel(detailMember, t) ? (
+              <div className="entity-detail-row">
+                <dt>{t('organizations.member.detail.kind')}</dt>
+                <dd>{memberKindLabel(detailMember, t)}</dd>
+              </div>
+            ) : null}
+          </dl>
+        ) : null}
+      </Modal>
     </section>
   );
 }

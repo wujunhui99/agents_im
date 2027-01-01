@@ -1309,12 +1309,6 @@
   overflow-wrap: anywhere;
 }
 
-.my-agents-id {
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--md-type-size-12);
-  overflow-wrap: anywhere;
-}
-
 .my-agents-description {
   margin: 0;
   color: var(--md-sys-color-on-surface-variant);
@@ -1454,12 +1448,6 @@
   color: var(--md-sys-color-on-surface);
   font-size: var(--md-type-size-14);
   font-weight: var(--md-type-weight-semibold);
-  overflow-wrap: anywhere;
-}
-
-.agent-approvals-copy code {
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--md-type-size-12);
   overflow-wrap: anywhere;
 }
 

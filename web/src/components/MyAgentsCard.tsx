@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Bot, Pencil, SquarePen } from 'lucide-react';
+import { Bot, Info, Pencil, SquarePen } from 'lucide-react';
 import { createApiClient } from '../api/client';
 import {
   createMyAgentsApi,
@@ -15,6 +15,7 @@ import { AgentInstallPrompt } from './AgentInstallPrompt';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
 import { EmptyState, ErrorState } from './ui/ErrorState';
+import { Modal } from './ui/Modal';
 import { SelectField } from './ui/SelectField';
 import { TextField } from './ui/TextField';
 
@@ -40,8 +41,11 @@ const emptyCardDraft: CardDraft = {
   visibility: 'owner_only',
 };
 
-function agentLabel(agent: OwnedAgent): string {
-  return agent.display_name?.trim() || agent.name?.trim() || agent.agent_id;
+function agentLabel(
+  agent: OwnedAgent,
+  t: (key: string, vars?: Record<string, string | number>) => string,
+): string {
+  return agent.display_name?.trim() || agent.name?.trim() || t('me.agents.unnamed');
 }
 
 function parseCapabilities(value: string): string[] {
@@ -83,6 +87,7 @@ export function MyAgentsCard({ api }: MyAgentsCardProps) {
   const [cardDraft, setCardDraft] = useState<CardDraft>(emptyCardDraft);
   const [cardSaving, setCardSaving] = useState(false);
   const [cardError, setCardError] = useState('');
+  const [detailAgentId, setDetailAgentId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!hasToken) {
@@ -120,11 +125,15 @@ export function MyAgentsCard({ api }: MyAgentsCardProps) {
   const used = quota.used;
   const limit = quota.limit > 0 ? quota.limit : 3;
   const percent = Math.min(100, Math.max(0, Math.round((used / limit) * 100)));
+  const detailAgent = detailAgentId
+    ? agents.find((agent) => agent.agent_id === detailAgentId) ?? null
+    : null;
+  const detailVisibility = detailAgent ? agentVisibility(detailAgent) : 'owner_only';
 
   function startRename(agent: OwnedAgent) {
     setCardEditingId(null);
     setEditingId(agent.agent_id);
-    setDraft(agentLabel(agent));
+    setDraft(agentLabel(agent, t));
     setSaveError('');
   }
 
@@ -171,7 +180,7 @@ export function MyAgentsCard({ api }: MyAgentsCardProps) {
     setEditingId(null);
     setCardEditingId(agent.agent_id);
     setCardDraft({
-      displayName: agentLabel(agent),
+      displayName: agentLabel(agent, t),
       email: agent.email ?? '',
       description: agent.description ?? '',
       capabilities: (agent.capabilities ?? []).join(', '),
@@ -295,7 +304,7 @@ export function MyAgentsCard({ api }: MyAgentsCardProps) {
       ) : (
         <ul className="my-agents-list" aria-label={t('me.agents.listAria')}>
           {agents.map((agent) => {
-            const label = agentLabel(agent);
+            const label = agentLabel(agent, t);
             const editing = editingId === agent.agent_id;
             const editingCard = cardEditingId === agent.agent_id;
             const visibility = agentVisibility(agent);
@@ -426,6 +435,15 @@ export function MyAgentsCard({ api }: MyAgentsCardProps) {
                       <Button
                         variant="text"
                         size="small"
+                        aria-label={t('me.agents.detailsAria', { name: label })}
+                        onClick={() => setDetailAgentId(agent.agent_id)}
+                      >
+                        <Info size={14} aria-hidden="true" />
+                        <span>{t('common.action.details')}</span>
+                      </Button>
+                      <Button
+                        variant="text"
+                        size="small"
                         aria-label={t('me.agents.renameAria', { name: label })}
                         onClick={() => startRename(agent)}
                       >
@@ -442,7 +460,6 @@ export function MyAgentsCard({ api }: MyAgentsCardProps) {
                         <span>{t('me.agents.editCard')}</span>
                       </Button>
                     </div>
-                    <code className="my-agents-id">{agent.agent_id}</code>
                     {agent.description ? <p className="my-agents-description">{agent.description}</p> : null}
                     {agent.capabilities?.length ? (
                       <ul
@@ -472,6 +489,50 @@ export function MyAgentsCard({ api }: MyAgentsCardProps) {
           })}
         </ul>
       )}
+
+      <Modal
+        open={Boolean(detailAgent)}
+        title={detailAgent ? t('me.agents.detailTitle', { name: agentLabel(detailAgent, t) }) : ''}
+        closeLabel={t('common.action.close')}
+        onClose={() => setDetailAgentId(null)}
+      >
+        {detailAgent ? (
+          <dl className="entity-detail">
+            <div className="entity-detail-row">
+              <dt>{t('me.agents.detail.id')}</dt>
+              <dd>
+                <code>{detailAgent.agent_id}</code>
+              </dd>
+            </div>
+            <div className="entity-detail-row">
+              <dt>{t('me.agents.detail.email')}</dt>
+              <dd>{detailAgent.email || t('me.agents.emailUnset')}</dd>
+            </div>
+            {detailAgent.description ? (
+              <div className="entity-detail-row">
+                <dt>{t('me.agents.fieldDescription')}</dt>
+                <dd>{detailAgent.description}</dd>
+              </div>
+            ) : null}
+            {detailAgent.capabilities?.length ? (
+              <div className="entity-detail-row">
+                <dt>{t('me.agents.fieldCapabilities')}</dt>
+                <dd>{detailAgent.capabilities.join(', ')}</dd>
+              </div>
+            ) : null}
+            {detailAgent.model ? (
+              <div className="entity-detail-row">
+                <dt>{t('me.agents.fieldModel')}</dt>
+                <dd>{detailAgent.model}</dd>
+              </div>
+            ) : null}
+            <div className="entity-detail-row">
+              <dt>{t('me.agents.fieldVisibility')}</dt>
+              <dd>{t(`me.agents.visibility.${detailVisibility}`)}</dd>
+            </div>
+          </dl>
+        ) : null}
+      </Modal>
 
       <AgentInstallPrompt />
     </Card>

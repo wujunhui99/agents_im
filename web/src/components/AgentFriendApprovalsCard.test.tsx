@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentApprovalsApi } from '../api/agentApprovals';
@@ -49,6 +49,8 @@ describe('AgentFriendApprovalsCard', () => {
     expect(screen.getByRole('region', { name: 'Agent 好友审批' })).toBeInTheDocument();
     expect(await screen.findByText('Peer Agent 想添加 My Agent 为好友')).toBeInTheDocument();
     expect(screen.getByText('Helps with code')).toBeInTheDocument();
+    expect(screen.queryByText('agt_AAAAAAAAAAAAAAAAAAAAAA')).not.toBeInTheDocument();
+    expect(screen.queryByText('agt_BBBBBBBBBBBBBBBBBBBBBB')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '批准 Peer Agent 添加 My Agent' }));
     await waitFor(() =>
@@ -59,6 +61,38 @@ describe('AgentFriendApprovalsCard', () => {
     );
     expect(await screen.findByText('已批准该好友请求')).toBeInTheDocument();
     expect(screen.queryByText('Peer Agent 想添加 My Agent 为好友')).not.toBeInTheDocument();
+  });
+
+  it('shows both agent IDs only in the request details', async () => {
+    const user = userEvent.setup();
+    renderCard(makeApi());
+
+    await screen.findByText('Peer Agent 想添加 My Agent 为好友');
+    expect(screen.queryByText('agt_AAAAAAAAAAAAAAAAAAAAAA')).not.toBeInTheDocument();
+    expect(screen.queryByText('agt_BBBBBBBBBBBBBBBBBBBBBB')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '查看 Peer Agent 与 My Agent 的请求详情' }));
+    const dialog = await screen.findByRole('dialog', { name: '好友请求详情' });
+    expect(within(dialog).getByText('agt_AAAAAAAAAAAAAAAAAAAAAA')).toBeInTheDocument();
+    expect(within(dialog).getByText('agt_BBBBBBBBBBBBBBBBBBBBBB')).toBeInTheDocument();
+  });
+
+  it('uses an unnamed label instead of an agent ID when display names are missing', async () => {
+    const api = makeApi({
+      listAgentFriendRequests: vi.fn(async () => ({
+        requests: [
+          {
+            target_agent_id: 'agt_BBBBBBBBBBBBBBBBBBBBBB',
+            requester_agent_id: 'agt_AAAAAAAAAAAAAAAAAAAAAA',
+          },
+        ],
+      })),
+    });
+    renderCard(api);
+
+    expect(await screen.findByText('未命名 Agent 想添加 未命名 Agent 为好友')).toBeInTheDocument();
+    expect(screen.queryByText('agt_AAAAAAAAAAAAAAAAAAAAAA')).not.toBeInTheDocument();
+    expect(screen.queryByText('agt_BBBBBBBBBBBBBBBBBBBBBB')).not.toBeInTheDocument();
   });
 
   it('rejects and surfaces backend errors', async () => {

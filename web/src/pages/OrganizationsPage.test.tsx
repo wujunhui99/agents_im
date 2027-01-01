@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { OrganizationsPage } from './OrganizationsPage';
@@ -50,6 +50,7 @@ function makeApi(overrides: Partial<OrganizationsApi> = {}): OrganizationsApi {
         role: 'member',
         status: 'active',
         joined_at: '2026-12-04T00:00:00Z',
+        display_name: 'Added Member',
       },
       already_member: false,
     })),
@@ -239,5 +240,41 @@ describe('OrganizationsPage', () => {
     render(<OrganizationsPage api={api} context={{ id: organization.org_id, name: organization.name }} onSelectOrganization={vi.fn()} />);
     expect(await screen.findByText('管理员尚未开启 Agent 目录')).toBeInTheDocument();
     expect(screen.queryByText('Ops Agent')).not.toBeInTheDocument();
+  });
+
+  it('hides business IDs in organization lists and shows them in item details', async () => {
+    const user = userEvent.setup();
+    const api = makeApi();
+    render(<OrganizationsPage api={api} context={{ id: organization.org_id, name: organization.name }} onSelectOrganization={vi.fn()} />);
+
+    expect(await screen.findByText('Ops Agent')).toBeInTheDocument();
+    expect(await screen.findByText('Owner')).toBeInTheDocument();
+    expect(screen.queryByText('agt_00000000000000000000AA')).not.toBeInTheDocument();
+    expect(screen.queryByText('agt_00000000000000000000BB')).not.toBeInTheDocument();
+    expect(screen.queryByText('hum_00000000000000000000AA')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '查看 Agent Ops Agent 的详情' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Agent 详情：Ops Agent' });
+    expect(within(dialog).getByText('agt_00000000000000000000AA')).toBeInTheDocument();
+    expect(within(dialog).getByText('hum_00000000000000000000AA')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: '查看成员 Agent 的详情' }));
+    dialog = await screen.findByRole('dialog', { name: '成员详情：Agent' });
+    expect(within(dialog).getByText('agt_00000000000000000000BB')).toBeInTheDocument();
+  });
+
+  it('shows the added member name instead of the account id', async () => {
+    const user = userEvent.setup();
+    const api = makeApi();
+    render(<OrganizationsPage api={api} context={{ id: organization.org_id, name: organization.name }} onSelectOrganization={vi.fn()} />);
+
+    expect(await screen.findByText('Owner')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('邀请成员（account_id：hum_ / agt_ 或数字 id）'), 'hum_00000000000000000000BB');
+    await user.click(screen.getByRole('button', { name: '添加成员' }));
+
+    expect(await screen.findByText('已添加成员 Added Member')).toBeInTheDocument();
+    expect(screen.queryByText('已添加成员 hum_00000000000000000000BB')).not.toBeInTheDocument();
   });
 });
