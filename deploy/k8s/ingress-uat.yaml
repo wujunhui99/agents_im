@@ -23,7 +23,7 @@ spec:
             name: web-uat
             port:
               number: 80
-      - path: /c
+      - path: /c/
         pathType: Prefix
         backend:
           service:

@@ -62,6 +62,7 @@
   - `/contacts`、`/profile`（我的）、`/me/credit`、`/feedback`、`/workspaces`（工作空间管理）。
   - `/me` 作为旧链接仍解析为「我的」；`/moments`、`/discover` 与 `/discover/moments` 回退到消息页，不渲染死路由。
 - 选择 `/chats` 而非常用的 `/messages`：`/messages` 是 Vite/nginx 代理到消息后端的前缀，SPA 深链不能占用它。
+- 公网 API Ingress 的 `/c` 路由必须写成 `/c/`（`deploy/k8s/api-host-prod.yaml`、`ingress-mail-agtim-io.yaml`、`ingress-uat.yaml`）：Traefik 把 Prefix 当字符串前缀，裸 `/c` 会同时命中 SPA 路由 `/chats`、`/contacts` 并返回 API 404（issue #823）。
 - 根路径 `/` 会 replace 到 `/chats`，保证从整页路由浏览器返回时回到真实 Tab URL。
 - 聊天 URL 由 App 控制：打开会话 push `/chats/:id`，返回按钮/浏览器返回关闭聊天；移动端聊天隐藏底部 TabBar，只保留 composer 单底栏与 safe-area。
 
