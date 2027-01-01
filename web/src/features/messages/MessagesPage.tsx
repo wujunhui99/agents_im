@@ -821,7 +821,6 @@ export function MessagesPage({
             type="button"
             className={`chat-mode-option${mode === 'agent' ? ' active' : ''}`}
             aria-pressed={mode === 'agent'}
-            aria-describedby={pairingState === 'empty' ? 'chat-agent-unavailable-note' : undefined}
             onClick={() => switchMode('agent')}
             data-testid="chat-mode-agent"
           >
@@ -833,11 +832,6 @@ export function MessagesPage({
           <span className="messages-mode-agent" title={pairedAgent.agent_id}>
             <span className="messages-mode-agent-dot" aria-hidden="true" />
             <span>{t('messages.mode.agentLabel', { name: agentDisplayName(pairedAgent) })}</span>
-          </span>
-        ) : null}
-        {agentMode && pairingState === 'empty' ? (
-          <span id="chat-agent-unavailable-note" className="messages-mode-note" role="status">
-            {t('messages.agent.unavailable')}
           </span>
         ) : null}
         {agentMode && pairedAgent ? (
