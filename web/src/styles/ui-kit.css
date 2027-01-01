@@ -107,6 +107,36 @@
   gap: var(--space-2);
 }
 
+.entity-detail {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.entity-detail-row {
+  display: grid;
+  gap: 4px;
+}
+
+.entity-detail dt {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-type-size-12);
+}
+
+.entity-detail dd {
+  margin: 0;
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-type-size-14);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.entity-detail code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--md-type-size-12);
+  word-break: break-all;
+}
+
 @keyframes modal-fade-in {
   from {
     opacity: 0;

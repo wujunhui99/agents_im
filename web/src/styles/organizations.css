@@ -211,6 +211,40 @@
   list-style: none;
 }
 
+.org-agent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.org-agent {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px;
+  border-radius: var(--radius-md);
+  background: var(--md-sys-color-surface-container-lowest);
+}
+
+.org-agent-copy {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.org-agent-copy p {
+  margin: 0;
+}
+
+.org-agent-actions {
+  flex: 0 0 auto;
+}
+
 .org-member {
   display: flex;
   align-items: center;
@@ -233,6 +267,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.org-member-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
 }
 
 .org-context-banner {
