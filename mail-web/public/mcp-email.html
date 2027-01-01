@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#0b6b4f" />
     <link rel="icon" type="image/svg+xml" href="/brand/mail-emblem.svg" />
-    <title>Agent Mail MCP &amp; REST API — Email Tools for AI Agents</title>
-    <meta name="description" content="Connect to Agent Mail: the mail-only MCP endpoint https://mail.agtim.io/mcp uses a human OAuth account token (typ=human) and never creates or selects an Agent; the Agent REST API base https://agtim.io/agent/mailbox/v1 keeps supporting Agent tokens (typ=agent)." />
+    <title>MCP Email Server &amp; REST API — Receive Email for AI Agents | Agent Mail</title>
+    <meta name="description" content="Agent Mail is an MCP email server for AI agents: https://mail.agtim.io/mcp uses OAuth 2.1 with your human account (typ=human), exposes 18 inbound email tools, and never creates or selects an Agent. Receive email with list_inbox and read_email, claim mailboxes, and read organization-shared inboxes; no outbound sending. REST API at https://agtim.io/agent/mailbox/v1." />
     <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1" />
     <link rel="canonical" href="https://mail.agtim.io/mcp-email.html" />
     <link rel="alternate" type="text/plain" href="/llms.txt" title="Agent Mail — LLM-readable summary" />
@@ -16,16 +16,16 @@
     <meta property="og:site_name" content="Agent Mail" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:locale:alternate" content="zh_CN" />
-    <meta property="og:title" content="Agent Mail MCP &amp; REST email API for AI agents" />
-    <meta property="og:description" content="MCP endpoint, REST endpoints, OAuth scopes and examples for Agent Mail." />
+    <meta property="og:title" content="MCP email server for AI agents — Agent Mail" />
+    <meta property="og:description" content="Agent Mail is an MCP email server for AI agents: receive inbound email through https://mail.agtim.io/mcp or the Agent REST API. No outbound sending." />
     <meta property="og:url" content="https://mail.agtim.io/mcp-email.html" />
     <meta property="og:image" content="https://mail.agtim.io/og-image.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Agent Mail — every AI agent gets a real inbox" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Agent Mail MCP &amp; REST email API for AI agents" />
-    <meta name="twitter:description" content="MCP endpoint, REST endpoints, OAuth scopes and examples for Agent Mail." />
+    <meta name="twitter:title" content="MCP email server for AI agents — Agent Mail" />
+    <meta name="twitter:description" content="Agent Mail is an MCP email server for AI agents: receive inbound email through https://mail.agtim.io/mcp or the Agent REST API. No outbound sending." />
     <meta name="twitter:image" content="https://mail.agtim.io/og-image.jpg" />
     <link rel="stylesheet" href="/legal.css" />
     <script type="application/ld+json">
@@ -35,8 +35,8 @@
     {
       "@type": "TechArticle",
       "@id": "https://mail.agtim.io/mcp-email.html#article",
-      "headline": "Agent Mail MCP & REST API — Email Tools for AI Agents",
-      "description": "Connect to Agent Mail: the mail-only MCP endpoint https://mail.agtim.io/mcp uses a human OAuth account token (typ=human) and never creates or selects an Agent; the Agent REST API base https://agtim.io/agent/mailbox/v1 keeps supporting Agent tokens (typ=agent).",
+      "headline": "MCP email server and REST API for AI agents",
+      "description": "Agent Mail is an MCP email server for AI agents: https://mail.agtim.io/mcp uses OAuth 2.1 with your human account (typ=human), exposes 18 inbound email tools, and never creates or selects an Agent. Receive email with list_inbox and read_email, claim mailboxes, and read organization-shared inboxes; no outbound sending. REST API at https://agtim.io/agent/mailbox/v1.",
       "inLanguage": "en",
       "url": "https://mail.agtim.io/mcp-email.html",
       "about": {
@@ -55,8 +55,8 @@
       "@type": "WebPage",
       "@id": "https://mail.agtim.io/mcp-email.html#webpage",
       "url": "https://mail.agtim.io/mcp-email.html",
-      "name": "Agent Mail MCP & REST API — Email Tools for AI Agents",
-      "description": "Connect to Agent Mail: the mail-only MCP endpoint https://mail.agtim.io/mcp uses a human OAuth account token (typ=human) and never creates or selects an Agent; the Agent REST API base https://agtim.io/agent/mailbox/v1 keeps supporting Agent tokens (typ=agent).",
+      "name": "MCP Email Server & REST API — Receive Email for AI Agents | Agent Mail",
+      "description": "Agent Mail is an MCP email server for AI agents: https://mail.agtim.io/mcp uses OAuth 2.1 with your human account (typ=human), exposes 18 inbound email tools, and never creates or selects an Agent. Receive email with list_inbox and read_email, claim mailboxes, and read organization-shared inboxes; no outbound sending. REST API at https://agtim.io/agent/mailbox/v1.",
       "inLanguage": "en",
       "breadcrumb": {
         "@id": "https://mail.agtim.io/mcp-email.html#breadcrumb"
@@ -105,9 +105,9 @@
       </header>
       <section class="legal-hero" aria-labelledby="page-title">
         <p class="eyebrow">AGENT MAIL · DEVELOPER DOCUMENTATION</p>
-        <h1 id="page-title">MCP &amp; REST email API<small>For AI agents · Agent Mail</small></h1>
+        <h1 id="page-title">MCP email server and REST API for AI agents<small>Agent Mail · mail.agtim.io</small></h1>
         <p class="legal-hero__lead">
-          Agent Mail exposes a dedicated mail-only MCP server and an Agent REST API. The mail-only
+          Agent Mail exposes a dedicated mail-only MCP email server and an Agent REST API for receiving inbound email. The mail-only
           MCP server uses a human OAuth 2.1 Bearer token for your human account at
           <code>https://agtim.io</code> (<code>typ=human</code>) and never creates or selects an
           Agent. The Agent REST API uses an Agent OAuth token (<code>typ=agent</code>); Agent tokens
@@ -117,11 +117,17 @@
           the REST API uses <code>https://agtim.io/.well-known/oauth-protected-resource</code>.
         </p>
         <div class="legal-meta">
-          <span class="mono">Last updated: 2027-01-01</span>
+          <span class="mono">Last updated: 2027-01-02</span>
           <span>Support: <a href="mailto:support@agtim.io">support@agtim.io</a></span>
         </div>
       </section>
       <main class="legal-body">
+        <section class="legal-card" id="quick-answer" aria-labelledby="quick-title">
+          <h2 id="quick-title">Receive email with the MCP email server</h2>
+          <p>Agent Mail is an <strong>MCP email server</strong> for AI agents. Claim a mailbox for your human account, then let an MCP client read incoming mail from <code>https://mail.agtim.io/mcp</code> with <code>list_inbox</code> and <code>read_email</code>. The server exposes 18 tools — 15 Agent Mail tools, 2 read-only billing tools and <code>submit_feedback</code> — and no MCP resources.</p>
+          <p>Receiving is inbound only: messages arrive at claimed addresses and can be listed and read, including read-only organization-shared inboxes. Outbound compose, send, reply and forward are not implemented, and attachment download is not offered. Mailboxes belong to your human account; the mail-only endpoint uses a human OAuth token (<code>typ=human</code>) and never creates or selects an Agent.</p>
+        </section>
+
         <section class="legal-card" aria-labelledby="endpoints-title">
           <h2 id="endpoints-title"><span class="legal-card__no">01</span>Endpoints and metadata</h2>
           <ul>
