@@ -101,7 +101,7 @@ OAuth，共享 SSO 会话与邮箱验证码登录一致。
 
 生产入口：
 
-- User Web / Browser API / OAuth：`https://agtim.io/`（旧 `agtim.xyz`、`www.agtim.xyz`、`agenticim.xyz`、`www.agenticim.xyz` 永久 301 到 `https://agtim.io`）
+- User Web / Browser API / OAuth：`https://agtim.io/`（旧 `agtim.xyz`、`www.agtim.xyz`、`agenticim.xyz`、`www.agenticim.xyz` 以及 `www.agtim.io` 永久 301 到 `https://agtim.io`）
 - Agent Mail：`https://mail.agtim.io/`（独立 mail-web SPA + 同源 `/api`，保持不变）
 - MCP（完整 Agents IM + Agent Mail）：`https://agtim.io/mcp`（Streamable HTTP）
 - Agent Mail MCP（仅 Mail 工具）：`https://mail.agtim.io/mcp`（与 `https://agtim.io/mcp` 共享 Agent OAuth 身份与受众 `https://agtim.io`）
@@ -122,12 +122,13 @@ Ingress 路由要点（issue #719、#743）：
 - 所有公网 HTTP 入口必须永久跳转到 HTTPS，并对浏览器响应 HSTS。浏览器 WebSocket 使用 query token，禁止让用户页面停留在 `http://agtim.io` 后生成明文 `ws://agtim.io/ws?token=[REDACTED]`。
 - `agtim.io`：`/` -> `web`（main web SPA；旧 `/admin`、`/admin/*` 由 nginx 301 到 `https://console.agtim.io/`）；`/ws` -> `msg-gateway`；`/mcp`、`/api/mail/v1`、`/.well-known/oauth-protected-resource` -> `mcp-gateway`；`/internal/inbound` -> `mailbox`；`/oauth`、`/.well-known/oauth-authorization-server`、`/auth/{google,github}/*` -> `oauth`；`/me/credit`、`/me/subscription` -> `web`（main-web SPA 页面）；其余 `/auth`、`/me`、`/users`、`/friends`、`/groups`、`/messages`、`/conversations`、`/organizations`、`/media`、`/healthz`、`/readyz`、`/features` -> `api-gateway`；`/credit` -> `credit`；管理 API 统一经 `/api/admin/*`（`strip-api`）访问。
   - `agtim.io/.well-known/oauth-protected-resource` 与 RFC 9728 路径插入形式 `/.well-known/oauth-protected-resource/mcp` 都由 `mcp-gateway` 返回 JSON（`resource=https://agtim.io`）。
+- `www.agtim.io`：`ingress-agtim.yaml` 中 TLS 复用 `agtim-io-tls`，仅 `/` -> `web`；nginx 返回 `301 https://agtim.io$request_uri`（保留路径与查询串）。
 - `mail.agtim.io`：`/` -> `web`（mail-web SPA）；`/api` -> `api-gateway`；`/mcp` 与 `/.well-known/oauth-protected-resource`（Prefix，含 `/mcp` 后缀）-> `mcp-gateway`（独立高优先级 `agents-im-mail-mcp` Ingress，返回 `resource=https://mail.agtim.io`、`authorization_servers=[https://agtim.io]`）；`/.well-known/oauth-authorization-server`、`/auth/{google,github}/start|exchange` -> `oauth`；其余保持原路由。mail-only MCP 的 401 `resource_metadata` 指向 `https://mail.agtim.io/.well-known/oauth-protected-resource`。
 - `console.agtim.io`（独立 console-web 管理员后台）：`ingress-agtim.yaml` 仅把 `/` 指向共享 `web` 服务（nginx 用 `/usr/share/nginx/console` 提供 SPA），不路由 `/auth/*`、OAuth 或 `/ws`；`/api`、`/api/credit` 仍走 `api-host-prod.yaml` 的 `strip-api`。TLS 为 `console-agtim-io-tls`；OAuth `ExtraReturnOrigins` 不再包含 `https://console.agtim.io`。nginx 在 `agtim.io` 上将旧 `/admin`、`/admin/*` 301 重定向到 `https://console.agtim.io/`。
 - `agtim.io/api`（`strip-api` 中间件）-> `api-gateway`；`/api/credit` -> `credit`；`/payment-api` -> `payment-bff`。
 - `console.agtim.io/api`（`strip-api` 中间件）-> `api-gateway`；`/api/credit` -> `credit`。
 - `mail.agtim.io`：`/mcp`（Exact，独立高优先级 Ingress `agents-im-mail-mcp`，priority 1000）-> `mcp-gateway`（仅 Agent Mail 工具；`/mcp-email.html` 仍走 mail SPA）、`/` -> `web`（mail SPA）、`/api` -> `api-gateway`、`/api/mailpay` -> `mailpay`；`/auth/*` 共享登录保持不变。
-- 旧 web host `agtim.xyz` / `www.agtim.xyz` / `agenticim.xyz` / `www.agenticim.xyz`：ingress 全部落到 `web`，由 nginx Host 分支返回 `301 https://agtim.io$request_uri`；TLS 证书继续由 cert-manager 维护。
+- 旧 web host `agtim.xyz` / `www.agtim.xyz` / `agenticim.xyz` / `www.agenticim.xyz` 与 `www.agtim.io` 别名：ingress 全部落到 `web`，由 nginx Host 分支返回 `301 https://agtim.io$request_uri`；TLS 证书继续由 cert-manager 维护（`www.agtim.io` 复用 `agtim-io-tls`）。
 - 旧管理 admin host（`ms.agtim.xyz`、`ms.agenticim.xyz`、`admin.agtim.xyz`、`admin.agenticim.xyz`）已退役（ingress/TLS 均删除）；`api.agtim.xyz`、`uat.agtim.xyz` 保持原有入口。
 
 Observability：

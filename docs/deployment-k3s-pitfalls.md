@@ -115,7 +115,7 @@ Root cause:
 
 - `Deployment/web` ran `replicas: 1` with `strategy: Recreate`.
 - `Service/web:80` is the `/` backend of `agtim.io` (production, plus the old
-  `agtim.xyz` / `www.agtim.xyz` / `agenticim.xyz` / `www.agenticim.xyz` redirect hosts) and `uat.agtim.xyz` (UAT ingress),
+  `agtim.xyz` / `www.agtim.xyz` / `agenticim.xyz` / `www.agenticim.xyz` / `www.agtim.io` redirect hosts) and `uat.agtim.xyz` (UAT ingress),
   and also serves `/auth/{google,github}/complete`.
 - On `kubectl set image deploy/web ...`, a template change or a config-only
   restart, `Recreate` deletes the only pod **before** the replacement is pulled,
