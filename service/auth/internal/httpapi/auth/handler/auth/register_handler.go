@@ -25,6 +25,10 @@ func RegisterHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 		if err != nil {
 			httpx.ErrorCtx(r.Context(), w, err)
 		} else {
+			// Registration auto-logs in on the shared browser slot; keep mail.agtim.io
+			// and /oauth/authorize signed in by writing the same shared SSO cookie
+			// as the email-code login handler.
+			setSharedSessionTokenForDevice(w, req.Device, resp.Data.Token, parseSessionExpiry(resp.Data.ExpiresAt))
 			httpx.OkJsonCtx(r.Context(), w, resp)
 		}
 	}

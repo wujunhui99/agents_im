@@ -180,6 +180,34 @@ describe('shared SSO session', () => {
       expect(window.localStorage.getItem(MAIL_AUTH_STORAGE_KEY)).toBeNull();
     });
   });
+
+  it('re-enables shared SSO sync and shows a notice when logout fails', async () => {
+    const user = userEvent.setup();
+    seedSession();
+    setSsoHint();
+    installFetch(
+      routes({
+        'GET /c/mailbox/summary': ok({ mailboxes: [], quota: null }),
+        'GET /c/auth/session': ok({ ...SHARED_USER, token: 'shared-new-token' }),
+        'POST /c/auth/logout': fail(503, 'SERVICE_UNAVAILABLE', 'service unavailable'),
+      }),
+    );
+    renderAppAt('/');
+    expect(await screen.findByText(EMPTY_MAILBOX_COPY)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '退出登录' }));
+
+    expect(await screen.findByRole('heading', { name: '欢迎回来' })).toBeInTheDocument();
+    expect(await screen.findByText(translate('zh-CN', 'auth.notice.logoutFailed'))).toBeInTheDocument();
+    expect(window.localStorage.getItem(MAIL_AUTH_STORAGE_KEY)).toBeNull();
+
+    // Sync was suppressed only while the revoke request was in flight; a focus
+    // probe must still run and adopt the still-valid shared cookie.
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(await screen.findByText(EMPTY_MAILBOX_COPY)).toBeInTheDocument();
+  });
 });
 
 describe('social login return_origin safety', () => {

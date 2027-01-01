@@ -69,13 +69,13 @@ describe('console auth API', () => {
     expect(JSON.parse(String(calls[1].init?.body))).toEqual({
       email: 'admin@agenticim.xyz',
       code: '123456',
-      device: 'web',
+    device: 'console',
     });
     expect(new Headers(calls[1].init?.headers).get('Authorization')).toBeNull();
     expect(JSON.parse(String(calls[2].init?.body))).toEqual({
       email: 'admin@agenticim.xyz',
       password: 'correct-horse',
-      device: 'web',
+    device: 'console',
     });
     expect(new Headers(calls[2].init?.headers).get('Authorization')).toBeNull();
   });

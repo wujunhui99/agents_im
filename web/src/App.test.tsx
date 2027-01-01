@@ -17,6 +17,7 @@ vi.mock('./auth/returnTo', async (importOriginal) => {
 
 afterEach(() => {
   setLocale('zh-CN');
+  document.cookie = 'agents_im_sso=; Max-Age=0; path=/';
 });
 
 function resolveImports(css: string, baseDir: string): string {
@@ -244,7 +245,7 @@ describe('Auth flow', () => {
       '/c/auth/login/with-email-code',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ email: 'alice@example.test', code: '123456' }),
+        body: JSON.stringify({ email: 'alice@example.test', code: '123456', device: 'web' }),
       }),
     );
     expect(JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) ?? '{}')).toMatchObject({
@@ -515,6 +516,7 @@ describe('Auth flow', () => {
           email: 'new_user@example.com',
           email_verification_code: '123456',
           display_name: 'New User',
+          device: 'web',
         }),
       }),
     );
@@ -730,6 +732,46 @@ describe('Auth flow', () => {
     expect(await screen.findByRole('heading', { name: '登录 Agents IM' })).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('账号已在其他设备登录，请重新登录');
     expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+  });
+
+  it('adopts the shared session instead of logging out when a stale WebSocket reports auth failure', async () => {
+    storeSession({ token: 'old-device-token' });
+    document.cookie = 'agents_im_sso=; Max-Age=0; path=/';
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      if (fetchPath(input) === '/c/auth/session') {
+        return Promise.resolve(
+          jsonResponse({
+            code: 'OK',
+            message: 'ok',
+            data: {
+              user_id: 'hum_shared',
+              email: 'shared@example.test',
+              display_name: 'Shared',
+              account_type: 'user',
+              token: 'shared-new-token',
+              expires_at: '2099-01-01T00:00:00Z',
+            },
+          }),
+        );
+      }
+      return Promise.resolve(emptySeqsResponse());
+    });
+    const { sockets, factory } = createFakeWebSocketFactory();
+
+    render(<App webSocketToken="old-device-token" webSocketUrl="ws://127.0.0.1/ws" webSocketFactory={factory} />);
+
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    document.cookie = 'agents_im_sso=1; path=/';
+    act(() => {
+      sockets[0].emitClose(4001, 'session replaced');
+    });
+
+    await waitFor(() => {
+      expect(JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) ?? '{}')).toMatchObject({
+        token: 'shared-new-token',
+      });
+    });
+    expect(screen.queryByRole('heading', { name: '登录 Agents IM' })).not.toBeInTheDocument();
   });
 });
 

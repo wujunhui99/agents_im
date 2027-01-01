@@ -66,7 +66,7 @@ describe('passkey ceremonies', () => {
 
     expect(api.beginLogin).toHaveBeenCalledTimes(1);
     expect(webauthn.startAuthentication).toHaveBeenCalledWith({ optionsJSON: { challenge: 'abc' } });
-    expect(api.finishLogin).toHaveBeenCalledWith('ceremony-login', { id: 'credential-1' });
+    expect(api.finishLogin).toHaveBeenCalledWith('ceremony-login', { id: 'credential-1' }, 'web');
     expect(response.token).toBe('token');
   });
 

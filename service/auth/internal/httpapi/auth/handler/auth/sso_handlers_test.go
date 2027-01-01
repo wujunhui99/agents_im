@@ -19,6 +19,7 @@ import (
 type fakeSessionManager struct {
 	claims      token.Claims
 	authErr     error
+	validateErr error
 	logoutErr   error
 	logoutCalls int
 	logoutToken string
@@ -27,6 +28,13 @@ type fakeSessionManager struct {
 func (f *fakeSessionManager) Authenticate(context.Context, string) (token.Claims, error) {
 	if f.authErr != nil {
 		return token.Claims{}, f.authErr
+	}
+	return f.claims, nil
+}
+
+func (f *fakeSessionManager) ValidateToken(string) (token.Claims, error) {
+	if f.validateErr != nil {
+		return token.Claims{}, f.validateErr
 	}
 	return f.claims, nil
 }
@@ -141,6 +149,55 @@ func TestSessionHandlerRejectsAgentSession(t *testing.T) {
 	}
 }
 
+func TestSessionHandlerDoesNotClearCookiesOnTransientErrors(t *testing.T) {
+	t.Setenv("SSO_COOKIE_DOMAIN", "agtim.io")
+	cases := []struct {
+		name       string
+		manager    *fakeSessionManager
+		profiles   *fakeProfileLoader
+		wantStatus int
+	}{
+		{
+			name:       "service unavailable from session manager",
+			manager:    &fakeSessionManager{authErr: apperror.ServiceUnavailable("shared session is not configured")},
+			profiles:   &fakeProfileLoader{},
+			wantStatus: http.StatusServiceUnavailable,
+		},
+		{
+			name:       "internal error from session manager",
+			manager:    &fakeSessionManager{authErr: apperror.Internal("read active session failed")},
+			profiles:   &fakeProfileLoader{},
+			wantStatus: http.StatusInternalServerError,
+		},
+		{
+			name:       "internal profile lookup error",
+			manager:    &fakeSessionManager{claims: token.Claims{UserID: "1001", AccountType: "human", ExpiresAt: time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)}},
+			profiles:   &fakeProfileLoader{err: apperror.Internal("user rpc failed")},
+			wantStatus: http.StatusInternalServerError,
+		},
+		{
+			name:       "service unavailable profile lookup error",
+			manager:    &fakeSessionManager{claims: token.Claims{UserID: "1001", AccountType: "human", ExpiresAt: time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)}},
+			profiles:   &fakeProfileLoader{err: apperror.ServiceUnavailable("identity unavailable")},
+			wantStatus: http.StatusServiceUnavailable,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/auth/session", nil)
+			req.AddCookie(&http.Cookie{Name: gatewayauth.HumanSessionCookieName, Value: "shared-token"})
+			rec := httptest.NewRecorder()
+			SessionHandler(sessionSvcCtx(tc.manager, tc.profiles)).ServeHTTP(rec, req)
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d body=%s", rec.Code, tc.wantStatus, rec.Body.String())
+			}
+			if cookies := rec.Result().Cookies(); len(cookies) != 0 {
+				t.Fatalf("transient failure wrote cookies: %+v", cookies)
+			}
+		})
+	}
+}
+
 func TestLogoutHandlerRevokesAndClearsCookies(t *testing.T) {
 	t.Setenv("SSO_COOKIE_DOMAIN", "agtim.io")
 	manager := &fakeSessionManager{}
@@ -163,6 +220,64 @@ func TestLogoutHandlerRevokesAndClearsCookies(t *testing.T) {
 	}
 	if !containsClearedCookie(rec.Result().Cookies(), gatewayauth.HumanSessionHintCookieName, "agtim.io") {
 		t.Fatal("shared hint cookie was not cleared")
+	}
+}
+
+func TestLogoutHandlerClearsCookiesForWebSlotBearerToken(t *testing.T) {
+	t.Setenv("SSO_COOKIE_DOMAIN", "agtim.io")
+	manager := &fakeSessionManager{claims: token.Claims{UserID: "1001", Device: "web"}}
+	req := httptest.NewRequest(http.MethodPost, "https://agtim.io/auth/logout", nil)
+	req.Host = "agtim.io"
+	req.Header.Set("Authorization", "Bearer web-token")
+	rec := httptest.NewRecorder()
+	LogoutHandler(sessionSvcCtx(manager, &fakeProfileLoader{})).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if manager.logoutCalls != 1 || manager.logoutToken != "web-token" {
+		t.Fatalf("logout calls=%d token=%q", manager.logoutCalls, manager.logoutToken)
+	}
+	if !containsClearedCookie(rec.Result().Cookies(), gatewayauth.HumanSessionCookieName, "agtim.io") || !containsClearedCookie(rec.Result().Cookies(), gatewayauth.HumanSessionHintCookieName, "agtim.io") {
+		t.Fatal("web-slot logout did not clear shared cookies")
+	}
+}
+
+func TestLogoutHandlerConsoleSlotDoesNotClearSharedCookies(t *testing.T) {
+	t.Setenv("SSO_COOKIE_DOMAIN", "agtim.io")
+	manager := &fakeSessionManager{claims: token.Claims{UserID: "1001", Device: "console"}}
+	req := httptest.NewRequest(http.MethodPost, "https://console.agtim.io/auth/logout", nil)
+	req.Host = "console.agtim.io"
+	req.Header.Set("Authorization", "Bearer console-token")
+	// The browser also sends the unrelated shared browser cookie; console logout
+	// must not clear it.
+	req.AddCookie(&http.Cookie{Name: gatewayauth.HumanSessionCookieName, Value: "shared-token"})
+	rec := httptest.NewRecorder()
+	LogoutHandler(sessionSvcCtx(manager, &fakeProfileLoader{})).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if manager.logoutCalls != 1 || manager.logoutToken != "console-token" {
+		t.Fatalf("logout calls=%d token=%q", manager.logoutCalls, manager.logoutToken)
+	}
+	if cookies := rec.Result().Cookies(); len(cookies) != 0 {
+		t.Fatalf("console logout cleared shared cookies: %+v", cookies)
+	}
+}
+
+func TestLogoutHandlerInvalidBearerDoesNotClearSharedCookies(t *testing.T) {
+	t.Setenv("SSO_COOKIE_DOMAIN", "agtim.io")
+	manager := &fakeSessionManager{validateErr: apperror.Unauthenticated("token expired")}
+	req := httptest.NewRequest(http.MethodPost, "https://console.agtim.io/auth/logout", nil)
+	req.Host = "console.agtim.io"
+	req.Header.Set("Authorization", "Bearer stale-console-token")
+	req.AddCookie(&http.Cookie{Name: gatewayauth.HumanSessionCookieName, Value: "shared-token"})
+	rec := httptest.NewRecorder()
+	LogoutHandler(sessionSvcCtx(manager, &fakeProfileLoader{})).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if cookies := rec.Result().Cookies(); len(cookies) != 0 {
+		t.Fatalf("stale bearer logout cleared shared cookies: %+v", cookies)
 	}
 }
 

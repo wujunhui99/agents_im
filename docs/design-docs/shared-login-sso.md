@@ -36,11 +36,25 @@ Two cookie-backed endpoints on api-gateway complete the contract:
 | Method | Path | Auth | Behavior |
 | --- | --- | --- | --- |
 | `GET` | `/auth/session` | public (cookie or explicit Bearer session token is the credential) | Validates the JWT signature + active Redis jti session + human account type, hydrates the profile through auth, and returns the same `data` shape as `/auth/login` including the token and `expires_at`. With the cookie path, missing/invalid cookies answer 401 and clear the shared cookies. An explicit `Authorization: Bearer <session token>` takes precedence and, when valid, writes the shared session + hint cookies so a browser with a localStorage-only session can repair its shared cookie. |
-| `POST` | `/auth/logout` | public + same-origin guard | Reads the Bearer token or shared cookie, overwrites the active `(user, device)` jti with a random revoked value (only if the presented token is the currently active one), and clears both shared-domain and host-only session/hint cookies. Idempotent: a missing or already-stale token still clears the cookie and answers 200. Cross-origin `Origin` or non-same-origin `Sec-Fetch-Site` is rejected with 403. |
+| `POST` | `/auth/logout` | public + same-origin guard | Reads the Bearer token or shared cookie, overwrites the active `(user, device)` jti with a random revoked value (only if the presented token is the currently active one), and clears both shared-domain and host-only session/hint cookies only when the request authenticated via the shared cookie or a token from the shared `web` device slot. A console-slot token (device `console`) revokes only its own console session and leaves the shared cookies alone. Idempotent: a missing or already-stale token still answers 200. Cross-origin `Origin` or non-same-origin `Sec-Fetch-Site` is rejected with 403. |
+
+`/auth/session` clears the shared cookies only for authentication-invalid errors
+(`apperror` `UNAUTHENTICATED`: invalid/expired token, inactive session, or
+non-human session). Transient/config/RPC failures (`SERVICE_UNAVAILABLE`,
+`INTERNAL`, 5xx) keep the cookies intact so one failed probe cannot sign both
+origins out.
+
+Every human browser login/register/passkey flow on `agtim.io` sends
+`device: "web"` (native register/email-code/reviewer/passkey login in `web`,
+`mail-web` email-code login, and OAuth exchange server-side). The auth HTTP
+handlers write the shared SSO cookie only for that `web` slot. The standalone
+admin console uses its own `console` device slot and dedicated storage key, so
+admin login never overwrites the shared cookie and console logout never clears
+it.
 
 Both SPAs keep their existing Bearer-token BFF calls and localStorage session
-shape for compatibility. `agtim.io` uploads the shared SSO state through a
-shared device slot; `mail-web` now sends `device: "web"` (was `mail-web`) and
+shape for compatibility. `agtim.io` uploads the shared SSO state through the
+shared `web` device slot; `mail-web` sends `device: "web"` (was `mail-web`) and
 the OAuth flow already used `web`. On mount/focus/visibility/30-second poll:
 
 1. marker present -> `GET /auth/session`; 200 adopts the returned token/profile
@@ -52,6 +66,24 @@ the OAuth flow already used `web`. On mount/focus/visibility/30-second poll:
    `/auth/logout` with the current Bearer token so the server-side jti and both
    browser origins lose the session. API calls with the revoked token return
    401 and clear that SPA anyway.
+
+Auth-failure handling and sync races:
+
+- An API/WebSocket auth failure only clears the local session when the failed
+  request's token exactly matches the current session token. The comparison is
+  strict even for a null/tokenless failed token, so a late 401 from before a
+  newer login cannot clear that newer session. Console auth failure uses the
+  same token-aware guard.
+- When the `agents_im_sso` hint is present, a matching auth failure triggers a
+  `/auth/session` resync and only clears the local session if that probe also
+  fails with 401.
+- Both SPAs keep a monotonic auth epoch bumped on local login/logout, session
+  adoption and storage sync. Shared-session probes capture the epoch (and the
+  requesting token) before the request and ignore stale 200 adoptions and
+  stale 401 clears when the generation changed meanwhile.
+- `mail-web` resets the logout SSO suppression in `finally` (and shows a
+  notice when the revoke request fails), so a failed logout never leaves SSO
+  sync disabled until reload.
 
 The server-side jti overwrite means all existing JWT/session protections still
 apply on HTTP and WebSocket; the positive session cache may accept a revoked

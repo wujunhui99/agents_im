@@ -1,9 +1,11 @@
 package auth
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
+	"github.com/wujunhui99/agents_im/pkg/apperror"
 	gatewayauth "github.com/wujunhui99/agents_im/pkg/gateway/auth"
 	"github.com/wujunhui99/agents_im/service/auth/internal/httpapi/auth/logic/auth"
 	"github.com/wujunhui99/agents_im/service/auth/internal/httpapi/auth/svc"
@@ -26,7 +28,10 @@ func SessionHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 		}
 		resp, err := auth.NewSessionLogic(r.Context(), svcCtx).Session(raw)
 		if err != nil {
-			if fromCookie && raw != "" {
+			// Only an authentication-invalid credential invalidates the shared
+			// cookie. Transient/config/RPC failures (5xx) must leave both origins
+			// signed in instead of falsely logging everyone out.
+			if fromCookie && raw != "" && isAuthenticationInvalidError(err) {
 				gatewayauth.ClearSessionToken(w)
 			}
 			httpx.ErrorCtx(r.Context(), w, err)
@@ -43,4 +48,16 @@ func SessionHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 		}
 		httpx.OkJsonCtx(r.Context(), w, resp)
 	}
+}
+
+// isAuthenticationInvalidError reports whether the session lookup failure means
+// the presented credential itself is invalid (expired/revoked/invalid token or a
+// non-human session). ServiceUnavailable, Internal and any other error keep the
+// shared cookies intact so a transient failure cannot sign both origins out.
+func isAuthenticationInvalidError(err error) bool {
+	var appErr *apperror.Error
+	if errors.As(err, &appErr) {
+		return appErr.Code == apperror.CodeUnauthenticated
+	}
+	return false
 }

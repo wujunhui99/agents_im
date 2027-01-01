@@ -3,7 +3,6 @@ package auth
 import (
 	"net/http"
 
-	gatewayauth "github.com/wujunhui99/agents_im/pkg/gateway/auth"
 	"github.com/wujunhui99/agents_im/service/auth/internal/httpapi/auth/logic/auth"
 	"github.com/wujunhui99/agents_im/service/auth/internal/httpapi/auth/svc"
 	"github.com/wujunhui99/agents_im/service/auth/internal/httpapi/auth/types"
@@ -29,8 +28,8 @@ func LoginReviewerHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 			httpx.ErrorCtx(r.Context(), w, err)
 			return
 		}
-		// 与邮箱验证码登录相同：把同一 JWT 写入共享 SSO cookie，供 /oauth/authorize 使用。
-		gatewayauth.SetSessionToken(w, resp.Data.Token, parseSessionExpiry(resp.Data.ExpiresAt))
+		// 与邮箱验证码登录相同：仅共享浏览器槽位（device=web）写入共享 SSO cookie。
+		setSharedSessionTokenForDevice(w, req.Device, resp.Data.Token, parseSessionExpiry(resp.Data.ExpiresAt))
 		httpx.OkJsonCtx(r.Context(), w, resp)
 	}
 }

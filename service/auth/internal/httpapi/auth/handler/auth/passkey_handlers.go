@@ -5,7 +5,6 @@ package auth
 import (
 	"net/http"
 
-	gatewayauth "github.com/wujunhui99/agents_im/pkg/gateway/auth"
 	"github.com/wujunhui99/agents_im/service/auth/internal/httpapi/auth/logic/auth"
 	"github.com/wujunhui99/agents_im/service/auth/internal/httpapi/auth/svc"
 	"github.com/wujunhui99/agents_im/service/auth/internal/httpapi/auth/types"
@@ -37,9 +36,8 @@ func PasskeyLoginFinishHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 			httpx.ErrorCtx(ctx, w, err)
 			return
 		}
-		// 同一 JWT 写入 host-only HttpOnly cookie，供 /oauth/authorize
-		// 浏览器会话使用。
-		gatewayauth.SetSessionToken(w, resp.Data.Token, parseSessionExpiry(resp.Data.ExpiresAt))
+		// 仅共享浏览器槽位（device=web）的 passkey 登录写入共享 SSO cookie。
+		setSharedSessionTokenForDevice(w, req.Device, resp.Data.Token, parseSessionExpiry(resp.Data.ExpiresAt))
 		httpx.OkJsonCtx(ctx, w, resp)
 	}
 }

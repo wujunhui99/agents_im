@@ -133,6 +133,7 @@ export const zhCN = {
   'auth.notice.invalid': '登录状态已失效，请重新登录。',
   'auth.notice.changed': '登录状态已变更，请重新登录。',
   'auth.notice.signedOut': '已退出登录。',
+  'auth.notice.logoutFailed': '服务端退出请求失败，请稍后重试。',
 
   // ── overview ───────────────────────────────────────────────────────────
   'overview.title': '总览',

@@ -134,6 +134,7 @@ export const enUS = {
   'auth.notice.invalid': 'Your session is no longer valid. Please sign in again.',
   'auth.notice.changed': 'Your sign-in state changed. Please sign in again.',
   'auth.notice.signedOut': 'You have been signed out.',
+  'auth.notice.logoutFailed': 'The server sign-out request failed. Please try again.',
 
   // ── overview ───────────────────────────────────────────────────────────
   'overview.title': 'Overview',
