@@ -32,12 +32,28 @@ class WoodpeckerWorkflowGuardTest(unittest.TestCase):
                 for pattern in REQUIRED_EXCLUDES:
                     self.assertIn(pattern, head)
 
-    def test_push_validation_workflows_are_limited_to_main_and_uat(self):
-        for name in ("shared.yaml", "ci-config.yaml"):
-            with self.subTest(workflow=name):
-                head = (WOODPECKER / name).read_text(encoding="utf-8").split("steps:", 1)[0]
-                self.assertIn("event: push", head)
-                self.assertIn("branch: [main, uat]", head)
+    def test_push_validation_workflow_is_limited_to_main_and_uat(self):
+        head = (WOODPECKER / "ci-config.yaml").read_text(encoding="utf-8").split("steps:", 1)[0]
+        self.assertIn("event: push", head)
+        self.assertIn("branch: [main, uat]", head)
+
+    def test_go_tests_run_only_on_pull_requests_via_buildkit(self):
+        self.assertFalse((WOODPECKER / "shared.yaml").exists())
+        self.assertFalse((REPO_ROOT / "ci" / "pkg-test.Dockerfile").exists())
+        for path in sorted(WOODPECKER.glob("*.yaml")):
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(workflow=path.name):
+                self.assertNotIn("name: shared", text)
+                self.assertNotIn("go test", text)
+        text = (WOODPECKER / "pr-verify.yaml").read_text(encoding="utf-8")
+        self.assertIn("image: moby/buildkit:v0.24.0", text)
+        self.assertIn("--opt filename=pr-go-tests.Dockerfile", text)
+        self.assertIn('--opt build-arg:CI_PIPELINE_FILES="$CI_PIPELINE_FILES"', text)
+        self.assertIn('--local context="$CI_WORKSPACE"', text)
+        recipe = (REPO_ROOT / "ci" / "pr-go-tests.Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("id=pr-gomod", recipe)
+        self.assertIn("id=pr-gobuild", recipe)
+        self.assertIn("python3 scripts/ci/pr-go-tests.py", recipe)
 
     def test_migration_workflow_uses_kubectl_exec_inside_postgres_pod(self):
         text = (WOODPECKER / "migration.yaml").read_text(encoding="utf-8")

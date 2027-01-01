@@ -19,7 +19,6 @@ deploy only the services affected by the changed paths.
   mcp-gateway.yaml   # build only (no UAT workload)
   admin.yaml     # build only (no UAT workload)
   payment-bff.yaml   # build only (shared with production)
-  shared.yaml        # pkg/**, go.mod, Dockerfile, deploy/k8s/**
   migration.yaml     # db/migrations/**, run once
   ci-config.yaml     # .woodpecker/** YAML validation
 ```
@@ -39,7 +38,9 @@ Each service workflow uses `when.path.include` with:
 Changing a shared path intentionally fans out to every Go service. That is
 deliberate: over-building is safer than shipping a stale shared package.
 
-`shared.yaml` additionally runs `go test ./pkg/...` once.
+PR verification (`.woodpecker/pr-verify.yaml`) runs `go test` for the changed
+Go packages through buildkitd (`ci/pr-go-tests.Dockerfile`); pushes to
+`main`/`uat` do not rerun unit tests.
 
 ## Build and deploy
 
@@ -81,3 +82,15 @@ woodpecker-cli lint .woodpecker/credit.yaml
 2. Add a workflow using the same template.
 3. Add shared paths so `pkg/**` / `go.mod` / `Dockerfile` changes fan out.
 4. Add a Woodpecker repo secret only if the build needs one.
+
+## Registry retention
+
+The dedicated CI host runs Zot and buildkitd outside the Kubernetes cluster.
+`scripts/ci/prune-zot-tags.py` runs daily from the `ci-zot-prune` systemd
+timer there. It keeps the tags referenced by current Deployments in the
+`agents-im` namespace plus the most recent 5 tags per repository (override
+with `--keep-recent`), deletes the rest through the registry API, and lets
+Zot `storage.gc=true` reclaim the blobs. Preview with
+`--dry-run --verbose`. The script reads the `zot_username`/`zot_password`
+Woodpecker secrets from the SQLite database at runtime; never copy them into
+unit files or logs.
