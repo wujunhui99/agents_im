@@ -5,6 +5,10 @@ Port: 8092
 # 与其它服务同库；credit 表在独立 schema credit。连接串由 agents-im-secrets 注入。
 DataSource: ${DATABASE_URL}
 
+# 可选：为未限定的 credit 表名设置连接级 search_path（单个 SQL 标识符）。
+# 生产 Deployment 设置 CREDIT_SCHEMA=credit；UAT 留空，沿用角色 search_path=uat_credit。
+Schema: ${CREDIT_SCHEMA}
+
 # 复用 auth 签发的 HS256 JWT（人类/Agent）。本服务只校验签名与过期时间；
 # jti 会话撤销仍由 api-gateway 在边缘完成（见 docs/design-docs/credit-service.md）。
 Auth:

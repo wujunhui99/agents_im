@@ -126,7 +126,7 @@ func newTestEnv(t *testing.T, ownerKind string) *testEnv {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	store, err := NewPostgresStore(ctx, dsn)
+	store, err := NewPostgresStore(ctx, dsn, "credit")
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

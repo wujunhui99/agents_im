@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"os"
+	"regexp"
 	"strings"
 
 	appconfig "github.com/wujunhui99/agents_im/pkg/config"
@@ -23,6 +24,11 @@ type Config struct {
 
 	// DataSource is the shared PostgreSQL DSN. Tables live in the credit schema.
 	DataSource string
+
+	// Schema optionally sets the connection search_path so the unqualified
+	// credit table names resolve in the right schema. Empty keeps the role's
+	// default (UAT role uses search_path=uat_credit).
+	Schema string `json:",optional"`
 
 	// Auth is the shared JWT config used to validate Agent/human tokens issued by
 	// auth. Session (jti) revocation is enforced at the edge, not here.
@@ -65,6 +71,13 @@ func (c Config) Resolve() (Config, error) {
 	if c.DataSource == "" {
 		return c, errors.New("credit: DataSource (DATABASE_URL) is required")
 	}
+	if strings.TrimSpace(c.Schema) == "" {
+		c.Schema = os.Getenv("CREDIT_SCHEMA")
+	}
+	c.Schema = strings.TrimSpace(c.Schema)
+	if c.Schema != "" && !schemaIdentifierPattern.MatchString(c.Schema) {
+		return c, errors.New("credit: Schema must be a single SQL identifier")
+	}
 	// In production an empty JWT secret would make the shared authenticator fall
 	// back to the well-known dev secret. Fail closed instead.
 	if strings.TrimSpace(c.Auth.AccessSecret) == "" &&
@@ -73,3 +86,5 @@ func (c Config) Resolve() (Config, error) {
 	}
 	return c, nil
 }
+
+var schemaIdentifierPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

@@ -31,3 +31,39 @@ func TestResolveFailsClosedOnEmptyJWTSecretInProduction(t *testing.T) {
 		t.Fatalf("defaults = %+v", resolved)
 	}
 }
+
+func TestResolveSchemaValidation(t *testing.T) {
+	t.Setenv("AGENTS_IM_ENV", "")
+	t.Setenv("DATABASE_URL", "postgres://example")
+	t.Setenv("CREDIT_SCHEMA", "")
+
+	resolved, err := (Config{Schema: " credit "}).Resolve()
+	if err != nil {
+		t.Fatalf("Resolve valid schema: %v", err)
+	}
+	if resolved.Schema != "credit" {
+		t.Fatalf("Schema = %q, want credit", resolved.Schema)
+	}
+
+	if _, err := (Config{Schema: "credit;drop schema public"}).Resolve(); err == nil ||
+		!strings.Contains(err.Error(), "Schema") {
+		t.Fatalf("Resolve invalid schema error = %v, want Schema error", err)
+	}
+
+	resolved, err = (Config{}).Resolve()
+	if err != nil {
+		t.Fatalf("Resolve empty schema: %v", err)
+	}
+	if resolved.Schema != "" {
+		t.Fatalf("empty Schema = %q, want empty", resolved.Schema)
+	}
+
+	t.Setenv("CREDIT_SCHEMA", "credit")
+	resolved, err = (Config{}).Resolve()
+	if err != nil {
+		t.Fatalf("Resolve env schema: %v", err)
+	}
+	if resolved.Schema != "credit" {
+		t.Fatalf("CREDIT_SCHEMA fallback = %q, want credit", resolved.Schema)
+	}
+}

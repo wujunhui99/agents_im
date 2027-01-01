@@ -989,6 +989,8 @@ spec:
           env:
             - name: GRPC_PORT
               value: "9099"
+            - name: CREDIT_SCHEMA
+              value: "credit"
           envFrom:
             - configMapRef:
                 name: agents-im-config

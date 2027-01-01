@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -24,8 +25,32 @@ type PostgresStore struct {
 	balance *balanceCache
 }
 
-// NewPostgresStore opens a pool and verifies connectivity.
-func NewPostgresStore(ctx context.Context, dsn string) (*PostgresStore, error) {
+// schemaIdentifierPattern bounds the optional search_path schema to a single
+// SQL identifier; it is applied as a connection startup parameter, never
+// interpolated into queries.
+var schemaIdentifierPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// applySearchPath sets the pool's connection search_path when schema is
+// non-empty. Empty leaves the role/database default untouched so UAT's
+// search_path=uat_credit keeps working.
+func applySearchPath(cfg *pgxpool.Config, schema string) error {
+	schema = strings.TrimSpace(schema)
+	if schema == "" {
+		return nil
+	}
+	if !schemaIdentifierPattern.MatchString(schema) {
+		return errors.New("credit: invalid schema identifier")
+	}
+	if cfg.ConnConfig.RuntimeParams == nil {
+		cfg.ConnConfig.RuntimeParams = map[string]string{}
+	}
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	return nil
+}
+
+// NewPostgresStore opens a pool and verifies connectivity. schema optionally
+// selects the PostgreSQL search_path for the unqualified credit table names.
+func NewPostgresStore(ctx context.Context, dsn, schema string) (*PostgresStore, error) {
 	dsn = strings.TrimSpace(dsn)
 	if dsn == "" {
 		return nil, errors.New("credit: datasource is empty")
@@ -33,6 +58,9 @@ func NewPostgresStore(ctx context.Context, dsn string) (*PostgresStore, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("credit: parse datasource: %w", err)
+	}
+	if err := applySearchPath(cfg, schema); err != nil {
+		return nil, err
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {

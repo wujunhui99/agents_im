@@ -50,8 +50,13 @@ service/credit/
 ```
 
 - **HTTP**：go-zero `rest.Server`，端口 8092，hostNetwork（与现有服务一致）。
-- **存储**：与其它服务同一个 PostgreSQL；表在独立 schema `credit`，应用全部用
-  `credit.*` 全限定名，不依赖 `search_path`。
+- **存储**：与其它服务同一个 PostgreSQL；表在独立 schema `credit`，SQL 使用不带
+  schema 前缀的表名。生产 Deployment 通过 `CREDIT_SCHEMA=credit`（配置项 `Schema`）
+  设置连接的 `search_path`；留空时沿用数据库角色的默认 `search_path`（UAT 角色
+  `credit_uat` 为 `uat_credit`）。
+- **日志**：5xx 请求日志会在写日志前整行脱敏 `Authorization`、`Cookie`、
+  `Set-Cookie`、`X-Admin-Token`、`X-Internal-Token`、`X-Api-Key` 请求头，再由共享
+  redacting logger 处理其余凭据字段。
 - **中间件**：只依赖 PostgreSQL。没有 Redis、Kafka、定时任务、outbox。读路径有一个
   进程内、TTL 2 秒的余额快照缓存（见 §3.5），它不是独立中间件，也不做跨实例共享。
 - **金额**：所有 API 入参/出参都是 decimal 字符串；服务内校验后交给 PostgreSQL
@@ -552,8 +557,10 @@ GET /c/credit/ledger?owner_type=user&owner_id=hum_...&currency=USD&limit=50&curs
 - `deploy/k8s/deployments.yaml`：`credit` Deployment（hostNetwork、Recreate、
   镜像占位符 `__IMAGE_TAG_REQUIRED__`、`/healthz` 探针）。
 - `deploy/k8s/services.yaml`：`credit` Service（8092）。
-- `deploy/k8s/etc/credit.yaml`：生产配置（`${DATABASE_URL}`、`${JWT_ACCESS_SECRET}`、
-  `${CREDIT_ADMIN_TOKEN}`、`${CREDIT_INTERNAL_TOKEN}`）。
+- `deploy/k8s/etc/credit.yaml`：生产配置（`${DATABASE_URL}`、`${CREDIT_SCHEMA}`、
+  `${JWT_ACCESS_SECRET}`、`${CREDIT_ADMIN_TOKEN}`、`${CREDIT_INTERNAL_TOKEN}`）。
+- `deploy/k8s/deployments.yaml`：Production credit Deployment 设置
+  `CREDIT_SCHEMA=credit`；UAT 留空以沿用角色 `search_path=uat_credit`。
 - `deploy/k8s/kustomization.yaml`：把 `etc/credit.yaml` 加入 ConfigMap。
 - `deploy/k8s/ingress-agtim.yaml`：`agtim.io/credit` → `credit:8092`；
   **不代理 `/admin/credit`**。

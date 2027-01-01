@@ -194,7 +194,8 @@ npm --prefix web run build
 bash scripts/verify-static.sh
 ```
 
-本地复现注意：`service/credit` 的 SQL 使用不带 `credit.` 前缀的表名（与既有代码
-一致），本地 role 需要 `search_path` 包含 `credit`，否则 `/admin/credit/*` 与
-`/c/credit/balance` 会返回 500（`relation "credit_account" does not exist`）。生产/UAT
-由 `CREDIT_DATABASE_URL` 的 role 设置负责；本次未改动这一点。
+本地复现注意：`service/credit` 的 SQL 使用不带 `credit.` 前缀的表名，本地 role 需要
+`search_path` 包含 `credit`，否则 `/admin/credit/*` 与 `/c/credit/balance` 会返回
+500（`relation "credit_account" does not exist`）。生产 Deployment 现在显式设置
+`CREDIT_SCHEMA=credit`；UAT 仍由 `CREDIT_DATABASE_URL` 的 role（`search_path=uat_credit`）
+提供 schema。集成测试通过 `NewPostgresStore(..., "credit")` 显式指定 schema。

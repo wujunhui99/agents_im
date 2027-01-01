@@ -18,7 +18,7 @@ type ServiceContext struct {
 
 // NewServiceContext opens PostgreSQL and wires the domain/HTTP layers.
 func NewServiceContext(ctx context.Context, cfg config.Config) (*ServiceContext, error) {
-	store, err := credit.NewPostgresStore(ctx, cfg.DataSource)
+	store, err := credit.NewPostgresStore(ctx, cfg.DataSource, cfg.Schema)
 	if err != nil {
 		return nil, err
 	}
