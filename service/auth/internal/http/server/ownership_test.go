@@ -369,3 +369,49 @@ func TestAuthorizeDoesNotReuseLegacyConsentWithoutExplicitChoice(t *testing.T) {
 		t.Fatalf("explicit legacy selection code = %+v", stored)
 	}
 }
+
+// Regression for issue #879: the browser only submits controls associated with
+// the form. The Agent radios must live inside (or be form-associated with) the
+// same form that carries the consent_token and submit buttons.
+func TestAuthorizeSelectorRadiosAreInsideSubmitForm(t *testing.T) {
+	env := newTestEnv(t)
+	env.addHumanSession(t, "9540", "hum_KKKKKKKKKKKKKKKKKKKKKK", "form@example.test")
+	env.addPublicClient(t, "mcp_form_seed")
+	env.addPublicClient(t, "mcp_form_target")
+
+	// Create one owned Agent through the raw authorize endpoint so both an
+	// existing Agent radio and the create radio are rendered on the next page.
+	rec := authorizePublicClient(t, env, "mcp_form_seed", agentChoiceCreate)
+	authorizeCodeFromRedirect(t, rec)
+	agent := env.agentsOwnedBy("9540")[0]
+
+	query := authorizeQuery(testChallenge(t))
+	query.Set("client_id", "mcp_form_target")
+	page := env.authorizeGET(t, query)
+	if page.Code != http.StatusOK {
+		t.Fatalf("authorize page = %d body=%s", page.Code, page.Body.String())
+	}
+	body := page.Body.String()
+	formStart := strings.Index(body, `<form method="post" action="/c/auth/oauth/authorize">`)
+	if formStart < 0 {
+		t.Fatalf("authorize form missing: %s", body)
+	}
+	formEnd := strings.Index(body[formStart:], "</form>")
+	if formEnd < 0 {
+		t.Fatalf("authorize form end missing: %s", body)
+	}
+	formHTML := body[formStart : formStart+formEnd]
+	for _, want := range []string{
+		`name="agent_id"`,
+		`value="` + agent.PublicID + `"`,
+		`value="__new__"`,
+		`name="consent_token"`,
+	} {
+		if !strings.Contains(formHTML, want) {
+			t.Fatalf("authorize form missing %q; the browser would submit without agent_id: %s", want, formHTML)
+		}
+	}
+	if got := strings.Count(body, "<form"); got != 1 {
+		t.Fatalf("authorize page forms = %d, want 1", got)
+	}
+}
