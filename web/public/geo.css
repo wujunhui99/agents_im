@@ -827,3 +827,75 @@ a:hover {
 .legal-card .geo-links > li::before {
   display: none;
 }
+
+/* ---------- Directory listings ---------- */
+.directory-listings {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.legal-card .directory-listings > li {
+  padding-left: 0;
+}
+
+.legal-card .directory-listings > li::before {
+  display: none;
+}
+
+.directory-listing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--ink);
+  text-decoration: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.directory-listing:hover {
+  border-color: var(--primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.directory-listing:hover .directory-listing__name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.directory-listing:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-color: var(--primary);
+}
+
+.directory-listing__badge {
+  flex: none;
+  width: auto;
+  height: 28px;
+  max-width: 100%;
+}
+
+.directory-listing__body {
+  display: grid;
+  flex: 1 1 240px;
+  gap: 2px;
+  min-width: 0;
+}
+
+.directory-listing__name {
+  color: var(--primary-deep);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.directory-listing__desc {
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.6;
+}
