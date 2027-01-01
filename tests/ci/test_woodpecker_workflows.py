@@ -39,6 +39,13 @@ class WoodpeckerWorkflowGuardTest(unittest.TestCase):
                 self.assertIn("event: push", head)
                 self.assertIn("branch: [main, uat]", head)
 
+    def test_migration_workflow_uses_kubectl_exec_inside_postgres_pod(self):
+        text = (WOODPECKER / "migration.yaml").read_text(encoding="utf-8")
+        self.assertIn("from_secret: kubeconfig", text)
+        self.assertIn("scripts/migrate-postgres.sh --kubectl-exec", text)
+        self.assertNotIn("database_url_prod", text)
+        self.assertNotIn("--host-psql", text)
+
     def test_pr_workflow_runs_on_main_pull_requests_with_path_gated_checks(self):
         text = (WOODPECKER / "pr-verify.yaml").read_text(encoding="utf-8")
         self.assertIn("event: pull_request", text)
