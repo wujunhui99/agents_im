@@ -81,6 +81,10 @@ WebSocket handshake reuses the HTTP trace context. Command ACK and error frames 
 
 Error/diagnostic logs MUST use `logx.WithContext(ctx).Errorf(...)`, never the global `logx.Errorf(...)`. go-zero derives `trace_id` from the ctx span, so only `WithContext(ctx)` writes `trace_id` into the log line; a global log has no `trace_id` and cannot be grep'd by it (you can only correlate via the request's stat-log timestamp — an extra, lossy hop). For ctx-less pure functions that map errors (e.g. `pkg/rpcerror.ToStatus(err)`), do not log inside them — either log in a layer that has ctx (the server-side `observability.ErrorLogUnaryServerInterceptor`, #632) or preserve the cause (return an error that exposes only a generic message to the client via `GRPCStatus()` while keeping the cause via `Unwrap()`), so the interceptor logs cause + `trace_id` on one line. Origin: #624 — a silent `Internal` 500 (model scan error) whose real cause was logged nowhere.
 
+### HTTP request log fields
+
+`observability.TraceMiddleware` writes one `http_request` line per request except the noisy routes `/healthz`, `/readyz`, and `/metrics`: `trace_id`, `request_id`, `method`, `route`, `path`, `status`, `duration_ms`, `remote_addr`, `client_ip`, and `user_agent`. `remote_addr` is the TCP peer (the Traefik ingress pod behind the production edge). `client_ip` is the first `X-Forwarded-For` hop, then `X-Real-IP`, then the peer address (#886); a forwarded value is used only when it parses as an IP address. Query strings, headers, and bodies are never logged, and no device or request fingerprint is derived.
+
 ## Security Notes
 
 - Logging code records `URL.Path`, not `RequestURI`, so `/ws?token=[REDACTED]` query tokens are not written by the new trace middleware.

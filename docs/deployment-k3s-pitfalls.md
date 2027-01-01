@@ -230,7 +230,7 @@ agents-im-minio-proxy` so an old cluster prunes it on the next deploy.
 | Question | Finding |
 | --- | --- |
 | External fixed ports? | No. Public traffic enters through Traefik Ingress → ClusterIP Services. The only NodePort is `web:30080`, which is pod-network based. Cloudflare Tunnel maps `uat.agtim.xyz` to Traefik on `127.0.0.1:80`, not to a service port. |
-| Source-IP dependent? | No. Traefik preserves the client address via `X-Forwarded-For` / `X-Real-IP`; the pod source IP seen by services is the Traefik pod either way. `RemoteAddr` is only logged/presence metadata, not used for authorization. |
+| Source-IP dependent? | No. Traefik preserves the client address via `X-Forwarded-For` / `X-Real-IP`; the pod source IP seen by services is the Traefik pod either way. `RemoteAddr` (the ingress pod IP) is only logged/presence metadata, not used for authorization; gateway request logs add `client_ip` from the forwarded first hop (#886). |
 | `hostPort`? | None anywhere in `deploy/`. |
 | Ingress/Service coverage? | Every exposed service has a ClusterIP Service; `msg-gateway-headless` (ClusterIP None, `publishNotReadyAddresses: true`) carries the gRPC push fanout. |
 | Loopback assumptions? | `auth` dials `127.0.0.1:9090` for its own in-process user service. That stays the pod's own loopback without `hostNetwork`. |

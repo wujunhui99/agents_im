@@ -87,7 +87,7 @@ func TraceMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		log.Printf(
-			"http_request trace_id=%s request_id=%s method=%s route=%s path=%s status=%d duration_ms=%d remote_addr=%s user_agent=%q",
+			"http_request trace_id=%s request_id=%s method=%s route=%s path=%s status=%d duration_ms=%d remote_addr=%s client_ip=%s user_agent=%q",
 			traceContext.TraceID,
 			traceContext.RequestID,
 			tracedRequest.Method,
@@ -96,6 +96,7 @@ func TraceMiddleware(next http.Handler) http.Handler {
 			status,
 			time.Since(start).Milliseconds(),
 			tracedRequest.RemoteAddr,
+			requestClientIP(tracedRequest),
 			tracedRequest.UserAgent(),
 		)
 	})
@@ -103,6 +104,42 @@ func TraceMiddleware(next http.Handler) http.Handler {
 
 func TraceMiddlewareFunc(next http.HandlerFunc) http.HandlerFunc {
 	return TraceMiddleware(next).ServeHTTP
+}
+
+// requestClientIP returns the best available client address for request
+// logging: the first X-Forwarded-For hop, then X-Real-IP, then the TCP peer
+// address. Traefik sits in front of the gateways, so RemoteAddr alone is the
+// ingress pod address. Forwarded values are accepted only when they parse as
+// IP addresses, so client-controlled header text cannot forge log fields.
+func requestClientIP(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	if firstHop := firstForwardedForHop(r.Header.Values("X-Forwarded-For")); firstHop != "" {
+		if ip := net.ParseIP(firstHop); ip != nil {
+			return ip.String()
+		}
+	}
+	if ip := net.ParseIP(strings.TrimSpace(r.Header.Get("X-Real-IP"))); ip != nil {
+		return ip.String()
+	}
+	if host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr)); err == nil {
+		if ip := net.ParseIP(host); ip != nil {
+			return ip.String()
+		}
+	}
+	return strings.TrimSpace(r.RemoteAddr)
+}
+
+func firstForwardedForHop(values []string) string {
+	for _, value := range values {
+		for _, part := range strings.Split(value, ",") {
+			if hop := strings.TrimSpace(part); hop != "" {
+				return hop
+			}
+		}
+	}
+	return ""
 }
 
 func EnsureHTTPTrace(r *http.Request) (*http.Request, TraceContext) {

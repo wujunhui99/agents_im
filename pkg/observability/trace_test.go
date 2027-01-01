@@ -1,7 +1,9 @@
 package observability
 
 import (
+	"bytes"
 	"context"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -139,6 +141,75 @@ func TestTraceUIURLUsesGrafanaTempoExplore(t *testing.T) {
 	}
 	if got := TraceUIURL("https://grafana.agenticim.xyz/", "not a trace"); got != "" {
 		t.Fatalf("invalid trace id should not build URL, got %q", got)
+	}
+}
+
+func TestTraceMiddlewareLogsClientIPFromForwardedHeaders(t *testing.T) {
+	cases := []struct {
+		name       string
+		xff        []string
+		realIP     string
+		remoteAddr string
+		want       string
+	}{
+		{name: "xff first hop", xff: []string{"203.0.113.7, 10.42.0.1"}, realIP: "198.51.100.9", remoteAddr: "10.42.0.8:5555", want: "203.0.113.7"},
+		{name: "xff across header values", xff: []string{"", "203.0.113.8, 10.42.0.1"}, remoteAddr: "10.42.0.8:5555", want: "203.0.113.8"},
+		{name: "x-real-ip fallback", realIP: "198.51.100.9", remoteAddr: "10.42.0.8:5555", want: "198.51.100.9"},
+		{name: "invalid forwarded values fall back to remote addr", xff: []string{"not-an-ip"}, realIP: "also-not-an-ip", remoteAddr: "192.0.2.10:5555", want: "192.0.2.10"},
+		{name: "remote addr fallback", remoteAddr: "192.0.2.11:5555", want: "192.0.2.11"},
+		{name: "ipv6 forwarded hop", xff: []string{"2001:db8::1, 10.42.0.1"}, remoteAddr: "10.42.0.8:5555", want: "2001:db8::1"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/c/auth/session", nil)
+			req.RemoteAddr = tc.remoteAddr
+			for _, value := range tc.xff {
+				req.Header.Add("X-Forwarded-For", value)
+			}
+			if tc.realIP != "" {
+				req.Header.Set("X-Real-IP", tc.realIP)
+			}
+			rec := httptest.NewRecorder()
+
+			previous := log.Writer()
+			var buf bytes.Buffer
+			log.SetOutput(&buf)
+			t.Cleanup(func() { log.SetOutput(previous) })
+
+			TraceMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusNoContent)
+			})).ServeHTTP(rec, req)
+
+			line := buf.String()
+			if !strings.Contains(line, "http_request ") {
+				t.Fatalf("expected http_request log line, got %q", line)
+			}
+			if !strings.Contains(line, " client_ip="+tc.want+" ") {
+				t.Fatalf("expected client_ip=%s in log line, got %q", tc.want, line)
+			}
+			if !strings.Contains(line, " remote_addr="+tc.remoteAddr+" ") {
+				t.Fatalf("expected remote_addr=%s unchanged in log line, got %q", tc.remoteAddr, line)
+			}
+		})
+	}
+}
+
+func TestTraceMiddlewareSkipsClientIPLogForNoisyRoutes(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	req.RemoteAddr = "192.0.2.10:5555"
+	rec := httptest.NewRecorder()
+
+	previous := log.Writer()
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(previous) })
+
+	TraceMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})).ServeHTTP(rec, req)
+
+	if got := buf.String(); strings.Contains(got, "http_request") {
+		t.Fatalf("noisy route must not emit http_request log, got %q", got)
 	}
 }
 
