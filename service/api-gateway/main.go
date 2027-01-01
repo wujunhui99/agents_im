@@ -21,6 +21,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 	"github.com/zeromicro/go-zero/core/conf"
+	"github.com/zeromicro/go-zero/rest/httpx"
 	"github.com/zeromicro/go-zero/zrpc"
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
@@ -44,6 +45,7 @@ func main() {
 
 func run(configFile string) {
 	observability.InstallRedactingLogger()
+	installHTTPErrorHandler()
 	observability.StartPProfFromEnv("PPROF_ADDR")
 	if err := gatewayauth.ValidateSessionCookieConfig(); err != nil {
 		log.Fatalf("gateway session cookie config: %v", err)
@@ -175,6 +177,14 @@ func run(configFile string) {
 	if err := apiServer.Shutdown(ctx); err != nil {
 		log.Printf("shutdown api-gateway http server: %v", err)
 	}
+}
+
+// installHTTPErrorHandler makes gateway-generated errors (authentication,
+// roles, rate limits, timeouts) use the same JSON envelope and HTTP status as
+// domain services. Without it httpx falls back to go-zero's default handler,
+// which returns HTTP 400 text/plain and breaks browser auth-failure handling.
+func installHTTPErrorHandler() {
+	httpx.SetErrorHandlerCtx(response.GoZeroErrorHandlerCtx)
 }
 
 func hasAdminRPC(c zrpc.RpcClientConf) bool {

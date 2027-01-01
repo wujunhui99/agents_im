@@ -53,6 +53,7 @@ describe('api client', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(onAuthFailure).toHaveBeenCalledTimes(1);
     expect(onAuthFailure.mock.calls[0]?.[0]).toBeInstanceOf(ApiError);
+    expect(onAuthFailure.mock.calls[0]?.[1]).toBe('tok_123');
   });
 
   it('does not clear auth for public endpoints that return 401', async () => {

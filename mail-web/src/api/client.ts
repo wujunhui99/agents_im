@@ -23,7 +23,7 @@ export type ApiClientOptions = {
   baseUrl?: string;
   getToken?: () => string | null | undefined;
   fetchImpl?: typeof fetch;
-  onAuthFailure?: (error: ApiError) => void;
+  onAuthFailure?: (error: ApiError, token: string | null) => void;
 };
 
 export type ApiClient = {
@@ -196,7 +196,7 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
         data: envelope?.data,
       });
       if (authEnabled && isAuthFailureError(error)) {
-        options.onAuthFailure?.(error);
+        options.onAuthFailure?.(error, token);
       }
       throw error;
     }

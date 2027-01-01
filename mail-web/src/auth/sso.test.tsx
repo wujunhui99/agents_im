@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { EMPTY_MAILBOX_COPY_KEY } from '../components/EmptyMailboxState';
 import { translate } from '../i18n';
 import {
+  fail,
   installFetch,
   ok,
   renderAppAt,
@@ -127,6 +128,56 @@ describe('shared SSO session', () => {
     expect(await screen.findByText(EMPTY_MAILBOX_COPY)).toBeInTheDocument();
     await waitFor(() => {
       expect(readStoredSession(window.localStorage)?.token).toBe('new-shared-token');
+    });
+  });
+
+  it('ignores a delayed 401 from an old token after adopting the new shared session', async () => {
+    seedSession({ ...TEST_SESSION, token: 'old-token' });
+    setSsoHint();
+    const handler = (_method: string, url: string, init?: RequestInit) => {
+      if (url === '/c/auth/session') {
+        return ok({ ...SHARED_USER, token: 'new-shared-token' });
+      }
+      if (url === '/c/mailbox/summary') {
+        const auth = (init?.headers as Record<string, string> | undefined)?.Authorization;
+        if (auth === 'Bearer old-token') {
+          return new Promise<ReturnType<typeof fail>>((resolve) => {
+            setTimeout(() => resolve(fail(401, 'UNAUTHENTICATED', 'token session is not active')), 20);
+          });
+        }
+        if (auth === 'Bearer new-shared-token') {
+          return ok({ mailboxes: [], quota: null });
+        }
+      }
+      return undefined;
+    };
+    installFetch(handler);
+    renderAppAt('/');
+
+    expect(await screen.findByText(EMPTY_MAILBOX_COPY)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(readStoredSession(window.localStorage)?.token).toBe('new-shared-token');
+    });
+    // Give the delayed old-token response time to arrive and be ignored.
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(screen.queryByRole('heading', { name: '欢迎回来' })).not.toBeInTheDocument();
+    expect(readStoredSession(window.localStorage)?.token).toBe('new-shared-token');
+  });
+
+  it('clears the local session when both the local token and shared cookie are stale', async () => {
+    seedSession({ ...TEST_SESSION, token: 'old-token' });
+    setSsoHint();
+    installFetch(
+      routes({
+        'GET /c/auth/session': fail(401, 'UNAUTHENTICATED', 'token session is not active'),
+        'GET /c/mailbox/summary': fail(401, 'UNAUTHENTICATED', 'token session is not active'),
+      }),
+    );
+    renderAppAt('/');
+
+    expect(await screen.findByRole('heading', { name: '欢迎回来' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(window.localStorage.getItem(MAIL_AUTH_STORAGE_KEY)).toBeNull();
     });
   });
 });
