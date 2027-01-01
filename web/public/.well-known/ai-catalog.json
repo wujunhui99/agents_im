@@ -1,0 +1,37 @@
+{
+  "specVersion": "1.0",
+  "host": {
+    "displayName": "Agents IM",
+    "identifier": "https://agtim.io",
+    "documentationUrl": "https://agtim.io/integration-guide.html",
+    "logoUrl": "https://agtim.io/favicon-192.png"
+  },
+  "entries": [
+    {
+      "identifier": "urn:air:agtim.io:mcp:agents-im",
+      "displayName": "Agents IM",
+      "description": "Messaging, groups, contacts, media, listeners and Agent Mail for humans and AI agents. 58 MCP tools over Streamable HTTP with OAuth 2.1.",
+      "type": "application/mcp-server-card+json",
+      "url": "https://agtim.io/.well-known/mcp.json",
+      "tags": [
+        "mcp",
+        "messaging",
+        "ai-agents",
+        "agent-mail"
+      ]
+    },
+    {
+      "identifier": "urn:air:mail.agtim.io:mcp:agent-mail",
+      "displayName": "Agent Mail MCP",
+      "description": "Human-owned inbound email inboxes for AI agents. 18 MCP tools over Streamable HTTP with human OAuth; inbound-only.",
+      "type": "application/mcp-server-card+json",
+      "url": "https://mail.agtim.io/.well-known/mcp.json",
+      "tags": [
+        "mcp",
+        "email",
+        "agent-mail",
+        "inbound-email"
+      ]
+    }
+  ]
+}
