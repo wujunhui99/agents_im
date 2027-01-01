@@ -3,8 +3,10 @@
 # Hosted inside the admin service behind pkg/domainhttp. The edge api-gateway is
 # the only public ingress and enforces authentication, admin roles and rate
 # limits before proxying; this table keeps every route public and restores the
-# X-Agents-* headers into ctxuser claims inside pkg/domainhttp. Handler names,
-# ids, methods and default timeout mirror deploy/k8s/routes.yaml.
+# X-Agents-* headers into ctxuser claims inside pkg/domainhttp. As defense in
+# depth, httpapi.go wraps every handler with the admin-account gate (admin RPC
+# account type check), so anonymous/non-admin direct callers fail closed.
+# Handler names, ids, methods and default timeout mirror deploy/k8s/routes.yaml.
 version: 1
 defaults:
   timeout: 5s

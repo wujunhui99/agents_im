@@ -114,26 +114,38 @@ func chainMiddlewares(mws ...rest.Middleware) rest.Middleware {
 	}
 }
 
+// AdminAccountGate 校验请求者是 admin 账号。经 admin 取账号（admin-api 不碰 DB），
+// 非 admin 返回 403；admin RPC 未配置时 fail-closed 返回 503。请求者 user_id 必须
+// 已经在 context（api-gateway JWT 中间件或 domainhttp 的可信身份头恢复）。
+// 它既被 DeviceAuth 中间件使用，也被 httpapi 逐路由包裹作为边缘角色校验之外的纵深防御。
+func AdminAccountGate(adminRPC adminclient.Admin, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if adminRPC == nil {
+			httpx.ErrorCtx(r.Context(), w, apperror.ServiceUnavailable("admin authorization is not configured"))
+			return
+		}
+		userID, err := ctxuser.UserID(r.Context())
+		if err != nil {
+			httpx.ErrorCtx(r.Context(), w, err)
+			return
+		}
+		detail, err := adminRPC.GetUserDetail(r.Context(), &adminpb.UserDetailRequest{AccountId: userID})
+		if err != nil {
+			httpx.ErrorCtx(r.Context(), w, rpcerror.FromStatus(err))
+			return
+		}
+		if detail.GetUser().GetAccountType() != string(model.AccountTypeAdmin) {
+			httpx.ErrorCtx(r.Context(), w, apperror.Forbidden("admin account is required"))
+			return
+		}
+		next(w, r)
+	}
+}
+
 // adminOnlyMiddleware 校验请求者是 admin 账号。经 admin 取账号（admin-api 不碰 DB），
 // 非 admin 返回 403。运行在 jwt + DeviceAuth 之后，请求者 user_id 已在 context。
 func adminOnlyMiddleware(adminRPC adminclient.Admin) rest.Middleware {
 	return func(next http.HandlerFunc) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			userID, err := ctxuser.UserID(r.Context())
-			if err != nil {
-				httpx.ErrorCtx(r.Context(), w, err)
-				return
-			}
-			detail, err := adminRPC.GetUserDetail(r.Context(), &adminpb.UserDetailRequest{AccountId: userID})
-			if err != nil {
-				httpx.ErrorCtx(r.Context(), w, rpcerror.FromStatus(err))
-				return
-			}
-			if detail.GetUser().GetAccountType() != string(model.AccountTypeAdmin) {
-				httpx.ErrorCtx(r.Context(), w, apperror.Forbidden("admin account is required"))
-				return
-			}
-			next(w, r)
-		}
+		return AdminAccountGate(adminRPC, next)
 	}
 }

@@ -5,14 +5,20 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	httproute "github.com/wujunhui99/agents_im/pkg/httproute"
+	"github.com/wujunhui99/agents_im/pkg/response"
+	"github.com/wujunhui99/agents_im/service/admin/adminclient"
 	"github.com/wujunhui99/agents_im/service/admin/internal/http/admin/audit"
 	"github.com/wujunhui99/agents_im/service/admin/internal/http/admin/kube"
 	adminsvc "github.com/wujunhui99/agents_im/service/admin/internal/http/admin/svc"
+	adminpb "github.com/wujunhui99/agents_im_protocol/admin/v1"
+	"github.com/zeromicro/go-zero/rest/httpx"
+	"google.golang.org/grpc"
 )
 
 type fakeReader struct {
@@ -36,6 +42,31 @@ func (f *fakeReader) ListSecrets(context.Context) ([]kube.SecretSummary, error) 
 
 func (f *fakeReader) GetSecret(context.Context, string) (kube.SecretDetail, error) {
 	return kube.SecretDetail{}, nil
+}
+
+type fakeAdminRPC struct {
+	adminclient.Admin
+	accountType   string
+	err           error
+	lastAccountID string
+}
+
+func (f *fakeAdminRPC) GetUserDetail(_ context.Context, in *adminpb.UserDetailRequest, _ ...grpc.CallOption) (*adminpb.UserDetailResponse, error) {
+	f.lastAccountID = in.GetAccountId()
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &adminpb.UserDetailResponse{User: &adminpb.AdminUser{
+		AccountId:   in.GetAccountId(),
+		AccountType: f.accountType,
+	}}, nil
+}
+
+func TestMain(m *testing.M) {
+	// Mirror the admin service's shared error renderer so auth failures keep
+	// the documented HTTP statuses and {code,message} envelopes.
+	httpx.SetErrorHandlerCtx(response.GoZeroErrorHandlerCtx)
+	os.Exit(m.Run())
 }
 
 func TestRoutesMatchGatewayContract(t *testing.T) {
@@ -91,12 +122,14 @@ func TestRoutesMatchGatewayContract(t *testing.T) {
 
 func TestNewMuxServesNewPathsAndHealthz(t *testing.T) {
 	var auditLog bytes.Buffer
+	adminRPC := &fakeAdminRPC{accountType: "admin"}
 	svcCtx := &adminsvc.ServiceContext{
 		ConfigReader: &fakeReader{
 			configMaps: []kube.ConfigMapSummary{{Name: "agents-im-config", KeyCount: 1, CreatedAt: time.Unix(1, 0)}},
 			configMap:  kube.ConfigMapDetail{Name: "agents-im-config", Namespace: kube.Namespace, Entries: []kube.ConfigMapEntry{{Key: "A", Value: "b"}}},
 		},
 		ConfigAudit: audit.NewRecorderTo(&auditLog),
+		AdminRPC:    adminRPC,
 	}
 	handler, err := NewMux("admin", svcCtx)
 	if err != nil {
@@ -116,12 +149,17 @@ func TestNewMuxServesNewPathsAndHealthz(t *testing.T) {
 	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), `"code":"OK"`) {
 		t.Fatalf("new path status=%d body=%s", list.Code, list.Body.String())
 	}
+	if adminRPC.lastAccountID != "admin-1" {
+		t.Fatalf("admin gate looked up account %q, want admin-1", adminRPC.lastAccountID)
+	}
 	if !strings.Contains(auditLog.String(), `"admin_user":"admin-1"`) {
 		t.Fatalf("trusted identity header was not restored: %s", auditLog.String())
 	}
 
+	detailReq := httptest.NewRequest(http.MethodGet, "/c/admin/config/configmaps/agents-im-config", nil)
+	detailReq.Header.Set("X-Agents-User-Id", "admin-1")
 	detail := httptest.NewRecorder()
-	handler.ServeHTTP(detail, httptest.NewRequest(http.MethodGet, "/c/admin/config/configmaps/agents-im-config", nil))
+	handler.ServeHTTP(detail, detailReq)
 	if detail.Code != http.StatusOK || !strings.Contains(detail.Body.String(), `"name":"agents-im-config"`) {
 		t.Fatalf("param route status=%d body=%s", detail.Code, detail.Body.String())
 	}
@@ -132,9 +170,71 @@ func TestNewMuxServesNewPathsAndHealthz(t *testing.T) {
 		t.Fatalf("old path status=%d, want 404", oldPath.Code)
 	}
 
+	writeReq := httptest.NewRequest(http.MethodPost, "/c/admin/config/configmaps", nil)
+	writeReq.Header.Set("X-Agents-User-Id", "admin-1")
 	write := httptest.NewRecorder()
-	handler.ServeHTTP(write, httptest.NewRequest(http.MethodPost, "/c/admin/config/configmaps", nil))
+	handler.ServeHTTP(write, writeReq)
 	if write.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST configmaps status=%d, want 405", write.Code)
+	}
+}
+
+func TestAdminDomainHandlerRejectsAnonymousAndNonAdmin(t *testing.T) {
+	adminRPC := &fakeAdminRPC{accountType: "user"}
+	svcCtx := &adminsvc.ServiceContext{
+		ConfigReader: &fakeReader{},
+		AdminRPC:     adminRPC,
+	}
+	handler, err := NewMux("admin", svcCtx)
+	if err != nil {
+		t.Fatalf("build mux: %v", err)
+	}
+
+	anonymous := httptest.NewRecorder()
+	handler.ServeHTTP(anonymous, httptest.NewRequest(http.MethodGet, "/c/admin/dashboard", nil))
+	if anonymous.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous status=%d body=%s, want 401", anonymous.Code, anonymous.Body.String())
+	}
+
+	spoofed := httptest.NewRequest(http.MethodGet, "/c/admin/dashboard", nil)
+	spoofed.Header.Set("X-Agents-Account-Type", "admin")
+	spoofedResp := httptest.NewRecorder()
+	handler.ServeHTTP(spoofedResp, spoofed)
+	if spoofedResp.Code != http.StatusUnauthorized {
+		t.Fatalf("identity headers without user id status=%d, want 401", spoofedResp.Code)
+	}
+
+	nonAdmin := httptest.NewRequest(http.MethodGet, "/c/admin/dashboard", nil)
+	nonAdmin.Header.Set("X-Agents-User-Id", "user-1")
+	nonAdminResp := httptest.NewRecorder()
+	handler.ServeHTTP(nonAdminResp, nonAdmin)
+	if nonAdminResp.Code != http.StatusForbidden {
+		t.Fatalf("non-admin status=%d body=%s, want 403", nonAdminResp.Code, nonAdminResp.Body.String())
+	}
+	if adminRPC.lastAccountID != "user-1" {
+		t.Fatalf("admin gate looked up account %q, want user-1", adminRPC.lastAccountID)
+	}
+
+	adminRPC.accountType = "admin"
+	adminReq := httptest.NewRequest(http.MethodGet, "/c/admin/config/configmaps", nil)
+	adminReq.Header.Set("X-Agents-User-Id", "admin-1")
+	adminResp := httptest.NewRecorder()
+	handler.ServeHTTP(adminResp, adminReq)
+	if adminResp.Code != http.StatusOK {
+		t.Fatalf("admin status=%d body=%s, want 200", adminResp.Code, adminResp.Body.String())
+	}
+}
+
+func TestAdminDomainHandlerFailsClosedWithoutAdminRPC(t *testing.T) {
+	handler, err := NewMux("admin", &adminsvc.ServiceContext{ConfigReader: &fakeReader{}})
+	if err != nil {
+		t.Fatalf("build mux: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/c/admin/config/configmaps", nil)
+	req.Header.Set("X-Agents-User-Id", "admin-1")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("missing admin rpc status=%d body=%s, want 503", rec.Code, rec.Body.String())
 	}
 }
