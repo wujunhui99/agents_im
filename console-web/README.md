@@ -55,6 +55,12 @@ Asia/Shanghai calendar days, receives the last 30 zero-filled days from
 `GET /admin/dashboard` as `dailyNewHumanUsers`, and switches between 7/14/30 days
 client-side.
 
+The Users browser filters by account type: `GET /api/admin/users?query=&limit=20&accountType=user`
+(`accountType` omitted = all types; options `user` / `agent` / `admin` / `test`).
+The filter is applied server-side in user-rpc `SearchAccounts` before the limit, so
+selecting `user` lists only human `user` accounts instead of filtering the loaded page
+client-side. Changing the Type select re-runs the current search immediately.
+
 Admin API modules live under `src/api/` (`admin.ts`, `agents.ts` mail calls, `media.ts`
 attachment URLs) and are wired to the console session token. Existing AdminConsole behavior
 and tests were moved from `web/` to this app (issue #749).

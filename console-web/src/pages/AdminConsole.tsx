@@ -3,6 +3,7 @@ import { Copy, Database, Filter, Inbox, KeyRound, Mail, MessageSquareText, Refre
 import {
   createAdminApi,
   type AdminApi,
+  type AdminAccountType,
   type AdminConversation,
   type AdminConversationMessagesResponse,
   type AdminConfigMapDetail,
@@ -61,6 +62,14 @@ const navItems: Array<{ key: AdminView; labelKey: string }> = [
 
 const CONVERSATION_ID_PLACEHOLDER = 'group:grp_... 或 single:hum_...:hum_...';
 
+const userTypeOptions: Array<{ value: AdminAccountType | ''; label: string }> = [
+  { value: '', label: 'All types' },
+  { value: 'user', label: 'user' },
+  { value: 'agent', label: 'agent' },
+  { value: 'admin', label: 'admin' },
+  { value: 'test', label: 'test' },
+];
+
 export function AdminConsole({ adminApi, mediaApi, mailApi, adminEmail, onLogout }: AdminConsoleProps) {
   const { t } = useI18n();
   const api = useMemo(() => adminApi ?? createAdminApi(), [adminApi]);
@@ -75,6 +84,7 @@ export function AdminConsole({ adminApi, mediaApi, mailApi, adminEmail, onLogout
   const [conversationLoading, setConversationLoading] = useState(false);
   const [conversationError, setConversationError] = useState('');
   const [userQuery, setUserQuery] = useState('');
+  const [userType, setUserType] = useState<AdminAccountType | ''>('');
   const [userResults, setUserResults] = useState<AdminUserSearchResponse | null>(null);
   const [userDetail, setUserDetail] = useState<AdminUserDetailResponse | null>(null);
   const [userFriends, setUserFriends] = useState<AdminUserFriendsResponse | null>(null);
@@ -233,17 +243,22 @@ export function AdminConsole({ adminApi, mediaApi, mailApi, adminEmail, onLogout
 
   async function searchUsers(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    await loadUsers(userQuery);
+    await loadUsers(userQuery, userType);
   }
 
-  async function loadUsers(query: string) {
+  function changeUserType(accountType: AdminAccountType | '') {
+    setUserType(accountType);
+    void loadUsers(userQuery, accountType);
+  }
+
+  async function loadUsers(query: string, accountType: AdminAccountType | '') {
     setUserLoading(true);
     setUserError('');
     setUserDetail(null);
     setUserFriends(null);
     setUserConversations(null);
     try {
-      const data = await api.searchUsers(query.trim());
+      const data = await api.searchUsers(query.trim(), accountType);
       setUserResults(data);
     } catch (error) {
       setUserResults(null);
@@ -293,7 +308,7 @@ export function AdminConsole({ adminApi, mediaApi, mailApi, adminEmail, onLogout
       setTestAccountResult(data);
       setTestAccountInput('');
       setTestAccountDisplayName('');
-      await loadUsers(userQuery);
+      await loadUsers(userQuery, userType);
     } catch (error) {
       setTestAccountError(errorMessage(error, 'Could not create test account'));
     } finally {
@@ -361,7 +376,7 @@ export function AdminConsole({ adminApi, mediaApi, mailApi, adminEmail, onLogout
   function switchView(view: AdminView) {
     setActiveView(view);
     if (view === 'users' && userResults === null && !userLoading) {
-      void loadUsers('');
+      void loadUsers('', userType);
     }
     if (view === 'mail' && !mailLoaded && !mailLoading) {
       void loadMail();
@@ -507,6 +522,8 @@ export function AdminConsole({ adminApi, mediaApi, mailApi, adminEmail, onLogout
             t,
             userQuery,
             setUserQuery,
+            userType,
+            onTypeChange: changeUserType,
             userResults,
             userDetail,
             userFriends,
@@ -898,6 +915,8 @@ function renderUsers({
   t,
   userQuery,
   setUserQuery,
+  userType,
+  onTypeChange,
   userResults,
   userDetail,
   userFriends,
@@ -919,6 +938,8 @@ function renderUsers({
   t: TFunction;
   userQuery: string;
   setUserQuery: (value: string) => void;
+  userType: AdminAccountType | '';
+  onTypeChange: (value: AdminAccountType | '') => void;
   userResults: AdminUserSearchResponse | null;
   userDetail: AdminUserDetailResponse | null;
   userFriends: AdminUserFriendsResponse | null;
@@ -942,7 +963,7 @@ function renderUsers({
       <header className="admin-page-header">
         <div>
           <h2>{t('admin.page.users')}</h2>
-          <p className="admin-page-copy">按 email 或 public user id（hum_...）查询；展示的 user id 一律是 public id。</p>
+          <p className="admin-page-copy">按 email 或 public user id（hum_...）查询，可按账号类型筛选；展示的 user id 一律是 public id。</p>
         </div>
       </header>
       <form className="admin-inline-form" onSubmit={onSearch}>
@@ -953,6 +974,20 @@ function renderUsers({
             onChange={(event) => setUserQuery(event.target.value)}
             placeholder="alice@test.local 或 hum_..."
           />
+        </label>
+        <label className="admin-type-field">
+          <span>Type</span>
+          <select
+            className="admin-select-control"
+            value={userType}
+            onChange={(event) => onTypeChange(event.target.value as AdminAccountType | '')}
+          >
+            {userTypeOptions.map((option) => (
+              <option value={option.value} key={option.value || 'all'}>
+                {option.label}
+              </option>
+            ))}
+          </select>
         </label>
         <button type="submit" className="admin-primary-button">
           <Search aria-hidden="true" size={16} />

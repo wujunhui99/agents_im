@@ -169,11 +169,15 @@ func (m *fakeAccountsModel) ListAccountProfilesByType(_ context.Context, account
 }
 
 // SearchAccountProfiles 复刻 SQL 语义：query 空返回全部（按 created_at desc, account_id asc），
-// 否则 account_id/email/display_name/name 大小写不敏感 LIKE；最后截到 limit。
-func (m *fakeAccountsModel) SearchAccountProfiles(_ context.Context, query string, limit int) ([]*model.AccountProfile, error) {
+// 否则 account_id/public_id/email/display_name/name 大小写不敏感 LIKE；accountType 非 nil 时
+// 按 account_type 精确筛选；最后截到 limit。
+func (m *fakeAccountsModel) SearchAccountProfiles(_ context.Context, query string, accountType *int64, limit int) ([]*model.AccountProfile, error) {
 	query = strings.ToLower(strings.TrimSpace(query))
 	out := make([]*model.AccountProfile, 0, len(m.store.byID))
 	for _, rec := range m.store.byID {
+		if accountType != nil && rec.AccountType != *accountType {
+			continue
+		}
 		if query == "" ||
 			strings.Contains(strings.ToLower(rec.AccountID), query) ||
 			strings.Contains(strings.ToLower(rec.PublicID), query) ||

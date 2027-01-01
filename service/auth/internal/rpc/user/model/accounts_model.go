@@ -77,8 +77,9 @@ type (
 		// 已验证时是幂等 no-op。账号不存在返回 ErrNotFound。
 		SetEmailVerified(ctx context.Context, email string, kind sharemodel.AccountKind, verifiedAt time.Time) (*AccountProfile, error)
 		// SearchAccountProfiles 按 query 模糊搜 account⋈profile（account_id/email_normalized/
-		// display_name/name LIKE，大小写不敏感）；query 空则返回最近创建的 limit 条。管理后台用。
-		SearchAccountProfiles(ctx context.Context, query string, limit int) ([]*AccountProfile, error)
+		// display_name/name LIKE，大小写不敏感）；query 空则返回最近创建的 limit 条。
+		// accountType 非 nil 时按 accounts.account_type 精确筛选，nil 表示不按类型筛选。管理后台用。
+		SearchAccountProfiles(ctx context.Context, query string, accountType *int64, limit int) ([]*AccountProfile, error)
 		// CountAccounts 统计账号总数。
 		CountAccounts(ctx context.Context) (int64, error)
 		// CountHumanAccounts 统计 human 账号总数（admin/user/test；不含 agent）。
@@ -236,20 +237,28 @@ where a.email_normalized = $1 and `+accountKindPredicate+` and a.email_verified_
 	return m.FindAccountProfileByEmailAndKind(ctx, email, kind)
 }
 
-// SearchAccountProfiles 复刻旧管理后台 SearchAccounts 的行为（identifier 改为 email）。
-func (m *customAccountsModel) SearchAccountProfiles(ctx context.Context, query string, limit int) ([]*AccountProfile, error) {
+// SearchAccountProfiles 复刻旧管理后台 SearchAccounts 的行为（identifier 改为 email），
+// 并支持按 granular account_type 精确筛选。
+func (m *customAccountsModel) SearchAccountProfiles(ctx context.Context, query string, accountType *int64, limit int) ([]*AccountProfile, error) {
 	query = strings.ToLower(strings.TrimSpace(query))
 	like := "%" + query + "%"
-	sql := accountProfileSelectPrefix + `where $1 = ''
+	sql := accountProfileSelectPrefix + `where ($1 = ''
    or lower(a.account_id) like $2
    or lower(a.public_id) like $2
    or lower(a.email_normalized) like $2
    or lower(p.display_name) like $2
-   or lower(p.name) like $2
+   or lower(p.name) like $2)`
+	args := []any{query, like, limit}
+	if accountType != nil {
+		sql += `
+   and a.account_type = $4`
+		args = append(args, *accountType)
+	}
+	sql += `
 order by a.created_at desc, a.account_id asc
 limit $3`
 	var resp []*AccountProfile
-	if err := m.conn.QueryRowsCtx(ctx, &resp, sql, query, like, limit); err != nil {
+	if err := m.conn.QueryRowsCtx(ctx, &resp, sql, args...); err != nil {
 		return nil, err
 	}
 	return resp, nil

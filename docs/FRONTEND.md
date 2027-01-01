@@ -187,7 +187,7 @@ make status
   `deploy/k8s/observability-logs.yaml` 的 Loki-only 收缩删除，不要重新加入死链接；
   详见 `docs/design-docs/admin-alignment.md`。
 - 身份展示使用 email（管理员 `admin@test.local`）与 public id（`hum_`/`grp_`/`msg_`/`med_`）；
-  用户搜索支持 email 与 `hum_...`，会话 id 使用 `group:grp_...` / `single:hum_...:hum_...`。
+  用户搜索支持 email 与 `hum_...`，并可按账号类型（`accountType=user/agent/admin/test`）筛选，空值表示全部；用户搜索的 type 筛选在服务端 SQL 中先过滤再截断 limit，不是对当前 20 条结果做前端过滤。会话 id 使用 `group:grp_...` / `single:hum_...:hum_...`。
 - Management System 的数据列表必须有表头或字段 label，不能只展示一组无字段名的值。
 - Management System 的 SPA 页面路由可以使用 `/admin/*`（console origin，也兼容 `/mail`、`/feedback`、`/config`）；新增/易冲突的数据接口应使用明确 JSON API 前缀，当前反馈管理数据经 `/api/admin/feedback`，避免 `/admin/*` 页面路由被误当成 API。`/admin/conversations` 是 API 前缀，不是 SPA 页面。
 
@@ -198,5 +198,5 @@ make status
 - `web/src/api/groups.ts`：`listGroups` -> `GET /groups`，`getGroup` -> `GET /groups/:group_id`，`createGroup` -> `POST /groups`（支持 `member_user_ids`），`joinGroup` -> `POST /groups/:group_id/members`，`leaveGroup` -> `DELETE /groups/:group_id/members/me`，`listMembers` -> `GET /groups/:group_id/members`。
 - `web/src/api/messages.ts`：`sendMessage` -> `POST /messages`，`pullMessages` -> `GET /conversations/:conversation_id/messages`，`getConversationSeqs` -> `GET /conversations/seqs`，`markRead` -> `POST /conversations/:conversation_id/read`，`getAIHosting` -> `GET /conversations/:conversation_id/ai-hosting`，`updateAIHosting` -> `PUT /conversations/:conversation_id/ai-hosting`。
 - `web/src/api/feedback.ts`：用户反馈提交使用 `POST /api/feedback`，不要提交到 `/feedback`，因为 `/feedback` 是 SPA 页面路由。
-- `console-web/src/api/admin.ts`：dashboard 使用 `GET /admin/dashboard`（响应含 `dailyNewHumanUsers` 每日新增 human 用户数组），会话使用 `GET /admin/conversations/:conversation_id/messages`，用户/好友/测试账号使用 `/admin/users*` 与 `POST /admin/test-accounts`（仅创建/返回账号，不再生成或返回密码）；反馈管理使用 `GET/PATCH /api/admin/feedback`。不要用 `/admin/feedback` 作为 JSON fetch 目标（它是 SPA 页面路由）。
+- `console-web/src/api/admin.ts`：dashboard 使用 `GET /admin/dashboard`（响应含 `dailyNewHumanUsers` 每日新增 human 用户数组），会话使用 `GET /admin/conversations/:conversation_id/messages`，用户/好友/测试账号使用 `/admin/users*` 与 `POST /admin/test-accounts`（仅创建/返回账号，不再生成或返回密码；用户搜索可选 `accountType=user|agent|admin|test`）；反馈管理使用 `GET/PATCH /api/admin/feedback`。不要用 `/admin/feedback` 作为 JSON fetch 目标（它是 SPA 页面路由）。
 - Adapter 接受可注入 `fetcher` 和 bearer token；示例 token 只能使用 `***` 或测试 fixture 值。

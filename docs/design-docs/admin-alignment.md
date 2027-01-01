@@ -21,7 +21,7 @@ Grafana/Loki/Tempo/Langfuse 路由的 Observability 菜单。
 | --- | --- | --- |
 | Dashboard（human 用户/会话/消息总量 + 每日新增 human 用户 + 最近会话） | **保留** | `admin.v1.Admin/GetDashboard` → auth `GetAccountStats`（human = `account_type <> 2`，Agent 归属于 human 不单独计数）+ messages `AdminGetMessageStats` / `AdminListRecentConversations`，全部有数据源 |
 | Conversation Inspector（按 conversation id 看消息） | **保留并修复** | `admin.v1.Admin/GetConversationMessages` → messages `AdminGetConversationMessages`；原先 ingress 缺 `/admin/conversations`，生产实际 404，本次补齐 |
-| Users（搜索/详情/好友/会话 + 创建测试账号） | **保留并对齐** | auth `SearchAccounts` / `GetUserByID` / social `ListFriends` / messages `GetConversationsSeqState`；搜索已支持 email 与 `hum_` |
+| Users（搜索/类型筛选/详情/好友/会话 + 创建测试账号） | **保留并对齐** | auth `SearchAccounts` / `GetUserByID` / social `ListFriends` / messages `GetConversationsSeqState`；搜索已支持 email 与 `hum_`，并按 account type 在 SQL 层筛选 |
 | Feedback（列表 / 详情 / 状态与备注 / 图片） | **保留** | admin 自有 `feedback` 表（`feedbackstore`，goctl model）；用户侧 `POST /api/feedback` 仍在用，不能删 |
 | Task Reports（UI + `/api/admin/task-reports` + admin `ListTaskReports` / `UpsertTaskReport` + `task_reports` model） | **删除** | agent 时代（Hermes/Codex）任务报告采集已停止，无写入方；ui 无数据来源，属"看起来能用但后端没数据"的入口 |
 | Observability（Logs/Traces/Metrics/Langfuse 快捷入口） | **删除** | `deploy/k8s/observability-logs.yaml` 明确说明 Grafana/metrics/tracing/langfuse 已从 kustomization 移除；`/observability/*` ingress 不存在，四个链接全是死链接 |
@@ -43,8 +43,10 @@ admin 的 proto 由独立契约仓（`agents_im_protocol`）定义，`ListTaskRe
 
 ### 3.2 保留端点的契约对齐
 
-- `GET /admin/users?query=`：query 支持 email（`alice@test.local`）、display name、
-  内部 id 与 public id（`hum_...`）；由 user-rpc `SearchAccountProfiles` 统一实现。
+- `GET /admin/users?query=&accountType=`：query 支持 email（`alice@test.local`）、display name、
+  内部 id 与 public id（`hum_...`）；`accountType` 可选 `user`/`agent`/`admin`/`test`（空表示全部类型），
+  非法值返回 `INVALID_ARGUMENT`，由 user-rpc `SearchAccountProfiles` 统一实现并在 SQL 中先按
+  `accounts.account_type` 过滤再取 limit。
 - `GET /admin/users/:account_id`、`.../friends`、`.../conversations`：`account_id`
   兼容 `hum_...` 与旧数字 id（user-rpc / friends-rpc / messages 各自 normalize，admin 不重复实现）。
 - `GET /admin/conversations/:conversation_id/messages`：会话 id 使用
@@ -71,6 +73,8 @@ admin 的 proto 由独立契约仓（`agents_im_protocol`）定义，`ListTaskRe
 - 侧栏只保留 `Dashboard / Conversation / Users / Feedback`，并展示当前管理员 email。
 - 用户搜索 label 改为 `Email or user ID`；结果、详情、好友表增加 public `User ID`
   （`hum_...`）列。
+- 用户搜索新增 `Type` 下拉（All types / user / agent / admin / test），切换类型立即用当前 query 重新查询；
+  `GET /admin/users` 请求带 `accountType`。
 - 测试账号表单按 email 创建：输入 `Test_User1` → 发送 `test_user1@test.local`；
   响应展示 public user id（不展示密码；`@test.local` 账号无法收信，仅作数据种子）。
 - 会话列表/消息详情展示 `group:grp_...` / `single:hum_...:hum_...`；消息行展示

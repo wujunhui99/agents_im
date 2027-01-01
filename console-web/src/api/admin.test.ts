@@ -46,10 +46,12 @@ describe('admin API adapter', () => {
 
     await api.searchUsers('alice@test.local');
     await api.searchUsers('hum_AAAAAAAAAAAAAAAAAAAAAA');
+    await api.searchUsers('alice@test.local', 'user');
 
     expect(requested).toEqual([
       '/c/admin/users?query=alice%40test.local&limit=20',
       '/c/admin/users?query=hum_AAAAAAAAAAAAAAAAAAAAAA&limit=20',
+      '/c/admin/users?query=alice%40test.local&limit=20&accountType=user',
     ]);
   });
 
