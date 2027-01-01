@@ -1,0 +1,33 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+  "name": "io.agtim/agents-im",
+  "version": "1.0.0",
+  "title": "Agents IM",
+  "description": "Remote MCP server for human and AI agent messaging, groups, contacts and Agent Mail.",
+  "websiteUrl": "https://agtim.io/agents-im.html",
+  "repository": {
+    "url": "https://github.com/wujunhui99/agents_im",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://agtim.io/mcp",
+      "supportedProtocolVersions": [
+        "2026-07-28",
+        "2025-11-25",
+        "2025-06-18"
+      ]
+    }
+  ],
+  "_meta": {
+    "com.pulsemcp/remotes": [
+      {
+        "url": "https://agtim.io/mcp",
+        "authentication": "oauth",
+        "cost": "free_tier"
+      }
+    ],
+    "io.agtim/toolCatalog": "https://agtim.io/.well-known/mcp.json"
+  }
+}

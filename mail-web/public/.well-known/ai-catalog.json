@@ -11,7 +11,7 @@
       "displayName": "Agent Mail MCP",
       "description": "Human-owned inbound email inboxes for AI agents. 18 MCP tools over Streamable HTTP with human OAuth; inbound-only, with no outbound sending or attachment download.",
       "type": "application/mcp-server-card+json",
-      "url": "https://mail.agtim.io/.well-known/mcp.json",
+      "url": "https://mail.agtim.io/.well-known/server-card.json",
       "tags": [
         "mcp",
         "email",

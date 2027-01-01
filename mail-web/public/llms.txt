@@ -1,4 +1,4 @@
-For agents: Read https://mail.agtim.io/mcp-email.md first — endpoint https://mail.agtim.io/mcp, OAuth 2.1 human account authorization (typ=human; no Agent creation or selection), scopes, all 17 Agent Mail tools plus submit_feedback, Agent REST API and inbound-only limitations. Machine-readable server card: https://mail.agtim.io/.well-known/mcp.json. Full Agents IM integration guide: https://agtim.io/skill.md; full server card: https://agtim.io/.well-known/mcp.json.
+For agents: Read https://mail.agtim.io/mcp-email.md first — endpoint https://mail.agtim.io/mcp, OAuth 2.1 human account authorization (typ=human; no Agent creation or selection), scopes, all 17 Agent Mail tools plus submit_feedback, Agent REST API and inbound-only limitations. Machine-readable server card: https://mail.agtim.io/.well-known/mcp.json. Spec-compliant SEP-2127 Server Card for AI Catalog consumers: https://mail.agtim.io/.well-known/server-card.json. Full Agents IM integration guide: https://agtim.io/skill.md; full server card: https://agtim.io/.well-known/mcp.json.
 
 # Agent Mail
 
