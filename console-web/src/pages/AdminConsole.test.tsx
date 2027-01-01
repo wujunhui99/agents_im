@@ -441,7 +441,7 @@ describe('AdminConsole', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Users' }));
 
-    await waitFor(() => expect(adminApi.searchUsers).toHaveBeenCalledWith(''));
+    await waitFor(() => expect(adminApi.searchUsers).toHaveBeenCalledWith('', ''));
     const browseList = await screen.findByRole('table', { name: 'User browse results' });
     expect(within(browseList).getByText('Alice')).toBeInTheDocument();
     expect(within(browseList).getByText('alice@test.local')).toBeInTheDocument();
@@ -469,20 +469,64 @@ describe('AdminConsole', () => {
     render(<AdminConsole adminApi={adminApi} />);
 
     await user.click(await screen.findByRole('button', { name: 'Users' }));
-    await waitFor(() => expect(adminApi.searchUsers).toHaveBeenCalledWith(''));
+    await waitFor(() => expect(adminApi.searchUsers).toHaveBeenCalledWith('', ''));
 
     await user.type(screen.getByLabelText('Email or user ID'), 'alice@test.local');
     await user.click(screen.getByRole('button', { name: 'Search users' }));
-    await waitFor(() => expect(adminApi.searchUsers).toHaveBeenLastCalledWith('alice@test.local'));
+    await waitFor(() => expect(adminApi.searchUsers).toHaveBeenLastCalledWith('alice@test.local', ''));
 
     await user.clear(screen.getByLabelText('Email or user ID'));
     await user.type(screen.getByLabelText('Email or user ID'), BOB_PUBLIC_ID);
     await user.click(screen.getByRole('button', { name: 'Search users' }));
-    await waitFor(() => expect(adminApi.searchUsers).toHaveBeenLastCalledWith(BOB_PUBLIC_ID));
+    await waitFor(() => expect(adminApi.searchUsers).toHaveBeenLastCalledWith(BOB_PUBLIC_ID, ''));
 
     const searchList = await screen.findByRole('table', { name: 'User browse results' });
     expect(within(searchList).getByText('Bob')).toBeInTheDocument();
     expect(within(searchList).getByText(BOB_PUBLIC_ID)).toBeInTheDocument();
+  });
+
+  it('filters users by account type and keeps the filter when searching', async () => {
+    const user = userEvent.setup();
+    const agentSearch: AdminUserSearchResponse = {
+      users: [
+        {
+          ...userSearch.users[0],
+          userId: 'hum_BBBBBBBBBBBBBBBBBBBBBB',
+          email: 'agent@test.local',
+          displayName: 'Agent One',
+          name: 'Agent One',
+          accountType: 'agent',
+        },
+      ],
+    };
+    const adminApi = createAdminApi({
+      searchUsers: vi.fn(async (_query, accountType) =>
+        accountType === 'agent' ? agentSearch : userSearch,
+      ),
+    });
+
+    render(<AdminConsole adminApi={adminApi} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Users' }));
+    await waitFor(() => expect(adminApi.searchUsers).toHaveBeenCalledWith('', ''));
+
+    const typeSelect = screen.getByLabelText('Type');
+    expect(typeSelect).toHaveValue('');
+    await user.selectOptions(typeSelect, 'user');
+    await waitFor(() => expect(adminApi.searchUsers).toHaveBeenLastCalledWith('', 'user'));
+    let list = await screen.findByRole('table', { name: 'User browse results' });
+    expect(within(list).getByText('Alice')).toBeInTheDocument();
+    expect(within(list).queryByText('Agent One')).not.toBeInTheDocument();
+
+    await user.selectOptions(typeSelect, 'agent');
+    await waitFor(() => expect(adminApi.searchUsers).toHaveBeenLastCalledWith('', 'agent'));
+    list = await screen.findByRole('table', { name: 'User browse results' });
+    expect(within(list).getByText('Agent One')).toBeInTheDocument();
+    expect(within(list).queryByText('Alice')).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Email or user ID'), 'alice@test.local');
+    await user.click(screen.getByRole('button', { name: 'Search users' }));
+    await waitFor(() => expect(adminApi.searchUsers).toHaveBeenLastCalledWith('alice@test.local', 'agent'));
   });
 
   it('creates a test account by email and shows its details', async () => {

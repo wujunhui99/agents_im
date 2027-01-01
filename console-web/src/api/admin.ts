@@ -57,6 +57,9 @@ export type AdminUser = {
   updatedAt?: string;
 };
 
+/** Granular account types exposed by the admin Users view filter. */
+export type AdminAccountType = 'user' | 'agent' | 'admin' | 'test';
+
 export type AdminFriend = {
   userId: string;
   friendId: string;
@@ -194,7 +197,7 @@ export type AdminSecretDetail = {
 export type AdminApi = {
   getDashboard: () => Promise<AdminDashboard>;
   getConversationMessages: (conversationId: string) => Promise<AdminConversationMessagesResponse>;
-  searchUsers: (query: string) => Promise<AdminUserSearchResponse>;
+  searchUsers: (query: string, accountType?: AdminAccountType | '') => Promise<AdminUserSearchResponse>;
   createTestAccount: (request: AdminTestAccountCreateRequest) => Promise<AdminTestAccountCreateResponse>;
   getUserDetail: (accountId: string) => Promise<AdminUserDetailResponse>;
   getUserFriends: (accountId: string) => Promise<AdminUserFriendsResponse>;
@@ -221,8 +224,11 @@ export function createAdminApi(api: ApiClient = createApiClient()): AdminApi {
         `/c/admin/conversations/${encodeURIComponent(conversationId)}/messages?${params.toString()}`,
       );
     },
-    searchUsers(query) {
+    searchUsers(query, accountType) {
       const params = new URLSearchParams({ query, limit: '20' });
+      if (accountType) {
+        params.set('accountType', accountType);
+      }
       return api.get<AdminUserSearchResponse>(`/c/admin/users?${params.toString()}`);
     },
     createTestAccount(request) {

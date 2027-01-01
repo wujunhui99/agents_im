@@ -213,8 +213,9 @@ type AdminUserSearchData struct {
 }
 
 type AdminUserSearchReq struct {
-	Query string `form:"query,optional"`
-	Limit int64  `form:"limit,optional"`
+	Query       string `form:"query,optional"`
+	AccountType string `form:"accountType,optional"`
+	Limit       int64  `form:"limit,optional"`
 }
 
 type AdminUserSearchResp struct {

@@ -30,8 +30,9 @@ func NewSearchUsersLogic(ctx context.Context, svcCtx *svc.ServiceContext) *Searc
 
 func (l *SearchUsersLogic) SearchUsers(req *types.AdminUserSearchReq) (resp *types.AdminUserSearchResp, err error) {
 	out, err := l.svcCtx.AdminRPC.SearchUsers(l.ctx, &adminpb.UserSearchRequest{
-		Query: req.Query,
-		Limit: int32(req.Limit),
+		Query:       req.Query,
+		AccountType: req.AccountType,
+		Limit:       int32(req.Limit),
 	})
 	if err != nil {
 		return nil, rpcerror.FromStatus(err)

@@ -34,8 +34,9 @@ func (l *SearchUsersLogic) SearchUsers(in *admin.UserSearchRequest) (*admin.User
 		return nil, rpcerror.ToStatus(apperror.Internal("admin account repository is not configured"))
 	}
 	resp, err := l.svcCtx.UserRPC.SearchAccounts(l.ctx, &userpb.SearchAccountsRequest{
-		Query: strings.TrimSpace(in.GetQuery()),
-		Limit: int32(normalizeAdminLimit(int(in.GetLimit()), 20, 100)),
+		Query:       strings.TrimSpace(in.GetQuery()),
+		AccountType: strings.TrimSpace(in.GetAccountType()),
+		Limit:       int32(normalizeAdminLimit(int(in.GetLimit()), 20, 100)),
 	})
 	if err != nil {
 		return nil, rpcerror.ToStatus(rpcerror.FromStatus(err))
