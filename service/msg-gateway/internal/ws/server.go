@@ -25,6 +25,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/middleware"
 	"github.com/wujunhui99/agents_im/pkg/observability"
 	"github.com/wujunhui99/agents_im/pkg/presence"
+	"github.com/wujunhui99/agents_im/pkg/response"
 	gwconfig "github.com/wujunhui99/agents_im/service/msg-gateway/internal/config"
 	wspb "github.com/wujunhui99/agents_im_protocol/ws/v1"
 )
@@ -220,18 +221,18 @@ func (s *Server) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	if s.configErr != nil {
 		log.Printf("websocket_handshake_failed trace_id=%s request_id=%s status=config_error error=%v", traceContext.TraceID, traceContext.RequestID, s.configErr)
-		http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+		response.WriteJSON(w, http.StatusServiceUnavailable, string(apperror.CodeServiceUnavailable), "websocket service is unavailable", nil)
 		return
 	}
 	claims, err := s.authenticate(r)
 	if err != nil {
 		log.Printf("websocket_handshake_failed trace_id=%s request_id=%s status=unauthorized remote_addr=%s", traceContext.TraceID, traceContext.RequestID, r.RemoteAddr)
-		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
+		response.WriteJSON(w, http.StatusUnauthorized, string(apperror.CodeUnauthenticated), "invalid or missing bearer token", nil)
 		return
 	}
 	if s.backend == nil {
 		log.Printf("websocket_handshake_failed trace_id=%s request_id=%s user_id=%s status=not_ready", traceContext.TraceID, traceContext.RequestID, claims.UserID)
-		http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+		response.WriteJSON(w, http.StatusServiceUnavailable, string(apperror.CodeServiceUnavailable), "websocket service is unavailable", nil)
 		return
 	}
 

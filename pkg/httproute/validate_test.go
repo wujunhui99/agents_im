@@ -2,6 +2,7 @@ package routes
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -350,6 +351,7 @@ routes:
 	if recorder.Code != http.StatusNotFound {
 		t.Fatalf("404 expected, got %d", recorder.Code)
 	}
+	assertRouteErrorEnvelope(t, recorder, http.StatusNotFound, "NOT_FOUND", "route not found")
 
 	recorder = httptest.NewRecorder()
 	table.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/a", nil))
@@ -358,6 +360,56 @@ routes:
 	}
 	if allow := recorder.Header().Get("Allow"); allow != http.MethodPost {
 		t.Fatalf("Allow=%q", allow)
+	}
+	assertRouteErrorEnvelope(t, recorder, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+
+	// OPTIONS keeps the existing route-matching semantics: without an explicit
+	// OPTIONS route it reports the allowed methods instead of being swallowed.
+	recorder = httptest.NewRecorder()
+	table.ServeHTTP(recorder, httptest.NewRequest(http.MethodOptions, "/a", nil))
+	if recorder.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("OPTIONS without route status = %d, want 405", recorder.Code)
+	}
+	if allow := recorder.Header().Get("Allow"); allow != http.MethodPost {
+		t.Fatalf("OPTIONS Allow=%q, want POST", allow)
+	}
+	assertRouteErrorEnvelope(t, recorder, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+}
+
+func TestServeHTTPExplicitOptionsRouteStillMatches(t *testing.T) {
+	table, err := buildTableYAML(t, `
+version: 1
+defaults: {auth: public}
+routes:
+  - {id: a, method: GET, path: "/a", kind: handler, handler: demo.ok}
+  - {id: a-options, method: OPTIONS, path: "/a", kind: handler, handler: demo.ok}
+`, Options{Auth: noAuth()})
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+
+	recorder := httptest.NewRecorder()
+	table.ServeHTTP(recorder, httptest.NewRequest(http.MethodOptions, "/a", nil))
+	if recorder.Code != http.StatusOK || recorder.Body.String() != "ok" {
+		t.Fatalf("explicit OPTIONS route status=%d body=%q", recorder.Code, recorder.Body.String())
+	}
+}
+
+func assertRouteErrorEnvelope(t *testing.T, recorder *httptest.ResponseRecorder, wantStatus int, wantCode, wantMessage string) {
+	t.Helper()
+	if contentType := recorder.Header().Get("Content-Type"); !strings.HasPrefix(contentType, "application/json") {
+		t.Fatalf("Content-Type = %q, want application/json", contentType)
+	}
+	var envelope struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+		Data    any    `json:"data"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &envelope); err != nil {
+		t.Fatalf("decode route error envelope: %v; body = %s", err, recorder.Body.String())
+	}
+	if recorder.Code != wantStatus || envelope.Code != wantCode || envelope.Message != wantMessage || envelope.Data != nil {
+		t.Fatalf("route error = status %d envelope %+v; want status %d code %q message %q data nil", recorder.Code, envelope, wantStatus, wantCode, wantMessage)
 	}
 }
 

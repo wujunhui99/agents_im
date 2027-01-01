@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
@@ -364,11 +365,22 @@ func writeAlipayText(w http.ResponseWriter, text string) {
 func (a *API) handleAlipayPayPage(w http.ResponseWriter, r *http.Request) {
 	topup, svcErr := a.svc.GetTopup(r.Context(), topupPathID(r))
 	if svcErr != nil {
-		http.Error(w, "payment not found", http.StatusNotFound)
+		status := svcErr.Status
+		if status < http.StatusBadRequest || status > 599 {
+			status = http.StatusInternalServerError
+		}
+		message := "payment request failed"
+		switch {
+		case status == http.StatusNotFound:
+			message = "payment not found"
+		case status >= http.StatusInternalServerError:
+			message = "payment service is unavailable"
+		}
+		writePaymentErrorPage(w, status, message)
 		return
 	}
 	if topup.Provider != string(provider.NameAlipay) {
-		http.Error(w, "payment not found", http.StatusNotFound)
+		writePaymentErrorPage(w, http.StatusNotFound, "payment not found")
 		return
 	}
 	if topup.Status == store.StatusCompleted {
@@ -378,12 +390,12 @@ func (a *API) handleAlipayPayPage(w http.ResponseWriter, r *http.Request) {
 	}
 	p, ok := a.svc.Provider(provider.NameAlipay)
 	if !ok {
-		http.Error(w, "Alipay provider unavailable", http.StatusServiceUnavailable)
+		writePaymentErrorPage(w, http.StatusServiceUnavailable, "Alipay provider unavailable")
 		return
 	}
 	formProvider, ok := p.(provider.PaymentFormProvider)
 	if !ok {
-		http.Error(w, "Alipay provider cannot render a payment form", http.StatusServiceUnavailable)
+		writePaymentErrorPage(w, http.StatusServiceUnavailable, "Alipay provider cannot render a payment form")
 		return
 	}
 	form, err := formProvider.BuildTopupPaymentForm(provider.CheckoutInput{
@@ -394,12 +406,22 @@ func (a *API) handleAlipayPayPage(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		a.logger.Error("payment alipay form build failed", "error", err)
-		http.Error(w, "Alipay payment is unavailable", http.StatusServiceUnavailable)
+		writePaymentErrorPage(w, http.StatusServiceUnavailable, "Alipay payment is unavailable")
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = io.WriteString(w, form)
+}
+
+// writePaymentErrorPage renders a minimal escaped HTML error page for the
+// browser-facing Alipay pay page. It keeps errors human-readable in a
+// navigation context instead of leaking a bare text/plain body.
+func writePaymentErrorPage(w http.ResponseWriter, status int, message string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Payment error</title></head><body><h1>Payment error</h1><p>"+html.EscapeString(message)+"</p></body></html>")
 }
 
 // topupPathID reads the top-up id parameter from either the legacy {id}

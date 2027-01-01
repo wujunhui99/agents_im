@@ -3,6 +3,7 @@ package response
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -40,7 +41,13 @@ func WriteJSON(w http.ResponseWriter, status int, code string, message string, d
 }
 
 func GoZeroErrorHandlerCtx(ctx context.Context, err error) (int, any) {
-	appErr := apperror.From(err)
+	var appErr *apperror.Error
+	if err != nil && !errors.As(err, &appErr) {
+		appErr = classifyRequestParseError(err)
+	}
+	if appErr == nil {
+		appErr = apperror.From(err)
+	}
 	if appErr == nil {
 		return http.StatusOK, Envelope{
 			Code:    string(apperror.CodeOK),
@@ -58,7 +65,7 @@ func GoZeroErrorHandlerCtx(ctx context.Context, err error) (int, any) {
 		envelope.TraceID = traceContext.TraceID
 		envelope.RequestID = traceContext.RequestID
 	}
-	return apperror.HTTPStatus(err), envelope
+	return apperror.HTTPStatus(appErr), envelope
 }
 
 func GoZeroUnauthorizedCallback(w http.ResponseWriter, r *http.Request, _ error) {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/wujunhui99/agents_im/pkg/observability"
+	"github.com/wujunhui99/agents_im/pkg/response"
 	"github.com/wujunhui99/agents_im/service/admin/internal/config"
 	adminhttpconfig "github.com/wujunhui99/agents_im/service/admin/internal/http/admin/config"
 	adminsvc "github.com/wujunhui99/agents_im/service/admin/internal/http/admin/svc"
@@ -20,6 +21,7 @@ import (
 	"github.com/zeromicro/go-zero/core/conf"
 	"github.com/zeromicro/go-zero/core/proc"
 	"github.com/zeromicro/go-zero/core/service"
+	"github.com/zeromicro/go-zero/rest/httpx"
 	"github.com/zeromicro/go-zero/zrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
@@ -34,6 +36,7 @@ func main() {
 // run starts the admin service: it loads config and serves both the admin gRPC
 // API on RpcServerConf.ListenOn and the admin domain HTTP API on HTTPPort.
 func run(configFile string) {
+	installHTTPErrorHandler()
 	var c config.Config
 	conf.MustLoad(configFile, &c, conf.UseEnv())
 	ctx := svc.NewServiceContext(c)
@@ -93,6 +96,13 @@ func run(configFile string) {
 	case <-time.After(15 * time.Second):
 		log.Printf("%s http server shutdown timed out", c.Name)
 	}
+}
+
+// installHTTPErrorHandler makes admin handlers return the repository JSON
+// error envelope (including request parse failures) instead of go-zero's
+// default plain-text error responses.
+func installHTTPErrorHandler() {
+	httpx.SetErrorHandlerCtx(response.GoZeroErrorHandlerCtx)
 }
 
 // noopMiddleware stands in for the api-gateway JWT middleware: the edge gateway
