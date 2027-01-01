@@ -56,7 +56,7 @@
 
 - Mail-only 判定（满足其一）：授权请求 scope 只有 `mcp:mail.read`/`mcp:mail.write`；
   `resource` 参数 host 在 `MailOnlyResourceHosts`（默认 `mail.agtim.io`，env
-  `OAUTH_MAIL_ONLY_RESOURCE_HOSTS`）；客户端注册的 scope 本身只有 mail scopes 且省略 scope。
+  `OAUTH_MAIL_ONLY_RESOURCE_HOSTS`）。
 - Mail-only authorize GET 不查询 owned Agent、不计算 Agent 配额、不渲染 Agent 创建文案；
   POST 调 `SaveHumanAuthorizationGrant`，授权码/consent 记在人类账号下，不创建任何 Agent 相关行。
 - Token endpoint 对 human subject 只在 mail-only scope 下允许，签发 `typ=human`、

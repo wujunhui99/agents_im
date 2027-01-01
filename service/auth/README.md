@@ -94,9 +94,8 @@ Authorized redirect URI 与 GitHub OAuth App callback 改为 SPA 页面
 
 ### Mail-only MCP 人类 OAuth（issue #830）
 
-当授权请求的 scope 明确只有 `mcp:mail.read` / `mcp:mail.write`、`resource`
-参数指向 `MailOnlyResourceHosts` 中的主机（默认 `mail.agtim.io`）、或客户端注册
-的 scope 本身只有 mail scopes 且省略了 scope 参数时，走人类直连流程：
+当授权请求的 scope 明确只有 `mcp:mail.read` / `mcp:mail.write`，或 `resource`
+参数指向 `MailOnlyResourceHosts` 中的主机（默认 `mail.agtim.io`）时，走人类直连流程：
 
 - 授权页只展示人类账号 / scope，不查找 owned Agent、不展示配额、不提示或创建 Agent；
 - `SaveHumanAuthorizationGrant` 把授权码与 consent 记在人类账号下，

@@ -83,7 +83,9 @@ var MailScopes = []string{MailRead, MailWrite}
 // IsMailOnly reports whether raw is a non-empty space-delimited scope list whose
 // every entry is one of the mail scopes (mcp:mail.read / mcp:mail.write).
 // Unknown entries fail closed (the safety check must not be bypassed by an
-// unregistered scope).
+// unregistered scope). An empty scope list never qualifies: the mail-only OAuth
+// flow is selected only by explicit mail scopes or the mail-only resource
+// indicator, so an empty default scope stays on the full Agent flow.
 func IsMailOnly(raw string) bool {
 	fields := strings.Fields(raw)
 	if len(fields) == 0 {
