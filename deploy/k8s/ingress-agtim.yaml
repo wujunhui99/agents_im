@@ -1,7 +1,8 @@
 # Main public web host serves the chat SPA. Domain APIs live under /c/<domain>
 # and Agent REST under /agent/<domain> (api-gateway). OAuth discovery stays at
 # the standard root well-known URL. MCP/mail-agent REST live in the dedicated
-# ingress files.
+# ingress files. www.agtim.io is a TLS alias that only routes / to web; nginx
+# permanently redirects it to https://agtim.io (issue #848).
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -15,6 +16,7 @@ spec:
   tls:
   - hosts:
     - agtim.io
+    - www.agtim.io
     secretName: agtim-io-tls
   - hosts:
     - console.agtim.io
@@ -87,6 +89,16 @@ spec:
             port:
               number: 80
   - host: console.agtim.io
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: web
+            port:
+              number: 80
+  - host: www.agtim.io
     http:
       paths:
       - path: /

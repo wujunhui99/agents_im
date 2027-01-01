@@ -535,7 +535,11 @@ def rule_signature(host):
 
 
 agtim_rule = rule_signature("agtim.io")
+www_agtim_rule = rule_signature("www.agtim.io")
 console_rule = rule_signature("console.agtim.io")
+if www_agtim_rule != [("/", "web", 80)]:
+    print("deploy/k8s/ingress-agtim.yaml: www.agtim.io must route only / to the shared web service", file=sys.stderr)
+    sys.exit(1)
 if console_rule != [("/", "web", 80)]:
     print("deploy/k8s/ingress-agtim.yaml: console.agtim.io must route only / to the shared web service", file=sys.stderr)
     sys.exit(1)
@@ -610,6 +614,7 @@ for doc in docs:
         ingress_hosts.add(rule.get("host"))
 for host, secret in (
     ("agtim.io", "agtim-io-tls"),
+    ("www.agtim.io", "agtim-io-tls"),
     ("console.agtim.io", "console-agtim-io-tls"),
     ("agtim.xyz", "agtim-xyz-tls"),
     ("www.agtim.xyz", "agtim-xyz-tls"),
@@ -900,13 +905,13 @@ assert_present "-qF" deploy/web/nginx.conf -- \
   "server_name console.agtim.io;" "root /usr/share/nginx/console;" \
   "location = /admin" "return 301 https://console.agtim.io/;" \
   "location ^~ /c/auth/google" "location ^~ /c/auth/github" \
-  "server_name agtim.xyz www.agtim.xyz agenticim.xyz www.agenticim.xyz;" "return 301 https://agtim.io\$request_uri;"
+  "server_name agtim.xyz www.agtim.xyz agenticim.xyz www.agenticim.xyz www.agtim.io;" "return 301 https://agtim.io\$request_uri;"
 assert_present "-qF" web/nginx/default.conf -- \
   "server_name agtim.io _;" "server_name mail.agtim.io;" "root /usr/share/nginx/mail;" \
   "server_name console.agtim.io;" "root /usr/share/nginx/console;" \
   "location = /admin" "return 301 https://console.agtim.io/;" \
   "location ^~ /c/auth/google" "location ^~ /c/auth/github" \
-  "server_name agtim.xyz www.agtim.xyz agenticim.xyz www.agenticim.xyz;" "return 301 https://agtim.io\$request_uri;"
+  "server_name agtim.xyz www.agtim.xyz agenticim.xyz www.agenticim.xyz www.agtim.io;" "return 301 https://agtim.io\$request_uri;"
 # Creem/payment review requires the public pricing, terms, and privacy pages to
 # be readable without an account, including extensionless links. The nginx
 # server must serve the static HTML instead of falling through to the SPA.
