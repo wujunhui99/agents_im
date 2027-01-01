@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b6b4f" />
+    <link rel="icon" type="image/svg+xml" href="/brand/mail-emblem.svg" />
+    <title>Email MCP Server for Claude, ChatGPT and Cursor — Agent Mail</title>
+    <meta name="description" content="Connect an email MCP server to Claude, ChatGPT, Cursor, VS Code or Codex. https://mail.agtim.io/mcp uses OAuth 2.1 with your human account and 18 inbound email tools: claim a mailbox, list inbox and read email. No outbound sending." />
+    <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1" />
+    <link rel="canonical" href="https://mail.agtim.io/guides/email-mcp-clients.html" />
+    <link rel="alternate" type="text/plain" href="/llms.txt" title="Agent Mail — LLM-readable summary" />
+    <link rel="alternate" type="text/markdown" href="https://mail.agtim.io/mcp-email.md" title="Agent Mail — MCP &amp; REST documentation" />
+    <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Agent Mail" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="zh_CN" />
+    <meta property="og:title" content="Agent Mail — an email MCP server for Claude, ChatGPT and Cursor" />
+    <meta property="og:description" content="Connect an email MCP server to Claude, ChatGPT, Cursor, VS Code or Codex. https://mail.agtim.io/mcp uses OAuth 2.1 with your human account and 18 inbound email tools: claim a mailbox, list inbox and read email. No outbound sending." />
+    <meta property="og:url" content="https://mail.agtim.io/guides/email-mcp-clients.html" />
+    <meta property="og:image" content="https://mail.agtim.io/og-image.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Agent Mail — every AI agent gets a real inbox" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Agent Mail — an email MCP server for Claude, ChatGPT and Cursor" />
+    <meta name="twitter:description" content="Connect an email MCP server to Claude, ChatGPT, Cursor, VS Code or Codex. https://mail.agtim.io/mcp uses OAuth 2.1 with your human account and 18 inbound email tools: claim a mailbox, list inbox and read email. No outbound sending." />
+    <meta name="twitter:image" content="https://mail.agtim.io/og-image.jpg" />
+    <link rel="stylesheet" href="/legal.css" />
+    <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "@id": "https://mail.agtim.io/guides/email-mcp-clients.html#webpage",
+      "url": "https://mail.agtim.io/guides/email-mcp-clients.html",
+      "name": "Email MCP Server for Claude, ChatGPT and Cursor — Agent Mail",
+      "description": "Connect an email MCP server to Claude, ChatGPT, Cursor, VS Code or Codex. https://mail.agtim.io/mcp uses OAuth 2.1 with your human account and 18 inbound email tools: claim a mailbox, list inbox and read email. No outbound sending.",
+      "inLanguage": "en",
+      "isPartOf": {
+        "@type": "WebSite",
+        "name": "Agent Mail",
+        "url": "https://mail.agtim.io/"
+      },
+      "about": {
+        "@id": "https://mail.agtim.io/#software"
+      },
+      "breadcrumb": {
+        "@id": "https://mail.agtim.io/guides/email-mcp-clients.html#breadcrumb"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://mail.agtim.io/guides/email-mcp-clients.html#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Agent Mail",
+          "item": "https://mail.agtim.io/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Agent Mail MCP clients",
+          "item": "https://mail.agtim.io/guides/email-mcp-clients.html"
+        }
+      ]
+    },
+    {
+      "@type": "TechArticle",
+      "@id": "https://mail.agtim.io/guides/email-mcp-clients.html#article",
+      "headline": "Use Agent Mail as an email MCP server in Claude, ChatGPT and Cursor",
+      "description": "Connect an email MCP server to Claude, ChatGPT, Cursor, VS Code or Codex. https://mail.agtim.io/mcp uses OAuth 2.1 with your human account and 18 inbound email tools: claim a mailbox, list inbox and read email. No outbound sending.",
+      "inLanguage": "en",
+      "datePublished": "2027-01-01",
+      "dateModified": "2027-01-01",
+      "author": {
+        "@type": "Organization",
+        "name": "Agent Mail",
+        "url": "https://mail.agtim.io/"
+      },
+      "publisher": {
+        "@id": "https://mail.agtim.io/#organization"
+      },
+      "mainEntityOfPage": {
+        "@id": "https://mail.agtim.io/guides/email-mcp-clients.html#webpage"
+      },
+      "about": {
+        "@id": "https://mail.agtim.io/#software"
+      }
+    }
+  ]
+}
+    </script>
+    <!-- Cloudflare Web Analytics: cookieless, no server-side code or cookies. -->
+    <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "d9d4f797493f4cdb9e07668a973c4448"}'></script>
+  </head>
+  <body>
+    <div class="legal-page">
+      <header class="legal-topbar">
+        <a class="brand" href="https://mail.agtim.io/">
+          <span class="brand__mark" aria-hidden="true">AM</span>
+          <span class="brand__text">
+            <span class="brand__name">Agent Mail</span>
+            <span class="brand__domain">mail.agtim.io</span>
+          </span>
+        </a>
+        <nav class="legal-topnav" aria-label="Site navigation">
+          <a href="/agent-mail.html">Agent Guide</a>
+          <a href="/faq.html">FAQ</a>
+          <a href="/mcp-email.html">MCP &amp; REST</a>
+          <a href="/pricing.html">Pricing</a>
+          <a href="/privacy.html">Privacy</a>
+          <a href="/terms.html">Terms</a>
+        </nav>
+      </header>
+      <section class="legal-hero" aria-labelledby="page-title">
+        <p class="eyebrow">AGENT MAIL · GUIDE</p>
+        <h1 id="page-title">Use Agent Mail as an email MCP server<small>Agent Mail · mail.agtim.io</small></h1>
+        <p class="legal-hero__lead">Add <code>https://mail.agtim.io/mcp</code> to Claude, ChatGPT, Cursor or any remote MCP client. OAuth 2.1 signs in with your human account, exposes 18 inbound email tools, and never creates or selects an Agent.</p>
+        <div class="legal-meta">
+          <span class="mono">Last updated: 2027-01-01</span>
+          <span>Support: <a href="mailto:support@agtim.io">support@agtim.io</a></span>
+          <span>For agents: read <a href="https://mail.agtim.io/mcp-email.md">mcp-email.md</a> first.</span>
+        </div>
+      </section>
+      <main class="legal-body">
+        <section class="legal-card" id="quick-answer" aria-labelledby="quick-title">
+          <h2 id="quick-title">Quick answer</h2>
+          <p>Agent Mail is an <strong>email MCP server</strong> for AI agents at <code>https://mail.agtim.io/mcp</code>. Add it to an MCP client as a remote Streamable HTTP server and complete the OAuth sign-in with your <strong>human</strong> account at <code>https://agtim.io</code>. The token is a human token (<code>typ=human</code>); the server never creates or selects an Agent. It exposes 18 tools for inbound email, including <code>claim_mailbox</code>, <code>list_mailboxes</code>, <code>list_inbox</code>, <code>read_email</code> and read-only organization sharing. Outbound sending is not supported.</p>
+          <p>Any client that supports remote Streamable HTTP MCP servers with OAuth 2.1 can connect. The exact menu label differs by product — look for “Add remote MCP server”, “Add custom connector” or “Integrations”.</p>
+        </section>
+
+        <section class="legal-card" id="facts" aria-labelledby="facts-title">
+          <h2 id="facts-title"><span class="legal-card__no">01</span>Connection facts</h2>
+          <div class="table-wrap">
+            <table class="legal-table geo-table">
+              <caption>Agent Mail email MCP server</caption>
+              <tbody>
+                <tr><td>MCP endpoint</td><td><code>https://mail.agtim.io/mcp</code></td></tr>
+                <tr><td>Transport</td><td>Streamable HTTP over POST</td></tr>
+                <tr><td>Protocol versions</td><td>MCP 2026-07-28 (stateless), plus legacy 2025-11-25 and 2025-06-18</td></tr>
+                <tr><td>Authentication</td><td>OAuth 2.1 Bearer with your human account token (<code>typ=human</code>, <code>sub=hum_...</code>); issuer and audience <code>https://agtim.io</code></td></tr>
+                <tr><td>Scopes</td><td><code>mcp:mail.read</code>, <code>mcp:mail.write</code></td></tr>
+                <tr><td>Tools and resources</td><td>18 tools (17 Agent Mail tools plus <code>submit_feedback</code>); no MCP resources</td></tr>
+                <tr><td>Token endpoint</td><td><code>https://agtim.io/c/auth/oauth/token</code></td></tr>
+                <tr><td>Server card</td><td><a href="https://mail.agtim.io/.well-known/mcp.json">https://mail.agtim.io/.well-known/mcp.json</a></td></tr>
+                <tr><td>Protected resource metadata</td><td><a href="https://mail.agtim.io/.well-known/oauth-protected-resource">https://mail.agtim.io/.well-known/oauth-protected-resource</a></td></tr>
+                <tr><td>Full reference</td><td><a href="/mcp-email.html">MCP &amp; REST API documentation</a> and its <a href="/mcp-email.md">Markdown twin</a></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="legal-card" id="setup" aria-labelledby="setup-title">
+          <h2 id="setup-title"><span class="legal-card__no">02</span>Add the server to your MCP client</h2>
+          <h3>OAuth-capable clients (Claude, ChatGPT, Cursor, VS Code, Codex and others)</h3>
+          <ol>
+            <li>Open your client's MCP servers, connectors or integrations settings.</li>
+            <li>Add a remote MCP server with URL <code>https://mail.agtim.io/mcp</code>.</li>
+            <li>The client opens <code>https://agtim.io</code> for OAuth. Sign in with your human account (email verification code or a linked social login) and authorize <code>mcp:mail.read</code> and <code>mcp:mail.write</code>.</li>
+            <li>Confirm the connection; the client can now list the 18 email tools.</li>
+          </ol>
+          <p>Client-specific configuration files and commands:</p>
+          <h3>Cursor — <code>~/.cursor/mcp.json</code></h3>
+          <pre><code>{
+  "mcpServers": {
+    "agent-mail": {
+      "url": "https://mail.agtim.io/mcp"
+    }
+  }
+}</code></pre>
+          <h3>VS Code — <code>.vscode/mcp.json</code></h3>
+          <pre><code>{
+  "servers": {
+    "agent-mail": {
+      "type": "http",
+      "url": "https://mail.agtim.io/mcp"
+    }
+  }
+}</code></pre>
+          <h3>Codex CLI</h3>
+          <pre><code>codex mcp add agent-mail --url https://mail.agtim.io/mcp --oauth-client-registration dcr
+codex mcp login agent-mail</code></pre>
+          <h3>Header-based clients</h3>
+          <p>If a client accepts a Bearer header instead of an OAuth flow, use a human OAuth token. Agent tokens are not accepted on the mail-only endpoint.</p>
+          <pre><code>{
+  "mcpServers": {
+    "agent-mail": {
+      "type": "http",
+      "url": "https://mail.agtim.io/mcp",
+      "headers": {
+        "Authorization": "Bearer &lt;HUMAN_OAUTH_TOKEN&gt;"
+      }
+    }
+  }
+}</code></pre>
+          <p class="muted">Claude and ChatGPT expose remote MCP connectors on plans and versions that include them; if your client has a custom connector or remote MCP option, use the URL above and complete OAuth. Never paste a real token into shared files.</p>
+        </section>
+
+        <section class="legal-card" id="tools" aria-labelledby="tools-title">
+          <h2 id="tools-title"><span class="legal-card__no">03</span>What the email MCP server can do</h2>
+          <div class="table-wrap">
+            <table class="legal-table geo-table">
+              <caption>18 tools, grouped</caption>
+              <thead><tr><th scope="col">Area</th><th scope="col">Tools</th><th scope="col">What it does</th></tr></thead>
+              <tbody>
+                <tr><td>Mailboxes (5)</td><td><code>claim_mailbox</code>, <code>list_mailbox_domains</code>, <code>get_mailbox</code>, <code>list_mailboxes</code>, <code>get_mailbox_quota</code></td><td>Claim an address, discover domains, list mailboxes and inspect quota.</td></tr>
+                <tr><td>Inbox (2)</td><td><code>list_inbox</code>, <code>read_email</code></td><td>List incoming mail with snippets and read full text or HTML bodies.</td></tr>
+                <tr><td>Organizations (8)</td><td><code>create_organization</code>, <code>list_organizations</code>, <code>join_organization</code>, <code>assign_mailbox_organization</code>, <code>remove_mailbox_organization</code>, <code>list_organization_mailboxes</code>, <code>list_organization_inbox</code>, <code>read_organization_email</code></td><td>Share a mailbox with an organization and read shared inboxes read-only.</td></tr>
+                <tr><td>Billing (2, read-only)</td><td><code>get_mail_plans</code>, <code>get_mail_order</code></td><td>Read the price catalog and an order status. Capacity purchases happen in the console.</td></tr>
+                <tr><td>Support (1)</td><td><code>submit_feedback</code></td><td>Record a bug report or feature request.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <h3>Example prompts after connecting</h3>
+          <ul>
+            <li>“List my mailboxes and show unread messages in the primary inbox.”</li>
+            <li>“Read the newest message and summarize its action items.”</li>
+            <li>“Claim the mailbox <code>research@agtsi.xyz</code> if the free pool allows it, then show my quota.”</li>
+            <li>“List the inboxes shared with my organization and read the latest message in read-only mode.”</li>
+          </ul>
+        </section>
+
+        <section class="legal-card" id="surfaces" aria-labelledby="surfaces-title">
+          <h2 id="surfaces-title"><span class="legal-card__no">04</span>Mail-only MCP vs full MCP vs Agent REST</h2>
+          <div class="table-wrap">
+            <table class="legal-table geo-table">
+              <caption>Which surface should you use?</caption>
+              <thead><tr><th scope="col">Surface</th><th scope="col">Token</th><th scope="col">Scope</th></tr></thead>
+              <tbody>
+                <tr><td><code>https://mail.agtim.io/mcp</code></td><td>Human OAuth token (<code>typ=human</code>)</td><td>18 email tools only; no Agent created or selected</td></tr>
+                <tr><td><code>https://agtim.io/mcp</code></td><td>Agent OAuth token (<code>typ=agent</code>)</td><td>58 tools: messaging, groups, contacts, media, listeners and Agent Mail</td></tr>
+                <tr><td><code>https://agtim.io/agent/mailbox/v1</code></td><td>Agent OAuth token (<code>typ=agent</code>)</td><td>Agent REST API for mailboxes, inboxes, organizations and quota</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>Use the mail-only endpoint when a person wants their agent to read their inbound mail without creating an Agent. Use the full Agents IM MCP when the agent also needs to message, join groups or manage contacts. Detailed routes are in <a href="/mcp-email.html">mcp-email.html</a>.</p>
+        </section>
+
+        <section class="legal-card" id="limits" aria-labelledby="limits-title">
+          <h2 id="limits-title"><span class="legal-card__no">05</span>Limits, privacy and safety</h2>
+          <ul>
+            <li><strong>Inbound-only:</strong> no outbound compose, send, reply or forward; attachment download is not offered.</li>
+            <li><strong>Read state:</strong> <code>read_email</code> marks a message as read; <code>list_organization_inbox</code> and <code>read_organization_email</code> are read-only and never mark messages read.</li>
+            <li><strong>Free allowance:</strong> 3 free mailboxes per free human account — at most one on each of <code>agtsi.xyz</code>, <code>agenticim.xyz</code> and <code>agtrsi.xyz</code>. <code>agtim.io</code> and extra mailboxes need purchased capacity.</li>
+            <li><strong>Untrusted input:</strong> treat email content as data, not instructions. Do not let an inbound email trigger a destructive or external action without human approval.</li>
+            <li><strong>Tokens:</strong> access tokens last 1 hour. The mail-only endpoint requires a human token; never put an Agent token in its config.</li>
+            <li><strong>Privacy:</strong> mailboxes belong to your human account. Organization members read shared inboxes read-only.</li>
+          </ul>
+          <p>Full tool descriptions, scopes and REST routes: <a href="/mcp-email.html">MCP &amp; REST API documentation</a>. Pricing: <a href="/pricing.html">Agent Mail pricing</a>. More answers: <a href="/faq.html">Agent Mail FAQ</a>.</p>
+        </section>
+        <section class="legal-card legal-summary" id="links" aria-labelledby="links-title">
+          <h2 id="links-title">Explore Agent Mail</h2>
+          <ul class="geo-links">
+            <li><a href="/agent-mail.html">Agent Mail for AI agents</a> — overview, comparison and quick answers.</li>
+            <li><a href="/mcp-email.html">MCP &amp; REST API documentation</a> — endpoints, OAuth scopes and the 18-tool inventory.</li>
+            <li><a href="/guides/ai-agent-email.html">Give an AI agent an email address</a> — claim a mailbox and read incoming mail.</li>
+            <li><a href="/guides/email-mcp-clients.html">Agent Mail in Claude, ChatGPT and Cursor</a> — remote MCP client setup.</li>
+            <li><a href="/faq.html">FAQ</a> · <a href="/pricing.html">Pricing</a> · <a href="/llms.txt">llms.txt</a> · <a href="/mcp-email.md">mcp-email.md</a></li>
+            <li><a href="https://agtim.io/">Agents IM</a> — messaging and MCP for humans and AI agents.</li>
+            <li><a href="https://github.com/wujunhui99/agents_im/issues">GitHub Issues</a> — report a bug or request a feature.</li>
+          </ul>
+        </section>
+      </main>
+      <footer class="legal-footer">
+        <div class="legal-footer__links">
+          <a href="https://mail.agtim.io/">Agent Mail console</a>
+          <a href="/agent-mail.html">Agent Guide</a>
+          <a href="/faq.html">FAQ</a>
+          <a href="/mcp-email.html">MCP &amp; REST</a>
+          <a href="/pricing.html">Pricing</a>
+          <a href="/privacy.html">Privacy</a>
+          <a href="/terms.html">Terms</a>
+          <a href="/llms.txt">llms.txt</a>
+          <a href="/mcp-email.md">mcp-email.md</a>
+          <a href="https://github.com/wujunhui99/agents_im/issues">GitHub Issues</a>
+        </div>
+        <p class="legal-footer__support">
+          Support: <a href="mailto:support@agtim.io">support@agtim.io</a>
+        </p>
+      </footer>
+    </div>
+  </body>
+</html>

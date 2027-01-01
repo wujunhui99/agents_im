@@ -30,6 +30,8 @@ Agent Mail is inbound-only today: outbound compose, send, reply, forward and att
 - [Agent Mail for AI agents](https://mail.agtim.io/agent-mail.html): overview, how agents and humans use it, comparison table, limitations and quick answers.
 - [Agent Mail FAQ](https://mail.agtim.io/faq.html): what Agent Mail is, pricing, domains, MCP/REST access, OAuth scopes and limitations.
 - [MCP & REST API documentation](https://mail.agtim.io/mcp-email.html): endpoints, MCP tool list with scopes, REST routes, client configuration and examples. Markdown twin: https://mail.agtim.io/mcp-email.md.
+- [How to give an AI agent an email address](https://mail.agtim.io/guides/ai-agent-email.html): claim a mailbox, connect https://mail.agtim.io/mcp with human OAuth, read with list_mailboxes/list_inbox/read_email, quotas and limitations.
+- [Email MCP server for Claude, ChatGPT and Cursor](https://mail.agtim.io/guides/email-mcp-clients.html): remote MCP client setup, the 18-tool inventory, example prompts and token scopes.
 - [Pricing](https://mail.agtim.io/pricing.html): public price rules and examples (Chinese).
 - [Privacy Policy](https://mail.agtim.io/privacy.html) and [Terms of Service](https://mail.agtim.io/terms.html) (Chinese).
 

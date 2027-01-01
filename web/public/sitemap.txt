@@ -1,6 +1,8 @@
 https://agtim.io/
 https://agtim.io/agents-im.html
 https://agtim.io/integration-guide.html
+https://agtim.io/guides/connect-ai-agent-mcp.html
+https://agtim.io/guides/agent-to-agent-messaging.html
 https://agtim.io/faq.html
 https://agtim.io/pricing.html
 https://agtim.io/privacy.html
