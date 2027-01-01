@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,9 +10,21 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/response"
+	"github.com/wujunhui99/agents_im/service/admin/adminclient"
+	adminsvc "github.com/wujunhui99/agents_im/service/admin/internal/http/admin/svc"
 	"github.com/wujunhui99/agents_im/service/admin/internal/httpapi"
+	adminpb "github.com/wujunhui99/agents_im_protocol/admin/v1"
 	"github.com/zeromicro/go-zero/rest/httpx"
+	"google.golang.org/grpc"
 )
+
+type errorTestAdminRPC struct {
+	adminclient.Admin
+}
+
+func (errorTestAdminRPC) GetUserDetail(_ context.Context, in *adminpb.UserDetailRequest, _ ...grpc.CallOption) (*adminpb.UserDetailResponse, error) {
+	return &adminpb.UserDetailResponse{User: &adminpb.AdminUser{AccountId: in.GetAccountId(), AccountType: "admin"}}, nil
+}
 
 // Admin auth failures must use the repository JSON envelope with a 401 so
 // browser clients can distinguish them from ordinary bad-request errors.
@@ -44,13 +57,14 @@ func TestInstallHTTPErrorHandlerWritesJSONAuthFailure(t *testing.T) {
 // 400 INVALID_ARGUMENT JSON envelope instead of go-zero's plain-text default.
 func TestAdminMuxRendersParseErrorsAsJSONEnvelope(t *testing.T) {
 	installHTTPErrorHandler()
-	handler, err := httpapi.NewMux("admin", nil)
+	handler, err := httpapi.NewMux("admin", &adminsvc.ServiceContext{AdminRPC: errorTestAdminRPC{}})
 	if err != nil {
 		t.Fatalf("build admin mux: %v", err)
 	}
 
 	request := httptest.NewRequest(http.MethodPost, "/c/admin/test-accounts", strings.NewReader(`{"email":`))
 	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-Agents-User-Id", "admin-1")
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 
