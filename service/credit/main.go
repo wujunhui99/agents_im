@@ -40,7 +40,7 @@ func main() {
 
 // run loads the credit config and serves it until SIGTERM.
 func run(configFile string) {
-	observability.InstallRedactingLogger()
+	installRedactingLogger()
 	observability.StartPProfFromEnv("PPROF_ADDR")
 
 	var c config.Config

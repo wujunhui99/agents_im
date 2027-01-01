@@ -5,6 +5,10 @@ Port: 8092
 # 本地开发：与其它服务共享同一个 PostgreSQL；credit 表在 credit schema。
 DataSource: ${DATABASE_URL}
 
+# 可选：为未限定的 credit 表名设置连接级 search_path（单个 SQL 标识符）。
+# 生产 Deployment 设置 CREDIT_SCHEMA=credit；UAT 留空，沿用角色 search_path=uat_credit。
+Schema: ${CREDIT_SCHEMA}
+
 # 与 auth / api-gateway 相同的 HS256 secret。本地默认值与
 # etc/api-gateway.yaml 对齐，便于直接发 test token。
 Auth:
