@@ -114,9 +114,10 @@ only its MCP and REST adapter and the mailbox service remains the single quota
 authority. Since issue #830 mailboxes belong to human accounts: mail-only
 `mail.agtim.io/mcp` OAuth authenticates the human directly and never creates
 or selects an Agent; a human without an Agent can claim mailboxes. Free
-allocation is a human pool: at most 3 free mailboxes total, one free mailbox on
-each of `agtsi.xyz`, `agenticim.xyz` and `agtrsi.xyz`; `agtim.io` and
-duplicate same-suffix mailboxes require purchased capacity. The owner's base
+allocation is a human pool: at most 3 free mailboxes total per human owner, one
+free mailbox on each of `agtsi.xyz`, `agenticim.xyz` and `agtrsi.xyz`, with
+no per-owned-Agent free limit; `agtim.io` and duplicate same-suffix mailboxes
+require purchased capacity. The owner's base
 quantity is at least 3, and migration 059 preserves larger grandfathered sums.
 Grants and owner-plan seats are pooled by owner. Legacy ownerless Agents keep
 the per-Agent rule (base 3, one free mailbox per free suffix). Mailbox addresses
@@ -135,8 +136,8 @@ mail-only MCP surface; full MCP and Agent REST still require Agent tokens.
   `{"mailbox":{...},"quota":{...}}` with the actual address. Repeating the same
   claim returns the existing mailbox; a taken prefix is `ALREADY_EXISTS`
   (`field=prefix`); exhausted capacity is `QUOTA_EXCEEDED` (`field=domain`
-  when the suffix cannot use the free pool, `field=prefix` when the
-  Agent/owner free pool or overall capacity is exhausted).
+  when the suffix cannot use the free pool, `field=prefix` when the free pool
+  or overall capacity is exhausted).
 - `list_mailbox_domains()` — claimable mailbox suffixes in configured order plus
   the default, as `{"domains":[...],"default_domain":"..."}`.
 - `get_mailbox(mailbox_id?)` — one mailbox as `{"mailbox":{...}}`. Omit

@@ -10,6 +10,8 @@ Scope: Generative Engine Optimization (GEO) for `https://mail.agtim.io`, targeti
 > **Mail-only MCP endpoint (#751, 2026-12-31):** Agent Mail now has its own MCP endpoint at `https://mail.agtim.io/mcp` exposing only the Agent Mail tools, while `https://agtim.io/mcp` remains the full Agents IM + Agent Mail endpoint. The Agent Mail public pages and docs point to `https://mail.agtim.io/mcp`; the §1 baseline below is historical.
 >
 > **Superseded free rule (#740, 2026-12-31):** free allocation moved to a user-level pool — a free human owner (at most 3 owned Agents) gets at most **3 free mailboxes total**, at most 1 free mailbox per owned Agent, and at most 1 free mailbox on each of `agtsi.xyz`, `agenticim.xyz` and `agtrsi.xyz` across their owned Agents; `agtim.io` remains paid-only; extra mailboxes require purchased (per-Agent) capacity; existing mailboxes are grandfathered and ownerless Agents keep the legacy rule. The #727 details below are retained as historical audit context.
+>
+> **Correction (2027-01-02, task `free-quota-copy`):** the "at most 1 free mailbox per owned Agent" wording above (and the #727 "3 mailboxes per Agent" sections below) is **historical and was not enforced** by the human-owner claim path: `ownedAgentFreeQuota` is defined but unused, and `checkHumanClaimQuota` enforces only the owner-wide 3-free-mailbox pool and at most one free mailbox per free suffix. Current rule: 3 free mailboxes total per human owner, at most one on each of `agtsi.xyz`, `agenticim.xyz` and `agtrsi.xyz`, with no per-owned-Agent free limit; `agtim.io` and beyond-pool mailboxes are paid; ownerless Agents keep the legacy per-Agent rule; existing mailboxes are grandfathered.
 
 ## 1. Baseline audit (before changes)
 
