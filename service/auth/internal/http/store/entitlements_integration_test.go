@@ -188,11 +188,11 @@ func TestEnsureAgentAndSaveGrantUsesPaidSeatsAndRejectsSuspendedPostgres(t *test
 	for i := 0; i < 4; i++ {
 		clientID := f.newDCRClient(fmt.Sprintf("ent%d", i+1))
 		clients = append(clients, clientID)
-		if _, err := f.grant(human, clientID, 3, f.newProvision(fmt.Sprintf("ent%d", i+1)), fmt.Sprintf("ent%d", i+1)); err != nil {
+		if _, err := f.grant(human, clientID, 3, AgentSelection{CreateNew: true}, f.newProvision(fmt.Sprintf("ent%d", i+1)), fmt.Sprintf("ent%d", i+1)); err != nil {
 			t.Fatalf("grant %d with 1 paid seat: %v", i+1, err)
 		}
 	}
-	if _, err := f.grant(human, f.newDCRClient("ent5"), 3, f.newProvision("ent5"), "ent5"); !errors.Is(err, ErrAgentQuotaExceeded) {
+	if _, err := f.grant(human, f.newDCRClient("ent5"), 3, AgentSelection{CreateNew: true}, f.newProvision("ent5"), "ent5"); !errors.Is(err, ErrAgentQuotaExceeded) {
 		t.Fatalf("fifth grant error = %v, want ErrAgentQuotaExceeded", err)
 	}
 
@@ -206,7 +206,7 @@ func TestEnsureAgentAndSaveGrantUsesPaidSeatsAndRejectsSuspendedPostgres(t *test
 	if newestAgentID == "" {
 		t.Fatal("newest client has no bound agent")
 	}
-	if _, err := f.grant(human, clients[3], 3, f.newProvision("unused"), "reuse"); !errors.Is(err, ErrAgentSuspended) {
+	if _, err := f.grant(human, clients[3], 3, AgentSelection{AgentPublicID: f.suspendedPublicID(newestAgentID)}, AgentProvision{}, "reuse"); !errors.Is(err, ErrAgentSuspended) {
 		t.Fatalf("re-authorize suspended agent error = %v, want ErrAgentSuspended", err)
 	}
 }

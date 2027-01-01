@@ -104,10 +104,26 @@ Authorized redirect URI 与 GitHub OAuth App callback 改为 SPA 页面
 - authorization_code / refresh_token 兑换出 `typ=human`、`sub=uid=hum_...` 的
   OAuth access token（`client_id/aud/iss/scope` 正常携带）；
 - `oauth_tokens.account_id` 存人类内部 account id，撤销/轮换语义不变；
-- 没有上述 mail-only 信号的完整 MCP 授权仍按原流程创建/绑定 owned Agent。
+- 没有上述 mail-only 信号的完整 MCP 授权走人类显式选择流程（issue #875，见下节）。
 
 mail-only MCP gateway 只接受此类 human token 调用 mail 工具；完整
 `agtim.io/mcp` 与 Agent REST 仍拒绝 human token，要求 Agent token。
+
+### 完整 MCP 人类 OAuth：显式选择 Agent 与单在线会话（issue #875）
+
+- 授权页只列出当前人类 owner 名下的 owned Agent，单选指定 `agent_id=agt_...`；同时提供
+  `agent_id=__new__` 的“创建新 Agent”选项。配额已满时创建选项禁用并在页面显示
+  `AGENT_QUOTA_EXCEEDED`；已暂停 Agent 的选项禁用并显示 `AGENT_SUSPENDED`。
+- 每次授权都必须显式选择，不根据旧 client 绑定预选或自动复用；缺少/非法选择返回 400，
+  跨 owner 选择失败且不产生任何行。
+- 选已有 Agent 不占新配额；选新建时在同一事务内再次检查有效配额并写入
+  `accounts`/`profiles`/`agent_profiles`/`agent_owners`。
+- 授权一个 Agent 会在同一事务内撤销它之前的全部 OAuth access/refresh token 与未兑换授权码，
+  删除旧绑定/consent，并把当前 client 写成它唯一的活跃绑定；被换下的旧 Agent 会话也终止。
+  迁移 `061_agent_single_active_client.sql` 增加 `agent_client_bindings_agent_uniq`。
+- 旧 refresh token 与旧授权码立即失效；旧 access token 行已撤销，MCP gateway 现有 30s
+  token 撤销缓存决定最迟拒绝时间。
+- source=agent 旧预置 client 保留全局绑定，不出现 Agent 选择器；人类注册仍不创建 Agent。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |

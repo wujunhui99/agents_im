@@ -15,7 +15,8 @@
 - `mail.agtim.io/mcp` 直接以人类账号 OAuth 登录访问其邮箱，不创建、不要求选择 Agent；
 - 没有 Agent 的人类账号也能领取和使用邮箱；
 - 现有邮箱、邮件、地址、组织共享、配额和支付容量在迁移后不丢失；
-- 完整 MCP（`agtim.io/mcp`）仍保持按 MCP client 创建/绑定 owned Agent 的流程。
+- 完整 MCP（`agtim.io/mcp`）不涉及邮箱归属；其 Agent 选择/单在线会话流程见
+  [mcp-agent-selection.md](mcp-agent-selection.md)（issue #875）。
 
 ## 数据模型（Migration 059）
 

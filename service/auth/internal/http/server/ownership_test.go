@@ -10,96 +10,103 @@ import (
 	"github.com/wujunhui99/agents_im/service/auth/internal/http/store"
 )
 
-func authorizePublicClient(t *testing.T, env *testEnv, clientID string) *httptest.ResponseRecorder {
+// authorizePublicClient submits consent for a DCR/CIMD client with an explicit
+// Agent choice (agentChoiceCreate or an owned Agent public id). An empty choice
+// models a request that omits the selector entirely.
+func authorizePublicClient(t *testing.T, env *testEnv, clientID, agentChoice string) *httptest.ResponseRecorder {
 	t.Helper()
 	query := authorizeQuery(testChallenge(t))
 	query.Set("client_id", clientID)
-	return env.authorizePOST(t, query, url.Values{"consent": {"approve"}})
+	form := url.Values{"consent": {"approve"}}
+	if agentChoice != "" {
+		form.Set("agent_id", agentChoice)
+	}
+	return env.authorizePOST(t, query, form)
 }
 
-func TestAuthorizeProvisionsOwnedAgentPerClientWithQuota(t *testing.T) {
+func TestAuthorizeRequiresExplicitChoiceAndCreatesWithinQuota(t *testing.T) {
 	env := newTestEnv(t)
 	env.addHumanSession(t, "9300", "hum_DDDDDDDDDDDDDDDDDDDDDD", "owner@example.test")
 	clients := []string{"mcp_client_one", "mcp_client_two", "mcp_client_three", "mcp_client_four"}
+	names := []string{"Alpha Client", "Beta Client", "Gamma Client", "Delta Client"}
 	for i, id := range clients {
 		env.addPublicClient(t, id)
-		env.store.clients[id].ClientName = []string{"Alpha Client", "Beta Client", "Gamma Client", "Delta Client"}[i]
-	}
-	for i, id := range clients[:3] {
-		rec := authorizePublicClient(t, env, id)
-		if rec.Code != http.StatusFound {
-			t.Fatalf("client %s authorize = %d body=%s", id, rec.Code, rec.Body.String())
-		}
-		agents := env.agentsOwnedBy("9300")
-		if len(agents) != i+1 {
-			t.Fatalf("owned agents after client %s = %d, want %d", id, len(agents), i+1)
-		}
-	}
-	agents := env.agentsOwnedBy("9300")
-	seen := map[string]bool{}
-	for _, agent := range agents {
-		if seen[agent.PublicID] {
-			t.Fatalf("indexed public id reused: %s", agent.PublicID)
-		}
-		seen[agent.PublicID] = true
-		if agent.Email != "" || agent.EmailVerified {
-			t.Fatalf("owner-provisioned agent email = %q verified=%v, want blank/unverified", agent.Email, agent.EmailVerified)
-		}
-		if !strings.HasPrefix(agent.PublicID, "agt_") {
-			t.Fatalf("agent public id = %q", agent.PublicID)
-		}
-	}
-	// Each client got its own per-owner binding and display name from the
-	// client metadata; the legacy global oauth_clients.account_id stays empty.
-	names := map[string]bool{}
-	for _, id := range clients[:3] {
-		client := env.store.clients[id]
-		if client.AccountID != "" {
-			t.Fatalf("DCR client %s wrote global oauth_clients.account_id=%q", id, client.AccountID)
-		}
-		agentID := env.store.boundAgentFor("9300", id)
-		if agentID == "" {
-			t.Fatalf("client %s was not bound per-owner", id)
-		}
-		agent := env.store.accounts[agentID]
-		names[agent.DisplayName] = true
-	}
-	for _, want := range []string{"Alpha Client", "Beta Client", "Gamma Client"} {
-		if !names[want] {
-			t.Fatalf("agent display names = %v, missing %q", names, want)
-		}
+		env.store.clients[id].ClientName = names[i]
 	}
 
-	// Re-authorizing the same client is idempotent: same agent, no new identity.
-	before := env.store.boundAgentFor("9300", clients[0])
-	rec := authorizePublicClient(t, env, clients[0])
-	if rec.Code != http.StatusFound {
-		t.Fatalf("re-auth = %d", rec.Code)
-	}
-	if got := env.store.boundAgentFor("9300", clients[0]); got != before {
-		t.Fatalf("re-auth rebound client %s -> %s, want %s", clients[0], got, before)
-	}
-	if got := len(env.agentsOwnedBy("9300")); got != 3 {
-		t.Fatalf("owned agents after re-auth = %d, want 3", got)
-	}
-
-	// Fourth independent client exceeds the free quota with a stable error.
+	// The page lists the explicit create option and quota, never an implicit
+	// auto-create promise.
 	query := authorizeQuery(testChallenge(t))
-	query.Set("client_id", clients[3])
+	query.Set("client_id", clients[0])
 	page := env.authorizeGET(t, query)
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "AGENT_QUOTA_EXCEEDED") {
-		t.Fatalf("quota page = %d body=%s", page.Code, page.Body.String())
+	body := page.Body.String()
+	if page.Code != http.StatusOK || !strings.Contains(body, "创建一个新 Agent") || !strings.Contains(body, "0/3") || !strings.Contains(body, `value="__new__"`) || strings.Contains(body, "自动创建") {
+		t.Fatalf("explicit create page = %d body=%s", page.Code, body)
 	}
-	rec = authorizePublicClient(t, env, clients[3])
+
+	// Omitting the selector is a visible 400 and creates nothing.
+	rec := authorizePublicClient(t, env, clients[0], "")
+	if rec.Code != http.StatusBadRequest || len(env.agentsOwnedBy("9300")) != 0 || len(env.store.codes) != 0 {
+		t.Fatalf("missing agent choice = %d agents=%d codes=%d body=%s", rec.Code, len(env.agentsOwnedBy("9300")), len(env.store.codes), rec.Body.String())
+	}
+
+	// Explicit create persists a new owned Agent and authorizes it.
+	rec = authorizePublicClient(t, env, clients[0], agentChoiceCreate)
+	code := authorizeCodeFromRedirect(t, rec)
+	agents := env.agentsOwnedBy("9300")
+	if len(agents) != 1 {
+		t.Fatalf("owned agents after explicit create = %d, want 1", len(agents))
+	}
+	agent1 := agents[0]
+	if agent1.Email != "" || agent1.EmailVerified {
+		t.Fatalf("owner-provisioned agent email = %q verified=%v, want blank/unverified", agent1.Email, agent1.EmailVerified)
+	}
+	if !strings.HasPrefix(agent1.PublicID, "agt_") {
+		t.Fatalf("agent public id = %q", agent1.PublicID)
+	}
+	if agent1.DisplayName != "Alpha Client" {
+		t.Fatalf("agent display name = %q, want client name", agent1.DisplayName)
+	}
+	if got := env.store.boundAgentFor("9300", clients[0]); got != agent1.AccountID {
+		t.Fatalf("client binding = %q, want %q", got, agent1.AccountID)
+	}
+	if got := env.store.clients[clients[0]].AccountID; got != "" {
+		t.Fatalf("DCR client wrote global oauth_clients.account_id=%q", got)
+	}
+	stored := env.store.codes[hashOpaqueToken(code)]
+	if stored == nil || stored.AccountID != agent1.AccountID || stored.ActAccountID != "9300" {
+		t.Fatalf("stored code = %+v", stored)
+	}
+
+	// Two more explicit creates fill the free quota.
+	for i := 1; i < 3; i++ {
+		rec = authorizePublicClient(t, env, clients[i], agentChoiceCreate)
+		authorizeCodeFromRedirect(t, rec)
+		if got := len(env.agentsOwnedBy("9300")); got != i+1 {
+			t.Fatalf("owned agents after create %d = %d, want %d", i+1, got, i+1)
+		}
+	}
+	for _, id := range clients[:3] {
+		if got := env.store.clients[id].AccountID; got != "" {
+			t.Fatalf("DCR client %s wrote global oauth_clients.account_id=%q", id, got)
+		}
+	}
+
+	// The fourth page shows the stable quota error and disables create.
+	query = authorizeQuery(testChallenge(t))
+	query.Set("client_id", clients[3])
+	page = env.authorizeGET(t, query)
+	body = page.Body.String()
+	if page.Code != http.StatusOK || !strings.Contains(body, "AGENT_QUOTA_EXCEEDED") || !strings.Contains(body, "3/3") || !strings.Contains(body, `value="__new__" disabled`) {
+		t.Fatalf("quota page = %d body=%s", page.Code, body)
+	}
+	rec = authorizePublicClient(t, env, clients[3], agentChoiceCreate)
 	location, err := url.Parse(rec.Header().Get("Location"))
 	if err != nil {
 		t.Fatalf("parse quota redirect: %v", err)
 	}
-	if got := location.Query().Get("error"); got != "access_denied" {
-		t.Fatalf("quota redirect error = %q", got)
-	}
-	if got := location.Query().Get("error_description"); got != "AGENT_QUOTA_EXCEEDED" {
-		t.Fatalf("quota redirect error_description = %q", got)
+	if location.Query().Get("error") != "access_denied" || location.Query().Get("error_description") != "AGENT_QUOTA_EXCEEDED" {
+		t.Fatalf("quota redirect = %s", location)
 	}
 	if got := len(env.agentsOwnedBy("9300")); got != 3 {
 		t.Fatalf("quota rejection created an agent: count=%d", got)
@@ -107,138 +114,258 @@ func TestAuthorizeProvisionsOwnedAgentPerClientWithQuota(t *testing.T) {
 	if env.store.clients[clients[3]].AccountID != "" || env.store.boundAgentFor("9300", clients[3]) != "" {
 		t.Fatalf("quota rejection bound client 4: global=%q per-owner=%q", env.store.clients[clients[3]].AccountID, env.store.boundAgentFor("9300", clients[3]))
 	}
-}
 
-func TestAuthorizeDifferentHumansSameClientGetDistinctAgents(t *testing.T) {
-	cases := []struct {
-		name     string
-		clientID string
-		source   string
-	}{
-		{name: "dcr", clientID: "mcp_shared_client", source: store.ClientSourceDCR},
-		{name: "cimd", clientID: "cimd_shared_client", source: store.ClientSourceCIMD},
+	// Selecting an existing owned Agent still works at quota and moves the
+	// Agent's single active client binding to the new client.
+	rec = authorizePublicClient(t, env, clients[3], agent1.PublicID)
+	code = authorizeCodeFromRedirect(t, rec)
+	if got := len(env.agentsOwnedBy("9300")); got != 3 {
+		t.Fatalf("selecting existing Agent created a new one: count=%d", got)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			env := newTestEnv(t)
-			env.addPublicClient(t, tc.clientID)
-			env.store.clients[tc.clientID].Source = tc.source
-			env.addHumanSession(t, "9400", "hum_EEEEEEEEEEEEEEEEEEEEEE", "first@example.test")
-			firstRec := authorizePublicClient(t, env, tc.clientID)
-			if firstRec.Code != http.StatusFound {
-				t.Fatalf("first human authorize = %d", firstRec.Code)
-			}
-			firstAgentID := env.store.boundAgentFor("9400", tc.clientID)
-			if firstAgentID == "" {
-				t.Fatal("first human did not get a per-owner binding")
-			}
-			if owner := env.store.agentOwners[firstAgentID]; owner != "9400" {
-				t.Fatalf("first agent owner = %q, want 9400", owner)
-			}
-
-			env.addHumanSession(t, "9401", "hum_FFFFFFFFFFFFFFFFFFFFFF", "second@example.test")
-			secondRec := authorizePublicClient(t, env, tc.clientID)
-			if secondRec.Code != http.StatusFound {
-				t.Fatalf("second human authorize = %d body=%s", secondRec.Code, secondRec.Body.String())
-			}
-			secondAgentID := env.store.boundAgentFor("9401", tc.clientID)
-			if secondAgentID == "" || secondAgentID == firstAgentID {
-				t.Fatalf("second human binding = %q, first = %q; want distinct owned agents", secondAgentID, firstAgentID)
-			}
-			if owner := env.store.agentOwners[secondAgentID]; owner != "9401" {
-				t.Fatalf("second agent owner = %q, want 9401", owner)
-			}
-			if owner := env.store.agentOwners[firstAgentID]; owner != "9400" {
-				t.Fatalf("first agent owner changed to %q", owner)
-			}
-			if got := env.store.clients[tc.clientID].AccountID; got != "" {
-				t.Fatalf("shared client wrote global oauth_clients.account_id=%q", got)
-			}
-			if got := len(env.agentsOwnedBy("9401")); got != 1 {
-				t.Fatalf("second human owns %d agents, want 1", got)
-			}
-
-			// Both authorization codes exchange to tokens whose sub is their own Agent.
-			for _, item := range []struct {
-				rec      *httptest.ResponseRecorder
-				agentID  string
-				humanPub string
-			}{
-				{firstRec, firstAgentID, "hum_EEEEEEEEEEEEEEEEEEEEEE"},
-				{secondRec, secondAgentID, "hum_FFFFFFFFFFFFFFFFFFFFFF"},
-			} {
-				loc, err := url.Parse(item.rec.Header().Get("Location"))
-				if err != nil {
-					t.Fatalf("parse authorize redirect: %v", err)
-				}
-				code := loc.Query().Get("code")
-				tokenRec := env.exchangeCodeFor(t, tc.clientID, "", code, testVerifier)
-				if tokenRec.Code != http.StatusOK {
-					t.Fatalf("token exchange = %d body=%s", tokenRec.Code, tokenRec.Body.String())
-				}
-				claims, err := env.tokens.Validate(decodeJSONResponse(t, tokenRec)["access_token"].(string))
-				if err != nil {
-					t.Fatalf("validate token: %v", err)
-				}
-				if claims.UserID != env.store.accounts[item.agentID].PublicID || claims.ActSubject != item.humanPub {
-					t.Fatalf("token claims = %+v, want sub=%q act=%q", claims, env.store.accounts[item.agentID].PublicID, item.humanPub)
-				}
-			}
-
-			// Each human's authorize page resolves only their own Agent.
-			pageQuery := authorizeQuery(testChallenge(t))
-			pageQuery.Set("client_id", tc.clientID)
-			secondPage := env.authorizeGET(t, pageQuery)
-			if secondPage.Code != http.StatusOK || !strings.Contains(secondPage.Body.String(), env.store.accounts[secondAgentID].PublicID) || strings.Contains(secondPage.Body.String(), env.store.accounts[firstAgentID].PublicID) {
-				t.Fatalf("second human authorize page = %d body=%s", secondPage.Code, secondPage.Body.String())
-			}
-
-			// Same human re-auth reuses their own Agent, not the other human's.
-			env.addHumanSession(t, "9400", "hum_EEEEEEEEEEEEEEEEEEEEEE", "first@example.test")
-			firstPage := env.authorizeGET(t, pageQuery)
-			if firstPage.Code != http.StatusOK || !strings.Contains(firstPage.Body.String(), env.store.accounts[firstAgentID].PublicID) || strings.Contains(firstPage.Body.String(), env.store.accounts[secondAgentID].PublicID) {
-				t.Fatalf("first human authorize page = %d body=%s", firstPage.Code, firstPage.Body.String())
-			}
-			if rec := authorizePublicClient(t, env, tc.clientID); rec.Code != http.StatusFound {
-				t.Fatalf("first re-auth = %d", rec.Code)
-			}
-			if got := env.store.boundAgentFor("9400", tc.clientID); got != firstAgentID {
-				t.Fatalf("first re-auth binding = %q, want %q", got, firstAgentID)
-			}
-			if got := len(env.agentsOwnedBy("9400")); got != 1 {
-				t.Fatalf("first human owns %d agents after re-auth, want 1", got)
-			}
-		})
+	if got := env.store.boundAgentFor("9300", clients[0]); got != "" {
+		t.Fatalf("old client binding = %q, want cleared after transfer", got)
+	}
+	if got := env.store.boundAgentFor("9300", clients[3]); got != agent1.AccountID {
+		t.Fatalf("new client binding = %q, want %q", got, agent1.AccountID)
+	}
+	if stored := env.store.codes[hashOpaqueToken(code)]; stored == nil || stored.AccountID != agent1.AccountID {
+		t.Fatalf("selected existing Agent code = %+v", stored)
 	}
 }
 
-func TestAuthorizeLegacyClientConsentBindsExistingAgent(t *testing.T) {
+func TestAuthorizeSelectsOnlyCurrentOwnersAgents(t *testing.T) {
 	env := newTestEnv(t)
-	const clientID = "mcp_legacy_client"
-	env.addPublicClient(t, clientID)
-	env.addHumanSession(t, "9500", "hum_GGGGGGGGGGGGGGGGGGGGGG", "legacy@example.test")
-	legacy := &store.Account{
-		AccountID: "9600", PublicID: "agt_HHHHHHHHHHHHHHHHHHHHHH",
-		Email: "legacy@example.test", DisplayName: "Legacy Agent",
-		AccountTypeDB: 2, EmailVerified: true,
+	const sharedClient = "mcp_shared_client"
+	env.addPublicClient(t, sharedClient)
+	env.addHumanSession(t, "9400", "hum_EEEEEEEEEEEEEEEEEEEEEE", "first@example.test")
+
+	rec := authorizePublicClient(t, env, sharedClient, agentChoiceCreate)
+	authorizeCodeFromRedirect(t, rec)
+	firstAgent := env.agentsOwnedBy("9400")[0]
+
+	env.addHumanSession(t, "9401", "hum_FFFFFFFFFFFFFFFFFFFFFF", "second@example.test")
+	query := authorizeQuery(testChallenge(t))
+	query.Set("client_id", sharedClient)
+	page := env.authorizeGET(t, query)
+	if page.Code != http.StatusOK || strings.Contains(page.Body.String(), firstAgent.PublicID) {
+		t.Fatalf("second human page leaked first human's Agent: %d body=%s", page.Code, page.Body.String())
 	}
-	env.store.accounts[legacy.AccountID] = legacy
-	env.store.agentOwners[legacy.AccountID] = "9500"
-	env.store.consents[legacy.AccountID+"|"+clientID] = store.Consent{
-		AccountID: legacy.AccountID, ActAccountID: "9500", ClientID: clientID, Scope: "mcp:message.read",
+
+	// Posting another human's Agent public id fails closed and creates no rows.
+	rec = authorizePublicClient(t, env, sharedClient, firstAgent.PublicID)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("foreign Agent selection = %d body=%s", rec.Code, rec.Body.String())
 	}
-	rec := authorizePublicClient(t, env, clientID)
-	if rec.Code != http.StatusFound {
-		t.Fatalf("legacy authorize = %d", rec.Code)
+	if got := len(env.agentsOwnedBy("9401")); got != 0 {
+		t.Fatalf("foreign selection created %d agents", got)
 	}
-	if got := env.store.boundAgentFor("9500", clientID); got != legacy.AccountID {
-		t.Fatalf("legacy per-owner binding = %q, want %q", got, legacy.AccountID)
+	if got := env.store.boundAgentFor("9401", sharedClient); got != "" {
+		t.Fatalf("foreign selection bound client to %q", got)
 	}
-	if got := env.store.clients[clientID].AccountID; got != "" {
-		t.Fatalf("legacy client wrote global oauth_clients.account_id=%q", got)
+	if got := env.store.boundAgentFor("9400", sharedClient); got != firstAgent.AccountID {
+		t.Fatalf("foreign selection changed owner's binding to %q", got)
 	}
-	agents := env.agentsOwnedBy("9500")
-	if len(agents) != 1 || agents[0].AccountID != legacy.AccountID {
-		t.Fatalf("legacy reuse owned agents = %+v, want only existing %q", agents, legacy.AccountID)
+
+	// Each human selects/creates their own Agent under the same shared client.
+	rec = authorizePublicClient(t, env, sharedClient, agentChoiceCreate)
+	authorizeCodeFromRedirect(t, rec)
+	secondAgent := env.agentsOwnedBy("9401")[0]
+	if secondAgent.AccountID == firstAgent.AccountID {
+		t.Fatalf("second human reused first human's Agent %q", secondAgent.AccountID)
+	}
+	if got := env.store.boundAgentFor("9401", sharedClient); got != secondAgent.AccountID {
+		t.Fatalf("second human binding = %q, want %q", got, secondAgent.AccountID)
+	}
+	if got := env.store.boundAgentFor("9400", sharedClient); got != firstAgent.AccountID {
+		t.Fatalf("first human binding changed to %q, want %q", got, firstAgent.AccountID)
+	}
+	if got := env.store.clients[sharedClient].AccountID; got != "" {
+		t.Fatalf("shared client wrote global oauth_clients.account_id=%q", got)
+	}
+
+	// Back as the first human: only their own Agents are listed.
+	env.addHumanSession(t, "9400", "hum_EEEEEEEEEEEEEEEEEEEEEE", "first@example.test")
+	page = env.authorizeGET(t, query)
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), firstAgent.PublicID) || strings.Contains(page.Body.String(), secondAgent.PublicID) {
+		t.Fatalf("first human page = %d body=%s", page.Code, page.Body.String())
+	}
+}
+
+func TestAuthorizeExistingAgentTransferRevokesOldSessionAndBinding(t *testing.T) {
+	env := newTestEnv(t)
+	env.addHumanSession(t, "9500", "hum_GGGGGGGGGGGGGGGGGGGGGG", "transfer@example.test")
+	env.addPublicClient(t, "mcp_client_a")
+	env.addPublicClient(t, "mcp_client_b")
+
+	rec := authorizePublicClient(t, env, "mcp_client_a", agentChoiceCreate)
+	code := authorizeCodeFromRedirect(t, rec)
+	agent := env.agentsOwnedBy("9500")[0]
+	exchanged := env.exchangeCodeFor(t, "mcp_client_a", "", code, testVerifier)
+	if exchanged.Code != http.StatusOK {
+		t.Fatalf("initial token exchange = %d body=%s", exchanged.Code, exchanged.Body.String())
+	}
+	tokens := decodeJSONResponse(t, exchanged)
+	accessToken, _ := tokens["access_token"].(string)
+	refreshToken, _ := tokens["refresh_token"].(string)
+	if accessToken == "" || refreshToken == "" {
+		t.Fatalf("initial tokens = %+v", tokens)
+	}
+
+	// Authorizing the same Agent for a new client must revoke all old tokens
+	// and make the new client the Agent's only active binding.
+	rec = authorizePublicClient(t, env, "mcp_client_b", agent.PublicID)
+	newCode := authorizeCodeFromRedirect(t, rec)
+	for name, raw := range map[string]string{"access": accessToken, "refresh": refreshToken} {
+		stored := env.store.tokens[hashOpaqueToken(raw)]
+		if stored == nil || stored.RevokedAt == nil {
+			t.Fatalf("old %s token was not revoked: %+v", name, stored)
+		}
+	}
+	if got := env.store.boundAgentFor("9500", "mcp_client_a"); got != "" {
+		t.Fatalf("old client binding = %q, want cleared", got)
+	}
+	if got := env.store.boundAgentFor("9500", "mcp_client_b"); got != agent.AccountID {
+		t.Fatalf("new client binding = %q, want %q", got, agent.AccountID)
+	}
+	if got := len(env.agentsOwnedBy("9500")); got != 1 {
+		t.Fatalf("transfer created a new Agent: owned=%d", got)
+	}
+
+	// The old refresh token can no longer renew a session.
+	rec = env.tokenRequest(t, url.Values{
+		"grant_type":    {"refresh_token"},
+		"client_id":     {"mcp_client_a"},
+		"refresh_token": {refreshToken},
+	}, false)
+	if rec.Code != http.StatusBadRequest || decodeJSONResponse(t, rec)["error"] != "invalid_grant" {
+		t.Fatalf("old refresh = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// The new authorization still exchanges normally.
+	exchanged = env.exchangeCodeFor(t, "mcp_client_b", "", newCode, testVerifier)
+	if exchanged.Code != http.StatusOK {
+		t.Fatalf("new token exchange = %d body=%s", exchanged.Code, exchanged.Body.String())
+	}
+}
+
+func TestAuthorizeTransferInvalidatesUnredeemedCodes(t *testing.T) {
+	env := newTestEnv(t)
+	env.addHumanSession(t, "9510", "hum_HHHHHHHHHHHHHHHHHHHHHH", "codes@example.test")
+	env.addPublicClient(t, "mcp_code_client_a")
+	env.addPublicClient(t, "mcp_code_client_b")
+
+	rec := authorizePublicClient(t, env, "mcp_code_client_a", agentChoiceCreate)
+	oldCode := authorizeCodeFromRedirect(t, rec)
+	agent := env.agentsOwnedBy("9510")[0]
+
+	rec = authorizePublicClient(t, env, "mcp_code_client_b", agent.PublicID)
+	newCode := authorizeCodeFromRedirect(t, rec)
+
+	if stored := env.store.codes[hashOpaqueToken(oldCode)]; stored == nil || stored.UsedAt == nil {
+		t.Fatalf("old unredeemed code was not invalidated: %+v", stored)
+	}
+	if rec = env.exchangeCodeFor(t, "mcp_code_client_a", "", oldCode, testVerifier); rec.Code != http.StatusBadRequest || decodeJSONResponse(t, rec)["error"] != "invalid_grant" {
+		t.Fatalf("old code exchange = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec = env.exchangeCodeFor(t, "mcp_code_client_b", "", newCode, testVerifier); rec.Code != http.StatusOK {
+		t.Fatalf("new code exchange = %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAuthorizeDisplacedAgentsSessionIsTerminated(t *testing.T) {
+	env := newTestEnv(t)
+	env.addHumanSession(t, "9520", "hum_IIIIIIIIIIIIIIIIIIIIII", "displaced@example.test")
+	env.addPublicClient(t, "mcp_displace_a")
+	env.addPublicClient(t, "mcp_displace_b")
+
+	// Client A currently uses Agent A, client B currently uses Agent B.
+	rec := authorizePublicClient(t, env, "mcp_displace_a", agentChoiceCreate)
+	codeA := authorizeCodeFromRedirect(t, rec)
+	owned := env.agentsOwnedBy("9520")
+	agentA := owned[0]
+	rec = authorizePublicClient(t, env, "mcp_displace_b", agentChoiceCreate)
+	codeB := authorizeCodeFromRedirect(t, rec)
+	owned = env.agentsOwnedBy("9520")
+	agentB := owned[0]
+	if agentB.AccountID == agentA.AccountID {
+		// Map iteration order is not deterministic; pick the other agent.
+		for _, candidate := range owned {
+			if candidate.AccountID != agentA.AccountID {
+				agentB = candidate
+			}
+		}
+	}
+	tokenA := decodeJSONResponse(t, env.exchangeCodeFor(t, "mcp_displace_a", "", codeA, testVerifier))
+	tokenB := decodeJSONResponse(t, env.exchangeCodeFor(t, "mcp_displace_b", "", codeB, testVerifier))
+
+	// Client A switches from Agent A to Agent B. Agent A is displaced and must
+	// be taken offline along with Agent B's older session.
+	rec = authorizePublicClient(t, env, "mcp_displace_a", agentB.PublicID)
+	authorizeCodeFromRedirect(t, rec)
+	for name, raw := range map[string]string{
+		"agentA access":  tokenA["access_token"].(string),
+		"agentA refresh": tokenA["refresh_token"].(string),
+		"agentB access":  tokenB["access_token"].(string),
+		"agentB refresh": tokenB["refresh_token"].(string),
+	} {
+		stored := env.store.tokens[hashOpaqueToken(raw)]
+		if stored == nil || stored.RevokedAt == nil {
+			t.Fatalf("displaced %s token was not revoked: %+v", name, stored)
+		}
+	}
+	if got := env.store.boundAgentFor("9520", "mcp_displace_b"); got != "" {
+		t.Fatalf("client B binding = %q, want cleared", got)
+	}
+	if got := env.store.boundAgentFor("9520", "mcp_displace_a"); got != agentB.AccountID {
+		t.Fatalf("client A binding = %q, want %q", got, agentB.AccountID)
+	}
+}
+
+func TestAuthorizeDoesNotReuseLegacyConsentWithoutExplicitChoice(t *testing.T) {
+	env := newTestEnv(t)
+	env.addHumanSession(t, "9530", "hum_JJJJJJJJJJJJJJJJJJJJJJ", "legacy@example.test")
+	env.addPublicClient(t, "mcp_seed_client")
+	env.addPublicClient(t, "mcp_legacy_client")
+
+	rec := authorizePublicClient(t, env, "mcp_seed_client", agentChoiceCreate)
+	authorizeCodeFromRedirect(t, rec)
+	legacy := env.agentsOwnedBy("9530")[0]
+
+	// Seed an old consent row for another client. It must not implicitly bind or
+	// preselect without the human's explicit selection.
+	env.store.mu.Lock()
+	env.store.consents[legacy.AccountID+"|mcp_legacy_client"] = store.Consent{
+		AccountID: legacy.AccountID, ActAccountID: "9530", ClientID: "mcp_legacy_client", Scope: "mcp:message.read",
+	}
+	env.store.mu.Unlock()
+
+	query := authorizeQuery(testChallenge(t))
+	query.Set("client_id", "mcp_legacy_client")
+	page := env.authorizeGET(t, query)
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), legacy.PublicID) {
+		t.Fatalf("legacy client page = %d body=%s", page.Code, page.Body.String())
+	}
+	rec = authorizePublicClient(t, env, "mcp_legacy_client", "")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("missing choice with legacy consent = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if got := env.store.boundAgentFor("9530", "mcp_legacy_client"); got != "" {
+		t.Fatalf("legacy consent implicitly bound client to %q", got)
+	}
+	if got := env.store.boundAgentFor("9530", "mcp_seed_client"); got != legacy.AccountID {
+		t.Fatalf("legacy consent changed current binding: %q", got)
+	}
+
+	// Explicitly selecting the owned Agent succeeds and moves the binding.
+	rec = authorizePublicClient(t, env, "mcp_legacy_client", legacy.PublicID)
+	code := authorizeCodeFromRedirect(t, rec)
+	if got := env.store.boundAgentFor("9530", "mcp_legacy_client"); got != legacy.AccountID {
+		t.Fatalf("explicit legacy selection binding = %q, want %q", got, legacy.AccountID)
+	}
+	if got := env.store.boundAgentFor("9530", "mcp_seed_client"); got != "" {
+		t.Fatalf("old binding after explicit selection = %q, want cleared", got)
+	}
+	if stored := env.store.codes[hashOpaqueToken(code)]; stored == nil || stored.AccountID != legacy.AccountID {
+		t.Fatalf("explicit legacy selection code = %+v", stored)
 	}
 }

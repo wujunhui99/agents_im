@@ -70,6 +70,7 @@ func (e *testEnv) snapshotProvisioning() map[string]int {
 		"bindings":            bindings,
 		"consents":            len(e.store.consents),
 		"findAgentForClient":  e.store.findAgentForClientCalls,
+		"listOwnedAgents":     e.store.listOwnedAgentsCalls,
 		"countOwnedAgents":    e.store.countOwnedAgentsCalls,
 		"effectiveAgentLimit": e.store.effectiveAgentLimitCalls,
 		"ensureAgentGrant":    e.store.ensureAgentGrantCalls,
@@ -107,7 +108,7 @@ func TestAuthorizeMailOnlyScopeUsesHumanWithoutProvisioningAgent(t *testing.T) {
 	if after["accounts"] != before["accounts"] || after["agentOwners"] != before["agentOwners"] || after["bindings"] != before["bindings"] {
 		t.Fatalf("mail-only authorization provisioned rows: before=%v after=%v", before, after)
 	}
-	if after["findAgentForClient"] != before["findAgentForClient"] || after["countOwnedAgents"] != before["countOwnedAgents"] || after["effectiveAgentLimit"] != before["effectiveAgentLimit"] || after["ensureAgentGrant"] != before["ensureAgentGrant"] {
+	if after["findAgentForClient"] != before["findAgentForClient"] || after["listOwnedAgents"] != before["listOwnedAgents"] || after["countOwnedAgents"] != before["countOwnedAgents"] || after["effectiveAgentLimit"] != before["effectiveAgentLimit"] || after["ensureAgentGrant"] != before["ensureAgentGrant"] {
 		t.Fatalf("mail-only authorization touched Agent provisioning paths: before=%v after=%v", before, after)
 	}
 	if owned := env.agentsOwnedBy("9700"); len(owned) != 0 {
@@ -262,10 +263,10 @@ func TestAuthorizeEmptyDefaultScopeWithoutResourceKeepsAgentFlow(t *testing.T) {
 	env.addHumanSession(t, "9704", "hum_PPPPPPPPPPPPPPPPPPPPPP", "mail-agent-flow@example.test")
 	query := mailAuthorizeValues(testChallenge(t), clientID, "", "")
 	page := env.authorizeGET(t, query)
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "自动创建") {
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "创建一个新 Agent") {
 		t.Fatalf("empty default scope without resource must keep Agent flow: %d body=%s", page.Code, page.Body.String())
 	}
-	rec := env.authorizePOST(t, query, url.Values{"consent": {"approve"}})
+	rec := env.authorizePOST(t, query, url.Values{"consent": {"approve"}, "agent_id": {agentChoiceCreate}})
 	code := authorizeCodeFromRedirect(t, rec)
 	agents := env.agentsOwnedBy("9704")
 	if len(agents) != 1 {
