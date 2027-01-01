@@ -296,6 +296,36 @@ describe('Human / Agent chat mode switch', () => {
     await user.click(screen.getByRole('button', { name: '人类' }));
     await waitFor(() => expect(sockets).toHaveLength(2));
   });
+
+  it('does not show a disconnected banner after switching from Human to Agent', async () => {
+    const user = userEvent.setup();
+    const sockets: FakeSocket[] = [];
+    const factory: WebSocketFactory = () => {
+      const socket = new FakeSocket();
+      sockets.push(socket);
+      return socket;
+    };
+    renderPage({
+      pairedAgentApi: {
+        getPairedAgent: vi.fn(
+          async (): Promise<MailAgent> => ({
+            agent_id: agentId,
+            email: 'agent@example.test',
+            display_name: 'Alice Agent',
+          }),
+        ),
+      },
+      webSocketFactory: factory,
+    });
+
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    await user.click(screen.getByRole('button', { name: 'Agent' }));
+    await waitFor(() => expect(sockets[0].readyState).toBe(3));
+    expect(await screen.findByText(/Agent：Alice Agent/)).toBeInTheDocument();
+
+    expect(screen.queryByText('WebSocket 已断开，正在重连')).not.toBeInTheDocument();
+    expect(screen.queryByText(/正在重连/)).not.toBeInTheDocument();
+  });
 });
 
 class FakeSocket implements WebSocketLike {
@@ -307,7 +337,10 @@ class FakeSocket implements WebSocketLike {
 
   send() {}
 
-  close() {
+  close(code = 1000, reason = '') {
     this.readyState = 3;
+    // Browsers deliver the close event after close(); emit it synchronously
+    // here so a component cleanup cannot hide a released callback.
+    this.onclose?.({ code, reason } as CloseEvent);
   }
 }
