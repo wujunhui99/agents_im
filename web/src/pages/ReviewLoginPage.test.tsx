@@ -78,7 +78,7 @@ describe('ReviewLoginPage', () => {
       expect.objectContaining({
         method: 'POST',
         headers: expect.not.objectContaining({ Authorization: expect.any(String) }),
-        body: JSON.stringify({ email: 'reviewer@example.test', password: 'reviewer-password' }),
+        body: JSON.stringify({ email: 'reviewer@example.test', password: 'reviewer-password', device: 'web' }),
       }),
     );
     const session = readStoredSession();

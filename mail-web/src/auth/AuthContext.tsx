@@ -71,10 +71,15 @@ export function AuthProvider({
   const navigate = useNavigate();
   const sessionRef = useRef<MailSession | null>(session);
   const suppressSsoSyncRef = useRef(false);
+  // Monotonic generation for local auth state. Shared-session probes capture
+  // it before the request and drop stale 200/401 responses after any local
+  // login, logout, session adoption or storage sync changed the generation.
+  const authEpochRef = useRef(0);
   sessionRef.current = session;
 
   const expireSession = useCallback(
     (message?: string | null) => {
+      authEpochRef.current += 1;
       clearStoredSession();
       sessionRef.current = null;
       setSession(null);
@@ -90,6 +95,7 @@ export function AuthProvider({
   const adoptSession = useCallback(
     (next: MailSession, options: { navigateHome?: boolean } = {}) => {
       suppressSsoSyncRef.current = false;
+      authEpochRef.current += 1;
       writeStoredSession(next);
       sessionRef.current = next;
       setSession(next);
@@ -111,9 +117,9 @@ export function AuthProvider({
       if (!current) {
         return;
       }
-      // A request sent with an older token must not clear a newer session that
-      // was just adopted from the shared SSO cookie.
-      if (failedToken && current.token !== failedToken) {
+      // A request sent with an older (or tokenless/null) credential must not
+      // clear a newer session that was just adopted from the shared SSO cookie.
+      if ((failedToken ?? null) !== current.token) {
         return;
       }
       if (hasSsoHint()) {
@@ -172,6 +178,7 @@ export function AuthProvider({
       if (event.key !== MAIL_AUTH_STORAGE_KEY && event.key !== null) {
         return;
       }
+      authEpochRef.current += 1;
       const next = readStoredSession();
       sessionRef.current = next;
       setSession(next);
@@ -197,14 +204,29 @@ export function AuthProvider({
     if (hasSsoHint()) {
       hadSsoHintRef.current = true;
       syncingSharedRef.current = true;
+      const epoch = authEpochRef.current;
+      const requestedToken = sessionRef.current?.token ?? null;
       try {
         const response = await api.auth.getSharedSession();
+        if (authEpochRef.current !== epoch) {
+          return;
+        }
+        if ((sessionRef.current?.token ?? null) !== requestedToken) {
+          return;
+        }
         const next = createSessionFromAuth(response);
         if (!sessionRef.current || sessionRef.current.token !== next.token) {
           adoptSession(next);
         }
       } catch (error) {
         if (isAuthFailureError(error) && sessionRef.current) {
+          if (authEpochRef.current !== epoch) {
+            return;
+          }
+          if ((sessionRef.current.token ?? null) !== requestedToken) {
+            return;
+          }
+          authEpochRef.current += 1;
           clearStoredSession();
           sessionRef.current = null;
           setSession(null);
@@ -220,6 +242,7 @@ export function AuthProvider({
       return;
     }
     if (hadSsoHintRef.current && sessionRef.current) {
+      authEpochRef.current += 1;
       clearStoredSession();
       sessionRef.current = null;
       setSession(null);
@@ -295,6 +318,7 @@ export function AuthProvider({
     // Do not let the SSO poll re-adopt the session while the revoke request is
     // in flight (the cookie is cleared by the server response).
     suppressSsoSyncRef.current = true;
+    authEpochRef.current += 1;
     clearStoredSession();
     sessionRef.current = null;
     setSession(null);
@@ -303,11 +327,15 @@ export function AuthProvider({
     // agtim.io signs out too. Local logout already succeeded; ignore failures.
     void api.auth
       .logout(token)
-      .then(() => {
-        suppressSsoSyncRef.current = false;
+      .catch(() => {
+        setNotice(t('auth.notice.logoutFailed'));
       })
-      .catch(() => undefined);
-  }, [api]);
+      .finally(() => {
+        // Always re-enable shared-session sync after the revoke settles, even
+        // when the request failed, so the tab is not stuck until reload.
+        suppressSsoSyncRef.current = false;
+      });
+  }, [api, t]);
 
   const clearNotice = useCallback(() => setNotice(null), []);
 

@@ -1,7 +1,7 @@
 import type { ApiClient } from './client';
 
-/** Shared browser-session device slot used by Agents IM human login. */
-export const AUTH_DEVICE = 'web';
+/** Dedicated console session slot, isolated from the shared `web` browser slot. */
+export const AUTH_DEVICE = 'console';
 
 export type AuthResponse = {
   user_id: string;

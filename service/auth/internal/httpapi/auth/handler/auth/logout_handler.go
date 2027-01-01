@@ -20,12 +20,19 @@ func LogoutHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 			httpx.ErrorCtx(r.Context(), w, apperror.Forbidden("cross-origin logout is not allowed"))
 			return
 		}
-		raw := gatewayauth.BearerToken(r.Header.Get("Authorization"))
+		bearer := gatewayauth.BearerToken(r.Header.Get("Authorization"))
+		raw := bearer
+		fromSharedCookie := false
 		if raw == "" {
 			raw = gatewayauth.SessionTokenFromRequest(r)
+			fromSharedCookie = raw != ""
 		}
 		err := auth.NewLogoutLogic(r.Context(), svcCtx).Logout(raw)
-		gatewayauth.ClearSessionToken(w)
+		// Console-slot tokens (device "console") revoke only their own session and
+		// must leave the shared agtim.io/mail cookies untouched.
+		if shouldClearSharedSessionCookies(svcCtx, raw, fromSharedCookie) {
+			gatewayauth.ClearSessionToken(w)
+		}
 		if err != nil {
 			httpx.ErrorCtx(r.Context(), w, err)
 			return
@@ -36,4 +43,24 @@ func LogoutHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 			Data:    types.LogoutData{LoggedOut: true},
 		})
 	}
+}
+
+// shouldClearSharedSessionCookies clears the shared .agtim.io cookies only when
+// the request authenticated via the shared cookie itself or via a token from the
+// shared browser ("web") device slot.
+func shouldClearSharedSessionCookies(svcCtx *svc.ServiceContext, raw string, fromSharedCookie bool) bool {
+	if raw == "" {
+		return false
+	}
+	if fromSharedCookie {
+		return true
+	}
+	if svcCtx == nil || svcCtx.SessionManager == nil {
+		return false
+	}
+	claims, err := svcCtx.SessionManager.ValidateToken(raw)
+	if err != nil {
+		return false
+	}
+	return claims.Device == SharedBrowserDevice
 }

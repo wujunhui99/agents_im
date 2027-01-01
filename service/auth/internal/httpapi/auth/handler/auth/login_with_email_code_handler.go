@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"time"
 
-	gatewayauth "github.com/wujunhui99/agents_im/pkg/gateway/auth"
 	"github.com/wujunhui99/agents_im/service/auth/internal/httpapi/auth/logic/auth"
 	"github.com/wujunhui99/agents_im/service/auth/internal/httpapi/auth/svc"
 	"github.com/wujunhui99/agents_im/service/auth/internal/httpapi/auth/types"
@@ -28,9 +27,9 @@ func LoginWithEmailCodeHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 			httpx.ErrorCtx(r.Context(), w, err)
 			return
 		}
-		// 同一 JWT 同时写入 host-only HttpOnly cookie，供 /oauth/authorize
-		// 浏览器会话使用。
-		gatewayauth.SetSessionToken(w, resp.Data.Token, parseSessionExpiry(resp.Data.ExpiresAt))
+		// 仅共享浏览器槽位（device=web）的登录写入共享 SSO cookie，供
+		// /oauth/authorize 与 mail.agtim.io 使用；console 等独立槽位不触碰它。
+		setSharedSessionTokenForDevice(w, req.Device, resp.Data.Token, parseSessionExpiry(resp.Data.ExpiresAt))
 		httpx.OkJsonCtx(r.Context(), w, resp)
 	}
 }

@@ -1,5 +1,8 @@
 import { ApiError, createApiClient, type ApiClient } from './client';
 
+/** Shared browser-session device slot (same JWT session as mail.agtim.io). */
+export const AUTH_DEVICE = 'web';
+
 export type AuthResponse = {
   user_id: string;
   email: string;
@@ -117,6 +120,7 @@ export function createAuthApi(
           email: input.email,
           email_verification_code: input.emailVerificationCode,
           display_name: input.displayName,
+          device: AUTH_DEVICE,
         },
         { auth: false },
       );
@@ -130,7 +134,7 @@ export function createAuthApi(
     loginWithEmailCode(email, code) {
       return api.post<AuthResponse>(
         '/c/auth/login/with-email-code',
-        { email, code },
+        { email, code, device: AUTH_DEVICE },
         { auth: false },
       );
     },
@@ -143,7 +147,7 @@ export function createAuthApi(
     loginReviewer(email, password) {
       return api.post<AuthResponse>(
         '/c/auth/login/reviewer',
-        { email, password },
+        { email, password, device: AUTH_DEVICE },
         { auth: false },
       );
     },

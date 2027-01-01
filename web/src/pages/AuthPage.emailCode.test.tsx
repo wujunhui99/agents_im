@@ -72,7 +72,7 @@ describe('email-code login flow', () => {
         '/c/auth/login/with-email-code',
         expect.objectContaining({
           method: 'POST',
-          body: JSON.stringify({ email: 'alice@example.test', code: '123456' }),
+          body: JSON.stringify({ email: 'alice@example.test', code: '123456', device: 'web' }),
         }),
       ),
     );

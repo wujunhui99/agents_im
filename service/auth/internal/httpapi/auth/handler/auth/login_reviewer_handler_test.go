@@ -10,8 +10,8 @@ import (
 	"time"
 
 	gatewayauth "github.com/wujunhui99/agents_im/pkg/gateway/auth"
-	"github.com/wujunhui99/agents_im/service/auth/internal/httpapi/auth/svc"
 	"github.com/wujunhui99/agents_im/service/auth/authclient"
+	"github.com/wujunhui99/agents_im/service/auth/internal/httpapi/auth/svc"
 	authpb "github.com/wujunhui99/agents_im_protocol/auth/v1"
 
 	"google.golang.org/grpc"
@@ -121,6 +121,35 @@ func TestLoginReviewerHandlerSuccessSetsSharedSessionCookie(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), "reviewer-password") {
 		t.Fatal("response body must not contain the password")
+	}
+}
+
+func TestLoginReviewerHandlerNonSharedDeviceDoesNotSetSharedCookie(t *testing.T) {
+	t.Setenv("SSO_COOKIE_DOMAIN", "agtim.io")
+	for _, device := range []string{"console", ""} {
+		t.Run("device_"+device, func(t *testing.T) {
+			client := &handlerReviewAuthRPC{resp: reviewerHandlerResponse()}
+			svcCtx := reviewerHandlerSvc(client, true, svc.NewFixedWindowAdminLoginLimiter(svc.ReviewLoginLimit, svc.ReviewLoginWindow))
+			body := `{"email":"reviewer@example.test","password":"reviewer-password"}`
+			if device != "" {
+				body = `{"email":"reviewer@example.test","password":"reviewer-password","device":"` + device + `"}`
+			}
+			req := httptest.NewRequest(http.MethodPost, "/auth/login/reviewer", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req.RemoteAddr = "203.0.113.7:4321"
+			req.Header.Set("X-Forwarded-For", "198.51.100.5, 10.0.0.1")
+			rec := httptest.NewRecorder()
+			LoginReviewerHandler(svcCtx).ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+			}
+			if client.req.GetDevice() != device {
+				t.Fatalf("rpc device = %q, want %q", client.req.GetDevice(), device)
+			}
+			if cookies := rec.Result().Cookies(); len(cookies) != 0 {
+				t.Fatalf("non-shared device %q set cookies: %+v", device, cookies)
+			}
+		})
 	}
 }
 

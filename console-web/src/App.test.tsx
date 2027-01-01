@@ -121,7 +121,7 @@ describe('standalone admin console login', () => {
       '/c/auth/login/admin-password',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ email: 'admin@agenticim.xyz', password: 'correct-horse', device: 'web' }),
+    body: JSON.stringify({ email: 'admin@agenticim.xyz', password: 'correct-horse', device: 'console' }),
       }),
     );
     expect(fetchMock).toHaveBeenCalledWith(
@@ -182,7 +182,7 @@ describe('standalone admin console login', () => {
       '/c/auth/login/with-email-code',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ email: 'admin@agenticim.xyz', code: '123456', device: 'web' }),
+    body: JSON.stringify({ email: 'admin@agenticim.xyz', code: '123456', device: 'console' }),
       }),
     );
     expect(fetchMock).toHaveBeenCalledWith(

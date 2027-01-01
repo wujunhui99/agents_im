@@ -24,6 +24,7 @@ var ErrAuthRPCConfigRequired = errors.New("auth rpc client config is required")
 // revokes it on logout (issue #730). *gateway/auth.Authenticator implements it.
 type SessionManager interface {
 	Authenticate(ctx context.Context, rawToken string) (token.Claims, error)
+	ValidateToken(rawToken string) (token.Claims, error)
 	Logout(ctx context.Context, rawToken string) error
 }
 

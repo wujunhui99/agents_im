@@ -96,7 +96,7 @@ describe('auth API adapter', () => {
         headers: expect.not.objectContaining({
           Authorization: expect.any(String),
         }),
-        body: JSON.stringify({ email: 'alice@example.com', code: '123456' }),
+        body: JSON.stringify({ email: 'alice@example.com', code: '123456', device: 'web' }),
       }),
     );
   });
@@ -166,6 +166,7 @@ describe('auth API adapter', () => {
           email: 'alice@example.com',
           email_verification_code: '123456',
           display_name: 'Alice',
+          device: 'web',
         }),
       }),
     );
@@ -280,7 +281,7 @@ describe('auth API adapter', () => {
         headers: expect.not.objectContaining({
           Authorization: expect.any(String),
         }),
-        body: JSON.stringify({ email: 'reviewer@example.com', password: 'reviewer-password' }),
+        body: JSON.stringify({ email: 'reviewer@example.com', password: 'reviewer-password', device: 'web' }),
       }),
     );
   });

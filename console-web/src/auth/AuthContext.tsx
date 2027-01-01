@@ -81,7 +81,21 @@ export function AuthProvider({
   }, []);
 
   const handleAuthFailure = useCallback(
-    (_context?: unknown) => {
+    (context?: unknown) => {
+      const current = sessionRef.current;
+      if (!current) {
+        return;
+      }
+      // Only clear the console session when the failed request carried the
+      // current console token. A stale or tokenless (null) late 401 must not
+      // clear a newer console login.
+      const failedToken =
+        context && typeof context === 'object' && 'token' in context
+          ? ((context as { token?: string | null }).token ?? null)
+          : null;
+      if (failedToken !== current.token) {
+        return;
+      }
       expireSession('console.session.expired');
     },
     [expireSession],

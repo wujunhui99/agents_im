@@ -4,7 +4,7 @@ import type {
   PublicKeyCredentialRequestOptionsJSON,
   RegistrationResponseJSON,
 } from '@simplewebauthn/browser';
-import type { AuthResponse } from '../api/auth';
+import { AUTH_DEVICE, type AuthResponse } from '../api/auth';
 import type { PasskeyApi, PasskeyCredential } from '../api/passkey';
 
 type PasskeyGlobal = {
@@ -43,7 +43,7 @@ export async function runPasskeyLogin(api: PasskeyApi): Promise<AuthResponse> {
   const credential = (await startAuthentication({
     optionsJSON: options.public_key as PublicKeyCredentialRequestOptionsJSON,
   })) as AuthenticationResponseJSON;
-  return api.finishLogin(options.ceremony_id, credential);
+  return api.finishLogin(options.ceremony_id, credential, AUTH_DEVICE);
 }
 
 /** Passkey 注册：begin -> navigator.credentials.create -> finish。 */
