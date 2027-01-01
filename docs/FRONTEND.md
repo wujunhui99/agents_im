@@ -49,6 +49,7 @@
 - **性别**：三态下拉 `male / female / unknown`，界面分别显示 `男 / 女 / 保密`（英文 `Male / Female / Prefer not to say`）。空值和历史 `other` 都归一到 `unknown` 并显示「保密」，不再提供「其他」；保存只发送 `male / female / unknown`。
 - **生日**：桌面端使用 `type="text"` + `inputMode="numeric"` + `maxLength=10`，展示与占位统一为 `yyyy/mm/dd`；移动端（`max-width: 767px`）改用原生 `<input type="date">`，由系统日期选择器输入。两条路径都由 `validateBirthDate` 校验真实日历日期并拒绝未来日期（`disallowFuture` / `now` 可配置），保存前统一转成后端契约的 `YYYY-MM-DD`，空值表示清空。
 - **国家或地区**：可搜索下拉 `RegionSelect`，选项为 ISO 3166-1 alpha-2 全集（249 个，含 `AQ` 南极洲），展示名由 `Intl.DisplayNames(locale, { type: 'region' })` 本地化，搜索同时匹配代码、中文名和英文名。选择后存 ISO 代码（如 `CN`、`AQ`）；后端 `profiles.region` 仍是 text，历史自由文本（如 `Shanghai`）原样展示并保留，不会被清空，前端只负责代码规范化。清空通过「未设置」选项或清除按钮完成。
+ - **头像**：仅当 `profile.avatar_media_id` 非空（用户已在站内设置头像）且图片加载失败时显示「头像加载失败，已显示默认头像」；OAuth 首登自动写入的外部 `avatar_url` 在 `avatar_media_id` 为空时加载失败会静默回退默认头像，不显示失败提示。
 - 字段文案全部走 i18n（`me.gender.*`、`me.birthDate.*`、`me.region.*`），不在组件里硬编码中文。
 
 ## 我的页卡片

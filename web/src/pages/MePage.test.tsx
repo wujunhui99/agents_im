@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { MyAgentsApi } from '../api/myAgents';
@@ -132,6 +132,35 @@ describe('MePage', () => {
     const status = await screen.findByRole('status');
     expect(status).toHaveTextContent('头像上传失败');
     expect(status).toHaveTextContent('object storage unavailable');
+  });
+
+  it('silently falls back to the default avatar when no avatar is set', () => {
+    render(
+      <MePage
+        profile={{
+          ...profile,
+          avatar_media_id: '',
+          avatar_url: 'https://avatars.githubusercontent.com/u/53573423?v=4',
+        }}
+        onUpdateProfile={vi.fn()}
+        onUploadAvatar={vi.fn()}
+      />,
+    );
+
+    fireEvent.error(screen.getByRole('img', { name: 'Alice Chen 头像' }));
+
+    expect(screen.queryByRole('img', { name: 'Alice Chen 头像' })).not.toBeInTheDocument();
+    expect(screen.getByText('AL')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByText('头像加载失败，已显示默认头像')).not.toBeInTheDocument();
+  });
+
+  it('shows the load-failed status when a configured avatar fails to load', () => {
+    render(<MePage profile={profile} onUpdateProfile={vi.fn()} onUploadAvatar={vi.fn()} />);
+
+    fireEvent.error(screen.getByRole('img', { name: 'Alice Chen 头像' }));
+
+    expect(screen.getByRole('status')).toHaveTextContent('头像加载失败，已显示默认头像');
   });
 
 
