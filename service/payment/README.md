@@ -107,6 +107,15 @@ remain enforced by api-gateway according to `deploy/k8s/routes.yaml`.
 - `POST /c/payment/subscription/resume`
 - `POST /c/payment/subscription/portal`
 
+Before activation, `POST /c/payment/subscription/cancel` abandons the pending
+checkout locally: it marks the row `canceled` and clears `checkout_url` without
+calling Creem or syncing entitlements (Creem has no cancel-checkout endpoint),
+and `GET /c/payment/subscription` returns `subscription: null` because canceled/
+expired checkout rows that never linked to a provider subscription are hidden.
+The row is retained so a late `subscription.active`/`subscription.paid` webhook
+for a checkout completed in the hosted page still activates the subscription.
+Canceling an active subscription keeps the period-end scheduled-cancel behavior.
+
 The BFF calls this process's subscription internal API over
 `SUBSCRIPTION_URL`; when unset it self-calls
 `http://127.0.0.1:${PAYMENT_HTTP_PORT:-8788}` (per request, after the HTTP

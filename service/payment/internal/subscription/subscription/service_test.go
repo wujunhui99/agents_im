@@ -160,6 +160,80 @@ func TestCheckoutProviderFailureDeletesPendingRow(t *testing.T) {
 	}
 }
 
+func TestCancelPendingCheckoutHidesItAndKeepsLatePaymentPath(t *testing.T) {
+	h := newTestHarness(t)
+	ctx := context.Background()
+	owner := "hum_owner_1"
+	pending := mustCheckout(t, h, owner, "pro")
+	if pending.CheckoutURL == "" || pending.Status != StatusPending {
+		t.Fatalf("pending checkout = %+v", pending)
+	}
+
+	canceled, err := h.service.Cancel(ctx, owner)
+	if err != nil {
+		t.Fatalf("Cancel pending: %v", err)
+	}
+	if canceled.Status != StatusCanceled || canceled.CancelAtPeriodEnd || canceled.CheckoutURL != "" {
+		t.Fatalf("canceled pending checkout = %+v", canceled)
+	}
+	if len(h.provider.cancels) != 0 {
+		t.Fatalf("pending cancel must not call provider Cancel: %+v", h.provider.cancels)
+	}
+	if h.syncer.callCount() != 0 {
+		t.Fatalf("pending cancel must not sync entitlements: calls=%d", h.syncer.callCount())
+	}
+	stored, ok, err := h.store.GetSubscription(ctx, pending.ID)
+	if err != nil || !ok || stored.Status != StatusCanceled || stored.CheckoutURL != "" {
+		t.Fatalf("stored canceled checkout: ok=%v err=%v sub=%+v", ok, err, stored)
+	}
+	if _, ok, err := h.service.GetSubscription(ctx, owner); err != nil || ok {
+		t.Fatalf("canceled checkout must be hidden from GetSubscription: ok=%v err=%v", ok, err)
+	}
+	_, err = h.service.Cancel(ctx, owner)
+	wantAPIError(t, err, http.StatusNotFound, "subscription_not_found")
+
+	// A paid webhook arriving after the local cancel still activates the
+	// checkout the user completed in the hosted page.
+	paidAt := h.clock.now.Add(time.Minute)
+	h.clock.now = paidAt
+	paid := eventFor(pending, "evt_late_paid", "subscription.paid", "pro", h.products["pro"], testPeriodStart, testPeriodEnd, paidAt)
+	if err := h.service.HandleWebhook(ctx, paid); err != nil {
+		t.Fatalf("late paid webhook: %v", err)
+	}
+	activated, ok, err := h.store.GetSubscription(ctx, pending.ID)
+	if err != nil || !ok || activated.Status != StatusActive || activated.ProviderSubscriptionID != "crem_sub_1" {
+		t.Fatalf("late activated checkout: ok=%v err=%v sub=%+v", ok, err, activated)
+	}
+	if h.syncer.callCount() != 2 {
+		t.Fatalf("late activation must sync both entitlements: calls=%d", h.syncer.callCount())
+	}
+	if current, ok, err := h.service.GetSubscription(ctx, owner); err != nil || !ok || current.ID != pending.ID {
+		t.Fatalf("activated subscription must stay visible: ok=%v err=%v sub=%+v", ok, err, current)
+	}
+
+	// A fresh checkout can be created after abandoning the previous one.
+	h2 := newTestHarness(t)
+	first := mustCheckout(t, h2, owner, "starter")
+	if _, err := h2.service.Cancel(ctx, owner); err != nil {
+		t.Fatalf("Cancel first pending: %v", err)
+	}
+	second := mustCheckout(t, h2, owner, "plus")
+	if second.ID == first.ID || second.Status != StatusPending || second.Plan != "plus" {
+		t.Fatalf("new checkout after cancel = %+v", second)
+	}
+
+	// Stale pending checkouts expired by the reaper are hidden the same way.
+	h3 := newTestHarness(t)
+	mustCheckout(t, h3, owner, "starter")
+	h3.clock.now = h3.clock.now.Add(25 * time.Hour)
+	if err := h3.service.ReapOnce(ctx); err != nil {
+		t.Fatalf("ReapOnce stale pending: %v", err)
+	}
+	if _, ok, err := h3.service.GetSubscription(ctx, owner); err != nil || ok {
+		t.Fatalf("expired pending checkout must be hidden: ok=%v err=%v", ok, err)
+	}
+}
+
 func TestWebhookCorrelationPaidIdempotencyAndRejections(t *testing.T) {
 	h := newTestHarness(t)
 	ctx := context.Background()

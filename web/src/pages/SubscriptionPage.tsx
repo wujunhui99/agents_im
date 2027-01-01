@@ -21,7 +21,7 @@ type SubscriptionPageProps = {
 };
 
 type ConfirmState = {
-  kind: 'upgrade' | 'downgrade' | 'cancel';
+  kind: 'upgrade' | 'downgrade' | 'cancel' | 'cancel_checkout';
   plan?: SubscriptionPlan;
 };
 
@@ -327,7 +327,15 @@ export function SubscriptionPage({ api, launchExternal }: SubscriptionPageProps)
     if (!current || busyAction !== null) {
       return;
     }
-    if (current.kind === 'cancel') {
+    if (current.kind === 'cancel_checkout') {
+      await runAction('cancel-checkout', async () => {
+        const result = await api.cancel();
+        setCheckoutStatus('none');
+        setOverview((prev) => (prev ? { ...prev, subscription: result.subscription } : prev));
+        setActionNotice(t('me.subscription.success.checkoutCanceled'));
+        await refreshOverviewAfterAction();
+      });
+    } else if (current.kind === 'cancel') {
       await runAction('cancel', async () => {
         const result = await api.cancel();
         setOverview((prev) => (prev ? { ...prev, subscription: result.subscription } : prev));
@@ -379,19 +387,25 @@ export function SubscriptionPage({ api, launchExternal }: SubscriptionPageProps)
       ? t('me.subscription.confirm.upgradeTitle')
       : confirm?.kind === 'downgrade'
         ? t('me.subscription.confirm.downgradeTitle')
-        : t('me.subscription.confirm.cancelTitle');
+        : confirm?.kind === 'cancel_checkout'
+          ? t('me.subscription.confirm.cancelCheckoutTitle')
+          : t('me.subscription.confirm.cancelTitle');
   const confirmDescription =
     confirm?.kind === 'upgrade'
       ? t('me.subscription.confirm.upgradeDescription', { plan: confirmPlanLabel })
       : confirm?.kind === 'downgrade'
         ? t('me.subscription.confirm.downgradeDescription', { plan: confirmPlanLabel })
-        : t('me.subscription.confirm.cancelDescription');
+        : confirm?.kind === 'cancel_checkout'
+          ? t('me.subscription.confirm.cancelCheckoutDescription')
+          : t('me.subscription.confirm.cancelDescription');
   const confirmLabel =
     confirm?.kind === 'upgrade'
       ? t('me.subscription.confirm.upgradeConfirm')
       : confirm?.kind === 'downgrade'
         ? t('me.subscription.confirm.downgradeConfirm')
-        : t('me.subscription.confirm.cancelConfirm');
+        : confirm?.kind === 'cancel_checkout'
+          ? t('me.subscription.confirm.cancelCheckoutConfirm')
+          : t('me.subscription.confirm.cancelConfirm');
 
   return (
     <div className="page-stack subscription-page">
@@ -492,9 +506,19 @@ export function SubscriptionPage({ api, launchExternal }: SubscriptionPageProps)
             {subscription ? (
               <div className="subscription-actions">
                 {pending ? (
-                  <Button variant="filled" onClick={continueCheckout} disabled={busyAction !== null}>
-                    {t('me.subscription.continueCheckout')}
-                  </Button>
+                  <>
+                    <Button variant="filled" onClick={continueCheckout} disabled={busyAction !== null}>
+                      {t('me.subscription.continueCheckout')}
+                    </Button>
+                    <Button
+                      variant="tonal"
+                      onClick={() => setConfirm({ kind: 'cancel_checkout' })}
+                      loading={busyAction === 'cancel-checkout'}
+                      disabled={busyAction !== null && busyAction !== 'cancel-checkout'}
+                    >
+                      {t('me.subscription.action.cancelCheckout')}
+                    </Button>
+                  </>
                 ) : null}
                 {live ? (
                   cancelScheduled ? (
