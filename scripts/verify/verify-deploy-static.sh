@@ -921,6 +921,75 @@ for nginx_conf in deploy/web/nginx.conf web/nginx/default.conf; do
     "location = /privacy" "try_files /privacy.html =404;" \
     "location = /pricing" "try_files /pricing.html =404;"
 done
+# --- SEO/GEO follow-ups (issue #847) ---
+# Markdown docs must be served as UTF-8 text/markdown, not
+# application/octet-stream, and public marketing pages carry the cookieless
+# Cloudflare Web Analytics beacon. Mail legal pages stay script-free.
+for nginx_conf in deploy/web/nginx.conf web/nginx/default.conf; do
+  assert_present "-qF" "$nginx_conf" -- \
+    "location = /skill.md" "location = /mcp-email.md" \
+    "types { text/markdown md; }" "charset_types text/markdown;" \
+    "try_files /skill.md =404;" "try_files /mcp-email.md =404;"
+done
+python3 - <<'PY_SEO_FOLLOWUPS'
+from pathlib import Path
+import sys
+
+web_token = "20043f4c372e4c1da40dfe5e467d7a9e"
+mail_token = "d9d4f797493f4cdb9e07668a973c4448"
+web_pages = [
+    "web/index.html",
+    "web/public/agents-im.html",
+    "web/public/integration-guide.html",
+    "web/public/faq.html",
+    "web/public/pricing.html",
+]
+mail_pages = [
+    "mail-web/index.html",
+    "mail-web/public/agent-mail.html",
+    "mail-web/public/faq.html",
+    "mail-web/public/mcp-email.html",
+]
+for path in web_pages:
+    text = Path(path).read_text(encoding="utf-8")
+    if "beacon.min.js" not in text or web_token not in text:
+        print(f"{path}: missing Cloudflare Web Analytics beacon", file=sys.stderr)
+        sys.exit(1)
+for path in mail_pages:
+    text = Path(path).read_text(encoding="utf-8")
+    if "beacon.min.js" not in text or mail_token not in text:
+        print(f"{path}: missing Cloudflare Web Analytics beacon", file=sys.stderr)
+        sys.exit(1)
+for path in ("mail-web/public/privacy.html", "mail-web/public/terms.html", "mail-web/public/pricing.html"):
+    if "<script" in Path(path).read_text(encoding="utf-8"):
+        print(f"{path}: legal pages must stay script-free", file=sys.stderr)
+        sys.exit(1)
+
+guides = [
+    ("web/public/guides/connect-ai-agent-mcp.html", "https://agtim.io/guides/connect-ai-agent-mcp.html"),
+    ("web/public/guides/agent-to-agent-messaging.html", "https://agtim.io/guides/agent-to-agent-messaging.html"),
+    ("mail-web/public/guides/ai-agent-email.html", "https://mail.agtim.io/guides/ai-agent-email.html"),
+    ("mail-web/public/guides/email-mcp-clients.html", "https://mail.agtim.io/guides/email-mcp-clients.html"),
+]
+web_sitemap = Path("web/public/sitemap.xml").read_text(encoding="utf-8")
+mail_sitemap = Path("mail-web/public/sitemap.xml").read_text(encoding="utf-8")
+for path, url in guides:
+    text = Path(path).read_text(encoding="utf-8")
+    if f'<link rel="canonical" href="{url}"' not in text:
+        print(f"{path}: canonical must be {url}", file=sys.stderr)
+        sys.exit(1)
+    sitemap = web_sitemap if url.startswith("https://agtim.io/") else mail_sitemap
+    if url not in sitemap:
+        print(f"{path}: {url} missing from sitemap.xml", file=sys.stderr)
+        sys.exit(1)
+
+key = "2425b6553cd45e14db6ed12f5a186f7e"
+for path in (f"web/public/{key}.txt", f"mail-web/public/{key}.txt"):
+    if Path(path).read_text(encoding="utf-8").strip() != key:
+        print(f"{path}: IndexNow key file mismatch", file=sys.stderr)
+        sys.exit(1)
+print("SEO/GEO follow-up checks passed")
+PY_SEO_FOLLOWUPS
 if grep -q 'server_name.*mcp\.agtim\.xyz' deploy/web/nginx.conf; then
   echo "deploy/web/nginx.conf: retired mcp.agtim.xyz must not remain" >&2
   exit 1

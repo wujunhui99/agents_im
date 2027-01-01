@@ -1,5 +1,7 @@
 # GEO Audit and Plan — mail.agtim.io (Issue #731)
 
+Follow-up executed 2027-01-01: see [seo-followups-2027-01-01.md](./seo-followups-2027-01-01.md) for analytics, IndexNow and guide-page updates (issue #847).
+
 Date: 2026-12-31 (CST). Owner: Agents IM / Agent Mail.
 Scope: Generative Engine Optimization (GEO) for `https://mail.agtim.io`, targeting overseas AI agents, search engines and answer engines.
 

@@ -1,5 +1,7 @@
 # GEO Audit and Plan — agtim.io (Issue #805)
 
+Follow-up executed 2027-01-01: see [seo-followups-2027-01-01.md](./seo-followups-2027-01-01.md) for indexing, analytics, IndexNow and guide-page updates (issue #847).
+
 Date: 2027-01-01 (CST). Owner: Agents IM. Scope: Generative Engine Optimization (GEO) for the main product site `https://agtim.io`, targeting search engines, AI answer engines and autonomous agents.
 
 Only `web/index.html`, `web/public/**`, and this report were changed. `mail-web/**`, `service/**`, `api/**`, `db/**`, `deploy/**` and `payment/**` were not modified. This is the main-product counterpart to the Agent Mail GEO work in [mail-agtim-io.md](./mail-agtim-io.md) (issue #731).
