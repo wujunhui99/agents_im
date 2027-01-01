@@ -46,6 +46,19 @@ export function BillingPage() {
   const [orderPending, setOrderPending] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
 
+  // orderPending only covers creating the order and obtaining checkout_url.
+  // A page restored from the back-forward cache (Back from the provider
+  // checkout) keeps its React state, so release the flag when it is shown.
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        setOrderPending(false);
+      }
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    return () => window.removeEventListener('pageshow', handlePageShow);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     setPlansLoading(true);
@@ -183,13 +196,16 @@ export function BillingPage() {
         setOrderPending(false);
         return;
       }
+      // The checkout URL is in hand: the pending label must not survive the
+      // redirect or a bfcache restore of this page.
+      setOrderPending(false);
       redirectTo(result.order.checkout_url);
     } catch (cause) {
+      setOrderPending(false);
       if (isAuthFailureError(cause)) {
         return;
       }
       setOrderError(describeOrderError(cause, locale));
-      setOrderPending(false);
     }
   };
 

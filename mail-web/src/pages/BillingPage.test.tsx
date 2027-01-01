@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { redirectTo } from '../utils/redirect';
@@ -173,6 +173,8 @@ describe('billing page', () => {
     await waitFor(() => {
       expect(redirectTo).toHaveBeenCalledWith('https://pay.example/checkout/ord_123');
     });
+    expect(screen.getByRole('button', { name: '继续支付' })).toBeEnabled();
+    expect(screen.queryByText('正在创建订单…')).not.toBeInTheDocument();
     const orderCall = fetchMock.mock.calls.find(
       ([url, init]) =>
         String(url) === '/c/mailbox/orders' &&
@@ -216,5 +218,29 @@ describe('billing page', () => {
     await user.click(screen.getByRole('button', { name: '继续支付' }));
     expect(await screen.findByText(/缺少支付链接/)).toBeInTheDocument();
     expect(redirectTo).not.toHaveBeenCalled();
+  });
+
+  it('releases the creating-order state when restored from the back-forward cache mid-request', async () => {
+    const user = userEvent.setup();
+    seedSession();
+    installFetch(
+      billingRoutes({
+        [ordersKey]: () => new Promise(() => {}),
+      }),
+    );
+    renderAppAt('/billing');
+    await screen.findByTestId('order-total');
+    await user.click(screen.getByRole('button', { name: '继续支付' }));
+    expect(screen.getByRole('button', { name: '正在创建订单…' })).toBeDisabled();
+
+    // Back from the provider checkout restores the frozen page from bfcache.
+    const pageShow = new Event('pageshow');
+    Object.defineProperty(pageShow, 'persisted', { value: true });
+    act(() => {
+      window.dispatchEvent(pageShow);
+    });
+
+    expect(await screen.findByRole('button', { name: '继续支付' })).toBeEnabled();
+    expect(screen.queryByText('正在创建订单…')).not.toBeInTheDocument();
   });
 });
