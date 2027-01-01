@@ -147,7 +147,7 @@ func (a *API) handleReady(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handleClaim(w http.ResponseWriter, r *http.Request) {
-	agentID, ok := agentIDFromContext(r.Context())
+	agentID, ok := ownerIDFromContext(r.Context())
 	if !ok {
 		writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "missing authenticated agent", "")
 		return
@@ -171,7 +171,7 @@ func (a *API) handleClaim(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handleGetMailbox(w http.ResponseWriter, r *http.Request) {
-	agentID, ok := agentIDFromContext(r.Context())
+	agentID, ok := ownerIDFromContext(r.Context())
 	if !ok {
 		writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "missing authenticated agent", "")
 		return
@@ -188,7 +188,7 @@ func (a *API) handleGetMailbox(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handleListMailboxes(w http.ResponseWriter, r *http.Request) {
-	agentID, ok := agentIDFromContext(r.Context())
+	agentID, ok := ownerIDFromContext(r.Context())
 	if !ok {
 		writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "missing authenticated agent", "")
 		return
@@ -209,7 +209,7 @@ func (a *API) handleListMailboxes(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handleGetQuota(w http.ResponseWriter, r *http.Request) {
-	agentID, ok := agentIDFromContext(r.Context())
+	agentID, ok := ownerIDFromContext(r.Context())
 	if !ok {
 		writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "missing authenticated agent", "")
 		return
@@ -227,7 +227,7 @@ func (a *API) handleDomains(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handleInbox(w http.ResponseWriter, r *http.Request) {
-	agentID, ok := agentIDFromContext(r.Context())
+	agentID, ok := ownerIDFromContext(r.Context())
 	if !ok {
 		writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "missing authenticated agent", "")
 		return
@@ -247,7 +247,7 @@ func (a *API) handleInbox(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handleGetMessage(w http.ResponseWriter, r *http.Request) {
-	agentID, ok := agentIDFromContext(r.Context())
+	agentID, ok := ownerIDFromContext(r.Context())
 	if !ok {
 		writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "missing authenticated agent", "")
 		return
@@ -261,7 +261,7 @@ func (a *API) handleGetMessage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handleAssignMailboxOrganization(w http.ResponseWriter, r *http.Request) {
-	agentID, ok := agentIDFromContext(r.Context())
+	agentID, ok := ownerIDFromContext(r.Context())
 	if !ok {
 		writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "missing authenticated agent", "")
 		return
@@ -281,7 +281,7 @@ func (a *API) handleAssignMailboxOrganization(w http.ResponseWriter, r *http.Req
 }
 
 func (a *API) handleRemoveMailboxOrganization(w http.ResponseWriter, r *http.Request) {
-	agentID, ok := agentIDFromContext(r.Context())
+	agentID, ok := ownerIDFromContext(r.Context())
 	if !ok {
 		writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "missing authenticated agent", "")
 		return
@@ -461,8 +461,8 @@ func (a *API) withInternalAuth(next http.Handler) http.Handler {
 					writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "missing or invalid grant token", "")
 					return
 				}
-				// Grant and owner-plan routes never trust X-Agent-ID; the Agent
-				// or owner id comes from the validated JSON body.
+				// Grant and owner-plan routes never trust X-Mail-Owner-ID; the
+				// owner or legacy Agent id comes from the validated JSON body.
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -474,24 +474,24 @@ func (a *API) withInternalAuth(next http.Handler) http.Handler {
 			if strings.HasPrefix(r.URL.Path, "/internal/organizations/") {
 				// Organization-shared read routes are called by the BFF after it
 				// has verified the requester's active organization membership.
-				// They are not acting as the owning Agent and do not require
-				// X-Agent-ID.
+				// They are not acting as the mailbox owner and do not require
+				// X-Mail-Owner-ID.
 				next.ServeHTTP(w, r)
 				return
 			}
 			if r.URL.Path == "/internal/owner-plan/quota" {
 				// Owner-level quota is called by the BFF for the logged-in
 				// human owner, not acting as a specific Agent: the internal
-				// bearer token is sufficient and X-Agent-ID is not required.
+				// bearer token is sufficient and X-Mail-Owner-ID is not required.
 				next.ServeHTTP(w, r)
 				return
 			}
-			agentID := strings.TrimSpace(r.Header.Get("X-Agent-ID"))
-			if !service.ValidAgentID(agentID) {
-				writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "invalid or missing X-Agent-ID", "")
+			ownerID := strings.TrimSpace(r.Header.Get("X-Mail-Owner-ID"))
+			if !service.ValidOwnerID(ownerID) {
+				writeAPIError(w, http.StatusUnauthorized, string(service.CodeUnauthenticated), "invalid or missing X-Mail-Owner-ID", "")
 				return
 			}
-			r = r.WithContext(context.WithValue(r.Context(), agentIDKey, agentID))
+			r = r.WithContext(context.WithValue(r.Context(), ownerIDKey, ownerID))
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -647,7 +647,7 @@ func ownerPlanQuotaResponseFrom(quota service.OwnerPlanQuota) ownerPlanQuotaResp
 func grantResponseFrom(grant service.QuotaGrant) grantResponse {
 	return grantResponse{
 		GrantID:        grant.GrantID.String(),
-		AgentID:        grant.AgentID,
+		OwnerAccountID: grant.OwnerAccountID,
 		Quantity:       grant.Quantity,
 		Source:         grant.Source,
 		OrderID:        grant.OrderID,
@@ -728,7 +728,7 @@ type ownerPlanQuotaResponse struct {
 
 type grantResponse struct {
 	GrantID        string `json:"grant_id"`
-	AgentID        string `json:"agent_id"`
+	OwnerAccountID string `json:"owner_account_id"`
 	Quantity       int    `json:"quantity"`
 	Source         string `json:"source"`
 	OrderID        string `json:"order_id"`

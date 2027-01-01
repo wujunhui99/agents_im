@@ -8,13 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import {
-  isAuthFailureError,
-  type ApiError,
-  type MailAgent,
-  type Mailbox,
-  type MailQuota,
-} from '../api';
+import { isAuthFailureError, type ApiError, type Mailbox, type MailQuota } from '../api';
 import { asApiError } from '../utils/errors';
 import { useAuth } from './AuthContext';
 
@@ -22,8 +16,6 @@ type MailDataState = {
   loading: boolean;
   refreshing: boolean;
   error: ApiError | null;
-  agents: MailAgent[];
-  agent: MailAgent | null;
   mailboxes: Mailbox[];
   quota: MailQuota | null;
 };
@@ -38,8 +30,6 @@ const initialState: MailDataState = {
   loading: true,
   refreshing: false,
   error: null,
-  agents: [],
-  agent: null,
   mailboxes: [],
   quota: null,
 };
@@ -58,8 +48,6 @@ export function MailDataProvider({ children }: { children: ReactNode }) {
   const { session, api } = useAuth();
   const token = session?.token ?? null;
   const [state, setState] = useState<MailDataState>(initialState);
-  const stateRef = useRef(state);
-  stateRef.current = state;
   const requestId = useRef(0);
 
   const load = useCallback(
@@ -74,25 +62,9 @@ export function MailDataProvider({ children }: { children: ReactNode }) {
           : { ...prev, refreshing: true, error: null },
       );
       try {
-        const result = await api.mail.listAgents();
-        if (id !== requestId.current) {
-          return;
-        }
-        const agents = result.agents ?? [];
-        const first = agents[0] ?? null;
-        if (!first) {
-          setState({
-            loading: false,
-            refreshing: false,
-            error: null,
-            agents: [],
-            agent: null,
-            mailboxes: [],
-            quota: null,
-          });
-          return;
-        }
-        const summary = await api.mail.getSummary(first.agent_id);
+        // Mailboxes belong to the logged-in human account: the human-scoped
+        // summary needs no Agent lookup or selection.
+        const summary = await api.mail.getSummary();
         if (id !== requestId.current) {
           return;
         }
@@ -100,8 +72,6 @@ export function MailDataProvider({ children }: { children: ReactNode }) {
           loading: false,
           refreshing: false,
           error: null,
-          agents,
-          agent: first,
           mailboxes: summary.mailboxes ?? [],
           quota: summary.quota ?? null,
         });
@@ -138,33 +108,22 @@ export function MailDataProvider({ children }: { children: ReactNode }) {
   }, [load]);
 
   // Used after a successful purchase: only the summary needs to be re-read.
-  // When no agent is paired yet we fall back to a full reload so a newly
-  // paired agent appears without a manual page refresh.
   const refreshSummary = useCallback(async () => {
     if (!token) {
       return;
     }
-    const current = stateRef.current.agent;
-    if (!current) {
-      await load(false);
-      return;
-    }
     const id = ++requestId.current;
     try {
-      const summary = await api.mail.getSummary(current.agent_id);
+      const summary = await api.mail.getSummary();
       if (id !== requestId.current) {
         return;
       }
-      setState((prev) =>
-        prev.agent?.agent_id === current.agent_id
-          ? {
-              ...prev,
-              mailboxes: summary.mailboxes ?? prev.mailboxes,
-              quota: summary.quota ?? prev.quota,
-              error: null,
-            }
-          : prev,
-      );
+      setState((prev) => ({
+        ...prev,
+        mailboxes: summary.mailboxes ?? prev.mailboxes,
+        quota: summary.quota ?? prev.quota,
+        error: null,
+      }));
     } catch (error) {
       if (id !== requestId.current) {
         return;
@@ -173,7 +132,7 @@ export function MailDataProvider({ children }: { children: ReactNode }) {
         setState((prev) => ({ ...prev, error: asApiError(error) }));
       }
     }
-  }, [api, load, token]);
+  }, [api, token]);
 
   const applyClaim = useCallback((mailbox: Mailbox, quota: MailQuota) => {
     setState((prev) => ({

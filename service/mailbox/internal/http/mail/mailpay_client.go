@@ -48,7 +48,7 @@ type Plans struct {
 type Order struct {
 	ID             string  `json:"id"`
 	BuyerAccountID string  `json:"buyer_account_id"`
-	AgentID        string  `json:"agent_id"`
+	OwnerAccountID string  `json:"owner_account_id"`
 	Quantity       int     `json:"quantity"`
 	UnitPriceUSD   string  `json:"unit_price_usd"`
 	AmountUSD      string  `json:"amount_usd"`
@@ -64,11 +64,11 @@ type Order struct {
 }
 
 // CreateOrderRequest is built exclusively by the BFF from the authenticated
-// human and the verified Agent; no buyer or price field comes from the client.
+// human; no buyer, owner or price field comes from the client.
 type CreateOrderRequest struct {
 	BuyerAccountID string `json:"buyer_account_id"`
 	BuyerEmail     string `json:"buyer_email"`
-	AgentID        string `json:"agent_id"`
+	OwnerAccountID string `json:"owner_account_id"`
 	Quantity       int    `json:"quantity"`
 	Provider       string `json:"provider"`
 }

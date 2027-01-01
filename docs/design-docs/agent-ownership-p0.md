@@ -4,6 +4,10 @@
 > 关联：[`agent-identity-and-mcp.md`](agent-identity-and-mcp.md)、
 > [`mcp-human-consent.md`](mcp-human-consent.md)、
 > [`oauth-dcr-cimd.md`](oauth-dcr-cimd.md)。
+>
+> **更新（issue #830）**：上述按 MCP client provisioning 仍适用于完整
+> `agtim.io/mcp`；`mail.agtim.io/mcp` 及 Agent Mail 邮箱已改为人类账号直接
+> 拥有，不再创建或要求选择 Agent。见 [mail-human-owner.md](mail-human-owner.md)。
 
 ## 1. 结果与边界
 

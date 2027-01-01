@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MAIL_AUTH_STORAGE_KEY, readStoredSession } from '../auth/session';
-import { EMPTY_AGENT_COPY_KEY } from '../components/EmptyAgentState';
+import { EMPTY_MAILBOX_COPY_KEY } from '../components/EmptyMailboxState';
 import { translate } from '../i18n';
 import {
   fail,
@@ -15,7 +15,7 @@ import {
   TEST_SESSION,
 } from '../test/utils';
 
-const EMPTY_AGENT_COPY = translate('zh-CN', EMPTY_AGENT_COPY_KEY);
+const EMPTY_MAILBOX_COPY = translate('zh-CN', EMPTY_MAILBOX_COPY_KEY);
 
 const AUTH_USER = {
   user_id: 'usr_1',
@@ -43,7 +43,7 @@ describe('auth screen', () => {
     renderAppAt('/');
 
     expect(screen.getByRole('heading', { name: '公开定价' })).toBeInTheDocument();
-    expect(screen.getByText('每账号共 3 个免费邮箱（每 Agent 1 个、每个免费后缀 1 个）')).toBeInTheDocument();
+    expect(screen.getByText('每账号共 3 个免费邮箱（每个免费后缀 1 个）')).toBeInTheDocument();
     expect(screen.getByText('@agtim.io 邮箱不免费')).toBeInTheDocument();
     expect(screen.getByText('额外邮箱 $0.20 / 个 / 年')).toBeInTheDocument();
     expect(screen.getByText('最低 20 个 = $4.00 / 年')).toBeInTheDocument();
@@ -134,7 +134,7 @@ describe('auth screen', () => {
       routes({
         'POST /c/auth/login/email-code': ok({ email: 'owner@example.com', expire_minutes: 10 }),
         'POST /c/auth/login/with-email-code': ok(AUTH_USER),
-        'GET /c/mailbox/agents': ok({ agents: [] }),
+        'GET /c/mailbox/summary': ok({ mailboxes: [], quota: null }),
       }),
     );
     renderAppAt('/login');
@@ -147,7 +147,7 @@ describe('auth screen', () => {
     await user.type(screen.getByLabelText('邮箱验证码'), '123456');
     await user.click(screen.getByRole('button', { name: '登录' }));
 
-    expect(await screen.findByText(EMPTY_AGENT_COPY)).toBeInTheDocument();
+    expect(await screen.findByText(EMPTY_MAILBOX_COPY)).toBeInTheDocument();
     const codeCall = fetchMock.mock.calls.find(
       ([url]) => String(url) === '/c/auth/login/with-email-code',
     );

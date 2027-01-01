@@ -1,14 +1,13 @@
 import { CircleAlert, CircleCheck, Plus, Wallet } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError, isAuthFailureError } from '../api/client';
-import type { MailAgent, MailApi, Mailbox, MailQuota } from '../api/mail';
+import type { MailApi, Mailbox, MailQuota } from '../api/mail';
 import { useI18n } from '../i18n';
 import { Link } from '../router';
 import { describeClaimError, describeGenericError } from '../utils/errors';
 import { validateMailboxPrefix } from '../utils/validation';
 
 type ClaimMailboxFormProps = {
-  agent: MailAgent;
   api: MailApi;
   quota: MailQuota | null;
   onClaimed: (mailbox: Mailbox, quota: MailQuota) => void;
@@ -16,7 +15,6 @@ type ClaimMailboxFormProps = {
 };
 
 export function ClaimMailboxForm({
-  agent,
   api,
   quota,
   onClaimed,
@@ -40,7 +38,7 @@ export function ClaimMailboxForm({
     setDomainsLoading(true);
     setDomainsError(null);
     api
-      .getDomains(agent.agent_id)
+      .getDomains()
       .then((result) => {
         if (cancelled) {
           return;
@@ -75,7 +73,7 @@ export function ClaimMailboxForm({
     return () => {
       cancelled = true;
     };
-  }, [api, agent.agent_id, domainsAttempt, locale, t]);
+  }, [api, domainsAttempt, locale, t]);
 
   const outOfQuota = quota !== null && quota.available_quantity <= 0;
   const totalQuota = quota ? quota.base_quantity + quota.purchased_quantity : null;
@@ -103,7 +101,7 @@ export function ClaimMailboxForm({
     setSuccess(null);
     setPending(true);
     try {
-      const result = await api.claimMailbox(agent.agent_id, { prefix: candidate, domain });
+      const result = await api.claimMailbox({ prefix: candidate, domain });
       if (!result?.mailbox?.address) {
         throw new Error(t('claim.error.incomplete'));
       }

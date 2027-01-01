@@ -160,8 +160,8 @@ func (s *Server) handleAuthorizationServerMetadata(w http.ResponseWriter, _ *htt
 // handleProtectedResourceMetadata serves RFC 9728 metadata. The MCP gateway
 // serves the same document on its own origin; keeping it here too makes the
 // authorization server self-describing for local testing.
-func (s *Server) handleProtectedResourceMetadata(w http.ResponseWriter, _ *http.Request) {
-	writeOAuthJSON(w, http.StatusOK, protectedResourceMetadata(s.cfg))
+func (s *Server) handleProtectedResourceMetadata(w http.ResponseWriter, r *http.Request) {
+	writeOAuthJSON(w, http.StatusOK, protectedResourceMetadataForHost(s.cfg, r.Host))
 }
 
 // readClientAuth extracts client credentials from HTTP Basic or the form body
@@ -311,15 +311,20 @@ func (s *Server) authenticateAgentClient(ctx context.Context, r *http.Request) (
 // caller persists the row atomically with the grant that produced it.
 func (s *Server) issueAccessToken(ctx context.Context, account *store.Account, clientID, scopes, actAccountID string) (string, store.Token, int64, *oauthError) {
 	ttl := time.Duration(s.cfg.AccessTokenTTL) * time.Second
+	accountType := "agent"
+	if !account.IsAgent() {
+		accountType = "human"
+	}
 	raw, claims, err := s.tokens.IssueOAuthAccessToken(token.OAuthAccessTokenParams{
-		Subject:    account.PublicID,
-		ClientID:   clientID,
-		Audience:   s.cfg.ResourceURL,
-		Scope:      scopes,
-		Issuer:     s.cfg.IssuerURL,
-		Email:      account.Email,
-		ActSubject: s.actPublicID(ctx, actAccountID),
-		TTL:        ttl,
+		Subject:     account.PublicID,
+		ClientID:    clientID,
+		Audience:    s.cfg.ResourceURL,
+		Scope:       scopes,
+		Issuer:      s.cfg.IssuerURL,
+		Email:       account.Email,
+		AccountType: accountType,
+		ActSubject:  s.actPublicID(ctx, actAccountID),
+		TTL:         ttl,
 	})
 	if err != nil {
 		s.logger.Printf("oauth: issue access token for %q: %v", account.PublicID, err)

@@ -87,7 +87,7 @@ func (s *Server) getMailOrder(ctx context.Context, in getMailOrderInput, session
 	if err != nil {
 		return getMailOrderOutput{}, err
 	}
-	order, err := b.GetMailOrder(ctx, orderID, session.AgentID, session.ActAccountID)
+	order, err := b.GetMailOrder(ctx, orderID, session.Subject(), session.ActAccountID)
 	if err != nil {
 		return getMailOrderOutput{}, err
 	}

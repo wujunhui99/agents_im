@@ -187,9 +187,16 @@ func (s *Service) CreateOrder(ctx context.Context, in CreateOrderInput) (Order, 
 	if !validPrefixedID("hum_", buyerAccountID) {
 		return Order{}, badRequest("invalid_buyer_account_id", "buyer_account_id", "buyer_account_id must be a hum_ identifier")
 	}
+	ownerAccountID := strings.TrimSpace(in.OwnerAccountID)
+	if ownerAccountID != "" && !validPrefixedID("hum_", ownerAccountID) {
+		return Order{}, badRequest("invalid_owner_account_id", "owner_account_id", "owner_account_id must be a hum_ identifier")
+	}
 	agentID := strings.TrimSpace(in.AgentID)
-	if !validPrefixedID("agt_", agentID) {
+	if agentID != "" && !validPrefixedID("agt_", agentID) {
 		return Order{}, badRequest("invalid_agent_id", "agent_id", "agent_id must be an agt_ identifier")
+	}
+	if ownerAccountID == "" && agentID == "" {
+		return Order{}, badRequest("missing_owner_or_agent", "owner_account_id", "owner_account_id or agent_id is required")
 	}
 	buyerEmail := strings.TrimSpace(in.BuyerEmail)
 	if buyerEmail != "" && !validBuyerEmail(buyerEmail) {
@@ -223,6 +230,7 @@ func (s *Service) CreateOrder(ctx context.Context, in CreateOrderInput) (Order, 
 		ID:             orderID,
 		BuyerAccountID: buyerAccountID,
 		BuyerEmail:     buyerEmail,
+		OwnerAccountID: ownerAccountID,
 		AgentID:        agentID,
 		Quantity:       in.Quantity,
 		UnitPriceCents: s.unitPrice,
@@ -241,6 +249,7 @@ func (s *Service) CreateOrder(ctx context.Context, in CreateOrderInput) (Order, 
 		OrderID:        order.ID,
 		BuyerAccountID: order.BuyerAccountID,
 		BuyerEmail:     order.BuyerEmail,
+		OwnerAccountID: order.OwnerAccountID,
 		AgentID:        order.AgentID,
 		Quantity:       order.Quantity,
 		AmountCents:    order.AmountCents,
@@ -326,7 +335,11 @@ func (s *Service) HandleWebhook(ctx context.Context, event provider.WebhookEvent
 		s.markEventFailed(ctx, event.DedupeKey, "provider_mismatch")
 		return badRequest("provider_mismatch", "", "webhook provider does not match the order")
 	}
-	if event.AgentID != "" && event.AgentID != order.AgentID {
+	if event.OwnerAccountID != "" && order.OwnerAccountID != "" && event.OwnerAccountID != order.OwnerAccountID {
+		s.markEventFailed(ctx, event.DedupeKey, "metadata_mismatch")
+		return badRequest("metadata_mismatch", "", "webhook metadata does not match the order")
+	}
+	if event.AgentID != "" && order.AgentID != "" && event.AgentID != order.AgentID {
 		s.markEventFailed(ctx, event.DedupeKey, "metadata_mismatch")
 		return badRequest("metadata_mismatch", "", "webhook metadata does not match the order")
 	}
@@ -404,8 +417,14 @@ func (s *Service) HandleWebhook(ctx context.Context, event provider.WebhookEvent
 	}
 	startsAt := s.now().UTC()
 	expiresAt := startsAt.AddDate(0, s.termMonths, 0)
+	grantOwnerAccountID := order.OwnerAccountID
+	grantAgentID := ""
+	if grantOwnerAccountID == "" {
+		grantAgentID = order.AgentID
+	}
 	if err := s.grants.Grant(ctx, GrantRequest{
-		AgentID:        order.AgentID,
+		OwnerAccountID: grantOwnerAccountID,
+		AgentID:        grantAgentID,
 		Quantity:       order.Quantity,
 		OrderID:        order.ID,
 		BuyerAccountID: order.BuyerAccountID,

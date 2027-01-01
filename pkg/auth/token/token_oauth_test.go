@@ -93,6 +93,58 @@ func TestIssueOAuthAccessTokenRejectsIncompleteParams(t *testing.T) {
 	}
 }
 
+func TestIssueOAuthAccessTokenHumanSubjectKind(t *testing.T) {
+	m := NewHMACTokenManager("secret", 24*time.Hour)
+	params := oauthParams()
+	params.Subject = "hum_AAAAAAAAAAAAAAAAAAAAAA"
+	params.ClientID = "mcp_mail_client"
+	params.Scope = "mcp:mail.read mcp:mail.write"
+	params.AccountType = "human"
+	params.ActSubject = ""
+	raw, claims, err := m.IssueOAuthAccessToken(params)
+	if err != nil {
+		t.Fatalf("IssueOAuthAccessToken human: %v", err)
+	}
+	if claims.Kind() != "human" || claims.UserID != "hum_AAAAAAAAAAAAAAAAAAAAAA" || claims.PublicUserID != "hum_AAAAAAAAAAAAAAAAAAAAAA" {
+		t.Fatalf("human claims = %+v", claims)
+	}
+	parts := strings.Split(raw, ".")
+	payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		t.Fatalf("decode payload: %v", err)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+	for key, want := range map[string]any{
+		"sub":       "hum_AAAAAAAAAAAAAAAAAAAAAA",
+		"uid":       "hum_AAAAAAAAAAAAAAAAAAAAAA",
+		"typ":       "human",
+		"client_id": "mcp_mail_client",
+		"scope":     "mcp:mail.read mcp:mail.write",
+	} {
+		if payload[key] != want {
+			t.Fatalf("claim %s = %v, want %v", key, payload[key], want)
+		}
+	}
+	if _, ok := payload["act"]; ok {
+		t.Fatalf("human token must not carry act: %v", payload)
+	}
+	parsed, err := m.Parse(raw)
+	if err != nil || parsed.Kind() != "human" || parsed.PublicUserID != "hum_AAAAAAAAAAAAAAAAAAAAAA" {
+		t.Fatalf("parsed human claims = %+v err=%v", parsed, err)
+	}
+
+	bad := oauthParams()
+	bad.AccountType = "service"
+	if _, _, err := m.IssueOAuthAccessToken(bad); err == nil {
+		t.Fatal("unknown account type must be rejected")
+	} else if appErr := apperror.From(err); appErr == nil || appErr.Code != apperror.CodeInvalidArgument {
+		t.Fatalf("unknown account type error = %v", err)
+	}
+}
+
 func TestOAuthAccessTokenExpires(t *testing.T) {
 	m := NewHMACTokenManager("secret", time.Hour)
 	now := time.Now().UTC()

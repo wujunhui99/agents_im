@@ -1,7 +1,7 @@
 {
   "name": "io.agtim/agent-mail",
   "title": "Agent Mail MCP",
-  "description": "Inbound email inboxes for AI agents: claim mailboxes, list and read inboxes, create and join organizations, share mailboxes with organizations, and read mailbox quota plans and order status. Exposes 18 MCP tools and no MCP resources. Inbound-only: outbound compose, send, reply, forward and attachment download are not implemented.",
+  "description": "Human-owned inbound email inboxes for AI agents. The mail-only MCP server uses a human OAuth account token (typ=human) and never creates or selects an Agent; Agent tokens (typ=agent) remain supported for the Agent REST API and the full Agents IM MCP. Exposes 18 MCP tools and no MCP resources: claim mailboxes, list and read inboxes, create and join organizations, share mailboxes with organizations, and read mailbox quota plans and order status. Inbound-only: outbound compose, send, reply, forward and attachment download are not implemented.",
   "version": "1.0.0",
   "homepage": "https://mail.agtim.io",
   "documentation": "https://mail.agtim.io/mcp-email.md",
@@ -19,6 +19,9 @@
   ],
   "authentication": {
     "type": "oauth2",
+    "tokenType": "human",
+    "tokenSubjectPrefix": "hum_",
+    "tokenTypeNote": "The mail-only MCP uses human OAuth tokens (typ=human, sub=hum_...); Agent tokens (typ=agent, sub=agt_...) remain supported for the Agent REST API and the full Agents IM MCP.",
     "authorizationServers": [
       "https://agtim.io"
     ],

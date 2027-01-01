@@ -141,7 +141,7 @@ func (s *Server) submitFeedback(ctx context.Context, in submitFeedbackInput, ses
 		meta["trace_id"] = traceID
 	}
 	result, err := s.feedback.CreateFeedback(ctx, backend.CreateFeedbackInput{
-		UserID:          session.AgentID,
+		UserID:          session.Subject(),
 		Category:        category,
 		Title:           title,
 		Content:         content,

@@ -29,19 +29,14 @@ const (
 // quota_subjects row is locked (SELECT ... FOR UPDATE). The store implementation
 // commits only when the callback returns nil.
 type QuotaTx interface {
-	ListMailboxesByAgent(ctx context.Context, agentID string) ([]Mailbox, error)
-	// ListMailboxesByOwner returns every mailbox of every Agent owned by the
-	// human owner (read-only join to public.accounts/agent_owners). It is used
-	// to enforce the owner-level free pool inside the locked claim transaction.
 	ListMailboxesByOwner(ctx context.Context, ownerAccountID string) ([]Mailbox, error)
-	GetMailboxByAgentAndAddress(ctx context.Context, agentID, address string) (Mailbox, bool, error)
+	GetMailboxByOwnerAndAddress(ctx context.Context, ownerAccountID, address string) (Mailbox, bool, error)
 	GetMailboxByAddress(ctx context.Context, address string) (Mailbox, bool, error)
-	ListQuotaGrants(ctx context.Context, agentID string) ([]QuotaGrant, error)
+	ListQuotaGrants(ctx context.Context, ownerAccountID string) ([]QuotaGrant, error)
 	InsertMailbox(ctx context.Context, mailbox Mailbox) (Mailbox, bool, error)
-	// LoadOwnerQuotaState loads the owner plan entitlement and every owned
-	// Agent's base/grants/mailboxes inside the claim transaction so quota and
-	// status derivation use the same owner-wide allocation as read paths.
-	LoadOwnerQuotaState(ctx context.Context, ownerAccountID string) (OwnerQuotaState, error)
+	// GetEffectivePlanSeats returns the owner plan seats that contribute
+	// capacity at now (0 without an active in-window human plan row).
+	GetEffectivePlanSeats(ctx context.Context, ownerAccountID string, now time.Time) (int, error)
 }
 
 // Store is the persistence port used by the use-case layer. Every message
@@ -50,9 +45,13 @@ type QuotaTx interface {
 // inbound delivery.
 type Store interface {
 	Ping(ctx context.Context) error
-	GetMailboxByAgent(ctx context.Context, agentID string) (Mailbox, bool, error)
-	ListMailboxesByAgent(ctx context.Context, agentID string) ([]Mailbox, error)
-	GetMailboxByID(ctx context.Context, agentID string, mailboxID uuid.UUID) (Mailbox, bool, error)
+	// ResolveMailOwner maps a public token/tool subject (hum_/agt_), an
+	// internal account id, or a durable legacy alias to the canonical mailbox
+	// owner account_id. Human tokens resolve directly to the human account.
+	ResolveMailOwner(ctx context.Context, subjectID string) (MailOwner, error)
+	GetMailboxByOwner(ctx context.Context, ownerAccountID string) (Mailbox, bool, error)
+	ListMailboxesByOwner(ctx context.Context, ownerAccountID string) ([]Mailbox, error)
+	GetMailboxByOwnerAndID(ctx context.Context, ownerAccountID string, mailboxID uuid.UUID) (Mailbox, bool, error)
 	MailboxesByAddresses(ctx context.Context, addresses []string) (map[string]Mailbox, error)
 	// Organization sharing (issue #716). ListMailboxesByOrganization and
 	// GetMailboxByOrganizationAndID are called only by the BFF after it has
@@ -60,21 +59,20 @@ type Store interface {
 	// scoped by the owning Agent.
 	ListMailboxesByOrganization(ctx context.Context, orgID string) ([]Mailbox, error)
 	GetMailboxByOrganizationAndID(ctx context.Context, orgID string, mailboxID uuid.UUID) (Mailbox, bool, error)
-	SetMailboxOrganization(ctx context.Context, agentID string, mailboxID uuid.UUID, orgID string) (Mailbox, bool, error)
-	ClaimMailbox(ctx context.Context, agentID string, legacyBaseQuantity, ownedBaseQuantity int, fn func(ctx context.Context, tx QuotaTx, subject QuotaSubject, ownerAccountID string) error) error
-	GetQuotaSubject(ctx context.Context, agentID string) (QuotaSubject, bool, error)
-	EnsureQuotaSubject(ctx context.Context, agentID string, legacyBaseQuantity, ownedBaseQuantity int) (QuotaSubject, error)
-	ListQuotaGrants(ctx context.Context, agentID string) ([]QuotaGrant, error)
+	SetMailboxOrganization(ctx context.Context, ownerAccountID string, mailboxID uuid.UUID, orgID string) (Mailbox, bool, error)
+	ClaimMailbox(ctx context.Context, ownerAccountID string, defaultBaseQuantity int, fn func(ctx context.Context, tx QuotaTx, subject QuotaSubject) error) error
+	GetQuotaSubject(ctx context.Context, ownerAccountID string) (QuotaSubject, bool, error)
+	EnsureQuotaSubject(ctx context.Context, ownerAccountID string, defaultBaseQuantity int) (QuotaSubject, error)
+	ListQuotaGrants(ctx context.Context, ownerAccountID string) ([]QuotaGrant, error)
 	GetQuotaGrantByIdempotencyKey(ctx context.Context, key string) (QuotaGrant, bool, error)
 	GetQuotaGrantByOrderLine(ctx context.Context, source, orderID, orderLineID string) (QuotaGrant, bool, error)
 	InsertQuotaGrant(ctx context.Context, grant QuotaGrant) (QuotaGrant, bool, error)
-	// Owner resolution and owner-plan entitlements (issue #767).
-	GetAgentOwner(ctx context.Context, agentID string) (string, error)
+	// Owner-plan entitlements are keyed by the internal human account id.
 	ResolveHumanAccountID(ctx context.Context, publicID string) (string, bool, error)
+	GetEffectivePlanSeats(ctx context.Context, ownerAccountID string, now time.Time) (int, error)
 	GetOwnerPlanEntitlement(ctx context.Context, ownerAccountID string) (OwnerPlanEntitlement, bool, error)
 	GetOwnerPlanEntitlementByIdempotencyKey(ctx context.Context, key string) (OwnerPlanEntitlement, bool, error)
 	UpsertOwnerPlanEntitlement(ctx context.Context, entitlement OwnerPlanEntitlement) (OwnerPlanEntitlement, error)
-	LoadOwnerQuotaState(ctx context.Context, ownerAccountID string) (OwnerQuotaState, error)
 	InsertInboundMessages(ctx context.Context, mailboxIDs []uuid.UUID, message InboundMessage) error
 	ListMessages(ctx context.Context, mailboxID uuid.UUID, beforeSeq int64, limit int, unreadOnly bool) ([]InboxMessage, bool, error)
 	MessageSeqExists(ctx context.Context, mailboxID uuid.UUID, seq int64) (bool, error)
@@ -208,17 +206,87 @@ func (s *Service) domainAllowed(domain string) bool {
 	return ok
 }
 
-// Claim validates a prefix/domain and claims an additional mailbox for agentID.
-// Claiming the same full address again is idempotent and does not consume
-// capacity. An address owned by another Agent is ALREADY_EXISTS. A new address
-// requires current claim capacity (base + active grants), otherwise
-// QUOTA_EXCEEDED. The quota_subject row is locked for the duration so
-// concurrent claims cannot exceed capacity; the address unique constraint is
-// the final arbiter.
-func (s *Service) Claim(ctx context.Context, agentID, rawPrefix, rawDomain string) (ClaimResult, error) {
-	agentID = strings.TrimSpace(agentID)
-	if !ValidAgentID(agentID) {
-		return ClaimResult{}, invalidArgument("agent_id", "invalid agent id")
+// resolveOwner resolves the token/tool subject to the canonical mailbox owner.
+func (s *Service) resolveOwner(ctx context.Context, subjectID string) (MailOwner, error) {
+	subjectID = strings.TrimSpace(subjectID)
+	if !ValidOwnerID(subjectID) {
+		return MailOwner{}, invalidArgument("owner_account_id", "invalid mailbox owner id")
+	}
+	owner, err := s.store.ResolveMailOwner(ctx, subjectID)
+	if err != nil {
+		return MailOwner{}, fmt.Errorf("mailbox: resolve mailbox owner: %w", err)
+	}
+	if strings.TrimSpace(owner.AccountID) == "" {
+		return MailOwner{}, invalidArgument("owner_account_id", "invalid mailbox owner id")
+	}
+	return owner, nil
+}
+
+func (s *Service) defaultBaseQuantity(owner MailOwner) int {
+	if owner.IsHuman {
+		return ownerFreePoolLimit
+	}
+	return s.freeQuota
+}
+
+// quotaForOwner derives one owner's pooled quota. Plan seats are allocated to
+// mailboxes beyond the owner's base + active grants, in retention order.
+func quotaForOwner(baseQuantity int, grants []QuotaGrant, mailboxes []Mailbox, now time.Time, planSeats int) Quota {
+	// The human owner's plan seats are pooled capacity: report them as part of
+	// purchased/service capacity even before overflow mailboxes use them.
+	return buildQuota(baseQuantity, grants, len(mailboxes), now, planSeats, planSeats)
+}
+
+// snapshotOwner loads one owner's derived quota and ordered mailboxes with
+// statuses assigned. It never creates a quota_subject row.
+func (s *Service) snapshotOwner(ctx context.Context, owner MailOwner) (Quota, []Mailbox, error) {
+	now := s.now()
+	subject, found, err := s.store.GetQuotaSubject(ctx, owner.AccountID)
+	if err != nil {
+		return Quota{}, nil, fmt.Errorf("mailbox: load quota subject: %w", err)
+	}
+	base := s.defaultBaseQuantity(owner)
+	if found {
+		base = subject.BaseQuantity
+	}
+	grants, err := s.store.ListQuotaGrants(ctx, owner.AccountID)
+	if err != nil {
+		return Quota{}, nil, fmt.Errorf("mailbox: list quota grants: %w", err)
+	}
+	mailboxes, err := s.store.ListMailboxesByOwner(ctx, owner.AccountID)
+	if err != nil {
+		return Quota{}, nil, fmt.Errorf("mailbox: list owner mailboxes: %w", err)
+	}
+	planSeats, err := s.store.GetEffectivePlanSeats(ctx, owner.AccountID, now)
+	if err != nil {
+		return Quota{}, nil, fmt.Errorf("mailbox: load effective plan seats: %w", err)
+	}
+	sortMailboxes(mailboxes)
+	quota := quotaForOwner(base, grants, mailboxes, now, planSeats)
+	assignMailboxStatuses(mailboxes, quota.ServiceCapacity)
+	return quota, mailboxes, nil
+}
+
+// snapshot resolves a token/tool subject or internal owner account id.
+func (s *Service) snapshot(ctx context.Context, subjectID string) (Quota, []Mailbox, error) {
+	owner, err := s.resolveOwner(ctx, subjectID)
+	if err != nil {
+		return Quota{}, nil, err
+	}
+	return s.snapshotOwner(ctx, owner)
+}
+
+// Claim validates a prefix/domain and claims a mailbox for the owner behind
+// subjectID. Claiming the same full address again is idempotent and does not
+// consume capacity. An address owned by another account is ALREADY_EXISTS. A
+// new address requires capacity (base + active grants + effective plan seats),
+// otherwise QUOTA_EXCEEDED. The owner's quota_subject row is locked for the
+// duration so concurrent claims cannot exceed capacity; the address unique
+// constraint is the final arbiter.
+func (s *Service) Claim(ctx context.Context, subjectID, rawPrefix, rawDomain string) (ClaimResult, error) {
+	owner, err := s.resolveOwner(ctx, subjectID)
+	if err != nil {
+		return ClaimResult{}, err
 	}
 	prefix, err := NormalizePrefix(rawPrefix)
 	if err != nil {
@@ -230,46 +298,29 @@ func (s *Service) Claim(ctx context.Context, agentID, rawPrefix, rawDomain strin
 	}
 	address := prefix + "@" + domain
 	now := s.now()
+	defaultBase := s.defaultBaseQuantity(owner)
 
 	var result ClaimResult
-	err = s.store.ClaimMailbox(ctx, agentID, s.freeQuota, ownedAgentFreeQuota, func(ctx context.Context, tx QuotaTx, subject QuotaSubject, ownerAccountID string) error {
-		loadOwnerState := func() (OwnerQuotaState, error) {
-			state, err := tx.LoadOwnerQuotaState(ctx, ownerAccountID)
-			if err != nil {
-				return OwnerQuotaState{}, fmt.Errorf("mailbox: load owner quota state: %w", err)
-			}
-			return state, nil
+	err = s.store.ClaimMailbox(ctx, owner.AccountID, defaultBase, func(ctx context.Context, tx QuotaTx, subject QuotaSubject) error {
+		planSeats, err := tx.GetEffectivePlanSeats(ctx, owner.AccountID, now)
+		if err != nil {
+			return fmt.Errorf("mailbox: load effective plan seats: %w", err)
 		}
-		existing, found, err := tx.GetMailboxByAgentAndAddress(ctx, agentID, address)
+		existing, found, err := tx.GetMailboxByOwnerAndAddress(ctx, owner.AccountID, address)
 		if err != nil {
 			return fmt.Errorf("mailbox: load mailbox by address: %w", err)
 		}
 		if found {
-			if ownerAccountID != "" {
-				state, err := loadOwnerState()
-				if err != nil {
-					return err
-				}
-				quota, mailboxes := s.snapshotFromState(state, agentID, now)
-				for i := range mailboxes {
-					if mailboxes[i].ID == existing.ID {
-						existing = mailboxes[i]
-						break
-					}
-				}
-				result = ClaimResult{Mailbox: existing, Quota: quota}
-				return nil
-			}
-			mailboxes, err := tx.ListMailboxesByAgent(ctx, agentID)
+			mailboxes, err := tx.ListMailboxesByOwner(ctx, owner.AccountID)
 			if err != nil {
-				return fmt.Errorf("mailbox: list agent mailboxes: %w", err)
+				return fmt.Errorf("mailbox: list owner mailboxes: %w", err)
 			}
-			grants, err := tx.ListQuotaGrants(ctx, agentID)
+			grants, err := tx.ListQuotaGrants(ctx, owner.AccountID)
 			if err != nil {
 				return fmt.Errorf("mailbox: list quota grants: %w", err)
 			}
 			sortMailboxes(mailboxes)
-			quota := buildQuota(subject.BaseQuantity, grants, len(mailboxes), now, 0, 0)
+			quota := quotaForOwner(subject.BaseQuantity, grants, mailboxes, now, planSeats)
 			assignMailboxStatuses(mailboxes, quota.ServiceCapacity)
 			for i := range mailboxes {
 				if mailboxes[i].ID == existing.ID {
@@ -281,38 +332,29 @@ func (s *Service) Claim(ctx context.Context, agentID, rawPrefix, rawDomain strin
 			return nil
 		}
 
-		// The full address belongs to another Agent: report the address
-		// conflict before checking this Agent's capacity.
+		// The full address belongs to another owner: report the address conflict
+		// before checking this owner's capacity.
 		if other, taken, err := tx.GetMailboxByAddress(ctx, address); err != nil {
 			return fmt.Errorf("mailbox: resolve address owner: %w", err)
-		} else if taken && other.AgentID != agentID {
+		} else if taken && other.OwnerAccountID != owner.AccountID {
 			return alreadyExists("prefix", "mailbox address is already claimed; choose a different prefix")
 		}
 		if !s.domainAllowed(domain) {
 			return invalidArgument("domain", "domain is not allowed for new mailboxes")
 		}
 
-		mailboxes, err := tx.ListMailboxesByAgent(ctx, agentID)
+		mailboxes, err := tx.ListMailboxesByOwner(ctx, owner.AccountID)
 		if err != nil {
-			return fmt.Errorf("mailbox: list agent mailboxes: %w", err)
+			return fmt.Errorf("mailbox: list owner mailboxes: %w", err)
 		}
-		grants, err := tx.ListQuotaGrants(ctx, agentID)
+		grants, err := tx.ListQuotaGrants(ctx, owner.AccountID)
 		if err != nil {
 			return fmt.Errorf("mailbox: list quota grants: %w", err)
 		}
 		sortMailboxes(mailboxes)
 		var decision claimQuotaDecision
-		if ownerAccountID != "" {
-			state, err := loadOwnerState()
-			if err != nil {
-				return err
-			}
-			allocation := computeOwnerAllocation(state, s.freeQuota, now)
-			ownerDedicatedCapacity := 0
-			for _, capacity := range allocation.dedicatedByAgent {
-				ownerDedicatedCapacity += capacity
-			}
-			decision = checkOwnedClaimQuota(subject.BaseQuantity, grants, mailboxes, state.Mailboxes, domain, now, allocation.planSeats, ownerDedicatedCapacity)
+		if owner.IsHuman {
+			decision = checkHumanClaimQuota(subject.BaseQuantity, grants, mailboxes, domain, now, planSeats)
 		} else {
 			decision = checkLegacyClaimQuota(subject.BaseQuantity, grants, mailboxes, domain, now)
 		}
@@ -321,40 +363,23 @@ func (s *Service) Claim(ctx context.Context, agentID, rawPrefix, rawDomain strin
 		}
 
 		candidate := Mailbox{
-			AgentID:   agentID,
-			Address:   address,
-			Prefix:    prefix,
-			Domain:    domain,
-			IsPrimary: len(mailboxes) == 0,
-			IsFree:    decision == claimQuotaAllowedFree,
+			OwnerAccountID: owner.AccountID,
+			Address:        address,
+			Prefix:         prefix,
+			Domain:         domain,
+			IsPrimary:      len(mailboxes) == 0,
+			IsFree:         decision == claimQuotaAllowedFree,
 		}
 		created, inserted, err := tx.InsertMailbox(ctx, candidate)
 		if err != nil {
 			return fmt.Errorf("mailbox: insert mailbox: %w", err)
 		}
 		if !inserted {
-			// The address unique constraint rejected the insert: another Agent
-			// won the race for this full address. Nothing is written.
 			return alreadyExists("prefix", "mailbox address is already claimed; choose a different prefix")
-		}
-		if ownerAccountID != "" {
-			state, err := loadOwnerState()
-			if err != nil {
-				return err
-			}
-			quota, updatedMailboxes := s.snapshotFromState(state, agentID, now)
-			for i := range updatedMailboxes {
-				if updatedMailboxes[i].ID == created.ID {
-					created = updatedMailboxes[i]
-					break
-				}
-			}
-			result = ClaimResult{Mailbox: created, Quota: quota}
-			return nil
 		}
 		mailboxes = append(mailboxes, created)
 		sortMailboxes(mailboxes)
-		quota := buildQuota(subject.BaseQuantity, grants, len(mailboxes), now, 0, 0)
+		quota := quotaForOwner(subject.BaseQuantity, grants, mailboxes, now, planSeats)
 		assignMailboxStatuses(mailboxes, quota.ServiceCapacity)
 		for i := range mailboxes {
 			if mailboxes[i].ID == created.ID {
@@ -371,50 +396,9 @@ func (s *Service) Claim(ctx context.Context, agentID, rawPrefix, rawDomain strin
 	return result, nil
 }
 
-// snapshot loads the derived quota and the Agent's ordered mailboxes with
-// statuses assigned. It never creates a quota_subject row.
-func (s *Service) snapshot(ctx context.Context, agentID string) (Quota, []Mailbox, error) {
-	ownerAccountID, err := s.store.GetAgentOwner(ctx, agentID)
-	if err != nil {
-		return Quota{}, nil, fmt.Errorf("mailbox: resolve agent owner: %w", err)
-	}
-	if ownerAccountID != "" {
-		state, err := s.store.LoadOwnerQuotaState(ctx, ownerAccountID)
-		if err != nil {
-			return Quota{}, nil, fmt.Errorf("mailbox: load owner quota state: %w", err)
-		}
-		quota, mailboxes := s.snapshotFromState(state, agentID, s.now())
-		return quota, mailboxes, nil
-	}
-	subject, found, err := s.store.GetQuotaSubject(ctx, agentID)
-	if err != nil {
-		return Quota{}, nil, fmt.Errorf("mailbox: load quota subject: %w", err)
-	}
-	base := s.freeQuota
-	if found {
-		base = subject.BaseQuantity
-	}
-	grants, err := s.store.ListQuotaGrants(ctx, agentID)
-	if err != nil {
-		return Quota{}, nil, fmt.Errorf("mailbox: list quota grants: %w", err)
-	}
-	mailboxes, err := s.store.ListMailboxesByAgent(ctx, agentID)
-	if err != nil {
-		return Quota{}, nil, fmt.Errorf("mailbox: list agent mailboxes: %w", err)
-	}
-	sortMailboxes(mailboxes)
-	quota := buildQuota(base, grants, len(mailboxes), s.now(), 0, 0)
-	assignMailboxStatuses(mailboxes, quota.ServiceCapacity)
-	return quota, mailboxes, nil
-}
-
-// GetMailbox returns the calling Agent's primary mailbox and quota.
-func (s *Service) GetMailbox(ctx context.Context, agentID string) (ClaimResult, error) {
-	agentID = strings.TrimSpace(agentID)
-	if !ValidAgentID(agentID) {
-		return ClaimResult{}, invalidArgument("agent_id", "invalid agent id")
-	}
-	quota, mailboxes, err := s.snapshot(ctx, agentID)
+// GetMailbox returns the calling owner's primary mailbox and quota.
+func (s *Service) GetMailbox(ctx context.Context, subjectID string) (ClaimResult, error) {
+	quota, mailboxes, err := s.snapshot(ctx, subjectID)
 	if err != nil {
 		return ClaimResult{}, err
 	}
@@ -426,14 +410,10 @@ func (s *Service) GetMailbox(ctx context.Context, agentID string) (ClaimResult, 
 	return ClaimResult{}, notFound("mailbox not claimed")
 }
 
-// ListMailboxes returns all of the Agent's mailboxes ordered primary first
+// ListMailboxes returns all of the owner's mailboxes ordered primary first
 // then created_at, id, together with the derived quota.
-func (s *Service) ListMailboxes(ctx context.Context, agentID string) (MailboxList, error) {
-	agentID = strings.TrimSpace(agentID)
-	if !ValidAgentID(agentID) {
-		return MailboxList{}, invalidArgument("agent_id", "invalid agent id")
-	}
-	quota, mailboxes, err := s.snapshot(ctx, agentID)
+func (s *Service) ListMailboxes(ctx context.Context, subjectID string) (MailboxList, error) {
+	quota, mailboxes, err := s.snapshot(ctx, subjectID)
 	if err != nil {
 		return MailboxList{}, err
 	}
@@ -443,10 +423,10 @@ func (s *Service) ListMailboxes(ctx context.Context, agentID string) (MailboxLis
 	return MailboxList{Mailboxes: mailboxes, Quota: quota}, nil
 }
 
-// decorateMailboxStatus returns mailbox with its current derived status (and
-// org association) from the owner Agent's snapshot.
+// decorateMailboxStatus returns mailbox with its current derived status from
+// its owner's snapshot.
 func (s *Service) decorateMailboxStatus(ctx context.Context, mailbox Mailbox) (Mailbox, error) {
-	_, mailboxes, err := s.snapshot(ctx, mailbox.AgentID)
+	_, mailboxes, err := s.snapshot(ctx, mailbox.OwnerAccountID)
 	if err != nil {
 		return Mailbox{}, err
 	}
@@ -470,14 +450,15 @@ func parseRequiredMailboxID(raw string) (uuid.UUID, error) {
 	return mailboxID, nil
 }
 
-// AssignMailboxOrganization sets the single owning organization for one of
-// agentID's mailboxes. The BFF has already verified that the acting owner is an
+// AssignMailboxOrganization sets the single owning organization for one of the
+// owner's mailboxes. The BFF has already verified that the acting owner is an
 // active member of orgID; this service enforces mailbox ownership by scoping the
-// update to agentID. Assigning the same organization again is idempotent.
-func (s *Service) AssignMailboxOrganization(ctx context.Context, agentID, rawMailboxID, rawOrgID string) (Mailbox, error) {
-	agentID = strings.TrimSpace(agentID)
-	if !ValidAgentID(agentID) {
-		return Mailbox{}, invalidArgument("agent_id", "invalid agent id")
+// update to the resolved owner. Assigning the same organization again is
+// idempotent.
+func (s *Service) AssignMailboxOrganization(ctx context.Context, subjectID, rawMailboxID, rawOrgID string) (Mailbox, error) {
+	owner, err := s.resolveOwner(ctx, subjectID)
+	if err != nil {
+		return Mailbox{}, err
 	}
 	mailboxID, err := parseRequiredMailboxID(rawMailboxID)
 	if err != nil {
@@ -487,7 +468,7 @@ func (s *Service) AssignMailboxOrganization(ctx context.Context, agentID, rawMai
 	if !ValidOrganizationID(orgID) {
 		return Mailbox{}, invalidArgument("org_id", "invalid organization id")
 	}
-	updated, found, err := s.store.SetMailboxOrganization(ctx, agentID, mailboxID, orgID)
+	updated, found, err := s.store.SetMailboxOrganization(ctx, owner.AccountID, mailboxID, orgID)
 	if err != nil {
 		return Mailbox{}, fmt.Errorf("mailbox: assign mailbox organization: %w", err)
 	}
@@ -497,19 +478,19 @@ func (s *Service) AssignMailboxOrganization(ctx context.Context, agentID, rawMai
 	return s.decorateMailboxStatus(ctx, updated)
 }
 
-// RemoveMailboxOrganization clears the owning organization of one of agentID's
-// mailboxes. Removal is owner-only and idempotent; the owner may unshare even
-// after leaving the organization.
-func (s *Service) RemoveMailboxOrganization(ctx context.Context, agentID, rawMailboxID string) (Mailbox, error) {
-	agentID = strings.TrimSpace(agentID)
-	if !ValidAgentID(agentID) {
-		return Mailbox{}, invalidArgument("agent_id", "invalid agent id")
+// RemoveMailboxOrganization clears the owning organization of one of the
+// owner's mailboxes. Removal is owner-only and idempotent; the owner may unshare
+// even after leaving the organization.
+func (s *Service) RemoveMailboxOrganization(ctx context.Context, subjectID, rawMailboxID string) (Mailbox, error) {
+	owner, err := s.resolveOwner(ctx, subjectID)
+	if err != nil {
+		return Mailbox{}, err
 	}
 	mailboxID, err := parseRequiredMailboxID(rawMailboxID)
 	if err != nil {
 		return Mailbox{}, err
 	}
-	updated, found, err := s.store.SetMailboxOrganization(ctx, agentID, mailboxID, "")
+	updated, found, err := s.store.SetMailboxOrganization(ctx, owner.AccountID, mailboxID, "")
 	if err != nil {
 		return Mailbox{}, fmt.Errorf("mailbox: remove mailbox organization: %w", err)
 	}
@@ -534,14 +515,14 @@ func (s *Service) ListOrganizationMailboxes(ctx context.Context, rawOrgID string
 	if mailboxes == nil {
 		mailboxes = []Mailbox{}
 	}
-	// Status is derived per owning Agent from that Agent's quota and retention
-	// order; load each Agent's snapshot once.
+	// Status is derived per owner from that owner's quota and retention order;
+	// load each owner's snapshot once.
 	statuses := make(map[string]map[uuid.UUID]string)
 	for i := range mailboxes {
-		agentID := mailboxes[i].AgentID
-		byMailbox, loaded := statuses[agentID]
+		ownerID := mailboxes[i].OwnerAccountID
+		byMailbox, loaded := statuses[ownerID]
 		if !loaded {
-			_, owned, err := s.snapshot(ctx, agentID)
+			_, owned, err := s.snapshot(ctx, ownerID)
 			if err != nil {
 				return nil, err
 			}
@@ -549,7 +530,7 @@ func (s *Service) ListOrganizationMailboxes(ctx context.Context, rawOrgID string
 			for _, candidate := range owned {
 				byMailbox[candidate.ID] = candidate.Status
 			}
-			statuses[agentID] = byMailbox
+			statuses[ownerID] = byMailbox
 		}
 		if status, ok := byMailbox[mailboxes[i].ID]; ok {
 			mailboxes[i].Status = status
@@ -684,28 +665,24 @@ func (s *Service) GetOrganizationMessage(ctx context.Context, rawOrgID, rawMailb
 	return message, nil
 }
 
-// GetQuota returns the derived quota for the Agent.
-func (s *Service) GetQuota(ctx context.Context, agentID string) (Quota, error) {
-	agentID = strings.TrimSpace(agentID)
-	if !ValidAgentID(agentID) {
-		return Quota{}, invalidArgument("agent_id", "invalid agent id")
-	}
-	quota, _, err := s.snapshot(ctx, agentID)
+// GetQuota returns the derived quota for the subject's mailbox owner.
+func (s *Service) GetQuota(ctx context.Context, subjectID string) (Quota, error) {
+	quota, _, err := s.snapshot(ctx, subjectID)
 	if err != nil {
 		return Quota{}, err
 	}
 	return quota, nil
 }
 
-// resolveAgentMailbox resolves an optional mailbox id to a mailbox owned by
-// agentID. When rawMailboxID is empty it returns the primary mailbox. The
-// notFoundMessage is used for every failure so foreign mailbox ids cannot be
-// probed. When byID is true (message reads) malformed ids are also 404;
+// resolveOwnerMailbox resolves an optional mailbox id to a mailbox owned by the
+// resolved owner. When rawMailboxID is empty it returns the primary mailbox.
+// The notFoundMessage is used for every failure so foreign mailbox ids cannot
+// be probed. When byID is true (message reads) malformed ids are also 404;
 // otherwise (inbox listing) they are INVALID_ARGUMENT.
-func (s *Service) resolveAgentMailbox(ctx context.Context, agentID, rawMailboxID string, byID bool, notFoundMessage string) (Mailbox, error) {
+func (s *Service) resolveOwnerMailbox(ctx context.Context, ownerAccountID, rawMailboxID string, byID bool, notFoundMessage string) (Mailbox, error) {
 	rawMailboxID = strings.TrimSpace(rawMailboxID)
 	if rawMailboxID == "" {
-		mailbox, found, err := s.store.GetMailboxByAgent(ctx, agentID)
+		mailbox, found, err := s.store.GetMailboxByOwner(ctx, ownerAccountID)
 		if err != nil {
 			return Mailbox{}, fmt.Errorf("mailbox: load primary mailbox: %w", err)
 		}
@@ -721,7 +698,7 @@ func (s *Service) resolveAgentMailbox(ctx context.Context, agentID, rawMailboxID
 		}
 		return Mailbox{}, invalidArgument("mailbox_id", "invalid mailbox_id")
 	}
-	mailbox, found, err := s.store.GetMailboxByID(ctx, agentID, mailboxID)
+	mailbox, found, err := s.store.GetMailboxByOwnerAndID(ctx, ownerAccountID, mailboxID)
 	if err != nil {
 		return Mailbox{}, fmt.Errorf("mailbox: load mailbox: %w", err)
 	}
@@ -735,10 +712,10 @@ func (s *Service) resolveAgentMailbox(ctx context.Context, agentID, rawMailboxID
 // selected mailbox (default: primary). Cursors encode seq:<mail_seq> and are
 // bound to the selected mailbox: a cursor whose sequence does not belong to
 // that mailbox is INVALID_ARGUMENT.
-func (s *Service) ListInbox(ctx context.Context, agentID string, query InboxQuery) (InboxPage, error) {
-	agentID = strings.TrimSpace(agentID)
-	if !ValidAgentID(agentID) {
-		return InboxPage{}, invalidArgument("agent_id", "invalid agent id")
+func (s *Service) ListInbox(ctx context.Context, subjectID string, query InboxQuery) (InboxPage, error) {
+	owner, err := s.resolveOwner(ctx, subjectID)
+	if err != nil {
+		return InboxPage{}, err
 	}
 
 	limit := defaultInboxLimit
@@ -775,7 +752,7 @@ func (s *Service) ListInbox(ctx context.Context, agentID string, query InboxQuer
 	if strings.TrimSpace(query.MailboxID) != "" {
 		notFoundMessage = "mailbox not found"
 	}
-	mailbox, err := s.resolveAgentMailbox(ctx, agentID, query.MailboxID, false, notFoundMessage)
+	mailbox, err := s.resolveOwnerMailbox(ctx, owner.AccountID, query.MailboxID, false, notFoundMessage)
 	if err != nil {
 		return InboxPage{}, err
 	}
@@ -807,16 +784,16 @@ func (s *Service) ListInbox(ctx context.Context, agentID string, query InboxQuer
 // GetMessage reads one message belonging to the selected mailbox (default:
 // primary) and marks it read atomically. Unknown, malformed, foreign mailbox
 // and other-mailbox message ids all return the same NOT_FOUND error.
-func (s *Service) GetMessage(ctx context.Context, agentID, rawID, rawMailboxID string) (Message, error) {
-	agentID = strings.TrimSpace(agentID)
-	if !ValidAgentID(agentID) {
-		return Message{}, invalidArgument("agent_id", "invalid agent id")
+func (s *Service) GetMessage(ctx context.Context, subjectID, rawID, rawMailboxID string) (Message, error) {
+	owner, err := s.resolveOwner(ctx, subjectID)
+	if err != nil {
+		return Message{}, err
 	}
 	messageID, ok := ParseMessageID(rawID)
 	if !ok {
 		return Message{}, notFound("message not found")
 	}
-	mailbox, err := s.resolveAgentMailbox(ctx, agentID, rawMailboxID, true, "message not found")
+	mailbox, err := s.resolveOwnerMailbox(ctx, owner.AccountID, rawMailboxID, true, "message not found")
 	if err != nil {
 		return Message{}, err
 	}

@@ -28,7 +28,7 @@ func TestMailHTTPBackendOrganizationSharingEndpoints(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		record := recordedMailRequest{
 			method: r.Method, path: r.URL.Path, query: r.URL.RawQuery,
-			auth: r.Header.Get("Authorization"), agent: r.Header.Get("X-Agent-ID"),
+			auth: r.Header.Get("Authorization"), agent: r.Header.Get("X-Mail-Owner-ID"),
 		}
 		if r.Body != nil && r.Method != http.MethodGet && r.Method != http.MethodDelete {
 			_ = json.NewDecoder(r.Body).Decode(&record.body)

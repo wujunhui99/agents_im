@@ -63,13 +63,20 @@ func (s *Server) mailREST(requiredScope string, next mailRESTHandler) http.Handl
 			writeRESTError(w, err)
 			return
 		}
+		// The Agent mail REST API stays Agent-token-only: human mail tokens are
+		// accepted only on the mail-only MCP surface.
+		if session.IsHuman() {
+			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+			writeRESTError(w, apperror.Unauthenticated("token is not an agent token"))
+			return
+		}
 		if !session.HasScope(requiredScope) {
 			w.Header().Set("WWW-Authenticate", s.auth.ScopeChallenge([]string{requiredScope}))
 			writeRESTErrorCode(w, http.StatusForbidden, "insufficient_scope", "token does not grant "+requiredScope, "")
 			return
 		}
 		if s.limiter != nil {
-			if allowed, retryAfter := s.limiter.AllowWithRetry(session.AgentID, "rest:mail"); !allowed {
+			if allowed, retryAfter := s.limiter.AllowWithRetry(session.Subject(), "rest:mail"); !allowed {
 				seconds := int(math.Ceil(retryAfter.Seconds()))
 				if seconds < 1 {
 					seconds = 1

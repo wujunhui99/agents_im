@@ -1,7 +1,7 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { EMPTY_AGENT_COPY_KEY } from '../components/EmptyAgentState';
+import { EMPTY_MAILBOX_COPY_KEY } from '../components/EmptyMailboxState';
 import { translate } from '../i18n';
 import {
   installFetch,
@@ -15,7 +15,7 @@ import {
 import { MAIL_AUTH_STORAGE_KEY, readStoredSession } from './session';
 import { hasSsoHint, safeReturnOrigin, SSO_HINT_COOKIE } from './sso';
 
-const EMPTY_AGENT_COPY = translate('zh-CN', EMPTY_AGENT_COPY_KEY);
+const EMPTY_MAILBOX_COPY = translate('zh-CN', EMPTY_MAILBOX_COPY_KEY);
 
 const SHARED_USER = {
   user_id: 'usr_1',
@@ -50,12 +50,12 @@ describe('shared SSO session', () => {
     const fetchMock = installFetch(
       routes({
         'GET /c/auth/session': ok(SHARED_USER),
-        'GET /c/mailbox/agents': ok({ agents: [] }),
+        'GET /c/mailbox/summary': ok({ mailboxes: [], quota: null }),
       }),
     );
     renderAppAt('/');
 
-    expect(await screen.findByText(EMPTY_AGENT_COPY)).toBeInTheDocument();
+    expect(await screen.findByText(EMPTY_MAILBOX_COPY)).toBeInTheDocument();
     expect(readStoredSession(window.localStorage)?.token).toBe(TEST_SESSION.token);
     const sessionCall = fetchMock.mock.calls.find(([url]) => String(url) === '/c/auth/session');
     expect(sessionCall?.[1]?.headers).not.toHaveProperty('Authorization');
@@ -74,11 +74,11 @@ describe('shared SSO session', () => {
     installFetch(
       routes({
         'GET /c/auth/session': ok(SHARED_USER),
-        'GET /c/mailbox/agents': ok({ agents: [] }),
+        'GET /c/mailbox/summary': ok({ mailboxes: [], quota: null }),
       }),
     );
     renderAppAt('/');
-    expect(await screen.findByText(EMPTY_AGENT_COPY)).toBeInTheDocument();
+    expect(await screen.findByText(EMPTY_MAILBOX_COPY)).toBeInTheDocument();
 
     clearSsoHint();
     act(() => {
@@ -94,12 +94,12 @@ describe('shared SSO session', () => {
     seedSession();
     const fetchMock = installFetch(
       routes({
-        'GET /c/mailbox/agents': ok({ agents: [] }),
+        'GET /c/mailbox/summary': ok({ mailboxes: [], quota: null }),
         'POST /c/auth/logout': ok({ logged_out: true }),
       }),
     );
     renderAppAt('/');
-    expect(await screen.findByText(EMPTY_AGENT_COPY)).toBeInTheDocument();
+    expect(await screen.findByText(EMPTY_MAILBOX_COPY)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '退出登录' }));
 
@@ -119,12 +119,12 @@ describe('shared SSO session', () => {
     installFetch(
       routes({
         'GET /c/auth/session': ok({ ...SHARED_USER, token: 'new-shared-token' }),
-        'GET /c/mailbox/agents': ok({ agents: [] }),
+        'GET /c/mailbox/summary': ok({ mailboxes: [], quota: null }),
       }),
     );
     renderAppAt('/');
 
-    expect(await screen.findByText(EMPTY_AGENT_COPY)).toBeInTheDocument();
+    expect(await screen.findByText(EMPTY_MAILBOX_COPY)).toBeInTheDocument();
     await waitFor(() => {
       expect(readStoredSession(window.localStorage)?.token).toBe('new-shared-token');
     });

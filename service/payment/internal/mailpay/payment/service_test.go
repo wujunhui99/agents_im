@@ -451,6 +451,7 @@ func completedEvent(order Order, eventID string, amount int64) provider.WebhookE
 		DedupeKey:         order.Provider + ":" + eventType + ":" + eventID,
 		IdempotencyKey:    provider.IdempotencyKey(name, eventID),
 		OrderID:           order.ID,
+		OwnerAccountID:    order.OwnerAccountID,
 		AgentID:           order.AgentID,
 		Quantity:          order.Quantity,
 		ProviderOrderID:   "ORD_provider_1",
@@ -511,7 +512,7 @@ func TestCreateOrderComputesPriceAndCreatesProviderCheckout(t *testing.T) {
 				t.Fatalf("provider requests = %d", len(requests))
 			}
 			req := requests[0]
-			if req.OrderID != testOrderIDValue || req.AgentID != order.AgentID || req.BuyerAccountID != "hum_buyer_1" ||
+			if req.OrderID != testOrderIDValue || req.OwnerAccountID != order.OwnerAccountID || req.AgentID != order.AgentID || req.BuyerAccountID != "hum_buyer_1" ||
 				req.BuyerEmail != "buyer@example.test" || req.Quantity != quantity || req.AmountCents != expectedAmount ||
 				req.Currency != "USD" || req.SuccessURL != testSuccessBase+testOrderIDValue {
 				t.Fatalf("checkout request = %+v", req)
@@ -554,6 +555,10 @@ func TestCreateOrderValidationRejectsBadInputs(t *testing.T) {
 		{"empty buyer suffix", func(in *CreateOrderInput) { in.BuyerAccountID = "hum_" }, 400, "invalid_buyer_account_id", "buyer_account_id"},
 		{"bad agent prefix", func(in *CreateOrderInput) { in.AgentID = "human_1" }, 400, "invalid_agent_id", "agent_id"},
 		{"bad agent characters", func(in *CreateOrderInput) { in.AgentID = "agt_bad/id" }, 400, "invalid_agent_id", "agent_id"},
+		{"bad owner prefix", func(in *CreateOrderInput) { in.OwnerAccountID = "agt_1" }, 400, "invalid_owner_account_id", "owner_account_id"},
+		{"empty owner suffix", func(in *CreateOrderInput) { in.OwnerAccountID = "hum_" }, 400, "invalid_owner_account_id", "owner_account_id"},
+		{"bad owner characters", func(in *CreateOrderInput) { in.OwnerAccountID = "hum_bad/id" }, 400, "invalid_owner_account_id", "owner_account_id"},
+		{"missing owner and agent", func(in *CreateOrderInput) { in.AgentID = ""; in.OwnerAccountID = "" }, 400, "missing_owner_or_agent", "owner_account_id"},
 		{"bad email", func(in *CreateOrderInput) { in.BuyerEmail = "not-an-email" }, 400, "invalid_buyer_email", "buyer_email"},
 		{"email display name rejected", func(in *CreateOrderInput) { in.BuyerEmail = "Buyer <buyer@example.test>" }, 400, "invalid_buyer_email", "buyer_email"},
 		{"quantity below minimum", func(in *CreateOrderInput) { in.Quantity = 19 }, 400, "invalid_quantity", "quantity"},
@@ -584,6 +589,48 @@ func TestCreateOrderValidationRejectsBadInputs(t *testing.T) {
 	input.Provider = "waffo"
 	if _, err := env.svc.CreateOrder(context.Background(), input); err != nil {
 		t.Fatalf("empty buyer email must be allowed: %v", err)
+	}
+}
+
+func TestCreateOrderTargetsOwnerAndLegacyAgent(t *testing.T) {
+	cases := []struct {
+		name           string
+		ownerAccountID string
+		agentID        string
+	}{
+		{name: "owner only", ownerAccountID: "hum_owner_1", agentID: ""},
+		{name: "legacy agent only", ownerAccountID: "", agentID: "agt_agent_1"},
+		{name: "owner and legacy agent", ownerAccountID: "hum_owner_1", agentID: "agt_agent_1"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newTestEnv(t, []provider.Name{provider.NameWaffo}, nil)
+			order, err := env.svc.CreateOrder(context.Background(), CreateOrderInput{
+				BuyerAccountID: "hum_buyer_1",
+				OwnerAccountID: tc.ownerAccountID,
+				AgentID:        tc.agentID,
+				Quantity:       20,
+				Provider:       "waffo",
+			})
+			if err != nil {
+				t.Fatalf("CreateOrder: %v", err)
+			}
+			if order.OwnerAccountID != tc.ownerAccountID || order.AgentID != tc.agentID {
+				t.Fatalf("order target = owner %q agent %q, want owner %q agent %q",
+					order.OwnerAccountID, order.AgentID, tc.ownerAccountID, tc.agentID)
+			}
+			stored, ok := env.store.orderSnapshot(order.ID)
+			if !ok || stored.OwnerAccountID != tc.ownerAccountID || stored.AgentID != tc.agentID {
+				t.Fatalf("stored order = %+v, ok=%v", stored, ok)
+			}
+			requests := env.provider(t, provider.NameWaffo).requestsCopy()
+			if len(requests) != 1 {
+				t.Fatalf("provider requests = %d", len(requests))
+			}
+			if requests[0].OwnerAccountID != tc.ownerAccountID || requests[0].AgentID != tc.agentID {
+				t.Fatalf("checkout request = %+v", requests[0])
+			}
+		})
 	}
 }
 
@@ -795,6 +842,170 @@ func TestWebhookFullLifecycleIsIdempotent(t *testing.T) {
 	}
 	if record, ok := env.store.eventSnapshot(second.DedupeKey); !ok || record.status != EventProcessed {
 		t.Fatalf("second event record = %+v, ok=%v", record, ok)
+	}
+}
+
+func TestWebhookOwnerTargetingAndLegacyCompatibility(t *testing.T) {
+	t.Run("owner-only order grants to owner", func(t *testing.T) {
+		env := newTestEnv(t, []provider.Name{provider.NameWaffo}, nil)
+		order, err := env.svc.CreateOrder(context.Background(), CreateOrderInput{
+			BuyerAccountID: "hum_buyer_1", OwnerAccountID: "hum_owner_1", Quantity: 20, Provider: "waffo",
+		})
+		if err != nil {
+			t.Fatalf("CreateOrder: %v", err)
+		}
+		event := completedEvent(order, "evt_owner_1", 400)
+		if err := env.svc.HandleWebhook(context.Background(), event); err != nil {
+			t.Fatalf("HandleWebhook: %v", err)
+		}
+		calls := env.grants.callsCopy()
+		if len(calls) != 1 || calls[0].OwnerAccountID != "hum_owner_1" || calls[0].AgentID != "" {
+			t.Fatalf("grant calls = %+v", calls)
+		}
+		stored, _ := env.store.orderSnapshot(order.ID)
+		if stored.Status != StatusGranted {
+			t.Fatalf("stored order = %+v", stored)
+		}
+	})
+	t.Run("owner and legacy agent order prefers owner for grant", func(t *testing.T) {
+		env := newTestEnv(t, []provider.Name{provider.NameWaffo}, nil)
+		order, err := env.svc.CreateOrder(context.Background(), CreateOrderInput{
+			BuyerAccountID: "hum_buyer_1", OwnerAccountID: "hum_owner_1", AgentID: "agt_agent_1", Quantity: 20, Provider: "waffo",
+		})
+		if err != nil {
+			t.Fatalf("CreateOrder: %v", err)
+		}
+		event := completedEvent(order, "evt_owner_2", 400)
+		if err := env.svc.HandleWebhook(context.Background(), event); err != nil {
+			t.Fatalf("HandleWebhook: %v", err)
+		}
+		calls := env.grants.callsCopy()
+		if len(calls) != 1 || calls[0].OwnerAccountID != "hum_owner_1" || calls[0].AgentID != "" {
+			t.Fatalf("grant calls = %+v", calls)
+		}
+	})
+	t.Run("legacy agent-only order grants via agent", func(t *testing.T) {
+		env := newTestEnv(t, []provider.Name{provider.NameWaffo}, nil)
+		order := env.createOrder(t, 20, "waffo")
+		event := completedEvent(order, "evt_legacy_1", 400)
+		event.OwnerAccountID = ""
+		if err := env.svc.HandleWebhook(context.Background(), event); err != nil {
+			t.Fatalf("HandleWebhook: %v", err)
+		}
+		calls := env.grants.callsCopy()
+		if len(calls) != 1 || calls[0].OwnerAccountID != "" || calls[0].AgentID != "agt_agent_1" {
+			t.Fatalf("grant calls = %+v", calls)
+		}
+	})
+	t.Run("missing owner metadata is tolerated when order has owner", func(t *testing.T) {
+		env := newTestEnv(t, []provider.Name{provider.NameWaffo}, nil)
+		order, err := env.svc.CreateOrder(context.Background(), CreateOrderInput{
+			BuyerAccountID: "hum_buyer_1", OwnerAccountID: "hum_owner_1", Quantity: 20, Provider: "waffo",
+		})
+		if err != nil {
+			t.Fatalf("CreateOrder: %v", err)
+		}
+		event := completedEvent(order, "evt_owner_missing", 400)
+		event.OwnerAccountID = ""
+		if err := env.svc.HandleWebhook(context.Background(), event); err != nil {
+			t.Fatalf("HandleWebhook: %v", err)
+		}
+		calls := env.grants.callsCopy()
+		if len(calls) != 1 || calls[0].OwnerAccountID != "hum_owner_1" || calls[0].AgentID != "" {
+			t.Fatalf("grant calls = %+v", calls)
+		}
+	})
+	t.Run("owner metadata mismatch is rejected", func(t *testing.T) {
+		env := newTestEnv(t, []provider.Name{provider.NameWaffo}, nil)
+		order, err := env.svc.CreateOrder(context.Background(), CreateOrderInput{
+			BuyerAccountID: "hum_buyer_1", OwnerAccountID: "hum_owner_1", Quantity: 20, Provider: "waffo",
+		})
+		if err != nil {
+			t.Fatalf("CreateOrder: %v", err)
+		}
+		event := completedEvent(order, "evt_owner_mismatch", 400)
+		event.OwnerAccountID = "hum_owner_2"
+		expectAPIError(t, env.svc.HandleWebhook(context.Background(), event), 400, "metadata_mismatch")
+		if env.grants.callCount() != 0 {
+			t.Fatal("owner mismatch must not grant")
+		}
+		if stored, _ := env.store.orderSnapshot(order.ID); stored.Status != StatusPending {
+			t.Fatalf("order = %+v", stored)
+		}
+		record, _ := env.store.eventSnapshot(event.DedupeKey)
+		if record.status != EventFailed || record.lastError != "metadata_mismatch" {
+			t.Fatalf("event = %+v", record)
+		}
+	})
+	t.Run("agent metadata compared only when both sides have agent", func(t *testing.T) {
+		env := newTestEnv(t, []provider.Name{provider.NameWaffo}, nil)
+		order, err := env.svc.CreateOrder(context.Background(), CreateOrderInput{
+			BuyerAccountID: "hum_buyer_1", OwnerAccountID: "hum_owner_1", Quantity: 20, Provider: "waffo",
+		})
+		if err != nil {
+			t.Fatalf("CreateOrder: %v", err)
+		}
+		event := completedEvent(order, "evt_owner_agent_tolerated", 400)
+		event.AgentID = "agt_unrelated"
+		if err := env.svc.HandleWebhook(context.Background(), event); err != nil {
+			t.Fatalf("HandleWebhook: %v", err)
+		}
+	})
+	t.Run("both-present order rejects mismatched event agent", func(t *testing.T) {
+		env := newTestEnv(t, []provider.Name{provider.NameWaffo}, nil)
+		order, err := env.svc.CreateOrder(context.Background(), CreateOrderInput{
+			BuyerAccountID: "hum_buyer_1", OwnerAccountID: "hum_owner_1", AgentID: "agt_agent_1", Quantity: 20, Provider: "waffo",
+		})
+		if err != nil {
+			t.Fatalf("CreateOrder: %v", err)
+		}
+		event := completedEvent(order, "evt_both_agent_mismatch", 400)
+		event.AgentID = "agt_other"
+		expectAPIError(t, env.svc.HandleWebhook(context.Background(), event), 400, "metadata_mismatch")
+		if env.grants.callCount() != 0 {
+			t.Fatal("agent mismatch must not grant")
+		}
+	})
+}
+
+func TestWebhookOwnerGrantFailureRetriesWithOwnerPayload(t *testing.T) {
+	env := newTestEnv(t, []provider.Name{provider.NameWaffo}, nil)
+	order, err := env.svc.CreateOrder(context.Background(), CreateOrderInput{
+		BuyerAccountID: "hum_buyer_1", OwnerAccountID: "hum_owner_1", Quantity: 20, Provider: "waffo",
+	})
+	if err != nil {
+		t.Fatalf("CreateOrder: %v", err)
+	}
+	env.grants.failCount = 1
+	env.grants.failErr = errors.New("mailbox unavailable")
+	event := completedEvent(order, "evt_owner_retry", 400)
+	expectAPIError(t, env.svc.HandleWebhook(context.Background(), event), 503, "grant_failed")
+	stored, _ := env.store.orderSnapshot(order.ID)
+	if stored.Status != StatusPaid || stored.GrantedAt != nil {
+		t.Fatalf("order after grant failure = %+v", stored)
+	}
+	if err := env.svc.HandleWebhook(context.Background(), event); err != nil {
+		t.Fatalf("retry HandleWebhook: %v", err)
+	}
+	stored, _ = env.store.orderSnapshot(order.ID)
+	if stored.Status != StatusGranted {
+		t.Fatalf("order after retry = %+v", stored)
+	}
+	calls := env.grants.callsCopy()
+	if len(calls) != 2 {
+		t.Fatalf("grant calls = %d", len(calls))
+	}
+	for _, call := range calls {
+		if call.OwnerAccountID != "hum_owner_1" || call.AgentID != "" || call.IdempotencyKey != "waffo:evt_owner_retry" {
+			t.Fatalf("grant retry payload = %+v", call)
+		}
+	}
+	if calls[0].IdempotencyKey != calls[1].IdempotencyKey {
+		t.Fatalf("grant retries must reuse idempotency key: %+v", calls)
+	}
+	record, _ := env.store.eventSnapshot(event.DedupeKey)
+	if record.status != EventProcessed || record.attempts != 2 {
+		t.Fatalf("event after retry = %+v", record)
 	}
 }
 

@@ -8,11 +8,11 @@ import (
 
 type contextKey string
 
-const agentIDKey contextKey = "mailbox.agent_id"
+const ownerIDKey contextKey = "mailbox.owner_account_id"
 
-func agentIDFromContext(ctx context.Context) (string, bool) {
-	agentID, ok := ctx.Value(agentIDKey).(string)
-	return agentID, ok && agentID != ""
+func ownerIDFromContext(ctx context.Context) (string, bool) {
+	ownerID, ok := ctx.Value(ownerIDKey).(string)
+	return ownerID, ok && ownerID != ""
 }
 
 // secureEqualString compares fixed-size digests in constant time so the token

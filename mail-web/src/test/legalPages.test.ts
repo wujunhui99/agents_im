@@ -29,7 +29,7 @@ describe('public legal and pricing pages', () => {
       expect(html).toContain(
         '<meta name="viewport" content="width=device-width, initial-scale=1" />',
       );
-      expect(html).toContain('Last updated: 2026-12-31');
+      expect(html).toContain('Last updated: 2027-01-01');
       expect(html).toContain('mailto:support@agtim.io');
       expect(html).toContain('https://mail.agtim.io/');
       expect(html).toContain('href="/legal.css"');
@@ -59,7 +59,7 @@ describe('public legal and pricing pages', () => {
       '隐私政策',
       'Agent Mail 团队',
       'localStorage',
-      'Agent ID',
+      '账号标识',
       '邮箱地址',
       '@agtsi.xyz',
       '收发件人',
@@ -94,7 +94,7 @@ describe('public legal and pricing pages', () => {
     const required = [
       '服务条款',
       '3 个邮箱',
-      '每个 Agent 最多 1 个',
+      '邮箱归属于人类账号',
       '@agtsi.xyz',
       '每个免费后缀最多 1 个',
       '既有邮箱继续保留',
@@ -130,9 +130,9 @@ describe('public legal and pricing pages', () => {
     const html = readPublicPage('pricing.html');
     const required = [
       '每账号共 3 个免费邮箱',
-      '每个 Agent 最多 1 个',
       '@agtsi.xyz',
       '每个免费后缀',
+      '归属人类账号',
       '额外 $0.20 / 个 / 年',
       '最低 20 个 = $4.00 / 年',
       '一次性年付，不自动续费',

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -91,7 +92,7 @@ func (f *fakeStore) Ping(context.Context) error {
 func (f *fakeStore) sortedMailboxes(agentID string) []Mailbox {
 	result := make([]Mailbox, 0)
 	for _, mailbox := range f.mailboxes {
-		if mailbox.AgentID == agentID {
+		if mailbox.OwnerAccountID == agentID {
 			result = append(result, mailbox)
 		}
 	}
@@ -99,7 +100,7 @@ func (f *fakeStore) sortedMailboxes(agentID string) []Mailbox {
 	return result
 }
 
-func (f *fakeStore) GetMailboxByAgent(ctx context.Context, agentID string) (Mailbox, bool, error) {
+func (f *fakeStore) GetMailboxByOwner(ctx context.Context, agentID string) (Mailbox, bool, error) {
 	if f.getMailboxFn != nil {
 		return f.getMailboxFn(ctx, agentID)
 	}
@@ -107,14 +108,14 @@ func (f *fakeStore) GetMailboxByAgent(ctx context.Context, agentID string) (Mail
 		return Mailbox{}, false, f.getMailboxErr
 	}
 	for _, mailbox := range f.mailboxes {
-		if mailbox.AgentID == agentID && mailbox.IsPrimary {
+		if mailbox.OwnerAccountID == agentID && mailbox.IsPrimary {
 			return mailbox, true, nil
 		}
 	}
 	return Mailbox{}, false, nil
 }
 
-func (f *fakeStore) ListMailboxesByAgent(_ context.Context, agentID string) ([]Mailbox, error) {
+func (f *fakeStore) ListMailboxesByOwner(_ context.Context, agentID string) ([]Mailbox, error) {
 	f.listMailboxesCalls++
 	if f.listMailboxesErr != nil {
 		return nil, f.listMailboxesErr
@@ -122,9 +123,9 @@ func (f *fakeStore) ListMailboxesByAgent(_ context.Context, agentID string) ([]M
 	return f.sortedMailboxes(agentID), nil
 }
 
-func (f *fakeStore) GetMailboxByID(_ context.Context, agentID string, mailboxID uuid.UUID) (Mailbox, bool, error) {
+func (f *fakeStore) GetMailboxByOwnerAndID(_ context.Context, agentID string, mailboxID uuid.UUID) (Mailbox, bool, error) {
 	for _, mailbox := range f.mailboxes {
-		if mailbox.AgentID == agentID && mailbox.ID == mailboxID {
+		if mailbox.OwnerAccountID == agentID && mailbox.ID == mailboxID {
 			return mailbox, true, nil
 		}
 	}
@@ -156,7 +157,7 @@ func (f *fakeStore) GetMailboxByOrganizationAndID(_ context.Context, orgID strin
 
 func (f *fakeStore) SetMailboxOrganization(_ context.Context, agentID string, mailboxID uuid.UUID, orgID string) (Mailbox, bool, error) {
 	for i := range f.mailboxes {
-		if f.mailboxes[i].AgentID == agentID && f.mailboxes[i].ID == mailboxID {
+		if f.mailboxes[i].OwnerAccountID == agentID && f.mailboxes[i].ID == mailboxID {
 			f.mailboxes[i].OrgID = orgID
 			return f.mailboxes[i], true, nil
 		}
@@ -164,9 +165,9 @@ func (f *fakeStore) SetMailboxOrganization(_ context.Context, agentID string, ma
 	return Mailbox{}, false, nil
 }
 
-func (f *fakeStore) getMailboxByAgentAndAddress(agentID, address string) (Mailbox, bool) {
+func (f *fakeStore) getMailboxByOwnerAndAddress(agentID, address string) (Mailbox, bool) {
 	for _, mailbox := range f.mailboxes {
-		if mailbox.AgentID == agentID && mailbox.Address == address {
+		if mailbox.OwnerAccountID == agentID && mailbox.Address == address {
 			return mailbox, true
 		}
 	}
@@ -182,7 +183,7 @@ func (f *fakeStore) getMailboxByAddress(address string) (Mailbox, bool) {
 	return Mailbox{}, false
 }
 
-func (f *fakeStore) ClaimMailbox(_ context.Context, agentID string, legacyBaseQuantity, ownedBaseQuantity int, fn func(ctx context.Context, tx QuotaTx, subject QuotaSubject, ownerAccountID string) error) error {
+func (f *fakeStore) ClaimMailbox(_ context.Context, ownerAccountID string, defaultBaseQuantity int, fn func(ctx context.Context, tx QuotaTx, subject QuotaSubject) error) error {
 	f.claimCalls++
 	if f.claimErr != nil {
 		return f.claimErr
@@ -193,25 +194,20 @@ func (f *fakeStore) ClaimMailbox(_ context.Context, agentID string, legacyBaseQu
 	for key, value := range f.subjects {
 		savedSubjects[key] = value
 	}
-	subject, ok := f.subjects[agentID]
+	subject, ok := f.subjects[ownerAccountID]
 	if !ok {
-		baseQuantity := legacyBaseQuantity
-		ownerAccountID := f.owners[agentID]
-		if ownerAccountID != "" {
-			baseQuantity = ownedBaseQuantity
-		}
-		subject = QuotaSubject{AgentID: agentID, BaseQuantity: baseQuantity, CreatedAt: f.now, UpdatedAt: f.now}
-		f.subjects[agentID] = subject
+		subject = QuotaSubject{OwnerAccountID: ownerAccountID, BaseQuantity: defaultBaseQuantity, CreatedAt: f.now, UpdatedAt: f.now}
+		f.subjects[ownerAccountID] = subject
 	}
 	if f.claimHook != nil {
-		if err := f.claimHook(context.Background(), agentID, subject); err != nil {
+		if err := f.claimHook(context.Background(), ownerAccountID, subject); err != nil {
 			f.mailboxes = savedMailboxes
 			f.subjects = savedSubjects
 			return err
 		}
 	}
 	tx := &fakeQuotaTx{store: f}
-	err := fn(context.Background(), tx, subject, f.owners[agentID])
+	err := fn(context.Background(), tx, subject)
 	if err != nil {
 		f.mailboxes = savedMailboxes
 		f.subjects = savedSubjects
@@ -226,26 +222,15 @@ type fakeQuotaTx struct {
 	store *fakeStore
 }
 
-func (tx *fakeQuotaTx) ListMailboxesByAgent(_ context.Context, agentID string) ([]Mailbox, error) {
+func (tx *fakeQuotaTx) ListMailboxesByOwner(_ context.Context, ownerAccountID string) ([]Mailbox, error) {
 	if tx.store.listMailboxesErr != nil {
 		return nil, tx.store.listMailboxesErr
 	}
-	return tx.store.sortedMailboxes(agentID), nil
+	return tx.store.sortedMailboxes(ownerAccountID), nil
 }
 
-func (tx *fakeQuotaTx) ListMailboxesByOwner(_ context.Context, ownerAccountID string) ([]Mailbox, error) {
-	result := make([]Mailbox, 0)
-	for _, mailbox := range tx.store.mailboxes {
-		if tx.store.owners[mailbox.AgentID] == ownerAccountID && ownerAccountID != "" {
-			result = append(result, mailbox)
-		}
-	}
-	sortMailboxes(result)
-	return result, nil
-}
-
-func (tx *fakeQuotaTx) GetMailboxByAgentAndAddress(_ context.Context, agentID, address string) (Mailbox, bool, error) {
-	mailbox, ok := tx.store.getMailboxByAgentAndAddress(agentID, address)
+func (tx *fakeQuotaTx) GetMailboxByOwnerAndAddress(_ context.Context, ownerAccountID, address string) (Mailbox, bool, error) {
+	mailbox, ok := tx.store.getMailboxByOwnerAndAddress(ownerAccountID, address)
 	return mailbox, ok, nil
 }
 
@@ -265,8 +250,9 @@ func (tx *fakeQuotaTx) InsertMailbox(ctx context.Context, mailbox Mailbox) (Mail
 	return tx.store.insertMailbox(ctx, mailbox)
 }
 
-func (tx *fakeQuotaTx) LoadOwnerQuotaState(ctx context.Context, ownerAccountID string) (OwnerQuotaState, error) {
-	return tx.store.LoadOwnerQuotaState(ctx, ownerAccountID)
+func (tx *fakeQuotaTx) GetEffectivePlanSeats(_ context.Context, ownerAccountID string, now time.Time) (int, error) {
+	plan, ok := tx.store.ownerPlans[ownerAccountID]
+	return effectiveOwnerPlanSeats(plan, ok, now), nil
 }
 
 func (f *fakeStore) insertMailbox(_ context.Context, mailbox Mailbox) (Mailbox, bool, error) {
@@ -278,7 +264,7 @@ func (f *fakeStore) insertMailbox(_ context.Context, mailbox Mailbox) (Mailbox, 
 	}
 	if mailbox.IsPrimary {
 		for _, existing := range f.mailboxes {
-			if existing.AgentID == mailbox.AgentID && existing.IsPrimary {
+			if existing.OwnerAccountID == mailbox.OwnerAccountID && existing.IsPrimary {
 				return Mailbox{}, false, nil
 			}
 		}
@@ -302,27 +288,23 @@ func (f *fakeStore) GetQuotaSubject(_ context.Context, agentID string) (QuotaSub
 	return subject, ok, nil
 }
 
-func (f *fakeStore) EnsureQuotaSubject(_ context.Context, agentID string, legacyBaseQuantity, ownedBaseQuantity int) (QuotaSubject, error) {
+func (f *fakeStore) EnsureQuotaSubject(_ context.Context, ownerAccountID string, defaultBaseQuantity int) (QuotaSubject, error) {
 	f.ensureSubjectCalls++
 	if f.ensureSubjectErr != nil {
 		return QuotaSubject{}, f.ensureSubjectErr
 	}
-	if subject, ok := f.subjects[agentID]; ok {
+	if subject, ok := f.subjects[ownerAccountID]; ok {
 		return subject, nil
 	}
-	baseQuantity := legacyBaseQuantity
-	if f.owners[agentID] != "" {
-		baseQuantity = ownedBaseQuantity
-	}
-	subject := QuotaSubject{AgentID: agentID, BaseQuantity: baseQuantity, CreatedAt: f.now, UpdatedAt: f.now}
-	f.subjects[agentID] = subject
+	subject := QuotaSubject{OwnerAccountID: ownerAccountID, BaseQuantity: defaultBaseQuantity, CreatedAt: f.now, UpdatedAt: f.now}
+	f.subjects[ownerAccountID] = subject
 	return subject, nil
 }
 
 func (f *fakeStore) listGrants(agentID string) []QuotaGrant {
 	result := make([]QuotaGrant, 0)
 	for _, grant := range f.grants {
-		if grant.AgentID == agentID {
+		if grant.OwnerAccountID == agentID {
 			result = append(result, grant)
 		}
 	}
@@ -389,8 +371,18 @@ func (f *fakeStore) InsertQuotaGrant(_ context.Context, grant QuotaGrant) (Quota
 	return grant, true, nil
 }
 
-func (f *fakeStore) GetAgentOwner(_ context.Context, agentID string) (string, error) {
-	return f.owners[agentID], nil
+func (f *fakeStore) ResolveMailOwner(_ context.Context, subjectID string) (MailOwner, error) {
+	subjectID = strings.TrimSpace(subjectID)
+	if internal, ok := f.humans[subjectID]; ok {
+		return MailOwner{AccountID: internal, IsHuman: true}, nil
+	}
+	if owner, ok := f.owners[subjectID]; ok && owner != "" {
+		return MailOwner{AccountID: owner, IsHuman: true}, nil
+	}
+	if strings.HasPrefix(subjectID, "hum_") {
+		return MailOwner{AccountID: subjectID, IsHuman: true}, nil
+	}
+	return MailOwner{AccountID: subjectID, IsHuman: false}, nil
 }
 
 func (f *fakeStore) ResolveHumanAccountID(_ context.Context, publicID string) (string, bool, error) {
@@ -423,38 +415,9 @@ func (f *fakeStore) UpsertOwnerPlanEntitlement(_ context.Context, entitlement Ow
 	return entitlement, nil
 }
 
-func (f *fakeStore) LoadOwnerQuotaState(_ context.Context, ownerAccountID string) (OwnerQuotaState, error) {
-	state := OwnerQuotaState{
-		OwnerAccountID: ownerAccountID,
-		AgentIDs:       make([]string, 0),
-		Mailboxes:      make([]Mailbox, 0),
-		Subjects:       make(map[string]QuotaSubject),
-		Grants:         make(map[string][]QuotaGrant),
-	}
-	for agentID, ownerID := range f.owners {
-		if ownerID == ownerAccountID && ownerAccountID != "" {
-			state.AgentIDs = append(state.AgentIDs, agentID)
-		}
-	}
-	sort.Strings(state.AgentIDs)
-	for _, agentID := range state.AgentIDs {
-		if subject, ok := f.subjects[agentID]; ok {
-			state.Subjects[agentID] = subject
-		}
-		if grants := f.listGrants(agentID); len(grants) > 0 {
-			state.Grants[agentID] = grants
-		}
-	}
-	for _, mailbox := range f.mailboxes {
-		if f.owners[mailbox.AgentID] == ownerAccountID && ownerAccountID != "" {
-			state.Mailboxes = append(state.Mailboxes, mailbox)
-		}
-	}
-	if plan, ok := f.ownerPlans[ownerAccountID]; ok {
-		state.Plan = plan
-		state.HasPlan = true
-	}
-	return state, nil
+func (f *fakeStore) GetEffectivePlanSeats(_ context.Context, ownerAccountID string, now time.Time) (int, error) {
+	plan, ok := f.ownerPlans[ownerAccountID]
+	return effectiveOwnerPlanSeats(plan, ok, now), nil
 }
 
 func (f *fakeStore) MailboxesByAddresses(_ context.Context, addresses []string) (map[string]Mailbox, error) {
@@ -610,13 +573,13 @@ func (f *fakeStore) seedMailbox(agentID, prefix string) Mailbox {
 
 func (f *fakeStore) addMailbox(agentID, prefix, domain string, isPrimary bool, createdAt time.Time) Mailbox {
 	mailbox := Mailbox{
-		ID:        uuid.New(),
-		AgentID:   agentID,
-		Address:   prefix + "@" + domain,
-		Prefix:    prefix,
-		Domain:    domain,
-		IsPrimary: isPrimary,
-		CreatedAt: createdAt,
+		ID:             uuid.New(),
+		OwnerAccountID: agentID,
+		Address:        prefix + "@" + domain,
+		Prefix:         prefix,
+		Domain:         domain,
+		IsPrimary:      isPrimary,
+		CreatedAt:      createdAt,
 	}
 	f.mailboxes = append(f.mailboxes, mailbox)
 	return mailbox
@@ -624,10 +587,10 @@ func (f *fakeStore) addMailbox(agentID, prefix, domain string, isPrimary bool, c
 
 func (f *fakeStore) seedQuotaSubject(agentID string, baseQuantity int) {
 	f.subjects[agentID] = QuotaSubject{
-		AgentID:      agentID,
-		BaseQuantity: baseQuantity,
-		CreatedAt:    f.now,
-		UpdatedAt:    f.now,
+		OwnerAccountID: agentID,
+		BaseQuantity:   baseQuantity,
+		CreatedAt:      f.now,
+		UpdatedAt:      f.now,
 	}
 }
 
@@ -664,7 +627,7 @@ func (f *fakeStore) seedGrant(grant QuotaGrant) QuotaGrant {
 func (f *fakeStore) countMailboxes(agentID string) int {
 	count := 0
 	for _, mailbox := range f.mailboxes {
-		if mailbox.AgentID == agentID {
+		if mailbox.OwnerAccountID == agentID {
 			count++
 		}
 	}

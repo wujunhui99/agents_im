@@ -76,6 +76,47 @@ var DefaultAgentScopes = []string{
 	MailWrite,
 }
 
+// MailScopes is the closed scope set of the Agent Mail-only MCP surface
+// (https://mail.agtim.io/mcp). Human OAuth tokens are limited to this set.
+var MailScopes = []string{MailRead, MailWrite}
+
+// IsMailOnly reports whether raw is a non-empty space-delimited scope list whose
+// every entry is one of the mail scopes (mcp:mail.read / mcp:mail.write).
+// Unknown entries fail closed (the safety check must not be bypassed by an
+// unregistered scope).
+func IsMailOnly(raw string) bool {
+	fields := strings.Fields(raw)
+	if len(fields) == 0 {
+		return false
+	}
+	for _, field := range fields {
+		if field != MailRead && field != MailWrite {
+			return false
+		}
+	}
+	return true
+}
+
+// FilterMailOnly returns the mail read/write scopes present in raw in
+// first-seen order, de-duplicated. Non-mail and unregistered scopes are
+// dropped; an empty result means no mail scope can be granted.
+func FilterMailOnly(raw string) []string {
+	fields := strings.Fields(raw)
+	out := make([]string, 0, len(fields))
+	seen := make(map[string]struct{}, len(fields))
+	for _, field := range fields {
+		if field != MailRead && field != MailWrite {
+			continue
+		}
+		if _, dup := seen[field]; dup {
+			continue
+		}
+		seen[field] = struct{}{}
+		out = append(out, field)
+	}
+	return out
+}
+
 var registry = func() map[string]struct{} {
 	set := make(map[string]struct{}, len(All))
 	for _, value := range All {

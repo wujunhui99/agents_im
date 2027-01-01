@@ -12,7 +12,6 @@ import { createPortal } from 'react-dom';
 import { isAuthFailureError } from '../api/client';
 import type {
   ListMessagesParams,
-  MailAgent,
   MailApi,
   Mailbox,
   MailMessage,
@@ -36,15 +35,13 @@ type InboxDrawerProps = {
   mailbox: Mailbox;
   api: MailApi;
   onClose: () => void;
-} & (
-  | { agent: MailAgent; organizationId?: undefined }
-  | { organizationId: string; agent?: undefined }
-);
+  /** When present, read the shared mailbox read-only through the organization routes. */
+  organizationId?: string;
+};
 
-export function InboxDrawer({ agent, organizationId, mailbox, api, onClose }: InboxDrawerProps) {
+export function InboxDrawer({ organizationId, mailbox, api, onClose }: InboxDrawerProps) {
   const { t, locale } = useI18n();
   const shared = typeof organizationId === 'string' && organizationId !== '';
-  const agentID = agent?.agent_id ?? '';
   const [messages, setMessages] = useState<MailMessageSummary[]>([]);
   const [nextCursor, setNextCursor] = useState('');
   const [listState, setListState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -63,9 +60,9 @@ export function InboxDrawer({ agent, organizationId, mailbox, api, onClose }: In
       if (shared) {
         return api.listOrganizationMessages(organizationId, mailbox.id, params);
       }
-      return api.listMessages(agentID, mailbox.id, params);
+      return api.listMessages(mailbox.id, params);
     },
-    [api, agentID, mailbox.id, organizationId, shared],
+    [api, mailbox.id, organizationId, shared],
   );
 
   const loadFirstPage = useCallback(async () => {
@@ -160,9 +157,9 @@ export function InboxDrawer({ agent, organizationId, mailbox, api, onClose }: In
       const requestId = ++detailRequest.current;
       setDetail({ status: 'loading' });
       try {
-        const result = shared
-          ? await api.readOrganizationMessage(organizationId, mailbox.id, summary.id)
-          : await api.readMessage(agentID, mailbox.id, summary.id);
+    const result = shared
+      ? await api.readOrganizationMessage(organizationId, mailbox.id, summary.id)
+      : await api.readMessage(mailbox.id, summary.id);
         if (requestId !== detailRequest.current) {
           return;
         }
@@ -184,7 +181,7 @@ export function InboxDrawer({ agent, organizationId, mailbox, api, onClose }: In
         });
       }
     },
-    [api, agentID, locale, mailbox.id, organizationId, shared, t],
+    [api, locale, mailbox.id, organizationId, shared, t],
   );
 
   const backToList = () => {

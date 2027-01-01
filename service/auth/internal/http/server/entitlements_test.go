@@ -29,6 +29,9 @@ func cloneAgentEntitlement(ent *store.AgentOwnerEntitlement) *store.AgentOwnerEn
 
 func (f *fakeStore) EffectiveAgentLimit(_ context.Context, ownerAccountID string, freeQuota int, now time.Time) (int, error) {
 	f.mu.Lock()
+	f.effectiveAgentLimitCalls++
+	f.mu.Unlock()
+	f.mu.Lock()
 	defer f.mu.Unlock()
 	return store.EffectiveAgentQuota(freeQuota, f.entitlements[ownerAccountID], now), nil
 }

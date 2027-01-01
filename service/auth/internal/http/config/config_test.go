@@ -170,3 +170,36 @@ func TestSocialProviderRedirectValidation(t *testing.T) {
 		t.Fatal("relative Google RedirectURL must be rejected")
 	}
 }
+
+func TestMailOnlyResourceHostsDefaultEnvAndValidation(t *testing.T) {
+	t.Setenv("OAUTH_MAIL_ONLY_RESOURCE_HOSTS", "")
+	c := Config{DataSource: "postgres://test", IssuerURL: "https://issuer.example", ResourceURL: "https://mcp.example"}
+	c.TokenAuth.AccessSecret = "secret"
+	c = c.Normalize()
+	if len(c.MailOnlyResourceHosts) != 1 || c.MailOnlyResourceHosts[0] != "mail.agtim.io" {
+		t.Fatalf("default mail-only hosts = %v", c.MailOnlyResourceHosts)
+	}
+	if !c.MailOnlyHost("MAIL.AGTIM.IO:443") || !c.MailOnlyResource("https://mail.agtim.io/mcp") {
+		t.Fatal("default mail-only host must match mail.agtim.io")
+	}
+	if c.MailOnlyResource("https://agtim.io/mcp") || c.MailOnlyResource("https://mail.agtim.io.evil.example") {
+		t.Fatal("non-mail resource must not be treated as mail-only")
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("default mail-only host config rejected: %v", err)
+	}
+
+	t.Setenv("OAUTH_MAIL_ONLY_RESOURCE_HOSTS", "mail.example.test, mail2.example.test ")
+	c = c.Normalize()
+	if len(c.MailOnlyResourceHosts) != 2 || c.MailOnlyResourceHosts[0] != "mail.example.test" || c.MailOnlyResourceHosts[1] != "mail2.example.test" {
+		t.Fatalf("env mail-only hosts = %v", c.MailOnlyResourceHosts)
+	}
+	if c.MailOnlyHost("mail.agtim.io") || !c.MailOnlyHost("mail.example.test") {
+		t.Fatal("env override must replace the default mail-only hosts")
+	}
+
+	c.MailOnlyResourceHosts = []string{"https://mail.example.test"}
+	if err := c.Validate(); err == nil {
+		t.Fatal("mail-only resource host with scheme must be rejected")
+	}
+}

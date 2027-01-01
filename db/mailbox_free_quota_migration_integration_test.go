@@ -51,6 +51,21 @@ func TestMailboxFreeQuotaMigrationIntegration(t *testing.T) {
 		t.Fatalf("begin tx: %v", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	var legacyColumn bool
+	if err := tx.QueryRowContext(ctx, `
+select exists (
+  select 1 from information_schema.columns
+  where table_schema = 'mail' and table_name = 'quota_subjects' and column_name = 'agent_id'
+)`).Scan(&legacyColumn); err != nil {
+		t.Fatalf("check legacy quota column: %v", err)
+	}
+	if !legacyColumn {
+		// Migration 059 renamed the mailbox/quota ownership columns to
+		// owner_account_id (human-owned mail). Re-applying the historical 048
+		// SQL after that rename is not a valid operation; the migration file is
+		// immutable and remains covered by static contract tests.
+		t.Skip("schema is post-059 (owner_account_id); historical 048 re-apply not applicable")
+	}
 	apply := func(attempt string) {
 		t.Helper()
 		if _, err := tx.ExecContext(ctx, string(content)); err != nil {

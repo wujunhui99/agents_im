@@ -124,7 +124,7 @@ func (s *Server) guardToolCall(next http.Handler) http.Handler {
 			return
 		}
 
-		allowed, retryAfter := s.limiter.AllowWithRetry(session.AgentID, spec.Name)
+		allowed, retryAfter := s.limiter.AllowWithRetry(session.Subject(), spec.Name)
 		if !allowed {
 			seconds := int(math.Ceil(retryAfter.Seconds()))
 			if seconds < 1 {
@@ -191,7 +191,7 @@ func (s *Server) recordGuardRejection(ctx context.Context, spec toolSpec, sessio
 	auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	record := store.ToolCallRecord{
-		AccountID:  session.AgentID,
+		AccountID:  session.Subject(),
 		ClientID:   session.ClientID,
 		Tool:       spec.Name,
 		Scope:      spec.Scope,
@@ -202,6 +202,6 @@ func (s *Server) recordGuardRejection(ctx context.Context, spec toolSpec, sessio
 		TraceID:    traceID(ctx),
 	}
 	if err := s.audit.RecordToolCall(auditCtx, record); err != nil {
-		s.logger.Printf("mcp-gateway: audit tools/call %s for %s: %v", spec.Name, session.AgentID, err)
+		s.logger.Printf("mcp-gateway: audit tools/call %s for %s: %v", spec.Name, session.Subject(), err)
 	}
 }

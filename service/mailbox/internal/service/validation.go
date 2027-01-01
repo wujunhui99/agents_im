@@ -108,6 +108,27 @@ func ValidHumanAccountID(id string) bool {
 	return validPublicID(id, humanIDPrefix)
 }
 
+// ValidOwnerID accepts a public human/Agent id, an internal numeric account id,
+// or a legacy alias key. The store resolves it to the canonical owner account.
+func ValidOwnerID(id string) bool {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return false
+	}
+	if ValidAgentID(id) || ValidHumanAccountID(id) {
+		return true
+	}
+	if len(id) > 64 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		if id[i] < '0' || id[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // ValidOrganizationID reports whether id is a well-formed organization public
 // id (org_ + 22 base62). No organizations-owned table is consulted: the BFF
 // resolves the organization and verifies caller membership before calling this

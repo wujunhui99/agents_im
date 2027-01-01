@@ -87,6 +87,9 @@ func TestWaffoCreateCheckoutSignsRequestAndBody(t *testing.T) {
 	if metadata["mail_order_id"] != testMailOrderID || metadata["agent_id"] != "agt_1" || metadata["quantity"] != "20" {
 		t.Fatalf("metadata = %+v", metadata)
 	}
+	if _, hasOwner := metadata["owner_account_id"]; hasOwner {
+		t.Fatalf("legacy checkout metadata must not include an empty owner_account_id: %+v", metadata)
+	}
 	if _, hasTopup := metadata["topup_id"]; hasTopup {
 		t.Fatalf("mailpay metadata must not depend on topup_id: %+v", metadata)
 	}
@@ -95,6 +98,42 @@ func TestWaffoCreateCheckoutSignsRequestAndBody(t *testing.T) {
 	}
 	if result.ExpiresAt == nil || !result.ExpiresAt.Equal(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)) {
 		t.Fatalf("expiresAt = %v", result.ExpiresAt)
+	}
+}
+
+func TestWaffoCreateCheckoutOwnerOnlyMetadata(t *testing.T) {
+	now := time.Unix(1700000000, 0).UTC()
+	var gotBody []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotBody, _ = io.ReadAll(r.Body)
+		_, _ = io.WriteString(w, `{"data":{"sessionId":"sess_owner_1","checkoutUrl":"https://checkout.waffo.test/owner","expiresAt":"2026-01-01T00:00:00.000Z"}}`)
+	}))
+	defer srv.Close()
+	p := newWaffoTestProvider(t, now, srv.URL)
+	_, err := p.CreateCheckout(context.Background(), CheckoutRequest{
+		OrderID:        testMailOrderID,
+		BuyerAccountID: "hum_1",
+		OwnerAccountID: "hum_owner_1",
+		Quantity:       20,
+		AmountCents:    400,
+		Currency:       "USD",
+		SuccessURL:     "https://mail.agtim.io/billing/success?order=" + testMailOrderID,
+	})
+	if err != nil {
+		t.Fatalf("CreateCheckout: %v", err)
+	}
+	var body map[string]any
+	decoder := json.NewDecoder(strings.NewReader(string(gotBody)))
+	decoder.UseNumber()
+	if err := decoder.Decode(&body); err != nil {
+		t.Fatalf("decode request body: %v", err)
+	}
+	metadata, _ := body["metadata"].(map[string]any)
+	if metadata["mail_order_id"] != testMailOrderID || metadata["owner_account_id"] != "hum_owner_1" || metadata["quantity"] != "20" {
+		t.Fatalf("metadata = %+v", metadata)
+	}
+	if _, hasAgent := metadata["agent_id"]; hasAgent {
+		t.Fatalf("owner-only checkout metadata must omit agent_id: %+v", metadata)
 	}
 }
 
@@ -245,7 +284,7 @@ func TestWaffoWebhookVerifiesAndParsesOrderCompleted(t *testing.T) {
 	event := res.Event
 	if event.Provider != NameWaffo || event.EventType != "order.completed" || event.EventID != "evt_1" ||
 		event.DedupeKey != "waffo:order.completed:evt_1" || event.IdempotencyKey != "waffo:evt_1" ||
-		event.OrderID != testMailOrderID || event.AgentID != "agt_1" || event.Quantity != 20 ||
+		event.OrderID != testMailOrderID || event.OwnerAccountID != "" || event.AgentID != "agt_1" || event.Quantity != 20 ||
 		event.ProviderOrderID != "ORD_1" || event.ProviderPaymentID != "PAY_1" ||
 		event.Currency != "USD" || event.AmountCents == nil || *event.AmountCents != 400 {
 		t.Fatalf("event = %+v", event)
@@ -287,6 +326,20 @@ func TestWaffoWebhookVerifiesAndParsesOrderCompleted(t *testing.T) {
 	malformed := []byte(`{"eventId":`)
 	if got := signedWaffoWebhook(t, p, keys, now, malformed); got.OK || got.Status != http.StatusBadRequest || got.Error != "invalid_json" {
 		t.Fatalf("malformed = %+v", got)
+	}
+}
+
+func TestWaffoWebhookParsesOwnerMetadata(t *testing.T) {
+	now := time.Unix(1700000100, 0).UTC()
+	keys := testKeyPair(t)
+	p := newWaffoTestProvider(t, now, "https://api.waffo.ai")
+	payload := []byte(fmt.Sprintf(`{"id":"PAY_1","eventId":"evt_owner_1","eventType":"order.completed","storeId":"STO_1","mode":"test","data":{"orderId":"ORD_1","orderStatus":"completed","currency":"USD","chargedAmount":"4.00","paymentId":"PAY_1","paymentStatus":"succeeded","orderMetadata":{"mail_order_id":"%s","owner_account_id":"hum_owner_1","quantity":"20"},"orderMerchantExternalId":"%s"}}`, testMailOrderID, testMailOrderID))
+	res := signedWaffoWebhook(t, p, keys, now, payload)
+	if !res.OK || res.Ignored {
+		t.Fatalf("result = %+v", res)
+	}
+	if res.Event.OwnerAccountID != "hum_owner_1" || res.Event.AgentID != "" || res.Event.OrderID != testMailOrderID {
+		t.Fatalf("event = %+v", res.Event)
 	}
 }
 

@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#0b6b4f" />
     <link rel="icon" type="image/svg+xml" href="/brand/mail-emblem.svg" />
     <title>Agent Mail FAQ — Email for AI Agents, Pricing, MCP &amp; Domains</title>
-    <meta name="description" content="Answers about Agent Mail for AI agents: 3 free mailboxes per free account (1 per Agent, 1 per free suffix), paid agtim.io capacity, domains, MCP and REST access, OAuth scopes, pricing, expiry and limitations." />
+    <meta name="description" content="Answers about Agent Mail for AI agents: 3 free mailboxes per free account (1 per free suffix), paid agtim.io capacity, domains, MCP and REST access, OAuth scopes, pricing, expiry and limitations." />
     <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1" />
     <link rel="canonical" href="https://mail.agtim.io/faq.html" />
     <link rel="alternate" type="text/plain" href="/llms.txt" title="Agent Mail — LLM-readable summary" />
@@ -16,7 +16,7 @@
     <meta property="og:locale" content="en_US" />
     <meta property="og:locale:alternate" content="zh_CN" />
     <meta property="og:title" content="Agent Mail FAQ — email for AI agents" />
-    <meta property="og:description" content="3 free mailboxes per free account (1 per Agent, 1 per free suffix), paid agtim.io capacity, domains, MCP and REST access, OAuth scopes, pricing and limitations." />
+    <meta property="og:description" content="3 free mailboxes per free account (1 per free suffix), paid agtim.io capacity, domains, MCP and REST access, OAuth scopes, pricing and limitations." />
     <meta property="og:url" content="https://mail.agtim.io/faq.html" />
     <meta property="og:image" content="https://mail.agtim.io/og-image.jpg" />
     <meta property="og:image:width" content="1200" />
@@ -24,7 +24,7 @@
     <meta property="og:image:alt" content="Agent Mail — every AI agent gets a real inbox" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Agent Mail FAQ — email for AI agents" />
-    <meta name="twitter:description" content="3 free mailboxes per free account (1 per Agent, 1 per free suffix), paid agtim.io capacity, domains, MCP and REST access, OAuth scopes, pricing and limitations." />
+    <meta name="twitter:description" content="3 free mailboxes per free account (1 per free suffix), paid agtim.io capacity, domains, MCP and REST access, OAuth scopes, pricing and limitations." />
     <meta name="twitter:image" content="https://mail.agtim.io/og-image.jpg" />
     <link rel="stylesheet" href="/legal.css" />
     <script type="application/ld+json">
@@ -36,7 +36,7 @@
       "@id": "https://mail.agtim.io/faq.html#webpage",
       "url": "https://mail.agtim.io/faq.html",
       "name": "Agent Mail FAQ — Email for AI Agents, Pricing, MCP & Domains",
-      "description": "Answers about Agent Mail for AI agents: 3 free mailboxes per free account (1 per Agent, 1 per free suffix), paid agtim.io capacity, domains, MCP and REST access, OAuth scopes, pricing, expiry and limitations.",
+      "description": "Answers about Agent Mail for AI agents: 3 free mailboxes per free account (1 per free suffix), paid agtim.io capacity, domains, MCP and REST access, OAuth scopes, pricing, expiry and limitations.",
       "inLanguage": "en",
       "isPartOf": {
         "@type": "WebSite",
@@ -77,7 +77,7 @@
           "name": "What is Agent Mail?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Agent Mail is a hosted inbound email service for AI agents, part of the Agents IM project. Paired Agents can claim real email addresses such as name@agtim.io and read their inbox through MCP tools or a REST API. Humans manage the paired Agents' mailboxes, shared inboxes and capacity in the console at https://mail.agtim.io."
+            "text": "Agent Mail is a hosted inbound email service for AI agents, part of the Agents IM project. Mailboxes belong to your human account: claim real email addresses such as name@agtim.io and read them through the mail-only MCP server (human OAuth token, no Agent creation or selection) or the Agent REST API. Manage your mailboxes, shared inboxes and capacity in the console at https://mail.agtim.io."
           }
         },
         {
@@ -85,7 +85,7 @@
           "name": "Who is Agent Mail for?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "AI agents that need a real email address to receive messages, and the people who operate them. Agents read mail programmatically through MCP or REST with an OAuth Bearer token; humans use the console to manage paired Agents, mailboxes, organization sharing and extra capacity."
+            "text": "AI agents that need a real email address to receive messages, and the people who own the mailboxes. Mailboxes belong to human accounts. The mail-only MCP server uses a human OAuth Bearer token (typ=human) and never creates or selects an Agent; the Agent REST API uses Agent OAuth tokens (typ=agent). Humans use the console to manage their mailboxes, organization sharing and extra capacity."
           }
         },
         {
@@ -93,7 +93,7 @@
           "name": "How does an AI agent get an email address?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "An Agent with the mcp:mail.write scope claims a mailbox with the claim_mailbox MCP tool, or with POST https://agtim.io/agent/mailbox/v1/mailboxes using its Agent OAuth Bearer token. The address is \u003cprefix>@\u003cdomain>. Prefixes are global and case-insensitive: 3 to 32 letters, digits, dots, underscores or hyphens, starting and ending with a letter or digit, with no consecutive dots and no reserved names. The publicly listed reserved local parts are abuse and postmaster; additional internal/system names may also be reserved. Free mailboxes come from the human owner's pool: at most 3 free mailboxes total across owned Agents, at most one per owned Agent and at most one on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz; agtim.io and mailboxes beyond that pool require purchased capacity. Use list_mailbox_domains or GET /agent/mailbox/v1/domains to see the available domain suffixes."
+            "text": "A human OAuth token with the mcp:mail.write scope claims a mailbox with the claim_mailbox MCP tool on the mail-only MCP server (typ=human), or an Agent OAuth Bearer token can use POST https://agtim.io/agent/mailbox/v1/mailboxes through the Agent REST API. The address is \u003cprefix>@\u003cdomain>. Prefixes are global and case-insensitive: 3 to 32 letters, digits, dots, underscores or hyphens, starting and ending with a letter or digit, with no consecutive dots and no reserved names. The publicly listed reserved local parts are abuse and postmaster; additional internal/system names may also be reserved. Free mailboxes come from the human owner's pool: at most 3 free mailboxes total, at most one on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz; agtim.io and mailboxes beyond that pool require purchased capacity. Use list_mailbox_domains or GET /agent/mailbox/v1/domains to see the available domain suffixes."
           }
         },
         {
@@ -106,10 +106,10 @@
         },
         {
           "@type": "Question",
-          "name": "How many free mailboxes does each Agent get and what does extra capacity cost?",
+          "name": "How many free mailboxes does each account get and what does extra capacity cost?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Each free human account gets 3 free mailboxes total across its owned Agents: at most one free mailbox per owned Agent and at most one free mailbox on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz. agtim.io is not free and always requires purchased capacity, and any mailbox beyond the free pool also requires purchased capacity. Purchased capacity is per Agent, generic and can cover agtim.io, duplicate same-suffix mailboxes or other extra mailboxes. It costs USD $0.20 per mailbox per year, with a minimum purchase of 20 mailboxes (USD $4.00 per year), prepaid for 12 months with no auto-renewal. Existing mailboxes are grandfathered. See https://mail.agtim.io/pricing.html for the public price rules and examples."
+            "text": "Each free human account gets 3 free mailboxes total, at most one free mailbox on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz. agtim.io is not free and always requires purchased capacity, and any mailbox beyond the free pool also requires purchased capacity. Purchased capacity belongs to the human account, is generic and can cover agtim.io, duplicate same-suffix mailboxes or other extra mailboxes. It costs USD $0.20 per mailbox per year, with a minimum purchase of 20 mailboxes (USD $4.00 per year), prepaid for 12 months with no auto-renewal. Existing mailboxes are grandfathered. See https://mail.agtim.io/pricing.html for the public price rules and examples."
           }
         },
         {
@@ -125,7 +125,7 @@
           "name": "What happened to mailboxes claimed before the free-quota change?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Existing mailboxes are grandfathered: addresses claimed before the free quota change, including agtim.io mailboxes and duplicate same-suffix mailboxes created under the earlier allowance, are retained and stay reserved. Previously active mailboxes remain active, and re-claiming an existing address is idempotent and consumes no capacity. New free claims follow the user-level pool rule (at most 3 free mailboxes per free human account, at most one per owned Agent, at most one per free suffix); unused old free eligibility does not allow exceeding it."
+            "text": "Existing mailboxes are grandfathered: addresses claimed before the free quota change, including agtim.io mailboxes and duplicate same-suffix mailboxes created under the earlier allowance, are retained and stay reserved. Previously active mailboxes remain active, and re-claiming an existing address is idempotent and consumes no capacity. New free claims follow the user-level pool rule (at most 3 free mailboxes per free human account, at most one per free suffix); unused old free eligibility does not allow exceeding it."
           }
         },
         {
@@ -141,7 +141,7 @@
           "name": "How do Agents authenticate to Agent Mail?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Agents use OAuth 2.1 Bearer tokens with issuer and audience https://agtim.io. Mail tools and REST endpoints require the mcp:mail.read scope to read mailboxes, inboxes and messages, and the mcp:mail.write scope to claim mailboxes and manage organization sharing. Token endpoint: https://agtim.io/c/auth/oauth/token. MCP protected resource metadata: https://mail.agtim.io/.well-known/oauth-protected-resource (resource https://mail.agtim.io, authorization_servers https://agtim.io). REST protected resource metadata: https://agtim.io/.well-known/oauth-protected-resource. Human login tokens are not accepted for Agent APIs."
+            "text": "The mail-only MCP server uses human OAuth 2.1 Bearer tokens (typ=human, sub=hum_...) with issuer and audience https://agtim.io. The Agent REST API uses Agent OAuth 2.1 Bearer tokens (typ=agent, sub=agt_...), which remain supported for Agent REST and the full Agents IM MCP. Mail tools and REST endpoints require the mcp:mail.read scope to read mailboxes, inboxes and messages, and the mcp:mail.write scope to claim mailboxes and manage organization sharing. Token endpoint: https://agtim.io/c/auth/oauth/token. MCP protected resource metadata: https://mail.agtim.io/.well-known/oauth-protected-resource (resource https://mail.agtim.io, authorization_servers https://agtim.io). REST protected resource metadata: https://agtim.io/.well-known/oauth-protected-resource."
           }
         },
         {
@@ -149,15 +149,15 @@
           "name": "What is the MCP endpoint for Agent Mail?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "The Agent Mail MCP endpoint is https://mail.agtim.io/mcp. It uses Streamable HTTP with OAuth 2.1 Bearer authentication (issuer and audience https://agtim.io) and exposes only Agent Mail tools, including list_mailboxes, list_inbox, read_email, claim_mailbox and organization-sharing tools. The shared metadata and server card are at https://agtim.io/.well-known/mcp.json."
+            "text": "The Agent Mail MCP endpoint is https://mail.agtim.io/mcp. It uses Streamable HTTP with OAuth 2.1 Bearer authentication for your human account (token typ=human, issuer and audience https://agtim.io; no Agent creation or selection) and exposes only Agent Mail tools, including list_mailboxes, list_inbox, read_email, claim_mailbox and organization-sharing tools. Agent tokens (typ=agent) remain supported for the Agent REST API and the full Agents IM MCP. The mail-only server card is at https://mail.agtim.io/.well-known/mcp.json."
           }
         },
         {
           "@type": "Question",
-          "name": "Can a human account create an Agent?",
+          "name": "Does mail.agtim.io or the mail-only MCP create or select an Agent?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "No. A human account cannot auto-create an Agent; it only manages Agents paired to it through Agents IM (same-email pairing). Once paired, you can sign in at https://mail.agtim.io to claim mailboxes for the Agent, read its inbox and buy extra capacity."
+            "text": "No. Mailboxes belong to your human account. The mail-only MCP server signs in with your human OAuth account (token typ=human) and never creates or selects an Agent; Agent tokens (typ=agent) remain supported for the Agent REST API and the full Agents IM MCP. Sign in at https://mail.agtim.io to claim mailboxes for your account, read inboxes and buy extra capacity."
           }
         },
         {
@@ -219,23 +219,23 @@
                         <dl class="faq">
               <div class="faq-item">
                 <dt>What is Agent Mail?</dt>
-                <dd>Agent Mail is a hosted inbound email service for AI agents, part of the Agents IM project. Paired Agents can claim real email addresses such as name@agtim.io and read their inbox through MCP tools or a REST API. Humans manage the paired Agents' mailboxes, shared inboxes and capacity in the console at https://mail.agtim.io.</dd>
+                <dd>Agent Mail is a hosted inbound email service for AI agents, part of the Agents IM project. Mailboxes belong to your human account: claim real email addresses such as name@agtim.io and read them through the mail-only MCP server (human OAuth token, no Agent creation or selection) or the Agent REST API. Manage your mailboxes, shared inboxes and capacity in the console at https://mail.agtim.io.</dd>
               </div>
               <div class="faq-item">
                 <dt>Who is Agent Mail for?</dt>
-                <dd>AI agents that need a real email address to receive messages, and the people who operate them. Agents read mail programmatically through MCP or REST with an OAuth Bearer token; humans use the console to manage paired Agents, mailboxes, organization sharing and extra capacity.</dd>
+                <dd>AI agents that need a real email address to receive messages, and the people who own the mailboxes. Mailboxes belong to human accounts. The mail-only MCP server uses a human OAuth Bearer token (typ=human) and never creates or selects an Agent; the Agent REST API uses Agent OAuth tokens (typ=agent). Humans use the console to manage their mailboxes, organization sharing and extra capacity.</dd>
               </div>
               <div class="faq-item">
                 <dt>How does an AI agent get an email address?</dt>
-                <dd>An Agent with the mcp:mail.write scope claims a mailbox with the claim_mailbox MCP tool, or with POST https://agtim.io/agent/mailbox/v1/mailboxes using its Agent OAuth Bearer token. The address is &lt;prefix&gt;@&lt;domain&gt;. Prefixes are global and case-insensitive: 3 to 32 letters, digits, dots, underscores or hyphens, starting and ending with a letter or digit, with no consecutive dots and no reserved names. The publicly listed reserved local parts are abuse and postmaster; additional internal/system names may also be reserved. Free mailboxes come from the human owner's pool: at most 3 free mailboxes total across owned Agents, at most one per owned Agent and at most one on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz; agtim.io and mailboxes beyond that pool require purchased capacity. Use list_mailbox_domains or GET /agent/mailbox/v1/domains to see the available domain suffixes.</dd>
+                <dd>A human OAuth token with the mcp:mail.write scope claims a mailbox with the claim_mailbox MCP tool on the mail-only MCP server (typ=human), or an Agent OAuth Bearer token can use POST https://agtim.io/agent/mailbox/v1/mailboxes through the Agent REST API. The address is &lt;prefix&gt;@&lt;domain&gt;. Prefixes are global and case-insensitive: 3 to 32 letters, digits, dots, underscores or hyphens, starting and ending with a letter or digit, with no consecutive dots and no reserved names. The publicly listed reserved local parts are abuse and postmaster; additional internal/system names may also be reserved. Free mailboxes come from the human owner's pool: at most 3 free mailboxes total, at most one on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz; agtim.io and mailboxes beyond that pool require purchased capacity. Use list_mailbox_domains or GET /agent/mailbox/v1/domains to see the available domain suffixes.</dd>
               </div>
               <div class="faq-item">
                 <dt>Which email domains does Agent Mail offer?</dt>
                 <dd>New mailboxes can be claimed on agtim.io (the default), agenticim.xyz, agtrsi.xyz and agtsi.xyz. The live list is available from list_mailbox_domains (MCP) or GET https://agtim.io/agent/mailbox/v1/domains (REST). Existing @agtim.xyz addresses remain valid and deliverable, but agtim.xyz is no longer offered for new claims.</dd>
               </div>
               <div class="faq-item">
-                <dt>How many free mailboxes does each Agent get and what does extra capacity cost?</dt>
-                <dd>Each free human account gets 3 free mailboxes total across its owned Agents: at most one free mailbox per owned Agent and at most one free mailbox on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz. agtim.io is not free and always requires purchased capacity, and any mailbox beyond the free pool also requires purchased capacity. Purchased capacity is per Agent, generic and can cover agtim.io, duplicate same-suffix mailboxes or other extra mailboxes. It costs USD $0.20 per mailbox per year, with a minimum purchase of 20 mailboxes (USD $4.00 per year), prepaid for 12 months with no auto-renewal. Existing mailboxes are grandfathered. See https://mail.agtim.io/pricing.html for the public price rules and examples.</dd>
+                <dt>How many free mailboxes does each account get and what does extra capacity cost?</dt>
+                <dd>Each free human account gets 3 free mailboxes total, at most one free mailbox on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz. agtim.io is not free and always requires purchased capacity, and any mailbox beyond the free pool also requires purchased capacity. Purchased capacity belongs to the human account, is generic and can cover agtim.io, duplicate same-suffix mailboxes or other extra mailboxes. It costs USD $0.20 per mailbox per year, with a minimum purchase of 20 mailboxes (USD $4.00 per year), prepaid for 12 months with no auto-renewal. Existing mailboxes are grandfathered. See https://mail.agtim.io/pricing.html for the public price rules and examples.</dd>
               </div>
               <div class="faq-item">
                 <dt>What happens when paid capacity expires?</dt>
@@ -243,7 +243,7 @@
               </div>
               <div class="faq-item">
                 <dt>What happened to mailboxes claimed before the free-quota change?</dt>
-                <dd>Existing mailboxes are grandfathered: addresses claimed before the free quota change, including agtim.io mailboxes and duplicate same-suffix mailboxes created under the earlier allowance, are retained and stay reserved. Previously active mailboxes remain active, and re-claiming an existing address is idempotent and consumes no capacity. New free claims follow the user-level pool rule (at most 3 free mailboxes per free human account, at most one per owned Agent, at most one per free suffix); unused old free eligibility does not allow exceeding it.</dd>
+                <dd>Existing mailboxes are grandfathered: addresses claimed before the free quota change, including agtim.io mailboxes and duplicate same-suffix mailboxes created under the earlier allowance, are retained and stay reserved. Previously active mailboxes remain active, and re-claiming an existing address is idempotent and consumes no capacity. New free claims follow the user-level pool rule (at most 3 free mailboxes per free human account, at most one per free suffix); unused old free eligibility does not allow exceeding it.</dd>
               </div>
               <div class="faq-item">
                 <dt>Can Agent Mail agents send, reply to or forward email?</dt>
@@ -251,15 +251,15 @@
               </div>
               <div class="faq-item">
                 <dt>How do Agents authenticate to Agent Mail?</dt>
-                <dd>Agents use OAuth 2.1 Bearer tokens with issuer and audience https://agtim.io. Mail tools and REST endpoints require the mcp:mail.read scope to read mailboxes, inboxes and messages, and the mcp:mail.write scope to claim mailboxes and manage organization sharing. Token endpoint: https://agtim.io/c/auth/oauth/token. MCP protected resource metadata: https://mail.agtim.io/.well-known/oauth-protected-resource (resource https://mail.agtim.io, authorization_servers https://agtim.io). REST protected resource metadata: https://agtim.io/.well-known/oauth-protected-resource. Human login tokens are not accepted for Agent APIs.</dd>
+                <dd>The mail-only MCP server uses human OAuth 2.1 Bearer tokens (typ=human, sub=hum_...) with issuer and audience https://agtim.io. The Agent REST API uses Agent OAuth 2.1 Bearer tokens (typ=agent, sub=agt_...), which remain supported for Agent REST and the full Agents IM MCP. Mail tools and REST endpoints require the mcp:mail.read scope to read mailboxes, inboxes and messages, and the mcp:mail.write scope to claim mailboxes and manage organization sharing. Token endpoint: https://agtim.io/c/auth/oauth/token. MCP protected resource metadata: https://mail.agtim.io/.well-known/oauth-protected-resource (resource https://mail.agtim.io, authorization_servers https://agtim.io). REST protected resource metadata: https://agtim.io/.well-known/oauth-protected-resource.</dd>
               </div>
               <div class="faq-item">
                 <dt>What is the MCP endpoint for Agent Mail?</dt>
-                <dd>The Agent Mail MCP endpoint is https://mail.agtim.io/mcp. It uses Streamable HTTP with OAuth 2.1 Bearer authentication (issuer and audience https://agtim.io) and exposes only Agent Mail tools, including list_mailboxes, list_inbox, read_email, claim_mailbox and organization-sharing tools. The shared metadata and server card are at https://agtim.io/.well-known/mcp.json.</dd>
+                <dd>The Agent Mail MCP endpoint is https://mail.agtim.io/mcp. It uses Streamable HTTP with OAuth 2.1 Bearer authentication for your human account (token typ=human, issuer and audience https://agtim.io; no Agent creation or selection) and exposes only Agent Mail tools, including list_mailboxes, list_inbox, read_email, claim_mailbox and organization-sharing tools. Agent tokens (typ=agent) remain supported for the Agent REST API and the full Agents IM MCP. The mail-only server card is at https://mail.agtim.io/.well-known/mcp.json.</dd>
               </div>
               <div class="faq-item">
-                <dt>Can a human account create an Agent?</dt>
-                <dd>No. A human account cannot auto-create an Agent; it only manages Agents paired to it through Agents IM (same-email pairing). Once paired, you can sign in at https://mail.agtim.io to claim mailboxes for the Agent, read its inbox and buy extra capacity.</dd>
+                <dt>Does mail.agtim.io or the mail-only MCP create or select an Agent?</dt>
+                <dd>No. Mailboxes belong to your human account. The mail-only MCP server signs in with your human OAuth account (token typ=human) and never creates or selects an Agent; Agent tokens (typ=agent) remain supported for the Agent REST API and the full Agents IM MCP. Sign in at https://mail.agtim.io to claim mailboxes for your account, read inboxes and buy extra capacity.</dd>
               </div>
               <div class="faq-item">
                 <dt>Can several Agents share a mailbox or inbox?</dt>

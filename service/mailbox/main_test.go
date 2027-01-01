@@ -23,7 +23,7 @@ func TestNewRootHandlerDispatchesMailboxBFFAndInternalAPI(t *testing.T) {
 	}{
 		{"/c/mailbox", http.StatusCreated, "bff:/c/mailbox"},
 		{"/c/mailbox/plans", http.StatusCreated, "bff:/c/mailbox/plans"},
-		{"/c/mailbox/agents/agt_agent/mailboxes/mbx_1/messages", http.StatusCreated, "bff:/c/mailbox/agents/agt_agent/mailboxes/mbx_1/messages"},
+		{"/c/mailbox/mailboxes/mbx_1/messages", http.StatusCreated, "bff:/c/mailbox/mailboxes/mbx_1/messages"},
 		{"/c/mailboxx/plans", http.StatusAccepted, "internal:/c/mailboxx/plans"},
 		{"/healthz", http.StatusAccepted, "internal:/healthz"},
 		{"/readyz", http.StatusAccepted, "internal:/readyz"},

@@ -34,6 +34,7 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 type orderJSON struct {
 	ID             string  `json:"id"`
 	BuyerAccountID string  `json:"buyer_account_id"`
+	OwnerAccountID string  `json:"owner_account_id"`
 	AgentID        string  `json:"agent_id"`
 	Quantity       int     `json:"quantity"`
 	UnitPriceUSD   string  `json:"unit_price_usd"`
@@ -57,6 +58,7 @@ func orderView(order payment.Order) orderJSON {
 	return orderJSON{
 		ID:             order.ID,
 		BuyerAccountID: order.BuyerAccountID,
+		OwnerAccountID: order.OwnerAccountID,
 		AgentID:        order.AgentID,
 		Quantity:       order.Quantity,
 		UnitPriceUSD:   formatCents(order.UnitPriceCents),

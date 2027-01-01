@@ -9,7 +9,7 @@ const MCP_ENDPOINT = 'https://mail.agtim.io/mcp';
 const API_ENDPOINT = 'https://agtim.io/agent/mailbox/v1';
 
 export const MAIL_MCP_INSTALL_PROMPT =
-  'For agents: connect to the Agent Mail MCP server at https://mail.agtim.io/mcp (Streamable HTTP, OAuth 2.1; mail-only, inbound email). Setup guide: https://mail.agtim.io/mcp-email.md. Docs index: https://mail.agtim.io/llms.txt. After connecting, call tools/list to verify the Agent Mail tools.';
+  'For agents: connect to the Agent Mail MCP server at https://mail.agtim.io/mcp (Streamable HTTP, OAuth 2.1; mail-only, inbound email). Authorize with the human agtim.io account; no Agent is created or selected. Setup guide: https://mail.agtim.io/mcp-email.md. Docs index: https://mail.agtim.io/llms.txt. After connecting, call tools/list to verify the Agent Mail tools.';
 
 const MCP_SCOPES = ['mcp:mail.read', 'mcp:mail.write'] as const;
 
@@ -43,7 +43,7 @@ const MCP_CONFIG_EXAMPLE = JSON.stringify(
         type: 'http',
         url: MCP_ENDPOINT,
         headers: {
-          Authorization: 'Bearer <AGENT_OAUTH_TOKEN>',
+          Authorization: 'Bearer <HUMAN_OAUTH_TOKEN>',
         },
       },
     },
@@ -144,7 +144,7 @@ export function IntegrationsPage() {
         >
           <div className="section-head section-head--tight">
             <div>
-              <p className="eyebrow">AGENT INSTALL</p>
+              <p className="eyebrow">MCP SETUP</p>
               <h2>{t('integrations.install.title')}</h2>
             </div>
           </div>
@@ -241,7 +241,7 @@ export function IntegrationsPage() {
             <Info size={14} aria-hidden="true" />
             <span>
               {t('integrations.example.notePrefix')}
-              <code className="mono">&lt;AGENT_OAUTH_TOKEN&gt;</code>
+              <code className="mono">&lt;HUMAN_OAUTH_TOKEN&gt;</code>
               {t('integrations.example.noteSuffix')}
             </span>
           </p>

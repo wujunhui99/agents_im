@@ -21,10 +21,8 @@ import {
 } from '../api/admin';
 import {
   createMailApi,
-  selectPairedAgent,
-  type MailAgent,
-  type MailAgentSummaryResponse,
   type MailApi,
+  type MailSummaryResponse,
 } from '../api/agents';
 import {
   createMediaApi,
@@ -110,9 +108,7 @@ export function AdminConsole({ adminApi, mediaApi, mailApi, adminEmail, onLogout
   const [configDetailError, setConfigDetailError] = useState('');
   const [configLoaded, setConfigLoaded] = useState(false);
   const [configNotice, setConfigNotice] = useState('');
-  const [mailAgents, setMailAgents] = useState<MailAgent[]>([]);
-  const [mailSelectedAgentId, setMailSelectedAgentId] = useState('');
-  const [mailSummary, setMailSummary] = useState<MailAgentSummaryResponse | null>(null);
+  const [mailSummary, setMailSummary] = useState<MailSummaryResponse | null>(null);
   const [mailLoading, setMailLoading] = useState(false);
   const [mailError, setMailError] = useState('');
   const [mailLoaded, setMailLoaded] = useState(false);
@@ -399,23 +395,12 @@ export function AdminConsole({ adminApi, mediaApi, mailApi, adminEmail, onLogout
     setMailError('');
     setMailSelectedMailboxId('');
     try {
-      const data = await mail.listAgents();
-      const agents = Array.isArray(data.agents) ? data.agents : [];
-      setMailAgents(agents);
-      const paired = selectPairedAgent(agents);
-      if (!paired) {
-        setMailSelectedAgentId('');
-        setMailSummary(null);
-        setMailLoaded(true);
-        return;
-      }
-      setMailSelectedAgentId(paired.agent_id);
-      const summary = await mail.getAgentSummary(paired.agent_id);
+      // Mailboxes are owned by the signed-in human account; read the human
+      // summary directly without listing or selecting an Agent.
+      const summary = await mail.getSummary();
       setMailSummary(summary);
       setMailLoaded(true);
     } catch (error) {
-      setMailAgents([]);
-      setMailSelectedAgentId('');
       setMailSummary(null);
       setMailError(errorMessage(error, t('admin.error.loadMail')));
     } finally {
@@ -546,9 +531,8 @@ export function AdminConsole({ adminApi, mediaApi, mailApi, adminEmail, onLogout
             loading: mailLoading,
             error: mailError,
             loaded: mailLoaded,
-            agents: mailAgents,
-            selectedAgentId: mailSelectedAgentId,
             summary: mailSummary,
+            accountEmail: adminEmail,
             onReload: loadMail,
             mailApi: mail,
             selectedMailboxId: mailSelectedMailboxId,
@@ -1397,9 +1381,8 @@ function renderMail({
   loading,
   error,
   loaded,
-  agents,
-  selectedAgentId,
   summary,
+  accountEmail,
   onReload,
   mailApi,
   selectedMailboxId,
@@ -1409,18 +1392,17 @@ function renderMail({
   loading: boolean;
   error: string;
   loaded: boolean;
-  agents: MailAgent[];
-  selectedAgentId: string;
-  summary: MailAgentSummaryResponse | null;
+  summary: MailSummaryResponse | null;
+  accountEmail?: string;
   onReload: () => void;
   mailApi: MailApi;
   selectedMailboxId: string;
   onSelectMailbox: (mailboxId: string) => void;
 }) {
-  const selectedAgent = agents.find((agent) => agent.agent_id === selectedAgentId) ?? null;
   const mailboxes = summary?.mailboxes ?? [];
   const quota = summary?.quota ?? null;
   const selectedMailbox = mailboxes.find((mailbox) => mailbox.id === selectedMailboxId) ?? null;
+  const accountLabel = accountEmail || t('admin.mail.accountFallback');
 
   return (
     <div className="admin-page admin-mail-page">
@@ -1438,26 +1420,13 @@ function renderMail({
       </header>
       {loading ? <p className="admin-status">{t('admin.mail.loading')}</p> : null}
       {error ? <p className="admin-error" role="alert">{error}</p> : null}
-      {!loading && !error && loaded && agents.length === 0 ? (
-        <section className="admin-empty admin-feedback-empty" aria-label={t('admin.mail.emptyAria')}>
-          <Inbox aria-hidden="true" size={24} />
-          <div>
-            <h3>{t('admin.mail.emptyTitle')}</h3>
-            <p>{t('admin.mail.emptyDescription')}</p>
-          </div>
-        </section>
-      ) : null}
-      {!loading && loaded && selectedAgent ? (
-        <section className="admin-detail-panel" aria-label={t('admin.mail.agentSummaryAria')}>
+      {!loading && loaded && summary ? (
+        <section className="admin-detail-panel" aria-label={t('admin.mail.accountSummaryAria')}>
           <h3>
             <Mail aria-hidden="true" size={18} />
             {' '}
-            {selectedAgent.display_name || selectedAgent.email || selectedAgent.agent_id}
+            {accountLabel}
           </h3>
-          <p className="admin-page-copy">
-            {selectedAgent.email ? `${selectedAgent.email} · ` : ''}
-            <code>{selectedAgent.agent_id}</code>
-          </p>
           {mailboxes.length === 0 ? (
             <p className="admin-empty">{t('admin.mail.emptyMailboxes')}</p>
           ) : (
@@ -1528,11 +1497,10 @@ function renderMail({
           </div>
         </section>
       ) : null}
-      {!loading && loaded && selectedAgent && selectedMailbox && selectedMailbox.id ? (
+      {!loading && loaded && summary && selectedMailbox && selectedMailbox.id ? (
         <MailInbox
-          key={`${selectedAgent.agent_id}:${selectedMailbox.id}`}
+          key={selectedMailbox.id}
           api={mailApi}
-          agentId={selectedAgent.agent_id}
           mailbox={{ ...selectedMailbox, id: selectedMailbox.id }}
           onClose={() => onSelectMailbox('')}
         />

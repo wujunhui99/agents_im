@@ -1,22 +1,29 @@
 # mailbox
 
-Independent, inbound-only mailbox bounded context for Agents. It is a standard
-Go `net/http` service backed by PostgreSQL (`pgx/v5`), listens on `:8091` by
-default, and owns only the `mail` schema; it reads the identity-owned
-`public.accounts` and `public.agent_owners` tables read-only to resolve Agent
-ownership (see "Owner lookup" below). Inbound mail arrives through a signed
-Cloudflare Email Worker webhook. An Agent can own several mailboxes. Free
-mailboxes follow the user-level free pool for owned Agents (issue #740): a
-human owner gets at most 3 free mailboxes total across their owned Agents, at
-most one free mailbox per owned Agent, and at most one free mailbox on each of
-`agtsi.xyz`, `agenticim.xyz` and `agtrsi.xyz`; `agtim.io` and any mailbox
-beyond the free pool require purchased capacity. Ownerless/standalone Agents
-(no `agent_owners` row) keep the legacy per-Agent rule (base free slots, one
-per free suffix). A human owner can also receive paid subscription seats
-(issue #767) through `POST /internal/owner-plan`; active plan seats stack on
-top of free/base capacity and per-Agent grants. An Agent can receive paid
-capacity through payment-service grants, lists each mailbox's inbox and reads
-messages.
+Independent, inbound-only mailbox bounded context. It is a standard Go
+`net/http` service backed by PostgreSQL (`pgx/v5`), listens on `:8091` by
+default, and owns only the `mail` schema; it reads `public.accounts` and
+`public.agent_owners` read-only to resolve mailbox ownership (see "Owner
+lookup" below). Inbound mail arrives through a signed Cloudflare Email Worker
+webhook. An Agent can own several mailboxes.
+
+Since issue #830 / migration 059 mailboxes belong to **human accounts**:
+`mail.mailboxes.owner_account_id`, `quota_subjects.owner_account_id` and
+`quota_grants.owner_account_id` store the internal
+`public.accounts.account_id` of the human owner. Mail-only MCP
+(`https://mail.agtim.io/mcp`) authenticates the human directly with OAuth and
+operates on that human's mailboxes without creating or selecting an Agent. A
+human without any Agent can claim and use mailboxes. Legacy ownerless Agents
+keep their own account id as the owner key; orphan agent ids are mapped
+through `mail.owner_aliases` (migration 059).
+
+Free mailboxes follow the human pool: at most 3 free mailboxes total, at most
+one free mailbox on each of `agtsi.xyz`, `agenticim.xyz` and `agtrsi.xyz`;
+`agtim.io` and any mailbox beyond the free pool require purchased capacity.
+A human base quantity of at least 3 is stored on first use; migrated owners
+preserve the sum of their former per-Agent base quantities when that is
+higher. Active payment grants and subscription plan seats (`POST
+/internal/owner-plan`) are pooled by owner.
 `agtsi.xyz` is an inbound-only claimable suffix like the other domains; there
 is no outbound SMTP/sending path. A mailbox can optionally be
 assigned to one organization (issue #716); organization members get read-only
@@ -31,7 +38,7 @@ visibility through the BFF after the organizations domain verifies membership.
 - `internal/service` — use cases, validation, quota derivation, grants, cursor
   and ownership rules.
 - `internal/store` — PostgreSQL adapter implementing `service.Store`.
-- `internal/httpapi` — routing, bearer/Agent/grant auth, HMAC verification, JSON
+- `internal/httpapi` — routing, bearer/owner/grant auth, HMAC verification, JSON
   envelopes.
 - `internal/http/mail` — human-authenticated mail BFF under `/c/mailbox/*`;
   routes are declared in embedded `routes.yaml` and served through
@@ -39,7 +46,8 @@ visibility through the BFF after the organizations domain verifies membership.
 
 Validation and state rules live in `internal/service`, not in handlers. The HTTP
 adapter is thin and every SQL statement is parameterized and scoped to a
-mailbox resolved from the authenticated Agent.
+mailbox resolved from the authenticated owner (or from a legacy Agent subject
+resolved to its owner).
 
 ## Configuration
 
@@ -50,7 +58,7 @@ mailbox resolved from the authenticated Agent.
 | `MAILBOX_DOMAIN` | `agtim.xyz` | Legacy/default mailbox domain. Lowercased; one trailing root dot is stripped. |
 | `MAILBOX_ALLOWED_DOMAINS` | unset → only `MAILBOX_DOMAIN` | Optional CSV of domains allowed for **new** claims. Each entry is lowercased, trailing root dot stripped and validated; duplicates and empty CSV segments are ignored. |
 | `MAILBOX_DEFAULT_DOMAIN` | unset → `MAILBOX_DOMAIN` | Domain used when a claim omits `domain`. Must be in the allowed list. |
-| `MAILBOX_FREE_QUOTA` | `3` | Legacy per-Agent free mailbox base for **ownerless/standalone** Agents, fixed into a new ownerless Agent's `quota_subjects` row on its first claim/grant (one free mailbox on each free suffix up to this base). Owned Agents in `agent_owners` use the confirmed option A pool: base `1` per new owned Agent, at most 3 free mailboxes total per owner, one per owned Agent and one per free suffix; `agtim.io` is always paid. Positive integer. |
+| `MAILBOX_FREE_QUOTA` | `3` | Free mailbox base for legacy ownerless Agents, fixed into their `quota_subjects` row on first claim/grant. Human-owned mailboxes use the human pool: base quantity at least 3 (migrated owners may keep a higher sum), at most 3 free mailboxes and one free mailbox per free suffix; `agtim.io` is always paid. Positive integer. |
 | `MAILBOX_INTERNAL_TOKEN` | required | Bearer token for Agent-scoped internal APIs. Never logged. |
 | `MAILBOX_INBOUND_SECRET` | required | HMAC-SHA256 secret for `/internal/inbound`. Never logged. |
 | `MAILBOX_GRANT_TOKEN` | required | Separate bearer token for `POST /internal/grants` and `POST /internal/owner-plan`. Must be distinct from `MAILBOX_INTERNAL_TOKEN`. Never logged. |
@@ -68,14 +76,16 @@ without echoing secret values. The connection pool is bounded (max 10, min 2
 connections). The database must have migrations `044_mailbox.sql`,
 `045_mailboxes_quota.sql`, `047_mailbox_organizations.sql`,
 `048_mailbox_free_quota_three.sql`, `049_agent_ownership.sql`,
-`051_mailbox_user_free_pool.sql`, `053_mailbox_admin_reserved_exception.sql` and
-`056_mailbox_owner_plan.sql` applied; the service does not run migrations
+`051_mailbox_user_free_pool.sql`, `053_mailbox_admin_reserved_exception.sql`,
+`056_mailbox_owner_plan.sql` and `059_mail_human_owner.sql` applied; the service does not run migrations
 itself. If migrations run as a different role from the service, grant the runtime role
 `USAGE` on schema `mail` and `SELECT`/`INSERT`/`UPDATE` on `mailboxes`,
 `mail_messages`, `quota_subjects`, `quota_grants` and
 `owner_plan_entitlements`, plus read-only
-`USAGE` on schema `public` and `SELECT` on `public.accounts` and
-`public.agent_owners` for owner resolution. Missing read access to those
+`USAGE` on schema `public` and `SELECT` on `public.accounts`,
+`public.agent_owners`, `public.organizations` and
+`public.organization_members` (migration-time mapping) and on
+`mail.owner_aliases` for legacy owner resolution. Missing read access to those
 identity tables fails claims/grants visibly (no fallback to the legacy rule).
 
 Example production-style domain configuration:
@@ -97,37 +107,32 @@ list stops new claims without dropping mail for existing addresses.
 
 The mailbox service is the single quota authority for both the full MCP
 gateway at `https://agtim.io/mcp` and the dedicated Agent Mail MCP endpoint at
-`https://mail.agtim.io/mcp`; no entry point may bypass it. To enforce the user-level free pool it resolves
-the calling Agent's owner read-only from P0's `agent_owners` table
-(migration 049) joined through `accounts.public_id`/`account_id` where
-`account_type = 2`. This is a read-only projection only: the service never
-writes, copies or synchronizes ownership state into the `mail` schema. An
-Agent with no `agent_owners` row is ownerless/standalone and uses the legacy
-per-Agent rule. A claim transaction for an owned Agent takes a
+`https://mail.agtim.io/mcp`; no entry point may bypass it. The BFF passes the
+logged-in human's public `hum_...` id in `X-Mail-Owner-ID`; mail-only MCP
+uses the human OAuth token subject; full MCP / Agent REST pass an Agent subject.
+`ResolveMailOwner` resolves a `hum_` subject to that human's internal
+`accounts.account_id` (rejecting non-human accounts), an `agt_` subject to its
+human owner via `agent_owners` when one exists, and otherwise falls back to the
+Agent's own internal id or `mail.owner_aliases` (for orphan ids). The mailbox
+tables store the resulting internal owner id. A claim transaction takes a
 transaction-scoped advisory lock keyed by the owner account id, so concurrent
-claims from different owned Agents of the same human are serialized while
-claims from unrelated owners are not.
+claims for one owner are serialized while unrelated owners are not.
 
 ## Business rules
 
-- **Free pool for owned Agents (issue #740, option A):** a human owner gets at
-  most **3 free mailboxes total** across their owned Agents, at most **1 free
-  mailbox per owned Agent**, and at most **1 free mailbox per free suffix**
-  (`agtsi.xyz`, `agenticim.xyz`, `agtrsi.xyz`) across all of the owner's owned
-  Agents. `agtim.io` is **not** free and always requires purchased capacity.
-  The 3-owned-Agent count quota and its concurrency enforcement belong to
-  identity P0 and are independent of the mailbox quota. A new owned Agent
-  freezes `quota_subjects.base_quantity = 1`; its first eligible free claim uses
-  that base slot and any further mailbox needs an unused active purchased grant
-  on that Agent. "Mailbox" means the Agent Mail address (`prefix@domain`), not
-  the Agent account login email. Claiming remains manual through the existing
-  flow; this service does not auto-provision a mailbox for a new Agent.
-- **Ownerless/standalone Agents:** Agents without an `agent_owners` row keep
-  the legacy #727 rule documented before #740: base free quota
-  `MAILBOX_FREE_QUOTA` (default 3) permanent slots in
-  `quota_subjects.base_quantity`, one free mailbox per free suffix up to the
-  base, `agtim.io` paid-only, duplicate same-suffix mailboxes paid. The
-  owner-level pool does not apply to them.
+- **Human mailbox pool (issue #830):** a human owner gets at most **3 free
+  mailboxes total**, one free mailbox per free suffix (`agtsi.xyz`,
+  `agenticim.xyz`, `agtrsi.xyz`). `agtim.io` and duplicate same-suffix
+  mailboxes require purchased capacity. The owner's free base quantity is at
+  least 3; migration 059 preserves a larger sum of migrated per-Agent base
+  quantities for grandfathered owners. Active payment grants and owner-plan
+  seats are pooled by the human owner. "Mailbox" means the Agent Mail address
+  (`prefix@domain`), not an Agent account login email. Claiming remains manual;
+  the service does not auto-provision a mailbox.
+- **Legacy ownerless Agents:** Agents without an `agent_owners` row keep the
+  legacy per-Agent rule: base free quota `MAILBOX_FREE_QUOTA` (default 3), one
+  free mailbox per free suffix up to the base, `agtim.io` paid-only, duplicate
+  same-suffix mailboxes paid. They are addressed by their own agent public id.
 - **Paid capacity stays per Agent.** Grants are generic time-bounded capacity
   owned by one Agent, not bound to a suffix: one Agent may have several
   mailboxes if paid, and a grant can cover `agtim.io`, duplicate same-suffix
@@ -223,35 +228,35 @@ claims from unrelated owners are not.
 
 ## Authentication
 
-Agent-scoped `/internal/*` routes (everything except `POST /internal/inbound`
+Owner-scoped `/internal/*` routes (everything except `POST /internal/inbound`
 and `POST /internal/grants`) require both:
 
 ```http
 Authorization: Bearer <MAILBOX_INTERNAL_TOKEN>
-X-Agent-ID: agt_...
+X-Mail-Owner-ID: hum_... | agt_... | <internal account id>
 ```
 
-Missing/invalid credentials or an invalid Agent id return `401 UNAUTHENTICATED`.
+Missing/invalid credentials or an invalid owner id return `401 UNAUTHENTICATED`.
 Token comparison is constant-time.
 
 `POST /internal/grants` and `POST /internal/owner-plan` accept **only**
 `Authorization: Bearer <MAILBOX_GRANT_TOKEN>`; they do not require or trust
-`X-Agent-ID` (the Agent id or owner id is validated from the JSON body).
+`X-Mail-Owner-ID` (the owner or legacy Agent id is validated from the JSON body).
 Internal-token credentials are not accepted there, and the grant token is not
 accepted on Agent-scoped routes.
 
 `GET /internal/owner-plan/quota?owner_account_id=hum_...` requires **only**
 `Authorization: Bearer <MAILBOX_INTERNAL_TOKEN>` and does **not** require
-`X-Agent-ID`: the BFF calls it for the logged-in human owner rather than acting
-as one Agent. A missing or invalid token returns `401 UNAUTHENTICATED`.
+`X-Mail-Owner-ID`: the BFF calls it for the logged-in human owner rather than
+acting as an Agent. A missing or invalid token returns `401 UNAUTHENTICATED`.
 
 Organization-shared read routes under `/internal/organizations/{org_id}/...`
-require the internal bearer token but **not** `X-Agent-ID`: the reader is an
-organization member, not necessarily the owning Agent. The BFF verifies active
+require the internal bearer token but **not** `X-Mail-Owner-ID`: the reader is an
+organization member, not necessarily the owning owner. The BFF verifies active
 organization membership through the organizations domain before calling them.
 The owner assignment/removal routes (`PUT/DELETE
-/internal/mailboxes/{id}/organization`) still require `X-Agent-ID` and are
-scoped to that Agent's own mailbox.
+/internal/mailboxes/{id}/organization`) still require `X-Mail-Owner-ID` and are
+scoped to that owner's own mailbox.
 
 `/internal/inbound` ignores bearer tokens and is protected only by its request
 signature. `/healthz` and `/readyz` need no authentication.
@@ -265,19 +270,18 @@ gateway enforces browser authentication and injects `X-Agents-*` identity
 headers that `domainhttp.TrustedIdentity` restores. Routes:
 
 - `GET /c/mailbox/plans` (`mail.get_plans`)
-- `POST /c/mailbox/agents/:agent_id/orders` (`mail.create_order`)
+- `POST /c/mailbox/orders` (`mail.create_order`)
 - `GET /c/mailbox/orders/:order_id` (`mail.get_order`)
-- `GET /c/mailbox/agents` (`mail.list_agents`)
-- `GET /c/mailbox/agents/:agent_id/summary` (`mail.get_agent_summary`)
-- `POST /c/mailbox/agents/:agent_id/mailboxes` (`mail.claim_mailbox`)
-- `GET /c/mailbox/agents/:agent_id/domains` (`mail.list_domains`)
-- `GET /c/mailbox/agents/:agent_id/mailboxes/:mailbox_id/messages` (`mail.list_messages`)
-- `GET /c/mailbox/agents/:agent_id/mailboxes/:mailbox_id/messages/:message_id` (`mail.get_message`)
+- `GET /c/mailbox/summary` (`mail.get_summary`)
+- `POST /c/mailbox/mailboxes` (`mail.claim_mailbox`)
+- `GET /c/mailbox/domains` (`mail.list_domains`)
+- `GET /c/mailbox/mailboxes/:mailbox_id/messages` (`mail.list_messages`)
+- `GET /c/mailbox/mailboxes/:mailbox_id/messages/:message_id` (`mail.get_message`)
 - `GET /c/mailbox/organizations/:org_id/mailboxes` (`mail.list_organization_mailboxes`)
 - `GET /c/mailbox/organizations/:org_id/mailboxes/:mailbox_id/messages` (`mail.list_organization_messages`)
 - `GET /c/mailbox/organizations/:org_id/mailboxes/:mailbox_id/messages/:message_id` (`mail.get_organization_message`)
-- `PUT /c/mailbox/agents/:agent_id/mailboxes/:mailbox_id/organization` (`mail.assign_mailbox_organization`)
-- `DELETE /c/mailbox/agents/:agent_id/mailboxes/:mailbox_id/organization` (`mail.remove_mailbox_organization`)
+- `PUT /c/mailbox/mailboxes/:mailbox_id/organization` (`mail.assign_mailbox_organization`)
+- `DELETE /c/mailbox/mailboxes/:mailbox_id/organization` (`mail.remove_mailbox_organization`)
 
 The BFF's own calls to `/internal/*` stay on the existing internal handlers;
 routing `/internal/*` never enters the public BFF route table. Missing identity,
@@ -451,9 +455,9 @@ mailbox service instead of hard-coding suffixes.
 ### `PUT /internal/mailboxes/{id}/organization`
 
 Owner-only assignment of a mailbox to one organization. Authentication is the
-normal internal credentials plus the owning Agent's `X-Agent-ID`. Request:
-`{"org_id":"org_<22 base62>"}`. The Agent must own the mailbox (`where
-agent_id = $1 and id = $2`); unknown/foreign mailboxes return `404 NOT_FOUND`
+normal internal credentials plus the owning account's `X-Mail-Owner-ID`. Request:
+`{"org_id":"org_<22 base62>"}`. The account must own the mailbox (`where
+owner_account_id = $1 and id = $2`); unknown/foreign mailboxes return `404 NOT_FOUND`
 (`"mailbox not found"`). Invalid ids return `400 INVALID_ARGUMENT` with
 `field: "mailbox_id"` or `"org_id"`. Assigning the same organization again is
 idempotent; assigning another replaces the single owning organization. Returns
@@ -464,7 +468,7 @@ organization and for passing the canonical public organization id.
 ### `DELETE /internal/mailboxes/{id}/organization`
 
 Owner-only removal of the owning organization from a mailbox. Uses the same
-internal credentials and `X-Agent-ID`; scoped to the owning Agent. Idempotent
+internal credentials and `X-Mail-Owner-ID`; scoped to the owning account. Idempotent
 when the mailbox is already owner-only. Returns `{"mailbox":{...}}`.
 
 ### `GET /internal/organizations/{org_id}/mailboxes`
@@ -654,7 +658,7 @@ same key with a different owner or payload returns `409 ALREADY_EXISTS`
 Query: `owner_account_id=hum_...` (required; invalid/missing returns
 `400 INVALID_ARGUMENT` with `field: "owner_account_id"`; unknown owner returns
 `404 NOT_FOUND`). Authentication: `Bearer MAILBOX_INTERNAL_TOKEN`, no
-`X-Agent-ID`.
+`X-Mail-Owner-ID`.
 
 Returns exactly:
 
@@ -677,9 +681,10 @@ Returns exactly:
 `now` is within `[starts_at, expires_at)`); `plan.status` is `active`,
 `revoked`, `pending` (future `starts_at`), `expired` (outside the window) or
 `none` when the owner has no row (`expires_at` is then `""`). `base_quantity`
-is the sum of every owned Agent's base capacity; `purchased_quantity` is all
-active per-Agent grants plus effective plan seats; `service_capacity` is their
-sum; `used_quantity` counts every mailbox across the owner's owned Agents;
+is the owner's pooled base capacity (at least 3 for a human owner);
+`purchased_quantity` is all active owner grants plus effective plan seats;
+`service_capacity` is their sum; `used_quantity` counts every mailbox of the
+owner;
 `available_quantity = max(0, service_capacity - used_quantity)` and
 `over_quota = max(0, used_quantity - service_capacity)`. Mailboxes beyond
 `service_capacity` are `read_only`.
@@ -897,8 +902,8 @@ re-adding that constraint. The public schema and other services' tables are
 unaffected.
 
 Every query uses fully qualified `mail.*` names. Message queries always include
-the selected `mailbox_id` resolved from `X-Agent-ID`; mailbox lookups use
-`agent_id` (scoped) or the normalized address (global claim/inbound resolution).
+the selected `mailbox_id` resolved from `X-Mail-Owner-ID`; mailbox lookups use
+`owner_account_id` (scoped) or the normalized address (global claim/inbound resolution).
 
 ## Tests
 

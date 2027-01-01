@@ -47,6 +47,7 @@ func defaultOrder() payment.Order {
 		ID:                testOrderID,
 		BuyerAccountID:    "hum_buyer_1",
 		BuyerEmail:        "buyer@example.test",
+		OwnerAccountID:    "hum_owner_1",
 		AgentID:           "agt_agent_1",
 		Quantity:          20,
 		UnitPriceCents:    20,
@@ -96,6 +97,7 @@ func (a *stubApp) CreateOrder(_ context.Context, in payment.CreateOrderInput) (p
 	order := defaultOrder()
 	order.BuyerAccountID = in.BuyerAccountID
 	order.BuyerEmail = in.BuyerEmail
+	order.OwnerAccountID = in.OwnerAccountID
 	order.AgentID = in.AgentID
 	order.Quantity = in.Quantity
 	order.AmountCents = int64(in.Quantity) * 20
@@ -250,7 +252,7 @@ func TestCatalogEndpointShapeAndAuth(t *testing.T) {
 func TestCreateOrderEndpoint(t *testing.T) {
 	app := newStubApp()
 	handler := newTestAPI(app, nil).Handler()
-	body := `{"buyer_account_id":"hum_buyer_1","buyer_email":"buyer@example.test","agent_id":"agt_agent_1","quantity":20,"provider":"waffo"}`
+	body := `{"buyer_account_id":"hum_buyer_1","buyer_email":"buyer@example.test","owner_account_id":"hum_owner_1","agent_id":"agt_agent_1","quantity":20,"provider":"waffo"}`
 	rec := serve(handler, http.MethodPost, "/internal/mailpay/orders", body, testToken)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
@@ -259,7 +261,7 @@ func TestCreateOrderEndpoint(t *testing.T) {
 		t.Fatalf("CreateOrder input count = %d", len(app.createInputs))
 	}
 	if app.createInputs[0] != (payment.CreateOrderInput{
-		BuyerAccountID: "hum_buyer_1", BuyerEmail: "buyer@example.test", AgentID: "agt_agent_1", Quantity: 20, Provider: "waffo",
+		BuyerAccountID: "hum_buyer_1", BuyerEmail: "buyer@example.test", OwnerAccountID: "hum_owner_1", AgentID: "agt_agent_1", Quantity: 20, Provider: "waffo",
 	}) {
 		t.Fatalf("input = %+v", app.createInputs[0])
 	}
@@ -277,7 +279,7 @@ func TestCreateOrderEndpoint(t *testing.T) {
 		order["checkout_url"] != "https://checkout.example.test/1" || order["paid_at"] != nil || order["granted_at"] != nil {
 		t.Fatalf("order = %+v", order)
 	}
-	if order["buyer_account_id"] != "hum_buyer_1" || order["agent_id"] != "agt_agent_1" {
+	if order["buyer_account_id"] != "hum_buyer_1" || order["owner_account_id"] != "hum_owner_1" || order["agent_id"] != "agt_agent_1" {
 		t.Fatalf("order owner fields = %+v", order)
 	}
 
@@ -304,10 +306,51 @@ func TestCreateOrderEndpoint(t *testing.T) {
 	}
 }
 
+func TestCreateOrderEndpointAcceptsOwnerOnlyAndLegacyAgentBody(t *testing.T) {
+	cases := []struct {
+		name           string
+		body           string
+		ownerAccountID string
+		agentID        string
+	}{
+		{
+			name:           "owner only",
+			body:           `{"buyer_account_id":"hum_buyer_1","owner_account_id":"hum_owner_1","quantity":20,"provider":"waffo"}`,
+			ownerAccountID: "hum_owner_1",
+			agentID:        "",
+		},
+		{
+			name:           "legacy agent only",
+			body:           `{"buyer_account_id":"hum_buyer_1","agent_id":"agt_agent_1","quantity":20,"provider":"waffo"}`,
+			ownerAccountID: "",
+			agentID:        "agt_agent_1",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			app := newStubApp()
+			handler := newTestAPI(app, nil).Handler()
+			rec := serve(handler, http.MethodPost, "/internal/mailpay/orders", tc.body, testToken)
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+			}
+			if len(app.createInputs) != 1 || app.createInputs[0].OwnerAccountID != tc.ownerAccountID || app.createInputs[0].AgentID != tc.agentID {
+				t.Fatalf("inputs = %+v", app.createInputs)
+			}
+			bodyMap := decodeBody(t, rec)
+			order, _ := bodyMap["order"].(map[string]any)
+			checkOrderFields(t, order)
+			if order["owner_account_id"] != tc.ownerAccountID || order["agent_id"] != tc.agentID {
+				t.Fatalf("order owner fields = %+v", order)
+			}
+		})
+	}
+}
+
 func checkOrderFields(t *testing.T, order map[string]any) {
 	t.Helper()
 	expected := []string{
-		"id", "buyer_account_id", "agent_id", "quantity", "unit_price_usd", "amount_usd",
+		"id", "buyer_account_id", "owner_account_id", "agent_id", "quantity", "unit_price_usd", "amount_usd",
 		"currency", "term_months", "provider", "status", "checkout_url", "expires_at",
 		"created_at", "paid_at", "granted_at",
 	}
@@ -372,6 +415,9 @@ func TestGetOrderEndpoint(t *testing.T) {
 	checkOrderFields(t, order)
 	if order["status"] != "granted" || order["expires_at"] == nil || order["paid_at"] == nil || order["granted_at"] == nil {
 		t.Fatalf("order = %+v", order)
+	}
+	if order["owner_account_id"] != "hum_owner_1" || order["agent_id"] != "agt_agent_1" {
+		t.Fatalf("order owner fields = %+v", order)
 	}
 	for _, key := range []string{"expires_at", "paid_at", "granted_at", "created_at"} {
 		text, _ := order[key].(string)

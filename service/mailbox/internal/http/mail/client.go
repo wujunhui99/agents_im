@@ -54,7 +54,7 @@ func (c *upstreamClient) do(
 	method string,
 	path string,
 	query url.Values,
-	agentID string,
+	ownerID string,
 	input any,
 	output any,
 	timeout time.Duration,
@@ -99,8 +99,8 @@ func (c *upstreamClient) do(
 		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
-	if agentID != "" {
-		req.Header.Set("X-Agent-ID", agentID)
+	if ownerID != "" {
+		req.Header.Set("X-Mail-Owner-ID", ownerID)
 	}
 
 	resp, err := c.httpClient.Do(req)

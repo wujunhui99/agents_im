@@ -76,7 +76,7 @@ func (s *PostgresStore) Ping(ctx context.Context) error {
 	return s.pool.Ping(ctx)
 }
 
-const orderColumns = `id, buyer_account_id, buyer_email, agent_id, quantity,
+const orderColumns = `id, buyer_account_id, buyer_email, owner_account_id, agent_id, quantity,
 	unit_price_cents, amount_cents, trim(currency) AS currency, term_months, provider,
 	provider_session_id, checkout_url, expires_at, status, provider_order_id,
 	provider_payment_id, grant_idempotency_key, failure_reason, created_at, updated_at, paid_at, granted_at`
@@ -88,6 +88,7 @@ func scanOrder(row pgx.Row) (payment.Order, error) {
 		&order.ID,
 		&order.BuyerAccountID,
 		&order.BuyerEmail,
+		&order.OwnerAccountID,
 		&order.AgentID,
 		&order.Quantity,
 		&order.UnitPriceCents,
@@ -136,12 +137,13 @@ func timestamp(value *time.Time) pgtype.Timestamptz {
 func (s *PostgresStore) CreateOrder(ctx context.Context, order payment.Order) error {
 	_, err := s.pool.Exec(ctx, `
 insert into mailpay.orders (
-  id, buyer_account_id, buyer_email, agent_id, quantity, unit_price_cents,
+  id, buyer_account_id, buyer_email, owner_account_id, agent_id, quantity, unit_price_cents,
   amount_cents, currency, term_months, provider, status, created_at, updated_at
-) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
 		order.ID,
 		order.BuyerAccountID,
 		order.BuyerEmail,
+		order.OwnerAccountID,
 		order.AgentID,
 		order.Quantity,
 		order.UnitPriceCents,

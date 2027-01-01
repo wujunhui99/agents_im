@@ -453,38 +453,33 @@ routes:
   kind: handler
   handler: proxy.resource
   auth: public
-- id: mail-agents-list
+- id: mail-summary
   method: GET
-  path: /c/mailbox/agents
-  kind: handler
-  handler: proxy.mailbox
-- id: mail-agent-summary
-  method: GET
-  path: /c/mailbox/agents/:agent_id/summary
+  path: /c/mailbox/summary
   kind: handler
   handler: proxy.mailbox
   timeout: 10s
-- id: mail-agent-mailboxes-create
+- id: mail-mailboxes-create
   method: POST
-  path: /c/mailbox/agents/:agent_id/mailboxes
+  path: /c/mailbox/mailboxes
   kind: handler
   handler: proxy.mailbox
   timeout: 10s
-- id: mail-agent-domains
+- id: mail-domains
   method: GET
-  path: /c/mailbox/agents/:agent_id/domains
+  path: /c/mailbox/domains
   kind: handler
   handler: proxy.mailbox
   timeout: 10s
-- id: mail-agent-messages-list
+- id: mail-messages-list
   method: GET
-  path: /c/mailbox/agents/:agent_id/mailboxes/:mailbox_id/messages
+  path: /c/mailbox/mailboxes/:mailbox_id/messages
   kind: handler
   handler: proxy.mailbox
   timeout: 10s
-- id: mail-agent-message-get
+- id: mail-message-get
   method: GET
-  path: /c/mailbox/agents/:agent_id/mailboxes/:mailbox_id/messages/:message_id
+  path: /c/mailbox/mailboxes/:mailbox_id/messages/:message_id
   kind: handler
   handler: proxy.mailbox
   timeout: 10s
@@ -506,15 +501,15 @@ routes:
   kind: handler
   handler: proxy.mailbox
   timeout: 10s
-- id: mail-agent-mailbox-organization-assign
+- id: mail-mailbox-organization-assign
   method: PUT
-  path: /c/mailbox/agents/:agent_id/mailboxes/:mailbox_id/organization
+  path: /c/mailbox/mailboxes/:mailbox_id/organization
   kind: handler
   handler: proxy.mailbox
   timeout: 10s
-- id: mail-agent-mailbox-organization-remove
+- id: mail-mailbox-organization-remove
   method: DELETE
-  path: /c/mailbox/agents/:agent_id/mailboxes/:mailbox_id/organization
+  path: /c/mailbox/mailboxes/:mailbox_id/organization
   kind: handler
   handler: proxy.mailbox
   timeout: 10s
@@ -525,9 +520,9 @@ routes:
   handler: proxy.mailbox
   auth: public
   timeout: 10s
-- id: mail-agent-orders-create
+- id: mail-orders-create
   method: POST
-  path: /c/mailbox/agents/:agent_id/orders
+  path: /c/mailbox/orders
   kind: handler
   handler: proxy.mailbox
   timeout: 20s

@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/wujunhui99/agents_im/pkg/response"
-	"github.com/wujunhui99/agents_im/service/auth/agentownersv1"
 	"github.com/wujunhui99/agents_im/service/auth/userclient"
 	"github.com/wujunhui99/agents_im/service/mailbox/internal/config"
 	"github.com/wujunhui99/agents_im/service/mailbox/internal/http/mail"
@@ -97,7 +96,6 @@ func run() error {
 	mailCtx := mail.NewServiceContext(
 		mail.ConfigFromEnv(),
 		userclient.NewUser(identityClient),
-		agentownersv1.NewAgentOwnersClient(identityClient.Conn()),
 		organizationsclient.NewOrganizations(socialClient),
 	)
 	mailHandler, err := mail.NewHandler(mailCtx)

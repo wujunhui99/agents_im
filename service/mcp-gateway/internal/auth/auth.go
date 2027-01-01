@@ -22,13 +22,39 @@ import (
 
 // Session is the authenticated Agent behind one MCP request.
 type Session struct {
-	AgentID string // agt_ public id (JWT sub)
+	// SubjectKind values carried by Session.
+	// AgentID is the agt_ public id (JWT sub) of an Agent token; it is empty for
+	// human mail tokens. SubjectID is the public id of whichever subject the
+	// token represents (agt_ or hum_); SubjectKind is "agent" or "human".
+	AgentID     string
+	SubjectID   string
+	SubjectKind string
 	// ActAccountID is the hum_ public id of the authorizing human (JWT
 	// act.sub). Audit/attribution only: it never changes scope checks.
 	ActAccountID string
 	ClientID     string
 	Scope        string
 	TokenHash    string
+}
+
+const (
+	SubjectKindAgent = "agent"
+	SubjectKindHuman = "human"
+)
+
+// Subject returns the token subject public id: the human id for human mail
+// tokens and the Agent id for Agent tokens. Manually constructed Sessions in
+// tests that only set AgentID keep resolving to AgentID.
+func (s Session) Subject() string {
+	if strings.TrimSpace(s.SubjectID) != "" {
+		return s.SubjectID
+	}
+	return s.AgentID
+}
+
+// IsHuman reports whether the session was authenticated with a human mail token.
+func (s Session) IsHuman() bool {
+	return s.SubjectKind == SubjectKindHuman
 }
 
 type sessionContextKey struct{}
@@ -81,6 +107,10 @@ type Validator struct {
 	issuer              string
 	resourceMetadataURL string
 	revocation          RevocationChecker
+	// allowHumanMail permits typ=human mail-only OAuth tokens. It is enabled
+	// only on the mail-only surface validator clone; the full surface and the
+	// Agent REST validator keep rejecting human tokens.
+	allowHumanMail bool
 }
 
 // New builds a Validator. revocation may be nil in unit tests; production wires
@@ -106,6 +136,18 @@ func (v *Validator) WithResourceMetadataURL(resourceMetadataURL string) *Validat
 	}
 	clone := *v
 	clone.resourceMetadataURL = resourceMetadataURL
+	return &clone
+}
+
+// WithHumanMailTokens returns a copy of v that also accepts typ=human OAuth
+// access tokens scoped to mail.read/mail.write. The mail-only surface uses it;
+// the full server and Agent REST validator stay Agent-only.
+func (v *Validator) WithHumanMailTokens() *Validator {
+	if v == nil {
+		return nil
+	}
+	clone := *v
+	clone.allowHumanMail = true
 	return &clone
 }
 
@@ -184,23 +226,46 @@ func (v *Validator) Authenticate(r *http.Request) (Session, error) {
 	if err != nil {
 		return Session{}, err
 	}
-	if claims.Kind() != "agent" {
+	subjectKind := ""
+	humanMail := false
+	switch claims.Kind() {
+	case "agent":
+		if !publicid.IsPublicID(claims.UserID) || !strings.HasPrefix(claims.UserID, "agt_") {
+			return Session{}, apperror.Unauthenticated("token subject is not an agent public id")
+		}
+		subjectKind = SubjectKindAgent
+	case "human":
+		if !v.allowHumanMail {
+			return Session{}, apperror.Unauthenticated("token is not an agent token")
+		}
+		if !publicid.IsPublicID(claims.UserID) || !strings.HasPrefix(claims.UserID, "hum_") {
+			return Session{}, apperror.Unauthenticated("token subject is not a human public id")
+		}
+		subjectKind = SubjectKindHuman
+		humanMail = true
+	default:
 		return Session{}, apperror.Unauthenticated("token is not an agent token")
-	}
-	if !publicid.IsPublicID(claims.UserID) || !strings.HasPrefix(claims.UserID, "agt_") {
-		return Session{}, apperror.Unauthenticated("token subject is not an agent public id")
 	}
 	if strings.TrimSpace(claims.ClientID) == "" {
 		return Session{}, apperror.Unauthenticated("token is missing client_id")
 	}
+	if humanMail && strings.TrimSpace(claims.Audience) == "" {
+		return Session{}, apperror.Unauthenticated("token audience does not match this MCP resource")
+	}
 	if v.audience != "" && claims.Audience != v.audience {
 		return Session{}, apperror.Unauthenticated("token audience does not match this MCP resource")
+	}
+	if humanMail && strings.TrimSpace(claims.Issuer) == "" {
+		return Session{}, apperror.Unauthenticated("token issuer is not trusted")
 	}
 	if v.issuer != "" && claims.Issuer != "" && claims.Issuer != v.issuer {
 		return Session{}, apperror.Unauthenticated("token issuer is not trusted")
 	}
 	if len(scope.Parse(claims.Scope)) == 0 {
 		return Session{}, &ScopeError{Message: "token grants no MCP scope"}
+	}
+	if humanMail && !scope.IsMailOnly(claims.Scope) {
+		return Session{}, apperror.Unauthenticated("human token scopes are not allowed on the mail-only surface")
 	}
 	hash := hashToken(raw)
 	if v.revocation != nil {
@@ -212,13 +277,18 @@ func (v *Validator) Authenticate(r *http.Request) (Session, error) {
 			return Session{}, apperror.Unauthenticated("token is revoked or expired")
 		}
 	}
-	return Session{
-		AgentID:      claims.UserID,
+	session := Session{
+		SubjectID:    claims.UserID,
+		SubjectKind:  subjectKind,
 		ActAccountID: claims.ActSubject,
 		ClientID:     claims.ClientID,
 		Scope:        claims.Scope,
 		TokenHash:    hash,
-	}, nil
+	}
+	if subjectKind == SubjectKindAgent {
+		session.AgentID = claims.UserID
+	}
+	return session, nil
 }
 
 // ScopeFor reports whether the session grants scopeValue.

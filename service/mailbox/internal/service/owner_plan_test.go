@@ -41,9 +41,9 @@ func seedActiveOwnerPlan(store *fakeStore, ownerID string, seats int, starts, ex
 	})
 }
 
-func seedActiveGrant(store *fakeStore, agentID string, quantity int, key string, starts, expires time.Time) {
+func seedActiveGrant(store *fakeStore, ownerID string, quantity int, key string, starts, expires time.Time) {
 	store.seedGrant(QuotaGrant{
-		AgentID:        agentID,
+		OwnerAccountID: ownerID,
 		Quantity:       quantity,
 		Source:         "mailpay",
 		OrderID:        "mord_" + key,
@@ -73,7 +73,7 @@ func TestOwnerPlanSeatsZeroKeepsBehaviorUnchanged(t *testing.T) {
 	if err != nil || !free.Mailbox.IsFree || free.Quota.OwnerPlanQuantity != 0 || free.Quota.OwnerPlanAllocated != 0 {
 		t.Fatalf("free claim without plan = %#v quota=%#v err=%v", free.Mailbox, free.Quota, err)
 	}
-	// No plan: a paid domain still requires purchased capacity.
+	// No plan: a paid-only domain still requires purchased capacity.
 	_, err = svc.Claim(ctx, testAgentA, "plan-zero-paid", "agtim.io")
 	requireServiceError(t, err, CodeQuotaExceeded, "domain")
 
@@ -85,8 +85,8 @@ func TestOwnerPlanSeatsZeroKeepsBehaviorUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetQuota: %v", err)
 	}
-	if quota.BaseQuantity != 1 || quota.PurchasedQuantity != 0 || quota.ServiceCapacity != 1 ||
-		quota.UsedQuantity != 1 || quota.AvailableQuantity != 0 || quota.OverQuota != 0 ||
+	if quota.BaseQuantity != 3 || quota.PurchasedQuantity != 0 || quota.ServiceCapacity != 3 ||
+		quota.UsedQuantity != 1 || quota.AvailableQuantity != 2 || quota.OverQuota != 0 ||
 		quota.OwnerPlanQuantity != 0 || quota.OwnerPlanAllocated != 0 {
 		t.Fatalf("quota with 0-seat plan = %#v", quota)
 	}
@@ -108,32 +108,25 @@ func TestOwnerPlanPartialClaimsAndExpiry(t *testing.T) {
 	seedActiveOwnerPlan(store, testPlanOwnerInternal, 2, testNow.Add(-time.Hour), expires, "plan_partial")
 
 	free, err := svc.Claim(ctx, testAgentA, "plan-partial-free", "agtsi.xyz")
-	if err != nil || !free.Mailbox.IsFree || free.Quota.OwnerPlanQuantity != 2 || free.Quota.OwnerPlanAllocated != 0 ||
-		free.Quota.ServiceCapacity != 1 || free.Quota.PurchasedQuantity != 0 {
+	if err != nil || !free.Mailbox.IsFree || free.Quota.OwnerPlanQuantity != 2 ||
+		free.Quota.OwnerPlanAllocated != 2 || free.Quota.ServiceCapacity != 5 ||
+		free.Quota.PurchasedQuantity != 2 {
 		t.Fatalf("free claim with plan = %#v quota=%#v err=%v", free.Mailbox, free.Quota, err)
 	}
-
-	firstPaid, err := svc.Claim(ctx, testAgentA, "plan-partial-paid1", "agtim.io")
-	if err != nil || firstPaid.Mailbox.IsFree || firstPaid.Mailbox.Status != MailboxStatusActive {
-		t.Fatalf("first plan paid claim = %#v err=%v", firstPaid.Mailbox, err)
+	for i, prefix := range []string{"plan-partial-paid1", "plan-partial-paid2", "plan-partial-paid3", "plan-partial-paid4"} {
+		res, err := svc.Claim(ctx, testAgentA, prefix, "agtim.io")
+		if err != nil || res.Mailbox.IsFree || res.Mailbox.Status != MailboxStatusActive {
+			t.Fatalf("plan paid claim %d = %#v err=%v", i, res.Mailbox, err)
+		}
+		if res.Quota.UsedQuantity != i+2 || res.Quota.OwnerPlanQuantity != 2 ||
+			res.Quota.OwnerPlanAllocated != 2 || res.Quota.PurchasedQuantity != 2 ||
+			res.Quota.ServiceCapacity != 5 {
+			t.Fatalf("quota after plan claim %d = %#v", i, res.Quota)
+		}
 	}
-	if firstPaid.Quota.BaseQuantity != 1 || firstPaid.Quota.PurchasedQuantity != 1 ||
-		firstPaid.Quota.ServiceCapacity != 2 || firstPaid.Quota.UsedQuantity != 2 ||
-		firstPaid.Quota.OwnerPlanQuantity != 2 || firstPaid.Quota.OwnerPlanAllocated != 1 {
-		t.Fatalf("quota after first plan paid claim = %#v", firstPaid.Quota)
+	if _, err := svc.Claim(ctx, testAgentA, "plan-partial-paid5", "agtim.io"); err == nil {
+		t.Fatalf("claim beyond plan capacity should fail")
 	}
-	secondPaid, err := svc.Claim(ctx, testAgentA, "plan-partial-paid2", "agtim.io")
-	if err != nil || secondPaid.Mailbox.IsFree || secondPaid.Mailbox.Status != MailboxStatusActive {
-		t.Fatalf("second plan paid claim = %#v err=%v", secondPaid.Mailbox, err)
-	}
-	if secondPaid.Quota.PurchasedQuantity != 2 || secondPaid.Quota.ServiceCapacity != 3 ||
-		secondPaid.Quota.UsedQuantity != 3 || secondPaid.Quota.OwnerPlanAllocated != 2 ||
-		secondPaid.Quota.OverQuota != 0 || secondPaid.Quota.AvailableQuantity != 0 {
-		t.Fatalf("quota after second plan paid claim = %#v", secondPaid.Quota)
-	}
-	// Plan seats are exhausted: a third paid claim is rejected.
-	_, err = svc.Claim(ctx, testAgentA, "plan-partial-paid3", "agtim.io")
-	requireServiceError(t, err, CodeQuotaExceeded, "domain")
 
 	ownerQuota, err := svc.GetOwnerPlanQuota(ctx, testPlanOwnerPublic)
 	if err != nil {
@@ -141,8 +134,8 @@ func TestOwnerPlanPartialClaimsAndExpiry(t *testing.T) {
 	}
 	if ownerQuota.OwnerAccountID != testPlanOwnerPublic || ownerQuota.PlanSeats != 2 ||
 		ownerQuota.PlanStatus != OwnerPlanStatusActive || !ownerQuota.PlanExpiresAt.Equal(expires) ||
-		ownerQuota.BaseQuantity != 1 || ownerQuota.PurchasedQuantity != 2 ||
-		ownerQuota.ServiceCapacity != 3 || ownerQuota.UsedQuantity != 3 ||
+		ownerQuota.BaseQuantity != 3 || ownerQuota.PurchasedQuantity != 2 ||
+		ownerQuota.ServiceCapacity != 5 || ownerQuota.UsedQuantity != 5 ||
 		ownerQuota.AvailableQuantity != 0 || ownerQuota.OverQuota != 0 {
 		t.Fatalf("owner quota = %#v", ownerQuota)
 	}
@@ -156,80 +149,61 @@ func TestOwnerPlanPartialClaimsAndExpiry(t *testing.T) {
 		t.Fatalf("GetQuota after expiry: %v", err)
 	}
 	if expiredQuota.OwnerPlanQuantity != 0 || expiredQuota.OwnerPlanAllocated != 0 ||
-		expiredQuota.PurchasedQuantity != 0 || expiredQuota.ServiceCapacity != 1 ||
-		expiredQuota.UsedQuantity != 3 || expiredQuota.OverQuota != 2 ||
+		expiredQuota.PurchasedQuantity != 0 || expiredQuota.ServiceCapacity != 3 ||
+		expiredQuota.UsedQuantity != 5 || expiredQuota.OverQuota != 2 ||
 		expiredQuota.AvailableQuantity != 0 {
 		t.Fatalf("quota after plan expiry = %#v", expiredQuota)
 	}
 	list, err := svc.ListMailboxes(ctx, testAgentA)
-	if err != nil || len(list.Mailboxes) != 3 {
+	if err != nil || len(list.Mailboxes) != 5 {
 		t.Fatalf("ListMailboxes after expiry = %#v err=%v", list, err)
 	}
-	for i, mailbox := range list.Mailboxes {
-		want := MailboxStatusReadOnly
-		if i == 0 {
-			want = MailboxStatusActive
+	active := 0
+	for _, mailbox := range list.Mailboxes {
+		if mailbox.Status == MailboxStatusActive {
+			active++
 		}
-		if mailbox.Status != want {
-			t.Fatalf("mailbox %d status = %q, want %q", i, mailbox.Status, want)
-		}
+	}
+	if active != 3 {
+		t.Fatalf("active mailboxes after expiry = %d, want 3", active)
 	}
 	ownerAfterExpiry, err := svc.GetOwnerPlanQuota(ctx, testPlanOwnerPublic)
 	if err != nil {
 		t.Fatalf("GetOwnerPlanQuota after expiry: %v", err)
 	}
 	if ownerAfterExpiry.PlanSeats != 0 || ownerAfterExpiry.PlanStatus != "expired" ||
-		ownerAfterExpiry.PurchasedQuantity != 0 || ownerAfterExpiry.ServiceCapacity != 1 ||
-		ownerAfterExpiry.UsedQuantity != 3 || ownerAfterExpiry.OverQuota != 2 {
+		ownerAfterExpiry.PurchasedQuantity != 0 || ownerAfterExpiry.ServiceCapacity != 3 ||
+		ownerAfterExpiry.UsedQuantity != 5 || ownerAfterExpiry.OverQuota != 2 {
 		t.Fatalf("owner quota after expiry = %#v", ownerAfterExpiry)
 	}
-	// Paid claims are denied again after expiry.
 	_, err = svc.Claim(ctx, testAgentA, "plan-partial-after", "agtim.io")
 	requireServiceError(t, err, CodeQuotaExceeded, "domain")
 }
 
-func TestOwnerPlanStacksWithAgentGrantsAndGrantsUsedFirst(t *testing.T) {
+func TestOwnerPlanStacksWithGrantsAndGrantsUsedFirst(t *testing.T) {
 	store := newFakeStore(testNow)
 	svc := newPerSuffixTestService(store)
 	ctx := context.Background()
 	store.seedOwner(testAgentA, testPlanOwnerInternal)
 	seedActiveOwnerPlan(store, testPlanOwnerInternal, 2, testNow.Add(-time.Hour), testNow.Add(24*time.Hour), "plan_stack")
-	seedActiveGrant(store, testAgentA, 2, "grant_stack", testNow.Add(-time.Hour), testNow.Add(24*time.Hour))
+	seedActiveGrant(store, testPlanOwnerInternal, 2, "grant_stack", testNow.Add(-time.Hour), testNow.Add(24*time.Hour))
 
 	free, err := svc.Claim(ctx, testAgentA, "stack-free", "agtsi.xyz")
-	if err != nil || !free.Mailbox.IsFree || free.Quota.OwnerPlanAllocated != 0 || free.Quota.PurchasedQuantity != 2 {
+	if err != nil || !free.Mailbox.IsFree || free.Quota.OwnerPlanAllocated != 2 ||
+		free.Quota.PurchasedQuantity != 4 || free.Quota.ServiceCapacity != 7 {
 		t.Fatalf("stack free claim = %#v quota=%#v err=%v", free.Mailbox, free.Quota, err)
 	}
-	// Two extra mailboxes are backed by the Agent grant first; plan seats stay
-	// unallocated.
-	for i, prefix := range []string{"stack-grant1", "stack-grant2"} {
-		res, err := svc.Claim(ctx, testAgentA, prefix, "agtim.io")
-		if err != nil || res.Mailbox.Status != MailboxStatusActive || res.Quota.OwnerPlanAllocated != 0 {
-			t.Fatalf("grant-backed claim %d = %#v quota=%#v err=%v", i, res.Mailbox, res.Quota, err)
-		}
-		if res.Quota.PurchasedQuantity != 2 || res.Quota.ServiceCapacity != 3 {
-			t.Fatalf("grant-backed claim %d quota = %#v", i, res.Quota)
-		}
-	}
-	// The next two mailboxes overflow onto the plan seats.
-	for i, prefix := range []string{"stack-plan1", "stack-plan2"} {
-		res, err := svc.Claim(ctx, testAgentA, prefix, "agtim.io")
-		if err != nil || res.Mailbox.Status != MailboxStatusActive {
-			t.Fatalf("plan-backed claim %d = %#v err=%v", i, res.Mailbox, err)
-		}
-		wantAllocated := i + 1
-		if res.Quota.OwnerPlanQuantity != 2 || res.Quota.OwnerPlanAllocated != wantAllocated ||
-			res.Quota.PurchasedQuantity != 2+wantAllocated || res.Quota.ServiceCapacity != 1+2+wantAllocated {
-			t.Fatalf("plan-backed claim %d quota = %#v", i, res.Quota)
+	for i := 0; i < 6; i++ {
+		res, err := svc.Claim(ctx, testAgentA, "stack-paid-"+string(rune('a'+i)), "agtim.io")
+		if err != nil || res.Mailbox.Status != MailboxStatusActive || res.Quota.UsedQuantity != i+2 {
+			t.Fatalf("grant/plan-backed claim %d = %#v err=%v", i, res.Mailbox, err)
 		}
 	}
 	_, err = svc.Claim(ctx, testAgentA, "stack-denied", "agtim.io")
 	requireServiceError(t, err, CodeQuotaExceeded, "domain")
 
-	// GrantResult uses the same owner-aware snapshot: a new Agent grant raises
-	// dedicated capacity and frees one previously plan-allocated overflow seat.
 	grantResult, err := svc.CreateGrant(ctx, GrantRequest{
-		AgentID:        testAgentA,
+		OwnerAccountID: testPlanOwnerInternal,
 		Quantity:       1,
 		Source:         "mailpay",
 		OrderID:        "mord_stack_extra",
@@ -241,14 +215,15 @@ func TestOwnerPlanStacksWithAgentGrantsAndGrantsUsedFirst(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateGrant: %v", err)
 	}
-	if grantResult.Quota.OwnerPlanQuantity != 2 || grantResult.Quota.OwnerPlanAllocated != 1 ||
-		grantResult.Quota.PurchasedQuantity != 4 || grantResult.Quota.ServiceCapacity != 5 ||
-		grantResult.Quota.UsedQuantity != 5 || grantResult.Quota.OverQuota != 0 {
+	if grantResult.Quota.OwnerPlanQuantity != 2 || grantResult.Quota.OwnerPlanAllocated != 2 ||
+		grantResult.Quota.PurchasedQuantity != 5 || grantResult.Quota.ServiceCapacity != 8 ||
+		grantResult.Quota.UsedQuantity != 7 || grantResult.Quota.OverQuota != 0 ||
+		grantResult.Quota.AvailableQuantity != 1 {
 		t.Fatalf("GrantResult quota = %#v", grantResult.Quota)
 	}
 }
 
-func TestOwnerPlanGlobalOverflowAllocationAcrossAgents(t *testing.T) {
+func TestOwnerMailboxesArePooledAcrossFormerAgents(t *testing.T) {
 	store := newFakeStore(testNow)
 	current := testNow
 	svc := New(store, Options{
@@ -261,115 +236,44 @@ func TestOwnerPlanGlobalOverflowAllocationAcrossAgents(t *testing.T) {
 	store.seedOwner(testAgentA, testPlanOwnerInternal)
 	store.seedOwner(testAgentB, testPlanOwnerInternal)
 	store.seedHuman(testPlanOwnerPublic, testPlanOwnerInternal)
-	store.seedQuotaSubject(testAgentA, 1)
-	store.seedQuotaSubject(testAgentB, 1)
 	seedActiveOwnerPlan(store, testPlanOwnerInternal, 2, testNow.Add(-time.Hour), testNow.Add(time.Hour), "plan_global")
-	// A has one active Agent grant => dedicated capacity 2 (base 1 + grant 1).
-	seedActiveGrant(store, testAgentA, 1, "grant_global_a", testNow.Add(-time.Hour), testNow.Add(24*time.Hour))
+	seedActiveGrant(store, testPlanOwnerInternal, 1, "grant_global", testNow.Add(-time.Hour), testNow.Add(24*time.Hour))
 
-	// A: two local mailboxes + two overflow mailboxes.
-	a0 := addOwnedMailbox(store, testAgentA, testPlanOwnerInternal, "global-a0", "agtim.io", true, false, testNow.Add(-10*time.Hour))
-	a1 := addOwnedMailbox(store, testAgentA, testPlanOwnerInternal, "global-a1", "agtim.io", false, false, testNow.Add(-9*time.Hour))
-	a2 := addOwnedMailbox(store, testAgentA, testPlanOwnerInternal, "global-a2", "agtim.io", false, false, testNow.Add(-8*time.Hour))
-	a3 := addOwnedMailbox(store, testAgentA, testPlanOwnerInternal, "global-a3", "agtim.io", false, false, testNow.Add(-3*time.Hour))
-	// B: one local mailbox + two overflow mailboxes interleaved with A's.
-	b0 := addOwnedMailbox(store, testAgentB, testPlanOwnerInternal, "global-b0", "agtim.io", true, false, testNow.Add(-95*time.Hour/10))
-	b1 := addOwnedMailbox(store, testAgentB, testPlanOwnerInternal, "global-b1", "agtim.io", false, false, testNow.Add(-7*time.Hour))
-	b2 := addOwnedMailbox(store, testAgentB, testPlanOwnerInternal, "global-b2", "agtim.io", false, false, testNow.Add(-6*time.Hour))
-
-	listA, err := svc.ListMailboxes(ctx, testAgentA)
+	ids := make([]uuid.UUID, 0, 7)
+	for i := 0; i < 7; i++ {
+		mailbox := addOwnedMailbox(store, "", testPlanOwnerInternal, "global-"+string(rune('a'+i)), "agtim.io", i == 0, false, testNow.Add(time.Duration(i-10)*time.Hour))
+		ids = append(ids, mailbox.ID)
+	}
+	list, err := svc.ListMailboxes(ctx, testPlanOwnerPublic)
 	if err != nil {
-		t.Fatalf("ListMailboxes A: %v", err)
+		t.Fatalf("ListMailboxes: %v", err)
 	}
-	wantA := map[uuid.UUID]string{
-		a0.ID: MailboxStatusActive,
-		a1.ID: MailboxStatusActive,
-		a2.ID: MailboxStatusActive, // global overflow #1 (oldest)
-		a3.ID: MailboxStatusReadOnly,
+	if len(list.Mailboxes) != 7 {
+		t.Fatalf("pooled mailboxes = %d, want 7", len(list.Mailboxes))
 	}
-	for _, mailbox := range listA.Mailboxes {
-		if wantA[mailbox.ID] != mailbox.Status {
-			t.Fatalf("A mailbox %s status = %q, want %q", mailbox.Address, mailbox.Status, wantA[mailbox.ID])
+	if list.Quota.BaseQuantity != 3 || list.Quota.PurchasedQuantity != 3 ||
+		list.Quota.ServiceCapacity != 6 || list.Quota.UsedQuantity != 7 ||
+		list.Quota.OverQuota != 1 || list.Quota.OwnerPlanQuantity != 2 {
+		t.Fatalf("pooled quota = %#v", list.Quota)
+	}
+	// Newest mailbox (id index 6) overflows; oldest six are active.
+	if statusOf(list.Mailboxes, ids[6]) != MailboxStatusReadOnly {
+		t.Fatalf("newest mailbox should be read_only")
+	}
+	for i := 0; i < 6; i++ {
+		if statusOf(list.Mailboxes, ids[i]) != MailboxStatusActive {
+			t.Fatalf("mailbox %d should be active", i)
 		}
 	}
-	if listA.Quota.OwnerPlanQuantity != 2 || listA.Quota.OwnerPlanAllocated != 1 ||
-		listA.Quota.PurchasedQuantity != 2 || listA.Quota.ServiceCapacity != 3 ||
-		listA.Quota.UsedQuantity != 4 || listA.Quota.OverQuota != 1 ||
-		listA.Quota.AvailableQuantity != 0 {
-		t.Fatalf("A quota = %#v", listA.Quota)
-	}
-
-	listB, err := svc.ListMailboxes(ctx, testAgentB)
-	if err != nil {
-		t.Fatalf("ListMailboxes B: %v", err)
-	}
-	wantB := map[uuid.UUID]string{
-		b0.ID: MailboxStatusActive,
-		b1.ID: MailboxStatusActive, // global overflow #2
-		b2.ID: MailboxStatusReadOnly,
-	}
-	for _, mailbox := range listB.Mailboxes {
-		if wantB[mailbox.ID] != mailbox.Status {
-			t.Fatalf("B mailbox %s status = %q, want %q", mailbox.Address, mailbox.Status, wantB[mailbox.ID])
-		}
-	}
-	if listB.Quota.OwnerPlanQuantity != 2 || listB.Quota.OwnerPlanAllocated != 1 ||
-		listB.Quota.PurchasedQuantity != 1 || listB.Quota.ServiceCapacity != 2 ||
-		listB.Quota.UsedQuantity != 3 || listB.Quota.OverQuota != 1 ||
-		listB.Quota.AvailableQuantity != 0 {
-		t.Fatalf("B quota = %#v", listB.Quota)
-	}
-
-	ownerQuota, err := svc.GetOwnerPlanQuota(ctx, testPlanOwnerPublic)
-	if err != nil {
-		t.Fatalf("GetOwnerPlanQuota: %v", err)
-	}
-	if ownerQuota.BaseQuantity != 2 || ownerQuota.PurchasedQuantity != 3 ||
-		ownerQuota.ServiceCapacity != 5 || ownerQuota.UsedQuantity != 7 ||
-		ownerQuota.AvailableQuantity != 0 || ownerQuota.OverQuota != 2 ||
-		ownerQuota.PlanSeats != 2 || ownerQuota.PlanStatus != OwnerPlanStatusActive {
-		t.Fatalf("owner quota = %#v", ownerQuota)
-	}
-
-	// Plan expiry turns every overflow mailbox read_only but keeps data/usage.
 	current = testNow.Add(2 * time.Hour)
 	store.now = current
-	expiredA, err := svc.ListMailboxes(ctx, testAgentA)
+	expired, err := svc.ListMailboxes(ctx, testPlanOwnerPublic)
 	if err != nil {
-		t.Fatalf("ListMailboxes A after expiry: %v", err)
+		t.Fatalf("ListMailboxes after expiry: %v", err)
 	}
-	if statusOf(expiredA.Mailboxes, a2.ID) != MailboxStatusReadOnly ||
-		statusOf(expiredA.Mailboxes, a3.ID) != MailboxStatusReadOnly ||
-		statusOf(expiredA.Mailboxes, a0.ID) != MailboxStatusActive ||
-		statusOf(expiredA.Mailboxes, a1.ID) != MailboxStatusActive {
-		t.Fatalf("A statuses after expiry = %#v", expiredA.Mailboxes)
-	}
-	if expiredA.Quota.OwnerPlanQuantity != 0 || expiredA.Quota.OwnerPlanAllocated != 0 ||
-		expiredA.Quota.PurchasedQuantity != 1 || expiredA.Quota.ServiceCapacity != 2 ||
-		expiredA.Quota.UsedQuantity != 4 || expiredA.Quota.OverQuota != 2 {
-		t.Fatalf("A quota after expiry = %#v", expiredA.Quota)
-	}
-	expiredB, err := svc.ListMailboxes(ctx, testAgentB)
-	if err != nil {
-		t.Fatalf("ListMailboxes B after expiry: %v", err)
-	}
-	if statusOf(expiredB.Mailboxes, b1.ID) != MailboxStatusReadOnly ||
-		statusOf(expiredB.Mailboxes, b2.ID) != MailboxStatusReadOnly ||
-		statusOf(expiredB.Mailboxes, b0.ID) != MailboxStatusActive {
-		t.Fatalf("B statuses after expiry = %#v", expiredB.Mailboxes)
-	}
-	if expiredB.Quota.OwnerPlanQuantity != 0 || expiredB.Quota.OwnerPlanAllocated != 0 ||
-		expiredB.Quota.ServiceCapacity != 1 || expiredB.Quota.OverQuota != 2 {
-		t.Fatalf("B quota after expiry = %#v", expiredB.Quota)
-	}
-	ownerAfter, err := svc.GetOwnerPlanQuota(ctx, testPlanOwnerPublic)
-	if err != nil {
-		t.Fatalf("GetOwnerPlanQuota after expiry: %v", err)
-	}
-	if ownerAfter.PlanSeats != 0 || ownerAfter.PlanStatus != "expired" ||
-		ownerAfter.PurchasedQuantity != 1 || ownerAfter.ServiceCapacity != 3 ||
-		ownerAfter.UsedQuantity != 7 || ownerAfter.OverQuota != 4 {
-		t.Fatalf("owner quota after expiry = %#v", ownerAfter)
+	if expired.Quota.ServiceCapacity != 4 || expired.Quota.OverQuota != 3 ||
+		expired.Quota.OwnerPlanQuantity != 0 {
+		t.Fatalf("quota after expiry = %#v", expired.Quota)
 	}
 }
 
@@ -407,7 +311,6 @@ func TestUpsertOwnerPlanValidationAndIdempotency(t *testing.T) {
 		t.Fatalf("stored plans = %d, want 1", len(store.ownerPlans))
 	}
 
-	// Same idempotency key and payload is an idempotent success.
 	retry, err := svc.UpsertOwnerPlan(ctx, request)
 	if err != nil || retry.Entitlement != result.Entitlement {
 		t.Fatalf("idempotent retry = %#v err=%v, want %#v", retry, err, result)
@@ -416,11 +319,9 @@ func TestUpsertOwnerPlanValidationAndIdempotency(t *testing.T) {
 		t.Fatalf("idempotent retry added a second plan")
 	}
 
-	// Same key with a different payload conflicts.
 	conflictingSeats := activePlanRequest(testPlanOwnerPublic, 27, "plan_key_1")
 	_, err = svc.UpsertOwnerPlan(ctx, conflictingSeats)
 	requireServiceError(t, err, CodeAlreadyExists, "idempotency_key")
-	// Same key for a different owner is also a conflict.
 	otherOwnerSameKey := activePlanRequest(otherPublic, 12, "plan_key_1")
 	_, err = svc.UpsertOwnerPlan(ctx, otherOwnerSameKey)
 	requireServiceError(t, err, CodeAlreadyExists, "idempotency_key")
@@ -428,7 +329,6 @@ func TestUpsertOwnerPlanValidationAndIdempotency(t *testing.T) {
 		t.Fatalf("conflict mutated stored plans = %#v", store.ownerPlans)
 	}
 
-	// A new key updates the owner's single row (one active subscription per owner).
 	updated, err := svc.UpsertOwnerPlan(ctx, activePlanRequest(testPlanOwnerPublic, 27, "plan_key_2"))
 	if err != nil || updated.Entitlement.MailboxSeats != 27 || updated.Entitlement.IdempotencyKey != "plan_key_2" {
 		t.Fatalf("updated entitlement = %#v err=%v", updated, err)
@@ -441,7 +341,6 @@ func TestUpsertOwnerPlanValidationAndIdempotency(t *testing.T) {
 		t.Fatalf("owner quota after update = %#v err=%v", ownerQuota, err)
 	}
 
-	// Revoking sets effective seats to zero while keeping the expiry in plan.
 	revoked := OwnerPlanRequest{
 		OwnerAccountID: testPlanOwnerPublic,
 		SubscriptionID: "sub_plan_test_1",
@@ -460,7 +359,6 @@ func TestUpsertOwnerPlanValidationAndIdempotency(t *testing.T) {
 		t.Fatalf("owner quota after revoke = %#v err=%v", revokedQuota, err)
 	}
 
-	// Validation failures never touch storage.
 	base := activePlanRequest(testPlanOwnerPublic, 12, "plan_key_valid")
 	cases := []struct {
 		name   string
@@ -487,10 +385,8 @@ func TestUpsertOwnerPlanValidationAndIdempotency(t *testing.T) {
 			requireServiceError(t, err, CodeInvalidArgument, tc.field)
 		})
 	}
-	// Unknown but well-formed owner is NOT_FOUND.
 	_, err = svc.UpsertOwnerPlan(ctx, activePlanRequest("hum_test_unknown_owner", 12, "plan_unknown"))
 	requireServiceError(t, err, CodeNotFound, "")
-	// Max seats is accepted.
 	if _, err := svc.UpsertOwnerPlan(ctx, activePlanRequest(testPlanOwnerPublic, OwnerPlanMaxSeats, "plan_key_max")); err != nil {
 		t.Fatalf("max seats upsert: %v", err)
 	}
@@ -498,7 +394,6 @@ func TestUpsertOwnerPlanValidationAndIdempotency(t *testing.T) {
 		t.Fatalf("max seats stored = %d", store.ownerPlans[testPlanOwnerInternal].MailboxSeats)
 	}
 
-	// GetOwnerPlanQuota validation and no-plan shape.
 	_, err = svc.GetOwnerPlanQuota(ctx, "")
 	requireServiceError(t, err, CodeInvalidArgument, "owner_account_id")
 	_, err = svc.GetOwnerPlanQuota(ctx, "agt_not_human")
@@ -510,7 +405,7 @@ func TestUpsertOwnerPlanValidationAndIdempotency(t *testing.T) {
 	noPlanPublic := "hum_test_noplan_public"
 	store.seedHuman(noPlanPublic, noPlanInternal)
 	store.seedOwner(testAgentA, noPlanInternal)
-	store.seedQuotaSubject(testAgentA, 1)
+	store.seedQuotaSubject(noPlanInternal, 1)
 	addOwnedMailbox(store, testAgentA, noPlanInternal, "noplan-a", "agtsi.xyz", true, true, testNow.Add(-time.Hour))
 	noPlan, err := svc.GetOwnerPlanQuota(ctx, noPlanPublic)
 	if err != nil {

@@ -15,18 +15,18 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 describe('api client', () => {
   it('unwraps the {code,message,data} envelope, uses an empty default base and sends the bearer token', async () => {
-    const fetchImpl = vi.fn(async () => jsonResponse({ code: 'OK', message: 'ok', data: { agents: [] } }));
+    const fetchImpl = vi.fn(async () => jsonResponse({ code: 'OK', message: 'ok', data: { mailboxes: [], quota: null } }));
     const client = createApiClient({
       fetchImpl: fetchImpl as unknown as typeof fetch,
       getToken: () => 'tok_123',
     });
 
-    const data = await client.get<{ agents: unknown[] }>('/c/mailbox/agents');
+    const data = await client.get<{ mailboxes: unknown[] }>('/c/mailbox/summary');
 
-    expect(data).toEqual({ agents: [] });
+    expect(data).toEqual({ mailboxes: [], quota: null });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     const call = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
-    expect(call[0]).toBe('/c/mailbox/agents');
+    expect(call[0]).toBe('/c/mailbox/summary');
     expect(call[1].headers).toMatchObject({
       Accept: 'application/json',
       Authorization: 'Bearer tok_123',
@@ -44,7 +44,7 @@ describe('api client', () => {
       onAuthFailure,
     });
 
-    await expect(client.get('/c/mailbox/agents')).rejects.toMatchObject({
+    await expect(client.get('/c/mailbox/summary')).rejects.toMatchObject({
       name: 'ApiError',
       code: 'UNAUTHENTICATED',
       status: 401,
@@ -77,7 +77,7 @@ describe('api client', () => {
     const client = createApiClient({
       fetchImpl: fetchImpl as unknown as typeof fetch,
     });
-    await expect(client.get('/c/mailbox/agents')).rejects.toMatchObject({ code: 'QUOTA_EXCEEDED', status: 200 });
+    await expect(client.get('/c/mailbox/summary')).rejects.toMatchObject({ code: 'QUOTA_EXCEEDED', status: 200 });
   });
 
   it('wraps malformed responses and network failures', async () => {
@@ -85,7 +85,7 @@ describe('api client', () => {
     const client = createApiClient({
       fetchImpl: malformed as unknown as typeof fetch,
     });
-    await expect(client.get('/c/mailbox/agents')).rejects.toMatchObject({ code: 'HTTP_502', status: 502 });
+    await expect(client.get('/c/mailbox/summary')).rejects.toMatchObject({ code: 'HTTP_502', status: 502 });
 
     const offline = vi.fn(async () => {
       throw new TypeError('Failed to fetch');
@@ -93,7 +93,7 @@ describe('api client', () => {
     const offlineClient = createApiClient({
       fetchImpl: offline as unknown as typeof fetch,
     });
-    await expect(offlineClient.get('/c/mailbox/agents')).rejects.toMatchObject({
+    await expect(offlineClient.get('/c/mailbox/summary')).rejects.toMatchObject({
       code: 'NETWORK_ERROR',
       status: 0,
     });
@@ -105,9 +105,9 @@ describe('api client', () => {
       fetchImpl: fetchImpl as unknown as typeof fetch,
       getToken: () => 'tok_123',
     });
-    await client.post('/c/mailbox/agents/agt_1/orders', { quantity: 20, provider: 'waffo' });
+    await client.post('/c/mailbox/orders', { quantity: 20, provider: 'waffo' });
     const call = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
-    expect(call[0]).toBe('/c/mailbox/agents/agt_1/orders');
+    expect(call[0]).toBe('/c/mailbox/orders');
     expect(call[1].method).toBe('POST');
     expect(call[1].headers).toMatchObject({ 'Content-Type': 'application/json' });
     expect(JSON.parse(String(call[1].body))).toEqual({ quantity: 20, provider: 'waffo' });
@@ -115,12 +115,12 @@ describe('api client', () => {
 
   it('builds urls from base, path and query while skipping empty query values', () => {
     expect(
-      buildRequestUrl('', '/c/mailbox/agents/a/messages', {
+      buildRequestUrl('', '/c/mailbox/mailboxes/a/messages', {
         limit: 20,
         cursor: '',
         unread_only: undefined,
       }),
-    ).toBe('/c/mailbox/agents/a/messages?limit=20');
+    ).toBe('/c/mailbox/mailboxes/a/messages?limit=20');
     expect(buildRequestUrl('https://mcp.example/api/', 'mail/plans')).toBe(
       'https://mcp.example/api/mail/plans',
     );

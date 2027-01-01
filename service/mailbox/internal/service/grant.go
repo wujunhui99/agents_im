@@ -13,8 +13,15 @@ import (
 // payment status and minimum purchase quantity are owned by the payment
 // service; mailbox only enforces the shape and positive quantity.
 func validateGrantRequest(req GrantRequest) (QuotaGrant, error) {
+	ownerAccountID := strings.TrimSpace(req.OwnerAccountID)
 	agentID := strings.TrimSpace(req.AgentID)
-	if !ValidAgentID(agentID) {
+	if ownerAccountID == "" && agentID == "" {
+		return QuotaGrant{}, invalidArgument("owner_account_id", "owner_account_id or agent_id is required")
+	}
+	if ownerAccountID != "" && !ValidOwnerID(ownerAccountID) {
+		return QuotaGrant{}, invalidArgument("owner_account_id", "invalid owner_account_id")
+	}
+	if agentID != "" && !ValidAgentID(agentID) {
 		return QuotaGrant{}, invalidArgument("agent_id", "invalid agent id")
 	}
 	if req.Quantity <= 0 {
@@ -53,7 +60,6 @@ func validateGrantRequest(req GrantRequest) (QuotaGrant, error) {
 	}
 	return QuotaGrant{
 		GrantID:        uuid.New(),
-		AgentID:        agentID,
 		Quantity:       req.Quantity,
 		Source:         source,
 		OrderID:        orderID,
@@ -77,7 +83,7 @@ func parseGrantTime(raw string) (time.Time, error) {
 // as the requested one. It is used to distinguish an idempotent retry from a
 // conflicting reuse of an idempotency key or order line.
 func sameGrantPayload(existing, requested QuotaGrant) bool {
-	return existing.AgentID == requested.AgentID &&
+	return existing.OwnerAccountID == requested.OwnerAccountID &&
 		existing.Quantity == requested.Quantity &&
 		existing.Source == requested.Source &&
 		existing.OrderID == requested.OrderID &&
@@ -97,7 +103,25 @@ func (s *Service) CreateGrant(ctx context.Context, req GrantRequest) (GrantResul
 	if err != nil {
 		return GrantResult{}, err
 	}
-	if _, err := s.store.EnsureQuotaSubject(ctx, candidate.AgentID, s.freeQuota, ownedAgentFreeQuota); err != nil {
+	subject := strings.TrimSpace(req.OwnerAccountID)
+	if subject == "" {
+		subject = strings.TrimSpace(req.AgentID)
+	}
+	owner, err := s.resolveOwner(ctx, subject)
+	if err != nil {
+		return GrantResult{}, err
+	}
+	if agentID := strings.TrimSpace(req.AgentID); agentID != "" && strings.TrimSpace(req.OwnerAccountID) != "" {
+		agentOwner, err := s.resolveOwner(ctx, agentID)
+		if err != nil {
+			return GrantResult{}, err
+		}
+		if agentOwner.AccountID != owner.AccountID {
+			return GrantResult{}, invalidArgument("owner_account_id", "owner_account_id does not match the agent's mailbox owner")
+		}
+	}
+	candidate.OwnerAccountID = owner.AccountID
+	if _, err := s.store.EnsureQuotaSubject(ctx, candidate.OwnerAccountID, s.defaultBaseQuantity(owner)); err != nil {
 		return GrantResult{}, fmt.Errorf("mailbox: ensure quota subject: %w", err)
 	}
 
@@ -114,7 +138,7 @@ func (s *Service) CreateGrant(ctx context.Context, req GrantRequest) (GrantResul
 			if !sameGrantPayload(existing, candidate) {
 				return GrantResult{}, alreadyExists("idempotency_key", "grant conflicts with an existing grant for this idempotency key")
 			}
-			return s.grantResult(ctx, candidate.AgentID, existing)
+			return s.grantResult(ctx, candidate.OwnerAccountID, existing)
 		}
 		// The other unique constraint is (source, order_id, order_line_id):
 		// the same payment order line cannot be granted under a new key.
@@ -125,12 +149,12 @@ func (s *Service) CreateGrant(ctx context.Context, req GrantRequest) (GrantResul
 		}
 		return GrantResult{}, alreadyExists("", "grant conflicts with an existing grant")
 	}
-	return s.grantResult(ctx, candidate.AgentID, created)
+	return s.grantResult(ctx, candidate.OwnerAccountID, created)
 }
 
-// grantResult builds the response with the Agent's current derived quota.
-func (s *Service) grantResult(ctx context.Context, agentID string, grant QuotaGrant) (GrantResult, error) {
-	quota, _, err := s.snapshot(ctx, agentID)
+// grantResult builds the response with the owner's current derived quota.
+func (s *Service) grantResult(ctx context.Context, ownerAccountID string, grant QuotaGrant) (GrantResult, error) {
+	quota, _, err := s.snapshot(ctx, ownerAccountID)
 	if err != nil {
 		return GrantResult{}, err
 	}

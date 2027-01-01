@@ -506,7 +506,7 @@ func TestMailboxAdminReservedExceptionMigrationIsIdempotent(t *testing.T) {
 			t.Fatalf("savepoint %s: %v", savepoint, err)
 		}
 		_, err := tx.ExecContext(ctx, `
-insert into mail.mailboxes (agent_id, address, prefix, domain)
+insert into mail.mailboxes (owner_account_id, address, prefix, domain)
 values ($1, $2, $3, $4)`, agentID, address, prefix, domain)
 		if _, rbErr := tx.ExecContext(ctx, "rollback to savepoint "+savepoint); rbErr != nil {
 			t.Fatalf("rollback to savepoint %s: %v", savepoint, rbErr)

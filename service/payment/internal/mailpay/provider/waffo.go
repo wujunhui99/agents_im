@@ -198,7 +198,7 @@ type waffoSessionResponse struct {
 // order. Waffo derives the store from productId; WAFFO_STORE_ID is checked on
 // every webhook (the create-session API has no storeId field).
 func (w *Waffo) CreateCheckout(ctx context.Context, in CheckoutRequest) (CheckoutSession, error) {
-	if in.OrderID == "" || in.AgentID == "" || in.Quantity <= 0 {
+	if in.OrderID == "" || (in.OwnerAccountID == "" && in.AgentID == "") || in.Quantity <= 0 {
 		return CheckoutSession{}, errors.New("waffo: invalid checkout order input")
 	}
 	if in.Currency != "USD" {
@@ -219,12 +219,17 @@ func (w *Waffo) CreateCheckout(ctx context.Context, in CheckoutRequest) (Checkou
 		},
 		Metadata: map[string]string{
 			"mail_order_id": in.OrderID,
-			"agent_id":      in.AgentID,
 			"quantity":      strconv.Itoa(in.Quantity),
 		},
 		SuccessURL:              in.SuccessURL,
 		ExpiresInSeconds:        waffoCheckoutTTLSeconds,
 		OrderMerchantExternalID: in.OrderID,
+	}
+	if in.OwnerAccountID != "" {
+		body.Metadata["owner_account_id"] = in.OwnerAccountID
+	}
+	if in.AgentID != "" {
+		body.Metadata["agent_id"] = in.AgentID
 	}
 	// Waffo rejects buyerEmail values longer than 64 characters. Omitting the
 	// prefill lets the buyer type it on the hosted page instead of failing.
@@ -392,6 +397,7 @@ func (w *Waffo) ParseWebhook(rawBody []byte, headers http.Header) WebhookResult 
 	if providerOrderID == "" {
 		return WebhookResult{Status: http.StatusBadRequest, Error: "missing_provider_order_id"}
 	}
+	ownerAccountID := scalarString(metadata["owner_account_id"])
 	agentID := scalarString(metadata["agent_id"])
 	quantity := 0
 	if rawQuantity := scalarString(metadata["quantity"]); rawQuantity != "" {
@@ -429,6 +435,7 @@ func (w *Waffo) ParseWebhook(rawBody []byte, headers http.Header) WebhookResult 
 		DedupeKey:         "waffo:order.completed:" + eventID,
 		IdempotencyKey:    IdempotencyKey(NameWaffo, eventID),
 		OrderID:           orderID,
+		OwnerAccountID:    ownerAccountID,
 		AgentID:           agentID,
 		Quantity:          quantity,
 		ProviderOrderID:   providerOrderID,

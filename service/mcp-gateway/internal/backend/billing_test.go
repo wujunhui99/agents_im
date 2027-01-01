@@ -108,3 +108,59 @@ func TestMailBillingUnconfiguredAndUpstreamFailure(t *testing.T) {
 		t.Fatalf("upstream error = %v", err)
 	}
 }
+
+func TestMailBillingOrderHumanAndOwnerTargetedOwnership(t *testing.T) {
+	ownerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/internal/mailpay/orders/ord_owner" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(`{"order":{"id":"ord_owner","buyer_account_id":"hum_BUYER","agent_id":"hum_BUYER","quantity":20,"amount_usd":"4.00","currency":"USD","status":"granted"}}`))
+	}))
+	defer ownerServer.Close()
+	billing := WithMailBilling(nil, ownerServer.URL, "internal-token", time.Second).(MailBillingBackend)
+	ctx := context.Background()
+
+	// Human mail token: the human public subject must match buyer_account_id.
+	if _, err := billing.GetMailOrder(ctx, "ord_owner", "hum_BUYER", ""); err != nil {
+		t.Fatalf("human buyer order read: %v", err)
+	}
+	if _, err := billing.GetMailOrder(ctx, "ord_owner", "hum_OTHER", ""); err == nil {
+		t.Fatal("other human must not read the order")
+	} else if appErr := apperror.From(err); appErr == nil || appErr.Code != apperror.CodeNotFound {
+		t.Fatalf("other human error = %v", err)
+	}
+
+	// Owner-targeted order (agent_id is the human owner): an owned Agent token
+	// with the matching act human sees it; a different human or a token without
+	// an acting human does not.
+	if _, err := billing.GetMailOrder(ctx, "ord_owner", capAgentID, "hum_BUYER"); err != nil {
+		t.Fatalf("owner-targeted order for acting human: %v", err)
+	}
+	for _, tc := range []struct{ subject, act string }{
+		{capAgentID, "hum_OTHER"},
+		{capAgentID, ""},
+	} {
+		if _, err := billing.GetMailOrder(ctx, "ord_owner", tc.subject, tc.act); err == nil {
+			t.Fatalf("owner-targeted order (%+v) must fail", tc)
+		} else if appErr := apperror.From(err); appErr == nil || appErr.Code != apperror.CodeNotFound {
+			t.Fatalf("owner-targeted error = %v", err)
+		}
+	}
+
+	// Legacy Agent-targeted order stays visible to the human buyer as well.
+	legacyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"order":{"id":"ord_legacy","buyer_account_id":"hum_BUYER","agent_id":"agt_AAAAAAAAAAAAAAAAAAAAAA","quantity":20,"amount_usd":"4.00","currency":"USD","status":"granted"}}`))
+	}))
+	defer legacyServer.Close()
+	legacy := WithMailBilling(nil, legacyServer.URL, "internal-token", time.Second).(MailBillingBackend)
+	if _, err := legacy.GetMailOrder(ctx, "ord_legacy", "hum_BUYER", ""); err != nil {
+		t.Fatalf("human buyer reading legacy order: %v", err)
+	}
+	if _, err := legacy.GetMailOrder(ctx, "ord_legacy", capAgentID, "hum_BUYER"); err != nil {
+		t.Fatalf("agent token reading legacy order: %v", err)
+	}
+	if _, err := legacy.GetMailOrder(ctx, "ord_legacy", "agt_ZZZZZZZZZZZZZZZZZZZZZZ", "hum_BUYER"); err == nil {
+		t.Fatal("mismatched legacy agent must stay rejected")
+	}
+}

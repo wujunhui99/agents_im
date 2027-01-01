@@ -8,7 +8,6 @@ import {
   MESSAGE_THIRD,
   MESSAGE_UNREAD,
   PRIMARY_MAILBOX,
-  TEST_AGENT,
 } from '../test/utils';
 import { setLocale } from '../i18n';
 import { InboxDrawer } from './InboxDrawer';
@@ -29,7 +28,6 @@ describe('InboxDrawer', () => {
 
     render(
       <InboxDrawer
-        agent={TEST_AGENT}
         mailbox={PRIMARY_MAILBOX}
         api={api}
         onClose={() => undefined}
@@ -40,7 +38,7 @@ describe('InboxDrawer', () => {
       await screen.findByRole('button', { name: /Quarterly research digest/ }),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Deployment finished/ })).toBeInTheDocument();
-    expect(listMessages).toHaveBeenCalledWith(TEST_AGENT.agent_id, PRIMARY_MAILBOX.id, {
+    expect(listMessages).toHaveBeenCalledWith(PRIMARY_MAILBOX.id, {
       limit: 20,
     });
     expect(screen.getByRole('img', { name: '未读' })).toBeInTheDocument();
@@ -50,7 +48,7 @@ describe('InboxDrawer', () => {
     // Pagination via next_cursor.
     await user.click(screen.getByRole('button', { name: '加载更多' }));
     expect(await screen.findByRole('button', { name: /Second page of alerts/ })).toBeInTheDocument();
-    expect(listMessages).toHaveBeenLastCalledWith(TEST_AGENT.agent_id, PRIMARY_MAILBOX.id, {
+    expect(listMessages).toHaveBeenLastCalledWith(PRIMARY_MAILBOX.id, {
       limit: 20,
       cursor: 'cursor_2',
     });
@@ -60,7 +58,6 @@ describe('InboxDrawer', () => {
     await user.click(screen.getByRole('button', { name: /Quarterly research digest/ }));
     await waitFor(() => {
       expect(readMessage).toHaveBeenCalledWith(
-        TEST_AGENT.agent_id,
         PRIMARY_MAILBOX.id,
         MESSAGE_UNREAD.id,
       );
@@ -102,7 +99,6 @@ describe('InboxDrawer', () => {
 
     render(
       <InboxDrawer
-        agent={TEST_AGENT}
         mailbox={PRIMARY_MAILBOX}
         api={api}
         onClose={() => undefined}
@@ -133,7 +129,6 @@ describe('InboxDrawer', () => {
 
     render(
       <InboxDrawer
-        agent={TEST_AGENT}
         mailbox={PRIMARY_MAILBOX}
         api={api}
         onClose={onClose}
@@ -158,7 +153,6 @@ describe('InboxDrawer', () => {
 
     render(
       <InboxDrawer
-        agent={TEST_AGENT}
         mailbox={PRIMARY_MAILBOX}
         api={api}
         onClose={() => undefined}

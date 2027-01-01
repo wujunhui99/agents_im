@@ -75,3 +75,32 @@ func TestNormalizeRequestedRejectsUnknownAndDefaults(t *testing.T) {
 		t.Fatalf("duplicates must be de-duplicated: %v", err)
 	}
 }
+
+func TestIsMailOnlyAndFilterMailOnly(t *testing.T) {
+	if IsMailOnly("") || IsMailOnly("   ") {
+		t.Fatal("empty scope must not be mail-only")
+	}
+	if !IsMailOnly("mcp:mail.read") || !IsMailOnly("mcp:mail.read mcp:mail.write") {
+		t.Fatal("mail scopes must be recognized as mail-only")
+	}
+	for _, raw := range []string{
+		"mcp:mail.read mcp:message.read",
+		"mcp:message.read",
+		"mcp:mail.read mcp:nope",
+	} {
+		if IsMailOnly(raw) {
+			t.Fatalf("%q must not be mail-only", raw)
+		}
+	}
+
+	got := FilterMailOnly("mcp:mail.write mcp:message.read mcp:mail.read mcp:mail.write mcp:nope")
+	if String(got) != "mcp:mail.write mcp:mail.read" {
+		t.Fatalf("FilterMailOnly = %v", got)
+	}
+	if len(FilterMailOnly("mcp:message.read mcp:group.read")) != 0 {
+		t.Fatal("non-mail scopes must filter to an empty set")
+	}
+	if len(MailScopes) != 2 || MailScopes[0] != MailRead || MailScopes[1] != MailWrite {
+		t.Fatalf("MailScopes = %v", MailScopes)
+	}
+}

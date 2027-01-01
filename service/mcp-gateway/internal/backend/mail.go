@@ -120,9 +120,10 @@ type MailboxList struct {
 
 // MailBackend is the narrow port used by the mail MCP tools and the Agent mail
 // REST API. Mailbox state belongs to the mailbox service, not to the MCP
-// adapter. A mailboxID of "" means the agent's primary mailbox; every lookup is
-// scoped by agentID so another agent's mailbox is indistinguishable from a
-// missing one.
+// adapter. A mailboxID of "" means the subject's primary mailbox; every lookup
+// is scoped by the subject id (agt_ Agent id or hum_ human public id; the
+// mailbox service resolves it to the human owner) so another owner's mailbox is
+// indistinguishable from a missing one.
 type MailBackend interface {
 	ClaimMailbox(ctx context.Context, agentID string, in ClaimMailboxInput) (*ClaimMailboxResult, error)
 	ListDomains(ctx context.Context, agentID string) (*MailDomains, error)

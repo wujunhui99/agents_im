@@ -30,7 +30,7 @@ func TestMailboxClientGrantContract(t *testing.T) {
 			t.Errorf("decode grant body: %v", err)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"grant":{"id":"gr_1"},"quota":{"total":22,"used":0}}`)
+		_, _ = io.WriteString(w, `{"grant":{"grant_id":"gr_1","owner_account_id":"hum_owner_1"},"quota":{"total":22,"used":0}}`)
 	}))
 	defer srv.Close()
 
@@ -82,6 +82,61 @@ func TestMailboxClientGrantContract(t *testing.T) {
 	}
 }
 
+func TestMailboxClientOwnerGrantContractOmitsAgentID(t *testing.T) {
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		decoder := json.NewDecoder(strings.NewReader(string(raw)))
+		decoder.UseNumber()
+		if err := decoder.Decode(&gotBody); err != nil {
+			t.Errorf("decode grant body: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"grant":{"grant_id":"gr_owner_1","owner_account_id":"hum_owner_1"},"quota":{"total":22,"used":0}}`)
+	}))
+	defer srv.Close()
+
+	client, err := NewMailboxClient(srv.URL+"/", "grant-secret-token", srv.Client())
+	if err != nil {
+		t.Fatalf("NewMailboxClient: %v", err)
+	}
+	startsAt := time.Date(2026, 1, 15, 10, 0, 0, 0, time.UTC)
+	err = client.Grant(context.Background(), GrantRequest{
+		OwnerAccountID: "hum_owner_1",
+		Quantity:       20,
+		OrderID:        testOrderIDValue,
+		BuyerAccountID: "hum_buyer_1",
+		StartsAt:       startsAt,
+		ExpiresAt:      startsAt.AddDate(0, 12, 0),
+		IdempotencyKey: "waffo:evt_owner_1",
+	})
+	if err != nil {
+		t.Fatalf("Grant: %v", err)
+	}
+	if _, hasAgent := gotBody["agent_id"]; hasAgent {
+		t.Fatalf("owner grant payload must omit empty agent_id: %+v", gotBody)
+	}
+	expected := map[string]any{
+		"owner_account_id": "hum_owner_1",
+		"quantity":         "20",
+		"source":           "mailpay",
+		"order_id":         testOrderIDValue,
+		"order_line_id":    "1",
+		"buyer_account_id": "hum_buyer_1",
+		"starts_at":        "2026-01-15T10:00:00Z",
+		"expires_at":       "2027-01-15T10:00:00Z",
+		"idempotency_key":  "waffo:evt_owner_1",
+	}
+	if len(gotBody) != len(expected) {
+		t.Fatalf("grant payload keys = %+v", gotBody)
+	}
+	for key, want := range expected {
+		if fmt.Sprint(gotBody[key]) != fmt.Sprint(want) {
+			t.Fatalf("payload[%s] = %#v, want %#v (payload %+v)", key, gotBody[key], want, gotBody)
+		}
+	}
+}
+
 func TestMailboxClientRequiresRealGrantEnvelope(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -89,7 +144,7 @@ func TestMailboxClientRequiresRealGrantEnvelope(t *testing.T) {
 		body   string
 		ok     bool
 	}{
-		{"grant only", 200, `{"grant":{"id":"gr_1"}}`, true},
+		{"grant only", 200, `{"grant":{"grant_id":"gr_1","owner_account_id":"hum_owner_1"}}`, true},
 		{"quota only", 200, `{"quota":{"total":22}}`, true},
 		{"created with grant", 201, `{"grant":{"id":"gr_1"}}`, true},
 		{"grant null with quota", 200, `{"grant":null,"quota":{"total":22}}`, true},
@@ -154,7 +209,7 @@ func TestMailboxClientConfigAndRequestValidation(t *testing.T) {
 		name   string
 		mutate func(*GrantRequest)
 	}{
-		{"missing agent", func(req *GrantRequest) { req.AgentID = "" }},
+		{"missing owner and agent", func(req *GrantRequest) { req.AgentID = ""; req.OwnerAccountID = "" }},
 		{"missing order", func(req *GrantRequest) { req.OrderID = "" }},
 		{"missing buyer", func(req *GrantRequest) { req.BuyerAccountID = "" }},
 		{"missing idempotency key", func(req *GrantRequest) { req.IdempotencyKey = "" }},

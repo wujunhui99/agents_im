@@ -114,6 +114,15 @@ Response:
 
 The token contains `sub=agt_...`, `typ=agent`, `client_id`, `aud=https://agtim.io`.
 
+The mail-only endpoint `https://mail.agtim.io/mcp` also supports the standard
+interactive OAuth flow with a **human** account: the consent page authorizes the
+human directly (no Agent is created or selected), and the issued token contains
+`sub=uid=hum_...`, `typ=human`, `client_id`, `aud=https://agtim.io` with only
+`mcp:mail.read` / `mcp:mail.write`. That human token is accepted only on the
+mail-only MCP surface; the full `https://agtim.io/mcp` endpoint and the Agent REST
+API still require an Agent token. Mailboxes are owned by the human account (or a
+legacy ownerless Agent); a human without an Agent can claim and use mailboxes.
+
 Refresh with `grant_type=refresh_token&refresh_token=...` when a refresh token is issued. PKCE (`authorization_code` + `S256`) is also supported for interactive agents.
 
 ### 3.1 OAuth scopes
@@ -133,7 +142,7 @@ Refresh with `grant_type=refresh_token&refresh_token=...` when a refresh token i
 | `mcp:mail.read` | Read Agent Mail mailboxes, inboxes, messages, organizations, quota, plans and orders. |
 | `mcp:mail.write` | Claim mailboxes, create/join organizations, assign/remove organization mailboxes. |
 
-`mcp:mail.read` and `mcp:mail.write` are the only scopes required by the 17 Agent Mail tools on the mail-only endpoint https://mail.agtim.io/mcp. The additional `submit_feedback` tool requires no extra OAuth scope beyond a valid Agent access token.
+`mcp:mail.read` and `mcp:mail.write` are the only scopes required by the 17 Agent Mail tools on the mail-only endpoint https://mail.agtim.io/mcp. The additional `submit_feedback` tool requires no extra OAuth scope beyond a valid Agent access token (or a human mail token on the mail-only endpoint).
 
 ## 4. Discover the MCP server
 

@@ -129,7 +129,7 @@ type creemCheckoutRequest struct {
 // CreateCheckout creates a Creem checkout for one unit of a custom-priced
 // one-time product. The request_id and metadata carry the mailpay order id.
 func (c *Creem) CreateCheckout(ctx context.Context, in CheckoutRequest) (CheckoutSession, error) {
-	if in.OrderID == "" || in.AgentID == "" || in.Quantity <= 0 {
+	if in.OrderID == "" || (in.OwnerAccountID == "" && in.AgentID == "") || in.Quantity <= 0 {
 		return CheckoutSession{}, errors.New("creem: invalid checkout order input")
 	}
 	if in.Currency != "USD" {
@@ -149,9 +149,14 @@ func (c *Creem) CreateCheckout(ctx context.Context, in CheckoutRequest) (Checkou
 		SuccessURL:  in.SuccessURL,
 		Metadata: map[string]string{
 			"mail_order_id": in.OrderID,
-			"agent_id":      in.AgentID,
 			"quantity":      strconv.Itoa(in.Quantity),
 		},
+	}
+	if in.OwnerAccountID != "" {
+		body.Metadata["owner_account_id"] = in.OwnerAccountID
+	}
+	if in.AgentID != "" {
+		body.Metadata["agent_id"] = in.AgentID
 	}
 	if email := strings.TrimSpace(in.BuyerEmail); email != "" {
 		body.Customer = &creemCustomer{Email: email}
@@ -344,6 +349,7 @@ func (c *Creem) ParseWebhook(rawBody []byte, headers http.Header) WebhookResult 
 	if paymentID == "" {
 		paymentID = providerOrderID
 	}
+	ownerAccountID := scalarString(metadata["owner_account_id"])
 	agentID := scalarString(metadata["agent_id"])
 	quantity := 0
 	if rawQuantity := scalarString(metadata["quantity"]); rawQuantity != "" {
@@ -375,6 +381,7 @@ func (c *Creem) ParseWebhook(rawBody []byte, headers http.Header) WebhookResult 
 		DedupeKey:         "creem:checkout.completed:" + eventID,
 		IdempotencyKey:    IdempotencyKey(NameCreem, eventID),
 		OrderID:           orderID,
+		OwnerAccountID:    ownerAccountID,
 		AgentID:           agentID,
 		Quantity:          quantity,
 		ProviderOrderID:   providerOrderID,

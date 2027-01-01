@@ -1,16 +1,16 @@
 // Package mail implements the human-authenticated BFF for mail.agtim.io.
 //
 // The browser only ever talks to this package's public routes. The package
-// resolves the current human's paired Agent through auth and then calls
-// the cluster-internal mailbox/mailpay APIs with server-held tokens. The
-// client-supplied X-Agent-ID and buyer fields are never trusted.
+// resolves the current human account through auth and calls the
+// cluster-internal mailbox/mailpay APIs with server-held tokens and the
+// session's human public id (hum_). The client-supplied owner, Agent, quota and
+// buyer fields are never trusted.
 package mail
 
 import (
 	"os"
 	"strings"
 
-	"github.com/wujunhui99/agents_im/service/auth/agentownersv1"
 	"github.com/wujunhui99/agents_im/service/auth/userclient"
 	"github.com/wujunhui99/agents_im/service/social/organizationsclient"
 )
@@ -47,19 +47,18 @@ func ConfigFromEnv() Config {
 type ServiceContext struct {
 	Config        Config
 	Users         userclient.User
-	AgentOwners   agentownersv1.AgentOwnersClient
 	Organizations organizationsclient.Organizations
 	Mailbox       *MailboxClient
 	Mailpay       *MailpayClient
 }
 
 // NewServiceContext builds the mail BFF dependencies. The identity clients are
-// shared with the existing api-gateway user domain.
-func NewServiceContext(cfg Config, users userclient.User, agentOwners agentownersv1.AgentOwnersClient, organizations organizationsclient.Organizations) *ServiceContext {
+// shared with the existing api-gateway user domain. Mail ownership is
+// human-account scoped, so no AgentOwners client is needed.
+func NewServiceContext(cfg Config, users userclient.User, organizations organizationsclient.Organizations) *ServiceContext {
 	return &ServiceContext{
 		Config:        cfg,
 		Users:         users,
-		AgentOwners:   agentOwners,
 		Organizations: organizations,
 		Mailbox:       NewMailboxClient(cfg.MailboxURL, cfg.MailboxToken),
 		Mailpay:       NewMailpayClient(cfg.MailpayURL, cfg.MailpayToken),

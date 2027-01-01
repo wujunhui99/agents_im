@@ -1,6 +1,5 @@
 import {
   ArrowRight,
-  Bot,
   CircleAlert,
   CircleCheck,
   CircleDollarSign,
@@ -11,6 +10,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  User,
   Wallet,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -19,10 +19,9 @@ import type { MailPlans } from '../api/mail';
 import { useAuth } from '../auth/AuthContext';
 import { useI18n } from '../i18n';
 import { useMailData } from '../auth/MailDataContext';
-import { EmptyAgentState } from '../components/EmptyAgentState';
 import { PageError } from '../components/PageError';
 import { PageHead } from '../components/PageHead';
-import { parseUsdToCents, shortId } from '../utils/format';
+import { parseUsdToCents } from '../utils/format';
 import {
   calculateTotalCents,
   formatUsdCents,
@@ -33,9 +32,11 @@ import { describeGenericError, describeOrderError } from '../utils/errors';
 import { redirectTo } from '../utils/redirect';
 
 export function BillingPage() {
-  const { api } = useAuth();
-  const { agent, quota, loading, refreshing, error, refresh } = useMailData();
+  const { api, session } = useAuth();
+  const { quota, loading, refreshing, error, refresh } = useMailData();
   const { t, locale } = useI18n();
+  const accountName = session?.user.displayName || session?.user.email || '';
+  const accountEmail = session?.user.email || '';
   const [plans, setPlans] = useState<MailPlans | null>(null);
   const [plansLoading, setPlansLoading] = useState(true);
   const [plansError, setPlansError] = useState<string | null>(null);
@@ -80,7 +81,7 @@ export function BillingPage() {
   if (loading) {
     return <BillingSkeleton />;
   }
-  if (error && !agent) {
+  if (error && !quota) {
     return (
       <>
         <PageHead
@@ -89,28 +90,11 @@ export function BillingPage() {
           description={t('billing.description')}
         />
         <PageError
-          message={describeGenericError(error, t('billing.error.agentLoad'), locale)}
+          message={describeGenericError(error, t('billing.error.load'), locale)}
           onRetry={() => {
             void refresh();
           }}
           retrying={refreshing}
-        />
-      </>
-    );
-  }
-  if (!agent) {
-    return (
-      <>
-        <PageHead
-          eyebrow="BILLING"
-          title={t('billing.title')}
-          description={t('billing.description')}
-        />
-        <EmptyAgentState
-          onRefresh={() => {
-            void refresh();
-          }}
-          refreshing={refreshing}
         />
       </>
     );
@@ -188,9 +172,9 @@ export function BillingPage() {
     setOrderError(null);
     setOrderPending(true);
     try {
-      // Only quantity + provider go to the server. Amount, buyer and agent are
-      // derived server-side from the catalog and the logged-in account.
-      const result = await api.mail.createOrder(agent.agent_id, {
+      // Only quantity + provider go to the server. Amount, buyer and owner are
+      // derived server-side from the catalog and the logged-in human account.
+      const result = await api.mail.createOrder({
         quantity: quantityValidation.quantity,
         provider: selectedProvider.id,
       });
@@ -247,17 +231,17 @@ export function BillingPage() {
 
           <div className="billing-agent">
             <span className="billing-agent__icon" aria-hidden="true">
-              <Bot size={16} />
+              <User size={16} />
             </span>
             <span className="billing-agent__text">
-              <span className="billing-agent__label">{t('billing.agent.label')}</span>
+              <span className="billing-agent__label">{t('billing.account.label')}</span>
               <span className="billing-agent__value">
-                {agent.display_name || agent.email}{' '}
-                <span className="mono">{shortId(agent.agent_id)}</span>
+                {accountName}{' '}
+                <span className="mono">{accountEmail}</span>
               </span>
             </span>
             <span className="billing-agent__quota mono">
-              {quota ? t('billing.agent.purchased', { count: quota.purchased_quantity }) : ''}
+              {quota ? t('billing.account.purchased', { count: quota.purchased_quantity }) : ''}
             </span>
           </div>
 

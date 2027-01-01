@@ -15,8 +15,9 @@ import (
 
 const maxGrantResponseBody = 1 << 20
 
-// GrantClient is the fulfillment port: it grants extra mailbox seats to an
-// Agent through the mailbox service's internal API.
+// GrantClient is the fulfillment port: it grants extra mailbox seats to a
+// human mailbox owner (or a legacy Agent) through the mailbox service's
+// internal API.
 type GrantClient interface {
 	Grant(ctx context.Context, req GrantRequest) error
 }
@@ -63,7 +64,8 @@ type GrantError struct {
 func (e *GrantError) Error() string { return e.Reason }
 
 type mailboxGrantPayload struct {
-	AgentID        string `json:"agent_id"`
+	OwnerAccountID string `json:"owner_account_id,omitempty"`
+	AgentID        string `json:"agent_id,omitempty"`
 	Quantity       int    `json:"quantity"`
 	Source         string `json:"source"`
 	OrderID        string `json:"order_id"`
@@ -78,13 +80,14 @@ type mailboxGrantPayload struct {
 // timestamps. Non-2xx responses (including 409 conflicts) are failures; the
 // caller keeps the order paid and the event retryable.
 func (c *MailboxClient) Grant(ctx context.Context, req GrantRequest) error {
-	if req.AgentID == "" || req.OrderID == "" || req.BuyerAccountID == "" || req.IdempotencyKey == "" || req.Quantity <= 0 {
+	if (req.OwnerAccountID == "" && req.AgentID == "") || req.OrderID == "" || req.BuyerAccountID == "" || req.IdempotencyKey == "" || req.Quantity <= 0 {
 		return errors.New("mailbox grant request is incomplete")
 	}
 	if req.StartsAt.IsZero() || req.ExpiresAt.IsZero() || !req.ExpiresAt.After(req.StartsAt) {
 		return errors.New("mailbox grant period is invalid")
 	}
 	payload := mailboxGrantPayload{
+		OwnerAccountID: req.OwnerAccountID,
 		AgentID:        req.AgentID,
 		Quantity:       req.Quantity,
 		Source:         "mailpay",

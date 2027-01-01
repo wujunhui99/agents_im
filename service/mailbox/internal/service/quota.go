@@ -137,61 +137,29 @@ func checkLegacyClaimQuota(baseQuantity int, grants []QuotaGrant, mailboxes []Ma
 	return claimQuotaExceeded
 }
 
-// checkOwnedClaimQuota enforces option A for owned Agents: at most one free
-// mailbox per owned Agent, at most one free mailbox per free-eligible suffix
-// across every Agent owned by the same human, and at most 3 free mailboxes in
-// total for the owner. Existing mailboxes are grandfathered: their is_free
-// allocation counts against these limits, but their stored base_quantity and
-// derived status are untouched. Anything beyond the free pool requires an
-// unused active purchased grant on the claiming Agent.
-func checkOwnedClaimQuota(baseQuantity int, grants []QuotaGrant, agentMailboxes, ownerMailboxes []Mailbox, domain string, now time.Time, ownerPlanSeats, ownerDedicatedCapacity int) claimQuotaDecision {
+// checkHumanClaimQuota enforces the human-owned mailbox pool: capacity is the
+// owner's base quantity plus active grants plus the owner's effective plan
+// seats, all pooled across every mailbox the human owns. A new free claim
+// requires a free-eligible domain with no existing free mailbox on that suffix
+// and fewer than ownerFreePoolLimit free mailboxes in total. Existing free
+// flags are grandfathered; anything else is a paid claim.
+func checkHumanClaimQuota(baseQuantity int, grants []QuotaGrant, mailboxes []Mailbox, domain string, now time.Time, planSeats int) claimQuotaDecision {
 	purchased := activeGrantQuantity(grants, now)
-	agentFree := freeMailboxCount(agentMailboxes)
-	paidUsed := 0
-	if baseQuantity > ownedAgentFreeQuota {
-		// Grandfathered owned Agents keep their old stored base_quantity (for
-		// example 3 after migration 048). That stored capacity covers their
-		// old mailboxes first (including legacy/paid-domain rows that were
-		// active under the old rule), so only mailboxes beyond it consume new
-		// purchased grants. New free claims are still governed by the user-level
-		// pool below.
-		paidUsed = len(agentMailboxes) - baseQuantity
-	} else {
-		// A new owned Agent has base_quantity 1: its one free mailbox (if any)
-		// uses the base slot, and every non-free mailbox must be backed by an
-		// unused purchased grant.
-		freeForCapacity := agentFree
-		if freeForCapacity > baseQuantity {
-			freeForCapacity = baseQuantity
-		}
-		if freeForCapacity < 0 {
-			freeForCapacity = 0
-		}
-		paidUsed = len(agentMailboxes) - freeForCapacity
+	freeEligible := isFreeEligibleDomain(domain)
+	freeCount := freeMailboxCount(mailboxes)
+	suffixUsed := ownerFreeSuffixUsed(domain, mailboxes)
+	// Free claims consume the base (+ active Agent grant) capacity; owner plan
+	// seats are paid capacity and do not create new free-eligible suffixes.
+	if freeEligible && !suffixUsed && freeCount < ownerFreePoolLimit && len(mailboxes) < baseQuantity+purchased {
+		return claimQuotaAllowedFree
 	}
+	// Paid claims (paid-only domains, reused free suffixes, or a full free pool)
+	// consume capacity beyond the owner's base: active grants then plan seats.
+	paidUsed := len(mailboxes) - baseQuantity
 	if paidUsed < 0 {
 		paidUsed = 0
 	}
-	ownerFree := freeMailboxCount(ownerMailboxes)
-	freeEligible := isFreeEligibleDomain(domain)
-	suffixUsed := ownerFreeSuffixUsed(domain, ownerMailboxes)
-
-	if freeEligible && agentFree == 0 && !suffixUsed && ownerFree < ownerFreePoolLimit {
-		if len(agentMailboxes) < baseQuantity+purchased {
-			return claimQuotaAllowedFree
-		}
-		return claimQuotaExceeded
-	}
-	if paidUsed < purchased {
-		return claimQuotaAllowedPaid
-	}
-	// Agent grants are used first. When none remain, an effective owner plan
-	// allows a paid claim while the owner has a remaining plan seat: total
-	// mailboxes across the owner is below the sum of every owned Agent's
-	// dedicated capacity plus the effective plan seats. The new mailbox is
-	// recorded as paid (is_free=false). Without an effective plan this branch
-	// is inert, preserving the historical behavior exactly.
-	if ownerPlanSeats > 0 && len(ownerMailboxes) < ownerDedicatedCapacity+ownerPlanSeats {
+	if paidUsed < purchased+planSeats {
 		return claimQuotaAllowedPaid
 	}
 	if !freeEligible {
@@ -200,10 +168,7 @@ func checkOwnedClaimQuota(baseQuantity int, grants []QuotaGrant, agentMailboxes,
 	if suffixUsed {
 		return claimQuotaSuffixUsed
 	}
-	if agentFree > 0 {
-		return claimQuotaAgentFreeUsed
-	}
-	if ownerFree >= ownerFreePoolLimit {
+	if freeCount >= ownerFreePoolLimit {
 		return claimQuotaOwnerPoolExhausted
 	}
 	return claimQuotaExceeded

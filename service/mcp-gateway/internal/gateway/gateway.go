@@ -24,6 +24,7 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/mcp/oauthmeta"
+	"github.com/wujunhui99/agents_im/pkg/mcp/scope"
 	"github.com/wujunhui99/agents_im/service/mcp-gateway/internal/auth"
 	"github.com/wujunhui99/agents_im/service/mcp-gateway/internal/backend"
 	"github.com/wujunhui99/agents_im/service/mcp-gateway/internal/config"
@@ -221,7 +222,7 @@ func NewSurfaces(opts Options) *Surfaces {
 		// URL are host-specific.
 		resourceOrigin := "https://" + host
 		mailOpts.Config.PublicURL = resourceOrigin
-		mailOpts.Validator = opts.Validator.WithResourceMetadataURL(resourceOrigin + "/.well-known/oauth-protected-resource")
+		mailOpts.Validator = opts.Validator.WithHumanMailTokens().WithResourceMetadataURL(resourceOrigin + "/.well-known/oauth-protected-resource")
 		surfaces.mailOnly[host] = New(mailOpts)
 	}
 	return surfaces
@@ -292,7 +293,23 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 func (s *Server) handleProtectedResourceMetadata(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=300")
-	_ = json.NewEncoder(w).Encode(oauthmeta.ProtectedResourceMetadata(s.cfg.PublicURL, s.cfg.IssuerURL))
+	_ = json.NewEncoder(w).Encode(s.protectedResourceMetadata())
+}
+
+// protectedResourceMetadata renders the RFC 9728 document for this server. The
+// mail-only surface advertises only the mail scopes and a resource-specific
+// name; the full surface keeps the main document unchanged.
+func (s *Server) protectedResourceMetadata() map[string]any {
+	if s.mailOnly {
+		return map[string]any{
+			"resource":                 s.cfg.PublicURL,
+			"authorization_servers":    []string{s.cfg.IssuerURL},
+			"scopes_supported":         append([]string(nil), scope.MailScopes...),
+			"bearer_methods_supported": []string{"header"},
+			"resource_name":            "Agent Mail MCP gateway",
+		}
+	}
+	return oauthmeta.ProtectedResourceMetadata(s.cfg.PublicURL, s.cfg.IssuerURL)
 }
 
 // staticCacheable marks the static list/discover results cacheable for 5
@@ -372,7 +389,7 @@ func addTool[In, Out any](s *Server, spec toolSpec, handler func(context.Context
 		// The HTTP guard already consumed a rate-limit token for a single
 		// tools/call; only transports it could not pre-parse (e.g. a batch) fall
 		// through to the in-handler bucket.
-		if !guarded.RateChecked && !s.limiter.Allow(session.AgentID, spec.Name) {
+		if !guarded.RateChecked && !s.limiter.Allow(session.Subject(), spec.Name) {
 			status = store.StatusRateLimited
 			errorCode = "rate_limited"
 			return toolErrorResult(ctx, apperror.RateLimited("too many calls for this tool; retry later")), nil
@@ -472,7 +489,7 @@ func (s *Server) recordToolCall(ctx context.Context, spec toolSpec, session auth
 	auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	record := store.ToolCallRecord{
-		AccountID:  session.AgentID,
+		AccountID:  session.Subject(),
 		ClientID:   session.ClientID,
 		Tool:       spec.Name,
 		Scope:      spec.Scope,
@@ -483,7 +500,7 @@ func (s *Server) recordToolCall(ctx context.Context, spec toolSpec, session auth
 		TraceID:    traceID(ctx),
 	}
 	if err := s.audit.RecordToolCall(auditCtx, record); err != nil {
-		s.logger.Printf("mcp-gateway: audit tools/call %s for %s: %v", spec.Name, session.AgentID, err)
+		s.logger.Printf("mcp-gateway: audit tools/call %s for %s: %v", spec.Name, session.Subject(), err)
 	}
 }
 
