@@ -1045,8 +1045,8 @@ catalogs = [
         "Agents IM",
         "https://agtim.io/integration-guide.html",
         [
-            ("https://agtim.io/.well-known/mcp.json", "urn:air:agtim.io:mcp:agents-im", "Agents IM"),
-            ("https://mail.agtim.io/.well-known/mcp.json", "urn:air:mail.agtim.io:mcp:agent-mail", "Agent Mail MCP"),
+            ("https://agtim.io/.well-known/server-card.json", "urn:air:agtim.io:mcp:agents-im", "Agents IM"),
+            ("https://mail.agtim.io/.well-known/server-card.json", "urn:air:mail.agtim.io:mcp:agent-mail", "Agent Mail MCP"),
         ],
     ),
     (
@@ -1055,7 +1055,7 @@ catalogs = [
         "Agent Mail",
         "https://mail.agtim.io/mcp-email.html",
         [
-            ("https://mail.agtim.io/.well-known/mcp.json", "urn:air:mail.agtim.io:mcp:agent-mail", "Agent Mail MCP"),
+            ("https://mail.agtim.io/.well-known/server-card.json", "urn:air:mail.agtim.io:mcp:agent-mail", "Agent Mail MCP"),
         ],
     ),
 ]
@@ -1097,6 +1097,89 @@ for catalog_path, host_id, host_name, docs_url, expected_entries in catalogs:
         ]
         if not matches:
             print(f"{catalog_path}: missing AI Catalog entry {entry_url}", file=sys.stderr)
+            sys.exit(1)
+
+# SEP-2127 Server Cards referenced by the AI Catalogs (issue #871). The rich
+# .well-known/mcp.json files remain tool catalogs; these small documents are the
+# spec-compliant cards that AI Catalog consumers (e.g. PulseMCP) validate.
+server_cards = [
+    {
+        "path": "web/public/.well-known/server-card.json",
+        "name": "io.agtim/agents-im",
+        "title": "Agents IM",
+        "website_host": "agtim.io",
+        "endpoint": "https://agtim.io/mcp",
+        "tool_catalog": "https://agtim.io/.well-known/mcp.json",
+    },
+    {
+        "path": "mail-web/public/.well-known/server-card.json",
+        "name": "io.agtim/agent-mail",
+        "title": "Agent Mail MCP",
+        "website_host": "mail.agtim.io",
+        "endpoint": "https://mail.agtim.io/mcp",
+        "tool_catalog": "https://mail.agtim.io/.well-known/mcp.json",
+    },
+]
+for expected in server_cards:
+    card_path = expected["path"]
+    card_file = Path(card_path)
+    if not card_file.is_file():
+        print(f"{card_path}: server card file missing", file=sys.stderr)
+        sys.exit(1)
+    try:
+        card = json.loads(card_file.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        print(f"{card_path}: invalid JSON: {exc}", file=sys.stderr)
+        sys.exit(1)
+    if card.get("$schema") != "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json":
+        print(f"{card_path}: $schema must be the v1 MCP Server Card schema URL", file=sys.stderr)
+        sys.exit(1)
+    if card.get("name") != expected["name"] or card.get("title") != expected["title"]:
+        print(f"{card_path}: name/title mismatch", file=sys.stderr)
+        sys.exit(1)
+    description = card.get("description")
+    if not isinstance(description, str) or not 1 <= len(description) <= 100:
+        print(f"{card_path}: description must be 1-100 characters for SEP-2127", file=sys.stderr)
+        sys.exit(1)
+    website = card.get("websiteUrl")
+    if not isinstance(website, str) or not website.startswith(f"https://{expected['website_host']}/"):
+        print(f"{card_path}: websiteUrl must be on https://{expected['website_host']}", file=sys.stderr)
+        sys.exit(1)
+    repository = card.get("repository") or {}
+    if repository.get("url") != "https://github.com/wujunhui99/agents_im" or repository.get("source") != "github":
+        print(f"{card_path}: repository must point at the GitHub repository", file=sys.stderr)
+        sys.exit(1)
+    allowed_keys = {"$schema", "name", "version", "description", "title", "websiteUrl", "repository", "icons", "remotes", "_meta"}
+    unknown_keys = sorted(set(card) - allowed_keys)
+    if unknown_keys:
+        print(f"{card_path}: fields not in the SEP-2127 Server Card: {unknown_keys}", file=sys.stderr)
+        sys.exit(1)
+    remotes = card.get("remotes")
+    if not isinstance(remotes, list) or not any(
+        isinstance(remote, dict)
+        and remote.get("type") == "streamable-http"
+        and remote.get("url") == expected["endpoint"]
+        for remote in remotes
+    ):
+        print(f"{card_path}: remotes must include streamable-http {expected['endpoint']}", file=sys.stderr)
+        sys.exit(1)
+    meta = card.get("_meta") or {}
+    if meta.get("io.agtim/toolCatalog") != expected["tool_catalog"]:
+        print(f"{card_path}: _meta io.agtim/toolCatalog must point at {expected['tool_catalog']}", file=sys.stderr)
+        sys.exit(1)
+    pulsemcp_remotes = meta.get("com.pulsemcp/remotes") or []
+    if len(pulsemcp_remotes) != len(remotes):
+        print(f"{card_path}: com.pulsemcp/remotes must have one entry per remote", file=sys.stderr)
+        sys.exit(1)
+    for remote in remotes:
+        if not any(
+            isinstance(item, dict)
+            and item.get("url") == remote.get("url")
+            and item.get("authentication") == "oauth"
+            and item.get("cost") == "free_tier"
+            for item in pulsemcp_remotes
+        ):
+            print(f"{card_path}: com.pulsemcp/remotes must describe {remote.get('url')} as oauth/free_tier", file=sys.stderr)
             sys.exit(1)
 
 key = "2425b6553cd45e14db6ed12f5a186f7e"
