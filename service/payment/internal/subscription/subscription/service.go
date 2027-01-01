@@ -261,7 +261,22 @@ func (s *Service) GetSubscription(ctx context.Context, ownerAccountID string) (S
 	if storeErr != nil {
 		return Subscription{}, false, internalError()
 	}
+	if ok && abandonedCheckout(sub) {
+		// An abandoned/canceled checkout was never a subscription the user had.
+		// Keep the row for late paid webhooks but hide it from the page.
+		return Subscription{}, false, nil
+	}
 	return sub, ok, nil
+}
+
+// abandonedCheckout reports whether the row is a terminal pending-checkout
+// attempt that never linked to a provider subscription (never paid). Rows that
+// did link to a provider keep showing as subscription history.
+func abandonedCheckout(sub Subscription) bool {
+	if sub.ProviderSubscriptionID != "" {
+		return false
+	}
+	return sub.Status == StatusCanceled || sub.Status == StatusExpired
 }
 
 func (s *Service) requireLiveSubscription(ctx context.Context, owner string) (Subscription, error) {
@@ -550,17 +565,29 @@ func (s *Service) Upgrade(ctx context.Context, ownerAccountID, planCode string) 
 	}
 }
 
-// Cancel schedules cancellation at the end of the current billing period while
-// keeping the entitlement until current_period_end.
+// Cancel abandons a pending checkout, or schedules cancellation of a live
+// subscription at the end of the current billing period while keeping the
+// entitlement until current_period_end.
 func (s *Service) Cancel(ctx context.Context, ownerAccountID string) (Subscription, error) {
 	owner, err := requireOwner(ownerAccountID)
 	if err != nil {
 		return Subscription{}, err
 	}
-	sub, err := s.requireLiveSubscription(ctx, owner)
-	if err != nil {
-		return Subscription{}, err
+	live, liveOK, liveErr := s.store.GetLiveByOwner(ctx, owner)
+	if liveErr != nil {
+		return Subscription{}, internalError()
 	}
+	if !liveOK {
+		latest, latestOK, latestErr := s.store.GetLatestByOwner(ctx, owner)
+		if latestErr != nil {
+			return Subscription{}, internalError()
+		}
+		if latestOK && latest.Status == StatusPending {
+			return s.cancelPendingCheckout(ctx, latest)
+		}
+		return Subscription{}, notFound("subscription_not_found", "no active subscription")
+	}
+	sub := live
 	if sub.Status == StatusScheduledCancel || sub.CancelAtPeriodEnd {
 		return sub, nil
 	}
@@ -591,6 +618,35 @@ func (s *Service) Cancel(ctx context.Context, ownerAccountID string) (Subscripti
 	}
 	if syncErr := s.pushPending(ctx, pending); syncErr != nil {
 		s.logger.Printf("subscription: entitlement sync after cancel remains pending")
+	}
+	return next, nil
+}
+
+// cancelPendingCheckout abandons an unpaid checkout locally. Creem exposes no
+// cancel-checkout endpoint, so the row stays terminal (with no checkout URL)
+// and a later paid/active webhook can still activate it.
+func (s *Service) cancelPendingCheckout(ctx context.Context, current Subscription) (Subscription, error) {
+	now := s.now().UTC()
+	next, pending, stateErr := s.applyStateWithRetry(ctx, current, func(cur Subscription) (Subscription, error) {
+		if cur.Status != StatusPending {
+			// A webhook may have activated the subscription while the cancel
+			// request was in flight; never overwrite a live state.
+			return Subscription{}, conflict("invalid_state", "subscription state does not allow canceling the checkout")
+		}
+		cur.Status = StatusCanceled
+		cur.CancelAtPeriodEnd = false
+		cur.CheckoutURL = ""
+		return cur, nil
+	}, now)
+	if stateErr != nil {
+		return Subscription{}, stateErr
+	}
+	if len(pending) > 0 {
+		// Pending checkouts grant nothing; this branch is unreachable unless the
+		// state machine changes. Push defensively so no desired sync is dropped.
+		if syncErr := s.pushPending(ctx, pending); syncErr != nil {
+			return Subscription{}, syncErr
+		}
 	}
 	return next, nil
 }

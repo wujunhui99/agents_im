@@ -320,6 +320,37 @@ describe('SubscriptionPage', () => {
     expect(screen.getByText('Current plan: Plus')).toBeInTheDocument();
   });
 
+  it('cancels a pending checkout and returns to the plan picker', async () => {
+    const user = userEvent.setup();
+    const canceled: Subscription = {
+      ...pendingSubscription,
+      status: 'canceled',
+      checkout_url: null,
+    };
+    const cancel = vi.fn(async () => ({ subscription: canceled }));
+    const getSubscription = vi
+      .fn<SubscriptionApi['getSubscription']>()
+      .mockResolvedValueOnce({ ...overview, subscription: pendingSubscription })
+      .mockResolvedValueOnce({ ...overview, subscription: null });
+    renderPage(makeApi({ cancel, getSubscription }));
+
+    expect(await screen.findByText(/Checkout has been started for/)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Continue checkout' }).length).toBeGreaterThanOrEqual(1);
+    await user.click(screen.getByRole('button', { name: 'Cancel checkout' }));
+    const dialog = screen.getByRole('alertdialog');
+    expect(within(dialog).getByText(/no longer be shown here/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel checkout' }));
+
+    await waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('Checkout canceled.')).toBeInTheDocument();
+    expect(await screen.findByText('You do not have an active subscription')).toBeInTheDocument();
+    expect(screen.queryByText(/Checkout has been started for/)).not.toBeInTheDocument();
+    expect(screen.queryAllByRole('button', { name: 'Continue checkout' })).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: 'Manage billing' })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Plus' })).getByRole('button', { name: 'Subscribe' })).toBeEnabled();
+    expect(getSubscription).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps polling without fake success and reports a timeout when activation never arrives', async () => {
     vi.useFakeTimers();
     window.history.replaceState({}, '', '/me/subscription?checkout=success');
