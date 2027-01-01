@@ -6,18 +6,21 @@ import (
 )
 
 // freeEligibleDomains are the mailbox suffixes where the free pool can place a
-// free mailbox (at most one per suffix across a human owner's owned Agents;
-// ownerless Agents keep the legacy per-Agent one-per-suffix rule). agtim.io is
-// intentionally absent: every mailbox there requires purchased capacity.
+// free mailbox (at most one per suffix per human owner; there is no
+// per-owned-Agent free mailbox limit; ownerless Agents keep the legacy
+// per-Agent one-per-suffix rule). agtim.io is intentionally absent: every
+// mailbox there requires purchased capacity.
 var freeEligibleDomains = []string{"agtsi.xyz", "agenticim.xyz", "agtrsi.xyz"}
 
 const (
-	// ownedAgentFreeQuota is the permanent free mailbox allocation of a new
-	// owned Agent: at most one free mailbox per owned Agent.
+	// ownedAgentFreeQuota is a legacy constant retained for compatibility; it
+	// is not referenced by the claim checks. Human-owned mailboxes have no
+	// per-owned-Agent free limit: the owner-wide pool is 3 free mailboxes total
+	// with at most one free mailbox per free suffix (see ownerFreePoolLimit).
 	ownedAgentFreeQuota = 1
 	// ownerFreePoolLimit is the total number of free mailboxes a human owner
-	// may have across all of their owned Agents: at most 3 (= one per free
-	// suffix, matching the 3 owned-Agent free quota of P0).
+	// may have: at most 3, with at most one free mailbox per free-eligible
+	// suffix.
 	ownerFreePoolLimit = 3
 )
 
@@ -77,8 +80,8 @@ func freeMailboxCount(mailboxes []Mailbox) int {
 	return count
 }
 
-// ownerFreeSuffixUsed reports whether any free mailbox across the owner's
-// owned Agents already consumes the free slot on domain.
+// ownerFreeSuffixUsed reports whether any free mailbox the owner already has
+// consumes the free slot on domain.
 func ownerFreeSuffixUsed(domain string, ownerMailboxes []Mailbox) bool {
 	domain = NormalizeDomain(domain)
 	for _, mailbox := range ownerMailboxes {
@@ -180,13 +183,13 @@ func checkHumanClaimQuota(baseQuantity int, grants []QuotaGrant, mailboxes []Mai
 func claimQuotaError(decision claimQuotaDecision, domain string) error {
 	switch decision {
 	case claimQuotaDomainNotFree:
-		return quotaExceeded("domain", fmt.Sprintf("domain %s is not eligible for the free mailbox quota (one free mailbox per owned agent and one on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz across the owner's agents); purchase additional mailbox capacity", domain))
+		return quotaExceeded("domain", fmt.Sprintf("domain %s is not eligible for the free mailbox quota (free mailboxes are offered only on agtsi.xyz, agenticim.xyz and agtrsi.xyz, at most one per suffix per owner); purchase additional mailbox capacity", domain))
 	case claimQuotaSuffixUsed:
-		return quotaExceeded("domain", fmt.Sprintf("the free mailbox quota for %s is already used (at most one free mailbox on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz across the owner's owned agents); purchase additional mailbox capacity or claim a mailbox on another free suffix", domain))
+		return quotaExceeded("domain", fmt.Sprintf("the free mailbox quota for %s is already used (at most one free mailbox on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz per owner); purchase additional mailbox capacity or claim a mailbox on another free suffix", domain))
 	case claimQuotaAgentFreeUsed:
-		return quotaExceeded("prefix", "this agent has already used its free mailbox (at most one free mailbox per owned agent); purchase additional mailbox capacity or claim a mailbox from another owned agent")
+		return quotaExceeded("prefix", "the free mailbox allowance is used up; purchase additional mailbox capacity")
 	case claimQuotaOwnerPoolExhausted:
-		return quotaExceeded("prefix", "the free mailbox pool for this owner is already used (at most 3 free mailboxes total across owned agents); purchase additional mailbox capacity")
+		return quotaExceeded("prefix", "the free mailbox pool for this owner is already used (at most 3 free mailboxes total per human owner); purchase additional mailbox capacity")
 	default:
 		return quotaExceeded("prefix", "mailbox quota exceeded; purchase additional mailbox capacity or use an existing mailbox")
 	}

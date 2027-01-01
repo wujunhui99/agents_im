@@ -19,9 +19,9 @@ type Mailbox struct {
 	Domain         string
 	IsPrimary      bool
 	// IsFree records whether this mailbox was allocated against free capacity
-	// (the user-level free pool for owned Agents, or the legacy per-Agent free
-	// rule for ownerless Agents). It never decides status/capacity, which stay
-	// derived from quota_subjects + active grants.
+	// (the human owner's free pool, or the legacy per-Agent free rule for
+	// ownerless Agents). It never decides status/capacity, which stay derived
+	// from quota_subjects + active grants.
 	IsFree bool
 	// OrgID is the optional owning organization public id (org_...). Empty
 	// means owner-only; a mailbox belongs to at most one organization.

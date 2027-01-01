@@ -114,9 +114,10 @@ type Service struct {
 // trailing root dot removed. An empty allowed list means only Domain is
 // allowed. FreeQuota defaults to 3 when non-positive and is the legacy base
 // for ownerless/standalone Agents (one free mailbox on each free-eligible
-// suffix up to base). Owned Agents use the user-level free pool fixed by
-// option A: 1 free mailbox per owned Agent, at most 3 free total per owner,
-// one per free suffix, agtim.io paid-only; see quota.go.
+// suffix up to base). Human-owned mailboxes use the user-level free pool fixed
+// by option A: at most 3 free mailboxes total per human owner, at most one per
+// free suffix, no per-owned-Agent free limit, agtim.io paid-only; see
+// quota.go.
 func New(store Store, opts Options) *Service {
 	domain := NormalizeDomain(opts.Domain)
 	if domain == "" {

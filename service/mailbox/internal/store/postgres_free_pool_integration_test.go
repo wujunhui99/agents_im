@@ -35,7 +35,7 @@ values ($1, $2, '', $3)`, accountID, accountType, publicID); err != nil {
 }
 
 // TestPostgresUserFreePoolClaimsAndGrandfathering exercises issue #740 on a
-// real PostgreSQL database: new owned Agents freeze base 1, concurrent claims
+// real PostgreSQL database: new human owners get base 3, concurrent claims
 // across owned Agents obey the per-owner suffix/free pool limits, ownerless
 // legacy behavior is preserved, and grandfathered existing mailboxes stay
 // active while new free claims are denied.
@@ -163,7 +163,7 @@ insert into agent_owners (agent_account_id, owner_account_id) values ($1, $2)`, 
 			t.Fatalf("distinct free claim %d = %#v quota=%#v", i, out.res.Mailbox, out.res.Quota)
 		}
 	}
-	// A 4th owned Agent cannot get a free mailbox: every suffix/owner-pool slot is used.
+	// A fourth mailbox cannot get a free mailbox: every suffix/owner-pool slot is used.
 	if _, err := svc.Claim(ctx, agent4.public, "o1d-"+nonce, "agtsi.xyz"); !integrationError(err, service.CodeQuotaExceeded, "domain") {
 		t.Fatalf("4th free claim duplicate suffix error = %v", err)
 	}

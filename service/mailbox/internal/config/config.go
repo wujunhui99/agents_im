@@ -31,9 +31,9 @@ const (
 	DefaultIdentityRPC = "127.0.0.1:9090"
 	DefaultSocialRPC   = "127.0.0.1:9092"
 	// DefaultFreeQuota is the legacy per-Agent free mailbox base for
-	// ownerless/standalone Agents. Owned Agents use the fixed user-level pool
-	// rules (1 free mailbox per owned Agent, at most 3 free total per human
-	// owner, one per free suffix; issue #740).
+	// ownerless/standalone Agents. Human-owned mailboxes use the fixed
+	// user-level pool rules (at most 3 free mailboxes total per human owner,
+	// at most one per free suffix, no per-owned-Agent free limit; issue #740).
 	DefaultFreeQuota   = 3
 	DefaultMaxRawBytes = int64(10 << 20) // 10 MiB
 )

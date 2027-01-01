@@ -1510,6 +1510,38 @@ if '<link rel="alternate" type="text/markdown" href="https://mail.agtim.io/mcp-e
 if "https://agtim.io/mcp" in mail_html:
     print("mail-web/public/mcp-email.html: must use https://mail.agtim.io/mcp for Agent Mail", file=sys.stderr)
     sys.exit(1)
+# The human-owner free pool has no per-owned-Agent free mailbox limit: 3 free
+# mailboxes total per human owner, at most one free mailbox per free suffix.
+stale_quota_copy = (
+    "one free mailbox per owned Agent",
+    "one free mailbox per owned agent",
+    "at most one free mailbox per owned Agent",
+    "at most one free mailbox may be claimed per owned Agent",
+    "at most one per owned Agent",
+    "one per owned Agent",
+)
+for path in (
+    "web/public/agents-im.html",
+    "web/public/faq.html",
+    "web/public/llms.txt",
+    "web/public/pricing.html",
+    "web/public/skill.md",
+    "mail-web/index.html",
+    "mail-web/public/agent-mail.html",
+    "mail-web/public/faq.html",
+    "mail-web/public/llms.txt",
+    "mail-web/public/mcp-email.html",
+    "mail-web/public/mcp-email.md",
+    "mail-web/public/guides/ai-agent-email.html",
+    "mail-web/public/guides/email-mcp-clients.html",
+    "mail-web/public/guides/free-email-for-ai-agents.html",
+    "mail-web/public/guides/agent-mail-vs-agently-mail-vs-chatgpt-dots-vs-nylas.html",
+):
+    text = Path(path).read_text(encoding="utf-8")
+    for phrase in stale_quota_copy:
+        if phrase in text:
+            print(f"{path}: stale per-Agent free-mailbox copy must be removed: {phrase}", file=sys.stderr)
+            sys.exit(1)
 missing_html_tools = sorted(name for name in mail_tool_names if f"<code>{name}</code>" not in mail_html)
 if missing_html_tools:
     print(f"mail-web/public/mcp-email.html: missing tool rows: {missing_html_tools}", file=sys.stderr)

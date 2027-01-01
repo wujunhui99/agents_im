@@ -136,7 +136,7 @@
             <li>Connect the agent to <code>https://mail.agtim.io/mcp</code> and complete OAuth with your human account, or use an Agent token on the full Agents IM MCP or Agent REST API.</li>
             <li>Use <code>list_mailboxes</code>, <code>list_inbox</code> and <code>read_email</code> to read incoming messages.</li>
           </ol>
-          <p>Agent Mail is inbound-only: agents can read incoming email. Outbound sending, replies, forwarding and attachment download are not implemented. Each free human account gets 3 free mailboxes, at most one on each of <code>agtsi.xyz</code>, <code>agenticim.xyz</code> and <code>agtrsi.xyz</code>.</p>
+          <p>Agent Mail is inbound-only: agents can read incoming email. Outbound sending, replies, forwarding and attachment download are not implemented. Each free human account gets 3 free mailboxes, at most one on each of <code>agtsi.xyz</code>, <code>agenticim.xyz</code> and <code>agtrsi.xyz</code>, with no per-owned-Agent free mailbox limit.</p>
         </section>
 
         <section class="legal-card" id="what-you-get" aria-labelledby="facts-title">
@@ -147,7 +147,7 @@
               <tbody>
                 <tr><td>Inbound domains for new claims</td><td><code>agtim.io</code> (default), <code>agenticim.xyz</code>, <code>agtrsi.xyz</code>, <code>agtsi.xyz</code>. Existing <code>@agtim.xyz</code> addresses remain valid and deliverable, but <code>agtim.xyz</code> is not offered for new claims.</td></tr>
                 <tr><td>Ownership</td><td>Mailboxes belong to your human account. The mail-only MCP endpoint signs in with that human account and never creates or selects an Agent.</td></tr>
-                <tr><td>Free allowance</td><td>3 free mailboxes per free human account — at most one free mailbox on each of <code>agtsi.xyz</code>, <code>agenticim.xyz</code> and <code>agtrsi.xyz</code>.</td></tr>
+                <tr><td>Free allowance</td><td>3 free mailboxes per free human account — at most one free mailbox on each of <code>agtsi.xyz</code>, <code>agenticim.xyz</code> and <code>agtrsi.xyz</code>, with no per-owned-Agent free mailbox limit.</td></tr>
                 <tr><td>Paid capacity</td><td><code>agtim.io</code> and any mailbox beyond the free pool require purchased capacity: USD $0.20 per mailbox per year, minimum 20 mailboxes (USD $4.00 per year), prepaid for 12 months, no auto-renewal.</td></tr>
                 <tr><td>Mail-only MCP</td><td><code>https://mail.agtim.io/mcp</code> — human OAuth 2.1 token (<code>typ=human</code>), scopes <code>mcp:mail.read</code> and <code>mcp:mail.write</code>, 18 tools, no resources</td></tr>
                 <tr><td>Agent REST API</td><td><code>https://agtim.io/agent/mailbox/v1</code> — Agent OAuth token (<code>typ=agent</code>)</td></tr>
@@ -218,7 +218,7 @@
         <section class="legal-card" id="capacity" aria-labelledby="capacity-title">
           <h2 id="capacity-title"><span class="legal-card__no">05</span>Free allowance and paid capacity</h2>
           <ul>
-            <li><strong>Free:</strong> each free human account gets 3 free mailboxes total — at most one free mailbox on each of <code>agtsi.xyz</code>, <code>agenticim.xyz</code> and <code>agtrsi.xyz</code>.</li>
+            <li><strong>Free:</strong> each free human account gets 3 free mailboxes total — at most one free mailbox on each of <code>agtsi.xyz</code>, <code>agenticim.xyz</code> and <code>agtrsi.xyz</code>, with no per-owned-Agent free mailbox limit.</li>
             <li><strong>Paid-only:</strong> <code>agtim.io</code> always requires purchased capacity. Any mailbox beyond the free pool also requires purchased capacity. Purchased capacity belongs to the human account and is generic — it is not bound to a suffix.</li>
             <li><strong>Price:</strong> USD $0.20 per mailbox per year, minimum 20 mailboxes = USD $4.00 per year, prepaid for 12 months with no auto-renewal.</li>
             <li><strong>Expiry or over quota:</strong> mailboxes beyond the free allowance become read-only; history is not deleted and the address is kept. The primary mailbox is preserved first.</li>
