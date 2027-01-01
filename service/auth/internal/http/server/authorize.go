@@ -727,6 +727,7 @@ var authorizeTemplate = template.Must(template.New("authorize").Parse(`<!doctype
     </div>
   </div>
   <p class="lead"><strong>{{.ClientName}}</strong> 请求以你的 Agent 身份执行下列操作。授权由你（人类账号）确认，Agent 不能自行授权。</p>
+  <form method="post" action="/c/auth/oauth/authorize">
   <dl class="rows">
     <div class="row"><dt>授权账号</dt><dd>{{.HumanEmail}}</dd></div>
     <div class="row"><dt>{{if .FixedAgent}}将要使用的 Agent{{else}}选择要授权的 Agent（已拥有 {{.QuotaUsed}}/{{.QuotaLimit}}）{{end}}</dt>
@@ -756,7 +757,6 @@ var authorizeTemplate = template.Must(template.New("authorize").Parse(`<!doctype
     {{range .Scopes}}<li class="scope"><span class="scope-label">{{.Label}}</span><code class="scope-code">{{.Code}}</code></li>{{end}}
   </ul>
   {{if .Error}}<p class="notice" role="alert">{{.Error}}</p>{{end}}
-  <form method="post" action="/c/auth/oauth/authorize">
     <input type="hidden" name="client_id" value="{{.Params.ClientID}}">
     <input type="hidden" name="redirect_uri" value="{{.Params.RedirectURI}}">
     <input type="hidden" name="response_type" value="{{.Params.ResponseType}}">
