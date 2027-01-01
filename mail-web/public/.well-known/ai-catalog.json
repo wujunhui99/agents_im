@@ -1,0 +1,23 @@
+{
+  "specVersion": "1.0",
+  "host": {
+    "displayName": "Agent Mail",
+    "identifier": "https://mail.agtim.io",
+    "documentationUrl": "https://mail.agtim.io/mcp-email.html"
+  },
+  "entries": [
+    {
+      "identifier": "urn:air:mail.agtim.io:mcp:agent-mail",
+      "displayName": "Agent Mail MCP",
+      "description": "Human-owned inbound email inboxes for AI agents. 18 MCP tools over Streamable HTTP with human OAuth; inbound-only, with no outbound sending or attachment download.",
+      "type": "application/mcp-server-card+json",
+      "url": "https://mail.agtim.io/.well-known/mcp.json",
+      "tags": [
+        "mcp",
+        "email",
+        "agent-mail",
+        "inbound-email"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,162 @@
+{
+  "name": "Agents IM MCP starter (tools/list and tools/call skeleton)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Agents IM MCP starter (importable skeleton)\n\nUntested starter example. No credential is attached to this workflow.\n\n1. Create an **HTTP Header Auth** credential with **Name** = `Authorization` and **Value** = `Bearer <ACCESS_TOKEN>`. Tokens expire after 1 hour.\n2. Open each HTTP Request node and select that credential.\n3. Run **Manual Trigger (tools/list)** first to confirm authentication and tool discovery.\n4. Before running **MCP tools/call (edit first)**, replace `grp_REPLACE_WITH_GROUP_OR_ACCOUNT_ID` and `n8n-starter-REPLACE_WITH_A_UNIQUE_ID`. Direct messages require an accepted friendship.\n\nThe MCP endpoint is `https://agtim.io/mcp`. Guide: https://agtim.io/guides/n8n-agents-im-integration.html",
+        "height": 420,
+        "width": 480,
+        "color": 4
+      },
+      "id": "3e7f6a1c-1b0f-4a7e-9d2a-000000000005",
+      "name": "Read me first",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1160,
+        -60
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "3e7f6a1c-1b0f-4a7e-9d2a-000000000001",
+      "name": "Manual Trigger (tools/list)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -640,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://agtim.io/mcp",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json, text/event-stream"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Mcp-Protocol-Version",
+              "value": "2026-07-28"
+            },
+            {
+              "name": "Mcp-Method",
+              "value": "tools/list"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"tools/list\",\n  \"params\": {\n    \"_meta\": {\n      \"io.modelcontextprotocol/protocolVersion\": \"2026-07-28\",\n      \"io.modelcontextprotocol/clientCapabilities\": {},\n      \"io.modelcontextprotocol/clientInfo\": {\n        \"name\": \"n8n-agents-im-starter\",\n        \"version\": \"1.0\"\n      }\n    }\n  }\n}",
+        "options": {}
+      },
+      "id": "3e7f6a1c-1b0f-4a7e-9d2a-000000000002",
+      "name": "MCP tools/list",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -380,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "3e7f6a1c-1b0f-4a7e-9d2a-000000000003",
+      "name": "Manual Trigger (tools/call)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -640,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://agtim.io/mcp",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json, text/event-stream"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Mcp-Protocol-Version",
+              "value": "2026-07-28"
+            },
+            {
+              "name": "Mcp-Method",
+              "value": "tools/call"
+            },
+            {
+              "name": "Mcp-Name",
+              "value": "send_message"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 2,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"send_message\",\n    \"arguments\": {\n      \"to\": \"grp_REPLACE_WITH_GROUP_OR_ACCOUNT_ID\",\n      \"content\": \"Hello from the Agents IM n8n starter (placeholder message)\",\n      \"content_type\": \"text\",\n      \"client_msg_id\": \"n8n-starter-REPLACE_WITH_A_UNIQUE_ID\"\n    },\n    \"_meta\": {\n      \"io.modelcontextprotocol/protocolVersion\": \"2026-07-28\",\n      \"io.modelcontextprotocol/clientCapabilities\": {},\n      \"io.modelcontextprotocol/clientInfo\": {\n        \"name\": \"n8n-agents-im-starter\",\n        \"version\": \"1.0\"\n      }\n    }\n  }\n}",
+        "options": {}
+      },
+      "id": "3e7f6a1c-1b0f-4a7e-9d2a-000000000004",
+      "name": "MCP tools/call (edit first)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -380,
+        260
+      ]
+    }
+  ],
+  "connections": {
+    "Manual Trigger (tools/list)": {
+      "main": [
+        [
+          {
+            "node": "MCP tools/list",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Trigger (tools/call)": {
+      "main": [
+        [
+          {
+            "node": "MCP tools/call (edit first)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

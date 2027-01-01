@@ -48,10 +48,25 @@ New English guide pages (`2027-01-01`, 58-tool / 18-tool facts from the server c
 - `mail-web/public/guides/ai-agent-email.html` — claim a human-owned mailbox, connect the mail-only MCP endpoint with human OAuth, read with `list_mailboxes`/`list_inbox`/`read_email`, quota and inbound-only limits.
 - `mail-web/public/guides/email-mcp-clients.html` — Agent Mail as an email MCP server in Claude, ChatGPT, Cursor, VS Code and Codex, with the 18-tool grouping and example prompts.
 
+Integration guides, starter templates and AI Catalog files (Issue #867, 2027-01-01):
+
+- `web/public/guides/n8n-agents-im-integration.html` — targets “n8n MCP server”, “n8n AI agent MCP” and “n8n remote MCP server”; covers the n8n MCP Client Tool node (AI Agent workflows, version-dependent) and raw HTTP Request nodes, Bearer/header credential placeholders, MCP 2026-07-28 headers and JSON-RPC bodies, scopes, limits, Agent Mail and troubleshooting.
+- `web/public/guides/dify-agents-im-integration.html` — targets “Dify MCP server” and “Dify custom tool MCP”; explains adding `https://agtim.io/mcp` in Dify versions with built-in MCP (current Dify docs: HTTP transport, Dynamic Client Registration on by default, custom headers, stable server identifier), version-caveated menu labels, and fallbacks for versions without MCP (MCP plugin, Workflow HTTP Request node + Code/If-Else parsing, illustrative OpenAPI JSON-RPC wrapper).
+- `web/public/guides/langchain-agents-im-integration.html` — targets “LangChain MCP client”, “langchain-mcp-adapters” and “LangGraph MCP”; covers the `MultiServerMCPClient` Streamable HTTP configuration with an Authorization header, a LangGraph `create_react_agent` example, the `langchain-mcp-adapters` → `langchain.mcp` migration status, and a dependency-free JSON-RPC fallback.
+- `web/public/templates/n8n-agents-im-mcp-starter.json` — importable n8n workflow skeleton with two manual triggers, an HTTP Request `tools/list` node and an HTTP Request `send_message` `tools/call` node with recipient/`client_msg_id` placeholders and a read-me sticky note. No credential is attached.
+- `web/public/templates/langchain_agents_im.py` — Python 3.10+ standard-library starter for stateless MCP 2026-07-28 `tools/list` / `tools/call`, reading `AGENTS_IM_TOKEN` from the environment and failing on HTTP, JSON-RPC or `isError` errors.
+- `web/public/.well-known/ai-catalog.json` — AI Catalog (`specVersion: "1.0"`) for host `https://agtim.io` (Agents IM, documentation URL `https://agtim.io/integration-guide.html`) with entries `urn:air:agtim.io:mcp:agents-im` → `https://agtim.io/.well-known/mcp.json` and `urn:air:mail.agtim.io:mcp:agent-mail` → `https://mail.agtim.io/.well-known/mcp.json`, both `application/mcp-server-card+json`.
+- `mail-web/public/.well-known/ai-catalog.json` — AI Catalog (`specVersion: "1.0"`) for host `https://mail.agtim.io` (Agent Mail, documentation URL `https://mail.agtim.io/mcp-email.html`) with entry `urn:air:mail.agtim.io:mcp:agent-mail` → `https://mail.agtim.io/.well-known/mcp.json`.
+
+All three integration pages are clearly labeled starter examples; none claims an end-to-end test with n8n, Dify or LangChain, and each describes platform UI/version differences. `robots.txt` needed no change: `/guides/` and `/templates/` are allowed by the existing `Allow: /` and have no Disallow collision.
+
+AI Catalog version note: on 2027-01-01 the published ai-catalog.io specification page describes the official v0.9 specification as a Release Candidate for v1.0, says implementations use `"specVersion": "0.9"`, and notes documentation examples use `"specVersion": "1.0"` for the planned final version. The files here use `"specVersion": "1.0"` as requested for the catalog listing; if a consumer rejects that value before v1.0 is final, switch both files to `0.9` and update the `verify-deploy-static.sh` assertion together.
+
 Supporting updates:
 
-- Both sitemaps now list 9 URLs (7 old + 2 guides); `web/public/sitemap.txt` matches; both `llms.txt` files link the guides.
-- Existing product/FAQ/pricing/mail pages cross-link the guides.
+- The agtim.io sitemap now lists 12 URLs (previous 9 + 3 integration guides) and `web/public/sitemap.txt` matches; the mail sitemap stays at 9 URLs. Both `llms.txt` files link the guides (the agtim.io `llms.txt` also lists the two starter templates).
+- Existing product/FAQ/pricing/mail pages cross-link the guides; the agtim.io product, MCP, FAQ and pricing pages now each carry one compact “Integration guides” link list.
+- `scripts/verify/verify-deploy-static.sh` now asserts the three new pages exist with matching canonicals, are in the HTML/text sitemap and `llms.txt`, that both templates exist (n8n workflow JSON parses and targets `https://agtim.io/mcp`; the Python starter has the token placeholder, endpoint and protocol header), and that both AI Catalog files parse with `specVersion` 1.0, expected host fields and expected MCP server-card entries.
 - Fixed stale public endpoints: `https://agtim.io/oauth/token` → `/c/auth/oauth/token` and `https://agtim.io/api/mail/v1` → `/agent/mailbox/v1` in the web static pages and FAQ JSON-LD. The integration guide now also states that the mail-only MCP endpoint uses a human OAuth token and creates/selects no Agent.
 - `mail-web/index.html` metadata and JSON-LD were refreshed to the human-owned mailbox model (no per-Agent free-mailbox claim, human OAuth for the mail-only MCP, current REST base). Mail public pages had already been updated by the mailbox ownership change; the SPA shell was stale.
 - `robots.txt` needed no change: `/guides/` and the key `.txt` files are allowed, and the paths do not collide with the `/mcp` ingress prefix.
@@ -80,6 +95,8 @@ Executed 2027-01-01:
 
 Not completed / next owner step:
 
+- After this branch deploys, verify the three integration guide URLs, `https://agtim.io/templates/n8n-agents-im-mcp-starter.json`, `https://agtim.io/templates/langchain_agents_im.py`, `https://agtim.io/.well-known/ai-catalog.json` and `https://mail.agtim.io/.well-known/ai-catalog.json` return 200, and that the AI Catalog entry URLs (the MCP server cards) are still live. `scripts/indexnow.py` should be run after deploy so the new URLs are submitted.
+- Submit the AI Catalog discovery files and MCP server cards to catalogs and directories that consume them — PulseMCP's listing requires the AI Catalog files — and request listing/refresh for the n8n, Dify and LangChain guides from relevant ecosystem directories. Record each submission and confirmation date; do not mark a directory as listed until it confirms.
 - Bing Webmaster Tools sign-in + verification + sitemap submission. IndexNow submission is scripted and should be run after this branch deploys (`python3 scripts/indexnow.py`) so the key files are live.
 - Re-run URL Inspection request for the two quota-limited mail legal pages after the daily quota resets (sitemap discovery already covers them).
 - ai-powered.com correction above.
@@ -93,8 +110,9 @@ Repo-local checks (exact outputs recorded in the task record / PR):
 - `npm --prefix mail-web run lint`, `npm --prefix mail-web run test:run`, `npm --prefix mail-web run build`;
 - `bash scripts/verify/verify-deploy-static.sh` (includes new beacon / canonical / sitemap / markdown-rule assertions);
 - `git diff --check`; JSON-LD parse, sitemap/link audit and local nginx `nginx -t` and content-type checks;
+- Issue #867: web lint/test/build, `bash scripts/verify/verify-deploy-static.sh`, JSON-LD and sitemap parse checks, AI Catalog JSON parse checks, `python3 -m py_compile` for the starter, and `git diff --check` (exact results recorded in the PR); after deploy, the live URL checks above.
 - after deploy: live checks for `/skill.md` and `/mcp-email.md` content types, beacon presence, guide pages, new sitemap URLs, `https://agtim.io/<key>.txt` + `https://mail.agtim.io/<key>.txt`, then `python3 scripts/indexnow.py` and verify API responses.
 
 ## 8. Rollback
 
-Revert the single commit on this branch. Static frontend/nginx content only; no migrations, secrets, backend or DNS changes. Cloudflare Web Analytics sites and GSC/DNS verification records are external and can be left or removed in their dashboards. The Cloudflare Domain Connect TXT record should be kept while the GSC property is used.
+Revert the single commit on this branch. Static frontend content, guides, templates, AI Catalog files and nginx config only; no migrations, secrets, backend, API, database or DNS changes. Cloudflare Web Analytics sites and GSC/DNS verification records are external and can be left or removed in their dashboards. The Cloudflare Domain Connect TXT record should be kept while the GSC property is used.

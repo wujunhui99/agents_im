@@ -933,6 +933,7 @@ for nginx_conf in deploy/web/nginx.conf web/nginx/default.conf; do
 done
 python3 - <<'PY_SEO_FOLLOWUPS'
 from pathlib import Path
+import json
 import sys
 
 web_token = "20043f4c372e4c1da40dfe5e467d7a9e"
@@ -973,6 +974,9 @@ for stale in ("1 per Agent", "paired Agents", "/api/mail/v1"):
 guides = [
     ("web/public/guides/connect-ai-agent-mcp.html", "https://agtim.io/guides/connect-ai-agent-mcp.html"),
     ("web/public/guides/agent-to-agent-messaging.html", "https://agtim.io/guides/agent-to-agent-messaging.html"),
+    ("web/public/guides/n8n-agents-im-integration.html", "https://agtim.io/guides/n8n-agents-im-integration.html"),
+    ("web/public/guides/dify-agents-im-integration.html", "https://agtim.io/guides/dify-agents-im-integration.html"),
+    ("web/public/guides/langchain-agents-im-integration.html", "https://agtim.io/guides/langchain-agents-im-integration.html"),
     ("mail-web/public/guides/ai-agent-email.html", "https://mail.agtim.io/guides/ai-agent-email.html"),
     ("mail-web/public/guides/email-mcp-clients.html", "https://mail.agtim.io/guides/email-mcp-clients.html"),
 ]
@@ -987,6 +991,113 @@ for path, url in guides:
     if url not in sitemap:
         print(f"{path}: {url} missing from sitemap.xml", file=sys.stderr)
         sys.exit(1)
+
+# Integration guides (issue #867): guides must be listed in the HTML sitemap,
+# text sitemap and llms.txt, and the starter templates must exist.
+web_guides = [
+    "https://agtim.io/guides/n8n-agents-im-integration.html",
+    "https://agtim.io/guides/dify-agents-im-integration.html",
+    "https://agtim.io/guides/langchain-agents-im-integration.html",
+]
+sitemap_txt = Path("web/public/sitemap.txt").read_text(encoding="utf-8")
+llms_txt = Path("web/public/llms.txt").read_text(encoding="utf-8")
+for url in web_guides:
+    for label, content in (("sitemap.txt", sitemap_txt), ("llms.txt", llms_txt)):
+        if url not in content:
+            print(f"{label}: {url} missing", file=sys.stderr)
+            sys.exit(1)
+
+n8n_template = Path("web/public/templates/n8n-agents-im-mcp-starter.json")
+lc_template = Path("web/public/templates/langchain_agents_im.py")
+for template in (n8n_template, lc_template):
+    if not template.is_file() or template.stat().st_size == 0:
+        print(f"{template}: starter template missing or empty", file=sys.stderr)
+        sys.exit(1)
+try:
+    n8n_workflow = json.loads(n8n_template.read_text(encoding="utf-8"))
+except json.JSONDecodeError as exc:
+    print(f"{n8n_template}: invalid JSON: {exc}", file=sys.stderr)
+    sys.exit(1)
+n8n_nodes = n8n_workflow.get("nodes", [])
+if not isinstance(n8n_nodes, list) or not n8n_nodes:
+    print(f"{n8n_template}: nodes missing", file=sys.stderr)
+    sys.exit(1)
+if not any(
+    isinstance(node.get("parameters"), dict)
+    and node["parameters"].get("url") == "https://agtim.io/mcp"
+    for node in n8n_nodes
+    if isinstance(node, dict)
+):
+    print(f"{n8n_template}: no HTTP Request node targeting https://agtim.io/mcp", file=sys.stderr)
+    sys.exit(1)
+lc_text = lc_template.read_text(encoding="utf-8")
+for needle in ("AGENTS_IM_TOKEN", "https://agtim.io/mcp", "Mcp-Protocol-Version"):
+    if needle not in lc_text:
+        print(f"{lc_template}: missing {needle}", file=sys.stderr)
+        sys.exit(1)
+
+# AI Catalog discovery files (issue #867). Both hosts publish specVersion 1.0
+# catalogs pointing at the existing MCP server cards.
+catalogs = [
+    (
+        "web/public/.well-known/ai-catalog.json",
+        "https://agtim.io",
+        "Agents IM",
+        "https://agtim.io/integration-guide.html",
+        [
+            ("https://agtim.io/.well-known/mcp.json", "urn:air:agtim.io:mcp:agents-im", "Agents IM"),
+            ("https://mail.agtim.io/.well-known/mcp.json", "urn:air:mail.agtim.io:mcp:agent-mail", "Agent Mail MCP"),
+        ],
+    ),
+    (
+        "mail-web/public/.well-known/ai-catalog.json",
+        "https://mail.agtim.io",
+        "Agent Mail",
+        "https://mail.agtim.io/mcp-email.html",
+        [
+            ("https://mail.agtim.io/.well-known/mcp.json", "urn:air:mail.agtim.io:mcp:agent-mail", "Agent Mail MCP"),
+        ],
+    ),
+]
+for catalog_path, host_id, host_name, docs_url, expected_entries in catalogs:
+    catalog_file = Path(catalog_path)
+    if not catalog_file.is_file():
+        print(f"{catalog_path}: AI Catalog file missing", file=sys.stderr)
+        sys.exit(1)
+    try:
+        catalog = json.loads(catalog_file.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        print(f"{catalog_path}: invalid JSON: {exc}", file=sys.stderr)
+        sys.exit(1)
+    if catalog.get("specVersion") != "1.0":
+        print(f"{catalog_path}: specVersion must be 1.0", file=sys.stderr)
+        sys.exit(1)
+    host_info = catalog.get("host")
+    if not isinstance(host_info, dict):
+        print(f"{catalog_path}: host object missing", file=sys.stderr)
+        sys.exit(1)
+    if host_info.get("identifier") != host_id or host_info.get("displayName") != host_name:
+        print(f"{catalog_path}: host identifier/displayName mismatch", file=sys.stderr)
+        sys.exit(1)
+    if host_info.get("documentationUrl") != docs_url:
+        print(f"{catalog_path}: host documentationUrl must be {docs_url}", file=sys.stderr)
+        sys.exit(1)
+    entries = catalog.get("entries")
+    if not isinstance(entries, list):
+        print(f"{catalog_path}: entries array missing", file=sys.stderr)
+        sys.exit(1)
+    for entry_url, entry_id, entry_name in expected_entries:
+        matches = [
+            entry for entry in entries
+            if isinstance(entry, dict)
+            and entry.get("url") == entry_url
+            and entry.get("type") == "application/mcp-server-card+json"
+            and entry.get("identifier") == entry_id
+            and entry.get("displayName") == entry_name
+        ]
+        if not matches:
+            print(f"{catalog_path}: missing AI Catalog entry {entry_url}", file=sys.stderr)
+            sys.exit(1)
 
 key = "2425b6553cd45e14db6ed12f5a186f7e"
 for path in (f"web/public/{key}.txt", f"mail-web/public/{key}.txt"):
