@@ -587,51 +587,91 @@ routes:
   path: /c/admin/dashboard
   kind: handler
   handler: proxy.admin
+  auth:
+    required: true
+    roles:
+    - admin
 - id: admin-conversation-messages
   method: GET
   path: /c/admin/conversations/:conversation_id/messages
   kind: handler
   handler: proxy.admin
+  auth:
+    required: true
+    roles:
+    - admin
 - id: admin-search-users
   method: GET
   path: /c/admin/users
   kind: handler
   handler: proxy.admin
+  auth:
+    required: true
+    roles:
+    - admin
 - id: admin-get-user
   method: GET
   path: /c/admin/users/:account_id
   kind: handler
   handler: proxy.admin
+  auth:
+    required: true
+    roles:
+    - admin
 - id: admin-user-friends
   method: GET
   path: /c/admin/users/:account_id/friends
   kind: handler
   handler: proxy.admin
+  auth:
+    required: true
+    roles:
+    - admin
 - id: admin-create-test-account
   method: POST
   path: /c/admin/test-accounts
   kind: handler
   handler: proxy.admin
+  auth:
+    required: true
+    roles:
+    - admin
 - id: admin-user-conversations
   method: GET
   path: /c/admin/users/:account_id/conversations
   kind: handler
   handler: proxy.admin
+  auth:
+    required: true
+    roles:
+    - admin
 - id: admin-feedback-list
   method: GET
   path: /c/admin/feedback
   kind: handler
   handler: proxy.admin
+  auth:
+    required: true
+    roles:
+    - admin
 - id: admin-feedback-get
   method: GET
   path: /c/admin/feedback/:feedback_id
   kind: handler
   handler: proxy.admin
+  auth:
+    required: true
+    roles:
+    - admin
 - id: admin-feedback-update
   method: PATCH
   path: /c/admin/feedback/:feedback_id
   kind: handler
   handler: proxy.admin
+  auth:
+    required: true
+    roles:
+    - admin
 - id: admin-config-list-configmaps
   method: GET
   path: /c/admin/config/configmaps
@@ -781,16 +821,16 @@ routes:
   path: /c/credit/spend
   kind: handler
   handler: proxy.credit
-  auth: public
+  auth: required
 - id: credit-balance
   method: GET
   path: /c/credit/balance
   kind: handler
   handler: proxy.credit
-  auth: public
+  auth: required
 - id: credit-ledger
   method: GET
   path: /c/credit/ledger
   kind: handler
   handler: proxy.credit
-  auth: public
+  auth: required

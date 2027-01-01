@@ -526,9 +526,12 @@ GET /c/credit/ledger?owner_type=user&owner_id=hum_...&currency=USD&limit=50&curs
 
 - Bearer JWT 使用 `pkg/gateway/auth` 和与 auth 相同的 `Auth.AccessSecret`
   验签 + 过期校验；通过后把 claims 注入 context。
-- **本服务不连 Redis，因此不校验 jti 会话**。jti 撤销仍由 api-gateway 在边缘完成；
-  直连 `/credit/*` 的已撤销 token 在过期前仍可能被接受。这是为了满足「不新增
-  Redis 依赖」的取舍，见风险。
+- **边缘路由强制认证**：`deploy/k8s/routes.yaml`（及本地副本
+  `deploy/k8s/etc/routes.yaml`）的 `/c/credit/{spend,balance,ledger}` 均为
+  `auth: required`，api-gateway 校验 JWT 签名 + 活跃 jti 会话后才透传。
+- **本服务不连 Redis，因此不校验 jti 会话**。jti 撤销由 api-gateway 在边缘完成；
+  绕过 api-gateway 直连本服务的已撤销 token 在过期前仍可能被接受。这是为了满足
+  「不新增 Redis 依赖」的取舍，见风险。
 - `X-Internal-Token` 供可信服务间调用，可操作任意 owner（含 org）。
 - JWT 调用方只能操作自己的 owner；`X-Operator-Id` 不能伪造 JWT 调用方的审计身份。
 
@@ -540,9 +543,9 @@ GET /c/credit/ledger?owner_type=user&owner_id=hum_...&currency=USD&limit=50&curs
 | POST | `/admin/credit/revoke` | X-Admin-Token |
 | POST | `/admin/credit/expire` | X-Admin-Token |
 | POST | `/admin/credit/reconcile` | X-Admin-Token |
-| POST | `/c/credit/spend` | JWT / X-Internal-Token |
-| GET | `/c/credit/balance` | JWT / X-Internal-Token |
-| GET | `/c/credit/ledger` | JWT / X-Internal-Token |
+| POST | `/c/credit/spend` | api-gateway 认证（JWT + 活跃 jti）；服务内 JWT / X-Internal-Token |
+| GET | `/c/credit/balance` | api-gateway 认证（JWT + 活跃 jti）；服务内 JWT / X-Internal-Token |
+| GET | `/c/credit/ledger` | api-gateway 认证（JWT + 活跃 jti）；服务内 JWT / X-Internal-Token |
 | GET | `/healthz` | 公开 |
 
 ---
