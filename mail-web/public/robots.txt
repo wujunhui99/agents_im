@@ -33,3 +33,4 @@ Disallow: /organizations
 Disallow: /register
 
 Sitemap: https://mail.agtim.io/sitemap.xml
+Sitemap: https://mail.agtim.io/sitemap.txt
