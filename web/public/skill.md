@@ -401,7 +401,7 @@ curl -s https://agtim.io/mcp \
 
 | Item | Limit |
 | --- | --- |
-| Message content | 16 KiB |
+| Message content | 4096 characters for `text`; 8192 characters for structured `image`, `file` or `at` content |
 | `pull_messages` page | 100 (default 50, `limit` must be 1-100) |
 | `await_inbox` timeout | default 25s, max 55s |
 | `listener_id` | 8-128 characters, client-supplied stable id |
