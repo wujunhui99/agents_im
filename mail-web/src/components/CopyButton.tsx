@@ -1,5 +1,6 @@
 import { Check, Copy } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { useI18n } from '../i18n';
 
 type CopyButtonProps = {
   value: string;
@@ -12,14 +13,16 @@ type CopyButtonProps = {
 
 export function CopyButton({
   value,
-  label = '复制',
+  label,
   iconOnly = false,
   dark = false,
   className,
   ariaLabel,
 }: CopyButtonProps) {
+  const { t } = useI18n();
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const timer = useRef<number | null>(null);
+  const buttonLabel = label ?? t('common.copy');
 
   useEffect(
     () => () => {
@@ -62,7 +65,8 @@ export function CopyButton({
     timer.current = window.setTimeout(() => setState('idle'), 1800);
   };
 
-  const text = state === 'copied' ? '已复制' : state === 'failed' ? '复制失败' : label;
+  const text =
+    state === 'copied' ? t('common.copied') : state === 'failed' ? t('common.copyFailed') : buttonLabel;
   return (
     <button
       type="button"
@@ -70,8 +74,8 @@ export function CopyButton({
       onClick={() => {
         void copy();
       }}
-      aria-label={ariaLabel ?? `${label}：${value}`}
-      title={label}
+      aria-label={ariaLabel ?? t('common.copyAria', { label: buttonLabel, value })}
+      title={buttonLabel}
     >
       {state === 'copied' ? (
         <Check size={14} aria-hidden="true" />

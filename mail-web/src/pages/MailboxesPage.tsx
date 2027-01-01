@@ -9,11 +9,13 @@ import { InboxDrawer } from '../components/InboxDrawer';
 import { MailboxCard } from '../components/MailboxCard';
 import { PageError } from '../components/PageError';
 import { PageHead } from '../components/PageHead';
+import { useI18n } from '../i18n';
 import { describeGenericError } from '../utils/errors';
 
 export function MailboxesPage() {
   const { api } = useAuth();
   const { agent, mailboxes, quota, loading, refreshing, error, refresh, applyClaim } = useMailData();
+  const { t, locale } = useI18n();
   const [inboxMailbox, setInboxMailbox] = useState<Mailbox | null>(null);
   const closeInbox = useCallback(() => setInboxMailbox(null), []);
 
@@ -25,11 +27,11 @@ export function MailboxesPage() {
       <>
         <PageHead
           eyebrow="MAILBOXES"
-          title="邮箱"
-          description="领取新的收件地址，并打开发件箱查看已经送达的邮件。"
+          title={t('mailboxes.title')}
+          description={t('mailboxes.description')}
         />
         <PageError
-          message={describeGenericError(error, '无法加载 Agent 与邮箱信息，请稍后重试。')}
+          message={describeGenericError(error, t('mailboxes.error.load'), locale)}
           onRetry={() => {
             void refresh();
           }}
@@ -43,8 +45,8 @@ export function MailboxesPage() {
       <>
         <PageHead
           eyebrow="MAILBOXES"
-          title="邮箱"
-          description="领取新的收件地址，并打开发件箱查看已经送达的邮件。"
+          title={t('mailboxes.title')}
+          description={t('mailboxes.description')}
         />
         <EmptyAgentState
           onRefresh={() => {
@@ -60,14 +62,18 @@ export function MailboxesPage() {
     <>
       <PageHead
         eyebrow="MAILBOXES"
-        title="邮箱"
-        description="领取新的收件地址，并打开发件箱查看已经送达的邮件。"
+        title={t('mailboxes.title')}
+        description={t('mailboxes.description')}
       />
 
       {error ? (
         <div className="alert alert--error page-alert" role="alert">
           <CircleAlert size={16} aria-hidden="true" />
-          <span>刷新数据时遇到问题：{describeGenericError(error)}</span>
+          <span>
+            {t('mailboxes.error.refresh', {
+              message: describeGenericError(error, undefined, locale),
+            })}
+          </span>
           <button
             type="button"
             className="text-link text-link--inline"
@@ -75,7 +81,7 @@ export function MailboxesPage() {
               void refresh();
             }}
           >
-            重试
+            {t('common.retry')}
           </button>
         </div>
       ) : null}
@@ -94,7 +100,8 @@ export function MailboxesPage() {
             <div>
               <p className="eyebrow">ALL MAILBOXES</p>
               <h2 id="mailboxes-list-title">
-                全部邮箱 <span className="section-head__count mono">{mailboxes.length}</span>
+                {t('mailboxes.allTitle')}{' '}
+                <span className="section-head__count mono">{mailboxes.length}</span>
               </h2>
             </div>
           </div>
@@ -103,8 +110,8 @@ export function MailboxesPage() {
               <span className="empty-panel__icon" aria-hidden="true">
                 <Mail size={22} />
               </span>
-              <h3>还没有邮箱</h3>
-              <p>在左侧输入前缀，领取这个 Agent 的第一个邮箱。</p>
+              <h3>{t('mailboxes.emptyTitle')}</h3>
+              <p>{t('mailboxes.emptyCopy')}</p>
             </div>
           ) : (
             <div className="mailbox-list">
@@ -134,8 +141,9 @@ export function MailboxesPage() {
 }
 
 function MailboxesSkeleton() {
+  const { t } = useI18n();
   return (
-    <div className="page-skeleton" role="status" aria-label="正在加载邮箱">
+    <div className="page-skeleton" role="status" aria-label={t('mailboxes.loadingAria')}>
       <span className="skeleton skeleton--eyebrow" />
       <span className="skeleton skeleton--title" />
       <span className="skeleton skeleton--desc" />
@@ -143,7 +151,7 @@ function MailboxesSkeleton() {
         <span className="skeleton skeleton--card skeleton--tall" />
         <span className="skeleton skeleton--card" />
       </div>
-      <span className="sr-only">正在加载…</span>
+      <span className="sr-only">{t('common.loading')}</span>
     </div>
   );
 }

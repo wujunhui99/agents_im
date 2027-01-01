@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { setLocale } from '../i18n';
 import validationSource from './validation.ts?raw';
 import { isValidEmail, validateMailboxPrefix } from './validation';
+
+beforeEach(() => {
+  setLocale('zh-CN');
+});
 
 describe('validateMailboxPrefix', () => {
   it('accepts valid prefixes', () => {

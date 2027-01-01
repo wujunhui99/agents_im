@@ -84,7 +84,7 @@ describe('billing page', () => {
     const creem = screen.getByRole('radio', { name: /Creem/ });
     expect(creem).toBeDisabled();
     expect(creem).not.toBeChecked();
-    expect(screen.getByText('Unavailable')).toBeInTheDocument();
+    expect(screen.getByText('不可用')).toBeInTheDocument();
     expect(screen.getByText('$0.20 × 25 个')).toBeInTheDocument();
   });
 

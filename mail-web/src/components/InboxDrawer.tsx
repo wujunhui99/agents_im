@@ -18,6 +18,7 @@ import type {
   MailMessage,
   MailMessageSummary,
 } from '../api/mail';
+import { useI18n } from '../i18n';
 import { describeGenericError } from '../utils/errors';
 import { formatBytes, formatDateTime, formatMailListTime, initials } from '../utils/format';
 import { LinkifiedText } from './LinkifiedText';
@@ -41,6 +42,7 @@ type InboxDrawerProps = {
 );
 
 export function InboxDrawer({ agent, organizationId, mailbox, api, onClose }: InboxDrawerProps) {
+  const { t, locale } = useI18n();
   const shared = typeof organizationId === 'string' && organizationId !== '';
   const agentID = agent?.agent_id ?? '';
   const [messages, setMessages] = useState<MailMessageSummary[]>([]);
@@ -84,10 +86,10 @@ export function InboxDrawer({ agent, organizationId, mailbox, api, onClose }: In
       if (requestId !== listRequest.current || isAuthFailureError(error)) {
         return;
       }
-      setListError(describeGenericError(error, '邮件列表加载失败，请稍后重试。'));
+      setListError(describeGenericError(error, t('inbox.error.list'), locale));
       setListState('error');
     }
-  }, [listPage]);
+  }, [listPage, locale, t]);
 
   useEffect(() => {
     setSelectedId(null);
@@ -143,7 +145,7 @@ export function InboxDrawer({ agent, organizationId, mailbox, api, onClose }: In
       setNextCursor(page.next_cursor || '');
     } catch (error) {
       if (requestId === listRequest.current && !isAuthFailureError(error)) {
-        setListError(describeGenericError(error, '加载更多邮件失败，请稍后重试。'));
+        setListError(describeGenericError(error, t('inbox.error.more'), locale));
       }
     } finally {
       if (requestId === listRequest.current) {
@@ -178,11 +180,11 @@ export function InboxDrawer({ agent, organizationId, mailbox, api, onClose }: In
         }
         setDetail({
           status: 'error',
-          error: describeGenericError(error, '邮件读取失败，请稍后重试。'),
+          error: describeGenericError(error, t('inbox.error.read'), locale),
         });
       }
     },
-    [api, agentID, mailbox.id, organizationId, shared],
+    [api, agentID, locale, mailbox.id, organizationId, shared, t],
   );
 
   const backToList = () => {
@@ -222,8 +224,9 @@ export function InboxDrawer({ agent, organizationId, mailbox, api, onClose }: In
               {mailbox.address}
             </h2>
             <p>
-              {shared ? '组织共享 · 只读' : 'Inbox'} · <span className="mono">{mailbox.domain}</span>
-              {mailbox.status === 'read_only' ? ' · 只读' : ''}
+              {shared ? t('inbox.header.shared') : t('inbox.header.inbox')} ·{' '}
+              <span className="mono">{mailbox.domain}</span>
+              {mailbox.status === 'read_only' ? ` · ${t('inbox.header.readOnly')}` : ''}
             </p>
           </div>
           <button
@@ -231,16 +234,16 @@ export function InboxDrawer({ agent, organizationId, mailbox, api, onClose }: In
             type="button"
             className="icon-btn"
             onClick={onClose}
-            aria-label="关闭收件箱"
+            aria-label={t('inbox.close')}
           >
             <X size={18} aria-hidden="true" />
           </button>
         </header>
 
         <div className={`inbox-body${selectedId ? ' inbox-body--reading' : ''}`}>
-          <div className="inbox-list" aria-label="邮件列表">
+          <div className="inbox-list" aria-label={t('inbox.listAria')}>
             {listState === 'loading' ? (
-              <div className="inbox-skeleton" aria-label="正在加载邮件">
+              <div className="inbox-skeleton" aria-label={t('inbox.loadingAria')}>
                 {Array.from({ length: 4 }).map((_, index) => (
                   <div className="inbox-skeleton__row" key={index}>
                     <span className="skeleton skeleton--line skeleton--short" />
@@ -256,8 +259,8 @@ export function InboxDrawer({ agent, organizationId, mailbox, api, onClose }: In
                 <span className="inbox-state__icon inbox-state__icon--warning" aria-hidden="true">
                   <CircleAlert size={22} />
                 </span>
-                <h3>无法加载邮件列表</h3>
-                <p>{listError || '邮件列表加载失败，请稍后重试。'}</p>
+                <h3>{t('inbox.loadErrorTitle')}</h3>
+                <p>{listError || t('inbox.error.list')}</p>
                 <button
                   type="button"
                   className="btn btn--secondary btn--sm"
@@ -266,7 +269,7 @@ export function InboxDrawer({ agent, organizationId, mailbox, api, onClose }: In
                   }}
                 >
                   <RefreshCw size={14} aria-hidden="true" />
-                  重试
+                  {t('common.retry')}
                 </button>
               </div>
             ) : null}
@@ -276,8 +279,8 @@ export function InboxDrawer({ agent, organizationId, mailbox, api, onClose }: In
                 <span className="inbox-state__icon" aria-hidden="true">
                   <Inbox size={24} />
                 </span>
-                <h3>收件箱是空的</h3>
-                <p>这个邮箱还没有收到任何邮件。新邮件送达后会出现在这里。</p>
+                <h3>{t('inbox.emptyTitle')}</h3>
+                <p>{t('inbox.emptyCopy')}</p>
               </div>
             ) : null}
 
@@ -310,10 +313,10 @@ export function InboxDrawer({ agent, organizationId, mailbox, api, onClose }: In
                       {loadingMore ? (
                         <>
                           <span className="spinner" aria-hidden="true" />
-                          正在加载…
+                          {t('common.loading')}
                         </>
                       ) : (
-                        '加载更多'
+                        t('inbox.loadMore')
                       )}
                     </button>
                   </div>
@@ -322,21 +325,21 @@ export function InboxDrawer({ agent, organizationId, mailbox, api, onClose }: In
             ) : null}
           </div>
 
-          <div className="inbox-detail" aria-label="邮件详情">
+          <div className="inbox-detail" aria-label={t('inbox.detailAria')}>
             {selectedId === null ? (
               <div className="inbox-state inbox-state--placeholder">
                 <span className="inbox-state__icon" aria-hidden="true">
                   <MailOpen size={26} />
                 </span>
-                <h3>选择一封邮件开始阅读</h3>
-                <p>邮件正文、收件人与附件信息会显示在这里。</p>
+                <h3>{t('inbox.placeholderTitle')}</h3>
+                <p>{t('inbox.placeholderCopy')}</p>
               </div>
             ) : null}
 
             {selectedId !== null && detail.status === 'loading' ? (
               <div className="inbox-state" aria-live="polite">
                 <span className="spinner spinner--lg" aria-hidden="true" />
-                <p>正在读取邮件…</p>
+                <p>{t('inbox.reading')}</p>
               </div>
             ) : null}
 
@@ -345,16 +348,16 @@ export function InboxDrawer({ agent, organizationId, mailbox, api, onClose }: In
                 <span className="inbox-state__icon inbox-state__icon--warning" aria-hidden="true">
                   <CircleAlert size={22} />
                 </span>
-                <h3>无法读取这封邮件</h3>
+                <h3>{t('inbox.readErrorTitle')}</h3>
                 <p>{detail.error}</p>
                 <div className="inbox-state__actions">
                   <button type="button" className="btn btn--secondary btn--sm" onClick={retryDetail}>
                     <RefreshCw size={14} aria-hidden="true" />
-                    重试
+                    {t('common.retry')}
                   </button>
                   <button type="button" className="btn btn--ghost btn--sm inbox-back" onClick={backToList}>
                     <ArrowLeft size={14} aria-hidden="true" />
-                    返回列表
+                    {t('inbox.backToList')}
                   </button>
                 </div>
               </div>
@@ -380,6 +383,7 @@ function MessageItem({
   active: boolean;
   onOpen: (message: MailMessageSummary) => void | Promise<void>;
 }) {
+  const { t, locale } = useI18n();
   return (
     <button
       type="button"
@@ -391,17 +395,19 @@ function MessageItem({
     >
       <span className="message-item__top">
         <span className="message-item__sender">
-          {!message.is_read ? <span className="unread-dot" role="img" aria-label="未读" /> : null}
+          {!message.is_read ? <span className="unread-dot" role="img" aria-label={t('inbox.unread')} /> : null}
           <span className="message-item__name">{message.from_name || message.from}</span>
         </span>
-        <span className="message-item__time">{formatMailListTime(message.received_at)}</span>
+        <span className="message-item__time">
+          {formatMailListTime(message.received_at, new Date(), locale)}
+        </span>
       </span>
-      <span className="message-item__subject">{message.subject || '（无主题）'}</span>
-      <span className="message-item__snippet">{message.snippet || '（无预览）'}</span>
+      <span className="message-item__subject">{message.subject || t('inbox.noSubject')}</span>
+      <span className="message-item__snippet">{message.snippet || t('inbox.noSnippet')}</span>
       {message.has_attachments ? (
         <span className="message-item__attachment">
           <Paperclip size={12} aria-hidden="true" />
-          含附件
+          {t('inbox.hasAttachments')}
         </span>
       ) : null}
     </button>
@@ -409,11 +415,13 @@ function MessageItem({
 }
 
 export function MessageDetail({ message, onBack }: { message: MailMessage; onBack?: () => void }) {
+  const { t, locale } = useI18n();
   const textBody = message.text_body ?? '';
   const htmlBody = message.html_body ?? '';
   const attachments = message.attachments ?? [];
   const cc = message.cc ?? [];
   const to = message.to ?? [];
+  const subject = message.subject || t('inbox.noSubject');
 
   return (
     <article className="mail">
@@ -421,13 +429,13 @@ export function MessageDetail({ message, onBack }: { message: MailMessage; onBac
         {onBack ? (
           <button type="button" className="btn btn--ghost btn--sm inbox-back" onClick={onBack}>
             <ArrowLeft size={15} aria-hidden="true" />
-            返回列表
+            {t('inbox.backToList')}
           </button>
         ) : null}
         <span className="mail__toolbar-spacer" />
       </div>
 
-      <h2 className="mail__subject">{message.subject || '（无主题）'}</h2>
+      <h2 className="mail__subject">{subject}</h2>
 
       <div className="mail__meta">
         <span className="avatar avatar--md" aria-hidden="true">
@@ -439,26 +447,26 @@ export function MessageDetail({ message, onBack }: { message: MailMessage; onBac
             {message.from_name ? <span className="mono mail__from-address">{message.from}</span> : null}
           </p>
           <p className="mail__row">
-            <span className="mail__label">收件人</span>
+            <span className="mail__label">{t('inbox.to')}</span>
             <span className="mail__addresses">{to.length > 0 ? to.join(', ') : '—'}</span>
           </p>
           {cc.length > 0 ? (
             <p className="mail__row">
-              <span className="mail__label">抄送</span>
+              <span className="mail__label">{t('inbox.cc')}</span>
               <span className="mail__addresses">{cc.join(', ')}</span>
             </p>
           ) : null}
         </div>
         <time className="mail__date" dateTime={message.received_at}>
-          {formatDateTime(message.received_at)}
+          {formatDateTime(message.received_at, locale)}
         </time>
       </div>
 
       {attachments.length > 0 ? (
-        <section className="mail__attachments" aria-label="附件">
+        <section className="mail__attachments" aria-label={t('inbox.attachments')}>
           <h3 className="mail__section-title">
             <Paperclip size={14} aria-hidden="true" />
-            附件 <span>{attachments.length}</span>
+            {t('inbox.attachments')} <span>{attachments.length}</span>
           </h3>
           <ul>
             {attachments.map((attachment, index) => (
@@ -484,9 +492,9 @@ export function MessageDetail({ message, onBack }: { message: MailMessage; onBac
             <LinkifiedText text={textBody} />
           </div>
         ) : htmlBody.trim() ? (
-          <SandboxedHtml html={htmlBody} title={`邮件正文：${message.subject || '无主题'}`} />
+          <SandboxedHtml html={htmlBody} title={t('inbox.htmlTitle', { subject })} />
         ) : (
-          <p className="mail__empty-body">（这封邮件没有正文内容）</p>
+          <p className="mail__empty-body">{t('inbox.noBody')}</p>
         )}
       </div>
     </article>

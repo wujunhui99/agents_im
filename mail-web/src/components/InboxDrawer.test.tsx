@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MailApi, MailMessage } from '../api/mail';
 import {
   FULL_MESSAGE,
@@ -10,7 +10,12 @@ import {
   PRIMARY_MAILBOX,
   TEST_AGENT,
 } from '../test/utils';
+import { setLocale } from '../i18n';
 import { InboxDrawer } from './InboxDrawer';
+
+beforeEach(() => {
+  setLocale('zh-CN');
+});
 
 describe('InboxDrawer', () => {
   it('loads the inbox, paginates, reads a message and clears its unread marker', async () => {

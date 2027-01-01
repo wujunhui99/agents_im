@@ -1,7 +1,8 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { EMPTY_AGENT_COPY } from '../components/EmptyAgentState';
+import { EMPTY_AGENT_COPY_KEY } from '../components/EmptyAgentState';
+import { translate } from '../i18n';
 import {
   installFetch,
   ok,
@@ -13,6 +14,8 @@ import {
 } from '../test/utils';
 import { MAIL_AUTH_STORAGE_KEY, readStoredSession } from './session';
 import { hasSsoHint, safeReturnOrigin, SSO_HINT_COOKIE } from './sso';
+
+const EMPTY_AGENT_COPY = translate('zh-CN', EMPTY_AGENT_COPY_KEY);
 
 const SHARED_USER = {
   user_id: 'usr_1',

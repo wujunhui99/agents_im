@@ -13,6 +13,7 @@ import {
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import { useMailData } from '../auth/MailDataContext';
+import { useI18n, type TranslationKey } from '../i18n';
 import { Link, useLocation, useNavigate } from '../router';
 import { initials, shortId } from '../utils/format';
 import { Brand } from './Brand';
@@ -20,38 +21,38 @@ import { SiteLegal } from './SiteLegal';
 
 type NavItem = {
   to: string;
-  label: string;
+  labelKey: TranslationKey;
   en: string;
   icon: LucideIcon;
   active: (pathname: string) => boolean;
 };
 
 const NAV_ITEMS: NavItem[] = [
-  { to: '/', label: '总览', en: 'Overview', icon: LayoutGrid, active: (path) => path === '/' },
+  { to: '/', labelKey: 'nav.overview', en: 'Overview', icon: LayoutGrid, active: (path) => path === '/' },
   {
     to: '/mailboxes',
-    label: '邮箱',
+    labelKey: 'nav.mailboxes',
     en: 'Mailboxes',
     icon: Mail,
     active: (path) => path === '/mailboxes' || path.startsWith('/mailboxes/'),
   },
   {
     to: '/organizations',
-    label: '组织',
+    labelKey: 'nav.organizations',
     en: 'Organizations',
     icon: Building2,
     active: (path) => path === '/organizations' || path.startsWith('/organizations/'),
   },
   {
     to: '/integrations',
-    label: '集成',
+    labelKey: 'nav.integrations',
     en: 'Integrations',
     icon: Plug,
     active: (path) => path === '/integrations' || path.startsWith('/integrations/'),
   },
   {
     to: '/billing',
-    label: '账单',
+    labelKey: 'nav.billing',
     en: 'Billing',
     icon: CreditCard,
     active: (path) => path === '/billing' || path.startsWith('/billing/'),
@@ -65,15 +66,15 @@ function normalizePath(pathname: string): string {
   return pathname || '/';
 }
 
-function routeMeta(pathname: string): { label: string; en: string } {
+function routeMeta(pathname: string): { labelKey: TranslationKey; en: string } {
   const path = normalizePath(pathname);
-  if (path === '/') return { label: '总览', en: 'Overview' };
-  if (path === '/mailboxes') return { label: '邮箱', en: 'Mailboxes' };
-  if (path === '/organizations') return { label: '组织', en: 'Organizations' };
-  if (path === '/integrations') return { label: '集成', en: 'Integrations' };
-  if (path === '/billing') return { label: '账单', en: 'Billing' };
-  if (path === '/billing/success') return { label: '支付结果', en: 'Billing · Receipt' };
-  return { label: 'Agent Mail', en: 'Overview' };
+  if (path === '/') return { labelKey: 'nav.overview', en: 'Overview' };
+  if (path === '/mailboxes') return { labelKey: 'nav.mailboxes', en: 'Mailboxes' };
+  if (path === '/organizations') return { labelKey: 'nav.organizations', en: 'Organizations' };
+  if (path === '/integrations') return { labelKey: 'nav.integrations', en: 'Integrations' };
+  if (path === '/billing') return { labelKey: 'nav.billing', en: 'Billing' };
+  if (path === '/billing/success') return { labelKey: 'nav.billingSuccess', en: 'Billing · Receipt' };
+  return { labelKey: 'nav.agentMail', en: 'Agent Mail' };
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -81,6 +82,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const { agent } = useMailData();
   const { session } = useAuth();
+  const { t, locale } = useI18n();
   const meta = routeMeta(pathname);
   const normalized = normalizePath(pathname);
 
@@ -111,7 +113,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               type="button"
               className="icon-btn topbar__menu"
               onClick={() => setNavOpen(true)}
-              aria-label="打开导航"
+              aria-label={t('shell.menuOpen')}
               aria-expanded={navOpen}
             >
               <Menu size={19} aria-hidden="true" />
@@ -125,17 +127,24 @@ export function AppShell({ children }: { children: ReactNode }) {
               decoding="async"
             />
             <div className="topbar__crumb">
-              <span className="topbar__crumb-en mono">{meta.en}</span>
-              <span className="topbar__crumb-sep" aria-hidden="true">
-                /
-              </span>
-              <span className="topbar__crumb-label">{meta.label}</span>
+              {locale === 'zh-CN' ? (
+                <>
+                  <span className="topbar__crumb-en mono">{meta.en}</span>
+                  <span className="topbar__crumb-sep" aria-hidden="true">
+                    /
+                  </span>
+                </>
+              ) : null}
+              <span className="topbar__crumb-label">{t(meta.labelKey)}</span>
             </div>
           </div>
           {agent ? (
             <div
               className="agent-chip"
-              aria-label={`当前 Agent：${agent.display_name || agent.email}（${agent.agent_id}）`}
+              aria-label={t('shell.agentChipAria', {
+                name: agent.display_name || agent.email,
+                id: agent.agent_id,
+              })}
               title={agent.agent_id}
             >
               <span className="agent-chip__icon" aria-hidden="true">
@@ -153,8 +162,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <Bot size={15} />
               </span>
               <span className="agent-chip__text">
-                <span className="agent-chip__name">尚未关联 Agent</span>
-                <span className="agent-chip__id mono">no agent</span>
+                <span className="agent-chip__name">{t('shell.agentNone')}</span>
+                <span className="agent-chip__id mono">{t('shell.agentNoneId')}</span>
               </span>
             </div>
           )}
@@ -165,7 +174,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <footer className="site-footer">
           <SiteLegal />
         </footer>
-        {session ? <span className="sr-only">已登录：{session.user.email}</span> : null}
+        {session ? <span className="sr-only">{t('shell.signedInAs', { email: session.user.email })}</span> : null}
       </div>
     </div>
   );
@@ -175,23 +184,24 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { session, logout } = useAuth();
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const { t, locale } = useI18n();
   const path = normalizePath(pathname);
   const user = session?.user;
 
   return (
     <>
       {open ? (
-        <button type="button" className="nav-overlay" aria-label="关闭导航" onClick={onClose} />
+        <button type="button" className="nav-overlay" aria-label={t('shell.navClose')} onClick={onClose} />
       ) : null}
-      <aside className={`sidebar${open ? ' sidebar--open' : ''}`} aria-label="主导航">
+      <aside className={`sidebar${open ? ' sidebar--open' : ''}`} aria-label={t('shell.navAria')}>
         <div className="sidebar__brand">
           <Brand />
-          <button type="button" className="icon-btn sidebar__close" onClick={onClose} aria-label="关闭导航">
+          <button type="button" className="icon-btn sidebar__close" onClick={onClose} aria-label={t('shell.navClose')}>
             <X size={18} aria-hidden="true" />
           </button>
         </div>
 
-        <nav className="nav" aria-label="工作台">
+        <nav className="nav" aria-label={t('shell.workspaceAria')}>
           <p className="nav__heading mono">WORKSPACE</p>
           {NAV_ITEMS.map((item) => {
             const active = item.active(path);
@@ -208,8 +218,8 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
                   <Icon size={17} />
                 </span>
                 <span className="nav-item__text">
-                  <span className="nav-item__label">{item.label}</span>
-                  <span className="nav-item__en mono">{item.en}</span>
+                  <span className="nav-item__label">{t(item.labelKey)}</span>
+                  {locale === 'zh-CN' ? <span className="nav-item__en mono">{item.en}</span> : null}
                 </span>
               </Link>
             );
@@ -218,7 +228,7 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
 
         <div className="sidebar__note">
           <p className="eyebrow eyebrow--small">AGENT MAIL</p>
-          <p>每个免费账号共 3 个免费邮箱（每个 Agent 最多 1 个，@agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 每个免费后缀最多 1 个），可按年购买额外额度。</p>
+          <p>{t('shell.sidebarNote')}</p>
         </div>
 
         <div className="sidebar__foot">
@@ -227,7 +237,7 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
               {initials(user?.displayName || user?.email || '?')}
             </span>
             <span className="sidebar__user-text">
-              <span className="sidebar__user-name">{user?.displayName || '已登录用户'}</span>
+              <span className="sidebar__user-name">{user?.displayName || t('shell.userFallback')}</span>
               <span className="sidebar__user-email mono">{user?.email || ''}</span>
             </span>
             <button
@@ -237,8 +247,8 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
                 logout();
                 navigate('/login', { replace: true });
               }}
-              aria-label="退出登录"
-              title="退出登录"
+              aria-label={t('shell.logout')}
+              title={t('shell.logout')}
             >
               <LogOut size={16} aria-hidden="true" />
             </button>

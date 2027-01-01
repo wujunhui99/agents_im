@@ -1,3 +1,5 @@
+import { getLocale, translate } from '../i18n';
+
 export type ApiEnvelope<T> = {
   code: string;
   message: string;
@@ -168,7 +170,7 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       }
       throw new ApiError({
         code: 'NETWORK_ERROR',
-        message: '网络连接失败，请检查网络后重试。',
+        message: translate(getLocale(), 'error.network'),
         status: 0,
         data: cause,
       });
@@ -186,10 +188,10 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       const error = new ApiError({
         code: envelope?.code || `HTTP_${response.status}`,
         message: envelope
-          ? envelope.message || response.statusText || '请求失败，请稍后重试。'
+          ? envelope.message || response.statusText || translate(getLocale(), 'error.requestFailed')
           : response.ok
-            ? '服务返回了无法识别的响应，请稍后重试。'
-            : response.statusText || '请求失败，请稍后重试。',
+            ? translate(getLocale(), 'error.invalidResponse')
+            : response.statusText || translate(getLocale(), 'error.requestFailed'),
         status: response.status,
         data: envelope?.data,
       });

@@ -1,10 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { setLocale } from '../i18n';
 import {
   calculateTotalCents,
   formatUsdCents,
   resolveMinQuantity,
   validatePurchaseQuantity,
 } from './billing';
+
+beforeEach(() => {
+  setLocale('zh-CN');
+});
 
 describe('billing calculations', () => {
   it('computes 20 -> $4.00 and 21 -> $4.20 from the catalog unit price', () => {

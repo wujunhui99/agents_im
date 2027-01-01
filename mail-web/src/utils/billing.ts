@@ -1,5 +1,6 @@
 import { formatUsdCents, parseUsdToCents } from './format';
 import type { MailPlans } from '../api/mail';
+import { getLocale, translate, type Locale } from '../i18n';
 
 export const DEFAULT_MIN_QUANTITY = 20;
 
@@ -7,20 +8,27 @@ export type QuantityValidation =
   | { ok: true; quantity: number }
   | { ok: false; message: string };
 
-export function validatePurchaseQuantity(raw: string, minQuantity: number): QuantityValidation {
+export function validatePurchaseQuantity(
+  raw: string,
+  minQuantity: number,
+  locale: Locale = getLocale(),
+): QuantityValidation {
   const trimmed = raw.trim();
   if (!trimmed) {
-    return { ok: false, message: '请输入购买数量。' };
+    return { ok: false, message: translate(locale, 'billing.validation.empty') };
   }
   if (!/^\d+$/.test(trimmed)) {
-    return { ok: false, message: '购买数量必须是整数。' };
+    return { ok: false, message: translate(locale, 'billing.validation.integer') };
   }
   const quantity = Number(trimmed);
   if (!Number.isSafeInteger(quantity)) {
-    return { ok: false, message: '购买数量过大，请填写有效的整数。' };
+    return { ok: false, message: translate(locale, 'billing.validation.tooLarge') };
   }
   if (quantity < minQuantity) {
-    return { ok: false, message: `最少购买 ${minQuantity} 个。` };
+    return {
+      ok: false,
+      message: translate(locale, 'billing.validation.min', { min: minQuantity }),
+    };
   }
   return { ok: true, quantity };
 }

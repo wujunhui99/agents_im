@@ -1,14 +1,16 @@
+import { useI18n } from '../i18n';
 import { CopyButton } from './CopyButton';
 
 export function CodeBlock({
   label,
   code,
-  copyLabel = '复制',
+  copyLabel,
 }: {
   label: string;
   code: string;
   copyLabel?: string;
 }) {
+  const { t } = useI18n();
   return (
     <div className="code-block">
       <div className="code-block__head">
@@ -18,7 +20,7 @@ export function CodeBlock({
           <span />
         </span>
         <span className="code-block__label mono">{label}</span>
-        <CopyButton value={code} label={copyLabel} dark />
+        <CopyButton value={code} label={copyLabel ?? t('common.copy')} dark />
       </div>
       <pre className="code-block__pre">
         <code>{code}</code>

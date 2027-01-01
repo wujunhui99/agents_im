@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from '../i18n';
+
 export function parseUsdToCents(value: string | number): number | null {
   const raw =
     typeof value === 'number'
@@ -52,23 +54,45 @@ function validDate(iso?: string): Date | null {
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
-export function formatDate(iso?: string): string {
-  const date = validDate(iso);
-  if (!date) {
-    return '—';
+function formatLongDate(date: Date, locale: Locale): string {
+  if (locale === 'en-US') {
+    return new Intl.DateTimeFormat('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    }).format(date);
   }
   return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
 }
 
-export function formatDateTime(iso?: string): string {
+function formatMonthDay(date: Date, locale: Locale): string {
+  if (locale === 'en-US') {
+    return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(date);
+  }
+  return `${date.getMonth() + 1}月${date.getDate()}日`;
+}
+
+export function formatDate(iso?: string, locale: Locale = getLocale()): string {
   const date = validDate(iso);
   if (!date) {
     return '—';
   }
-  return `${formatDate(iso)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return formatLongDate(date, locale);
 }
 
-export function formatMailListTime(iso?: string, now: Date = new Date()): string {
+export function formatDateTime(iso?: string, locale: Locale = getLocale()): string {
+  const date = validDate(iso);
+  if (!date) {
+    return '—';
+  }
+  return `${formatLongDate(date, locale)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function formatMailListTime(
+  iso?: string,
+  now: Date = new Date(),
+  locale: Locale = getLocale(),
+): string {
   const date = validDate(iso);
   if (!date) {
     return '—';
@@ -81,9 +105,9 @@ export function formatMailListTime(iso?: string, now: Date = new Date()): string
     return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
   }
   if (date.getFullYear() === now.getFullYear()) {
-    return `${date.getMonth() + 1}月${date.getDate()}日`;
+    return formatMonthDay(date, locale);
   }
-  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
+  return formatLongDate(date, locale);
 }
 
 export function formatBytes(bytes?: number): string {

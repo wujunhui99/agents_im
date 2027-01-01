@@ -1,5 +1,6 @@
 import { ArrowUpRight, Mail } from 'lucide-react';
 import type { Mailbox } from '../api/mail';
+import { useI18n } from '../i18n';
 import { CopyButton } from './CopyButton';
 
 export function MailboxCard({
@@ -11,6 +12,7 @@ export function MailboxCard({
   variant?: 'card' | 'row';
   onOpen: (mailbox: Mailbox) => void;
 }) {
+  const { t } = useI18n();
   const readOnly = mailbox.status === 'read_only';
   return (
     <article className={`mailbox-card mailbox-card--${variant}`} data-testid={`mailbox-${mailbox.address}`}>
@@ -19,27 +21,27 @@ export function MailboxCard({
           <Mail size={18} />
         </span>
         <span className="mailbox-card__badges">
-          {mailbox.is_primary ? <span className="badge badge--gold">主邮箱</span> : null}
-          {mailbox.org_id ? <span className="badge badge--muted">组织共享</span> : null}
+          {mailbox.is_primary ? <span className="badge badge--gold">{t('mailbox.primary')}</span> : null}
+          {mailbox.org_id ? <span className="badge badge--muted">{t('mailbox.orgShared')}</span> : null}
           <span className={`badge ${readOnly ? 'badge--warning' : 'badge--success'}`}>
-            {readOnly ? '只读' : '可用'}
+            {readOnly ? t('mailbox.readOnly') : t('mailbox.available')}
           </span>
         </span>
       </div>
       <div className="mailbox-card__main">
         <p className="mailbox-card__address mono">{mailbox.address}</p>
         <p className="mailbox-card__meta">
-          域名 <span className="mono">{mailbox.domain}</span>
+          {t('common.domainLabel', { domain: mailbox.domain })}
         </p>
       </div>
       <div className="mailbox-card__foot">
-        <CopyButton value={mailbox.address} label="复制地址" iconOnly />
+        <CopyButton value={mailbox.address} label={t('mailbox.copyAddress')} iconOnly />
         <button
           type="button"
           className="btn btn--secondary btn--sm"
           onClick={() => onOpen(mailbox)}
         >
-          打开收件箱
+          {t('mailbox.openInbox')}
           <ArrowUpRight size={14} aria-hidden="true" />
         </button>
       </div>

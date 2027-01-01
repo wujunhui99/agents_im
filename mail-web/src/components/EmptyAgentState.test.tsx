@@ -1,14 +1,19 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { I18nProvider, translate } from '../i18n';
 import { RouterProvider } from '../router';
-import { EMPTY_AGENT_COPY, EmptyAgentState } from './EmptyAgentState';
+import { EMPTY_AGENT_COPY_KEY, EmptyAgentState } from './EmptyAgentState';
+
+const EMPTY_AGENT_COPY = translate('zh-CN', EMPTY_AGENT_COPY_KEY);
 
 function renderEmpty(onRefresh = vi.fn(), refreshing = false) {
   return render(
-    <RouterProvider>
-      <EmptyAgentState onRefresh={onRefresh} refreshing={refreshing} />
-    </RouterProvider>,
+    <I18nProvider initialLocale="zh-CN">
+      <RouterProvider>
+        <EmptyAgentState onRefresh={onRefresh} refreshing={refreshing} />
+      </RouterProvider>
+    </I18nProvider>,
   );
 }
 

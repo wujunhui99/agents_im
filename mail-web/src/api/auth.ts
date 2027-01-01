@@ -1,4 +1,5 @@
 import { ApiError, type ApiClient } from './client';
+import { getLocale, translate } from '../i18n';
 
 /** Shared browser-session device slot (same JWT session as agtim.io). */
 export const AUTH_DEVICE = 'web';
@@ -61,7 +62,7 @@ export function createAuthApi(client: ApiClient, fetchImpl: typeof fetch = fetch
         message:
           typeof record?.message === 'string' && record.message
             ? record.message
-            : response.statusText || 'Failed to start login',
+            : response.statusText || translate(getLocale(), 'api.auth.startFailed'),
         status: response.status,
         data: record?.data ?? null,
       });

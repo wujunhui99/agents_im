@@ -1,7 +1,12 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { setLocale } from '../i18n';
 import { IntegrationsPage, MAIL_MCP_INSTALL_PROMPT } from './IntegrationsPage';
+
+beforeEach(() => {
+  setLocale('zh-CN');
+});
 
 const MAIL_MCP_TOOL_NAMES = [
   'claim_mailbox',

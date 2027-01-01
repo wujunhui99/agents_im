@@ -1,8 +1,11 @@
 import { screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { readStoredSession } from '../auth/session';
-import { EMPTY_AGENT_COPY } from '../components/EmptyAgentState';
+import { EMPTY_AGENT_COPY_KEY } from '../components/EmptyAgentState';
+import { translate } from '../i18n';
 import { fail, installFetch, ok, renderAppAt, resetTestEnvironment, routes } from '../test/utils';
+
+const EMPTY_AGENT_COPY = translate('zh-CN', EMPTY_AGENT_COPY_KEY);
 
 const VALID_CODE = 'provider-code-from-google';
 const VALID_STATE = 'state-abc123';

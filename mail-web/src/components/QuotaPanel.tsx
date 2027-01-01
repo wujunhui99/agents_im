@@ -1,7 +1,9 @@
 import { TriangleAlert } from 'lucide-react';
 import type { MailQuota } from '../api/mail';
+import { useI18n } from '../i18n';
 
 export function QuotaPanel({ quota }: { quota: MailQuota }) {
+  const { t } = useI18n();
   const base = Math.max(0, Number(quota.base_quantity) || 0);
   const purchased = Math.max(0, Number(quota.purchased_quantity) || 0);
   const used = Math.max(0, Number(quota.used_quantity) || 0);
@@ -13,23 +15,23 @@ export function QuotaPanel({ quota }: { quota: MailQuota }) {
   const overQuota = Boolean(quota.over_quota) || used > total;
 
   return (
-    <aside className="quota-panel" aria-label="邮箱额度">
+    <aside className="quota-panel" aria-label={t('quota.aria')}>
       <div className="quota-panel__head">
         <div>
           <p className="quota-panel__eyebrow mono">MAILBOX QUOTA</p>
           <p className="quota-panel__available">
             <span data-testid="quota-available-big">{available}</span>
-            <small>个可用</small>
+            <small>{t('quota.availableSuffix')}</small>
           </p>
         </div>
         <span className="quota-panel__total mono">
-          共 {total} 个
+          {t('quota.total', { total })}
         </span>
       </div>
 
       <div className="quota-panel__block">
         <div className="quota-panel__block-head">
-          <span>使用进度</span>
+          <span>{t('quota.usage')}</span>
           <span className="mono">
             {used} / {total}
           </span>
@@ -37,7 +39,7 @@ export function QuotaPanel({ quota }: { quota: MailQuota }) {
         <div
           className="quota-bar"
           role="progressbar"
-          aria-label="邮箱额度使用进度"
+          aria-label={t('quota.progressAria')}
           aria-valuemin={0}
           aria-valuemax={Math.max(total, 1)}
           aria-valuenow={Math.min(used, Math.max(total, 1))}
@@ -48,7 +50,7 @@ export function QuotaPanel({ quota }: { quota: MailQuota }) {
 
       <div className="quota-panel__block">
         <div className="quota-panel__block-head">
-          <span>额度构成</span>
+          <span>{t('quota.composition')}</span>
           <span className="mono">free + purchased</span>
         </div>
         <div className="quota-bar quota-bar--composition" aria-hidden="true">
@@ -62,25 +64,23 @@ export function QuotaPanel({ quota }: { quota: MailQuota }) {
         <div className="quota-panel__legend">
           <span>
             <i className="legend-dot legend-dot--free" aria-hidden="true" />
-            免费额度 <strong className="mono" data-testid="quota-free">{base}</strong>
+            {t('quota.free')} <strong className="mono" data-testid="quota-free">{base}</strong>
           </span>
           <span>
             <i className="legend-dot legend-dot--purchased" aria-hidden="true" />
-            已购买 <strong className="mono" data-testid="quota-purchased">{purchased}</strong>
+            {t('quota.purchased')} <strong className="mono" data-testid="quota-purchased">{purchased}</strong>
           </span>
         </div>
-        <p className="quota-panel__hint">
-          免费额度按账号共享：每个免费账号最多 3 个免费邮箱，每个 Agent 最多 1 个，且 @agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 每个免费后缀最多 1 个；@agtim.io 与超额邮箱使用已购买容量。
-        </p>
+        <p className="quota-panel__hint">{t('quota.hint')}</p>
       </div>
 
       <dl className="quota-stats">
         <div>
-          <dt>已用</dt>
+          <dt>{t('quota.used')}</dt>
           <dd className="mono" data-testid="quota-used">{used}</dd>
         </div>
         <div>
-          <dt>可用</dt>
+          <dt>{t('quota.available')}</dt>
           <dd className="mono" data-testid="quota-available">{available}</dd>
         </div>
       </dl>
@@ -88,7 +88,7 @@ export function QuotaPanel({ quota }: { quota: MailQuota }) {
       {overQuota ? (
         <p className="quota-panel__warning" role="alert">
           <TriangleAlert size={15} aria-hidden="true" />
-          当前已超出可用额度，请购买更多额度或清理不再使用的邮箱。
+          {t('quota.overQuota')}
         </p>
       ) : null}
     </aside>

@@ -1,8 +1,8 @@
 import { Bot, Plug, RefreshCw } from 'lucide-react';
+import { useI18n } from '../i18n';
 import { Link } from '../router';
 
-export const EMPTY_AGENT_COPY =
-  '还没有归属于你的 Agent。请先通过 Agents IM MCP（完整功能）或 Agent Mail MCP（仅邮件）连接并完成授权，系统会为该账号创建一个 Agent 身份，然后回来刷新。';
+export const EMPTY_AGENT_COPY_KEY = 'emptyAgent.copy' as const;
 
 export function EmptyAgentState({
   onRefresh,
@@ -11,6 +11,7 @@ export function EmptyAgentState({
   onRefresh: () => void;
   refreshing?: boolean;
 }) {
+  const { t } = useI18n();
   return (
     <section className="empty-agent" aria-labelledby="empty-agent-title">
       <div className="empty-agent__art" aria-hidden="true">
@@ -21,12 +22,12 @@ export function EmptyAgentState({
         </span>
       </div>
       <p className="eyebrow">NO AGENT PAIRED</p>
-      <h2 id="empty-agent-title">尚未获得 Agent</h2>
-      <p className="empty-agent__copy">{EMPTY_AGENT_COPY}</p>
+      <h2 id="empty-agent-title">{t('emptyAgent.title')}</h2>
+      <p className="empty-agent__copy">{t('emptyAgent.copy')}</p>
       <div className="empty-agent__actions">
         <Link to="/integrations" className="btn btn--secondary">
           <Plug size={15} aria-hidden="true" />
-          查看接入方式
+          {t('emptyAgent.viewSetup')}
         </Link>
         <button
           type="button"
@@ -39,10 +40,10 @@ export function EmptyAgentState({
           ) : (
             <RefreshCw size={15} aria-hidden="true" />
           )}
-          {refreshing ? '正在刷新…' : '刷新'}
+          {refreshing ? t('common.refreshing') : t('common.refresh')}
         </button>
       </div>
-      <p className="empty-agent__foot">配对完成后回到这里点击刷新即可。</p>
+      <p className="empty-agent__foot">{t('emptyAgent.foot')}</p>
     </section>
   );
 }

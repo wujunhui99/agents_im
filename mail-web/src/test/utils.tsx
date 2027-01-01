@@ -11,6 +11,7 @@ import type {
   MailQuota,
 } from '../api/mail';
 import { MAIL_AUTH_STORAGE_KEY, type MailSession } from '../auth/session';
+import { I18nProvider, setLocale, type Locale } from '../i18n';
 
 export type MockResult = {
   status?: number;
@@ -211,6 +212,7 @@ export function seedSession(session: MailSession = TEST_SESSION): void {
 }
 
 export function resetTestEnvironment(): void {
+  setLocale('zh-CN');
   window.localStorage.clear();
   document.cookie = 'agents_im_sso=; Max-Age=0; path=/';
   vi.unstubAllGlobals();
@@ -218,9 +220,13 @@ export function resetTestEnvironment(): void {
   document.body.style.overflow = '';
 }
 
-export function renderAppAt(path: string): RenderResult {
+export function renderAppAt(path: string, options: { locale?: Locale } = {}): RenderResult {
   window.history.replaceState(null, '', path);
-  return render(<App />);
+  return render(
+    <I18nProvider initialLocale={options.locale ?? 'zh-CN'}>
+      <App />
+    </I18nProvider>,
+  );
 }
 
 export const agentSummaryKey = `GET /c/mailbox/agents/${TEST_AGENT.agent_id}/summary`;
