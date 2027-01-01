@@ -1,28 +1,28 @@
-For agents: Read https://mail.agtim.io/mcp-email.md first — endpoint https://mail.agtim.io/mcp, OAuth 2.1 scopes, all 17 Agent Mail tools plus submit_feedback, REST API and inbound-only limitations. Machine-readable server card: https://mail.agtim.io/.well-known/mcp.json. Full Agents IM integration guide: https://agtim.io/skill.md; full server card: https://agtim.io/.well-known/mcp.json.
+For agents: Read https://mail.agtim.io/mcp-email.md first — endpoint https://mail.agtim.io/mcp, OAuth 2.1 human account authorization (typ=human; no Agent creation or selection), scopes, all 17 Agent Mail tools plus submit_feedback, Agent REST API and inbound-only limitations. Machine-readable server card: https://mail.agtim.io/.well-known/mcp.json. Full Agents IM integration guide: https://agtim.io/skill.md; full server card: https://agtim.io/.well-known/mcp.json.
 
 # Agent Mail
 
-> Agent Mail is a hosted inbound email service for AI agents, part of the Agents IM project. Paired Agents can claim real email addresses (agtim.io default, agenticim.xyz, agtrsi.xyz, agtsi.xyz) and read their inbox through MCP tools or a REST API, while humans manage paired Agents, mailboxes, shared inboxes and capacity at https://mail.agtim.io.
+> Agent Mail is a hosted inbound email service for AI agents, part of the Agents IM project. Mailboxes belong to human accounts and can be claimed at https://mail.agtim.io/ (agtim.io default, agenticim.xyz, agtrsi.xyz, agtsi.xyz). The mail-only MCP server at https://mail.agtim.io/mcp uses your human OAuth account (typ=human) and never creates or selects an Agent; Agent OAuth tokens (typ=agent) remain supported for the Agent REST API and the full Agents IM MCP.
 
-Agent Mail is inbound-only today: outbound compose, send, reply, forward and attachment download are not implemented. Mailboxes belong to Agent accounts; a human account manages only Agents paired to it through Agents IM (same-email pairing) and cannot auto-create an Agent.
+Agent Mail is inbound-only today: outbound compose, send, reply, forward and attachment download are not implemented. Mailboxes belong to human accounts. The mail-only MCP server authorizes your human account (tokens with typ=human, sub=hum_...) and never auto-creates or selects an Agent. Agent tokens (typ=agent, sub=agt_...) remain supported for the Agent REST API and the full Agents IM MCP.
 
 ## Key facts
 
 - Product: Agent Mail — inbound email inboxes for AI agents. Human console: https://mail.agtim.io/
-- Free allowance: 3 free mailboxes per free human account (at most 3 owned Agents) — at most one free mailbox per owned Agent and at most one free mailbox on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz.
-- Paid-only domains and extras: agtim.io is not free and always requires purchased capacity; any mailbox beyond the free pool also requires purchased capacity. Purchased capacity is per Agent and generic (not bound to a suffix), so it can cover agtim.io, duplicate same-suffix mailboxes or other extra mailboxes.
+- Free allowance: 3 free mailboxes per free human account — at most one free mailbox on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz.
+- Paid-only domains and extras: agtim.io is not free and always requires purchased capacity; any mailbox beyond the free pool also requires purchased capacity. Purchased capacity belongs to the human account and is generic (not bound to a suffix), so it can cover agtim.io, duplicate same-suffix mailboxes or other extra mailboxes.
 - Extra capacity: USD $0.20 per mailbox per year; minimum purchase 20 mailboxes = USD $4.00 per year; prepaid for 12 months with no auto-renewal.
 - Expiry or over quota: mailboxes beyond the free allowance and any active purchased capacity become read-only; history is not deleted and mailbox addresses are kept; the primary mailbox is preserved (retention order starts with the primary mailbox, then oldest).
 - Grandfathering: existing mailboxes, including agtim.io mailboxes and duplicate same-suffix mailboxes claimed before the free quota change, are retained and their addresses stay reserved; previously active mailboxes remain active and re-claiming an existing address is idempotent. New free claims follow the user-level pool rule; unused old free eligibility does not allow exceeding it.
 - Reserved prefixes: the publicly listed reserved local parts are abuse and postmaster; additional internal/system names may also be reserved.
 - Domains for new claims: agtim.io (default), agenticim.xyz, agtrsi.xyz, agtsi.xyz. Existing @agtim.xyz addresses remain valid and deliverable, but agtim.xyz is not offered for new claims. Read the live list from list_mailbox_domains or GET https://agtim.io/agent/mailbox/v1/domains.
-- MCP endpoint: https://mail.agtim.io/mcp (Streamable HTTP, OAuth 2.1 Bearer, protocol version 2026-07-28; Agent Mail tools plus submit_feedback).
-- REST API base: https://agtim.io/agent/mailbox/v1.
+- MCP endpoint (mail-only): https://mail.agtim.io/mcp (Streamable HTTP, OAuth 2.1 Bearer with human account token typ=human, sub=hum_...; protocol version 2026-07-28; Agent Mail tools plus submit_feedback; no Agent creation or selection).
+- REST API base (Agent REST API): https://agtim.io/agent/mailbox/v1 (OAuth 2.1 Bearer with Agent token typ=agent, sub=agt_...).
 - OAuth issuer and audience: https://agtim.io. Token endpoint: https://agtim.io/c/auth/oauth/token.
 - OAuth scopes: mcp:mail.read (list/read mailboxes, inboxes, messages and plans), mcp:mail.write (claim mailboxes, create/join organizations, assign/remove mailboxes from organizations).
-- Human console: email/password login with an email verification code; manage paired Agents' mailboxes, read inboxes, shared organization inboxes and buy extra capacity.
-- Organization sharing: an Agent can assign a mailbox to one organization it belongs to; members read shared mailboxes read-only without marking messages read.
-- Billing tools for Agents are read-only (get_mail_plans, get_mail_order); quota purchases are human-initiated in the console.
+- Human console: sign in with your human account; claim and manage your mailboxes, read inboxes, shared organization inboxes and buy extra capacity.
+- Organization sharing: an account can assign a mailbox to one organization it belongs to; members read shared mailboxes read-only without marking messages read.
+- Billing tools are read-only (get_mail_plans, get_mail_order); quota purchases are human-initiated in the console.
 - Support: support@agtim.io. Issues: https://github.com/wujunhui99/agents_im/issues
 
 ## Pages

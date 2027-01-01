@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../i18n';
 import { AdminConsole } from './AdminConsole';
 import type { AdminApi, AdminConversationMessagesResponse, AdminDashboard, AdminUserSearchResponse } from '../api/admin';
-import type { MailAgentsResponse, MailApi } from '../api/agents';
+import type { MailApi, MailSummaryResponse } from '../api/agents';
 import type { MediaApi } from '../api/media';
 
 const ALICE_PUBLIC_ID = 'hum_AAAAAAAAAAAAAAAAAAAAAA';
@@ -267,17 +267,7 @@ function createAdminApi(overrides?: Partial<AdminApi>): AdminApi {
 
 function createMailApi(overrides?: Partial<MailApi>): MailApi {
   return {
-    listAgents: vi.fn(async () => ({
-      agents: [
-        {
-          agent_id: 'agt_admin',
-          email: 'admin@agenticim.xyz',
-          display_name: 'Admin Agent',
-          is_primary: true,
-        },
-      ],
-    })),
-    getAgentSummary: vi.fn(async () => ({
+    getSummary: vi.fn(async () => ({
       mailboxes: [
         {
           id: 'mbx_1',
@@ -687,43 +677,58 @@ describe('AdminConsole Agent Mail', () => {
     window.history.pushState({}, '', '/');
   });
 
-  it('shows loading, then renders mailbox fields, quota, and opens mail in the console', async () => {
+  it('shows loading, then renders human mailbox fields, quota, and opens mail in the console', async () => {
     const user = userEvent.setup();
-    let resolveAgents!: (value: Awaited<ReturnType<MailApi['listAgents']>>) => void;
+    let resolveSummary!: (value: Awaited<ReturnType<MailApi['getSummary']>>) => void;
     const mailApi = createMailApi({
-      listAgents: vi.fn(
+      getSummary: vi.fn(
         () =>
-          new Promise<MailAgentsResponse>((resolve) => {
-            resolveAgents = resolve;
+          new Promise<MailSummaryResponse>((resolve) => {
+            resolveSummary = resolve;
           }),
       ),
     });
 
-    render(<AdminConsole adminApi={createAdminApi()} mailApi={mailApi} />);
+    render(
+      <AdminConsole adminApi={createAdminApi()} mailApi={mailApi} adminEmail="admin@test.local" />,
+    );
     await user.click(await screen.findByRole('button', { name: 'Agent Mail' }));
-    expect(screen.getByText('Loading Agent Mail')).toBeInTheDocument();
+    expect(screen.getByText('Loading mail')).toBeInTheDocument();
 
     await act(async () => {
-      resolveAgents({
-        agents: [
+      resolveSummary({
+        mailboxes: [
           {
-            agent_id: 'agt_admin',
-            email: 'admin@agenticim.xyz',
-            display_name: 'Admin Agent',
+            id: 'mbx_1',
+            address: 'admin@agenticim.xyz',
+            prefix: 'admin',
+            domain: 'agenticim.xyz',
+            status: 'active',
             is_primary: true,
+            is_free: false,
+            created_at: '2026-12-31T00:00:00Z',
           },
         ],
+        quota: {
+          base_quantity: 2,
+          purchased_quantity: 20,
+          used_quantity: 1,
+          available_quantity: 21,
+        },
       });
     });
 
-    const table = await screen.findByRole('table', { name: 'Agent mailboxes' });
+    const summary = await screen.findByRole('region', { name: 'Account mailbox summary' });
+    expect(within(summary).getByRole('heading', { name: 'admin@test.local' })).toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: 'Mailboxes' });
     expect(within(table).getByText('admin@agenticim.xyz')).toBeInTheDocument();
     expect(within(table).getByText('agenticim.xyz')).toBeInTheDocument();
     expect(within(table).getByText('active')).toBeInTheDocument();
     expect(within(table).getByText('Yes')).toBeInTheDocument();
     expect(within(table).getByText('No')).toBeInTheDocument();
     expect(within(table).getByText('2026-12-31T00:00:00Z')).toBeInTheDocument();
-    expect(mailApi.getAgentSummary).toHaveBeenCalledWith('agt_admin');
+    expect(mailApi.getSummary).toHaveBeenCalledTimes(1);
+    expect(mailApi.getSummary).toHaveBeenCalledWith();
 
     const quota = screen.getByRole('region', { name: 'Mailbox quota' });
     expect(within(quota).getByText('Base')).toBeInTheDocument();
@@ -735,36 +740,30 @@ describe('AdminConsole Agent Mail', () => {
     expect(within(table).getByRole('button', { name: 'Open mailbox admin@agenticim.xyz' })).toBeInTheDocument();
   });
 
-  it('shows an empty state when the admin account has no paired Agent', async () => {
-    const user = userEvent.setup();
-    const mailApi = createMailApi({ listAgents: vi.fn(async () => ({ agents: [] })) });
-
-    render(<AdminConsole adminApi={createAdminApi()} mailApi={mailApi} />);
-    await user.click(await screen.findByRole('button', { name: 'Agent Mail' }));
-
-    const emptyState = await screen.findByRole('region', { name: 'Empty Agent Mail state' });
-    expect(within(emptyState).getByText('No paired Agent mailbox')).toBeInTheDocument();
-    expect(mailApi.getAgentSummary).not.toHaveBeenCalled();
-    expect(screen.queryByText(/Could not load Agent Mail/)).not.toBeInTheDocument();
-  });
-
-  it('shows empty mailbox and quota states when the summary has none', async () => {
+  it('shows the human account summary with empty mailbox and quota states', async () => {
     const user = userEvent.setup();
     const mailApi = createMailApi({
-      getAgentSummary: vi.fn(async () => ({ mailboxes: [], quota: null })),
+      getSummary: vi.fn(async () => ({ mailboxes: [], quota: null })),
     });
 
-    render(<AdminConsole adminApi={createAdminApi()} mailApi={mailApi} />);
+    render(
+      <AdminConsole adminApi={createAdminApi()} mailApi={mailApi} adminEmail="admin@test.local" />,
+    );
     await user.click(await screen.findByRole('button', { name: 'Agent Mail' }));
 
-    expect(await screen.findByText('No mailboxes yet')).toBeInTheDocument();
+    const summary = await screen.findByRole('region', { name: 'Account mailbox summary' });
+    expect(within(summary).getByRole('heading', { name: 'admin@test.local' })).toBeInTheDocument();
+    expect(within(summary).getByText('No mailboxes yet')).toBeInTheDocument();
     expect(screen.getByText('No quota data')).toBeInTheDocument();
+    expect(mailApi.getSummary).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Could not load mail/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/paired Agent/)).not.toBeInTheDocument();
   });
 
   it('shows the mail API error without breaking other admin tabs', async () => {
     const user = userEvent.setup();
     const mailApi = createMailApi({
-      listAgents: vi.fn(async (): Promise<MailAgentsResponse> => {
+      getSummary: vi.fn(async (): Promise<MailSummaryResponse> => {
         throw new Error('mail BFF unavailable');
       }),
     });
@@ -772,7 +771,7 @@ describe('AdminConsole Agent Mail', () => {
     render(<AdminConsole adminApi={createAdminApi()} mailApi={mailApi} />);
     await user.click(await screen.findByRole('button', { name: 'Agent Mail' }));
 
-    expect(await screen.findByText('Could not load Agent Mail: mail BFF unavailable')).toBeInTheDocument();
+    expect(await screen.findByText('Could not load mail: mail BFF unavailable')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Dashboard' }));
     expect(await screen.findByText('Total users (human)')).toBeInTheDocument();
   });
@@ -784,7 +783,7 @@ describe('AdminConsole Agent Mail', () => {
     render(<AdminConsole adminApi={createAdminApi()} mailApi={mailApi} />);
 
     expect(await screen.findByRole('heading', { name: 'Agent Mail' })).toBeInTheDocument();
-    expect(await screen.findByRole('table', { name: 'Agent mailboxes' })).toBeInTheDocument();
+    expect(await screen.findByRole('table', { name: 'Mailboxes' })).toBeInTheDocument();
   });
 
   it('opens a mailbox, lists messages, and reads a message inside the console', async () => {
@@ -824,11 +823,11 @@ describe('AdminConsole Agent Mail', () => {
 
     render(<AdminConsole adminApi={createAdminApi()} mailApi={mailApi} />);
     await user.click(await screen.findByRole('button', { name: 'Agent Mail' }));
-    const table = await screen.findByRole('table', { name: 'Agent mailboxes' });
+    const table = await screen.findByRole('table', { name: 'Mailboxes' });
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
 
     await user.click(within(table).getByRole('button', { name: 'Open mailbox admin@agenticim.xyz' }));
-    expect(mailApi.listMessages).toHaveBeenCalledWith('agt_admin', 'mbx_1', { limit: 20 });
+    expect(mailApi.listMessages).toHaveBeenCalledWith('mbx_1', { limit: 20 });
 
     const inbox = await screen.findByRole('region', { name: 'Inbox for admin@agenticim.xyz' });
     const messageButton = await within(inbox).findByRole('button', { name: /Quarterly digest/ });
@@ -836,7 +835,7 @@ describe('AdminConsole Agent Mail', () => {
     expect(within(inbox).getByText('Read the digest')).toBeInTheDocument();
 
     await user.click(messageButton);
-    expect(mailApi.readMessage).toHaveBeenCalledWith('agt_admin', 'mbx_1', 'msg_1');
+    expect(mailApi.readMessage).toHaveBeenCalledWith('mbx_1', 'msg_1');
     expect(await within(inbox).findByText('Full message body')).toBeInTheDocument();
     expect(within(inbox).getByText('Sender <sender@example.test>')).toBeInTheDocument();
     expect(within(inbox).getByText('copy@example.test')).toBeInTheDocument();
@@ -962,7 +961,7 @@ describe('AdminConsole Agent Mail', () => {
     await user.click(within(inbox).getByRole('button', { name: 'Retry' }));
     expect(await within(inbox).findByText('Recovered body')).toBeInTheDocument();
     expect(readMessage).toHaveBeenCalledTimes(2);
-    expect(readMessage).toHaveBeenLastCalledWith('agt_admin', 'mbx_1', 'msg_retry');
+    expect(readMessage).toHaveBeenLastCalledWith('mbx_1', 'msg_retry');
   });
 
   it('loads the next page of messages with the returned cursor', async () => {
@@ -1005,7 +1004,7 @@ describe('AdminConsole Agent Mail', () => {
 
     expect(await within(inbox).findByText('Second message')).toBeInTheDocument();
     expect(within(inbox).getByText('First message')).toBeInTheDocument();
-    expect(listMessages).toHaveBeenLastCalledWith('agt_admin', 'mbx_1', { limit: 20, cursor: 'cursor_1' });
+    expect(listMessages).toHaveBeenLastCalledWith('mbx_1', { limit: 20, cursor: 'cursor_1' });
     expect(within(inbox).queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
   });
 });

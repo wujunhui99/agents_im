@@ -16,8 +16,9 @@ import (
 
 // MailHTTPBackend is the adapter from the gateway's MailBackend port to the
 // internal HTTP API of service/mailbox. The mailbox service owns all mail
-// state and rules; this adapter only transports the authenticated agent id and
-// the optional mailbox id.
+// state and rules; this adapter only transports the authenticated subject id
+// (an agt_ Agent id or a hum_ human mail-token subject; the mailbox service
+// resolves it to the human owner internally) and the optional mailbox id.
 type MailHTTPBackend struct {
 	baseURL string
 	token   string
@@ -280,7 +281,7 @@ func (b *MailHTTPBackend) do(ctx context.Context, method, path string, query url
 		req.Header.Set("Authorization", "Bearer "+b.token)
 	}
 	if agentID != "" {
-		req.Header.Set("X-Agent-ID", agentID)
+		req.Header.Set("X-Mail-Owner-ID", agentID)
 	}
 
 	resp, err := b.client.Do(req)

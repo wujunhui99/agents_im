@@ -275,7 +275,7 @@ func newTestAPI(app Application, ping func(context.Context) error, mutate func(*
 func authedRequest(method, target string, body io.Reader) *http.Request {
 	req := httptest.NewRequest(method, target, body)
 	req.Header.Set("Authorization", "Bearer "+testInternalToken)
-	req.Header.Set("X-Agent-ID", testAgentID)
+	req.Header.Set("X-Mail-Owner-ID", testAgentID)
 	return req
 }
 
@@ -357,7 +357,7 @@ func TestInternalRoutesRequireBearerAndAgent(t *testing.T) {
 		{name: "wrong scheme", auth: "Basic " + testInternalToken, agent: testAgentID},
 		{name: "grant token is not an internal token", auth: "Bearer " + testGrantToken, agent: testAgentID},
 		{name: "missing agent", auth: "Bearer " + testInternalToken},
-		{name: "malformed agent", auth: "Bearer " + testInternalToken, agent: "hum_not-an-agent"},
+		{name: "malformed agent", auth: "Bearer " + testInternalToken, agent: "bad owner!"},
 		{name: "invalid agent characters", auth: "Bearer " + testInternalToken, agent: "agt_bad agent"},
 	}
 	for _, tc := range cases {
@@ -367,7 +367,7 @@ func TestInternalRoutesRequireBearerAndAgent(t *testing.T) {
 				req.Header.Set("Authorization", tc.auth)
 			}
 			if tc.agent != "" {
-				req.Header.Set("X-Agent-ID", tc.agent)
+				req.Header.Set("X-Mail-Owner-ID", tc.agent)
 			}
 			recorder := perform(handler, req)
 			if recorder.Code != http.StatusUnauthorized {
@@ -401,16 +401,16 @@ func TestGrantRouteAcceptsOnlyGrantToken(t *testing.T) {
 	if unauth.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated grant status = %d, want 401", unauth.Code)
 	}
-	// Internal token plus a valid X-Agent-ID must not authorize the grant route.
+	// Internal token plus a valid X-Mail-Owner-ID must not authorize the grant route.
 	internal := perform(handler, authedRequest(http.MethodPost, "/internal/grants", strings.NewReader(body)))
 	if internal.Code != http.StatusUnauthorized {
 		t.Fatalf("internal-token grant status = %d, want 401", internal.Code)
 	}
-	// X-Agent-ID is never trusted as authorization.
+	// X-Mail-Owner-ID is never trusted as authorization.
 	agentOnly := httptest.NewRequest(http.MethodPost, "/internal/grants", strings.NewReader(body))
-	agentOnly.Header.Set("X-Agent-ID", testAgentID)
+	agentOnly.Header.Set("X-Mail-Owner-ID", testAgentID)
 	if recorder := perform(handler, agentOnly); recorder.Code != http.StatusUnauthorized {
-		t.Fatalf("X-Agent-ID-only grant status = %d, want 401", recorder.Code)
+		t.Fatalf("X-Mail-Owner-ID-only grant status = %d, want 401", recorder.Code)
 	}
 	wrong := httptest.NewRequest(http.MethodPost, "/internal/grants", strings.NewReader(body))
 	wrong.Header.Set("Authorization", "Bearer wrong-grant-token")
@@ -428,18 +428,18 @@ func TestGrantRouteAcceptsOnlyGrantToken(t *testing.T) {
 	if app.createGrantCalls != 1 || app.lastGrant.AgentID != "agt_test_agent" {
 		t.Fatalf("grant call = %d request=%#v", app.createGrantCalls, app.lastGrant)
 	}
-	// A malformed X-Agent-ID header is ignored on the grant route; the body
+	// A malformed X-Mail-Owner-ID header is ignored on the grant route; the body
 	// agent_id is authoritative.
 	withBadHeader := grantRequest(strings.NewReader(body))
-	withBadHeader.Header.Set("X-Agent-ID", "not-an-agent")
+	withBadHeader.Header.Set("X-Mail-Owner-ID", "not-an-agent")
 	if recorder := perform(handler, withBadHeader); recorder.Code != http.StatusOK {
-		t.Fatalf("grant with junk X-Agent-ID = %d %s", recorder.Code, recorder.Body.String())
+		t.Fatalf("grant with junk X-Mail-Owner-ID = %d %s", recorder.Code, recorder.Body.String())
 	}
 
 	// Grant token must not authorize the normal agent-scoped routes.
 	grantAsInternal := httptest.NewRequest(http.MethodGet, "/internal/mailbox", nil)
 	grantAsInternal.Header.Set("Authorization", "Bearer "+testGrantToken)
-	grantAsInternal.Header.Set("X-Agent-ID", testAgentID)
+	grantAsInternal.Header.Set("X-Mail-Owner-ID", testAgentID)
 	if recorder := perform(handler, grantAsInternal); recorder.Code != http.StatusUnauthorized {
 		t.Fatalf("grant token on /internal/mailbox = %d, want 401", recorder.Code)
 	}
@@ -457,7 +457,7 @@ func TestCreateGrantResponseAndRequestMapping(t *testing.T) {
 			return service.GrantResult{
 				Grant: service.QuotaGrant{
 					GrantID:        testGrantID,
-					AgentID:        req.AgentID,
+					OwnerAccountID: req.AgentID,
 					Quantity:       req.Quantity,
 					Source:         req.Source,
 					OrderID:        req.OrderID,
@@ -499,7 +499,7 @@ func TestCreateGrantResponseAndRequestMapping(t *testing.T) {
 	var response struct {
 		Grant struct {
 			GrantID        string `json:"grant_id"`
-			AgentID        string `json:"agent_id"`
+			OwnerAccountID string `json:"owner_account_id"`
 			Quantity       int    `json:"quantity"`
 			Source         string `json:"source"`
 			OrderID        string `json:"order_id"`
@@ -531,7 +531,7 @@ func TestCreateGrantResponseAndRequestMapping(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatalf("decode grant response: %v", err)
 	}
-	if response.Grant.GrantID != testGrantID.String() || response.Grant.AgentID != "agt_test_agent" ||
+	if response.Grant.GrantID != testGrantID.String() || response.Grant.OwnerAccountID != "agt_test_agent" ||
 		response.Grant.Quantity != 20 || response.Grant.Source != "mailpay" || response.Grant.OrderID != "mord_1" ||
 		response.Grant.OrderLineID != "line_1" || response.Grant.BuyerAccountID != "hum_buyer" ||
 		response.Grant.Status != "active" || response.Grant.IdempotencyKey != "waffo:evt_1" ||
@@ -654,14 +654,14 @@ func TestClaimSuccessRequestValidationAndResponse(t *testing.T) {
 		claimFn: func(_ context.Context, agentID, prefix, domain string) (service.ClaimResult, error) {
 			return service.ClaimResult{
 				Mailbox: service.Mailbox{
-					ID:        testMailboxID,
-					AgentID:   agentID,
-					Address:   prefix + "@agtim.io",
-					Prefix:    prefix,
-					Domain:    "agtim.io",
-					IsPrimary: true,
-					Status:    service.MailboxStatusActive,
-					CreatedAt: testHTTPNow,
+					ID:             testMailboxID,
+					OwnerAccountID: agentID,
+					Address:        prefix + "@agtim.io",
+					Prefix:         prefix,
+					Domain:         "agtim.io",
+					IsPrimary:      true,
+					Status:         service.MailboxStatusActive,
+					CreatedAt:      testHTTPNow,
 				},
 				Quota: service.Quota{
 					BaseQuantity: 3, PurchasedQuantity: 0, UsedQuantity: 1, AvailableQuantity: 2,
@@ -764,11 +764,11 @@ func TestClaimSuccessRequestValidationAndResponse(t *testing.T) {
 
 func TestGetMailboxAndListMailboxesQuotaResponse(t *testing.T) {
 	mailboxPrimary := service.Mailbox{
-		ID: testMailboxID, AgentID: testAgentID, Address: "primary@agtim.io", Prefix: "primary",
+		ID: testMailboxID, OwnerAccountID: testAgentID, Address: "primary@agtim.io", Prefix: "primary",
 		Domain: "agtim.io", IsPrimary: true, Status: service.MailboxStatusActive, CreatedAt: testHTTPNow,
 	}
 	mailboxSecond := service.Mailbox{
-		ID: uuid.MustParse("33333333-3333-4333-8333-333333333333"), AgentID: testAgentID,
+		ID: uuid.MustParse("33333333-3333-4333-8333-333333333333"), OwnerAccountID: testAgentID,
 		Address: "second@agtim.io", Prefix: "second", Domain: "agtim.io", IsPrimary: false,
 		Status: service.MailboxStatusReadOnly, CreatedAt: testHTTPNow.Add(time.Hour),
 	}

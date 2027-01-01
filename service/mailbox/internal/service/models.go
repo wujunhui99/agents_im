@@ -6,17 +6,18 @@ import (
 	"github.com/google/uuid"
 )
 
-// Mailbox is a claimed address. ID and AgentID stay internal to the service.
-// IsPrimary is persisted; Status is derived at read time ("active" or
-// "read_only") from the Agent's service capacity and retention order and is
-// never stored.
+// Mailbox is a claimed address owned by a human account (or a legacy ownerless
+// Agent). OwnerAccountID is the internal public.accounts.account_id and stays
+// internal to the service. IsPrimary is persisted; Status is derived at read
+// time from the owner's service capacity and retention order and is never
+// stored.
 type Mailbox struct {
-	ID        uuid.UUID
-	AgentID   string
-	Address   string
-	Prefix    string
-	Domain    string
-	IsPrimary bool
+	ID             uuid.UUID
+	OwnerAccountID string
+	Address        string
+	Prefix         string
+	Domain         string
+	IsPrimary      bool
 	// IsFree records whether this mailbox was allocated against free capacity
 	// (the user-level free pool for owned Agents, or the legacy per-Agent free
 	// rule for ownerless Agents). It never decides status/capacity, which stay
@@ -29,26 +30,35 @@ type Mailbox struct {
 	CreatedAt time.Time
 }
 
+// MailOwner is the resolved mailbox owner behind a token/tool subject.
+// AccountID is the internal public.accounts.account_id (or a legacy public id
+// when an orphan row has no account). IsHuman distinguishes a human-owned
+// mailbox pool from a legacy ownerless Agent pool.
+type MailOwner struct {
+	AccountID string
+	IsHuman   bool
+}
+
 // Mailbox statuses. They are derived, not persisted.
 const (
 	MailboxStatusActive   = "active"
 	MailboxStatusReadOnly = "read_only"
 )
 
-// QuotaSubject is the persisted free-capacity row for an Agent. It is created
-// lazily on the first claim or grant; GET endpoints never create it.
+// QuotaSubject is the persisted free-capacity row for one mailbox owner. It is
+// created lazily on the first claim or grant; GET endpoints never create it.
 type QuotaSubject struct {
-	AgentID      string
-	BaseQuantity int
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	OwnerAccountID string
+	BaseQuantity   int
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 // QuotaGrant is one paid capacity grant. Capacity only counts while the grant
 // is not revoked and starts_at <= now < expires_at. There is no renewal.
 type QuotaGrant struct {
 	GrantID        uuid.UUID
-	AgentID        string
+	OwnerAccountID string
 	Quantity       int
 	Source         string
 	OrderID        string
@@ -115,6 +125,10 @@ type MailboxList struct {
 // GrantRequest is the raw JSON body for POST /internal/grants. Validation lives
 // in the service; times are RFC 3339 strings.
 type GrantRequest struct {
+	// OwnerAccountID is the human owner (hum_ public id). AgentID is kept for
+	// legacy mailpay orders and is resolved to its human owner when one
+	// exists. At least one of the two is required.
+	OwnerAccountID string `json:"owner_account_id"`
 	AgentID        string `json:"agent_id"`
 	Quantity       int    `json:"quantity"`
 	Source         string `json:"source"`
@@ -199,18 +213,6 @@ type OwnerPlanQuota struct {
 	ServiceCapacity   int
 	AvailableQuantity int
 	OverQuota         int
-}
-
-// OwnerQuotaState carries every persisted input needed to derive owner-wide
-// mailbox allocation consistently for any owned Agent of one owner.
-type OwnerQuotaState struct {
-	OwnerAccountID string
-	AgentIDs       []string
-	Mailboxes      []Mailbox
-	Subjects       map[string]QuotaSubject
-	Grants         map[string][]QuotaGrant
-	Plan           OwnerPlanEntitlement
-	HasPlan        bool
 }
 
 // Attachment is metadata only. Binary attachment bytes are never persisted

@@ -26,6 +26,7 @@ type consentTokenClaims struct {
 	ClientID      string `json:"client_id"`
 	RedirectURI   string `json:"redirect_uri"`
 	Scope         string `json:"scope"`
+	Resource      string `json:"resource,omitempty"`
 	State         string `json:"state"`
 	CodeChallenge string `json:"code_challenge"`
 	AccountID     string `json:"account_id"`
@@ -88,6 +89,7 @@ func (s *Server) newConsentToken(params authorizeParams, accountID string) strin
 		ClientID:      params.ClientID,
 		RedirectURI:   params.RedirectURI,
 		Scope:         params.Scope,
+		Resource:      params.Resource,
 		State:         params.State,
 		CodeChallenge: params.CodeChallenge,
 		AccountID:     accountID,
@@ -109,6 +111,7 @@ func (s *Server) verifyConsentToken(raw string, params authorizeParams, accountI
 	if claims.ClientID != params.ClientID ||
 		claims.RedirectURI != params.RedirectURI ||
 		claims.Scope != params.Scope ||
+		claims.Resource != params.Resource ||
 		claims.State != params.State ||
 		claims.CodeChallenge != params.CodeChallenge ||
 		claims.AccountID != accountID {

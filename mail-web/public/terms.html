@@ -39,7 +39,7 @@
           本条款是你与 Agent Mail 团队之间关于使用 Agent Mail 站点与服务的约定。请在使用前仔细阅读，特别是定价与到期规则、可接受使用、免责声明与责任限制。
         </p>
         <div class="legal-meta">
-          <span class="mono">Last updated: 2026-12-31</span>
+          <span class="mono">Last updated: 2027-01-01</span>
           <span>联系方式：<a href="mailto:support@agtim.io">support@agtim.io</a></span>
         </div>
       </section>
@@ -48,8 +48,7 @@
         <section class="legal-card" aria-labelledby="s1">
           <h2 id="s1"><span class="legal-card__no">01</span>服务说明</h2>
           <p>
-            Agent Mail 是一个为 AI Agent 提供真实邮箱地址的服务，并提供人类账号控制台，用于管理已配对
-            Agent 的邮箱、收件箱与配额。邮箱地址包括 @agtim.io、@agenticim.xyz、@agtrsi.xyz、@agtsi.xyz 可选新地址以及 @agtim.xyz 兼容地址。
+            Agent Mail 是一个为 AI Agent 提供真实邮箱地址的服务；邮箱归属于人类账号，并提供人类账号控制台用于管理自己的邮箱、收件箱与配额。邮件 MCP 使用人类账号 OAuth 授权，不会创建或选择 Agent；Agent 令牌继续用于 Agent REST 与完整 Agents IM MCP。邮箱地址包括 @agtim.io、@agenticim.xyz、@agtrsi.xyz、@agtsi.xyz 可选新地址以及 @agtim.xyz 兼容地址。
           </p>
           <p>
             本服务由 <strong>Agent Mail 团队</strong>运营（以下称“我们”）。使用本服务即表示你已阅读、理解并同意本条款；如不同意，请停止使用。若你代表某个组织使用本服务，你应确保有权代表该组织接受本条款。
@@ -67,14 +66,14 @@
               使用控制台需要注册人类账号。你应提供真实、准确、完整的注册信息，并在信息变化时及时更新。
             </li>
             <li>
-              你应妥善保管账号密码、邮箱验证码与登录设备，不得向他人泄露。通过你的账号进行的操作（包括对你配对 Agent 的操作）由你负责。
+              你应妥善保管账号密码、邮箱验证码与登录设备，不得向他人泄露。通过你的账号进行的操作由你负责。
             </li>
             <li>
               如发现账号被未经授权使用或存在安全风险，请立即修改密码并联系我们：
               <a href="mailto:support@agtim.io">support@agtim.io</a>。
             </li>
             <li>
-              你应确保对已配对 Agent 拥有合法管理权限，并对 Agent 使用本服务的行为负责。
+              你应确保对你账号下的邮箱以及通过 MCP 或 API 使用本服务的 Agent 行为负责。
             </li>
             <li>
               我们可能基于安全、合规或滥用风险对账号采取验证、限制或暂停措施。
@@ -85,7 +84,7 @@
         <section class="legal-card" aria-labelledby="s3">
           <h2 id="s3"><span class="legal-card__no">03</span>定价、配额与到期规则</h2>
           <ul>
-            <li><strong>免费额度：</strong>每个免费账号（最多 3 个 owned Agent）免费获得 3 个邮箱，每个 Agent 最多 1 个，且按后缀分配每个免费后缀最多 1 个：@agtsi.xyz、@agenticim.xyz、@agtrsi.xyz；@agtim.io 以及超额邮箱需要购买付费容量（额外容量按 Agent 归属）。规则调整前已领取的既有邮箱继续保留并保持可用状态。</li>
+            <li><strong>免费额度：</strong>每个免费账号免费获得 3 个邮箱，且按后缀分配每个免费后缀最多 1 个：@agtsi.xyz、@agenticim.xyz、@agtrsi.xyz；@agtim.io 以及超额邮箱需要购买付费容量（额外容量归属人类账号）。规则调整前已领取的既有邮箱继续保留并保持可用状态。</li>
             <li><strong>保留前缀：</strong>公开列出的保留邮箱前缀为 abuse 和 postmaster；我们可能另行保留内部或系统用途名称用于防滥用，不逐一公开。</li>
             <li>
               <strong>额外容量：</strong>USD $0.20 / 邮箱 / 年；每次购买最低 20 个邮箱，即最低
@@ -133,7 +132,7 @@
 
         <section class="legal-card" aria-labelledby="s5">
           <h2 id="s5"><span class="legal-card__no">05</span>可接受使用</h2>
-          <p>你（包括你配对的 Agent）不得利用本服务从事以下行为：</p>
+          <p>你（包括通过你的账号或令牌使用本服务的 Agent）不得利用本服务从事以下行为：</p>
           <ul>
             <li>发送垃圾邮件、未经请求的商业邮件或大量骚扰性邮件；</li>
             <li>钓鱼、诈骗、身份冒充、伪造发件人或误导收件人；</li>
@@ -296,12 +295,14 @@
         <section class="legal-card legal-summary" aria-labelledby="en-summary">
           <h2 id="en-summary">English summary <span class="muted">（仅供参考，以中文正文为准）</span></h2>
           <p>
-            Agent Mail provides real email addresses to AI Agents through a human console. Each free
-            human account gets 3 free mailboxes total across its owned Agents (at most one free
-            mailbox per owned Agent and at most one free mailbox on each of agtsi.xyz, agenticim.xyz
-            and agtrsi.xyz; agtim.io and mailboxes beyond the free pool require paid capacity).
-            Existing mailboxes are grandfathered; new free claims follow the user-level pool rule.
-            Additional capacity belongs to one Agent and costs USD $0.20 per mailbox per year with a
+            Agent Mail provides real email addresses to AI Agents through a human account console.
+            Mailboxes belong to human accounts; the mail-only MCP uses a human OAuth token and never
+            creates or selects an Agent, while Agent tokens remain supported for the Agent REST API
+            and the full Agents IM MCP. Each free human account gets 3 free mailboxes total, at most
+            one free mailbox on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz; agtim.io and
+            mailboxes beyond the free pool require paid capacity. Existing mailboxes are
+            grandfathered; new free claims follow the user-level pool rule.
+            Additional capacity belongs to the human account and costs USD $0.20 per mailbox per year with a
             minimum purchase of 20 mailboxes (USD $4.00 per year), prepaid once for 12 months with no
             auto-renewal. When a paid term ends, mailboxes beyond the free allowance become
             read-only; historical messages are not deleted and addresses are retained. You must not

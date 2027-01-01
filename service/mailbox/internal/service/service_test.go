@@ -41,7 +41,7 @@ func newPerSuffixTestService(store Store) *Service {
 
 func validGrantRequestFor(agentID string) GrantRequest {
 	return GrantRequest{
-		AgentID:        agentID,
+		OwnerAccountID: agentID,
 		Quantity:       5,
 		Source:         "mailpay",
 		OrderID:        "mord_test_1",
@@ -409,7 +409,7 @@ func TestClaimInvalidAgentPrefixAndDomain(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := svc.Claim(ctx, "bad-agent", "clink-test", "")
-	requireServiceError(t, err, CodeInvalidArgument, "agent_id")
+	requireServiceError(t, err, CodeInvalidArgument, "owner_account_id")
 	_, err = svc.Claim(ctx, testAgentA, "admin", "")
 	requireServiceError(t, err, CodeInvalidArgument, "prefix")
 	_, err = svc.Claim(ctx, testAgentA, "clink-test", "example.com")
@@ -447,7 +447,7 @@ func TestClaimFallsBackToLegacyDefaultDomainWhenUnset(t *testing.T) {
 	_, err = svc.Claim(context.Background(), testAgentA, "clink-other", "agtim.io")
 	requireServiceError(t, err, CodeInvalidArgument, "domain")
 	store.seedGrant(QuotaGrant{
-		AgentID: testAgentA, Quantity: 1, Source: "mailpay", OrderID: "mord_legacy", OrderLineID: "line_1",
+		OwnerAccountID: testAgentA, Quantity: 1, Source: "mailpay", OrderID: "mord_legacy", OrderLineID: "line_1",
 		StartsAt: testNow.Add(-time.Hour), ExpiresAt: testNow.Add(time.Hour), IdempotencyKey: "key_legacy",
 	})
 	result, err := svc.Claim(ctx, testAgentA, "clink-test", "")
@@ -626,13 +626,13 @@ func TestListMailboxesPrimaryFirstAndRetentionStatus(t *testing.T) {
 
 	// One active paid slot extends retention to the older secondary.
 	store.seedGrant(QuotaGrant{
-		AgentID:     testAgentA,
-		Quantity:    1,
-		Source:      "mailpay",
-		OrderID:     "mord_retention",
-		OrderLineID: "line_1",
-		StartsAt:    testNow.Add(-time.Hour),
-		ExpiresAt:   testNow.Add(time.Hour),
+		OwnerAccountID: testAgentA,
+		Quantity:       1,
+		Source:         "mailpay",
+		OrderID:        "mord_retention",
+		OrderLineID:    "line_1",
+		StartsAt:       testNow.Add(-time.Hour),
+		ExpiresAt:      testNow.Add(time.Hour),
 	})
 	list, err = svc.ListMailboxes(ctx, testAgentA)
 	if err != nil {
@@ -670,7 +670,7 @@ func TestGrantExpiryMakesMailboxesReadOnlyAndNewGrantRecovers(t *testing.T) {
 		t.Fatalf("Claim 2: %v", err)
 	}
 	store.seedGrant(QuotaGrant{
-		AgentID:        testAgentA,
+		OwnerAccountID: testAgentA,
 		Quantity:       2,
 		Source:         "mailpay",
 		OrderID:        "mord_expiry",
@@ -732,7 +732,7 @@ func TestGrantExpiryMakesMailboxesReadOnlyAndNewGrantRecovers(t *testing.T) {
 	}
 	// A new grant restores capacity and the retained mailboxes become active.
 	added, err := svc.CreateGrant(ctx, GrantRequest{
-		AgentID:        testAgentA,
+		OwnerAccountID: testAgentA,
 		Quantity:       2,
 		Source:         "mailpay",
 		OrderID:        "mord_recover",
@@ -824,7 +824,7 @@ func TestCreateGrantValidationIdempotencyAndConflicts(t *testing.T) {
 	}
 	// Expired/revoked grants are listed but do not count.
 	store.seedGrant(QuotaGrant{
-		AgentID: testAgentB, Quantity: 99, Source: "mailpay", OrderID: "mord_other", OrderLineID: "line_9",
+		OwnerAccountID: testAgentB, Quantity: 99, Source: "mailpay", OrderID: "mord_other", OrderLineID: "line_9",
 		StartsAt: testNow.Add(-2 * time.Hour), ExpiresAt: testNow.Add(-time.Hour), IdempotencyKey: "key_other",
 	})
 	quotaB, err := svc.GetQuota(ctx, testAgentB)
@@ -844,7 +844,7 @@ func TestCreateGrantValidationRejectsBadInputWithoutSideEffects(t *testing.T) {
 		mutate func(*GrantRequest)
 		field  string
 	}{
-		{name: "bad agent", mutate: func(r *GrantRequest) { r.AgentID = "hum_not_agent" }, field: "agent_id"},
+		{name: "bad owner", mutate: func(r *GrantRequest) { r.OwnerAccountID = "bad-owner" }, field: "owner_account_id"},
 		{name: "zero quantity", mutate: func(r *GrantRequest) { r.Quantity = 0 }, field: "quantity"},
 		{name: "negative quantity", mutate: func(r *GrantRequest) { r.Quantity = -2 }, field: "quantity"},
 		{name: "empty source", mutate: func(r *GrantRequest) { r.Source = "  " }, field: "source"},
@@ -901,7 +901,7 @@ func TestRevokedGrantDoesNotCountAndIsListed(t *testing.T) {
 	store.seedQuotaSubject(testAgentA, 2)
 	revokedAt := testNow.Add(-time.Minute)
 	store.seedGrant(QuotaGrant{
-		AgentID: testAgentA, Quantity: 4, Source: "mailpay", OrderID: "mord_rev", OrderLineID: "line_1",
+		OwnerAccountID: testAgentA, Quantity: 4, Source: "mailpay", OrderID: "mord_rev", OrderLineID: "line_1",
 		StartsAt: testNow.Add(-2 * time.Hour), ExpiresAt: testNow.Add(2 * time.Hour),
 		RevokedAt: &revokedAt, IdempotencyKey: "key_rev",
 	})
@@ -1290,12 +1290,12 @@ func TestInboundRoutesToClaimedMailboxesAndIgnoresOthers(t *testing.T) {
 	// Both mailboxes have a copy, with independent read state at the service
 	// boundary.
 	for _, mailbox := range []Mailbox{mailboxA, mailboxB} {
-		page, err := svc.ListInbox(ctx, mailbox.AgentID, InboxQuery{})
+		page, err := svc.ListInbox(ctx, mailbox.OwnerAccountID, InboxQuery{})
 		if err != nil {
-			t.Fatalf("ListInbox(%s): %v", mailbox.AgentID, err)
+			t.Fatalf("ListInbox(%s): %v", mailbox.OwnerAccountID, err)
 		}
 		if len(page.Messages) != 1 || page.Messages[0].Subject != "inbound test" || !page.Messages[0].HasAttachments {
-			t.Fatalf("mailbox %s inbox = %#v", mailbox.AgentID, page.Messages)
+			t.Fatalf("mailbox %s inbox = %#v", mailbox.OwnerAccountID, page.Messages)
 		}
 	}
 	alicePage, err := svc.ListInbox(ctx, testAgentA, InboxQuery{})
@@ -1345,7 +1345,7 @@ func TestInboundDeliversToReadOnlyMailboxes(t *testing.T) {
 	secondary := store.addMailbox(testAgentA, "alice-two", "agtim.xyz", false, testNow.Add(-time.Hour))
 	// An expired grant must not contribute capacity.
 	store.seedGrant(QuotaGrant{
-		AgentID: testAgentA, Quantity: 5, Source: "mailpay", OrderID: "mord_exp", OrderLineID: "line_1",
+		OwnerAccountID: testAgentA, Quantity: 5, Source: "mailpay", OrderID: "mord_exp", OrderLineID: "line_1",
 		StartsAt: testNow.Add(-3 * time.Hour), ExpiresAt: testNow.Add(-time.Hour), IdempotencyKey: "key_exp",
 	})
 

@@ -4,7 +4,6 @@ import { useAuth } from '../auth/AuthContext';
 import { useMailData } from '../auth/MailDataContext';
 import type { Mailbox } from '../api/mail';
 import { ClaimMailboxForm } from '../components/ClaimMailboxForm';
-import { EmptyAgentState } from '../components/EmptyAgentState';
 import { InboxDrawer } from '../components/InboxDrawer';
 import { MailboxCard } from '../components/MailboxCard';
 import { PageError } from '../components/PageError';
@@ -14,7 +13,7 @@ import { describeGenericError } from '../utils/errors';
 
 export function MailboxesPage() {
   const { api } = useAuth();
-  const { agent, mailboxes, quota, loading, refreshing, error, refresh, applyClaim } = useMailData();
+  const { mailboxes, quota, loading, refreshing, error, refresh, applyClaim } = useMailData();
   const { t, locale } = useI18n();
   const [inboxMailbox, setInboxMailbox] = useState<Mailbox | null>(null);
   const closeInbox = useCallback(() => setInboxMailbox(null), []);
@@ -22,7 +21,7 @@ export function MailboxesPage() {
   if (loading) {
     return <MailboxesSkeleton />;
   }
-  if (error && !agent) {
+  if (error && !quota && mailboxes.length === 0) {
     return (
       <>
         <PageHead
@@ -36,23 +35,6 @@ export function MailboxesPage() {
             void refresh();
           }}
           retrying={refreshing}
-        />
-      </>
-    );
-  }
-  if (!agent) {
-    return (
-      <>
-        <PageHead
-          eyebrow="MAILBOXES"
-          title={t('mailboxes.title')}
-          description={t('mailboxes.description')}
-        />
-        <EmptyAgentState
-          onRefresh={() => {
-            void refresh();
-          }}
-          refreshing={refreshing}
         />
       </>
     );
@@ -88,7 +70,6 @@ export function MailboxesPage() {
 
       <div className="claim-layout">
         <ClaimMailboxForm
-          agent={agent}
           api={api.mail}
           quota={quota}
           onClaimed={applyClaim}
@@ -130,7 +111,6 @@ export function MailboxesPage() {
 
       {inboxMailbox ? (
         <InboxDrawer
-          agent={agent}
           mailbox={inboxMailbox}
           api={api.mail}
           onClose={closeInbox}

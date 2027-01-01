@@ -42,6 +42,7 @@ type CheckoutRequest struct {
 	OrderID        string
 	BuyerAccountID string
 	BuyerEmail     string
+	OwnerAccountID string
 	AgentID        string
 	Quantity       int
 	AmountCents    int64
@@ -68,6 +69,7 @@ type WebhookEvent struct {
 	// id>" when the event id is safe, otherwise "<provider>:sha256:<hex>".
 	IdempotencyKey    string
 	OrderID           string
+	OwnerAccountID    string
 	AgentID           string
 	Quantity          int
 	ProviderOrderID   string

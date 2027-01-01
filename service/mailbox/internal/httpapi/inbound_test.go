@@ -67,7 +67,7 @@ func TestInboundValidSignatureStoresExactRawBytes(t *testing.T) {
 	handler := newTestAPI(app, nil, nil).Handler()
 	req := inboundRequest(raw)
 	req.Header.Set("Content-Type", "application/octet-stream")
-	// Deliberately omit Authorization and X-Agent-ID: only the HMAC protects
+	// Deliberately omit Authorization and X-Mail-Owner-ID: only the HMAC protects
 	// /internal/inbound.
 	addValidSignature(t, req, fixedTimestamp(), raw)
 

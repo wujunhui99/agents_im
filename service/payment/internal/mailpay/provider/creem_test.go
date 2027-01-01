@@ -60,6 +60,9 @@ func TestCreemCreateCheckoutUsesCustomPriceAndProductionCapableBase(t *testing.T
 	if metadata["mail_order_id"] != testMailOrderID || metadata["agent_id"] != "agt_1" || metadata["quantity"] != "20" {
 		t.Fatalf("metadata = %+v", metadata)
 	}
+	if _, hasOwner := metadata["owner_account_id"]; hasOwner {
+		t.Fatalf("legacy checkout metadata must not include an empty owner_account_id: %+v", metadata)
+	}
 	customer, _ := gotBody["customer"].(map[string]any)
 	if customer["email"] != "buyer@example.test" {
 		t.Fatalf("customer = %+v", customer)
@@ -69,6 +72,39 @@ func TestCreemCreateCheckoutUsesCustomPriceAndProductionCapableBase(t *testing.T
 	}
 	if result.ExpiresAt == nil || !result.ExpiresAt.Equal(time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)) {
 		t.Fatalf("expiresAt = %v", result.ExpiresAt)
+	}
+}
+
+func TestCreemCreateCheckoutOwnerOnlyMetadata(t *testing.T) {
+	var gotBody map[string]any
+	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		raw, _ := io.ReadAll(r.Body)
+		decoder := json.NewDecoder(strings.NewReader(string(raw)))
+		decoder.UseNumber()
+		if err := decoder.Decode(&gotBody); err != nil {
+			t.Errorf("decode Creem request: %v", err)
+		}
+		return httpJSONResponse(http.StatusOK, `{"id":"chk_owner_1","checkout_url":"https://checkout.creem.io/owner","expires_at":"2026-02-01T00:00:00.000Z"}`), nil
+	})
+	p := newCreemTestProvider(t, "https://test-api.creem.io", transport)
+	_, err := p.CreateCheckout(context.Background(), CheckoutRequest{
+		OrderID:        testMailOrderID,
+		BuyerAccountID: "hum_1",
+		OwnerAccountID: "hum_owner_1",
+		Quantity:       20,
+		AmountCents:    400,
+		Currency:       "USD",
+		SuccessURL:     "https://mail.agtim.io/billing/success?order=" + testMailOrderID,
+	})
+	if err != nil {
+		t.Fatalf("CreateCheckout: %v", err)
+	}
+	metadata, _ := gotBody["metadata"].(map[string]any)
+	if metadata["mail_order_id"] != testMailOrderID || metadata["owner_account_id"] != "hum_owner_1" || metadata["quantity"] != "20" {
+		t.Fatalf("metadata = %+v", metadata)
+	}
+	if _, hasAgent := metadata["agent_id"]; hasAgent {
+		t.Fatalf("owner-only checkout metadata must omit agent_id: %+v", metadata)
 	}
 }
 
@@ -179,7 +215,7 @@ func TestCreemWebhookVerifiesHMACAndParsesCheckoutCompleted(t *testing.T) {
 		event := res.Event
 		if event.Provider != NameCreem || event.EventType != "checkout.completed" || event.EventID != "evt_1" ||
 			event.DedupeKey != "creem:checkout.completed:evt_1" || event.IdempotencyKey != "creem:evt_1" ||
-			event.OrderID != testMailOrderID || event.AgentID != "agt_1" || event.Quantity != 20 ||
+			event.OrderID != testMailOrderID || event.OwnerAccountID != "" || event.AgentID != "agt_1" || event.Quantity != 20 ||
 			event.ProviderOrderID != "ord_1" || event.ProviderPaymentID != "tran_1" ||
 			event.Currency != "USD" || event.AmountCents == nil || *event.AmountCents != 400 {
 			t.Fatalf("event = %+v", event)
@@ -206,6 +242,18 @@ func TestCreemWebhookVerifiesHMACAndParsesCheckoutCompleted(t *testing.T) {
 	ignored := []byte(`{"id":"evt_x","eventType":"refund.created","object":{}}`)
 	if got := p.ParseWebhook(ignored, creemSignedRequest("whsec_test", ignored, false)); !got.OK || !got.Ignored {
 		t.Fatalf("ignored event = %+v", got)
+	}
+}
+
+func TestCreemWebhookParsesOwnerMetadataAndToleratesMissingLegacyFields(t *testing.T) {
+	p := newCreemTestProvider(t, "https://api.creem.io", nil)
+	payload := []byte(fmt.Sprintf(`{"id":"evt_owner_1","eventType":"checkout.completed","object":{"id":"chk_1","request_id":"%s","status":"completed","metadata":{"mail_order_id":"%s","owner_account_id":"hum_owner_1","quantity":"20"},"product":{"id":"prod_mail"},"order":{"id":"ord_1","product":"prod_mail","amount":400,"currency":"USD","status":"paid","transaction":"tran_1"}}}`, testMailOrderID, testMailOrderID))
+	res := p.ParseWebhook(payload, creemSignedRequest("whsec_test", payload, false))
+	if !res.OK || res.Ignored {
+		t.Fatalf("result = %+v", res)
+	}
+	if res.Event.OwnerAccountID != "hum_owner_1" || res.Event.AgentID != "" || res.Event.OrderID != testMailOrderID {
+		t.Fatalf("event = %+v", res.Event)
 	}
 }
 

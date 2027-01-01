@@ -285,7 +285,7 @@ func (s *Server) claimMailbox(ctx context.Context, in claimMailboxInput, session
 	if prefix == "" {
 		return claimMailboxOutput{}, apperror.InvalidArgumentField("prefix is required", "prefix")
 	}
-	claimed, err := s.mail.ClaimMailbox(ctx, session.AgentID, backend.ClaimMailboxInput{
+	claimed, err := s.mail.ClaimMailbox(ctx, session.Subject(), backend.ClaimMailboxInput{
 		Prefix: prefix,
 		Domain: strings.TrimSpace(in.Domain),
 	})
@@ -305,7 +305,7 @@ func (s *Server) listMailboxDomains(ctx context.Context, _ emptyInput, session a
 	if s.mail == nil {
 		return backend.MailDomains{}, apperror.Internal("mailbox backend is not configured")
 	}
-	domains, err := s.mail.ListDomains(ctx, session.AgentID)
+	domains, err := s.mail.ListDomains(ctx, session.Subject())
 	if err != nil {
 		return backend.MailDomains{}, err
 	}
@@ -322,7 +322,7 @@ func (s *Server) getMailbox(ctx context.Context, in getMailboxInput, session aut
 	if s.mail == nil {
 		return mailboxOutput{}, apperror.Internal("mailbox backend is not configured")
 	}
-	mailbox, err := s.mail.GetMailbox(ctx, session.AgentID, strings.TrimSpace(in.MailboxID))
+	mailbox, err := s.mail.GetMailbox(ctx, session.Subject(), strings.TrimSpace(in.MailboxID))
 	if err != nil {
 		return mailboxOutput{}, err
 	}
@@ -336,7 +336,7 @@ func (s *Server) listMailboxes(ctx context.Context, _ emptyInput, session auth.S
 	if s.mail == nil {
 		return listMailboxesOutput{}, apperror.Internal("mailbox backend is not configured")
 	}
-	list, err := s.mail.ListMailboxes(ctx, session.AgentID)
+	list, err := s.mail.ListMailboxes(ctx, session.Subject())
 	if err != nil {
 		return listMailboxesOutput{}, err
 	}
@@ -357,7 +357,7 @@ func (s *Server) getMailboxQuota(ctx context.Context, _ emptyInput, session auth
 	if s.mail == nil {
 		return mailboxQuotaOutput{}, apperror.Internal("mailbox backend is not configured")
 	}
-	quota, err := s.mail.GetQuota(ctx, session.AgentID)
+	quota, err := s.mail.GetQuota(ctx, session.Subject())
 	if err != nil {
 		return mailboxQuotaOutput{}, err
 	}
@@ -378,7 +378,7 @@ func (s *Server) listInbox(ctx context.Context, in listInboxInput, session auth.
 	if limit < 1 || limit > 50 {
 		return backend.MailInboxPage{}, apperror.InvalidArgumentField("limit must be between 1 and 50", "limit")
 	}
-	page, err := s.mail.ListInbox(ctx, session.AgentID, strings.TrimSpace(in.MailboxID), limit, strings.TrimSpace(in.Cursor), in.UnreadOnly)
+	page, err := s.mail.ListInbox(ctx, session.Subject(), strings.TrimSpace(in.MailboxID), limit, strings.TrimSpace(in.Cursor), in.UnreadOnly)
 	if err != nil {
 		return backend.MailInboxPage{}, err
 	}
@@ -396,7 +396,7 @@ func (s *Server) readEmail(ctx context.Context, in readEmailInput, session auth.
 	if messageID == "" {
 		return readEmailOutput{}, apperror.InvalidArgumentField("message_id is required", "message_id")
 	}
-	message, err := s.mail.ReadEmail(ctx, session.AgentID, strings.TrimSpace(in.MailboxID), messageID)
+	message, err := s.mail.ReadEmail(ctx, session.Subject(), strings.TrimSpace(in.MailboxID), messageID)
 	if err != nil {
 		return readEmailOutput{}, err
 	}
@@ -472,7 +472,7 @@ func (s *Server) createOrganization(ctx context.Context, in createOrganizationIn
 	if in.MaxMembers != nil {
 		maxMembers = *in.MaxMembers
 	}
-	org, err := s.mailOrgs.CreateOrganization(ctx, session.AgentID, backend.OrganizationCreateInput{
+	org, err := s.mailOrgs.CreateOrganization(ctx, session.Subject(), backend.OrganizationCreateInput{
 		Name:        name,
 		Description: strings.TrimSpace(in.Description),
 		MaxMembers:  maxMembers,
@@ -490,7 +490,7 @@ func (s *Server) listOrganizations(ctx context.Context, _ emptyInput, session au
 	if s.mailOrgs == nil {
 		return listOrganizationsOutput{}, apperror.Internal("organizations backend is not configured")
 	}
-	orgs, err := s.mailOrgs.ListOrganizations(ctx, session.AgentID)
+	orgs, err := s.mailOrgs.ListOrganizations(ctx, session.Subject())
 	if err != nil {
 		return listOrganizationsOutput{}, err
 	}
@@ -508,7 +508,7 @@ func (s *Server) joinOrganization(ctx context.Context, in joinOrganizationInput,
 	if inviteCode == "" {
 		return joinOrganizationOutput{}, apperror.InvalidArgumentField("invite_code is required", "invite_code")
 	}
-	member, alreadyMember, err := s.mailOrgs.JoinOrganization(ctx, session.AgentID, inviteCode)
+	member, alreadyMember, err := s.mailOrgs.JoinOrganization(ctx, session.Subject(), inviteCode)
 	if err != nil {
 		return joinOrganizationOutput{}, err
 	}
@@ -526,7 +526,7 @@ func (s *Server) requireOrganizationMember(ctx context.Context, session auth.Ses
 	if s.mailOrgs == nil {
 		return nil, apperror.Internal("organizations backend is not configured")
 	}
-	org, err := s.mailOrgs.RequireOrganizationMembership(ctx, session.AgentID, orgID)
+	org, err := s.mailOrgs.RequireOrganizationMembership(ctx, session.Subject(), orgID)
 	if err != nil {
 		return nil, err
 	}
@@ -548,7 +548,7 @@ func (s *Server) assignMailboxOrganization(ctx context.Context, in assignMailbox
 	if err != nil {
 		return mailboxOutput{}, err
 	}
-	mailbox, err := s.mail.AssignMailboxOrganization(ctx, session.AgentID, mailboxID, org.OrgID)
+	mailbox, err := s.mail.AssignMailboxOrganization(ctx, session.Subject(), mailboxID, org.OrgID)
 	if err != nil {
 		return mailboxOutput{}, err
 	}
@@ -566,7 +566,7 @@ func (s *Server) removeMailboxOrganization(ctx context.Context, in removeMailbox
 	if mailboxID == "" {
 		return mailboxOutput{}, apperror.InvalidArgumentField("mailbox_id is required", "mailbox_id")
 	}
-	mailbox, err := s.mail.RemoveMailboxOrganization(ctx, session.AgentID, mailboxID)
+	mailbox, err := s.mail.RemoveMailboxOrganization(ctx, session.Subject(), mailboxID)
 	if err != nil {
 		return mailboxOutput{}, err
 	}

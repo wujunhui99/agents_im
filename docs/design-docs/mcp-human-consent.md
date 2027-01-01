@@ -11,6 +11,11 @@
 > 行为已被 [agent-ownership-p0.md](agent-ownership-p0.md) 取代：现在每个独立 MCP
 > 客户端创建/绑定自己的 owned Agent（`agent_owners`），owner-provisioned Agent
 > 邮箱为空，免费配额默认 3。本文保留为 #704 历史设计与 token/consent/CSRF 契约说明。
+>
+> **更新（issue #830）**：`mail.agtim.io/mcp` 的 mail-only 授权不再创建或选择 Agent：
+> 人类账号直接 OAuth，签发 `typ=human` 的 mail-scope token；邮箱归属人类账号。
+> 完整 `agtim.io/mcp` 授权仍按 #737 创建/绑定 owned Agent。详见
+> [mail-human-owner.md](mail-human-owner.md)。
 
 ## 1. 背景与目标
 

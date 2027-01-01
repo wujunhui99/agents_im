@@ -43,11 +43,11 @@ func TestOrganizationRoutesAuthentication(t *testing.T) {
 		t.Fatalf("org route app call = %d org=%q", app.listOrgMailboxesCalls, app.lastOrgID)
 	}
 
-	// Owner assign/remove still require X-Agent-ID in addition to the token.
+	// Owner assign/remove still require X-Mail-Owner-ID in addition to the token.
 	body := strings.NewReader(`{"org_id":"` + testOrgID + `"}`)
 	noAgent := perform(handler, internalOnlyRequest(http.MethodPut, "/internal/mailboxes/"+testMailboxID.String()+"/organization", body))
 	if noAgent.Code != http.StatusUnauthorized {
-		t.Fatalf("assign without X-Agent-ID = %d %s", noAgent.Code, noAgent.Body.String())
+		t.Fatalf("assign without X-Mail-Owner-ID = %d %s", noAgent.Code, noAgent.Body.String())
 	}
 	if app.assignOrgCalls != 0 {
 		t.Fatalf("unauthenticated assign reached app %d time(s)", app.assignOrgCalls)
@@ -58,14 +58,14 @@ func TestOrganizationMailboxRoutesMapRequestAndResponse(t *testing.T) {
 	app := &stubApp{
 		assignOrgFn: func(_ context.Context, agentID, rawMailboxID, rawOrgID string) (service.Mailbox, error) {
 			return service.Mailbox{
-				ID: testMailboxID, AgentID: agentID, Address: "clink-test@agtim.xyz",
+				ID: testMailboxID, OwnerAccountID: agentID, Address: "clink-test@agtim.xyz",
 				Prefix: "clink-test", Domain: "agtim.xyz", IsPrimary: true, OrgID: rawOrgID,
 				Status: service.MailboxStatusActive, CreatedAt: testHTTPNow,
 			}, nil
 		},
 		listOrgMailboxesFn: func(context.Context, string) ([]service.Mailbox, error) {
 			return []service.Mailbox{{
-				ID: testMailboxID, AgentID: testAgentID, Address: "clink-test@agtim.xyz",
+				ID: testMailboxID, OwnerAccountID: testAgentID, Address: "clink-test@agtim.xyz",
 				Prefix: "clink-test", Domain: "agtim.xyz", IsPrimary: true, OrgID: testOrgID,
 				Status: service.MailboxStatusActive, CreatedAt: testHTTPNow,
 			}}, nil

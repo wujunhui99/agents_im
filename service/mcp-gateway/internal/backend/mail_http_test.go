@@ -20,7 +20,7 @@ func TestMailHTTPBackendClaimAndMailboxEndpoints(t *testing.T) {
 	claimCalls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAuth = r.Header.Get("Authorization")
-		gotAgent = r.Header.Get("X-Agent-ID")
+		gotAgent = r.Header.Get("X-Mail-Owner-ID")
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/internal/mailboxes/claim":
@@ -142,8 +142,8 @@ func TestMailHTTPBackendListInboxQuery(t *testing.T) {
 		if r.URL.Path != "/internal/inbox" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
-		if r.Header.Get("Authorization") != "Bearer token" || r.Header.Get("X-Agent-ID") != testMailAgentID {
-			t.Errorf("headers = auth:%q agent:%q", r.Header.Get("Authorization"), r.Header.Get("X-Agent-ID"))
+		if r.Header.Get("Authorization") != "Bearer token" || r.Header.Get("X-Mail-Owner-ID") != testMailAgentID {
+			t.Errorf("headers = auth:%q agent:%q", r.Header.Get("Authorization"), r.Header.Get("X-Mail-Owner-ID"))
 		}
 		gotQuery = r.URL.RawQuery
 		_, _ = w.Write([]byte(`{"messages":[{"id":"msg_2","from":"a@example.com","to":null,"subject":"hi","snippet":"hello","received_at":"2026-12-28T19:02:00Z","is_read":false}],"next_cursor":"c2VxOjE="}`))
@@ -184,7 +184,7 @@ func TestMailHTTPBackendReadEmailQueryAndQuota(t *testing.T) {
 			_, _ = w.Write([]byte(`{"message":{"id":"msg_1","from":"noreply@clink.ai","to":["clink-test@agtim.io"],"cc":null,"subject":"Clink OTP","text_body":"code 123456","html_body":"","received_at":"2026-12-28T19:01:00Z","is_read":true,"attachments":null}}`))
 		case "/internal/quota":
 			quotaAuth = r.Header.Get("Authorization")
-			quotaAgent = r.Header.Get("X-Agent-ID")
+			quotaAgent = r.Header.Get("X-Mail-Owner-ID")
 			_, _ = w.Write([]byte(`{"quota":{"base_quantity":2,"purchased_quantity":0,"used_quantity":1,"available_quantity":1,"claim_capacity":2,"service_capacity":2,"over_quota":0,"grants":null}}`))
 		default:
 			http.NotFound(w, r)
@@ -293,5 +293,26 @@ func TestMailHTTPBackendRejectsMalformedSuccessBody(t *testing.T) {
 	var appErr *apperror.Error
 	if !errors.As(err, &appErr) || appErr.Code != apperror.CodeInternal {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestMailHTTPBackendSendsHumanSubjectAsMailOwnerHeader(t *testing.T) {
+	var gotOwner, gotLegacyAgent string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotOwner = r.Header.Get("X-Mail-Owner-ID")
+		gotLegacyAgent = r.Header.Get("X-Agent-ID")
+		_, _ = w.Write([]byte(`{"mailboxes":[],"quota":{"base_quantity":0,"grants":[]}}`))
+	}))
+	defer server.Close()
+
+	client := NewMailHTTPBackend(server.URL, "token", time.Second)
+	if _, err := client.ListMailboxes(context.Background(), "hum_BBBBBBBBBBBBBBBBBBBBBB"); err != nil {
+		t.Fatalf("list mailboxes: %v", err)
+	}
+	if gotOwner != "hum_BBBBBBBBBBBBBBBBBBBBBB" {
+		t.Fatalf("X-Mail-Owner-ID = %q, want human subject", gotOwner)
+	}
+	if gotLegacyAgent != "" {
+		t.Fatalf("legacy X-Agent-ID must not be sent: %q", gotLegacyAgent)
 	}
 }

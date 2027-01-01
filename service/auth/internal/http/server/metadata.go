@@ -1,7 +1,11 @@
 package server
 
 import (
+	"net/url"
+	"strings"
+
 	"github.com/wujunhui99/agents_im/pkg/mcp/oauthmeta"
+	"github.com/wujunhui99/agents_im/pkg/mcp/scope"
 	"github.com/wujunhui99/agents_im/service/auth/internal/http/config"
 )
 
@@ -28,5 +32,41 @@ func authorizationServerMetadata(cfg config.Config) map[string]any {
 
 // protectedResourceMetadata is the RFC 9728 document for the MCP resource.
 func protectedResourceMetadata(cfg config.Config) map[string]any {
+	return protectedResourceMetadataForHost(cfg, "")
+}
+
+// protectedResourceMetadataForHost serves the mail-only document when the
+// request host or configured resource is a mail-only MCP resource host. The
+// mail-only document advertises only the mail scopes and its own resource name;
+// the full document is unchanged.
+func protectedResourceMetadataForHost(cfg config.Config, host string) map[string]any {
+	if normalized := hostnameOnly(host); normalized != "" && cfg.MailOnlyHost(normalized) {
+		return mailOnlyProtectedResourceMetadata("https://"+normalized, cfg.IssuerURL)
+	}
+	if cfg.MailOnlyResource(cfg.ResourceURL) {
+		return mailOnlyProtectedResourceMetadata(cfg.ResourceURL, cfg.IssuerURL)
+	}
 	return oauthmeta.ProtectedResourceMetadata(cfg.ResourceURL, cfg.IssuerURL)
+}
+
+func mailOnlyProtectedResourceMetadata(resource, issuer string) map[string]any {
+	return map[string]any{
+		"resource":                 resource,
+		"authorization_servers":    []string{issuer},
+		"scopes_supported":         append([]string(nil), scope.MailScopes...),
+		"bearer_methods_supported": []string{"header"},
+		"resource_name":            "Agent Mail MCP gateway",
+	}
+}
+
+func hostnameOnly(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	parsed, err := url.Parse("//" + raw)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(parsed.Hostname())
 }

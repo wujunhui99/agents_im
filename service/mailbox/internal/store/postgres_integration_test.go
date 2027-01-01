@@ -59,17 +59,17 @@ func TestPostgresStoreEndToEnd(t *testing.T) {
 		defer cancelCleanup()
 		agents := []string{agentA, agentB, agentC}
 		if _, err := postgres.pool.Exec(cleanupCtx,
-			`delete from mail.mailboxes where agent_id = any($1::text[])`, agents,
+			`delete from mail.mailboxes where owner_account_id = any($1::text[])`, agents,
 		); err != nil {
 			t.Logf("cleanup integration mailboxes: %v", err)
 		}
 		if _, err := postgres.pool.Exec(cleanupCtx,
-			`delete from mail.quota_grants where agent_id = any($1::text[])`, agents,
+			`delete from mail.quota_grants where owner_account_id = any($1::text[])`, agents,
 		); err != nil {
 			t.Logf("cleanup integration grants: %v", err)
 		}
 		if _, err := postgres.pool.Exec(cleanupCtx,
-			`delete from mail.quota_subjects where agent_id = any($1::text[])`, agents,
+			`delete from mail.quota_subjects where owner_account_id = any($1::text[])`, agents,
 		); err != nil {
 			t.Logf("cleanup integration quota subjects: %v", err)
 		}
@@ -338,7 +338,7 @@ where mailbox_id = $1`, mailboxA.ID).Scan(
 	// Paid grant: active capacity counts, retries are idempotent, conflicting
 	// payloads never stack, and expired grants stop counting.
 	grantRequest := service.GrantRequest{
-		AgentID:        agentA,
+		OwnerAccountID: agentA,
 		Quantity:       1,
 		Source:         "mailpay",
 		OrderID:        "mord_" + nonce,
@@ -367,7 +367,7 @@ where mailbox_id = $1`, mailboxA.ID).Scan(
 		t.Fatalf("conflicting grant error = %v", err)
 	}
 	expiredGrant := service.GrantRequest{
-		AgentID:        agentA,
+		OwnerAccountID: agentA,
 		Quantity:       5,
 		Source:         "mailpay",
 		OrderID:        "mord_expired_" + nonce,
@@ -446,7 +446,7 @@ where mailbox_id = $1`, mailboxA.ID).Scan(
 	// A new grant restores capacity and makes the retained mailbox active again.
 	current = current.Add(time.Minute)
 	recovery := service.GrantRequest{
-		AgentID:        agentA,
+		OwnerAccountID: agentA,
 		Quantity:       1,
 		Source:         "mailpay",
 		OrderID:        "mord_recovery_" + nonce,

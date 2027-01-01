@@ -43,6 +43,12 @@ type fakeStore struct {
 	entitlements   map[string]*store.AgentOwnerEntitlement // owner internal id -> row
 	agentCreated   map[string]time.Time                    // agent internal id -> agent_owners.created_at
 	agentSuspended map[string]*time.Time                   // agent internal id -> suspended_at
+	// Agent-provisioning call counters used to prove the mail-only human
+	// authorize flow never touches Agent lookup/quota/provisioning.
+	findAgentForClientCalls  int
+	countOwnedAgentsCalls    int
+	effectiveAgentLimitCalls int
+	ensureAgentGrantCalls    int
 }
 
 func newFakeStore() *fakeStore {
@@ -191,6 +197,7 @@ func (f *fakeStore) boundAgentFor(ownerAccountID, clientID string) string {
 func (f *fakeStore) FindAgentForClient(_ context.Context, ownerAccountID, clientID string) (*store.Account, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.findAgentForClientCalls++
 	if byClient, ok := f.bindings[ownerAccountID]; ok {
 		if agentID := byClient[clientID]; agentID != "" {
 			if account, ok := f.accounts[agentID]; ok && account.AccountTypeDB == 2 && f.agentOwners[agentID] == ownerAccountID {
@@ -226,6 +233,7 @@ func (f *fakeStore) FindAgentForClient(_ context.Context, ownerAccountID, client
 func (f *fakeStore) CountOwnedAgents(_ context.Context, ownerAccountID string) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.countOwnedAgentsCalls++
 	count := 0
 	for agentID, ownerID := range f.agentOwners {
 		if ownerID == ownerAccountID {
@@ -255,6 +263,7 @@ func (f *fakeStore) agentsOwnedBy(ownerAccountID string) []store.Account {
 func (f *fakeStore) EnsureAgentAndSaveGrant(_ context.Context, human store.Account, clientID string, freeQuota int, now time.Time, provision store.AgentProvision, code store.AuthorizationCode, consent store.Consent) (*store.Account, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.ensureAgentGrantCalls++
 	client := f.clients[clientID]
 	var agent *store.Account
 	if client != nil && client.Source == store.ClientSourceAgent {
@@ -350,6 +359,25 @@ func (f *fakeStore) EnsureAgentAndSaveGrant(_ context.Context, human store.Accou
 	consent.ActAccountID = human.AccountID
 	f.consents[consent.AccountID+"|"+consent.ClientID] = consent
 	return &copied, nil
+}
+
+// SaveHumanAuthorizationGrant mirrors the Postgres transaction for mail-only
+// human grants: it only records the code and the human-keyed consent and never
+// provisions or mutates any Agent row.
+func (f *fakeStore) SaveHumanAuthorizationGrant(_ context.Context, human store.Account, code store.AuthorizationCode, consent store.Consent) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	account, ok := f.accounts[human.AccountID]
+	if !ok || account.AccountTypeDB == 2 {
+		return store.ErrNotFound
+	}
+	code.AccountID = human.AccountID
+	code.ActAccountID = ""
+	f.codes[code.CodeHash] = &code
+	consent.AccountID = human.AccountID
+	consent.ActAccountID = ""
+	f.consents[consent.AccountID+"|"+consent.ClientID] = consent
+	return nil
 }
 
 func (f *fakeStore) SetAvatarURLIfEmpty(_ context.Context, accountID, avatarURL string) error {

@@ -1,5 +1,4 @@
 import {
-  Bot,
   Building2,
   CreditCard,
   LayoutGrid,
@@ -7,15 +6,15 @@ import {
   Mail,
   Menu,
   Plug,
+  User,
   X,
   type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from '../auth/AuthContext';
-import { useMailData } from '../auth/MailDataContext';
 import { useI18n, type TranslationKey } from '../i18n';
 import { Link, useLocation, useNavigate } from '../router';
-import { initials, shortId } from '../utils/format';
+import { initials } from '../utils/format';
 import { Brand } from './Brand';
 import { SiteLegal } from './SiteLegal';
 
@@ -80,11 +79,12 @@ function routeMeta(pathname: string): { labelKey: TranslationKey; en: string } {
 export function AppShell({ children }: { children: ReactNode }) {
   const [navOpen, setNavOpen] = useState(false);
   const { pathname } = useLocation();
-  const { agent } = useMailData();
   const { session } = useAuth();
   const { t, locale } = useI18n();
   const meta = routeMeta(pathname);
   const normalized = normalizePath(pathname);
+  const user = session?.user;
+  const accountName = user?.displayName || user?.email || t('shell.userFallback');
 
   useEffect(() => {
     setNavOpen(false);
@@ -138,35 +138,23 @@ export function AppShell({ children }: { children: ReactNode }) {
               <span className="topbar__crumb-label">{t(meta.labelKey)}</span>
             </div>
           </div>
-          {agent ? (
-            <div
-              className="agent-chip"
-              aria-label={t('shell.agentChipAria', {
-                name: agent.display_name || agent.email,
-                id: agent.agent_id,
-              })}
-              title={agent.agent_id}
-            >
-              <span className="agent-chip__icon" aria-hidden="true">
-                <Bot size={15} />
-              </span>
-              <span className="agent-chip__text">
-                <span className="agent-chip__name">{agent.display_name || agent.email}</span>
-                <span className="agent-chip__id mono">{shortId(agent.agent_id)}</span>
-              </span>
-              <span className="agent-chip__dot" aria-hidden="true" />
-            </div>
-          ) : (
-            <div className="agent-chip agent-chip--empty">
-              <span className="agent-chip__icon" aria-hidden="true">
-                <Bot size={15} />
-              </span>
-              <span className="agent-chip__text">
-                <span className="agent-chip__name">{t('shell.agentNone')}</span>
-                <span className="agent-chip__id mono">{t('shell.agentNoneId')}</span>
-              </span>
-            </div>
-          )}
+      <div
+      className="agent-chip"
+      aria-label={t('shell.accountChipAria', {
+        name: accountName,
+        email: user?.email || '',
+      })}
+      title={user?.email || ''}
+      >
+      <span className="agent-chip__icon" aria-hidden="true">
+        <User size={15} />
+      </span>
+      <span className="agent-chip__text">
+        <span className="agent-chip__name">{accountName}</span>
+        <span className="agent-chip__id mono">{user?.email || ''}</span>
+      </span>
+      <span className="agent-chip__dot" aria-hidden="true" />
+      </div>
         </header>
         <main className="content" key={normalized}>
           {children}

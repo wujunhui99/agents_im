@@ -1,15 +1,14 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
-import { EMPTY_AGENT_COPY_KEY } from '../components/EmptyAgentState';
+import { EMPTY_MAILBOX_COPY_KEY } from '../components/EmptyMailboxState';
 import { validatePurchaseQuantity } from '../utils/billing';
 import { describeAuthError, describeClaimError, describeGenericError } from '../utils/errors';
 import { validateMailboxPrefix } from '../utils/validation';
 import {
   PRIMARY_MAILBOX,
   QUOTA_FREE,
-  TEST_AGENT,
-  agentSummaryKey,
+  summaryKey,
   installFetch,
   ok,
   renderAppAt,
@@ -136,15 +135,14 @@ describe('English rendering', () => {
     expect(screen.queryByText('Language')).not.toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/[\u4e00-\u9fff]/);
     await waitFor(() => expect(document.documentElement.lang).toBe('en-US'));
-    expect(document.title).toBe('Agent Mail — Inbound Email Inboxes for AI Agents (MCP & REST)');
+    expect(document.title).toBe('Agent Mail — Human-Owned Mailboxes with MCP & REST');
   });
 
   it('renders the overview UI in English without Chinese text', async () => {
     seedSession();
     installFetch(
       routes({
-        'GET /c/mailbox/agents': ok({ agents: [TEST_AGENT] }),
-        [agentSummaryKey]: ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE }),
+        [summaryKey]: ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE }),
       }),
     );
     renderAppAt('/', { locale: 'en-US' });
@@ -181,8 +179,8 @@ describe('translation catalogs', () => {
     expect(translate('en-US', 'auth.code.sent', { email: 'a@b.test', minutes: 10 })).toBe(
       'A verification code was sent to a@b.test and is valid for 10 minutes. Check your inbox (including spam).',
     );
-    expect(translate('en-US', 'emptyAgent.copy')).toContain('Agents IM MCP');
-    expect(hasTranslation(EMPTY_AGENT_COPY_KEY)).toBe(true);
+    expect(translate('en-US', 'emptyMailbox.copy')).toContain('human account');
+    expect(hasTranslation(EMPTY_MAILBOX_COPY_KEY)).toBe(true);
     expect(hasTranslation('missing.key')).toBe(false);
   });
 

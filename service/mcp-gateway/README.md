@@ -111,18 +111,21 @@ puts message bodies in the resource-update payload.
 
 The mailbox is a separate bounded context (`service/mailbox`); this gateway is
 only its MCP and REST adapter and the mailbox service remains the single quota
-authority. Free allocation is a user-level pool for owned Agents (issue #740):
-a human owner gets at most 3 free mailboxes total across their owned Agents, at
-most one free mailbox per owned Agent, and at most one free mailbox on each of
-`agtsi.xyz`, `agenticim.xyz` and `agtrsi.xyz`; `agtim.io` and additional
-mailboxes beyond the pool require purchased capacity. New owned Agents freeze
-`quota.base_quantity = 1`; existing mailboxes and grandfathered old base
-quantities stay active. Ownerless/standalone Agents keep the legacy per-Agent
-rule (base 3, one free mailbox per free suffix). Grants stay per Agent and add
-generic time-bounded capacity. Mailbox addresses use the mailbox service's default
-domain unless a claim passes `domain`. `list_mailbox_domains` returns the
-claimable suffixes and the default domain. The Agent is always derived from the
-OAuth access token; no mail tool or REST request accepts an `agent_id`.
+authority. Since issue #830 mailboxes belong to human accounts: mail-only
+`mail.agtim.io/mcp` OAuth authenticates the human directly and never creates
+or selects an Agent; a human without an Agent can claim mailboxes. Free
+allocation is a human pool: at most 3 free mailboxes total, one free mailbox on
+each of `agtsi.xyz`, `agenticim.xyz` and `agtrsi.xyz`; `agtim.io` and
+duplicate same-suffix mailboxes require purchased capacity. The owner's base
+quantity is at least 3, and migration 059 preserves larger grandfathered sums.
+Grants and owner-plan seats are pooled by owner. Legacy ownerless Agents keep
+the per-Agent rule (base 3, one free mailbox per free suffix). Mailbox addresses
+use the mailbox service's default domain unless a claim passes `domain`.
+`list_mailbox_domains` returns the claimable suffixes and the default domain.
+The mailbox owner is resolved by the mailbox service from the token subject, or
+from `act.sub` / `agent_owners` for Agent tokens; no mail tool or REST request
+accepts a client-supplied account id. Human home tokens are accepted only on the
+mail-only MCP surface; full MCP and Agent REST still require Agent tokens.
 
 ### MCP tools
 
@@ -150,19 +153,20 @@ OAuth access token; no mail tool or REST request accepts an `agent_id`.
   message (primary mailbox when `mailbox_id` is omitted) and mark it read as
   `{"message":{...}}`.
 - `create_organization(name, description?, max_members?)` — create an
-  organization owned by this agent, as `{"organization":{...}}`.
-- `list_organizations()` — organizations this agent is an active member of, as
+  organization owned by the authenticated subject, as `{"organization":{...}}`.
+- `list_organizations()` — organizations the authenticated subject is an active member of, as
   `{"organizations":[...]}`.
 - `join_organization(invite_code)` — join an organization by invite code, as
   `{"member":{...},"already_member":bool}`.
 - `assign_mailbox_organization(mailbox_id, org_id)` — assign/re-assign one of
-  this agent's mailboxes to an organization the agent actively belongs to, as
-  `{"mailbox":{...}}`. The organization domain verifies membership and the
-  mailbox service scopes the write to the authenticated owner agent.
+  the authenticated owner's mailboxes to an organization the subject actively
+  belongs to, as `{"mailbox":{...}}`. The organization domain verifies
+  membership and the mailbox service scopes the write to the authenticated
+  owner account.
 - `remove_mailbox_organization(mailbox_id)` — clear the owning organization
   (owner-only, idempotent), as `{"mailbox":{...}}`.
 - `list_organization_mailboxes(org_id)` — mailboxes shared with an organization
-  the agent belongs to, as `{"mailboxes":[...]}`.
+  the subject belongs to, as `{"mailboxes":[...]}`.
 - `list_organization_inbox(org_id, mailbox_id, limit, cursor, unread_only)` —
   read-only newest-first page from an organization-shared mailbox, as
   `{"messages":[...],"next_cursor":"..."}`.
@@ -181,10 +185,10 @@ gateway calls the mailbox service over its internal HTTP API
 `/internal/organizations/{org_id}/mailboxes`,
 `/internal/organizations/{org_id}/mailboxes/{mailbox_id}/messages`,
 `/internal/organizations/{org_id}/mailboxes/{mailbox_id}/messages/{message_id}`)
-using `MAILBOX_INTERNAL_TOKEN` and, for owner-scoped calls, `X-Agent-ID`.
+using `MAILBOX_INTERNAL_TOKEN` and, for owner-scoped calls, `X-Mail-Owner-ID`.
 Organization membership and organization creation/join/list are verified/called
 against the existing social `org.v1.Organizations` service with the
-authenticated Agent as requester; shared organization reads call the mailbox
+authenticated subject (human for mail-only human tokens, Agent otherwise) as requester; shared organization reads call the mailbox
 service with the internal token only after that membership check and never send
 a client-supplied account or agent id. The mailbox service owns all mail
 storage and the signed Cloudflare Email Worker inbound webhook. Outbound sending
@@ -196,10 +200,11 @@ is not exposed over MCP or REST yet.
   mailpay: unit price, minimum quantity, term, currency, providers and default
   provider. It never creates or pays an order.
 - `get_mail_order(order_id)` (`mcp:mail.read`) — status of one quota order. The
-  order must belong to this agent (`agent_id` matches the token); when the token
-  carries a human authorizer (`act.sub`), the order buyer must match that
-  human. Missing and other-owner orders are the same `NOT_FOUND`. The buyer id
-  and checkout payment URL are stripped from the response.
+  order must belong to the authenticated subject: a human token requires
+  `buyer_account_id` to match the human; an Agent token keeps the legacy
+  Agent/buyer checks and also accepts owner-targeted orders whose buyer matches
+  the acting human. Missing and other-owner orders are the same `NOT_FOUND`.
+  The buyer id and checkout payment URL are stripped from the response.
 
 Buying mail quota (mailpay order creation / checkout / payment) remains a
 human-only flow in mail-web; the gateway has no create-order or pay tool. These
@@ -211,13 +216,13 @@ configured error.
 
 - `submit_feedback(category, title, content, client_request_id, product?)` —
   available on both `https://agtim.io/mcp` and `https://mail.agtim.io/mcp`. Any
-  valid Agent access token may call it; no additional OAuth scope is required.
+  valid Agent access token (or human mail token on the mail-only surface) may call it; no additional OAuth scope is required.
   Required fields: `category` (`bug`, `feature_request`, `poor_experience`,
   `other`), `title` (1-200 chars), `content` (1-10000 chars) and
   `client_request_id` (1-64 chars). Optional `product` is `im` or `mail` and
   defaults to the endpoint product; the mail-only endpoint accepts only `mail`.
   The gateway writes the existing `feedback` table through admin, records
-  the authenticated Agent as `user_id`, and stores server-generated MCP
+  the authenticated subject as `user_id`, and stores server-generated MCP
   provenance in `client_meta` (`source`, `surface`, `product`, `reporter_type`,
   `tool`, `oauth_client_id`, `mcp_protocol_version`, `trace_id`). Retries with
   the same `(Agent, client_request_id)` return the original ticket with

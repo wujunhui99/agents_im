@@ -4,8 +4,7 @@ import {
   ORDER_PENDING,
   PRIMARY_MAILBOX,
   QUOTA_FREE,
-  TEST_AGENT,
-  agentSummaryKey,
+  summaryKey,
   installFetch,
   ok,
   renderAppAt,
@@ -24,13 +23,12 @@ describe('billing success page', () => {
     let summaryCalls = 0;
     installFetch(
       routes({
-        'GET /c/mailbox/agents': ok({ agents: [TEST_AGENT] }),
-        [agentSummaryKey]: () => {
+        [summaryKey]: () => {
           summaryCalls += 1;
           return ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE });
         },
         [ORDER_KEY]: async () => {
-          // Resolve after the initial agent/summary load so the post-purchase
+          // Resolve after the initial summary load so the post-purchase
           // summary refresh is observable as a second request.
           await new Promise((resolve) => setTimeout(resolve, 30));
           return ok({ order: { ...ORDER_PENDING, status: 'granted' } });
@@ -55,8 +53,7 @@ describe('billing success page', () => {
     let orderCalls = 0;
     installFetch(
       routes({
-        'GET /c/mailbox/agents': ok({ agents: [TEST_AGENT] }),
-        [agentSummaryKey]: ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE }),
+        [summaryKey]: ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE }),
         [ORDER_KEY]: () => {
           orderCalls += 1;
           return ok({
@@ -82,8 +79,7 @@ describe('billing success page', () => {
     seedSession();
     installFetch(
       routes({
-        'GET /c/mailbox/agents': ok({ agents: [TEST_AGENT] }),
-        [agentSummaryKey]: ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE }),
+        [summaryKey]: ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE }),
         [ORDER_KEY]: ok({ order: { ...ORDER_PENDING, status: 'paid' } }),
       }),
     );
@@ -97,8 +93,7 @@ describe('billing success page', () => {
     let summaryCalls = 0;
     installFetch(
       routes({
-        'GET /c/mailbox/agents': ok({ agents: [TEST_AGENT] }),
-        [agentSummaryKey]: () => {
+        [summaryKey]: () => {
           summaryCalls += 1;
           return ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE });
         },
@@ -119,8 +114,7 @@ describe('billing success page', () => {
     seedSession();
     const fetchMock = installFetch(
       routes({
-        'GET /c/mailbox/agents': ok({ agents: [TEST_AGENT] }),
-        [agentSummaryKey]: ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE }),
+        [summaryKey]: ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE }),
       }),
     );
     renderAppAt('/billing/success');

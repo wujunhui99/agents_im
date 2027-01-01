@@ -22,6 +22,8 @@ type authorizeParams struct {
 	RedirectURI         string
 	ResponseType        string
 	Scope               string
+	Resource            string
+	MailOnly            bool
 	State               string
 	CodeChallenge       string
 	CodeChallengeMethod string
@@ -64,6 +66,18 @@ func (s *Server) handleAuthorizeGet(w http.ResponseWriter, r *http.Request) {
 		return
 	} else if !ok {
 		writeAuthorizePageError(w, http.StatusForbidden, "此 MCP 客户端属于其他 Agent 账号，当前登录的人类账号无法授权。")
+		return
+	}
+	if params.MailOnly {
+		// Agent Mail-only OAuth authenticates the human account directly: no
+		// Agent lookup, quota count or provisioning is involved.
+		s.renderAuthorizePage(w, http.StatusOK, authorizePageData{
+			Params:       params,
+			ClientName:   displayClientName(client),
+			HumanEmail:   human.Email,
+			Scopes:       scopeViews(params.Scope),
+			ConsentToken: s.newConsentToken(params, human.AccountID),
+		})
 		return
 	}
 	var agent *store.Account
@@ -179,6 +193,37 @@ func (s *Server) handleAuthorizePost(w http.ResponseWriter, r *http.Request) {
 		writeAuthorizePageError(w, http.StatusForbidden, "此 MCP 客户端属于其他 Agent 账号，当前登录的人类账号无法授权。")
 		return
 	}
+	if params.MailOnly {
+		// Human OAuth grant for the Agent Mail-only MCP surface: issue the code
+		// and record consent under the human account without creating/provisioning
+		// any Agent, profile, owner or client-binding row.
+		code, err := s.newAuthorizationCode()
+		if err != nil {
+			s.logger.Printf("oauth: generate authorization code: %v", err)
+			writeAuthorizePageError(w, http.StatusInternalServerError, "failed to issue the authorization code")
+			return
+		}
+		now := s.now().UTC()
+		if err := s.store.SaveHumanAuthorizationGrant(r.Context(), *human,
+			store.AuthorizationCode{
+				CodeHash:      hashOpaqueToken(code),
+				ClientID:      client.ClientID,
+				RedirectURI:   params.RedirectURI,
+				CodeChallenge: params.CodeChallenge,
+				Scope:         params.Scope,
+				ExpiresAt:     now.Add(time.Duration(s.cfg.AuthCodeTTL) * time.Second),
+			},
+			store.Consent{
+				ClientID: client.ClientID,
+				Scope:    params.Scope,
+			}); err != nil {
+			s.logger.Printf("oauth: save human mail authorization grant: %v", err)
+			writeAuthorizePageError(w, http.StatusInternalServerError, "failed to issue the authorization code")
+			return
+		}
+		redirectAuthorizationCode(w, r, params, code)
+		return
+	}
 
 	provision, err := newAgentProvision(human.Email, client.ClientName)
 	if err != nil {
@@ -224,6 +269,12 @@ func (s *Server) handleAuthorizePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	redirectAuthorizationCode(w, r, params, code)
+}
+
+// redirectAuthorizationCode sends the browser back to the validated client
+// redirect_uri with the one-time authorization code and optional state.
+func redirectAuthorizationCode(w http.ResponseWriter, r *http.Request, params authorizeParams, code string) {
 	redirect, err := url.Parse(params.RedirectURI)
 	if err != nil {
 		writeAuthorizePageError(w, http.StatusBadRequest, "redirect_uri is invalid")
@@ -313,6 +364,9 @@ func (s *Server) redirectToLoginWithParams(w http.ResponseWriter, r *http.Reques
 	values.Set("client_id", params.ClientID)
 	values.Set("redirect_uri", params.RedirectURI)
 	values.Set("scope", params.Scope)
+	if params.Resource != "" {
+		values.Set("resource", params.Resource)
+	}
 	if params.State != "" {
 		values.Set("state", params.State)
 	}
@@ -389,11 +443,14 @@ func (s *Server) parseAuthorize(r *http.Request) (authorizeParams, *store.Client
 	}
 	get := func(key string) string { return strings.TrimSpace(r.Form.Get(key)) }
 
+	rawScope := get("scope")
+	resource := get("resource")
 	params := authorizeParams{
 		ClientID:            get("client_id"),
 		RedirectURI:         r.Form.Get("redirect_uri"),
 		ResponseType:        get("response_type"),
-		Scope:               get("scope"),
+		Scope:               rawScope,
+		Resource:            resource,
 		State:               r.Form.Get("state"),
 		CodeChallenge:       get("code_challenge"),
 		CodeChallengeMethod: get("code_challenge_method"),
@@ -445,6 +502,17 @@ func (s *Server) parseAuthorize(r *http.Request) (authorizeParams, *store.Client
 	if !scope.IsSubset(params.Scope, client.Scopes) {
 		return authorizeParams{}, nil, errInvalidScope("requested scope exceeds the client's allowed scopes")
 	}
+	// Mail-only detection is independent of Agent selection: an explicit
+	// mail-only requested scope OR a mail-only `resource` host. An empty default
+	// scope is never treated as mail-only unless the resource says so.
+	params.MailOnly = scope.IsMailOnly(rawScope) || s.cfg.MailOnlyResource(resource)
+	if params.MailOnly {
+		filtered := scope.FilterMailOnly(params.Scope)
+		if len(filtered) == 0 {
+			return authorizeParams{}, nil, errInvalidScope("mail-only authorization requires mail scopes")
+		}
+		params.Scope = strings.Join(filtered, " ")
+	}
 	return params, client, nil
 }
 
@@ -488,8 +556,8 @@ var scopeLabels = map[string]string{
 	scope.Presence:     "读写在线状态",
 	scope.AgentInvoke:  "调用其他 Agent",
 	scope.AgentManage:  "管理 Agent 资料",
-	scope.MailRead:     "查看 Agent 邮箱和邮件",
-	scope.MailWrite:    "领取 Agent 邮箱、发送邮件",
+	scope.MailRead:     "查看邮箱和邮件",
+	scope.MailWrite:    "领取邮箱、发送邮件",
 }
 
 type authorizePageData struct {
@@ -515,7 +583,11 @@ func (s *Server) renderAuthorizePage(w http.ResponseWriter, status int, data aut
 	// this POST, which blocks the cross-origin OAuth client callback.
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
 	w.WriteHeader(status)
-	if err := authorizeTemplate.Execute(w, data); err != nil {
+	tmpl := authorizeTemplate
+	if data.Params.MailOnly {
+		tmpl = mailAuthorizeTemplate
+	}
+	if err := tmpl.Execute(w, data); err != nil {
 		s.logger.Printf("oauth: render authorize page: %v", err)
 	}
 }
@@ -609,6 +681,7 @@ var authorizeTemplate = template.Must(template.New("authorize").Parse(`<!doctype
     <input type="hidden" name="redirect_uri" value="{{.Params.RedirectURI}}">
     <input type="hidden" name="response_type" value="{{.Params.ResponseType}}">
     <input type="hidden" name="scope" value="{{.Params.Scope}}">
+    <input type="hidden" name="resource" value="{{.Params.Resource}}">
     <input type="hidden" name="state" value="{{.Params.State}}">
     <input type="hidden" name="code_challenge" value="{{.Params.CodeChallenge}}">
     <input type="hidden" name="code_challenge_method" value="{{.Params.CodeChallengeMethod}}">
@@ -619,6 +692,55 @@ var authorizeTemplate = template.Must(template.New("authorize").Parse(`<!doctype
     </div>
   </form>
   <p class="hint">授权后，该 MCP 客户端可通过 Agent 账号访问 Agtim IM 的 MCP 能力。你可以随时在 Agents IM 中撤销授权。</p>
+</main>
+</body>
+</html>
+`))
+
+// mailAuthorizeTemplate is the consent page for the Agent Mail-only OAuth
+// flow. It authenticates the human account directly: there is no Agent row, no
+// auto-create/quota text and no Agent provisioning side effects.
+var mailAuthorizeTemplate = template.Must(template.New("authorize-mail").Parse(`<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Authorize {{.ClientName}}</title>
+<style>` + authorizeCSS + `</style>
+</head>
+<body>
+<main class="card">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">AI</div>
+    <div class="brand-copy">
+      <p>Agtim · Mail</p>
+      <h1>授权 {{.ClientName}}</h1>
+    </div>
+  </div>
+  <p class="lead"><strong>{{.ClientName}}</strong> 请求使用你的邮箱服务执行下列操作。授权由你（人类账号）确认。</p>
+  <dl class="rows">
+    <div class="row"><dt>授权账号</dt><dd>{{.HumanEmail}}</dd></div>
+  </dl>
+  <ul class="scopes">
+    {{range .Scopes}}<li class="scope"><span class="scope-label">{{.Label}}</span><code class="scope-code">{{.Code}}</code></li>{{end}}
+  </ul>
+  {{if .Error}}<p class="notice" role="alert">{{.Error}}</p>{{end}}
+  <form method="post" action="/c/auth/oauth/authorize">
+    <input type="hidden" name="client_id" value="{{.Params.ClientID}}">
+    <input type="hidden" name="redirect_uri" value="{{.Params.RedirectURI}}">
+    <input type="hidden" name="response_type" value="{{.Params.ResponseType}}">
+    <input type="hidden" name="scope" value="{{.Params.Scope}}">
+    <input type="hidden" name="resource" value="{{.Params.Resource}}">
+    <input type="hidden" name="state" value="{{.Params.State}}">
+    <input type="hidden" name="code_challenge" value="{{.Params.CodeChallenge}}">
+    <input type="hidden" name="code_challenge_method" value="{{.Params.CodeChallengeMethod}}">
+    <input type="hidden" name="consent_token" value="{{.ConsentToken}}">
+    <div class="actions">
+      <button class="approve" type="submit" name="consent" value="approve">授权</button>
+      <button class="deny" type="submit" name="consent" value="deny">拒绝</button>
+    </div>
+  </form>
+  <p class="hint">授权后，该 MCP 客户端可使用你的账号访问邮箱的 MCP 能力。你可以随时在 Agtim 中撤销授权。</p>
 </main>
 </body>
 </html>

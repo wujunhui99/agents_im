@@ -33,6 +33,7 @@ type Order struct {
 	ID                  string
 	BuyerAccountID      string
 	BuyerEmail          string
+	OwnerAccountID      string
 	AgentID             string
 	Quantity            int
 	UnitPriceCents      int64
@@ -107,6 +108,7 @@ type Catalog struct {
 type CreateOrderInput struct {
 	BuyerAccountID string `json:"buyer_account_id"`
 	BuyerEmail     string `json:"buyer_email"`
+	OwnerAccountID string `json:"owner_account_id"`
 	AgentID        string `json:"agent_id"`
 	Quantity       int    `json:"quantity"`
 	Provider       string `json:"provider"`
@@ -114,6 +116,7 @@ type CreateOrderInput struct {
 
 // GrantRequest is the mailbox service's internal grant contract.
 type GrantRequest struct {
+	OwnerAccountID string
 	AgentID        string
 	Quantity       int
 	OrderID        string

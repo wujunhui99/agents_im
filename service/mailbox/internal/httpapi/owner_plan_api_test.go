@@ -42,7 +42,7 @@ func TestOwnerPlanRouteAuth(t *testing.T) {
 				req.Header.Set("Authorization", tc.auth)
 			}
 			if tc.agent != "" {
-				req.Header.Set("X-Agent-ID", tc.agent)
+				req.Header.Set("X-Mail-Owner-ID", tc.agent)
 			}
 			recorder := perform(handler, req)
 			if recorder.Code != http.StatusUnauthorized {
@@ -54,22 +54,22 @@ func TestOwnerPlanRouteAuth(t *testing.T) {
 		})
 	}
 	agentOnly := httptest.NewRequest(http.MethodPost, "/internal/owner-plan", strings.NewReader(ownerPlanBody))
-	agentOnly.Header.Set("X-Agent-ID", testAgentID)
+	agentOnly.Header.Set("X-Mail-Owner-ID", testAgentID)
 	if recorder := perform(handler, agentOnly); recorder.Code != http.StatusUnauthorized {
-		t.Fatalf("X-Agent-ID-only owner plan status = %d, want 401", recorder.Code)
+		t.Fatalf("X-Mail-Owner-ID-only owner plan status = %d, want 401", recorder.Code)
 	}
 	if app.upsertOwnerPlanCalls != 0 {
 		t.Fatalf("unauthorized owner plan reached the application %d time(s)", app.upsertOwnerPlanCalls)
 	}
 
-	// Grant token alone (no X-Agent-ID) authorizes; a junk X-Agent-ID is ignored.
+	// Grant token alone (no X-Mail-Owner-ID) authorizes; a junk X-Mail-Owner-ID is ignored.
 	if recorder := perform(handler, ownerPlanPostRequest(ownerPlanBody)); recorder.Code != http.StatusOK {
 		t.Fatalf("grant-token owner plan = %d %s", recorder.Code, recorder.Body.String())
 	}
 	withJunkHeader := ownerPlanPostRequest(ownerPlanBody)
-	withJunkHeader.Header.Set("X-Agent-ID", "not-an-agent")
+	withJunkHeader.Header.Set("X-Mail-Owner-ID", "not-an-agent")
 	if recorder := perform(handler, withJunkHeader); recorder.Code != http.StatusOK {
-		t.Fatalf("owner plan with junk X-Agent-ID = %d %s", recorder.Code, recorder.Body.String())
+		t.Fatalf("owner plan with junk X-Mail-Owner-ID = %d %s", recorder.Code, recorder.Body.String())
 	}
 	if app.upsertOwnerPlanCalls != 2 {
 		t.Fatalf("owner plan calls = %d, want 2", app.upsertOwnerPlanCalls)
@@ -90,7 +90,7 @@ func TestOwnerPlanRouteAuth(t *testing.T) {
 	}
 
 	// GET /internal/owner-plan/quota accepts only MAILBOX_INTERNAL_TOKEN, and
-	// does not require X-Agent-ID.
+	// does not require X-Mail-Owner-ID.
 	noAgentAuth := func(target string) *http.Request {
 		req := httptest.NewRequest(http.MethodGet, target, nil)
 		req.Header.Set("Authorization", "Bearer "+testInternalToken)
@@ -108,20 +108,20 @@ func TestOwnerPlanRouteAuth(t *testing.T) {
 		t.Fatalf("unauthorized owner quota reached the application %d time(s)", app.ownerPlanQuotaCalls)
 	}
 	if recorder := perform(handler, noAgentAuth("/internal/owner-plan/quota?owner_account_id=hum_test_owner")); recorder.Code != http.StatusOK {
-		t.Fatalf("internal-token owner quota without X-Agent-ID = %d %s", recorder.Code, recorder.Body.String())
+		t.Fatalf("internal-token owner quota without X-Mail-Owner-ID = %d %s", recorder.Code, recorder.Body.String())
 	}
 	if app.ownerPlanQuotaCalls != 1 || app.lastOwnerQuotaID != "hum_test_owner" {
 		t.Fatalf("owner quota calls=%d id=%q", app.ownerPlanQuotaCalls, app.lastOwnerQuotaID)
 	}
 	withJunk := noAgentAuth("/internal/owner-plan/quota?owner_account_id=hum_test_owner")
-	withJunk.Header.Set("X-Agent-ID", "not-an-agent")
+	withJunk.Header.Set("X-Mail-Owner-ID", "not-an-agent")
 	if recorder := perform(handler, withJunk); recorder.Code != http.StatusOK {
-		t.Fatalf("owner quota with junk X-Agent-ID = %d %s", recorder.Code, recorder.Body.String())
+		t.Fatalf("owner quota with junk X-Mail-Owner-ID = %d %s", recorder.Code, recorder.Body.String())
 	}
 	// Grant token must not authorize agent-scoped routes (unchanged).
 	grantAsInternal := httptest.NewRequest(http.MethodGet, "/internal/mailbox", nil)
 	grantAsInternal.Header.Set("Authorization", "Bearer "+testGrantToken)
-	grantAsInternal.Header.Set("X-Agent-ID", testAgentID)
+	grantAsInternal.Header.Set("X-Mail-Owner-ID", testAgentID)
 	if recorder := perform(handler, grantAsInternal); recorder.Code != http.StatusUnauthorized {
 		t.Fatalf("grant token on /internal/mailbox = %d, want 401", recorder.Code)
 	}

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/wujunhui99/agents_im/pkg/mcp/scope"
+	"github.com/wujunhui99/agents_im/pkg/publicid"
 	"github.com/wujunhui99/agents_im/service/auth/internal/http/store"
 )
 
@@ -128,7 +129,7 @@ func (s *Server) handleAuthorizationCode(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	account, oauthErr := s.agentAccount(r, stored.AccountID)
+	account, oauthErr := s.grantAccount(r, stored.AccountID, stored.Scope)
 	if oauthErr != nil {
 		writeOAuthError(w, oauthErr)
 		return
@@ -205,7 +206,7 @@ func (s *Server) handleRefreshToken(w http.ResponseWriter, r *http.Request, clie
 		writeOAuthError(w, errInvalidScope("refresh token scope exceeds the client's granted scopes"))
 		return
 	}
-	account, oauthErr := s.agentAccount(r, stored.AccountID)
+	account, oauthErr := s.grantAccount(r, stored.AccountID, stored.Scope)
 	if oauthErr != nil {
 		writeOAuthError(w, oauthErr)
 		return
@@ -274,6 +275,31 @@ func (s *Server) agentAccount(r *http.Request, accountID string) (*store.Account
 	}
 	if suspended {
 		return nil, errAgentSuspended()
+	}
+	return account, nil
+}
+
+// grantAccount resolves the subject of an authorization_code/refresh_token
+// grant. Agent accounts keep the existing agent checks. A human account is only
+// allowed for mail-only scopes (issue #830): the human account itself is the
+// subject of the issued token, so no Agent needs to exist.
+func (s *Server) grantAccount(r *http.Request, accountID, scopes string) (*store.Account, *oauthError) {
+	account, err := s.store.FindAccount(r.Context(), accountID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, errUnauthorizedClient("client account no longer exists")
+		}
+		s.logger.Printf("oauth: find account: %v", err)
+		return nil, errServerError()
+	}
+	if account.AccountTypeDB == 2 {
+		return s.agentAccount(r, accountID)
+	}
+	if !scope.IsMailOnly(scopes) {
+		return nil, errUnauthorizedClient("human account grants are limited to mail-only scopes")
+	}
+	if !strings.HasPrefix(account.PublicID, "hum_") || !publicid.IsPublicID(account.PublicID) {
+		return nil, errUnauthorizedClient("human account has no public id")
 	}
 	return account, nil
 }

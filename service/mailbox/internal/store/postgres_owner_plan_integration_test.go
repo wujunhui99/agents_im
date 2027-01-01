@@ -49,10 +49,10 @@ insert into agent_owners (agent_account_id, owner_account_id) values ($1, $3), (
 	t.Cleanup(func() {
 		cleanupCtx, cancelCleanup := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancelCleanup()
-		agents := []string{agentAPublic, agentBPublic}
-		_, _ = postgres.pool.Exec(cleanupCtx, `delete from mail.mailboxes where agent_id = any($1::text[])`, agents)
-		_, _ = postgres.pool.Exec(cleanupCtx, `delete from mail.quota_grants where agent_id = any($1::text[])`, agents)
-		_, _ = postgres.pool.Exec(cleanupCtx, `delete from mail.quota_subjects where agent_id = any($1::text[])`, agents)
+		owners := []string{ownerInternal, agentAPublic, agentBPublic}
+		_, _ = postgres.pool.Exec(cleanupCtx, `delete from mail.mailboxes where owner_account_id = any($1::text[])`, owners)
+		_, _ = postgres.pool.Exec(cleanupCtx, `delete from mail.quota_grants where owner_account_id = any($1::text[])`, owners)
+		_, _ = postgres.pool.Exec(cleanupCtx, `delete from mail.quota_subjects where owner_account_id = any($1::text[])`, owners)
 		_, _ = postgres.pool.Exec(cleanupCtx, `delete from mail.owner_plan_entitlements where owner_account_id = $1`, ownerInternal)
 		_, _ = postgres.pool.Exec(cleanupCtx, `delete from agent_owners where agent_account_id = any($1::text[])`, []string{agentAInternal, agentBInternal})
 		_, _ = postgres.pool.Exec(cleanupCtx, `delete from accounts where account_id = any($1::text[])`,
@@ -104,20 +104,20 @@ insert into agent_owners (agent_account_id, owner_account_id) values ($1, $3), (
 	// mailbox each using the two owner plan seats.
 	freeA, err := svc.Claim(ctx, agentAPublic, "itpa-"+nonce, "agtsi.xyz")
 	if err != nil || !freeA.Mailbox.IsFree || freeA.Mailbox.Status != service.MailboxStatusActive ||
-		freeA.Quota.BaseQuantity != 1 || freeA.Quota.OwnerPlanQuantity != 2 || freeA.Quota.OwnerPlanAllocated != 0 {
+		freeA.Quota.BaseQuantity != 3 || freeA.Quota.OwnerPlanQuantity != 2 || freeA.Quota.OwnerPlanAllocated != 2 {
 		t.Fatalf("free claim with plan = %#v quota=%#v err=%v", freeA.Mailbox, freeA.Quota, err)
 	}
 	paidA, err := svc.Claim(ctx, agentAPublic, "itpb-"+nonce, "agtim.io")
 	if err != nil || paidA.Mailbox.IsFree || paidA.Mailbox.Status != service.MailboxStatusActive ||
-		paidA.Quota.OwnerPlanAllocated != 1 || paidA.Quota.PurchasedQuantity != 1 ||
-		paidA.Quota.ServiceCapacity != 2 || paidA.Quota.UsedQuantity != 2 {
+		paidA.Quota.OwnerPlanAllocated != 2 || paidA.Quota.PurchasedQuantity != 2 ||
+		paidA.Quota.ServiceCapacity != 5 || paidA.Quota.UsedQuantity != 2 {
 		t.Fatalf("agent A paid claim = %#v quota=%#v err=%v", paidA.Mailbox, paidA.Quota, err)
 	}
 	paidB, err := svc.Claim(ctx, agentBPublic, "itpc-"+nonce, "agtim.io")
 	if err != nil || paidB.Mailbox.IsFree || paidB.Mailbox.Status != service.MailboxStatusActive ||
-		paidB.Quota.BaseQuantity != 1 || paidB.Quota.OwnerPlanAllocated != 0 ||
-		paidB.Quota.PurchasedQuantity != 0 || paidB.Quota.ServiceCapacity != 1 ||
-		paidB.Quota.UsedQuantity != 1 {
+		paidB.Quota.BaseQuantity != 3 || paidB.Quota.OwnerPlanAllocated != 2 ||
+		paidB.Quota.PurchasedQuantity != 2 || paidB.Quota.ServiceCapacity != 5 ||
+		paidB.Quota.UsedQuantity != 3 {
 		t.Fatalf("agent B paid claim = %#v quota=%#v err=%v", paidB.Mailbox, paidB.Quota, err)
 	}
 	// B's first mailbox fits its own base slot, so the owner still has one plan
@@ -126,10 +126,14 @@ insert into agent_owners (agent_account_id, owner_account_id) values ($1, $3), (
 	paidA2, err := svc.Claim(ctx, agentAPublic, "itpd-"+nonce, "agtim.io")
 	if err != nil || paidA2.Mailbox.IsFree || paidA2.Mailbox.Status != service.MailboxStatusActive ||
 		paidA2.Quota.OwnerPlanAllocated != 2 || paidA2.Quota.PurchasedQuantity != 2 ||
-		paidA2.Quota.ServiceCapacity != 3 || paidA2.Quota.UsedQuantity != 3 {
+		paidA2.Quota.ServiceCapacity != 5 || paidA2.Quota.UsedQuantity != 4 {
 		t.Fatalf("agent A second paid claim = %#v quota=%#v err=%v", paidA2.Mailbox, paidA2.Quota, err)
 	}
-	if _, err := svc.Claim(ctx, agentAPublic, "itpe-"+nonce, "agtim.io"); !integrationError(err, service.CodeQuotaExceeded, "domain") {
+	paidA3, err := svc.Claim(ctx, agentAPublic, "itpe-"+nonce, "agtim.io")
+	if err != nil || paidA3.Quota.UsedQuantity != 5 || paidA3.Quota.ServiceCapacity != 5 {
+		t.Fatalf("fifth pooled claim = %#v err=%v", paidA3, err)
+	}
+	if _, err := svc.Claim(ctx, agentAPublic, "itpf-"+nonce, "agtim.io"); !integrationError(err, service.CodeQuotaExceeded, "domain") {
 		t.Fatalf("over-capacity paid claim error = %v", err)
 	}
 
@@ -140,8 +144,8 @@ insert into agent_owners (agent_account_id, owner_account_id) values ($1, $3), (
 	if ownerQuota.OwnerAccountID != ownerPublic || ownerQuota.PlanSeats != 2 ||
 		ownerQuota.PlanStatus != service.OwnerPlanStatusActive ||
 		!ownerQuota.PlanExpiresAt.Equal(current.Add(time.Hour)) ||
-		ownerQuota.BaseQuantity != 2 || ownerQuota.PurchasedQuantity != 2 ||
-		ownerQuota.ServiceCapacity != 4 || ownerQuota.UsedQuantity != 4 ||
+		ownerQuota.BaseQuantity != 3 || ownerQuota.PurchasedQuantity != 2 ||
+		ownerQuota.ServiceCapacity != 5 || ownerQuota.UsedQuantity != 5 ||
 		ownerQuota.AvailableQuantity != 0 || ownerQuota.OverQuota != 0 {
 		t.Fatalf("owner quota = %#v", ownerQuota)
 	}
@@ -154,21 +158,22 @@ insert into agent_owners (agent_account_id, owner_account_id) values ($1, $3), (
 		t.Fatalf("GetQuota after expiry: %v", err)
 	}
 	if expiredQuota.OwnerPlanQuantity != 0 || expiredQuota.OwnerPlanAllocated != 0 ||
-		expiredQuota.PurchasedQuantity != 0 || expiredQuota.ServiceCapacity != 1 ||
-		expiredQuota.UsedQuantity != 3 || expiredQuota.OverQuota != 2 {
+		expiredQuota.PurchasedQuantity != 0 || expiredQuota.ServiceCapacity != 3 ||
+		expiredQuota.UsedQuantity != 5 || expiredQuota.OverQuota != 2 {
 		t.Fatalf("agent A quota after expiry = %#v", expiredQuota)
 	}
 	listA, err := svc.ListMailboxes(ctx, agentAPublic)
-	if err != nil || len(listA.Mailboxes) != 3 ||
+	if err != nil || len(listA.Mailboxes) != 5 ||
 		listA.Mailboxes[0].ID != freeA.Mailbox.ID || listA.Mailboxes[0].Status != service.MailboxStatusActive ||
-		listA.Mailboxes[1].ID != paidA.Mailbox.ID || listA.Mailboxes[1].Status != service.MailboxStatusReadOnly ||
-		listA.Mailboxes[2].ID != paidA2.Mailbox.ID || listA.Mailboxes[2].Status != service.MailboxStatusReadOnly {
+		listA.Mailboxes[1].ID != paidA.Mailbox.ID || listA.Mailboxes[1].Status != service.MailboxStatusActive ||
+		listA.Mailboxes[2].ID != paidB.Mailbox.ID || listA.Mailboxes[2].Status != service.MailboxStatusActive ||
+		listA.Mailboxes[3].Status != service.MailboxStatusReadOnly || listA.Mailboxes[4].Status != service.MailboxStatusReadOnly {
 		t.Fatalf("agent A mailboxes after expiry = %#v err=%v", listA, err)
 	}
 	ownerExpired, err := svc.GetOwnerPlanQuota(ctx, ownerPublic)
 	if err != nil || ownerExpired.PlanSeats != 0 || ownerExpired.PlanStatus != "expired" ||
-		ownerExpired.PurchasedQuantity != 0 || ownerExpired.ServiceCapacity != 2 ||
-		ownerExpired.UsedQuantity != 4 || ownerExpired.OverQuota != 2 {
+		ownerExpired.PurchasedQuantity != 0 || ownerExpired.ServiceCapacity != 3 ||
+		ownerExpired.UsedQuantity != 5 || ownerExpired.OverQuota != 2 {
 		t.Fatalf("owner quota after expiry = %#v err=%v", ownerExpired, err)
 	}
 
@@ -180,12 +185,12 @@ insert into agent_owners (agent_account_id, owner_account_id) values ($1, $3), (
 	}
 	recoveredQuota, err := svc.GetQuota(ctx, agentAPublic)
 	if err != nil || recoveredQuota.OwnerPlanQuantity != 2 || recoveredQuota.OwnerPlanAllocated != 2 ||
-		recoveredQuota.PurchasedQuantity != 2 || recoveredQuota.ServiceCapacity != 3 ||
-		recoveredQuota.UsedQuantity != 3 || recoveredQuota.OverQuota != 0 {
+		recoveredQuota.PurchasedQuantity != 2 || recoveredQuota.ServiceCapacity != 5 ||
+		recoveredQuota.UsedQuantity != 5 || recoveredQuota.OverQuota != 0 {
 		t.Fatalf("agent A quota after renewal = %#v err=%v", recoveredQuota, err)
 	}
 	recoveredList, err := svc.ListMailboxes(ctx, agentAPublic)
-	if err != nil || len(recoveredList.Mailboxes) != 3 {
+	if err != nil || len(recoveredList.Mailboxes) != 5 {
 		t.Fatalf("agent A mailboxes after renewal = %#v err=%v", recoveredList, err)
 	}
 	for _, mailbox := range recoveredList.Mailboxes {

@@ -80,6 +80,7 @@
 | `HTTP.AccessTokenTTL` | OAuth access token 有效期（秒） | `3600`（与人类登录 86400 区分） |
 | `HTTP.RefreshTokenTTL` | OAuth refresh token 有效期（秒） | `2592000` |
 | `HTTP.AuthCodeTTL` | OAuth authorization code 有效期（秒） | `300` |
+| `HTTP.MailOnlyResourceHosts` / `OAUTH_MAIL_ONLY_RESOURCE_HOSTS` | mail-only MCP 授权 resource 主机 allowlist | 默认 `mail.agtim.io`；只接受裸主机名 |
 | `HTTP.Google.*` | Google OIDC：`ClientID/ClientSecret/RedirectURL/Issuer/CompleteURL` | 凭据为空时 Google 端点返回 503；`RedirectURL` 默认 `https://agtim.io/c/auth/google/complete` |
 | `HTTP.GitHub.*` | GitHub OAuth：`ClientID/ClientSecret/RedirectURL/CompleteURL` | 凭据为空时 GitHub 端点返回 503；`RedirectURL` 默认 `https://agtim.io/c/auth/github/complete` |
 
@@ -90,6 +91,24 @@ Authorized redirect URI 与 GitHub OAuth App callback 改为 SPA 页面
 `HTTP.ExtraReturnOrigins` allowlist 控制。
 
 ## 路由（HTTP）
+
+### Mail-only MCP 人类 OAuth（issue #830）
+
+当授权请求的 scope 明确只有 `mcp:mail.read` / `mcp:mail.write`、`resource`
+参数指向 `MailOnlyResourceHosts` 中的主机（默认 `mail.agtim.io`）、或客户端注册
+的 scope 本身只有 mail scopes 且省略了 scope 参数时，走人类直连流程：
+
+- 授权页只展示人类账号 / scope，不查找 owned Agent、不展示配额、不提示或创建 Agent；
+- `SaveHumanAuthorizationGrant` 把授权码与 consent 记在人类账号下，
+  `account_id=hum 内部 id`、`act_account_id=NULL`，不写
+  `accounts`/`profiles`/`agent_profiles`/`agent_owners`/`agent_client_bindings`；
+- authorization_code / refresh_token 兑换出 `typ=human`、`sub=uid=hum_...` 的
+  OAuth access token（`client_id/aud/iss/scope` 正常携带）；
+- `oauth_tokens.account_id` 存人类内部 account id，撤销/轮换语义不变；
+- 没有上述 mail-only 信号的完整 MCP 授权仍按原流程创建/绑定 owned Agent。
+
+mail-only MCP gateway 只接受此类 human token 调用 mail 工具；完整
+`agtim.io/mcp` 与 Agent REST 仍拒绝 human token，要求 Agent token。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |

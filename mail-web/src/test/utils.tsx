@@ -2,7 +2,6 @@ import { render, type RenderResult } from '@testing-library/react';
 import { vi } from 'vitest';
 import App from '../App';
 import type {
-  MailAgent,
   MailMessage,
   MailMessageSummary,
   MailOrder,
@@ -72,18 +71,6 @@ export function installFetch(handler: FetchHandler) {
   return mock;
 }
 
-export const TEST_AGENT: MailAgent = {
-  agent_id: 'agt_01TESTAGENTID123456',
-  email: 'research@agtim.io',
-  display_name: 'Research Agent',
-};
-
-export const SECOND_AGENT: MailAgent = {
-  agent_id: 'agt_02SECONDAGENTID0000',
-  email: 'ops@agtim.io',
-  display_name: 'Ops Agent',
-};
-
 export const QUOTA_FREE: MailQuota = {
   base_quantity: 3,
   purchased_quantity: 0,
@@ -138,7 +125,8 @@ export const PLANS: MailPlans = {
 
 export const ORDER_PENDING: MailOrder = {
   id: 'ord_123',
-  agent_id: TEST_AGENT.agent_id,
+  owner_account_id: 'hum_owner_0000000000000000',
+  buyer_account_id: 'hum_owner_0000000000000000',
   quantity: 20,
   unit_price_usd: '0.20',
   amount_usd: '4.00',
@@ -229,11 +217,11 @@ export function renderAppAt(path: string, options: { locale?: Locale } = {}): Re
   );
 }
 
-export const agentSummaryKey = `GET /c/mailbox/agents/${TEST_AGENT.agent_id}/summary`;
-export const agentMailboxesKey = `POST /c/mailbox/agents/${TEST_AGENT.agent_id}/mailboxes`;
-export const agentDomainsKey = `GET /c/mailbox/agents/${TEST_AGENT.agent_id}/domains`;
-export const agentOrdersKey = `POST /c/mailbox/agents/${TEST_AGENT.agent_id}/orders`;
-export const agentMessagesKey = `GET /c/mailbox/agents/${TEST_AGENT.agent_id}/mailboxes/${PRIMARY_MAILBOX.id}/messages?limit=20`;
+export const summaryKey = 'GET /c/mailbox/summary';
+export const mailboxesKey = 'POST /c/mailbox/mailboxes';
+export const domainsKey = 'GET /c/mailbox/domains';
+export const ordersKey = 'POST /c/mailbox/orders';
+export const messagesKey = `GET /c/mailbox/mailboxes/${PRIMARY_MAILBOX.id}/messages?limit=20`;
 
 export const TEST_DOMAINS = {
   domains: ['agtim.io', 'agenticim.xyz', 'agtrsi.xyz', 'agtsi.xyz'],

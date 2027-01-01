@@ -250,3 +250,133 @@ func TestScopeChallengeIncludesScope(t *testing.T) {
 		}
 	}
 }
+
+func humanMailToken(t *testing.T, tokens *token.HMACTokenManager, scopes string) string {
+	t.Helper()
+	raw, _, err := tokens.IssueOAuthAccessToken(token.OAuthAccessTokenParams{
+		Subject:     "hum_BBBBBBBBBBBBBBBBBBBBBB",
+		ClientID:    "mcp_mail_client",
+		Audience:    "https://mcp.example",
+		Issuer:      "https://issuer.example",
+		Scope:       scopes,
+		AccountType: "human",
+		TTL:         time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("issue human token: %v", err)
+	}
+	return raw
+}
+
+func TestAuthenticateHumanMailTokenOnlyOnMailOnlyClone(t *testing.T) {
+	validator, tokens := newValidator(&revocationFake{active: true})
+	raw := humanMailToken(t, tokens, "mcp:mail.read mcp:mail.write")
+
+	if _, err := validator.Authenticate(requestWithToken(raw)); err == nil {
+		t.Fatal("full validator must reject human tokens")
+	}
+
+	mailValidator := validator.WithHumanMailTokens().WithResourceMetadataURL("https://mail.example/.well-known/oauth-protected-resource")
+	session, err := mailValidator.Authenticate(requestWithToken(raw))
+	if err != nil {
+		t.Fatalf("mail-only validator authenticate: %v", err)
+	}
+	if !session.IsHuman() || session.SubjectKind != SubjectKindHuman {
+		t.Fatalf("session kind = %+v", session)
+	}
+	if session.Subject() != "hum_BBBBBBBBBBBBBBBBBBBBBB" || session.AgentID != "" {
+		t.Fatalf("human session subject/agent = %q/%q", session.Subject(), session.AgentID)
+	}
+	if session.ClientID != "mcp_mail_client" || !session.HasScope("mcp:mail.read") || !session.HasScope("mcp:mail.write") || session.HasScope("mcp:message.read") {
+		t.Fatalf("human session = %+v", session)
+	}
+	// The full validator stays unchanged after cloning.
+	if _, err := validator.Authenticate(requestWithToken(raw)); err == nil {
+		t.Fatal("cloning must not enable human tokens on the original validator")
+	}
+	if (*Validator)(nil).WithHumanMailTokens() != nil {
+		t.Fatal("nil validator clone must stay nil")
+	}
+}
+
+func TestAuthenticateRejectsInvalidHumanMailTokens(t *testing.T) {
+	validator, tokens := newValidator(&revocationFake{active: true})
+	mailValidator := validator.WithHumanMailTokens()
+	issue := func(params token.OAuthAccessTokenParams) string {
+		t.Helper()
+		if params.AccountType == "" {
+			params.AccountType = "human"
+		}
+		if params.Subject == "" {
+			params.Subject = "hum_BBBBBBBBBBBBBBBBBBBBBB"
+		}
+		if params.ClientID == "" {
+			params.ClientID = "mcp_mail_client"
+		}
+		if params.Audience == "" {
+			params.Audience = "https://mcp.example"
+		}
+		if params.Issuer == "" {
+			params.Issuer = "https://issuer.example"
+		}
+		if params.Scope == "" {
+			params.Scope = "mcp:mail.read"
+		}
+		params.TTL = time.Hour
+		raw, _, err := tokens.IssueOAuthAccessToken(params)
+		if err != nil {
+			t.Fatalf("issue token: %v", err)
+		}
+		return raw
+	}
+
+	cases := map[string]token.OAuthAccessTokenParams{
+		"non-mail scope":     {Scope: "mcp:mail.read mcp:message.read"},
+		"message-only scope": {Scope: "mcp:message.read"},
+		"wrong audience":     {Audience: "https://other.example"},
+		"wrong issuer":       {Issuer: "https://evil.example"},
+		"agent subject":      {Subject: "agt_AAAAAAAAAAAAAAAAAAAAAA"},
+		"numeric subject":    {Subject: "1001"},
+		"missing client id":  {ClientID: " ", Scope: "mcp:mail.read"},
+	}
+	// Missing client_id is rejected before the token manager accepts it, so
+	// test it separately by tampering validation at the gateway boundary.
+	delete(cases, "missing client id")
+	for name, params := range cases {
+		if _, err := mailValidator.Authenticate(requestWithToken(issue(params))); err == nil {
+			t.Fatalf("%s must be rejected", name)
+		}
+	}
+
+	// Empty scope is a valid token that grants nothing: 403 insufficient_scope.
+	noScope, _, err := tokens.IssueOAuthAccessToken(token.OAuthAccessTokenParams{
+		Subject: "hum_BBBBBBBBBBBBBBBBBBBBBB", ClientID: "mcp_mail_client",
+		Audience: "https://mcp.example", Issuer: "https://issuer.example",
+		AccountType: "human", TTL: time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("issue empty-scope token: %v", err)
+	}
+	if _, err := mailValidator.Authenticate(requestWithToken(noScope)); err == nil {
+		t.Fatal("empty-scope human token must not authorize")
+	} else if _, ok := err.(*ScopeError); !ok {
+		t.Fatalf("empty-scope error = %v, want ScopeError", err)
+	}
+
+	// Revocation is fail-closed for human tokens too.
+	revoked, tokens2 := newValidator(&revocationFake{active: false})
+	if _, err := revoked.WithHumanMailTokens().Authenticate(requestWithToken(humanMailToken(t, tokens2, "mcp:mail.read"))); err == nil {
+		t.Fatal("revoked human token must be rejected")
+	}
+}
+
+func TestAuthenticateAgentTokenSessionCarriesSubject(t *testing.T) {
+	validator, tokens := newValidator(nil)
+	session, err := validator.Authenticate(requestWithToken(agentToken(t, tokens, "mcp:mail.read")))
+	if err != nil {
+		t.Fatalf("authenticate: %v", err)
+	}
+	if session.IsHuman() || session.SubjectKind != SubjectKindAgent || session.Subject() != session.AgentID {
+		t.Fatalf("agent session = %+v", session)
+	}
+}

@@ -1,10 +1,10 @@
-import { Bot, Plug, RefreshCw } from 'lucide-react';
+import { Mail, RefreshCw } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { Link } from '../router';
 
-export const EMPTY_AGENT_COPY_KEY = 'emptyAgent.copy' as const;
+export const EMPTY_MAILBOX_COPY_KEY = 'emptyMailbox.copy' as const;
 
-export function EmptyAgentState({
+export function EmptyMailboxState({
   onRefresh,
   refreshing = false,
 }: {
@@ -13,25 +13,24 @@ export function EmptyAgentState({
 }) {
   const { t } = useI18n();
   return (
-    <section className="empty-agent" aria-labelledby="empty-agent-title">
+    <section className="empty-agent" aria-labelledby="empty-mailbox-title">
       <div className="empty-agent__art" aria-hidden="true">
         <span className="empty-agent__ring empty-agent__ring--outer" />
         <span className="empty-agent__ring empty-agent__ring--inner" />
         <span className="empty-agent__icon">
-          <Bot size={28} />
+          <Mail size={28} />
         </span>
       </div>
-      <p className="eyebrow">NO AGENT PAIRED</p>
-      <h2 id="empty-agent-title">{t('emptyAgent.title')}</h2>
-      <p className="empty-agent__copy">{t('emptyAgent.copy')}</p>
+      <p className="eyebrow">{t('emptyMailbox.eyebrow')}</p>
+      <h2 id="empty-mailbox-title">{t('emptyMailbox.title')}</h2>
+      <p className="empty-agent__copy">{t('emptyMailbox.copy')}</p>
       <div className="empty-agent__actions">
-        <Link to="/integrations" className="btn btn--secondary">
-          <Plug size={15} aria-hidden="true" />
-          {t('emptyAgent.viewSetup')}
+        <Link to="/mailboxes" className="btn btn--primary">
+          {t('emptyMailbox.claim')}
         </Link>
         <button
           type="button"
-          className="btn btn--primary"
+          className="btn btn--secondary"
           onClick={onRefresh}
           disabled={refreshing}
         >
@@ -43,7 +42,7 @@ export function EmptyAgentState({
           {refreshing ? t('common.refreshing') : t('common.refresh')}
         </button>
       </div>
-      <p className="empty-agent__foot">{t('emptyAgent.foot')}</p>
+      <p className="empty-agent__foot">{t('emptyMailbox.foot')}</p>
     </section>
   );
 }

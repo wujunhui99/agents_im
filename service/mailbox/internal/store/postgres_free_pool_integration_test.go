@@ -59,6 +59,7 @@ func TestPostgresUserFreePoolClaimsAndGrandfathering(t *testing.T) {
 	var accountsToDelete []string
 	var agentsToDelete []string
 	var mailboxAgents []string
+	var mailboxOwners []string
 	seedOwnedAgent := func(suffix, ownerInternal string) seededAgent {
 		t.Helper()
 		internal := "agt_it_" + suffix + "_" + nonce
@@ -85,15 +86,21 @@ insert into agent_owners (agent_account_id, owner_account_id) values ($1, $2)`, 
 		}
 		seedAccount(t, ctx, postgres, internal, 1, public)
 		accountsToDelete = append(accountsToDelete, internal)
+		mailboxOwners = append(mailboxOwners, internal)
 		return internal
 	}
 	t.Cleanup(func() {
 		cleanupCtx, cancelCleanup := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancelCleanup()
 		if len(mailboxAgents) > 0 {
-			_, _ = postgres.pool.Exec(cleanupCtx, `delete from mail.mailboxes where agent_id = any($1::text[])`, mailboxAgents)
-			_, _ = postgres.pool.Exec(cleanupCtx, `delete from mail.quota_grants where agent_id = any($1::text[])`, mailboxAgents)
-			_, _ = postgres.pool.Exec(cleanupCtx, `delete from mail.quota_subjects where agent_id = any($1::text[])`, mailboxAgents)
+			_, _ = postgres.pool.Exec(cleanupCtx, `delete from mail.mailboxes where owner_account_id = any($1::text[])`, mailboxAgents)
+			_, _ = postgres.pool.Exec(cleanupCtx, `delete from mail.quota_grants where owner_account_id = any($1::text[])`, mailboxAgents)
+			_, _ = postgres.pool.Exec(cleanupCtx, `delete from mail.quota_subjects where owner_account_id = any($1::text[])`, mailboxAgents)
+		}
+		if len(mailboxOwners) > 0 {
+			_, _ = postgres.pool.Exec(cleanupCtx, `delete from mail.mailboxes where owner_account_id = any($1::text[])`, mailboxOwners)
+			_, _ = postgres.pool.Exec(cleanupCtx, `delete from mail.quota_grants where owner_account_id = any($1::text[])`, mailboxOwners)
+			_, _ = postgres.pool.Exec(cleanupCtx, `delete from mail.quota_subjects where owner_account_id = any($1::text[])`, mailboxOwners)
 		}
 		if len(agentsToDelete) > 0 {
 			_, _ = postgres.pool.Exec(cleanupCtx, `delete from agent_owners where agent_account_id = any($1::text[])`, agentsToDelete)
@@ -152,7 +159,7 @@ insert into agent_owners (agent_account_id, owner_account_id) values ($1, $2)`, 
 			t.Fatalf("distinct free claim %d failed: %v", i, out.err)
 		}
 		if !out.res.Mailbox.IsFree || out.res.Mailbox.Status != service.MailboxStatusActive ||
-			out.res.Quota.BaseQuantity != 1 || out.res.Quota.ServiceCapacity != 1 {
+			out.res.Quota.BaseQuantity != 3 || out.res.Quota.ServiceCapacity != 3 {
 			t.Fatalf("distinct free claim %d = %#v quota=%#v", i, out.res.Mailbox, out.res.Quota)
 		}
 	}
@@ -165,14 +172,14 @@ insert into agent_owners (agent_account_id, owner_account_id) values ($1, $2)`, 
 	}
 	// Paid grant on agent4 allows an extra mailbox; it is recorded as paid.
 	if _, err := svc.CreateGrant(ctx, service.GrantRequest{
-		AgentID: agent4.public, Quantity: 1, Source: "mailpay", OrderID: "mord_o1_" + nonce,
+		OwnerAccountID: agent4.public, Quantity: 1, Source: "mailpay", OrderID: "mord_o1_" + nonce,
 		OrderLineID: "line_1", StartsAt: now.Add(-time.Hour).Format(time.RFC3339),
 		ExpiresAt: now.Add(time.Hour).Format(time.RFC3339), IdempotencyKey: "it:o1:" + nonce,
 	}); err != nil {
 		t.Fatalf("CreateGrant agent4: %v", err)
 	}
 	paid4, err := svc.Claim(ctx, agent4.public, "o1d-"+nonce, "agtim.io")
-	if err != nil || paid4.Mailbox.IsFree || paid4.Mailbox.Status != service.MailboxStatusActive || paid4.Quota.BaseQuantity != 1 {
+	if err != nil || paid4.Mailbox.IsFree || paid4.Mailbox.Status != service.MailboxStatusActive || paid4.Quota.BaseQuantity != 3 {
 		t.Fatalf("agent4 paid claim = %#v, %v", paid4, err)
 	}
 
@@ -215,7 +222,7 @@ insert into agent_owners (agent_account_id, owner_account_id) values ($1, $2)`, 
 	}
 	_ = winner
 	if _, err := svc.CreateGrant(ctx, service.GrantRequest{
-		AgentID: loser, Quantity: 1, Source: "mailpay", OrderID: "mord_o2_" + nonce,
+		OwnerAccountID: loser, Quantity: 1, Source: "mailpay", OrderID: "mord_o2_" + nonce,
 		OrderLineID: "line_1", StartsAt: now.Add(-time.Hour).Format(time.RFC3339),
 		ExpiresAt: now.Add(time.Hour).Format(time.RFC3339), IdempotencyKey: "it:o2:" + nonce,
 	}); err != nil {
@@ -247,7 +254,7 @@ insert into agent_owners (agent_account_id, owner_account_id) values ($1, $2)`, 
 	owner3 := seedOwner("owner3")
 	grand := seedOwnedAgent("grand", owner3)
 	if _, err := postgres.pool.Exec(ctx, `
-insert into mail.quota_subjects (agent_id, base_quantity) values ($1, 3)`, grand.public); err != nil {
+insert into mail.quota_subjects (owner_account_id, base_quantity) values ($1, 3)`, owner3); err != nil {
 		t.Fatalf("seed grandfathered quota subject: %v", err)
 	}
 	grandMailboxes := []struct {
@@ -260,9 +267,9 @@ insert into mail.quota_subjects (agent_id, base_quantity) values ($1, 3)`, grand
 	}
 	for i, mailbox := range grandMailboxes {
 		if _, err := postgres.pool.Exec(ctx, `
-insert into mail.mailboxes (agent_id, address, prefix, domain, is_primary, is_free, created_at)
+insert into mail.mailboxes (owner_account_id, address, prefix, domain, is_primary, is_free, created_at)
 values ($1, $2, $3, $4, $5, $6, $7)`,
-			grand.public, mailbox.prefix+"@"+mailbox.domain, mailbox.prefix, mailbox.domain,
+			owner3, mailbox.prefix+"@"+mailbox.domain, mailbox.prefix, mailbox.domain,
 			mailbox.primary, mailbox.free, now.Add(time.Duration(i-3)*time.Hour)); err != nil {
 			t.Fatalf("seed grandfathered mailbox: %v", err)
 		}
@@ -283,7 +290,7 @@ values ($1, $2, $3, $4, $5, $6, $7)`,
 		t.Fatalf("grandfathered new free claim error = %v", err)
 	}
 	if _, err := svc.CreateGrant(ctx, service.GrantRequest{
-		AgentID: grand.public, Quantity: 1, Source: "mailpay", OrderID: "mord_o3_" + nonce,
+		OwnerAccountID: grand.public, Quantity: 1, Source: "mailpay", OrderID: "mord_o3_" + nonce,
 		OrderLineID: "line_1", StartsAt: now.Add(-time.Hour).Format(time.RFC3339),
 		ExpiresAt: now.Add(time.Hour).Format(time.RFC3339), IdempotencyKey: "it:o3:" + nonce,
 	}); err != nil {
@@ -319,6 +326,18 @@ func TestPostgresMigration051RerunAndGrandfatheringBackfill(t *testing.T) {
 	}
 	t.Cleanup(postgres.Close)
 
+	var legacyMailboxColumn bool
+	if err := postgres.pool.QueryRow(ctx, `
+select exists (
+  select 1 from information_schema.columns
+  where table_schema = 'mail' and table_name = 'quota_subjects' and column_name = 'agent_id'
+)`).Scan(&legacyMailboxColumn); err != nil {
+		t.Fatalf("check legacy quota column: %v", err)
+	}
+	if !legacyMailboxColumn {
+		t.Skip("schema is post-059 (owner_account_id); historical 051 re-apply not applicable")
+	}
+
 	migrationPath := filepath.Join("..", "..", "..", "..", "db", "migrations", "051_mailbox_user_free_pool.sql")
 	body, err := os.ReadFile(migrationPath)
 	if err != nil {
@@ -341,14 +360,14 @@ func TestPostgresMigration051RerunAndGrandfatheringBackfill(t *testing.T) {
 	agentTwo := "agt_it_migtwo_" + nonce
 	agentDefault := "agt_it_migdef_" + nonce
 	if _, err := tx.Exec(ctx, `
-insert into mail.quota_subjects (agent_id, base_quantity) values ($1, 3), ($2, 2)`,
+insert into mail.quota_subjects (owner_account_id, base_quantity) values ($1, 3), ($2, 2)`,
 		agentCap, agentTwo); err != nil {
 		t.Fatalf("seed migration quota subjects: %v", err)
 	}
 	insertOldMailbox := func(agentID, prefix, domain string, primary bool, created time.Time) {
 		t.Helper()
 		if _, err := tx.Exec(ctx, `
-insert into mail.mailboxes (agent_id, address, prefix, domain, is_primary, created_at)
+insert into mail.mailboxes (owner_account_id, address, prefix, domain, is_primary, created_at)
 values ($1, $2, $3, $4, $5, $6)`,
 			agentID, prefix+"@"+domain, prefix, domain, primary, created); err != nil {
 			t.Fatalf("seed pre-051 mailbox %s: %v", prefix, err)
@@ -379,7 +398,7 @@ values ($1, $2, $3, $4, $5, $6)`,
 		t.Helper()
 		var free bool
 		if err := tx.QueryRow(ctx, `
-select is_free from mail.mailboxes where agent_id = $1 and address = $2`,
+select is_free from mail.mailboxes where owner_account_id = $1 and address = $2`,
 			agentID, prefix+"@"+domain).Scan(&free); err != nil {
 			t.Fatalf("query is_free %s: %v", prefix, err)
 		}
@@ -404,12 +423,12 @@ select is_free from mail.mailboxes where agent_id = $1 and address = $2`,
 	// paid when the migration body is re-applied (no re-backfill).
 	agentNew := "agt_it_mignew_" + nonce
 	if _, err := tx.Exec(ctx, `
-insert into mail.quota_subjects (agent_id, base_quantity) values ($1, 1)`, agentNew); err != nil {
+insert into mail.quota_subjects (owner_account_id, base_quantity) values ($1, 1)`, agentNew); err != nil {
 		t.Fatalf("seed post-migration subject: %v", err)
 	}
 	insertOldMailbox(agentNew, "mig-new-paid-"+nonce, "agtsi.xyz", true, old.Add(10*time.Minute))
 	if _, err := tx.Exec(ctx, `
-update mail.mailboxes set is_free = false where agent_id = $1`, agentNew); err != nil {
+update mail.mailboxes set is_free = false where owner_account_id = $1`, agentNew); err != nil {
 		t.Fatalf("mark post-migration row paid: %v", err)
 	}
 	if _, err := tx.Exec(ctx, migration); err != nil {

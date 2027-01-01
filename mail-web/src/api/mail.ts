@@ -34,12 +34,6 @@ export type MailQuota = {
   grants?: QuotaGrant[];
 };
 
-export type MailAgent = {
-  agent_id: string;
-  email: string;
-  display_name?: string;
-};
-
 export type MailSummary = {
   mailboxes: Mailbox[];
   quota: MailQuota;
@@ -101,7 +95,8 @@ export type MailOrderStatus = 'pending' | 'paid' | 'granted' | 'failed' | 'expir
 
 export type MailOrder = {
   id: string;
-  agent_id: string;
+  owner_account_id?: string;
+  buyer_account_id?: string;
   quantity: number;
   unit_price_usd?: string;
   amount_usd: string | number;
@@ -171,33 +166,25 @@ export type ListMessagesParams = {
 };
 
 export function createMailApi(client: ApiClient) {
-  const agentPath = (agentId: string) => `/c/mailbox/agents/${encodeURIComponent(agentId)}`;
-  const mailboxPath = (agentId: string, mailboxId: string) =>
-    `${agentPath(agentId)}/mailboxes/${encodeURIComponent(mailboxId)}`;
+  const mailboxPath = (mailboxId: string) =>
+    `/c/mailbox/mailboxes/${encodeURIComponent(mailboxId)}`;
   const organizationPath = (orgId: string) => `/c/mailbox/organizations/${encodeURIComponent(orgId)}`;
 
   return {
-    listAgents(): Promise<{ agents: MailAgent[] }> {
-      return client.get<{ agents: MailAgent[] }>('/c/mailbox/agents');
+    getSummary(): Promise<MailSummary> {
+      return client.get<MailSummary>('/c/mailbox/summary');
     },
-    getSummary(agentId: string): Promise<MailSummary> {
-      return client.get<MailSummary>(`${agentPath(agentId)}/summary`);
+    claimMailbox(input: ClaimMailboxInput): Promise<{ mailbox: Mailbox; quota: MailQuota }> {
+      return client.post<{ mailbox: Mailbox; quota: MailQuota }>('/c/mailbox/mailboxes', input);
     },
-  claimMailbox(agentId: string, input: ClaimMailboxInput): Promise<{ mailbox: Mailbox; quota: MailQuota }> {
-    return client.post<{ mailbox: Mailbox; quota: MailQuota }>(
-      `${agentPath(agentId)}/mailboxes`,
-      input,
-    );
-  },
-  getDomains(agentId: string): Promise<MailDomains> {
-    return client.get<MailDomains>(`${agentPath(agentId)}/domains`);
-  },
+    getDomains(): Promise<MailDomains> {
+      return client.get<MailDomains>('/c/mailbox/domains');
+    },
     listMessages(
-      agentId: string,
       mailboxId: string,
       params: ListMessagesParams = {},
     ): Promise<MailMessagePage> {
-      return client.get<MailMessagePage>(`${mailboxPath(agentId, mailboxId)}/messages`, {
+      return client.get<MailMessagePage>(`${mailboxPath(mailboxId)}/messages`, {
         query: {
           limit: params.limit ?? 20,
           cursor: params.cursor,
@@ -205,9 +192,9 @@ export function createMailApi(client: ApiClient) {
         },
       });
     },
-    readMessage(agentId: string, mailboxId: string, messageId: string): Promise<{ message: MailMessage }> {
+    readMessage(mailboxId: string, messageId: string): Promise<{ message: MailMessage }> {
       return client.get<{ message: MailMessage }>(
-        `${mailboxPath(agentId, mailboxId)}/messages/${encodeURIComponent(messageId)}`,
+        `${mailboxPath(mailboxId)}/messages/${encodeURIComponent(messageId)}`,
       );
     },
     listOrganizations(): Promise<{ organizations: Organization[] }> {
@@ -248,19 +235,19 @@ export function createMailApi(client: ApiClient) {
         `${organizationPath(orgId)}/mailboxes/${encodeURIComponent(mailboxId)}/messages/${encodeURIComponent(messageId)}`,
       );
     },
-    assignMailboxOrganization(agentId: string, mailboxId: string, orgId: string): Promise<{ mailbox: Mailbox }> {
-      return client.put<{ mailbox: Mailbox }>(`${mailboxPath(agentId, mailboxId)}/organization`, {
+    assignMailboxOrganization(mailboxId: string, orgId: string): Promise<{ mailbox: Mailbox }> {
+      return client.put<{ mailbox: Mailbox }>(`${mailboxPath(mailboxId)}/organization`, {
         org_id: orgId,
       });
     },
-    removeMailboxOrganization(agentId: string, mailboxId: string): Promise<{ mailbox: Mailbox }> {
-      return client.delete<{ mailbox: Mailbox }>(`${mailboxPath(agentId, mailboxId)}/organization`);
+    removeMailboxOrganization(mailboxId: string): Promise<{ mailbox: Mailbox }> {
+      return client.delete<{ mailbox: Mailbox }>(`${mailboxPath(mailboxId)}/organization`);
     },
     getPlans(): Promise<MailPlans> {
       return client.get<MailPlans>('/c/mailbox/plans', { auth: false });
     },
-    createOrder(agentId: string, input: CreateOrderInput): Promise<{ order: MailOrder }> {
-      return client.post<{ order: MailOrder }>(`${agentPath(agentId)}/orders`, input);
+    createOrder(input: CreateOrderInput): Promise<{ order: MailOrder }> {
+      return client.post<{ order: MailOrder }>('/c/mailbox/orders', input);
     },
     getOrder(orderId: string): Promise<{ order: MailOrder }> {
       return client.get<{ order: MailOrder }>(`/c/mailbox/orders/${encodeURIComponent(orderId)}`);

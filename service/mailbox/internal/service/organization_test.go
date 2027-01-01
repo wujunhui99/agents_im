@@ -105,7 +105,7 @@ func TestOrganizationSharingValidation(t *testing.T) {
 	_, err = svc.ListOrganizationMailboxes(ctx, "org_short")
 	requireServiceError(t, err, CodeInvalidArgument, "org_id")
 	_, err = svc.RemoveMailboxOrganization(ctx, "bad-agent", mailbox.ID.String())
-	requireServiceError(t, err, CodeInvalidArgument, "agent_id")
+	requireServiceError(t, err, CodeInvalidArgument, "owner_account_id")
 }
 
 func TestOrganizationMailboxesDeriveStatusPerOwnerAndMessageReadIsReadOnly(t *testing.T) {

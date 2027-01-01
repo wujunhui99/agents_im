@@ -3,6 +3,7 @@ package config
 
 import (
 	"errors"
+	"net"
 	"net/url"
 	"os"
 	"strconv"
@@ -43,6 +44,13 @@ type Config struct {
 	// login started from mail.agtim.io passes return_to=<this origin>/; return
 	// origins must be allowlisted. Empty disables mail-web returns.
 	MailWebBaseURL string `json:",optional"`
+
+	// MailOnlyResourceHosts is the allowlist of bare hostnames whose /mcp is the
+	// Agent Mail-only MCP surface (issue #830). An OAuth authorize request whose
+	// `resource` points at one of these hosts uses the human account flow and
+	// never provisions an Agent. OAUTH_MAIL_ONLY_RESOURCE_HOSTS (comma-separated)
+	// overrides the default when set.
+	MailOnlyResourceHosts []string `json:",optional"`
 
 	// ExtraReturnOrigins lists additional exact http(s) origins accepted for
 	// return_to / Origin / Referer validation. WebBaseURL, MailWebBaseURL and
@@ -147,6 +155,15 @@ func (c Config) Normalize() Config {
 	}
 	c.WebBaseURL = strings.TrimRight(strings.TrimSpace(c.WebBaseURL), "/")
 	c.MailWebBaseURL = strings.TrimRight(strings.TrimSpace(c.MailWebBaseURL), "/")
+	if envHosts := os.Getenv("OAUTH_MAIL_ONLY_RESOURCE_HOSTS"); strings.TrimSpace(envHosts) != "" {
+		if normalized := normalizeMailOnlyResourceHosts(strings.Split(envHosts, ",")); len(normalized) > 0 {
+			c.MailOnlyResourceHosts = normalized
+		}
+	}
+	c.MailOnlyResourceHosts = normalizeMailOnlyResourceHosts(c.MailOnlyResourceHosts)
+	if len(c.MailOnlyResourceHosts) == 0 {
+		c.MailOnlyResourceHosts = []string{"mail.agtim.io"}
+	}
 	for i, origin := range c.ExtraReturnOrigins {
 		c.ExtraReturnOrigins[i] = strings.TrimRight(strings.TrimSpace(origin), "/")
 	}
@@ -242,6 +259,11 @@ func (c Config) Validate() error {
 			return err
 		}
 	}
+	for _, host := range c.MailOnlyResourceHosts {
+		if !validResourceHostname(host) {
+			return errors.New("auth: MailOnlyResourceHosts entries must be bare hostnames")
+		}
+	}
 	for _, origin := range c.ExtraReturnOrigins {
 		if err := validateOriginURL("ExtraReturnOrigins", origin); err != nil {
 			return err
@@ -256,6 +278,87 @@ func (c Config) Validate() error {
 		}
 	}
 	return nil
+}
+
+// MailOnlyHost reports whether host (a Host header or bare hostname) is one of
+// the configured mail-only MCP resource hosts.
+func (c Config) MailOnlyHost(host string) bool {
+	normalized := normalizeResourceHost(host)
+	if normalized == "" {
+		return false
+	}
+	for _, candidate := range c.MailOnlyResourceHosts {
+		if normalized == candidate {
+			return true
+		}
+	}
+	return false
+}
+
+// MailOnlyResource reports whether raw looks like a URI whose host is a
+// configured mail-only MCP resource host.
+func (c Config) MailOnlyResource(raw string) bool {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return false
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || !parsed.IsAbs() || parsed.Host == "" {
+		return false
+	}
+	if parsed.Scheme != "https" && parsed.Scheme != "http" {
+		return false
+	}
+	return c.MailOnlyHost(parsed.Hostname())
+}
+
+func normalizeMailOnlyResourceHosts(values []string) []string {
+	seen := make(map[string]struct{}, len(values))
+	out := make([]string, 0, len(values))
+	for _, raw := range values {
+		host := normalizeResourceHost(raw)
+		if host == "" {
+			continue
+		}
+		if _, dup := seen[host]; dup {
+			continue
+		}
+		seen[host] = struct{}{}
+		out = append(out, host)
+	}
+	return out
+}
+
+func normalizeResourceHost(raw string) string {
+	host := strings.ToLower(strings.TrimSpace(raw))
+	if host == "" {
+		return ""
+	}
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	return strings.TrimSuffix(host, ".")
+}
+
+func validResourceHostname(host string) bool {
+	if host == "" || len(host) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(host, ".") {
+		if label == "" || len(label) > 63 {
+			return false
+		}
+		if strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") {
+			return false
+		}
+		for _, r := range label {
+			if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func validateSocialProvider(name, redirectURL, completeURL string) error {

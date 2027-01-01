@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   createAgentMessageApi,
-  createMailApi,
   createPairedAgentApi,
   agentDisplayName,
   selectPairedAgent,
@@ -54,33 +53,6 @@ describe('paired Agent API', () => {
       display_name: 'Alice Agent',
     });
     await expect(api.getPairedAgent()).resolves.toBeNull();
-  });
-
-  it('mail API uses the same-origin /c/mailbox base by default', async () => {
-    const { calls, fetchImpl } = createFetchRecorder();
-    const api = createMailApi(createApiClient({ fetchImpl: fetchImpl as typeof fetch }));
-
-    await api.listAgents();
-
-    expect(calls).toEqual([{ url: '/c/mailbox/agents', method: 'GET', body: undefined }]);
-  });
-
-  it('lists paired Agents through GET /c/mailbox/agents', async () => {
-    const { calls, fetchImpl } = createFetchRecorder();
-    const api = createMailApi(createApiClient({ fetchImpl: fetchImpl as typeof fetch }));
-
-    await api.listAgents();
-
-    expect(calls).toEqual([{ url: '/c/mailbox/agents', method: 'GET', body: undefined }]);
-  });
-
-  it('loads a paired Agent mailbox summary through GET /c/mailbox/agents/:id/summary', async () => {
-    const { calls, fetchImpl } = createFetchRecorder();
-    const api = createMailApi(createApiClient({ fetchImpl: fetchImpl as typeof fetch }));
-
-    await api.getAgentSummary('agt_admin');
-
-    expect(calls).toEqual([{ url: '/c/mailbox/agents/agt_admin/summary', method: 'GET', body: undefined }]);
   });
 
   it('selects a deterministic paired Agent, preferring a primary entry', () => {

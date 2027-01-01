@@ -7,9 +7,8 @@ import {
   PLANS,
   PRIMARY_MAILBOX,
   QUOTA_FREE,
-  TEST_AGENT,
-  agentOrdersKey,
-  agentSummaryKey,
+  ordersKey,
+  summaryKey,
   installFetch,
   ok,
   renderAppAt,
@@ -23,8 +22,7 @@ vi.mock('../utils/redirect', () => ({ redirectTo: vi.fn() }));
 
 function billingRoutes(overrides: Record<string, RouteEntry> = {}) {
   return routes({
-    'GET /c/mailbox/agents': ok({ agents: [TEST_AGENT] }),
-    [agentSummaryKey]: ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE }),
+    [summaryKey]: ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE }),
     'GET /c/mailbox/plans': ok(PLANS),
     ...overrides,
   });
@@ -43,11 +41,14 @@ describe('billing page', () => {
     renderAppAt('/billing');
 
     expect(await screen.findByTestId('order-total')).toHaveTextContent('$4.00');
+    expect(screen.getAllByText('Junhui').length).toBeGreaterThan(0);
+    expect(screen.getByText('额度将归属当前登录账号')).toBeInTheDocument();
+    expect(screen.queryByText(/agt_/)).not.toBeInTheDocument();
     expect(screen.getByLabelText('购买数量')).toHaveValue('20');
     expect(screen.getByText('$0.20 × 20 个')).toBeInTheDocument();
 
     const facts = screen.getByRole('complementary', { name: '计费规则' });
-    expect(facts).toHaveTextContent('每账号共 3 个免费邮箱（每个 Agent 最多 1 个）');
+    expect(facts).toHaveTextContent('每账号共 3 个免费邮箱');
     expect(facts).toHaveTextContent('@agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 每个免费后缀最多 1 个');
     expect(facts).toHaveTextContent('@agtim.io 及超额邮箱使用已购买容量');
     expect(facts).toHaveTextContent('$0.20 / 个 · 12 个月');
@@ -93,7 +94,7 @@ describe('billing page', () => {
     seedSession();
     const fetchMock = installFetch(
       billingRoutes({
-        [agentOrdersKey]: ok({
+        [ordersKey]: ok({
           order: {
             ...ORDER_PENDING,
             quantity: 100,
@@ -117,7 +118,7 @@ describe('billing page', () => {
     });
     const orderCall = fetchMock.mock.calls.find(
       ([url, init]) =>
-        String(url) === '/c/mailbox/agents/' + TEST_AGENT.agent_id + '/orders' &&
+        String(url) === '/c/mailbox/orders' &&
         init?.method === 'POST',
     );
     expect(JSON.parse(String(orderCall?.[1]?.body))).toEqual({ quantity: 100, provider: 'waffo' });
@@ -154,7 +155,7 @@ describe('billing page', () => {
     seedSession();
     const fetchMock = installFetch(
       billingRoutes({
-        [agentOrdersKey]: ok({
+        [ordersKey]: ok({
           order: {
             ...ORDER_PENDING,
             quantity: 21,
@@ -174,7 +175,7 @@ describe('billing page', () => {
     });
     const orderCall = fetchMock.mock.calls.find(
       ([url, init]) =>
-        String(url) === '/c/mailbox/agents/' + TEST_AGENT.agent_id + '/orders' &&
+        String(url) === '/c/mailbox/orders' &&
         init?.method === 'POST',
     );
     expect(orderCall).toBeTruthy();
@@ -186,7 +187,7 @@ describe('billing page', () => {
     seedSession();
     installFetch(
       billingRoutes({
-        [agentOrdersKey]: {
+        [ordersKey]: {
           status: 400,
           body: { code: 'INVALID_ARGUMENT', message: 'invalid provider' },
         },
@@ -207,7 +208,7 @@ describe('billing page', () => {
     seedSession();
     installFetch(
       billingRoutes({
-        [agentOrdersKey]: ok({ order: { ...ORDER_PENDING, checkout_url: undefined } }),
+        [ordersKey]: ok({ order: { ...ORDER_PENDING, checkout_url: undefined } }),
       }),
     );
     renderAppAt('/billing');

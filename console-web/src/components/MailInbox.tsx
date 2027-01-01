@@ -20,17 +20,16 @@ type DetailState =
 
 type MailInboxProps = {
   api: MailApi;
-  agentId: string;
   mailbox: MailMailbox & { id: string };
   onClose: () => void;
 };
 
 /**
- * In-console inbox for one Agent mailbox. It talks to the mail BFF with the
- * console session token, so reading mail never leaves console.agtim.io and
+ * In-console inbox for one human-owned mailbox. It talks to the mail BFF with
+ * the console session token, so reading mail never leaves console.agtim.io and
  * never depends on the separate mail-web login state.
  */
-export function MailInbox({ api, agentId, mailbox, onClose }: MailInboxProps) {
+export function MailInbox({ api, mailbox, onClose }: MailInboxProps) {
   const { t } = useI18n();
   const mailboxId = mailbox.id;
   const [messages, setMessages] = useState<MailMessageSummary[]>([]);
@@ -53,7 +52,7 @@ export function MailInbox({ api, agentId, mailbox, onClose }: MailInboxProps) {
     setDetail({ status: 'idle' });
     detailRequest.current += 1;
     try {
-      const page = await api.listMessages(agentId, mailboxId, { limit: PAGE_SIZE });
+      const page = await api.listMessages(mailboxId, { limit: PAGE_SIZE });
       if (requestId !== listRequest.current) {
         return;
       }
@@ -67,7 +66,7 @@ export function MailInbox({ api, agentId, mailbox, onClose }: MailInboxProps) {
       setListError(describeError(error, t('admin.mail.listError')));
       setListStatus('error');
     }
-  }, [api, agentId, mailboxId, t]);
+  }, [api, mailboxId, t]);
 
   useEffect(() => {
     void loadFirstPage();
@@ -85,7 +84,7 @@ export function MailInbox({ api, agentId, mailbox, onClose }: MailInboxProps) {
     setLoadingMore(true);
     setListError('');
     try {
-      const page = await api.listMessages(agentId, mailboxId, {
+      const page = await api.listMessages(mailboxId, {
         limit: PAGE_SIZE,
         cursor: nextCursor,
       });
@@ -115,7 +114,7 @@ export function MailInbox({ api, agentId, mailbox, onClose }: MailInboxProps) {
       const requestId = ++detailRequest.current;
       setDetail({ status: 'loading' });
       try {
-        const result = await api.readMessage(agentId, mailboxId, summary.id);
+        const result = await api.readMessage(mailboxId, summary.id);
         if (requestId !== detailRequest.current) {
           return;
         }
@@ -130,7 +129,7 @@ export function MailInbox({ api, agentId, mailbox, onClose }: MailInboxProps) {
         setDetail({ status: 'error', error: describeError(error, t('admin.mail.messageError')) });
       }
     },
-    [api, agentId, mailboxId, t],
+    [api, mailboxId, t],
   );
 
   const backToList = () => {

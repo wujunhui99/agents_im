@@ -50,9 +50,12 @@ type MailOrder struct {
 }
 
 // MailBillingBackend exposes the safe read-only mail billing capabilities.
+// subjectID is the token subject: an agt_ Agent id for Agent tokens or a hum_
+// human public id for human mail tokens; actAccountID is the hum_ acting human
+// carried by an Agent OAuth token (empty otherwise).
 type MailBillingBackend interface {
 	GetMailPlans(ctx context.Context) (*MailPlans, error)
-	GetMailOrder(ctx context.Context, orderID, agentID, actAccountID string) (*MailOrder, error)
+	GetMailOrder(ctx context.Context, orderID, subjectID, actAccountID string) (*MailOrder, error)
 }
 
 type mailpayOrderPayload struct {
@@ -124,7 +127,7 @@ func (b *billingMailBackend) GetMailPlans(ctx context.Context) (*MailPlans, erro
 	return &out, nil
 }
 
-func (b *billingMailBackend) GetMailOrder(ctx context.Context, orderID, agentID, actAccountID string) (*MailOrder, error) {
+func (b *billingMailBackend) GetMailOrder(ctx context.Context, orderID, subjectID, actAccountID string) (*MailOrder, error) {
 	if b == nil || b.client == nil {
 		return nil, apperror.Internal("mail billing backend is not configured")
 	}
@@ -142,10 +145,35 @@ func (b *billingMailBackend) GetMailOrder(ctx context.Context, orderID, agentID,
 	if order == nil {
 		return nil, apperror.ServiceUnavailable("mailpay returned no order")
 	}
-	if strings.TrimSpace(order.AgentID) != agentID {
+	subject := strings.TrimSpace(subjectID)
+	if subject == "" {
 		return nil, apperror.NotFound("order not found")
 	}
-	if act := strings.TrimSpace(actAccountID); act != "" && strings.TrimSpace(order.BuyerAccountID) != act {
+	buyer := strings.TrimSpace(order.BuyerAccountID)
+	orderAgent := strings.TrimSpace(order.AgentID)
+	if strings.HasPrefix(subject, "hum_") {
+		// Human mail token: the human is the buyer directly.
+		if buyer != subject {
+			return nil, apperror.NotFound("order not found")
+		}
+	} else if strings.HasPrefix(subject, "agt_") {
+		if orderAgent == "" || strings.HasPrefix(orderAgent, "hum_") {
+			// Owner-targeted order (no legacy Agent binding): only the acting
+			// human owner may see it.
+			act := strings.TrimSpace(actAccountID)
+			if act == "" || buyer != act {
+				return nil, apperror.NotFound("order not found")
+			}
+		} else {
+			// Legacy Agent-targeted order keeps the existing agent + act checks.
+			if orderAgent != subject {
+				return nil, apperror.NotFound("order not found")
+			}
+			if act := strings.TrimSpace(actAccountID); act != "" && buyer != act {
+				return nil, apperror.NotFound("order not found")
+			}
+		}
+	} else {
 		return nil, apperror.NotFound("order not found")
 	}
 	return &MailOrder{

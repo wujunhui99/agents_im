@@ -3,31 +3,28 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { I18nProvider, translate } from '../i18n';
 import { RouterProvider } from '../router';
-import { EMPTY_AGENT_COPY_KEY, EmptyAgentState } from './EmptyAgentState';
+import { EMPTY_MAILBOX_COPY_KEY, EmptyMailboxState } from './EmptyMailboxState';
 
-const EMPTY_AGENT_COPY = translate('zh-CN', EMPTY_AGENT_COPY_KEY);
+const EMPTY_MAILBOX_COPY = translate('zh-CN', EMPTY_MAILBOX_COPY_KEY);
 
 function renderEmpty(onRefresh = vi.fn(), refreshing = false) {
   return render(
     <I18nProvider initialLocale="zh-CN">
       <RouterProvider>
-        <EmptyAgentState onRefresh={onRefresh} refreshing={refreshing} />
+        <EmptyMailboxState onRefresh={onRefresh} refreshing={refreshing} />
       </RouterProvider>
     </I18nProvider>,
   );
 }
 
-describe('EmptyAgentState', () => {
-  it('mentions both MCP servers and links to the integrations page', () => {
+describe('EmptyMailboxState', () => {
+  it('describes the human mailbox state without requiring an Agent and links to claim', () => {
     renderEmpty();
 
-    const copy = screen.getByText(EMPTY_AGENT_COPY);
-    expect(copy).toHaveTextContent('Agents IM MCP');
-    expect(copy).toHaveTextContent('Agent Mail MCP');
-    expect(screen.getByRole('link', { name: /查看接入方式/ })).toHaveAttribute(
-      'href',
-      '/integrations',
-    );
+    const copy = screen.getByText(EMPTY_MAILBOX_COPY);
+    expect(copy).toHaveTextContent('无需创建或关联 Agent');
+    expect(screen.getByText('领取你的第一个邮箱')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '领取邮箱' })).toHaveAttribute('href', '/mailboxes');
   });
 
   it('keeps the refresh behavior', async () => {

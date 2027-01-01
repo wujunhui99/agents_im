@@ -14,7 +14,6 @@ import (
 
 	"github.com/wujunhui99/agents_im/pkg/ctxuser"
 	"github.com/wujunhui99/agents_im/pkg/response"
-	"github.com/wujunhui99/agents_im/service/auth/agentownersv1"
 	"github.com/wujunhui99/agents_im/service/auth/userclient"
 	"github.com/wujunhui99/agents_im/service/social/organizationsclient"
 	orgpb "github.com/wujunhui99/agents_im_protocol/org/v1"
@@ -29,8 +28,8 @@ import (
 const (
 	testHumanInternalID = "usr_human"
 	testHumanPublicID   = "hum_human"
-	testAgentPublicID   = "agt_agent"
 	testOrgPublicID     = "org_aaaaaaaaaaaaaaaaaaaaaa"
+	testAgentPublicID   = "agt_agent"
 	testMailboxToken    = "fake-mailbox-token"
 	testMailpayToken    = "fake-mailpay-token"
 )
@@ -65,6 +64,7 @@ type recordedCall struct {
 	path          string
 	query         url.Values
 	authorization string
+	ownerID       string
 	agentID       string
 	body          []byte
 }
@@ -82,6 +82,7 @@ func (f *fakeHTTPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		path:          r.URL.Path,
 		query:         r.URL.Query(),
 		authorization: r.Header.Get("Authorization"),
+		ownerID:       r.Header.Get("X-Mail-Owner-ID"),
 		agentID:       r.Header.Get("X-Agent-ID"),
 		body:          raw,
 	}
@@ -138,14 +139,6 @@ func (f *fakeUserRPC) Calls() []*userpb.GetUserByIDRequest {
 	return append([]*userpb.GetUserByIDRequest(nil), f.calls...)
 }
 
-type fakeAgentOwners struct {
-	agentownersv1.AgentOwnersClient
-	mu     sync.Mutex
-	agents []*agentownersv1.OwnedAgent
-	err    error
-	calls  []*agentownersv1.ListOwnedAgentsRequest
-}
-
 type fakeOrganizations struct {
 	organizationsclient.Organizations
 	mu    sync.Mutex
@@ -173,30 +166,6 @@ func (f *fakeOrganizations) Calls() []*orgpb.GetOrganizationRequest {
 	return append([]*orgpb.GetOrganizationRequest(nil), f.calls...)
 }
 
-func (f *fakeAgentOwners) ListOwnedAgents(_ context.Context, in *agentownersv1.ListOwnedAgentsRequest, _ ...grpc.CallOption) (*agentownersv1.ListOwnedAgentsResponse, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.calls = append(f.calls, in)
-	if f.err != nil {
-		return nil, f.err
-	}
-	return &agentownersv1.ListOwnedAgentsResponse{Agents: f.agents}, nil
-}
-
-func (f *fakeAgentOwners) Calls() []*agentownersv1.ListOwnedAgentsRequest {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]*agentownersv1.ListOwnedAgentsRequest(nil), f.calls...)
-}
-
-func testOwnedAgent() *agentownersv1.OwnedAgent {
-	return &agentownersv1.OwnedAgent{
-		AgentId:     testAgentPublicID,
-		DisplayName: "Alice Agent",
-		Email:       "alice@example.test",
-	}
-}
-
 type testEnv struct {
 	svc        *ServiceContext
 	mailbox    *fakeHTTPServer
@@ -204,7 +173,6 @@ type testEnv struct {
 	mailboxSrv *httptest.Server
 	mailpaySrv *httptest.Server
 	users      *fakeUserRPC
-	accounts   *fakeAgentOwners
 	orgs       *fakeOrganizations
 }
 
@@ -218,7 +186,6 @@ func newTestEnv(t *testing.T, mailboxHandler, mailpayHandler http.HandlerFunc) *
 	t.Cleanup(mailpaySrv.Close)
 
 	users := &fakeUserRPC{user: humanUser()}
-	accounts := &fakeAgentOwners{agents: []*agentownersv1.OwnedAgent{testOwnedAgent()}}
 	orgs := &fakeOrganizations{org: &orgpb.Organization{
 		OrgId:           "1",
 		PublicOrgId:     testOrgPublicID,
@@ -234,7 +201,7 @@ func newTestEnv(t *testing.T, mailboxHandler, mailpayHandler http.HandlerFunc) *
 		MailboxToken: testMailboxToken,
 		MailpayURL:   mailpaySrv.URL,
 		MailpayToken: testMailpayToken,
-	}, users, accounts, orgs)
+	}, users, orgs)
 	return &testEnv{
 		svc:        svc,
 		mailbox:    mailbox,
@@ -242,16 +209,14 @@ func newTestEnv(t *testing.T, mailboxHandler, mailpayHandler http.HandlerFunc) *
 		mailboxSrv: mailboxSrv,
 		mailpaySrv: mailpaySrv,
 		users:      users,
-		accounts:   accounts,
 		orgs:       orgs,
 	}
 }
 
-func newTestEnvWithConfig(t *testing.T, cfg Config) (*ServiceContext, *fakeUserRPC, *fakeAgentOwners) {
+func newTestEnvWithConfig(t *testing.T, cfg Config) (*ServiceContext, *fakeUserRPC) {
 	t.Helper()
 	users := &fakeUserRPC{user: humanUser()}
-	accounts := &fakeAgentOwners{agents: []*agentownersv1.OwnedAgent{testOwnedAgent()}}
-	return NewServiceContext(cfg, users, accounts, &fakeOrganizations{}), users, accounts
+	return NewServiceContext(cfg, users, &fakeOrganizations{}), users
 }
 
 func closedBaseURL(t *testing.T) string {
@@ -367,113 +332,17 @@ func requireError(t *testing.T, recorder *httptest.ResponseRecorder, wantStatus 
 }
 
 var (
-	varsAgent   = map[string]string{"agent_id": testAgentPublicID}
-	varsMailbox = map[string]string{
-		"agent_id":   testAgentPublicID,
-		"mailbox_id": "mbx_1",
-	}
-	varsMessage = map[string]string{
-		"agent_id":   testAgentPublicID,
-		"mailbox_id": "mbx_1",
-		"message_id": "msg_1",
-	}
-	varsOrder = map[string]string{"order_id": "mord_1"}
+	varsMailbox = map[string]string{"mailbox_id": "mbx_1"}
+	varsMessage = map[string]string{"mailbox_id": "mbx_1", "message_id": "msg_1"}
+	varsOrder   = map[string]string{"order_id": "mord_1"}
 )
 
-func TestAgentsListReturnsOwnedAgents(t *testing.T) {
-	env := newTestEnv(t, nil, nil)
-	recorder := perform(AgentsHandler(env.svc), humanRequest(http.MethodGet, "/mail/agents", "", nil))
-
-	envelope := requireOK(t, recorder)
-	var data struct {
-		Agents []agentSummary `json:"agents"`
-	}
-	if err := json.Unmarshal(envelope.Data, &data); err != nil {
-		t.Fatalf("decode data: %v", err)
-	}
-	if len(data.Agents) != 1 {
-		t.Fatalf("agents = %+v, want one owned agent", data.Agents)
-	}
-	got := data.Agents[0]
-	if got.AgentID != testAgentPublicID || got.Email != "alice@example.test" || got.DisplayName != "Alice Agent" || !got.IsPrimary {
-		t.Fatalf("agent = %+v", got)
-	}
-
-	userCalls := env.users.Calls()
-	if len(userCalls) != 1 || userCalls[0].GetUserId() != testHumanInternalID {
-		t.Fatalf("GetUserByID calls = %+v", userCalls)
-	}
-	ownerCalls := env.accounts.Calls()
-	if len(ownerCalls) != 1 {
-		t.Fatalf("ListOwnedAgents calls = %d, want 1", len(ownerCalls))
-	}
-	if ownerCalls[0].GetOwnerUserId() != testHumanPublicID {
-		t.Fatalf("ListOwnedAgents request = %+v", ownerCalls[0])
-	}
-}
-
-func TestAgentsListWithoutOwnedAgentReturnsEmptyArray(t *testing.T) {
-	env := newTestEnv(t, nil, nil)
-	env.accounts.agents = nil
-	recorder := perform(AgentsHandler(env.svc), humanRequest(http.MethodGet, "/mail/agents", "", nil))
-
-	envelope := requireOK(t, recorder)
-	if !strings.Contains(string(envelope.Data), `"agents":[]`) {
-		t.Fatalf("data must contain an empty agents array, got %s", string(envelope.Data))
-	}
-	var data struct {
-		Agents []agentSummary `json:"agents"`
-	}
-	if err := json.Unmarshal(envelope.Data, &data); err != nil {
-		t.Fatalf("decode data: %v", err)
-	}
-	if data.Agents == nil || len(data.Agents) != 0 {
-		t.Fatalf("agents = %#v, want non-nil empty", data.Agents)
-	}
-}
-
-func TestAgentsListDoesNotFallBackToHumanEmail(t *testing.T) {
-	env := newTestEnv(t, nil, nil)
-	env.accounts.agents = []*agentownersv1.OwnedAgent{{
-		AgentId:     testAgentPublicID,
-		DisplayName: "Email-less Agent",
-	}}
-	recorder := perform(AgentsHandler(env.svc), humanRequest(http.MethodGet, "/mail/agents", "", nil))
-
-	envelope := requireOK(t, recorder)
-	var data struct {
-		Agents []agentSummary `json:"agents"`
-	}
-	if err := json.Unmarshal(envelope.Data, &data); err != nil {
-		t.Fatalf("decode data: %v", err)
-	}
-	if len(data.Agents) != 1 {
-		t.Fatalf("agents = %+v, want one owned agent", data.Agents)
-	}
-	if data.Agents[0].Email != "" {
-		t.Fatalf("email = %q, want empty without fallback to the human email", data.Agents[0].Email)
-	}
-}
-
-func TestAgentsListRejectsAgentTokensAndNonHumanAccounts(t *testing.T) {
-	env := newTestEnv(t, nil, nil)
-	recorder := perform(AgentsHandler(env.svc), agentTokenRequest(http.MethodGet, "/mail/agents", "", nil))
-	requireError(t, recorder, http.StatusForbidden, "FORBIDDEN")
-	if len(env.users.Calls()) != 0 {
-		t.Fatalf("agent token must be rejected before identity RPC")
-	}
-
-	env = newTestEnv(t, nil, nil)
-	env.users.user = agentUser()
-	recorder = perform(AgentsHandler(env.svc), humanRequest(http.MethodGet, "/mail/agents", "", nil))
-	requireError(t, recorder, http.StatusForbidden, "FORBIDDEN")
-}
-
-func TestAgentSummaryProxiesVerifiedAgent(t *testing.T) {
+func TestSummaryProxiesVerifiedHumanOwner(t *testing.T) {
 	env := newTestEnv(t, jsonHandler(http.StatusOK, `{"mailboxes":[{"id":"mbx_1","address":"alice@agtim.io"}],"quota":{"available_quantity":1}}`), nil)
-	req := humanRequest(http.MethodGet, "/mail/agents/"+testAgentPublicID+"/summary", "", varsAgent)
+	req := humanRequest(http.MethodGet, "/mail/summary", "", nil)
+	req.Header.Set("X-Mail-Owner-ID", "hum_client_override")
 	req.Header.Set("X-Agent-ID", "agt_client_override")
-	recorder := perform(AgentSummaryHandler(env.svc), req)
+	recorder := perform(SummaryHandler(env.svc), req)
 
 	envelope := requireOK(t, recorder)
 	if !strings.Contains(string(envelope.Data), `"address":"alice@agtim.io"`) ||
@@ -487,22 +356,50 @@ func TestAgentSummaryProxiesVerifiedAgent(t *testing.T) {
 	if call.authorization != "Bearer "+testMailboxToken {
 		t.Fatalf("mailbox Authorization = %q", call.authorization)
 	}
-	if call.agentID != testAgentPublicID {
-		t.Fatalf("mailbox X-Agent-ID = %q, want server-verified %q", call.agentID, testAgentPublicID)
+	if call.ownerID != testHumanPublicID {
+		t.Fatalf("mailbox X-Mail-Owner-ID = %q, want server-derived %q", call.ownerID, testHumanPublicID)
+	}
+	if call.agentID != "" {
+		t.Fatalf("mailbox call must not send X-Agent-ID, got %q", call.agentID)
+	}
+	userCalls := env.users.Calls()
+	if len(userCalls) != 1 || userCalls[0].GetUserId() != testHumanInternalID {
+		t.Fatalf("GetUserByID calls = %+v", userCalls)
 	}
 }
 
-func TestAgentEndpointRejectsForeignAgent(t *testing.T) {
-	env := newTestEnv(t, jsonHandler(http.StatusOK, `{"mailboxes":[],"quota":{}}`), nil)
-	recorder := perform(AgentSummaryHandler(env.svc), humanRequest(
-		http.MethodGet,
-		"/mail/agents/agt_other/summary",
-		"",
-		map[string]string{"agent_id": "agt_other"},
-	))
-	requireError(t, recorder, http.StatusNotFound, "NOT_FOUND")
+func TestSummaryRejectsAgentTokensAndNonHumanAccounts(t *testing.T) {
+	env := newTestEnv(t, nil, nil)
+	recorder := perform(SummaryHandler(env.svc), agentTokenRequest(http.MethodGet, "/mail/summary", "", nil))
+	requireError(t, recorder, http.StatusForbidden, "FORBIDDEN")
+	if len(env.users.Calls()) != 0 {
+		t.Fatalf("agent token must be rejected before identity RPC")
+	}
+
+	env = newTestEnv(t, nil, nil)
+	env.users.user = agentUser()
+	recorder = perform(SummaryHandler(env.svc), humanRequest(http.MethodGet, "/mail/summary", "", nil))
+	requireError(t, recorder, http.StatusForbidden, "FORBIDDEN")
 	if len(env.mailbox.Calls()) != 0 {
-		t.Fatalf("foreign agent must not reach mailbox")
+		t.Fatalf("non-human account must not reach mailbox")
+	}
+}
+
+func TestSummaryRequiresHumanPublicID(t *testing.T) {
+	env := newTestEnv(t, jsonHandler(http.StatusOK, `{"mailboxes":[],"quota":{}}`), nil)
+	req := requestWithClaims(
+		http.MethodGet,
+		"/mail/summary",
+		"",
+		nil,
+		testHumanInternalID,
+		"",
+		ctxuser.AccountTypeHuman,
+	)
+	recorder := perform(SummaryHandler(env.svc), req)
+	requireError(t, recorder, http.StatusForbidden, "FORBIDDEN")
+	if len(env.mailbox.Calls()) != 0 {
+		t.Fatalf("human without a public id must not reach mailbox")
 	}
 }
 
@@ -520,7 +417,8 @@ func TestClaimMailboxProxiesPrefixAndDomain(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			env := newTestEnv(t, jsonHandler(http.StatusOK, responseBody), nil)
-			req := humanRequest(http.MethodPost, "/mail/agents/"+testAgentPublicID+"/mailboxes", tc.body, varsAgent)
+			req := humanRequest(http.MethodPost, "/mail/mailboxes", tc.body, nil)
+			req.Header.Set("X-Mail-Owner-ID", "hum_client_override")
 			req.Header.Set("X-Agent-ID", "agt_client_override")
 			recorder := perform(ClaimMailboxHandler(env.svc), req)
 
@@ -532,8 +430,11 @@ func TestClaimMailboxProxiesPrefixAndDomain(t *testing.T) {
 			if call.method != http.MethodPost || call.path != "/internal/mailboxes/claim" {
 				t.Fatalf("mailbox call = %s %s", call.method, call.path)
 			}
-			if call.authorization != "Bearer "+testMailboxToken || call.agentID != testAgentPublicID {
-				t.Fatalf("mailbox auth/agent = %q/%q", call.authorization, call.agentID)
+			if call.authorization != "Bearer "+testMailboxToken || call.ownerID != testHumanPublicID {
+				t.Fatalf("mailbox auth/owner = %q/%q", call.authorization, call.ownerID)
+			}
+			if call.agentID != "" {
+				t.Fatalf("claim must not send X-Agent-ID, got %q", call.agentID)
 			}
 			var forwarded map[string]any
 			if err := json.Unmarshal(call.body, &forwarded); err != nil {
@@ -547,6 +448,24 @@ func TestClaimMailboxProxiesPrefixAndDomain(t *testing.T) {
 			}
 			if _, present := forwarded["domain"]; tc.wantDomain == "" && present {
 				t.Fatalf("empty domain must be omitted, got %v", forwarded)
+			}
+		})
+	}
+}
+
+func TestClaimMailboxRejectsClientSuppliedIdentityOrQuota(t *testing.T) {
+	cases := []string{
+		`{"prefix":"alice","agent_id":"agt_attacker"}`,
+		`{"prefix":"alice","owner_account_id":"hum_attacker"}`,
+		`{"prefix":"alice","quota":99}`,
+	}
+	for _, body := range cases {
+		t.Run(body, func(t *testing.T) {
+			env := newTestEnv(t, jsonHandler(http.StatusOK, `{}`), nil)
+			recorder := perform(ClaimMailboxHandler(env.svc), humanRequest(http.MethodPost, "/mail/mailboxes", body, nil))
+			requireError(t, recorder, http.StatusBadRequest, "INVALID_ARGUMENT")
+			if len(env.mailbox.Calls()) != 0 {
+				t.Fatalf("invalid claim body must not reach mailbox")
 			}
 		})
 	}
@@ -599,9 +518,9 @@ func TestClaimMailboxPreservesDomainConflictErrors(t *testing.T) {
 			env := newTestEnv(t, jsonHandler(tc.status, tc.body), nil)
 			recorder := perform(ClaimMailboxHandler(env.svc), humanRequest(
 				http.MethodPost,
-				"/mail/agents/"+testAgentPublicID+"/mailboxes",
+				"/mail/mailboxes",
 				`{"prefix":"alice"}`,
-				varsAgent,
+				nil,
 			))
 			envelope := requireError(t, recorder, tc.status, tc.wantCode)
 			if envelope.Message != tc.wantMessage || envelope.Field != tc.wantField {
@@ -619,9 +538,9 @@ func TestMailboxInternalAuthFailureIsServiceUnavailable(t *testing.T) {
 		`{"error":{"code":"UNAUTHENTICATED","message":"invalid internal token `+testMailboxToken+`"}}`), nil)
 	recorder := perform(ClaimMailboxHandler(env.svc), humanRequest(
 		http.MethodPost,
-		"/mail/agents/"+testAgentPublicID+"/mailboxes",
+		"/mail/mailboxes",
 		`{"prefix":"alice"}`,
-		varsAgent,
+		nil,
 	))
 	envelope := requireError(t, recorder, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
 	if envelope.Message != "mailbox service is unavailable" || envelope.Field != "" {
@@ -637,9 +556,9 @@ func TestClaimMailboxRejectsOversizedBody(t *testing.T) {
 	body := `{"prefix":"` + strings.Repeat("a", maxRequestBodyBytes+1024) + `"}`
 	recorder := perform(ClaimMailboxHandler(env.svc), humanRequest(
 		http.MethodPost,
-		"/mail/agents/"+testAgentPublicID+"/mailboxes",
+		"/mail/mailboxes",
 		body,
-		varsAgent,
+		nil,
 	))
 	envelope := requireError(t, recorder, http.StatusBadRequest, "INVALID_ARGUMENT")
 	if envelope.Message != "request body is too large" {
@@ -650,10 +569,11 @@ func TestClaimMailboxRejectsOversizedBody(t *testing.T) {
 	}
 }
 
-func TestMailDomainsProxiesVerifiedAgent(t *testing.T) {
+func TestMailDomainsProxiesHumanOwner(t *testing.T) {
 	env := newTestEnv(t, jsonHandler(http.StatusOK,
 		`{"domains":["agtim.io","agenticim.xyz","agtrsi.xyz","agtsi.xyz"],"default_domain":"agtim.io"}`), nil)
-	req := humanRequest(http.MethodGet, "/mail/agents/"+testAgentPublicID+"/domains", "", varsAgent)
+	req := humanRequest(http.MethodGet, "/mail/domains", "", nil)
+	req.Header.Set("X-Mail-Owner-ID", "hum_client_override")
 	req.Header.Set("X-Agent-ID", "agt_client_override")
 	recorder := perform(DomainsHandler(env.svc), req)
 
@@ -667,22 +587,11 @@ func TestMailDomainsProxiesVerifiedAgent(t *testing.T) {
 	if call.method != http.MethodGet || call.path != "/internal/domains" {
 		t.Fatalf("mailbox call = %s %s", call.method, call.path)
 	}
-	if call.authorization != "Bearer "+testMailboxToken || call.agentID != testAgentPublicID {
-		t.Fatalf("mailbox auth/agent = %q/%q", call.authorization, call.agentID)
+	if call.authorization != "Bearer "+testMailboxToken || call.ownerID != testHumanPublicID {
+		t.Fatalf("mailbox auth/owner = %q/%q", call.authorization, call.ownerID)
 	}
-}
-
-func TestMailDomainsRejectsForeignAgent(t *testing.T) {
-	env := newTestEnv(t, jsonHandler(http.StatusOK, `{"domains":[]}`), nil)
-	recorder := perform(DomainsHandler(env.svc), humanRequest(
-		http.MethodGet,
-		"/mail/agents/agt_other/domains",
-		"",
-		map[string]string{"agent_id": "agt_other"},
-	))
-	requireError(t, recorder, http.StatusNotFound, "NOT_FOUND")
-	if len(env.mailbox.Calls()) != 0 {
-		t.Fatalf("foreign agent must not reach mailbox")
+	if call.agentID != "" {
+		t.Fatalf("domains must not send X-Agent-ID, got %q", call.agentID)
 	}
 }
 
@@ -691,10 +600,11 @@ func TestInboxProxiesQueryAndMessages(t *testing.T) {
 		`{"messages":[{"id":"msg_1","subject":"Hello","is_read":false}],"next_cursor":"next_page"}`), nil)
 	req := humanRequest(
 		http.MethodGet,
-		"/mail/agents/"+testAgentPublicID+"/mailboxes/mbx_1/messages?limit=5&cursor=abc&unread_only=true",
+		"/mail/mailboxes/mbx_1/messages?limit=5&cursor=abc&unread_only=true",
 		"",
 		varsMailbox,
 	)
+	req.Header.Set("X-Mail-Owner-ID", "hum_client_override")
 	req.Header.Set("X-Agent-ID", "agt_client_override")
 	recorder := perform(ListMessagesHandler(env.svc), req)
 
@@ -707,8 +617,11 @@ func TestInboxProxiesQueryAndMessages(t *testing.T) {
 	if call.method != http.MethodGet || call.path != "/internal/inbox" {
 		t.Fatalf("mailbox call = %s %s", call.method, call.path)
 	}
-	if call.authorization != "Bearer "+testMailboxToken || call.agentID != testAgentPublicID {
-		t.Fatalf("mailbox auth/agent = %q/%q", call.authorization, call.agentID)
+	if call.authorization != "Bearer "+testMailboxToken || call.ownerID != testHumanPublicID {
+		t.Fatalf("mailbox auth/owner = %q/%q", call.authorization, call.ownerID)
+	}
+	if call.agentID != "" {
+		t.Fatalf("inbox must not send X-Agent-ID, got %q", call.agentID)
 	}
 	if got := call.query.Get("mailbox_id"); got != "mbx_1" {
 		t.Fatalf("mailbox_id = %q, want mbx_1", got)
@@ -725,8 +638,8 @@ func TestInboxDefaultLimitAndBoundary(t *testing.T) {
 		wantLimit  string
 		wantUnread string
 	}{
-		{name: "default limit", target: "/mail/agents/" + testAgentPublicID + "/mailboxes/mbx_1/messages", wantLimit: "20", wantUnread: "false"},
-		{name: "max limit", target: "/mail/agents/" + testAgentPublicID + "/mailboxes/mbx_1/messages?limit=50&unread_only=1", wantLimit: "50", wantUnread: "true"},
+		{name: "default limit", target: "/mail/mailboxes/mbx_1/messages", wantLimit: "20", wantUnread: "false"},
+		{name: "max limit", target: "/mail/mailboxes/mbx_1/messages?limit=50&unread_only=1", wantLimit: "50", wantUnread: "true"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -751,7 +664,7 @@ func TestInboxRejectsInvalidQuery(t *testing.T) {
 			env := newTestEnv(t, nil, nil)
 			recorder := perform(ListMessagesHandler(env.svc), humanRequest(
 				http.MethodGet,
-				"/mail/agents/"+testAgentPublicID+"/mailboxes/mbx_1/messages?"+rawQuery,
+				"/mail/mailboxes/mbx_1/messages?"+rawQuery,
 				"",
 				varsMailbox,
 			))
@@ -763,12 +676,29 @@ func TestInboxRejectsInvalidQuery(t *testing.T) {
 	}
 }
 
+func TestInboxRequiresMailboxID(t *testing.T) {
+	env := newTestEnv(t, jsonHandler(http.StatusOK, `{"messages":[]}`), nil)
+	recorder := perform(ListMessagesHandler(env.svc), humanRequest(
+		http.MethodGet,
+		"/mail/mailboxes//messages",
+		"",
+		map[string]string{"mailbox_id": "  "},
+	))
+	envelope := requireError(t, recorder, http.StatusBadRequest, "INVALID_ARGUMENT")
+	if !strings.Contains(envelope.Message, "mailbox_id") {
+		t.Fatalf("message = %q, want it to mention mailbox_id", envelope.Message)
+	}
+	if len(env.mailbox.Calls()) != 0 {
+		t.Fatalf("missing mailbox id must not reach mailbox")
+	}
+}
+
 func TestInboxPreservesMailboxNotFound(t *testing.T) {
 	env := newTestEnv(t, jsonHandler(http.StatusNotFound,
 		`{"error":{"code":"NOT_FOUND","message":"mailbox not found"}}`), nil)
 	recorder := perform(ListMessagesHandler(env.svc), humanRequest(
 		http.MethodGet,
-		"/mail/agents/"+testAgentPublicID+"/mailboxes/mbx_1/messages",
+		"/mail/mailboxes/mbx_1/messages",
 		"",
 		varsMailbox,
 	))
@@ -781,12 +711,15 @@ func TestInboxPreservesMailboxNotFound(t *testing.T) {
 func TestGetMessageProxiesMailboxIDAndReturnsMessage(t *testing.T) {
 	env := newTestEnv(t, jsonHandler(http.StatusOK,
 		`{"message":{"id":"msg_1","subject":"Hello","text_body":"body","is_read":true}}`), nil)
-	recorder := perform(GetMessageHandler(env.svc), humanRequest(
+	req := humanRequest(
 		http.MethodGet,
-		"/mail/agents/"+testAgentPublicID+"/mailboxes/mbx_1/messages/msg_1",
+		"/mail/mailboxes/mbx_1/messages/msg_1",
 		"",
 		varsMessage,
-	))
+	)
+	req.Header.Set("X-Mail-Owner-ID", "hum_client_override")
+	req.Header.Set("X-Agent-ID", "agt_client_override")
+	recorder := perform(GetMessageHandler(env.svc), req)
 
 	envelope := requireOK(t, recorder)
 	if !strings.Contains(string(envelope.Data), `"subject":"Hello"`) {
@@ -799,8 +732,11 @@ func TestGetMessageProxiesMailboxIDAndReturnsMessage(t *testing.T) {
 	if got := call.query.Get("mailbox_id"); got != "mbx_1" {
 		t.Fatalf("mailbox_id = %q, want mbx_1", got)
 	}
-	if call.authorization != "Bearer "+testMailboxToken || call.agentID != testAgentPublicID {
-		t.Fatalf("mailbox auth/agent = %q/%q", call.authorization, call.agentID)
+	if call.authorization != "Bearer "+testMailboxToken || call.ownerID != testHumanPublicID {
+		t.Fatalf("mailbox auth/owner = %q/%q", call.authorization, call.ownerID)
+	}
+	if call.agentID != "" {
+		t.Fatalf("message read must not send X-Agent-ID, got %q", call.agentID)
 	}
 }
 
@@ -809,7 +745,7 @@ func TestGetMessageUnknownStaysNotFound(t *testing.T) {
 		`{"error":{"code":"NOT_FOUND","message":"message not found"}}`), nil)
 	recorder := perform(GetMessageHandler(env.svc), humanRequest(
 		http.MethodGet,
-		"/mail/agents/"+testAgentPublicID+"/mailboxes/mbx_1/messages/msg_1",
+		"/mail/mailboxes/mbx_1/messages/msg_1",
 		"",
 		varsMessage,
 	))
@@ -851,8 +787,8 @@ func TestPlansIsPublicAndStripsUnknownCatalogFields(t *testing.T) {
 	if call.method != http.MethodGet || call.path != "/internal/mailpay/catalog" {
 		t.Fatalf("mailpay call = %s %s", call.method, call.path)
 	}
-	if call.authorization != "Bearer "+testMailpayToken || call.agentID != "" {
-		t.Fatalf("mailpay auth/agent = %q/%q", call.authorization, call.agentID)
+	if call.authorization != "Bearer "+testMailpayToken || call.ownerID != "" || call.agentID != "" {
+		t.Fatalf("mailpay auth/headers = %q owner:%q agent:%q", call.authorization, call.ownerID, call.agentID)
 	}
 	if len(env.users.Calls()) != 0 {
 		t.Fatalf("public plans must not call identity RPC")
@@ -861,7 +797,7 @@ func TestPlansIsPublicAndStripsUnknownCatalogFields(t *testing.T) {
 
 func TestPlansUnavailableReturns503(t *testing.T) {
 	t.Run("mailpay unreachable", func(t *testing.T) {
-		svc, _, _ := newTestEnvWithConfig(t, Config{
+		svc, _ := newTestEnvWithConfig(t, Config{
 			MailboxURL:   "http://127.0.0.1:1",
 			MailboxToken: testMailboxToken,
 			MailpayURL:   closedBaseURL(t),
@@ -878,7 +814,7 @@ func TestPlansUnavailableReturns503(t *testing.T) {
 	})
 
 	t.Run("mailpay not configured", func(t *testing.T) {
-		svc, _, _ := newTestEnvWithConfig(t, Config{
+		svc, _ := newTestEnvWithConfig(t, Config{
 			MailboxURL:   "http://127.0.0.1:1",
 			MailboxToken: testMailboxToken,
 			MailpayURL:   "http://127.0.0.1:1",
@@ -892,11 +828,11 @@ func TestPlansUnavailableReturns503(t *testing.T) {
 	})
 }
 
-func TestCreateOrderBindsBuyerFromSession(t *testing.T) {
+func TestCreateOrderBindsBuyerAndOwnerFromSession(t *testing.T) {
 	env := newTestEnv(t, nil, jsonHandler(http.StatusOK, `{"order":{
 		"id":"mord_1",
 		"buyer_account_id":"`+testHumanPublicID+`",
-		"agent_id":"`+testAgentPublicID+`",
+		"owner_account_id":"`+testHumanPublicID+`",
 		"quantity":20,
 		"unit_price_usd":"0.20",
 		"amount_usd":"4.00",
@@ -912,9 +848,9 @@ func TestCreateOrderBindsBuyerFromSession(t *testing.T) {
 	}}`))
 	recorder := perform(CreateOrderHandler(env.svc), humanRequest(
 		http.MethodPost,
-		"/mail/agents/"+testAgentPublicID+"/orders",
+		"/mail/orders",
 		`{"quantity":20,"provider":"waffo"}`,
-		varsAgent,
+		nil,
 	))
 
 	envelope := requireOK(t, recorder)
@@ -925,6 +861,7 @@ func TestCreateOrderBindsBuyerFromSession(t *testing.T) {
 		t.Fatalf("decode data: %v", err)
 	}
 	if data.Order == nil || data.Order.ID != "mord_1" || data.Order.BuyerAccountID != testHumanPublicID ||
+		data.Order.OwnerAccountID != testHumanPublicID ||
 		data.Order.AmountUSD != "4.00" || data.Order.Status != "pending" {
 		t.Fatalf("order = %+v", data.Order)
 	}
@@ -939,8 +876,8 @@ func TestCreateOrderBindsBuyerFromSession(t *testing.T) {
 	if call.method != http.MethodPost || call.path != "/internal/mailpay/orders" {
 		t.Fatalf("mailpay call = %s %s", call.method, call.path)
 	}
-	if call.authorization != "Bearer "+testMailpayToken || call.agentID != "" {
-		t.Fatalf("mailpay auth/agent = %q/%q", call.authorization, call.agentID)
+	if call.authorization != "Bearer "+testMailpayToken || call.ownerID != "" || call.agentID != "" {
+		t.Fatalf("mailpay auth/headers = %q owner:%q agent:%q", call.authorization, call.ownerID, call.agentID)
 	}
 	var forwarded map[string]any
 	if err := json.Unmarshal(call.body, &forwarded); err != nil {
@@ -949,20 +886,25 @@ func TestCreateOrderBindsBuyerFromSession(t *testing.T) {
 	if len(forwarded) != 5 ||
 		forwarded["buyer_account_id"] != testHumanPublicID ||
 		forwarded["buyer_email"] != "alice@example.test" ||
-		forwarded["agent_id"] != testAgentPublicID ||
+		forwarded["owner_account_id"] != testHumanPublicID ||
 		forwarded["quantity"] != float64(20) ||
 		forwarded["provider"] != "waffo" {
 		t.Fatalf("forwarded order body = %v", forwarded)
+	}
+	if _, present := forwarded["agent_id"]; present {
+		t.Fatalf("order must not send legacy agent_id: %v", forwarded)
 	}
 	if _, present := forwarded["unit_price_usd"]; present {
 		t.Fatalf("client/order price must never be forwarded from the browser: %v", forwarded)
 	}
 }
 
-func TestCreateOrderRejectsClientSuppliedBuyerAndPrice(t *testing.T) {
+func TestCreateOrderRejectsClientSuppliedBuyerOwnerAndPrice(t *testing.T) {
 	cases := []string{
 		`{"quantity":20,"provider":"waffo","buyer_account_id":"hum_attacker"}`,
 		`{"quantity":20,"provider":"waffo","buyer_email":"attacker@example.test"}`,
+		`{"quantity":20,"provider":"waffo","owner_account_id":"hum_attacker"}`,
+		`{"quantity":20,"provider":"waffo","agent_id":"agt_attacker"}`,
 		`{"quantity":20,"provider":"waffo","unit_price_usd":"0.00"}`,
 		`{"quantity":20,"provider":"waffo","amount_usd":"0.00"}`,
 	}
@@ -971,9 +913,9 @@ func TestCreateOrderRejectsClientSuppliedBuyerAndPrice(t *testing.T) {
 			env := newTestEnv(t, nil, nil)
 			recorder := perform(CreateOrderHandler(env.svc), humanRequest(
 				http.MethodPost,
-				"/mail/agents/"+testAgentPublicID+"/orders",
+				"/mail/orders",
 				body,
-				varsAgent,
+				nil,
 			))
 			requireError(t, recorder, http.StatusBadRequest, "INVALID_ARGUMENT")
 			if len(env.mailpay.Calls()) != 0 {
@@ -983,28 +925,14 @@ func TestCreateOrderRejectsClientSuppliedBuyerAndPrice(t *testing.T) {
 	}
 }
 
-func TestCreateOrderRejectsForeignAgent(t *testing.T) {
-	env := newTestEnv(t, nil, nil)
-	recorder := perform(CreateOrderHandler(env.svc), humanRequest(
-		http.MethodPost,
-		"/mail/agents/agt_other/orders",
-		`{"quantity":20,"provider":"waffo"}`,
-		map[string]string{"agent_id": "agt_other"},
-	))
-	requireError(t, recorder, http.StatusNotFound, "NOT_FOUND")
-	if len(env.mailpay.Calls()) != 0 {
-		t.Fatalf("foreign agent order must not reach mailpay")
-	}
-}
-
 func TestCreateOrderRequiresHumanWithPublicID(t *testing.T) {
 	t.Run("agent token", func(t *testing.T) {
 		env := newTestEnv(t, nil, nil)
 		recorder := perform(CreateOrderHandler(env.svc), agentTokenRequest(
 			http.MethodPost,
-			"/mail/agents/"+testAgentPublicID+"/orders",
+			"/mail/orders",
 			`{"quantity":20,"provider":"waffo"}`,
-			varsAgent,
+			nil,
 		))
 		requireError(t, recorder, http.StatusForbidden, "FORBIDDEN")
 		if len(env.mailpay.Calls()) != 0 {
@@ -1016,9 +944,9 @@ func TestCreateOrderRequiresHumanWithPublicID(t *testing.T) {
 		env := newTestEnv(t, nil, nil)
 		req := requestWithClaims(
 			http.MethodPost,
-			"/mail/agents/"+testAgentPublicID+"/orders",
+			"/mail/orders",
 			`{"quantity":20,"provider":"waffo"}`,
-			varsAgent,
+			nil,
 			testHumanInternalID,
 			"",
 			ctxuser.AccountTypeHuman,
@@ -1034,7 +962,7 @@ func TestCreateOrderRequiresHumanWithPublicID(t *testing.T) {
 func TestGetOrderChecksBuyer(t *testing.T) {
 	t.Run("own order", func(t *testing.T) {
 		env := newTestEnv(t, nil, jsonHandler(http.StatusOK,
-			`{"order":{"id":"mord_1","buyer_account_id":"`+testHumanPublicID+`","agent_id":"`+testAgentPublicID+`","status":"granted"}}`))
+			`{"order":{"id":"mord_1","buyer_account_id":"`+testHumanPublicID+`","owner_account_id":"`+testHumanPublicID+`","status":"granted"}}`))
 		recorder := perform(GetOrderHandler(env.svc), humanRequest(
 			http.MethodGet,
 			"/mail/orders/mord_1",
@@ -1043,6 +971,7 @@ func TestGetOrderChecksBuyer(t *testing.T) {
 		))
 		envelope := requireOK(t, recorder)
 		if !strings.Contains(string(envelope.Data), `"id":"mord_1"`) ||
+			!strings.Contains(string(envelope.Data), `"owner_account_id":"`+testHumanPublicID+`"`) ||
 			!strings.Contains(string(envelope.Data), `"status":"granted"`) {
 			t.Fatalf("order data = %s", string(envelope.Data))
 		}
@@ -1057,7 +986,7 @@ func TestGetOrderChecksBuyer(t *testing.T) {
 
 	t.Run("other human's order", func(t *testing.T) {
 		env := newTestEnv(t, nil, jsonHandler(http.StatusOK,
-			`{"order":{"id":"mord_1","buyer_account_id":"hum_other","agent_id":"agt_other","status":"granted"}}`))
+			`{"order":{"id":"mord_1","buyer_account_id":"hum_other","owner_account_id":"hum_other","status":"granted"}}`))
 		recorder := perform(GetOrderHandler(env.svc), humanRequest(
 			http.MethodGet,
 			"/mail/orders/mord_1",
@@ -1068,7 +997,7 @@ func TestGetOrderChecksBuyer(t *testing.T) {
 		if envelope.Message != "order not found" {
 			t.Fatalf("message = %q", envelope.Message)
 		}
-		if strings.Contains(recorder.Body.String(), "hum_other") || strings.Contains(recorder.Body.String(), "agt_other") {
+		if strings.Contains(recorder.Body.String(), "hum_other") {
 			t.Fatalf("mismatched order must not leak: %s", recorder.Body.String())
 		}
 	})
@@ -1099,12 +1028,12 @@ func TestProtectedMailHandlersRequireLogin(t *testing.T) {
 		body    string
 		vars    map[string]string
 	}{
-		{name: "agents list", handler: AgentsHandler(env.svc), method: http.MethodGet, target: "/mail/agents"},
-		{name: "agent summary", handler: AgentSummaryHandler(env.svc), method: http.MethodGet, target: "/mail/agents/" + testAgentPublicID + "/summary", vars: varsAgent},
-		{name: "claim mailbox", handler: ClaimMailboxHandler(env.svc), method: http.MethodPost, target: "/mail/agents/" + testAgentPublicID + "/mailboxes", body: `{"prefix":"alice"}`, vars: varsAgent},
-		{name: "list messages", handler: ListMessagesHandler(env.svc), method: http.MethodGet, target: "/mail/agents/" + testAgentPublicID + "/mailboxes/mbx_1/messages", vars: varsMailbox},
-		{name: "get message", handler: GetMessageHandler(env.svc), method: http.MethodGet, target: "/mail/agents/" + testAgentPublicID + "/mailboxes/mbx_1/messages/msg_1", vars: varsMessage},
-		{name: "create order", handler: CreateOrderHandler(env.svc), method: http.MethodPost, target: "/mail/agents/" + testAgentPublicID + "/orders", body: `{"quantity":20,"provider":"waffo"}`, vars: varsAgent},
+		{name: "summary", handler: SummaryHandler(env.svc), method: http.MethodGet, target: "/mail/summary"},
+		{name: "claim mailbox", handler: ClaimMailboxHandler(env.svc), method: http.MethodPost, target: "/mail/mailboxes", body: `{"prefix":"alice"}`},
+		{name: "list domains", handler: DomainsHandler(env.svc), method: http.MethodGet, target: "/mail/domains"},
+		{name: "list messages", handler: ListMessagesHandler(env.svc), method: http.MethodGet, target: "/mail/mailboxes/mbx_1/messages", vars: varsMailbox},
+		{name: "get message", handler: GetMessageHandler(env.svc), method: http.MethodGet, target: "/mail/mailboxes/mbx_1/messages/msg_1", vars: varsMessage},
+		{name: "create order", handler: CreateOrderHandler(env.svc), method: http.MethodPost, target: "/mail/orders", body: `{"quantity":20,"provider":"waffo"}`},
 		{name: "get order", handler: GetOrderHandler(env.svc), method: http.MethodGet, target: "/mail/orders/mord_1", vars: varsOrder},
 	}
 	for _, tc := range cases {
@@ -1113,7 +1042,7 @@ func TestProtectedMailHandlersRequireLogin(t *testing.T) {
 			requireError(t, recorder, http.StatusUnauthorized, "UNAUTHENTICATED")
 		})
 	}
-	if len(env.users.Calls()) != 0 || len(env.accounts.Calls()) != 0 {
+	if len(env.users.Calls()) != 0 {
 		t.Fatalf("unauthenticated requests must not call identity RPC")
 	}
 	if len(env.mailbox.Calls()) != 0 || len(env.mailpay.Calls()) != 0 {
@@ -1123,17 +1052,17 @@ func TestProtectedMailHandlersRequireLogin(t *testing.T) {
 
 func TestMailBackendsUnavailableReturn503(t *testing.T) {
 	t.Run("mailbox unreachable", func(t *testing.T) {
-		svc, _, _ := newTestEnvWithConfig(t, Config{
+		svc, _ := newTestEnvWithConfig(t, Config{
 			MailboxURL:   closedBaseURL(t),
 			MailboxToken: testMailboxToken,
 			MailpayURL:   "http://127.0.0.1:1",
 			MailpayToken: testMailpayToken,
 		})
-		recorder := perform(AgentSummaryHandler(svc), humanRequest(
+		recorder := perform(SummaryHandler(svc), humanRequest(
 			http.MethodGet,
-			"/mail/agents/"+testAgentPublicID+"/summary",
+			"/mail/summary",
 			"",
-			varsAgent,
+			nil,
 		))
 		envelope := requireError(t, recorder, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
 		if envelope.Message != "mailbox service is unavailable" {
@@ -1145,7 +1074,7 @@ func TestMailBackendsUnavailableReturn503(t *testing.T) {
 	})
 
 	t.Run("mailpay unreachable for order creation", func(t *testing.T) {
-		svc, _, _ := newTestEnvWithConfig(t, Config{
+		svc, _ := newTestEnvWithConfig(t, Config{
 			MailboxURL:   "http://127.0.0.1:1",
 			MailboxToken: testMailboxToken,
 			MailpayURL:   closedBaseURL(t),
@@ -1153,9 +1082,9 @@ func TestMailBackendsUnavailableReturn503(t *testing.T) {
 		})
 		recorder := perform(CreateOrderHandler(svc), humanRequest(
 			http.MethodPost,
-			"/mail/agents/"+testAgentPublicID+"/orders",
+			"/mail/orders",
 			`{"quantity":20,"provider":"waffo"}`,
-			varsAgent,
+			nil,
 		))
 		envelope := requireError(t, recorder, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
 		if envelope.Message != "mailpay is unavailable" {
@@ -1164,7 +1093,7 @@ func TestMailBackendsUnavailableReturn503(t *testing.T) {
 	})
 
 	t.Run("mailpay unreachable for order lookup", func(t *testing.T) {
-		svc, _, _ := newTestEnvWithConfig(t, Config{
+		svc, _ := newTestEnvWithConfig(t, Config{
 			MailboxURL:   "http://127.0.0.1:1",
 			MailboxToken: testMailboxToken,
 			MailpayURL:   closedBaseURL(t),
@@ -1186,6 +1115,6 @@ func TestMailBackendsUnavailableReturn503(t *testing.T) {
 func TestIdentityFailureMapsToServiceUnavailable(t *testing.T) {
 	env := newTestEnv(t, nil, nil)
 	env.users.err = status.Error(codes.Unavailable, "identity down")
-	recorder := perform(AgentsHandler(env.svc), humanRequest(http.MethodGet, "/mail/agents", "", nil))
+	recorder := perform(SummaryHandler(env.svc), humanRequest(http.MethodGet, "/mail/summary", "", nil))
 	requireError(t, recorder, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
 }

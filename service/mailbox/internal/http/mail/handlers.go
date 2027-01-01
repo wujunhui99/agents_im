@@ -13,7 +13,6 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/ctxuser"
 	"github.com/wujunhui99/agents_im/pkg/response"
 	"github.com/wujunhui99/agents_im/pkg/rpcerror"
-	"github.com/wujunhui99/agents_im/service/auth/agentownersv1"
 	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"
 	"github.com/zeromicro/go-zero/rest/httpx"
 	"github.com/zeromicro/go-zero/rest/pathvar"
@@ -26,56 +25,22 @@ const (
 	maxInboxLimit       = 50
 )
 
-type agentSummary struct {
-	AgentID     string `json:"agent_id"`
-	Email       string `json:"email"`
-	DisplayName string `json:"display_name"`
-	IsPrimary   bool   `json:"is_primary,omitempty"`
-}
-
-type agentsData struct {
-	Agents []agentSummary `json:"agents"`
-}
-
 type orderData struct {
 	Order *Order `json:"order"`
 }
 
-// AgentsHandler lists the Agent identities explicitly owned by the
-// authenticated human account. Email is never used to pair an Agent and the
-// Agent's email may be empty.
-func AgentsHandler(svcCtx *ServiceContext) http.HandlerFunc {
+// SummaryHandler proxies GET /internal/mailboxes for the authenticated human
+// account. Mailboxes are owned by the human account; no Agent identity is
+// created, listed or selected.
+func SummaryHandler(svcCtx *ServiceContext) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
-		human, err := svcCtx.currentHuman(ctx)
+		ownerID, _, err := svcCtx.currentHumanOwner(ctx)
 		if err != nil {
 			writeHandlerError(w, r, err)
 			return
 		}
-		agents, err := svcCtx.ownedAgentSummaries(ctx, human)
-		if err != nil {
-			writeHandlerError(w, r, err)
-			return
-		}
-		response.WriteOK(w, &agentsData{Agents: agents})
-	}
-}
-
-// AgentSummaryHandler proxies GET /internal/mailboxes for the verified Agent.
-func AgentSummaryHandler(svcCtx *ServiceContext) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
-		human, err := svcCtx.currentHuman(ctx)
-		if err != nil {
-			writeHandlerError(w, r, err)
-			return
-		}
-		agent, err := svcCtx.requireOwnedAgent(ctx, human, pathvar.Vars(r)["agent_id"])
-		if err != nil {
-			writeHandlerError(w, r, err)
-			return
-		}
-		data, err := svcCtx.Mailbox.ListMailboxes(ctx, agent.AgentID)
+		data, err := svcCtx.Mailbox.ListMailboxes(ctx, ownerID)
 		if err != nil {
 			writeHandlerError(w, r, err)
 			return
@@ -84,9 +49,9 @@ func AgentSummaryHandler(svcCtx *ServiceContext) http.HandlerFunc {
 	}
 }
 
-// ClaimMailboxHandler proxies POST /internal/mailboxes/claim for the verified
-// Agent. The browser can only choose prefix/domain; Agent identity comes from
-// the server-side ownership check.
+// ClaimMailboxHandler proxies POST /internal/mailboxes/claim for the
+// authenticated human account. The browser can only choose prefix/domain; the
+// owning human identity comes from the session.
 func ClaimMailboxHandler(svcCtx *ServiceContext) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -99,17 +64,12 @@ func ClaimMailboxHandler(svcCtx *ServiceContext) http.HandlerFunc {
 		}
 
 		ctx := r.Context()
-		human, err := svcCtx.currentHuman(ctx)
+		ownerID, _, err := svcCtx.currentHumanOwner(ctx)
 		if err != nil {
 			writeHandlerError(w, r, err)
 			return
 		}
-		agent, err := svcCtx.requireOwnedAgent(ctx, human, pathvar.Vars(r)["agent_id"])
-		if err != nil {
-			writeHandlerError(w, r, err)
-			return
-		}
-		data, err := svcCtx.Mailbox.ClaimMailbox(ctx, agent.AgentID, ClaimMailboxRequest{
+		data, err := svcCtx.Mailbox.ClaimMailbox(ctx, ownerID, ClaimMailboxRequest{
 			Prefix: req.Prefix,
 			Domain: req.Domain,
 		})
@@ -121,22 +81,17 @@ func ClaimMailboxHandler(svcCtx *ServiceContext) http.HandlerFunc {
 	}
 }
 
-// DomainsHandler proxies GET /internal/domains for the verified Agent so the
-// browser can render the domain options configured on the mailbox service.
+// DomainsHandler proxies GET /internal/domains for the authenticated human so
+// the browser can render the domain options configured on the mailbox service.
 func DomainsHandler(svcCtx *ServiceContext) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
-		human, err := svcCtx.currentHuman(ctx)
+		ownerID, _, err := svcCtx.currentHumanOwner(ctx)
 		if err != nil {
 			writeHandlerError(w, r, err)
 			return
 		}
-		agent, err := svcCtx.requireOwnedAgent(ctx, human, pathvar.Vars(r)["agent_id"])
-		if err != nil {
-			writeHandlerError(w, r, err)
-			return
-		}
-		data, err := svcCtx.Mailbox.ListDomains(ctx, agent.AgentID)
+		data, err := svcCtx.Mailbox.ListDomains(ctx, ownerID)
 		if err != nil {
 			writeHandlerError(w, r, err)
 			return
@@ -145,8 +100,8 @@ func DomainsHandler(svcCtx *ServiceContext) http.HandlerFunc {
 	}
 }
 
-// ListMessagesHandler proxies one inbox page. mailbox_id is always required and
-// forwarded in the query string.
+// ListMessagesHandler proxies one inbox page of a human-owned mailbox.
+// mailbox_id is always required and forwarded in the query string.
 func ListMessagesHandler(svcCtx *ServiceContext) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		vars := pathvar.Vars(r)
@@ -169,17 +124,12 @@ func ListMessagesHandler(svcCtx *ServiceContext) http.HandlerFunc {
 		cursor := query.Get("cursor")
 
 		ctx := r.Context()
-		human, err := svcCtx.currentHuman(ctx)
+		ownerID, _, err := svcCtx.currentHumanOwner(ctx)
 		if err != nil {
 			writeHandlerError(w, r, err)
 			return
 		}
-		agent, err := svcCtx.requireOwnedAgent(ctx, human, vars["agent_id"])
-		if err != nil {
-			writeHandlerError(w, r, err)
-			return
-		}
-		data, err := svcCtx.Mailbox.Inbox(ctx, agent.AgentID, mailboxID, limit, cursor, unreadOnly)
+		data, err := svcCtx.Mailbox.Inbox(ctx, ownerID, mailboxID, limit, cursor, unreadOnly)
 		if err != nil {
 			writeHandlerError(w, r, err)
 			return
@@ -189,7 +139,7 @@ func ListMessagesHandler(svcCtx *ServiceContext) http.HandlerFunc {
 }
 
 // GetMessageHandler proxies one message read. Reading marks the message read in
-// the mailbox service; unknown or cross-Agent mailbox/message ids stay 404.
+// the mailbox service; unknown or cross-owner mailbox/message ids stay 404.
 func GetMessageHandler(svcCtx *ServiceContext) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		vars := pathvar.Vars(r)
@@ -205,17 +155,12 @@ func GetMessageHandler(svcCtx *ServiceContext) http.HandlerFunc {
 		}
 
 		ctx := r.Context()
-		human, err := svcCtx.currentHuman(ctx)
+		ownerID, _, err := svcCtx.currentHumanOwner(ctx)
 		if err != nil {
 			writeHandlerError(w, r, err)
 			return
 		}
-		agent, err := svcCtx.requireOwnedAgent(ctx, human, vars["agent_id"])
-		if err != nil {
-			writeHandlerError(w, r, err)
-			return
-		}
-		data, err := svcCtx.Mailbox.GetMessage(ctx, agent.AgentID, mailboxID, messageID)
+		data, err := svcCtx.Mailbox.GetMessage(ctx, ownerID, mailboxID, messageID)
 		if err != nil {
 			writeHandlerError(w, r, err)
 			return
@@ -236,8 +181,9 @@ func PlansHandler(svcCtx *ServiceContext) http.HandlerFunc {
 	}
 }
 
-// CreateOrderHandler starts a mailbox-quota purchase. Buyer identity and Agent
-// binding are derived server-side; the request may only carry quantity/provider.
+// CreateOrderHandler starts a mailbox-quota purchase. Buyer and owner identity
+// are derived server-side from the authenticated human account; the request may
+// only carry quantity/provider.
 func CreateOrderHandler(svcCtx *ServiceContext) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -250,25 +196,15 @@ func CreateOrderHandler(svcCtx *ServiceContext) http.HandlerFunc {
 		}
 
 		ctx := r.Context()
-		human, err := svcCtx.currentHuman(ctx)
-		if err != nil {
-			writeHandlerError(w, r, err)
-			return
-		}
-		buyerAccountID, err := humanPublicID(ctx)
-		if err != nil {
-			writeHandlerError(w, r, err)
-			return
-		}
-		agent, err := svcCtx.requireOwnedAgent(ctx, human, pathvar.Vars(r)["agent_id"])
+		ownerID, human, err := svcCtx.currentHumanOwner(ctx)
 		if err != nil {
 			writeHandlerError(w, r, err)
 			return
 		}
 		order, err := svcCtx.Mailpay.CreateOrder(ctx, CreateOrderRequest{
-			BuyerAccountID: buyerAccountID,
+			BuyerAccountID: ownerID,
 			BuyerEmail:     strings.TrimSpace(human.GetEmail()),
-			AgentID:        agent.AgentID,
+			OwnerAccountID: ownerID,
 			Quantity:       req.Quantity,
 			Provider:       req.Provider,
 		})
@@ -286,11 +222,7 @@ func CreateOrderHandler(svcCtx *ServiceContext) http.HandlerFunc {
 func GetOrderHandler(svcCtx *ServiceContext) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
-		if _, err := svcCtx.currentHuman(ctx); err != nil {
-			writeHandlerError(w, r, err)
-			return
-		}
-		buyerAccountID, err := humanPublicID(ctx)
+		buyerAccountID, _, err := svcCtx.currentHumanOwner(ctx)
 		if err != nil {
 			writeHandlerError(w, r, err)
 			return
@@ -314,7 +246,8 @@ func GetOrderHandler(svcCtx *ServiceContext) http.HandlerFunc {
 }
 
 // currentHuman resolves the authenticated account and requires it to be human.
-// Agent tokens are rejected outright; the mail BFF never auto-creates an Agent.
+// Agent tokens are rejected outright; the mail BFF never creates or selects an
+// Agent.
 func (s *ServiceContext) currentHuman(ctx context.Context) (*userpb.UserEntity, error) {
 	if ctxuser.IsAgent(ctx) {
 		return nil, apperror.Forbidden("human account required")
@@ -343,8 +276,24 @@ func (s *ServiceContext) currentHuman(ctx context.Context) (*userpb.UserEntity, 
 	return user, nil
 }
 
-// humanPublicID is the stable hum_ id used as mailpay's buyer identity. Legacy
-// tokens without a public id cannot be mapped to a buyer and are rejected.
+// currentHumanOwner resolves the authenticated human and their public hum_ id.
+// The id is derived from the session and is the only mailbox owner / mailpay
+// buyer identity the BFF forwards.
+func (s *ServiceContext) currentHumanOwner(ctx context.Context) (string, *userpb.UserEntity, error) {
+	human, err := s.currentHuman(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	ownerID, err := humanPublicID(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	return ownerID, human, nil
+}
+
+// humanPublicID is the stable hum_ id used as the mailbox owner and mailpay
+// buyer/owner identity. Legacy tokens without a public id cannot be mapped to an
+// owner and are rejected.
 func humanPublicID(ctx context.Context) (string, error) {
 	publicID, err := ctxuser.PublicUserID(ctx)
 	if err != nil {
@@ -355,68 +304,6 @@ func humanPublicID(ctx context.Context) (string, error) {
 		return "", apperror.Forbidden("human public account id is required")
 	}
 	return publicID, nil
-}
-
-// ownedAgentSummaries lists every Agent identity explicitly owned by human.
-func (s *ServiceContext) ownedAgentSummaries(ctx context.Context, human *userpb.UserEntity) ([]agentSummary, error) {
-	if s == nil || s.AgentOwners == nil {
-		return nil, apperror.ServiceUnavailable("identity service is unavailable")
-	}
-	ownerRef := strings.TrimSpace(human.GetPublicUserId())
-	if ownerRef == "" {
-		ownerRef = strings.TrimSpace(human.GetUserId())
-	}
-	resp, err := s.AgentOwners.ListOwnedAgents(ctx, &agentownersv1.ListOwnedAgentsRequest{OwnerUserId: ownerRef})
-	if err != nil {
-		return nil, identityError(err)
-	}
-	agents := make([]agentSummary, 0, len(resp.GetAgents()))
-	for index, agent := range resp.GetAgents() {
-		if agent == nil || strings.TrimSpace(agent.GetAgentId()) == "" {
-			continue
-		}
-		agents = append(agents, agentSummary{
-			AgentID:     strings.TrimSpace(agent.GetAgentId()),
-			Email:       strings.TrimSpace(agent.GetEmail()),
-			DisplayName: firstNonEmpty(agent.GetDisplayName(), agent.GetName()),
-			IsPrimary:   index == 0,
-		})
-	}
-	return agents, nil
-}
-
-func (s *ServiceContext) requireOwnedAgent(ctx context.Context, human *userpb.UserEntity, requestedID string) (*agentSummary, error) {
-	requestedID = strings.TrimSpace(requestedID)
-	if requestedID == "" {
-		return nil, apperror.InvalidArgumentField("agent_id is required", "agent_id")
-	}
-	agents, err := s.ownedAgentSummaries(ctx, human)
-	if err != nil {
-		return nil, err
-	}
-	for index := range agents {
-		if agents[index].AgentID == requestedID {
-			selected := agents[index]
-			return &selected, nil
-		}
-	}
-	return nil, apperror.NotFound("agent not found")
-}
-
-func agentPublicID(agent *userpb.UserEntity) string {
-	if id := strings.TrimSpace(agent.GetPublicUserId()); id != "" {
-		return id
-	}
-	return strings.TrimSpace(agent.GetUserId())
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if trimmed := strings.TrimSpace(value); trimmed != "" {
-			return trimmed
-		}
-	}
-	return ""
 }
 
 // identityError maps gRPC status codes from auth to the gateway's

@@ -234,6 +234,12 @@ type Store interface {
 	//     under the per-human quota lock and insert the per-owner binding.
 	// Different humans authorizing the same DCR/CIMD client never share an Agent.
 	EnsureAgentAndSaveGrant(ctx context.Context, human Account, clientID string, freeQuota int, now time.Time, provision AgentProvision, code AuthorizationCode, consent Consent) (*Account, error)
+	// SaveHumanAuthorizationGrant atomically stores the authorization code and
+	// consent for a mail-only human OAuth grant. account_id is the human account
+	// itself and act_account_id is NULL; it never creates or mutates accounts,
+	// profiles, agent_profiles, agent_owners, agent_client_bindings or any Agent
+	// row. It fails with ErrNotFound when human is not a human account.
+	SaveHumanAuthorizationGrant(ctx context.Context, human Account, code AuthorizationCode, consent Consent) error
 
 	// SetAvatarURLIfEmpty stores an external avatar URL only when the human has
 	// no avatar yet (no uploaded media and no URL). It never overwrites a

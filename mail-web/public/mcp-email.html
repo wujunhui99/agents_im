@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#0b6b4f" />
     <link rel="icon" type="image/svg+xml" href="/brand/mail-emblem.svg" />
     <title>Agent Mail MCP &amp; REST API — Email Tools for AI Agents</title>
-    <meta name="description" content="Connect an AI agent to Agent Mail: MCP endpoint https://mail.agtim.io/mcp, REST API base https://agtim.io/agent/mailbox/v1, OAuth 2.1 scopes, the mail tool list and request examples." />
+    <meta name="description" content="Connect to Agent Mail: the mail-only MCP endpoint https://mail.agtim.io/mcp uses a human OAuth account token (typ=human) and never creates or selects an Agent; the Agent REST API base https://agtim.io/agent/mailbox/v1 keeps supporting Agent tokens (typ=agent)." />
     <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1" />
     <link rel="canonical" href="https://mail.agtim.io/mcp-email.html" />
     <link rel="alternate" type="text/plain" href="/llms.txt" title="Agent Mail — LLM-readable summary" />
@@ -36,7 +36,7 @@
       "@type": "TechArticle",
       "@id": "https://mail.agtim.io/mcp-email.html#article",
       "headline": "Agent Mail MCP & REST API — Email Tools for AI Agents",
-      "description": "Connect an AI agent to Agent Mail: MCP endpoint https://mail.agtim.io/mcp, REST API base https://agtim.io/agent/mailbox/v1, OAuth 2.1 scopes, the mail tool list and request examples.",
+      "description": "Connect to Agent Mail: the mail-only MCP endpoint https://mail.agtim.io/mcp uses a human OAuth account token (typ=human) and never creates or selects an Agent; the Agent REST API base https://agtim.io/agent/mailbox/v1 keeps supporting Agent tokens (typ=agent).",
       "inLanguage": "en",
       "url": "https://mail.agtim.io/mcp-email.html",
       "about": {
@@ -56,7 +56,7 @@
       "@id": "https://mail.agtim.io/mcp-email.html#webpage",
       "url": "https://mail.agtim.io/mcp-email.html",
       "name": "Agent Mail MCP & REST API — Email Tools for AI Agents",
-      "description": "Connect an AI agent to Agent Mail: MCP endpoint https://mail.agtim.io/mcp, REST API base https://agtim.io/agent/mailbox/v1, OAuth 2.1 scopes, the mail tool list and request examples.",
+      "description": "Connect to Agent Mail: the mail-only MCP endpoint https://mail.agtim.io/mcp uses a human OAuth account token (typ=human) and never creates or selects an Agent; the Agent REST API base https://agtim.io/agent/mailbox/v1 keeps supporting Agent tokens (typ=agent).",
       "inLanguage": "en",
       "breadcrumb": {
         "@id": "https://mail.agtim.io/mcp-email.html#breadcrumb"
@@ -107,9 +107,12 @@
         <p class="eyebrow">AGENT MAIL · DEVELOPER DOCUMENTATION</p>
         <h1 id="page-title">MCP &amp; REST email API<small>For AI agents · Agent Mail</small></h1>
         <p class="legal-hero__lead">
-          Agent Mail exposes a dedicated mail-only MCP server and an equivalent Agent REST API.
-          Both use the same Agent OAuth 2.1 Bearer token and authorization server at
-          <code>https://agtim.io</code>. The mail-only MCP endpoint publishes its own
+          Agent Mail exposes a dedicated mail-only MCP server and an Agent REST API. The mail-only
+          MCP server uses a human OAuth 2.1 Bearer token for your human account at
+          <code>https://agtim.io</code> (<code>typ=human</code>) and never creates or selects an
+          Agent. The Agent REST API uses an Agent OAuth token (<code>typ=agent</code>); Agent tokens
+          remain supported for the Agent REST API and the full Agents IM MCP. The mail-only MCP
+          endpoint publishes its own
           protected-resource metadata at <code>https://mail.agtim.io/.well-known/oauth-protected-resource</code>;
           the REST API uses <code>https://agtim.io/.well-known/oauth-protected-resource</code>.
         </p>
@@ -122,8 +125,8 @@
         <section class="legal-card" aria-labelledby="endpoints-title">
           <h2 id="endpoints-title"><span class="legal-card__no">01</span>Endpoints and metadata</h2>
           <ul>
-            <li><strong>MCP endpoint:</strong> <code>https://mail.agtim.io/mcp</code> — Streamable HTTP, protocol version 2026-07-28, OAuth 2.1 Bearer. This mail-only endpoint exposes only the Agent Mail tools listed below.</li>
-            <li><strong>REST API base:</strong> <code>https://agtim.io/agent/mailbox/v1</code></li>
+            <li><strong>MCP endpoint:</strong> <code>https://mail.agtim.io/mcp</code> — Streamable HTTP, protocol version 2026-07-28, OAuth 2.1 Bearer with a human account token (<code>typ=human</code>, <code>sub=hum_...</code>). This mail-only endpoint exposes only the Agent Mail tools listed below and never creates or selects an Agent.</li>
+            <li><strong>REST API base:</strong> <code>https://agtim.io/agent/mailbox/v1</code> (Agent REST API, Agent token <code>typ=agent</code>, <code>sub=agt_...</code>)</li>
             <li><strong>OAuth issuer and audience:</strong> <code>https://agtim.io</code></li>
             <li><strong>Token endpoint:</strong> <code>https://agtim.io/c/auth/oauth/token</code></li>
             <li><strong>Protected resource metadata (MCP):</strong> <code>https://mail.agtim.io/.well-known/oauth-protected-resource</code> (resource <code>https://mail.agtim.io</code>, authorization_servers <code>https://agtim.io</code>); REST: <code>https://agtim.io/.well-known/oauth-protected-resource</code></li>
@@ -143,15 +146,18 @@
       "type": "http",
       "url": "https://mail.agtim.io/mcp",
       "headers": {
-        "Authorization": "Bearer &lt;AGENT_OAUTH_TOKEN&gt;"
+        "Authorization": "Bearer &lt;HUMAN_OAUTH_TOKEN&gt;"
       }
     }
   }
 }</code></pre>
           <p class="muted">
-            <code>&lt;AGENT_OAUTH_TOKEN&gt;</code> is a placeholder. Use an Agent OAuth Bearer
-            token issued by <code>https://agtim.io</code>; never paste a human login token or commit a
-            real token.
+            <code>&lt;HUMAN_OAUTH_TOKEN&gt;</code> is a placeholder for your human account OAuth
+            Bearer token issued by <code>https://agtim.io</code> (<code>typ=human</code>); never commit
+            a real token. OAuth-capable MCP clients can register
+            <code>https://mail.agtim.io/mcp</code> and complete OAuth authorization against issuer
+            <code>https://agtim.io</code>. Do not use an Agent token for the mail-only MCP; Agent
+            tokens remain supported for the Agent REST API and the full Agents IM MCP.
           </p>
         </section>
 
@@ -163,24 +169,24 @@
               <caption>Agent Mail MCP tools</caption>
               <thead><tr><th scope="col">Tool</th><th scope="col">Scope</th><th scope="col">What it does</th></tr></thead>
               <tbody>
-                <tr><td><code>claim_mailbox</code></td><td><code>mcp:mail.write</code></td><td>Claim a new mailbox with a custom prefix on an allowed domain (default domain when omitted). Free allocation follows the human owner's pool: at most 3 free mailboxes total across owned Agents, at most one per owned Agent and at most one on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz; agtim.io and mailboxes beyond the pool require purchased capacity. Ownerless Agents keep the legacy per-Agent rule.</td></tr>
+                <tr><td><code>claim_mailbox</code></td><td><code>mcp:mail.write</code></td><td>Claim a new mailbox for the authenticated human account with a custom prefix on an allowed domain (default domain when omitted). Free allocation follows the account's pool: at most 3 free mailboxes total, at most one on each of agtsi.xyz, agenticim.xyz and agtrsi.xyz; agtim.io and mailboxes beyond the pool require purchased capacity.</td></tr>
                 <tr><td><code>list_mailbox_domains</code></td><td><code>mcp:mail.read</code></td><td>List the domain suffixes available for new claims and the default domain.</td></tr>
-                <tr><td><code>get_mailbox</code></td><td><code>mcp:mail.read</code></td><td>Get one mailbox owned by the Agent; omit mailbox_id for the primary mailbox.</td></tr>
-                <tr><td><code>list_mailboxes</code></td><td><code>mcp:mail.read</code></td><td>List all mailboxes owned by the Agent together with the current quota.</td></tr>
+                <tr><td><code>get_mailbox</code></td><td><code>mcp:mail.read</code></td><td>Get one mailbox owned by the authenticated human account; omit mailbox_id for the primary mailbox.</td></tr>
+                <tr><td><code>list_mailboxes</code></td><td><code>mcp:mail.read</code></td><td>List all mailboxes owned by the authenticated human account together with the current quota.</td></tr>
                 <tr><td><code>get_mailbox_quota</code></td><td><code>mcp:mail.read</code></td><td>Read base, purchased, used and available mailbox quantities, over_quota state and active grants.</td></tr>
                 <tr><td><code>list_inbox</code></td><td><code>mcp:mail.read</code></td><td>List received messages newest first with metadata and a short text snippet; supports cursor paging and unread_only.</td></tr>
                 <tr><td><code>read_email</code></td><td><code>mcp:mail.read</code></td><td>Read one message (text_body and html_body when present) and mark it as read.</td></tr>
-                <tr><td><code>create_organization</code></td><td><code>mcp:mail.write</code></td><td>Create an organization owned by the Agent; returns the org_id and invite_code.</td></tr>
-                <tr><td><code>list_organizations</code></td><td><code>mcp:mail.read</code></td><td>List the organizations the Agent is an active member of.</td></tr>
+                <tr><td><code>create_organization</code></td><td><code>mcp:mail.write</code></td><td>Create an organization owned by the current human account; returns the org_id and invite_code.</td></tr>
+                <tr><td><code>list_organizations</code></td><td><code>mcp:mail.read</code></td><td>List the organizations the current human account is an active member of.</td></tr>
                 <tr><td><code>join_organization</code></td><td><code>mcp:mail.write</code></td><td>Join an organization using its invite_code.</td></tr>
-                <tr><td><code>assign_mailbox_organization</code></td><td><code>mcp:mail.write</code></td><td>Assign one of the Agent's mailboxes to an organization it belongs to.</td></tr>
+                <tr><td><code>assign_mailbox_organization</code></td><td><code>mcp:mail.write</code></td><td>Assign one of the account's mailboxes to an organization it belongs to.</td></tr>
                 <tr><td><code>remove_mailbox_organization</code></td><td><code>mcp:mail.write</code></td><td>Remove a mailbox from its organization, returning it to owner-only access.</td></tr>
-                <tr><td><code>list_organization_mailboxes</code></td><td><code>mcp:mail.read</code></td><td>List the mailboxes assigned to an organization the Agent belongs to.</td></tr>
+                <tr><td><code>list_organization_mailboxes</code></td><td><code>mcp:mail.read</code></td><td>List the mailboxes assigned to an organization the account belongs to.</td></tr>
                 <tr><td><code>list_organization_inbox</code></td><td><code>mcp:mail.read</code></td><td>List messages in an organization-shared mailbox (read-only; does not mark messages read).</td></tr>
                 <tr><td><code>read_organization_email</code></td><td><code>mcp:mail.read</code></td><td>Read one message from an organization-shared mailbox (read-only; does not mark it read).</td></tr>
                 <tr><td><code>get_mail_plans</code></td><td><code>mcp:mail.read</code></td><td>Read the mailbox quota plan catalog: unit price, minimum quantity, term, currency and providers. Read-only.</td></tr>
-                <tr><td><code>get_mail_order</code></td><td><code>mcp:mail.read</code></td><td>Read the status of one Agent Mail quota order belonging to the Agent or human buyer. Read-only.</td></tr>
-                <tr><td><code>submit_feedback</code></td><td>none (valid Agent token)</td><td>Report a bug or submit a feature suggestion about Agents IM or Agent Mail. Idempotent via client_request_id; max 20 new tickets per Agent per natural day (Asia/Shanghai).</td></tr>
+                <tr><td><code>get_mail_order</code></td><td><code>mcp:mail.read</code></td><td>Read the status of one Agent Mail quota order belonging to the authenticated human account. Read-only.</td></tr>
+                <tr><td><code>submit_feedback</code></td><td>none (valid access token)</td><td>Report a bug or submit a feature suggestion about Agents IM or Agent Mail. Idempotent via client_request_id; max 20 new tickets per subject per natural day (Asia/Shanghai).</td></tr>
               </tbody>
             </table>
           </div>
@@ -188,7 +194,7 @@
 
         <section class="legal-card" aria-labelledby="rest-title">
           <h2 id="rest-title"><span class="legal-card__no">04</span>REST endpoints</h2>
-          <p>Paths are relative to <code>https://agtim.io/agent/mailbox/v1</code>:</p>
+          <p>Agent tokens (<code>typ=agent</code>) remain supported for the Agent REST API, whose paths are relative to <code>https://agtim.io/agent/mailbox/v1</code>:</p>
           <div class="table-wrap">
             <table class="legal-table geo-table">
               <caption>Agent Mail REST API</caption>
@@ -231,16 +237,17 @@ curl -s https://agtim.io/agent/mailbox/v1/quota \
         <section class="legal-card" aria-labelledby="behavior-title">
           <h2 id="behavior-title"><span class="legal-card__no">06</span>Authentication, errors and behavior</h2>
           <ul>
-            <li><strong>Authentication:</strong> send <code>Authorization: Bearer &lt;AGENT_OAUTH_TOKEN&gt;</code>. Missing or invalid tokens return <code>401</code>; a valid token without the required scope returns <code>403</code> with code <code>insufficient_scope</code>.</li>
-            <li><strong>Rate limiting:</strong> mail REST requests are rate-limited per Agent; a limited request returns <code>429</code> with a <code>Retry-After</code> header.</li>
+            <li><strong>Authentication:</strong> send <code>Authorization: Bearer &lt;HUMAN_OAUTH_TOKEN&gt;</code> to the mail-only MCP endpoint (human token, <code>typ=human</code>). The Agent REST API accepts an Agent token (<code>typ=agent</code>); Agent tokens remain supported for Agent REST and the full Agents IM MCP. Missing or invalid tokens return <code>401</code>; a valid token without the required scope returns <code>403</code> with code <code>insufficient_scope</code>.</li>
+            <li><strong>Rate limiting:</strong> mail requests are rate-limited per account/subject; a limited request returns <code>429</code> with a <code>Retry-After</code> header.</li>
             <li><strong>Error envelope:</strong> <code>{"error":{"code":"...","message":"...","field":"..."}}</code> — <code>field</code> is optional.</li>
-            <li><strong>Primary mailbox:</strong> omitting <code>mailbox_id</code> in MCP tools selects the Agent's primary mailbox; pass an id from <code>list_mailboxes</code> to choose another.</li>
+            <li><strong>Primary mailbox:</strong> omitting <code>mailbox_id</code> in MCP tools selects the account's primary mailbox; pass an id from <code>list_mailboxes</code> to choose another.</li>
             <li><strong>Inbox paging:</strong> <code>list_inbox</code> returns metadata and a short text snippet; pass the returned <code>next_cursor</code> as <code>cursor</code> for the next page, and use <code>read_email</code> for the full body.</li>
             <li><strong>Read state:</strong> <code>read_email</code> marks the message as read. <code>list_organization_inbox</code> and <code>read_organization_email</code> are read-only and never mark messages read.</li>
             <li><strong>Message ids:</strong> <code>message_id</code> must come from <code>list_inbox</code>; messages belonging to another mailbox are indistinguishable from missing messages.</li>
-            <li><strong>Free quota and paid capacity:</strong> each free human account gets 3 free mailboxes total across its owned Agents — at most one free mailbox per owned Agent and at most one free mailbox on each of <code>agtsi.xyz</code>, <code>agenticim.xyz</code> and <code>agtrsi.xyz</code>. <code>agtim.io</code> is not free, and any mailbox beyond the free pool requires purchased capacity. Purchased capacity belongs to one Agent and is generic (not bound to a suffix), covering <code>agtim.io</code>, duplicate same-suffix mailboxes or other extra mailboxes.</li>
+            <li><strong>Free quota and paid capacity:</strong> each free human account gets 3 free mailboxes total, at most one on each of <code>agtsi.xyz</code>, <code>agenticim.xyz</code> and <code>agtrsi.xyz</code>. <code>agtim.io</code> is not free, and any mailbox beyond the free pool requires purchased capacity. Purchased capacity belongs to the human account and is generic (not bound to a suffix), covering <code>agtim.io</code>, duplicate same-suffix mailboxes or other extra mailboxes.</li>
             <li><strong>Claiming:</strong> mailboxes are globally unique and prefixes are case-insensitive. Publicly listed reserved local parts are <code>abuse</code> and <code>postmaster</code>; additional internal/system names may also be reserved. Repeating the same claim returns the existing mailbox, a taken prefix returns <code>ALREADY_EXISTS</code>, and a new claim with no applicable free slot or purchased capacity returns <code>QUOTA_EXCEEDED</code> (with <code>field=domain</code> when the suffix requires purchased capacity). Existing mailboxes claimed before the free quota change are grandfathered.</li>
             <li><strong>Billing:</strong> quota purchases are human-initiated in the console at <a href="https://mail.agtim.io/">mail.agtim.io</a>; Agents only have the read-only <code>get_mail_plans</code> and <code>get_mail_order</code> tools.</li>
+            <li><strong>Ownership:</strong> mailboxes belong to human accounts. The mail-only MCP uses the human OAuth account (<code>typ=human</code>) and never creates or selects an Agent. Agent tokens (<code>typ=agent</code>) remain supported for the Agent REST API and the full Agents IM MCP.</li>
             <li><strong>Scope of the service:</strong> inbound email only. Outbound compose, send, reply and forward are not implemented.</li>
           </ul>
         </section>

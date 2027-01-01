@@ -1,11 +1,11 @@
 import { screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { readStoredSession } from '../auth/session';
-import { EMPTY_AGENT_COPY_KEY } from '../components/EmptyAgentState';
+import { EMPTY_MAILBOX_COPY_KEY } from '../components/EmptyMailboxState';
 import { translate } from '../i18n';
 import { fail, installFetch, ok, renderAppAt, resetTestEnvironment, routes } from '../test/utils';
 
-const EMPTY_AGENT_COPY = translate('zh-CN', EMPTY_AGENT_COPY_KEY);
+const EMPTY_MAILBOX_COPY = translate('zh-CN', EMPTY_MAILBOX_COPY_KEY);
 
 const VALID_CODE = 'provider-code-from-google';
 const VALID_STATE = 'state-abc123';
@@ -26,12 +26,12 @@ describe('OAuth complete page', () => {
     const fetchMock = installFetch(
       routes({
         'POST /c/auth/google/exchange': ok(AUTH_USER),
-        'GET /c/mailbox/agents': ok({ agents: [] }),
+        'GET /c/mailbox/summary': ok({ mailboxes: [], quota: null }),
       }),
     );
     renderAppAt(`/c/auth/google/complete?code=${VALID_CODE}&state=${VALID_STATE}`);
 
-    expect(await screen.findByText(EMPTY_AGENT_COPY)).toBeInTheDocument();
+    expect(await screen.findByText(EMPTY_MAILBOX_COPY)).toBeInTheDocument();
     expect(readStoredSession(window.localStorage)?.token).toBe('tok_oauth');
     expect(window.location.pathname).toBe('/');
     expect(window.location.search).toBe('');
@@ -46,12 +46,12 @@ describe('OAuth complete page', () => {
     installFetch(
       routes({
         'POST /c/auth/github/exchange': ok({ ...AUTH_USER, token: 'tok_github' }),
-        'GET /c/mailbox/agents': ok({ agents: [] }),
+        'GET /c/mailbox/summary': ok({ mailboxes: [], quota: null }),
       }),
     );
     renderAppAt(`/c/auth/github/complete?code=${VALID_CODE}&state=${VALID_STATE}`);
 
-    expect(await screen.findByText(EMPTY_AGENT_COPY)).toBeInTheDocument();
+    expect(await screen.findByText(EMPTY_MAILBOX_COPY)).toBeInTheDocument();
     expect(readStoredSession(window.localStorage)?.token).toBe('tok_github');
     expect(window.location.pathname).toBe('/');
   });

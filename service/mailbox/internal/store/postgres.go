@@ -79,7 +79,7 @@ func (s *PostgresStore) Ping(ctx context.Context) error {
 	return s.pool.Ping(ctx)
 }
 
-const mailboxColumns = `id, agent_id, address, prefix, domain, is_primary, is_free, coalesce(org_id, ''), created_at`
+const mailboxColumns = `id, owner_account_id, address, prefix, domain, is_primary, is_free, coalesce(org_id, ''), created_at`
 
 // querier is satisfied by both pgxpool.Pool and pgx.Tx so the same scoped
 // queries can run inside and outside a transaction.
@@ -92,7 +92,7 @@ func scanMailbox(row pgx.Row) (service.Mailbox, error) {
 	var mailbox service.Mailbox
 	err := row.Scan(
 		&mailbox.ID,
-		&mailbox.AgentID,
+		&mailbox.OwnerAccountID,
 		&mailbox.Address,
 		&mailbox.Prefix,
 		&mailbox.Domain,
@@ -104,40 +104,40 @@ func scanMailbox(row pgx.Row) (service.Mailbox, error) {
 	return mailbox, err
 }
 
-func queryMailboxesByAgent(ctx context.Context, q querier, agentID string) ([]service.Mailbox, error) {
+func queryMailboxesByOwner(ctx context.Context, q querier, ownerAccountID string) ([]service.Mailbox, error) {
 	rows, err := q.Query(ctx, `
 select `+mailboxColumns+`
 from mail.mailboxes
-where agent_id = $1
-order by is_primary desc, created_at asc, id asc`, agentID)
+where owner_account_id = $1
+order by is_primary desc, created_at asc, id asc`, ownerAccountID)
 	if err != nil {
-		return nil, fmt.Errorf("query mailboxes by agent: %w", err)
+		return nil, fmt.Errorf("query mailboxes by owner: %w", err)
 	}
 	defer rows.Close()
 	mailboxes := make([]service.Mailbox, 0)
 	for rows.Next() {
 		mailbox, err := scanMailbox(rows)
 		if err != nil {
-			return nil, fmt.Errorf("scan mailbox by agent: %w", err)
+			return nil, fmt.Errorf("scan mailbox by owner: %w", err)
 		}
 		mailboxes = append(mailboxes, mailbox)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate mailboxes by agent: %w", err)
+		return nil, fmt.Errorf("iterate mailboxes by owner: %w", err)
 	}
 	return mailboxes, nil
 }
 
-func queryMailboxByAgentAndAddress(ctx context.Context, q querier, agentID, address string) (service.Mailbox, bool, error) {
+func queryMailboxByOwnerAndAddress(ctx context.Context, q querier, ownerAccountID, address string) (service.Mailbox, bool, error) {
 	mailbox, err := scanMailbox(q.QueryRow(ctx, `
 select `+mailboxColumns+`
 from mail.mailboxes
-where agent_id = $1 and address = $2`, agentID, address))
+where owner_account_id = $1 and address = $2`, ownerAccountID, address))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return service.Mailbox{}, false, nil
 	}
 	if err != nil {
-		return service.Mailbox{}, false, fmt.Errorf("query mailbox by agent and address: %w", err)
+		return service.Mailbox{}, false, fmt.Errorf("query mailbox by owner and address: %w", err)
 	}
 	return mailbox, true, nil
 }
@@ -158,10 +158,10 @@ where address = $1`, address))
 
 func insertMailbox(ctx context.Context, q querier, mailbox service.Mailbox) (service.Mailbox, bool, error) {
 	created, err := scanMailbox(q.QueryRow(ctx, `
-insert into mail.mailboxes (agent_id, address, prefix, domain, is_primary, is_free)
+insert into mail.mailboxes (owner_account_id, address, prefix, domain, is_primary, is_free)
 values ($1, $2, $3, $4, $5, $6)
 on conflict do nothing
-returning `+mailboxColumns, mailbox.AgentID, mailbox.Address, mailbox.Prefix, mailbox.Domain, mailbox.IsPrimary, mailbox.IsFree))
+returning `+mailboxColumns, mailbox.OwnerAccountID, mailbox.Address, mailbox.Prefix, mailbox.Domain, mailbox.IsPrimary, mailbox.IsFree))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return service.Mailbox{}, false, nil
 	}
@@ -171,33 +171,124 @@ returning `+mailboxColumns, mailbox.AgentID, mailbox.Address, mailbox.Prefix, ma
 	return created, true, nil
 }
 
-// GetMailboxByAgent returns the Agent's primary mailbox.
-func (s *PostgresStore) GetMailboxByAgent(ctx context.Context, agentID string) (service.Mailbox, bool, error) {
+// ResolveMailOwner resolves a public token/tool subject, internal account id,
+// or durable legacy alias to the canonical mailbox owner account id.
+func (s *PostgresStore) ResolveMailOwner(ctx context.Context, subjectID string) (service.MailOwner, error) {
+	subjectID = strings.TrimSpace(subjectID)
+	if subjectID == "" {
+		return service.MailOwner{}, errors.New("mailbox owner subject is required")
+	}
+	if strings.HasPrefix(subjectID, "hum_") {
+		var accountID string
+		err := s.pool.QueryRow(ctx, `
+select account_id from accounts where public_id = $1 and account_type <> 2`, subjectID).Scan(&accountID)
+		if err == nil {
+			return service.MailOwner{AccountID: accountID, IsHuman: true}, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return service.MailOwner{}, fmt.Errorf("resolve human owner: %w", err)
+		}
+	}
+	if strings.HasPrefix(subjectID, "agt_") {
+		var accountID string
+		var accountType int
+		err := s.pool.QueryRow(ctx, `
+select account_id, account_type from accounts where public_id = $1`, subjectID).Scan(&accountID, &accountType)
+		if err == nil && accountType == 2 {
+			var humanID string
+			ownerErr := s.pool.QueryRow(ctx, `
+select h.account_id
+from agent_owners o
+join accounts h on h.account_id = o.owner_account_id and h.account_type <> 2
+where o.agent_account_id = $1`, accountID).Scan(&humanID)
+			if ownerErr == nil {
+				return service.MailOwner{AccountID: humanID, IsHuman: true}, nil
+			}
+			if !errors.Is(ownerErr, pgx.ErrNoRows) {
+				return service.MailOwner{}, fmt.Errorf("resolve agent human owner: %w", ownerErr)
+			}
+			return service.MailOwner{AccountID: accountID, IsHuman: false}, nil
+		}
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return service.MailOwner{}, fmt.Errorf("resolve agent account: %w", err)
+		}
+	}
+	// Internal account id (numeric) or legacy alias.
+	var accountID string
+	var accountType int
+	err := s.pool.QueryRow(ctx, `
+select account_id, account_type from accounts where account_id::text = $1`, subjectID).Scan(&accountID, &accountType)
+	if err == nil {
+		return service.MailOwner{AccountID: accountID, IsHuman: accountType != 2}, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return service.MailOwner{}, fmt.Errorf("resolve owner account: %w", err)
+	}
+	var aliasOwner string
+	err = s.pool.QueryRow(ctx, `
+select owner_account_id from mail.owner_aliases where subject_id = $1`, subjectID).Scan(&aliasOwner)
+	if errors.Is(err, pgx.ErrNoRows) {
+		if ValidOwnerSubjectShapes(subjectID) {
+			return service.MailOwner{AccountID: subjectID, IsHuman: strings.HasPrefix(subjectID, "hum_")}, nil
+		}
+		return service.MailOwner{}, fmt.Errorf("mailbox owner %q was not found", subjectID)
+	}
+	if err != nil {
+		return service.MailOwner{}, fmt.Errorf("resolve owner alias: %w", err)
+	}
+	err = s.pool.QueryRow(ctx, `
+select account_id, account_type from accounts where account_id::text = $1`, aliasOwner).Scan(&accountID, &accountType)
+	if err == nil {
+		return service.MailOwner{AccountID: accountID, IsHuman: accountType != 2}, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return service.MailOwner{}, fmt.Errorf("resolve alias target account: %w", err)
+	}
+	return service.MailOwner{AccountID: aliasOwner, IsHuman: strings.HasPrefix(aliasOwner, "hum_")}, nil
+}
+
+// ValidOwnerSubjectShapes is the non-account fallback shape check for legacy
+// subjects that have no identity row but are still valid opaque owner keys.
+func ValidOwnerSubjectShapes(id string) bool {
+	if id == "" || len(id) > 128 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		ch := id[i]
+		if !(ch >= 'a' && ch <= 'z') && !(ch >= 'A' && ch <= 'Z') && !(ch >= '0' && ch <= '9') && ch != '_' && ch != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+// GetMailboxByOwner returns the owner's primary mailbox.
+func (s *PostgresStore) GetMailboxByOwner(ctx context.Context, ownerAccountID string) (service.Mailbox, bool, error) {
 	mailbox, err := scanMailbox(s.pool.QueryRow(ctx, `
 select `+mailboxColumns+`
 from mail.mailboxes
-where agent_id = $1 and is_primary`, agentID))
+where owner_account_id = $1 and is_primary`, ownerAccountID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return service.Mailbox{}, false, nil
 	}
 	if err != nil {
-		return service.Mailbox{}, false, fmt.Errorf("query primary mailbox by agent: %w", err)
+		return service.Mailbox{}, false, fmt.Errorf("query primary mailbox by owner: %w", err)
 	}
 	return mailbox, true, nil
 }
 
-// ListMailboxesByAgent returns all of the Agent's mailboxes in retention
+// ListMailboxesByOwner returns all of the owner's mailboxes in retention
 // order: primary first, then created_at, id ascending.
-func (s *PostgresStore) ListMailboxesByAgent(ctx context.Context, agentID string) ([]service.Mailbox, error) {
-	return queryMailboxesByAgent(ctx, s.pool, agentID)
+func (s *PostgresStore) ListMailboxesByOwner(ctx context.Context, ownerAccountID string) ([]service.Mailbox, error) {
+	return queryMailboxesByOwner(ctx, s.pool, ownerAccountID)
 }
 
-// GetMailboxByID returns one mailbox only when it belongs to agentID.
-func (s *PostgresStore) GetMailboxByID(ctx context.Context, agentID string, mailboxID uuid.UUID) (service.Mailbox, bool, error) {
+// GetMailboxByOwnerAndID returns one mailbox only when it belongs to the owner.
+func (s *PostgresStore) GetMailboxByOwnerAndID(ctx context.Context, ownerAccountID string, mailboxID uuid.UUID) (service.Mailbox, bool, error) {
 	mailbox, err := scanMailbox(s.pool.QueryRow(ctx, `
 select `+mailboxColumns+`
 from mail.mailboxes
-where agent_id = $1 and id = $2`, agentID, mailboxID))
+where owner_account_id = $1 and id = $2`, ownerAccountID, mailboxID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return service.Mailbox{}, false, nil
 	}
@@ -250,14 +341,14 @@ where org_id = $1 and id = $2`, orgID, mailboxID))
 }
 
 // SetMailboxOrganization sets (or clears, when orgID is empty) the single
-// owning organization of one mailbox owned by agentID. found=false covers both
-// an unknown id and a mailbox owned by another Agent.
-func (s *PostgresStore) SetMailboxOrganization(ctx context.Context, agentID string, mailboxID uuid.UUID, orgID string) (service.Mailbox, bool, error) {
+// owning organization of one mailbox owned by ownerAccountID. found=false covers
+// both an unknown id and a mailbox owned by another account.
+func (s *PostgresStore) SetMailboxOrganization(ctx context.Context, ownerAccountID string, mailboxID uuid.UUID, orgID string) (service.Mailbox, bool, error) {
 	updated, err := scanMailbox(s.pool.QueryRow(ctx, `
 update mail.mailboxes
 set org_id = nullif($3, '')
-where agent_id = $1 and id = $2
-returning `+mailboxColumns, agentID, mailboxID, orgID))
+where owner_account_id = $1 and id = $2
+returning `+mailboxColumns, ownerAccountID, mailboxID, orgID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return service.Mailbox{}, false, nil
 	}
@@ -303,131 +394,62 @@ type quotaTx struct {
 
 var _ service.QuotaTx = (*quotaTx)(nil)
 
-func (q *quotaTx) ListMailboxesByAgent(ctx context.Context, agentID string) ([]service.Mailbox, error) {
-	return queryMailboxesByAgent(ctx, q.tx, agentID)
-}
-
 func (q *quotaTx) ListMailboxesByOwner(ctx context.Context, ownerAccountID string) ([]service.Mailbox, error) {
 	return queryMailboxesByOwner(ctx, q.tx, ownerAccountID)
 }
 
-func (q *quotaTx) GetMailboxByAgentAndAddress(ctx context.Context, agentID, address string) (service.Mailbox, bool, error) {
-	return queryMailboxByAgentAndAddress(ctx, q.tx, agentID, address)
+func (q *quotaTx) GetMailboxByOwnerAndAddress(ctx context.Context, ownerAccountID, address string) (service.Mailbox, bool, error) {
+	return queryMailboxByOwnerAndAddress(ctx, q.tx, ownerAccountID, address)
 }
 
 func (q *quotaTx) GetMailboxByAddress(ctx context.Context, address string) (service.Mailbox, bool, error) {
 	return queryMailboxByAddress(ctx, q.tx, address)
 }
 
-func (q *quotaTx) ListQuotaGrants(ctx context.Context, agentID string) ([]service.QuotaGrant, error) {
-	return queryQuotaGrants(ctx, q.tx, agentID)
+func (q *quotaTx) ListQuotaGrants(ctx context.Context, ownerAccountID string) ([]service.QuotaGrant, error) {
+	return queryQuotaGrants(ctx, q.tx, ownerAccountID)
 }
 
 func (q *quotaTx) InsertMailbox(ctx context.Context, mailbox service.Mailbox) (service.Mailbox, bool, error) {
 	return insertMailbox(ctx, q.tx, mailbox)
 }
 
-func (q *quotaTx) LoadOwnerQuotaState(ctx context.Context, ownerAccountID string) (service.OwnerQuotaState, error) {
-	return loadOwnerQuotaState(ctx, q.tx, ownerAccountID)
+func (q *quotaTx) GetEffectivePlanSeats(ctx context.Context, ownerAccountID string, now time.Time) (int, error) {
+	return getEffectivePlanSeats(ctx, q.tx, ownerAccountID, now)
 }
 
-// resolveAgentOwner performs a read-only lookup of the explicit human owner of
-// an Agent via P0's public.accounts + public.agent_owners tables (migration
-// 049). An Agent without an owner row (standalone/legacy) returns an empty
-// owner id, preserving the legacy per-Agent quota behavior. This service never
-// writes ownership state.
-func resolveAgentOwner(ctx context.Context, q querier, agentID string) (string, error) {
-	var ownerAccountID string
-	err := q.QueryRow(ctx, `
-select o.owner_account_id
-from accounts a
-join agent_owners o on o.agent_account_id = a.account_id
-where (a.public_id = $1 or a.account_id = $1)
-  and a.account_type = 2
-limit 1`, agentID).Scan(&ownerAccountID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("query agent owner: %w", err)
-	}
-	return ownerAccountID, nil
-}
-
-// queryMailboxesByOwner returns every mailbox owned by any Agent of
-// ownerAccountID. It is a read-only join against identity-owned tables; no
-// ownership state is copied into the mail schema.
-func queryMailboxesByOwner(ctx context.Context, q querier, ownerAccountID string) ([]service.Mailbox, error) {
-	rows, err := q.Query(ctx, `
-select m.id, m.agent_id, m.address, m.prefix, m.domain, m.is_primary, m.is_free, coalesce(m.org_id, ''), m.created_at
-from mail.mailboxes m
-join accounts a on (a.public_id = m.agent_id or a.account_id = m.agent_id) and a.account_type = 2
-join agent_owners o on o.agent_account_id = a.account_id
-where o.owner_account_id = $1
-order by m.agent_id asc, m.is_primary desc, m.created_at asc, m.id asc`, ownerAccountID)
-	if err != nil {
-		return nil, fmt.Errorf("query mailboxes by owner: %w", err)
-	}
-	defer rows.Close()
-	mailboxes := make([]service.Mailbox, 0)
-	for rows.Next() {
-		mailbox, err := scanMailbox(rows)
-		if err != nil {
-			return nil, fmt.Errorf("scan mailbox by owner: %w", err)
-		}
-		mailboxes = append(mailboxes, mailbox)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate mailboxes by owner: %w", err)
-	}
-	return mailboxes, nil
-}
-
-// ClaimMailbox runs fn in one transaction after resolving the Agent's owner,
-// serializing claims across all owned Agents of the same human with a
-// transaction-scoped advisory lock, lazily creating the Agent's quota_subjects
-// row with the correct base quantity (1 for a new owned Agent, the configured
-// legacy value for an ownerless Agent) and locking that row FOR UPDATE. Any fn
-// error rolls everything back. The address unique constraint remains the final
+// ClaimMailbox runs fn in one transaction after taking a transaction-scoped
+// advisory lock for the owner, lazily creating the owner's quota_subjects row
+// with defaultBaseQuantity when absent and locking it FOR UPDATE. Any fn error
+// rolls everything back. The address unique constraint remains the final
 // arbiter across unrelated owners.
-func (s *PostgresStore) ClaimMailbox(ctx context.Context, agentID string, legacyBaseQuantity, ownedBaseQuantity int, fn func(ctx context.Context, tx service.QuotaTx, subject service.QuotaSubject, ownerAccountID string) error) error {
+func (s *PostgresStore) ClaimMailbox(ctx context.Context, ownerAccountID string, defaultBaseQuantity int, fn func(ctx context.Context, tx service.QuotaTx, subject service.QuotaSubject) error) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin claim transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	ownerAccountID, err := resolveAgentOwner(ctx, tx, agentID)
-	if err != nil {
-		return err
-	}
-	if ownerAccountID != "" {
-		// Per-owner serialization point for the user-level free pool. The key
-		// is namespace-prefixed and hashed to bigint; collisions only add
-		// harmless extra serialization. The lock is released at commit/rollback.
-		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, "mailbox:owner_free_pool:"+ownerAccountID); err != nil {
-			return fmt.Errorf("lock owner free pool: %w", err)
-		}
-	}
-	baseQuantity := legacyBaseQuantity
-	if ownerAccountID != "" {
-		baseQuantity = ownedBaseQuantity
+	// Per-owner serialization point. The key is namespace-prefixed and hashed to
+	// bigint; collisions only add harmless extra serialization.
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, "mailbox:owner_free_pool:"+ownerAccountID); err != nil {
+		return fmt.Errorf("lock owner free pool: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
-insert into mail.quota_subjects (agent_id, base_quantity)
+insert into mail.quota_subjects (owner_account_id, base_quantity)
 values ($1, $2)
-on conflict (agent_id) do nothing`, agentID, baseQuantity); err != nil {
+on conflict (owner_account_id) do nothing`, ownerAccountID, defaultBaseQuantity); err != nil {
 		return fmt.Errorf("ensure quota subject: %w", err)
 	}
 	subject, err := scanQuotaSubject(tx.QueryRow(ctx, `
-select agent_id, base_quantity, created_at, updated_at
+select owner_account_id, base_quantity, created_at, updated_at
 from mail.quota_subjects
-where agent_id = $1
-for update`, agentID))
+where owner_account_id = $1
+for update`, ownerAccountID))
 	if err != nil {
 		return fmt.Errorf("lock quota subject: %w", err)
 	}
-	if err := fn(ctx, &quotaTx{tx: tx}, subject, ownerAccountID); err != nil {
+	if err := fn(ctx, &quotaTx{tx: tx}, subject); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -437,11 +459,11 @@ for update`, agentID))
 }
 
 // GetQuotaSubject reads the persisted free-capacity row without creating it.
-func (s *PostgresStore) GetQuotaSubject(ctx context.Context, agentID string) (service.QuotaSubject, bool, error) {
+func (s *PostgresStore) GetQuotaSubject(ctx context.Context, ownerAccountID string) (service.QuotaSubject, bool, error) {
 	subject, err := scanQuotaSubject(s.pool.QueryRow(ctx, `
-select agent_id, base_quantity, created_at, updated_at
+select owner_account_id, base_quantity, created_at, updated_at
 from mail.quota_subjects
-where agent_id = $1`, agentID))
+where owner_account_id = $1`, ownerAccountID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return service.QuotaSubject{}, false, nil
 	}
@@ -451,26 +473,17 @@ where agent_id = $1`, agentID))
 	return subject, true, nil
 }
 
-// EnsureQuotaSubject lazily creates the Agent's row with the correct base
-// quantity when it does not exist yet (1 for an owned Agent, the legacy
-// configured value for an ownerless Agent), then returns the persisted row. An
-// existing row keeps its original base_quantity (grandfathered).
-func (s *PostgresStore) EnsureQuotaSubject(ctx context.Context, agentID string, legacyBaseQuantity, ownedBaseQuantity int) (service.QuotaSubject, error) {
-	ownerAccountID, err := resolveAgentOwner(ctx, s.pool, agentID)
-	if err != nil {
-		return service.QuotaSubject{}, err
-	}
-	baseQuantity := legacyBaseQuantity
-	if ownerAccountID != "" {
-		baseQuantity = ownedBaseQuantity
-	}
+// EnsureQuotaSubject lazily creates the owner's row with the default base
+// quantity when it does not exist yet and returns the persisted row. An existing
+// row keeps its stored base_quantity (grandfathered).
+func (s *PostgresStore) EnsureQuotaSubject(ctx context.Context, ownerAccountID string, defaultBaseQuantity int) (service.QuotaSubject, error) {
 	if _, err := s.pool.Exec(ctx, `
-insert into mail.quota_subjects (agent_id, base_quantity)
+insert into mail.quota_subjects (owner_account_id, base_quantity)
 values ($1, $2)
-on conflict (agent_id) do nothing`, agentID, baseQuantity); err != nil {
+on conflict (owner_account_id) do nothing`, ownerAccountID, defaultBaseQuantity); err != nil {
 		return service.QuotaSubject{}, fmt.Errorf("ensure quota subject: %w", err)
 	}
-	subject, found, err := s.GetQuotaSubject(ctx, agentID)
+	subject, found, err := s.GetQuotaSubject(ctx, ownerAccountID)
 	if err != nil {
 		return service.QuotaSubject{}, err
 	}
@@ -482,11 +495,11 @@ on conflict (agent_id) do nothing`, agentID, baseQuantity); err != nil {
 
 func scanQuotaSubject(row pgx.Row) (service.QuotaSubject, error) {
 	var subject service.QuotaSubject
-	err := row.Scan(&subject.AgentID, &subject.BaseQuantity, &subject.CreatedAt, &subject.UpdatedAt)
+	err := row.Scan(&subject.OwnerAccountID, &subject.BaseQuantity, &subject.CreatedAt, &subject.UpdatedAt)
 	return subject, err
 }
 
-const grantColumns = `grant_id, agent_id, quantity, source, order_id, order_line_id,
+const grantColumns = `grant_id, owner_account_id, quantity, source, order_id, order_line_id,
 buyer_account_id, starts_at, expires_at, revoked_at, reason, idempotency_key, created_at`
 
 func scanQuotaGrant(row pgx.Row) (service.QuotaGrant, error) {
@@ -494,7 +507,7 @@ func scanQuotaGrant(row pgx.Row) (service.QuotaGrant, error) {
 	var buyerAccountID, reason *string
 	err := row.Scan(
 		&grant.GrantID,
-		&grant.AgentID,
+		&grant.OwnerAccountID,
 		&grant.Quantity,
 		&grant.Source,
 		&grant.OrderID,
@@ -516,12 +529,12 @@ func scanQuotaGrant(row pgx.Row) (service.QuotaGrant, error) {
 	return grant, err
 }
 
-func queryQuotaGrants(ctx context.Context, q querier, agentID string) ([]service.QuotaGrant, error) {
+func queryQuotaGrants(ctx context.Context, q querier, ownerAccountID string) ([]service.QuotaGrant, error) {
 	rows, err := q.Query(ctx, `
 select `+grantColumns+`
 from mail.quota_grants
-where agent_id = $1
-order by created_at asc, grant_id asc`, agentID)
+where owner_account_id = $1
+order by created_at asc, grant_id asc`, ownerAccountID)
 	if err != nil {
 		return nil, fmt.Errorf("query quota grants: %w", err)
 	}
@@ -620,12 +633,6 @@ returning `+ownerPlanColumns,
 	return saved, nil
 }
 
-// GetAgentOwner resolves the internal owner account id of an owned Agent; an
-// ownerless/standalone Agent returns an empty id.
-func (s *PostgresStore) GetAgentOwner(ctx context.Context, agentID string) (string, error) {
-	return resolveAgentOwner(ctx, s.pool, agentID)
-}
-
 // ResolveHumanAccountID resolves a public hum_... id to the internal
 // public.accounts.account_id of a non-Agent account.
 func (s *PostgresStore) ResolveHumanAccountID(ctx context.Context, publicID string) (string, bool, error) {
@@ -656,109 +663,28 @@ func (s *PostgresStore) UpsertOwnerPlanEntitlement(ctx context.Context, entitlem
 	return upsertOwnerPlanEntitlement(ctx, s.pool, entitlement)
 }
 
-// LoadOwnerQuotaState loads every persisted input needed for the owner-wide
-// mailbox allocation and quota: the owner plan row, all owned Agent ids, all
-// mailboxes across those Agents, their quota subjects and their grants.
-func loadOwnerQuotaState(ctx context.Context, q querier, ownerAccountID string) (service.OwnerQuotaState, error) {
-	state := service.OwnerQuotaState{
-		OwnerAccountID: ownerAccountID,
-		AgentIDs:       make([]string, 0),
-		Mailboxes:      make([]service.Mailbox, 0),
-		Subjects:       make(map[string]service.QuotaSubject),
-		Grants:         make(map[string][]service.QuotaGrant),
+func getEffectivePlanSeats(ctx context.Context, q querier, ownerAccountID string, now time.Time) (int, error) {
+	var seats int
+	if err := q.QueryRow(ctx, `
+select coalesce((
+  select mailbox_seats from mail.owner_plan_entitlements
+  where owner_account_id = $1 and status = 'active'
+    and starts_at <= $2 and expires_at > $2
+), 0)`, ownerAccountID, now).Scan(&seats); err != nil {
+		return 0, fmt.Errorf("query effective owner plan seats: %w", err)
 	}
-
-	agentRows, err := q.Query(ctx, `
-select a.public_id
-from accounts a
-join agent_owners o on o.agent_account_id = a.account_id
-where o.owner_account_id = $1 and a.account_type = 2
-order by a.public_id asc`, ownerAccountID)
-	if err != nil {
-		return service.OwnerQuotaState{}, fmt.Errorf("query owned agent ids: %w", err)
-	}
-	for agentRows.Next() {
-		var agentID string
-		if err := agentRows.Scan(&agentID); err != nil {
-			agentRows.Close()
-			return service.OwnerQuotaState{}, fmt.Errorf("scan owned agent id: %w", err)
-		}
-		state.AgentIDs = append(state.AgentIDs, agentID)
-	}
-	if err := agentRows.Err(); err != nil {
-		agentRows.Close()
-		return service.OwnerQuotaState{}, fmt.Errorf("iterate owned agent ids: %w", err)
-	}
-	agentRows.Close()
-
-	mailboxes, err := queryMailboxesByOwner(ctx, q, ownerAccountID)
-	if err != nil {
-		return service.OwnerQuotaState{}, err
-	}
-	state.Mailboxes = mailboxes
-
-	subjectRows, err := q.Query(ctx, `
-select agent_id, base_quantity, created_at, updated_at
-from mail.quota_subjects
-where agent_id = any($1::text[])`, state.AgentIDs)
-	if err != nil {
-		return service.OwnerQuotaState{}, fmt.Errorf("query owner quota subjects: %w", err)
-	}
-	for subjectRows.Next() {
-		var subject service.QuotaSubject
-		if err := subjectRows.Scan(&subject.AgentID, &subject.BaseQuantity, &subject.CreatedAt, &subject.UpdatedAt); err != nil {
-			subjectRows.Close()
-			return service.OwnerQuotaState{}, fmt.Errorf("scan owner quota subject: %w", err)
-		}
-		state.Subjects[subject.AgentID] = subject
-	}
-	if err := subjectRows.Err(); err != nil {
-		subjectRows.Close()
-		return service.OwnerQuotaState{}, fmt.Errorf("iterate owner quota subjects: %w", err)
-	}
-	subjectRows.Close()
-
-	grantRows, err := q.Query(ctx, `
-select `+grantColumns+`
-from mail.quota_grants
-where agent_id = any($1::text[])
-order by agent_id asc, created_at asc, grant_id asc`, state.AgentIDs)
-	if err != nil {
-		return service.OwnerQuotaState{}, fmt.Errorf("query owner quota grants: %w", err)
-	}
-	for grantRows.Next() {
-		grant, err := scanQuotaGrant(grantRows)
-		if err != nil {
-			grantRows.Close()
-			return service.OwnerQuotaState{}, fmt.Errorf("scan owner quota grant: %w", err)
-		}
-		state.Grants[grant.AgentID] = append(state.Grants[grant.AgentID], grant)
-	}
-	if err := grantRows.Err(); err != nil {
-		grantRows.Close()
-		return service.OwnerQuotaState{}, fmt.Errorf("iterate owner quota grants: %w", err)
-	}
-	grantRows.Close()
-
-	plan, found, err := queryOwnerPlanByOwner(ctx, q, ownerAccountID)
-	if err != nil {
-		return service.OwnerQuotaState{}, err
-	}
-	if found {
-		state.Plan = plan
-		state.HasPlan = true
-	}
-	return state, nil
+	return seats, nil
 }
 
-func (s *PostgresStore) LoadOwnerQuotaState(ctx context.Context, ownerAccountID string) (service.OwnerQuotaState, error) {
-	return loadOwnerQuotaState(ctx, s.pool, ownerAccountID)
+// GetEffectivePlanSeats returns the owner plan seats contributing capacity at now.
+func (s *PostgresStore) GetEffectivePlanSeats(ctx context.Context, ownerAccountID string, now time.Time) (int, error) {
+	return getEffectivePlanSeats(ctx, s.pool, ownerAccountID, now)
 }
 
-// ListQuotaGrants returns all grants (active, expired and revoked) for an
-// Agent in creation order.
-func (s *PostgresStore) ListQuotaGrants(ctx context.Context, agentID string) ([]service.QuotaGrant, error) {
-	return queryQuotaGrants(ctx, s.pool, agentID)
+// ListQuotaGrants returns all grants (active, expired and revoked) for an owner
+// in creation order.
+func (s *PostgresStore) ListQuotaGrants(ctx context.Context, ownerAccountID string) ([]service.QuotaGrant, error) {
+	return queryQuotaGrants(ctx, s.pool, ownerAccountID)
 }
 
 // GetQuotaGrantByIdempotencyKey resolves an idempotent grant retry or conflict.
@@ -798,7 +724,7 @@ where source = $1 and order_id = $2 and order_line_id = $3`, source, orderID, or
 func (s *PostgresStore) InsertQuotaGrant(ctx context.Context, grant service.QuotaGrant) (service.QuotaGrant, bool, error) {
 	created, err := scanQuotaGrant(s.pool.QueryRow(ctx, `
 insert into mail.quota_grants (
-  grant_id, agent_id, quantity, source, order_id, order_line_id,
+  grant_id, owner_account_id, quantity, source, order_id, order_line_id,
   buyer_account_id, starts_at, expires_at, idempotency_key, reason
 )
 values (
@@ -808,7 +734,7 @@ values (
 on conflict do nothing
 returning `+grantColumns,
 		grant.GrantID,
-		grant.AgentID,
+		grant.OwnerAccountID,
 		grant.Quantity,
 		grant.Source,
 		grant.OrderID,

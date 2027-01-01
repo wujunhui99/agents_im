@@ -577,6 +577,59 @@ set scope = excluded.scope, act_account_id = excluded.act_account_id, updated_at
 	return agent, nil
 }
 
+// SaveHumanAuthorizationGrant stores the authorization code and consent of a
+// mail-only OAuth authorization in one transaction. The human is the grant
+// subject (account_id), act_account_id stays NULL and no Agent-related row is
+// created or touched.
+func (p *Postgres) SaveHumanAuthorizationGrant(ctx context.Context, human Account, code AuthorizationCode, consent Consent) error {
+	if strings.TrimSpace(human.AccountID) == "" {
+		return errors.New("oauth store: human account id is required")
+	}
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("oauth store: begin human grant: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var locked string
+	if err := tx.QueryRowContext(ctx, `
+select account_id from accounts where account_id = $1 and account_type <> 2 for update`,
+		human.AccountID).Scan(&locked); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("oauth store: human account not found: %w", ErrNotFound)
+		}
+		return fmt.Errorf("oauth store: lock human account: %w", err)
+	}
+
+	code.AccountID = human.AccountID
+	code.ActAccountID = ""
+	if _, err := tx.ExecContext(ctx, `
+insert into oauth_authorization_codes
+  (code_hash, client_id, account_id, act_account_id, redirect_uri, code_challenge,
+   code_challenge_method, scope, expires_at)
+values ($1, $2, $3, nullif($4, ''), $5, $6, 'S256', $7, $8)`,
+		code.CodeHash, code.ClientID, code.AccountID, code.ActAccountID, code.RedirectURI,
+		code.CodeChallenge, code.Scope, code.ExpiresAt); err != nil {
+		return fmt.Errorf("oauth store: save human authorization code: %w", err)
+	}
+
+	consent.AccountID = human.AccountID
+	consent.ActAccountID = ""
+	if _, err := tx.ExecContext(ctx, `
+insert into oauth_consents (account_id, act_account_id, client_id, scope)
+values ($1, nullif($2, ''), $3, $4)
+on conflict (account_id, client_id) do update
+set scope = excluded.scope, act_account_id = excluded.act_account_id, updated_at = now()`,
+		consent.AccountID, consent.ActAccountID, consent.ClientID, consent.Scope); err != nil {
+		return fmt.Errorf("oauth store: upsert human consent: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("oauth store: commit human grant: %w", err)
+	}
+	return nil
+}
+
 func (p *Postgres) FindAuthorizationCode(ctx context.Context, codeHash string) (*AuthorizationCode, error) {
 	var (
 		code   AuthorizationCode

@@ -83,6 +83,10 @@ type OAuthAccessTokenParams struct {
 	Scope    string
 	Issuer   string
 	Email    string
+	// AccountType is the logical subject kind carried by the `typ` claim:
+	// "agent" (the default when empty) or "human" (mail-only OAuth tokens).
+	// Existing agent callers leave it empty and keep issuing agent tokens.
+	AccountType string
 	// ActSubject is the hum_ public id of the authorizing human. Optional; when
 	// empty the token carries no `act` claim (legacy behaviour).
 	ActSubject string
@@ -158,6 +162,7 @@ func (m *HMACTokenManager) IssueOAuthAccessToken(params OAuthAccessTokenParams) 
 	subject := strings.TrimSpace(params.Subject)
 	clientID := strings.TrimSpace(params.ClientID)
 	audience := strings.TrimSpace(params.Audience)
+	accountType := strings.TrimSpace(params.AccountType)
 	if subject == "" {
 		return "", Claims{}, apperror.InvalidArgument("subject is required")
 	}
@@ -166,6 +171,12 @@ func (m *HMACTokenManager) IssueOAuthAccessToken(params OAuthAccessTokenParams) 
 	}
 	if audience == "" {
 		return "", Claims{}, apperror.InvalidArgument("audience is required")
+	}
+	if accountType == "" {
+		accountType = string(sharemodel.AccountKindAgent)
+	}
+	if accountType != string(sharemodel.AccountKindAgent) && accountType != string(sharemodel.AccountKindHuman) {
+		return "", Claims{}, apperror.InvalidArgument("account_type must be human or agent")
 	}
 	ttl := params.TTL
 	if ttl <= 0 {
@@ -176,7 +187,7 @@ func (m *HMACTokenManager) IssueOAuthAccessToken(params OAuthAccessTokenParams) 
 		UserID:       subject,
 		PublicUserID: subject,
 		Email:        strings.TrimSpace(params.Email),
-		AccountType:  string(sharemodel.AccountKindAgent),
+		AccountType:  accountType,
 		JTI:          uuid.NewString(),
 		Device:       strings.TrimSpace(params.Device),
 		LoginIP:      strings.TrimSpace(params.LoginIP),

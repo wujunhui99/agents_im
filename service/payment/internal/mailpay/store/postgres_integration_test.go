@@ -54,6 +54,7 @@ func TestPostgresStoreMailpayLifecycle(t *testing.T) {
 		ID:             orderID,
 		BuyerAccountID: "hum_integration_buyer",
 		BuyerEmail:     "integration@example.test",
+		OwnerAccountID: "hum_integration_owner",
 		AgentID:        "agt_integration_agent",
 		Quantity:       20,
 		UnitPriceCents: 20,
@@ -83,6 +84,7 @@ func TestPostgresStoreMailpayLifecycle(t *testing.T) {
 	}
 	if loaded.Status != payment.StatusPending || loaded.AmountCents != 400 || loaded.UnitPriceCents != 20 ||
 		loaded.Currency != "USD" || loaded.TermMonths != 12 || loaded.Provider != "waffo" ||
+		loaded.OwnerAccountID != "hum_integration_owner" || loaded.AgentID != "agt_integration_agent" ||
 		loaded.BuyerEmail != "integration@example.test" || loaded.ExpiresAt != nil || loaded.PaidAt != nil || loaded.GrantedAt != nil {
 		t.Fatalf("loaded order = %+v", loaded)
 	}

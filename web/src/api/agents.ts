@@ -46,49 +46,6 @@ export function createPairedAgentApi(api: ApiClient = createApiClient()): Paired
   };
 }
 
-/** One Agent mailbox as returned inside GET /c/mailbox/agents/{agent_id}/summary. */
-export type MailMailbox = {
-  id?: string;
-  address?: string;
-  prefix?: string;
-  domain?: string;
-  status?: string;
-  is_primary?: boolean;
-  is_free?: boolean;
-  created_at?: string;
-};
-
-export type MailQuota = {
-  base_quantity?: number;
-  purchased_quantity?: number;
-  used_quantity?: number;
-  available_quantity?: number;
-  claim_capacity?: number;
-  service_capacity?: number;
-  over_quota?: number;
-};
-
-export type MailAgentSummaryResponse = {
-  mailboxes?: MailMailbox[];
-  quota?: MailQuota | null;
-};
-
-export type MailApi = {
-  listAgents: () => Promise<MailAgentsResponse>;
-  getAgentSummary: (agentId: string) => Promise<MailAgentSummaryResponse>;
-};
-
-export function createMailApi(api: ApiClient = createApiClient()): MailApi {
-  return {
-    listAgents() {
-      return api.get<MailAgentsResponse>('/c/mailbox/agents');
-    },
-    getAgentSummary(agentId: string) {
-      return api.get<MailAgentSummaryResponse>(`/c/mailbox/agents/${encodeURIComponent(agentId)}/summary`);
-    },
-  };
-}
-
 /** Deterministic owned Agent choice: prefer a primary flag, else the first valid entry. */
 export function selectPairedAgent(agents: readonly MailAgent[] | undefined | null): MailAgent | null {
   const list = Array.isArray(agents) ? agents : [];

@@ -159,7 +159,7 @@ export function AuthPage() {
               <div className="auth__preview-item">
                 <span className="auth__preview-avatar">R</span>
                 <span className="auth__preview-text">
-                  <strong>Research Agent</strong>
+                  <strong>Research Inbox</strong>
                   <span className="mono">research@agtim.io</span>
                 </span>
                 <span className="auth__preview-badge">{t('auth.preview.unread')}</span>

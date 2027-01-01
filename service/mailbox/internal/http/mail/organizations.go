@@ -62,8 +62,8 @@ func humanAccountID(ctx context.Context) (string, error) {
 
 // ListOrganizationMailboxesHandler proxies GET
 // /internal/organizations/{org_id}/mailboxes after verifying that the
-// authenticated human is an active member of the organization. A paired Agent
-// is not required to view shared organization mailboxes.
+// authenticated human is an active member of the organization. No Agent
+// identity is required to view shared organization mailboxes.
 func ListOrganizationMailboxesHandler(svcCtx *ServiceContext) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -176,10 +176,10 @@ func GetOrganizationMessageHandler(svcCtx *ServiceContext) http.HandlerFunc {
 	}
 }
 
-// AssignMailboxOrganizationHandler assigns one of the verified paired Agent's
+// AssignMailboxOrganizationHandler assigns one of the authenticated human's
 // mailboxes to an organization. The human must be an active member of the
-// organization; Agent ownership comes from server-side pairing, never from the
-// client-supplied agent_id or org_id alone.
+// organization; mailbox ownership comes from the session's human public id,
+// never from a client-supplied owner or org_id alone.
 func AssignMailboxOrganizationHandler(svcCtx *ServiceContext) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -196,12 +196,7 @@ func AssignMailboxOrganizationHandler(svcCtx *ServiceContext) http.HandlerFunc {
 			return
 		}
 		ctx := r.Context()
-		human, err := svcCtx.currentHuman(ctx)
-		if err != nil {
-			writeHandlerError(w, r, err)
-			return
-		}
-		agent, err := svcCtx.requireOwnedAgent(ctx, human, vars["agent_id"])
+		ownerID, _, err := svcCtx.currentHumanOwner(ctx)
 		if err != nil {
 			writeHandlerError(w, r, err)
 			return
@@ -216,7 +211,7 @@ func AssignMailboxOrganizationHandler(svcCtx *ServiceContext) http.HandlerFunc {
 			writeHandlerError(w, r, err)
 			return
 		}
-		data, err := svcCtx.Mailbox.AssignMailboxOrganization(ctx, agent.AgentID, mailboxID, orgID)
+		data, err := svcCtx.Mailbox.AssignMailboxOrganization(ctx, ownerID, mailboxID, orgID)
 		if err != nil {
 			writeHandlerError(w, r, err)
 			return
@@ -225,8 +220,8 @@ func AssignMailboxOrganizationHandler(svcCtx *ServiceContext) http.HandlerFunc {
 	}
 }
 
-// RemoveMailboxOrganizationHandler clears the owning organization of one verified
-// paired Agent mailbox. Removal is owner-only; it remains available after the
+// RemoveMailboxOrganizationHandler clears the owning organization of one human
+// mailbox. Removal is owner-only; it remains available after the
 // owner leaves the organization so a mailbox can never stay shared by accident.
 func RemoveMailboxOrganizationHandler(svcCtx *ServiceContext) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -237,17 +232,12 @@ func RemoveMailboxOrganizationHandler(svcCtx *ServiceContext) http.HandlerFunc {
 			return
 		}
 		ctx := r.Context()
-		human, err := svcCtx.currentHuman(ctx)
+		ownerID, _, err := svcCtx.currentHumanOwner(ctx)
 		if err != nil {
 			writeHandlerError(w, r, err)
 			return
 		}
-		agent, err := svcCtx.requireOwnedAgent(ctx, human, vars["agent_id"])
-		if err != nil {
-			writeHandlerError(w, r, err)
-			return
-		}
-		data, err := svcCtx.Mailbox.RemoveMailboxOrganization(ctx, agent.AgentID, mailboxID)
+		data, err := svcCtx.Mailbox.RemoveMailboxOrganization(ctx, ownerID, mailboxID)
 		if err != nil {
 			writeHandlerError(w, r, err)
 			return

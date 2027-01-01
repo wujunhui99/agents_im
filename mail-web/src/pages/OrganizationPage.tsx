@@ -38,7 +38,7 @@ function roleLabel(role: string | undefined, t: TFunction): string {
 
 export function OrganizationPage() {
   const { api } = useAuth();
-  const { agent, mailboxes, refreshSummary } = useMailData();
+  const { mailboxes, refreshSummary } = useMailData();
   const { t, locale } = useI18n();
 
   const [organizations, setOrganizations] = useState<Organization[]>([]);
@@ -271,7 +271,7 @@ export function OrganizationPage() {
   };
 
   const handleToggleShare = async (mailbox: Mailbox) => {
-    if (!agent || !selectedOrgId || shareBusyId) {
+    if (!selectedOrgId || shareBusyId) {
       return;
     }
     const targetOrgId = selectedOrgId;
@@ -281,12 +281,12 @@ export function OrganizationPage() {
     setShareSuccess('');
     try {
       if (removing) {
-        const result = await api.mail.removeMailboxOrganization(agent.agent_id, mailbox.id);
+        const result = await api.mail.removeMailboxOrganization(mailbox.id);
         setShareSuccess(
           t('org.success.sharedRemoved', { address: result.mailbox?.address || mailbox.address }),
         );
       } else {
-        const result = await api.mail.assignMailboxOrganization(agent.agent_id, mailbox.id, targetOrgId);
+        const result = await api.mail.assignMailboxOrganization(mailbox.id, targetOrgId);
         setShareSuccess(
           t('org.success.sharedAdded', { address: result.mailbox?.address || mailbox.address }),
         );
@@ -574,15 +574,7 @@ export function OrganizationPage() {
           </div>
         ) : null}
 
-        {!agent ? (
-          <div className="empty-panel">
-            <span className="empty-panel__icon" aria-hidden="true">
-              <Mail size={22} />
-            </span>
-            <h3>{t('org.share.noAgentTitle')}</h3>
-            <p>{t('org.share.noAgentCopy')}</p>
-          </div>
-        ) : mailboxes.length === 0 ? (
+        {mailboxes.length === 0 ? (
           <div className="empty-panel">
             <span className="empty-panel__icon" aria-hidden="true">
               <Mail size={22} />

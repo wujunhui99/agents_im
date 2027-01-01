@@ -7,10 +7,9 @@ import {
   MESSAGE_UNREAD,
   PRIMARY_MAILBOX,
   QUOTA_FREE,
-  TEST_AGENT,
   TEST_DOMAINS,
-  agentDomainsKey,
-  agentSummaryKey,
+  domainsKey,
+  summaryKey,
   fail,
   installFetch,
   ok,
@@ -51,15 +50,14 @@ const sharedMessagesPath = `/c/mailbox/organizations/${ORG.org_id}/mailboxes/${P
 const sharedMessagesKey = `GET ${sharedMessagesPath}`;
 const sharedMessagePath = `/c/mailbox/organizations/${ORG.org_id}/mailboxes/${PRIMARY_MAILBOX.id}/messages/${MESSAGE_UNREAD.id}`;
 const sharedMessageKey = `GET ${sharedMessagePath}`;
-const assignPath = `/c/mailbox/agents/${TEST_AGENT.agent_id}/mailboxes/${PRIMARY_MAILBOX.id}/organization`;
+const assignPath = `/c/mailbox/mailboxes/${PRIMARY_MAILBOX.id}/organization`;
 const assignKey = `PUT ${assignPath}`;
 const removeKey = `DELETE ${assignPath}`;
 
 function baseRoutes(overrides: Record<string, ReturnType<typeof ok> | ReturnType<typeof fail> | ((init?: RequestInit) => ReturnType<typeof ok> | ReturnType<typeof fail> | Promise<ReturnType<typeof ok> | ReturnType<typeof fail>>)> = {}) {
   return routes({
-    'GET /c/mailbox/agents': ok({ agents: [TEST_AGENT] }),
-    [agentSummaryKey]: ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE }),
-    [agentDomainsKey]: ok(TEST_DOMAINS),
+    [summaryKey]: ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE }),
+    [domainsKey]: ok(TEST_DOMAINS),
     'GET /c/social/organizations': ok({ organizations: [ORG] }),
     [orgMailboxesKey]: ok({ mailboxes: [SHARED_MAILBOX] }),
     ...overrides,
@@ -412,7 +410,7 @@ describe('organizations page', () => {
     const urls = fetchMock.mock.calls.map(([url]) => String(url));
     expect(urls).toContain(sharedMessagesPath);
     expect(urls).toContain(sharedMessagePath);
-    expect(urls.some((url) => url.startsWith(`/c/mailbox/agents/${TEST_AGENT.agent_id}/mailboxes`))).toBe(false);
+    expect(urls.some((url) => url.startsWith('/c/mailbox/mailboxes'))).toBe(false);
   });
 
   it('assigns a mailbox to the selected organization and removes it again', async () => {
@@ -422,7 +420,7 @@ describe('organizations page', () => {
     let sharedCalls = 0;
     const fetchMock = installFetch(
       baseRoutes({
-        [agentSummaryKey]: () => {
+        [summaryKey]: () => {
           summaryCalls += 1;
           return ok({
             mailboxes: [summaryCalls === 2 ? SHARED_MAILBOX : PRIMARY_MAILBOX],
@@ -465,16 +463,16 @@ describe('organizations page', () => {
     });
   });
 
-  it('lets an organization member without a paired Agent view shared mailboxes', async () => {
+  it('lets an organization member with no mailboxes view shared mailboxes', async () => {
     seedSession();
     installFetch(
       baseRoutes({
-        'GET /c/mailbox/agents': ok({ agents: [] }),
+        'GET /c/mailbox/summary': ok({ mailboxes: [], quota: null }),
       }),
     );
     renderAppAt('/organizations');
 
     expect(await screen.findByRole('button', { name: '打开收件箱' })).toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: '尚未关联 Agent' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '还没有可共享的邮箱' })).toBeInTheDocument();
   });
 });

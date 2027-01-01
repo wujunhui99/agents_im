@@ -5,11 +5,10 @@ import type { Mailbox, MailQuota } from '../api/mail';
 import {
   PRIMARY_MAILBOX,
   QUOTA_FREE,
-  TEST_AGENT,
   TEST_DOMAINS,
-  agentDomainsKey,
-  agentMailboxesKey,
-  agentSummaryKey,
+  domainsKey,
+  mailboxesKey,
+  summaryKey,
   fail,
   installFetch,
   ok,
@@ -50,9 +49,8 @@ const QUOTA_AFTER_CLAIM: MailQuota = {
 
 function summaryRoutes(overrides: Record<string, ReturnType<typeof ok>> = {}) {
   return routes({
-    'GET /c/mailbox/agents': ok({ agents: [TEST_AGENT] }),
-    [agentSummaryKey]: ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE }),
-    [agentDomainsKey]: ok(TEST_DOMAINS),
+    [summaryKey]: ok({ mailboxes: [PRIMARY_MAILBOX], quota: QUOTA_FREE }),
+    [domainsKey]: ok(TEST_DOMAINS),
     ...overrides,
   });
 }
@@ -84,7 +82,7 @@ describe('mailboxes page', () => {
     expect(screen.getByText('research@agtim.io')).toBeInTheDocument();
     expect(screen.getByText('全部邮箱')).toBeInTheDocument();
     expect(screen.getByText(/免费额度按账号共享：每个免费账号最多 3 个免费邮箱/)).toBeInTheDocument();
-    expect(screen.getByText(/每个 Agent 最多 1 个，且 @agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 每个免费后缀最多 1 个/)).toBeInTheDocument();
+    expect(screen.getByText(/且 @agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 每个免费后缀最多 1 个/)).toBeInTheDocument();
     expect(screen.getByTestId('claim-available')).toHaveTextContent('2');
   });
 
@@ -111,7 +109,7 @@ describe('mailboxes page', () => {
     expect(input).toHaveValue('new-team');
 
     const claimCalls = fetchMock.mock.calls.filter(
-      ([url, init]) => String(url) === '/c/mailbox/agents/' + TEST_AGENT.agent_id + '/mailboxes' && init?.method === 'POST',
+      ([url, init]) => String(url) === '/c/mailbox/mailboxes' && init?.method === 'POST',
     );
     expect(claimCalls).toHaveLength(0);
   });
@@ -121,7 +119,7 @@ describe('mailboxes page', () => {
     seedSession();
     installFetch(
       summaryRoutes({
-        [agentMailboxesKey]: fail(400, 'INVALID_ARGUMENT', 'prefix is reserved'),
+        [mailboxesKey]: fail(400, 'INVALID_ARGUMENT', 'prefix is reserved'),
       }),
     );
     renderAppAt('/mailboxes');
@@ -136,7 +134,7 @@ describe('mailboxes page', () => {
     seedSession();
     installFetch(
       summaryRoutes({
-        [agentMailboxesKey]: fail(409, 'ALREADY_EXISTS', 'mailbox already exists'),
+        [mailboxesKey]: fail(409, 'ALREADY_EXISTS', 'mailbox already exists'),
       }),
     );
     renderAppAt('/mailboxes');
@@ -154,7 +152,7 @@ describe('mailboxes page', () => {
     seedSession();
     installFetch(
       summaryRoutes({
-        [agentMailboxesKey]: fail(409, 'QUOTA_EXCEEDED', 'quota exceeded'),
+        [mailboxesKey]: fail(409, 'QUOTA_EXCEEDED', 'quota exceeded'),
       }),
     );
     renderAppAt('/mailboxes');
@@ -164,7 +162,7 @@ describe('mailboxes page', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(/邮箱额度不足或该免费额度已用完/);
-    expect(alert).toHaveTextContent(/每个免费账号最多 3 个免费邮箱，每个 Agent 最多 1 个/);
+    expect(alert).toHaveTextContent(/每个免费账号最多 3 个免费邮箱/);
     expect(alert).toHaveTextContent(/@agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 每个免费后缀最多 1 个/);
     expect(alert).toHaveTextContent(/@agtim.io 及额外邮箱需要购买容量/);
     expect(alert).toHaveTextContent(/前往 Billing/);
@@ -174,15 +172,10 @@ describe('mailboxes page', () => {
   it('claims a mailbox with {prefix, domain}, then refreshes the list and quota', async () => {
     const user = userEvent.setup();
     let summaryCalls = 0;
-    let agentCalls = 0;
     seedSession();
     const fetchMock = installFetch(
       routes({
-        'GET /c/mailbox/agents': () => {
-          agentCalls += 1;
-          return ok({ agents: [TEST_AGENT] });
-        },
-        [agentSummaryKey]: () => {
+        [summaryKey]: () => {
           summaryCalls += 1;
           return ok(
             summaryCalls === 1
@@ -190,8 +183,8 @@ describe('mailboxes page', () => {
               : { mailboxes: [PRIMARY_MAILBOX, NEW_MAILBOX], quota: QUOTA_AFTER_CLAIM },
           );
         },
-        [agentDomainsKey]: ok(TEST_DOMAINS),
-        [agentMailboxesKey]: ok({ mailbox: NEW_MAILBOX, quota: QUOTA_AFTER_CLAIM }),
+        [domainsKey]: ok(TEST_DOMAINS),
+        [mailboxesKey]: ok({ mailbox: NEW_MAILBOX, quota: QUOTA_AFTER_CLAIM }),
       }),
     );
     renderAppAt('/mailboxes');
@@ -206,11 +199,10 @@ describe('mailboxes page', () => {
       expect(screen.getByTestId('claim-available')).toHaveTextContent('1');
     });
     expect(summaryCalls).toBeGreaterThanOrEqual(2);
-    expect(agentCalls).toBeGreaterThanOrEqual(2);
     expect(screen.getByLabelText('邮箱前缀')).toHaveValue('');
 
     const claimCall = fetchMock.mock.calls.find(
-      ([url, init]) => String(url) === '/c/mailbox/agents/' + TEST_AGENT.agent_id + '/mailboxes' && init?.method === 'POST',
+      ([url, init]) => String(url) === '/c/mailbox/mailboxes' && init?.method === 'POST',
     );
     expect(JSON.parse(String(claimCall?.[1]?.body))).toEqual({
       prefix: 'new-team',
@@ -224,8 +216,7 @@ describe('mailboxes page', () => {
     seedSession();
     const fetchMock = installFetch(
       routes({
-        'GET /c/mailbox/agents': ok({ agents: [TEST_AGENT] }),
-        [agentSummaryKey]: () => {
+        [summaryKey]: () => {
           summaryCalls += 1;
           return ok(
             summaryCalls === 1
@@ -233,8 +224,8 @@ describe('mailboxes page', () => {
               : { mailboxes: [PRIMARY_MAILBOX, NEW_AGENTICIM_MAILBOX], quota: QUOTA_AFTER_CLAIM },
           );
         },
-        [agentDomainsKey]: ok(TEST_DOMAINS),
-        [agentMailboxesKey]: ok({ mailbox: NEW_AGENTICIM_MAILBOX, quota: QUOTA_AFTER_CLAIM }),
+        [domainsKey]: ok(TEST_DOMAINS),
+        [mailboxesKey]: ok({ mailbox: NEW_AGENTICIM_MAILBOX, quota: QUOTA_AFTER_CLAIM }),
       }),
     );
     renderAppAt('/mailboxes');
@@ -248,7 +239,7 @@ describe('mailboxes page', () => {
     expect(await screen.findByTestId('mailbox-new-team@agenticim.xyz')).toBeInTheDocument();
     const claimCall = fetchMock.mock.calls.find(
       ([url, init]) =>
-        String(url) === '/c/mailbox/agents/' + TEST_AGENT.agent_id + '/mailboxes' && init?.method === 'POST',
+        String(url) === '/c/mailbox/mailboxes' && init?.method === 'POST',
     );
     expect(JSON.parse(String(claimCall?.[1]?.body))).toEqual({
       prefix: 'new-team',
@@ -262,8 +253,7 @@ describe('mailboxes page', () => {
     seedSession();
     const fetchMock = installFetch(
       routes({
-        'GET /c/mailbox/agents': ok({ agents: [TEST_AGENT] }),
-        [agentSummaryKey]: () => {
+        [summaryKey]: () => {
           summaryCalls += 1;
           return ok(
             summaryCalls === 1
@@ -271,8 +261,8 @@ describe('mailboxes page', () => {
               : { mailboxes: [PRIMARY_MAILBOX, NEW_AGTSI_MAILBOX], quota: QUOTA_AFTER_CLAIM },
           );
         },
-        [agentDomainsKey]: ok(TEST_DOMAINS),
-        [agentMailboxesKey]: ok({ mailbox: NEW_AGTSI_MAILBOX, quota: QUOTA_AFTER_CLAIM }),
+        [domainsKey]: ok(TEST_DOMAINS),
+        [mailboxesKey]: ok({ mailbox: NEW_AGTSI_MAILBOX, quota: QUOTA_AFTER_CLAIM }),
       }),
     );
     renderAppAt('/mailboxes');
@@ -286,7 +276,7 @@ describe('mailboxes page', () => {
     expect(await screen.findByTestId('mailbox-new-team@agtsi.xyz')).toBeInTheDocument();
     const claimCall = fetchMock.mock.calls.find(
       ([url, init]) =>
-        String(url) === '/c/mailbox/agents/' + TEST_AGENT.agent_id + '/mailboxes' && init?.method === 'POST',
+        String(url) === '/c/mailbox/mailboxes' && init?.method === 'POST',
     );
     expect(JSON.parse(String(claimCall?.[1]?.body))).toEqual({
       prefix: 'new-team',
@@ -298,7 +288,7 @@ describe('mailboxes page', () => {
     seedSession();
     installFetch(
       summaryRoutes({
-        [agentDomainsKey]: fail(500, 'INTERNAL', 'domain service unavailable'),
+        [domainsKey]: fail(500, 'INTERNAL', 'domain service unavailable'),
       }),
     );
     renderAppAt('/mailboxes');
