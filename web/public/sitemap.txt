@@ -10,3 +10,4 @@ https://agtim.io/faq.html
 https://agtim.io/pricing.html
 https://agtim.io/privacy.html
 https://agtim.io/terms.html
+https://agtim.io/guides/multi-agent-communication-selection.html
