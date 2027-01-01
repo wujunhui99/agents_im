@@ -4,10 +4,10 @@ when:
 
 skip_clone: true
 
-# Go module/build and npm caches are mounted at the tools' default paths
-# (/go/pkg/mod, /root/.cache/go-build, /root/.npm) by the CI agent's
-# WOODPECKER_BACKEND_DOCKER_VOLUMES. The workflow relies on those persistent
-# mounts; do not add per-step volume paths (the repository is not trusted).
+# Go tests run inside buildkitd through ci/pr-go-tests.Dockerfile and use
+# BuildKit's own Go module/build caches. Frontend checks run in node step
+# containers and install from the npm registry; there are no host dependency
+# cache bind mounts.
 
 steps:
   - name: checkout
@@ -37,12 +37,20 @@ steps:
             - "**/*.md"
 
   - name: go-tests
-    image: golang:1.25-bookworm
+    image: moby/buildkit:v0.24.0
     environment:
-      GOMAXPROCS: "2"
+      BUILDKIT_HOST: tcp://buildkitd.ci.svc:1234
     commands:
-      - apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3 >/dev/null
-      - python3 scripts/ci/pr-go-tests.py
+      - |
+        buildctl --addr "$BUILDKIT_HOST" build \
+          --frontend dockerfile.v0 \
+          --local context="$CI_WORKSPACE" \
+          --local dockerfile="$CI_WORKSPACE/ci" \
+          --opt filename=pr-go-tests.Dockerfile \
+          --opt target=go-test-result \
+          --opt build-arg:CI_PIPELINE_FILES="$CI_PIPELINE_FILES" \
+          --progress plain \
+          --output type=local,dest=/tmp/pr-go-tests-out
     when:
       - path:
           include:
@@ -51,6 +59,9 @@ steps:
             - "tests/**/*.go"
             - "go.mod"
             - "go.sum"
+            - "Dockerfile"
+            - "ci/**"
+            - "scripts/ci/pr-go-tests.py"
 
   - name: web-verify
     image: node:20-bookworm-slim

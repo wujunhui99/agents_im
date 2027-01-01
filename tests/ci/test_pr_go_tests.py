@@ -57,7 +57,7 @@ class PrGoTestsSelectionTest(unittest.TestCase):
             ["go.mod"],
             ["go.sum"],
             ["Dockerfile"],
-            ["ci/pkg-test.Dockerfile"],
+            ["ci/pr-go-tests.Dockerfile"],
         ):
             with self.subTest(files=files):
                 self.assertIsNone(select(files))

@@ -110,8 +110,6 @@ steps:
         branch: main
 
 depends_on:
-  - name: shared
-    optional: true
   - name: migration
     optional: true
 concurrency:
