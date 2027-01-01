@@ -4,6 +4,11 @@ when:
 
 skip_clone: true
 
+# Go module/build and npm caches are mounted at the tools' default paths
+# (/go/pkg/mod, /root/.cache/go-build, /root/.npm) by the CI agent's
+# WOODPECKER_BACKEND_DOCKER_VOLUMES. The workflow relies on those persistent
+# mounts; do not add per-step volume paths (the repository is not trusted).
+
 steps:
   - name: checkout
     image: docker.m.daocloud.io/alpine/git:v2.47.2

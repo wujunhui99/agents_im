@@ -72,11 +72,12 @@ Active CI is Woodpecker at `https://ci.agtim.xyz` (repository id 1). `.drone.yml
 
 - PRs targeting `main` run `.woodpecker/pr-verify.yaml`. Always-on `pr-policy` checks the source branch name, then steps are path-gated:
   - `markdown-link-check` for changed Markdown files (`**/*.md`);
-  - `go-tests` for Go changes under `service/`, `pkg/`, `tests/`, `go.mod`, `go.sum` — runs only the affected Go packages, or the full suite for shared changes/unavailable changed-file list;
+  - `go-tests` for Go changes under `service/`, `pkg/`, `tests/`, `go.mod`, `go.sum` — runs the changed Go packages plus repository packages whose tests depend on changed Go source (reverse dependency graph from `go list -deps -json ./...`); falls back to the full suite for `go.mod`, `go.sum`, `Dockerfile`, `ci/**`, an unavailable changed-file list, or a package graph that cannot be loaded;
   - `web-verify`, `console-web-verify`, `mail-web-verify` for their directories — `npm ci`, lint, `test:run`, build;
   - `ci-tests` for `tests/ci/**`, `scripts/ci/**`, `scripts/detect-deploy-changes.py`, `scripts/services.json`, `.woodpecker/**`, `.drone.yml` — runs `python3 -m unittest discover -s tests/ci -t tests/ci -p 'test_*.py'`;
   - `verify-static` for backend/infra paths — runs `scripts/verify-static.sh`.
   Pure docs/skill Markdown changes only run `pr-policy` plus `markdown-link-check`; `.woodpecker/ci-config.yaml` validates all Woodpecker YAML on every PR targeting `main`.
+- PR verification step containers reuse persistent Go module/build and npm caches mounted by the CI agent at the tools' default cache paths (`/go/pkg/mod`, `/root/.cache/go-build`, `/root/.npm`). These are ordinary host caches, not BuildKit caches: missing or empty cache directories do not fail verification, they only make the first compile/install slow.
 - Feature-branch pushes do not build, test, or deploy service images. Service build/deploy workflows run only on `push` to `main` and `uat`, with path `exclude` for `**/*_test.go`, `**/testdata/**`, `**/*.test.ts(x)`, `**/*.test.js(x)`, `**/*.spec.ts(x)`, `**/*.md`, and `**/__tests__/**`.
 - Matching service workflows run `build` and `push` on `push` to `main` or `uat`; `deploy-prod` runs only on `main`. Manual `credit`/`web` workflows are restricted to `main`/`uat` and still deploy only on `main`. `migration.yaml` runs only for migration path changes on `main`; `shared.yaml` and push-triggered `ci-config.yaml` validation run only on `main`/`uat`.
 
