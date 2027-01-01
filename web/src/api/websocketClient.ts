@@ -85,6 +85,11 @@ export type MessageWebSocketClientOptions = {
   onAck?: (ack: WebSocketAck) => void;
   onEvent?: (event: WebSocketServerEvent) => void;
   onError?: (event: Event) => void;
+  /**
+   * Fires for a close the client did not request (network loss, server close,
+   * auth failure). Calling close() yourself does not trigger it, so a caller
+   * that intentionally drops the socket is not told the connection was lost.
+   */
   onClose?: (event: CloseEvent) => void;
   onAuthFailure?: (failure: WebSocketAuthFailure) => void;
   onHeartbeatTimeout?: (requestId: string) => void;
@@ -141,7 +146,12 @@ export class MessageWebSocketClient {
       if (authFailure) {
         this.options.onAuthFailure?.({ source: 'close', code: event.code, reason: event.reason });
       }
-      this.options.onClose?.(event);
+      // close() already told the caller the socket is going away; reporting it
+      // again as a connection loss makes intentional teardown (e.g. leaving
+      // Human chat mode) flash a false "disconnected, reconnecting" notice.
+      if (!this.closed) {
+        this.options.onClose?.(event);
+      }
       if (!this.closed && !authFailure && this.options.reconnect !== false) {
         this.scheduleReconnect();
       }

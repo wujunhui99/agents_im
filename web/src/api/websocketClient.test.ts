@@ -159,6 +159,62 @@ describe('message WebSocket client', () => {
     ]);
   });
 
+  it('does not report a consumer-initiated close as a connection loss', () => {
+    const sockets: FakeWebSocket[] = [];
+    const closes: number[] = [];
+    const reconnects: number[] = [];
+    const webSocketFactory: WebSocketFactory = (url) => {
+      const socket = new FakeWebSocket(url);
+      sockets.push(socket);
+      return socket;
+    };
+    const client = createMessageWebSocketClient({
+      url: 'ws://127.0.0.1:8084/ws',
+      token: '***',
+      webSocketFactory,
+      onClose: (event) => closes.push(event.code),
+      onReconnecting: (attempt) => reconnects.push(attempt),
+    });
+
+    client.connect();
+    sockets[0].onopen?.(new Event('open'));
+    client.close(1000, 'chat mode changed');
+    // Browsers deliver the close event asynchronously after close().
+    sockets[0].emitClose(1000, 'chat mode changed');
+    vi.advanceTimersByTime(120000);
+
+    expect(closes).toEqual([]);
+    expect(reconnects).toEqual([]);
+    expect(sockets).toHaveLength(1);
+  });
+
+  it('reports an unexpected server close and reconnects', () => {
+    const sockets: FakeWebSocket[] = [];
+    const closes: number[] = [];
+    const reconnects: Array<[number, number]> = [];
+    const webSocketFactory: WebSocketFactory = (url) => {
+      const socket = new FakeWebSocket(url);
+      sockets.push(socket);
+      return socket;
+    };
+    const client = createMessageWebSocketClient({
+      url: 'ws://127.0.0.1:8084/ws',
+      token: '***',
+      webSocketFactory,
+      onClose: (event) => closes.push(event.code),
+      onReconnecting: (attempt, delayMs) => reconnects.push([attempt, delayMs]),
+    });
+
+    client.connect();
+    sockets[0].onopen?.(new Event('open'));
+    sockets[0].emitClose(1006, 'network lost');
+
+    expect(closes).toEqual([1006]);
+    expect(reconnects).toEqual([[1, 1000]]);
+    vi.advanceTimersByTime(1000);
+    expect(sockets).toHaveLength(2);
+  });
+
   it('sends heartbeat commands and closes when heartbeat ACK is missed', () => {
     const sockets: FakeWebSocket[] = [];
     const heartbeatTimeouts: string[] = [];
