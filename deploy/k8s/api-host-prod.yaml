@@ -1,6 +1,9 @@
 # Same-origin browser API namespaces: https://agtim.io/c/* and
 # https://console.agtim.io/c/*. Paths are passed unchanged to api-gateway;
 # domain services own the full /c/<domain>/... routes.
+# The API path keeps its trailing slash: Traefik treats a Prefix path as a raw
+# string prefix, so a bare "/c" would also swallow SPA routes /chats and
+# /contacts and answer them with api-gateway 404s (issue #823).
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -25,7 +28,7 @@ spec:
           - path: /c/auth/github/complete
             pathType: Prefix
             backend: {service: {name: web, port: {number: 80}}}
-          - path: /c
+          - path: /c/
             pathType: Prefix
             backend: {service: {name: api-gateway, port: {number: 8080}}}
     - host: console.agtim.io
@@ -55,7 +58,7 @@ spec:
           - path: /.well-known/oauth-authorization-server
             pathType: Exact
             backend: {service: {name: auth, port: {number: 8089}}}
-          - path: /c
+          - path: /c/
             pathType: Prefix
             backend: {service: {name: api-gateway, port: {number: 8080}}}
           - path: /

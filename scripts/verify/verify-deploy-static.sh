@@ -468,7 +468,7 @@ edge_expectations = {
     "agtim.io": {
         "/": ("web", 80),
         "/ws": ("msg-gateway", 8084),
-        "/c": ("api-gateway", 8080),
+        "/c/": ("api-gateway", 8080),
         "/c/auth/google/complete": ("web", 80),
         "/c/auth/github/complete": ("web", 80),
         "/agent/auth": ("api-gateway", 8080),
@@ -502,6 +502,22 @@ for host in ("agtim.io",):
                 file=sys.stderr,
             )
             sys.exit(1)
+
+# Traefik matches a Prefix path as a raw string prefix. Routing "/c" to the API
+# therefore also catches SPA routes "/chats" and "/contacts" (issue #823); the
+# API namespace must keep its trailing slash.
+for doc in docs:
+    if doc.get("kind") != "Ingress":
+        continue
+    name = doc.get("metadata", {}).get("name", "<unnamed>")
+    for rule in doc.get("spec", {}).get("rules", []) or []:
+        for item in rule.get("http", {}).get("paths", []) or []:
+            if item.get("path") == "/c":
+                print(
+                    f"{name}: route /c/ (not /c); Prefix /c shadows SPA routes /chats and /contacts",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
 
 # Standalone admin console host (issue #749): only / -> shared web service.
 def rule_signature(host):
@@ -541,7 +557,7 @@ for doc in docs:
 for path, expected_backend in (
     ("/c/auth/google/complete", ("web", 80)),
     ("/c/auth/github/complete", ("web", 80)),
-    ("/c", ("api-gateway", 8080)),
+    ("/c/", ("api-gateway", 8080)),
 ):
     _, service_name, service_port = backend_for_host_path("console.agtim.io", path)
     if (service_name, service_port) != expected_backend:
@@ -651,7 +667,7 @@ mail_rule = (mail_ingress.get("spec", {}).get("rules") or [{}])[0]
 for path, expected_backend in (
     ("/c/auth/google/complete", ("web", 80)),
     ("/c/auth/github/complete", ("web", 80)),
-    ("/c", ("api-gateway", 8080)),
+    ("/c/", ("api-gateway", 8080)),
     ("/.well-known/oauth-authorization-server", ("auth", 8089)),
     ("/", ("web", 80)),
 ):

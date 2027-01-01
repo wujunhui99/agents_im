@@ -37,7 +37,8 @@ spec:
                 name: web
                 port:
                   number: 80
-          - path: /c
+          # Trailing slash keeps the raw Prefix from matching SPA /chats etc.
+          - path: /c/
             pathType: Prefix
             backend:
               service:

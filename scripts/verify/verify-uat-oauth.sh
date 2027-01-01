@@ -56,7 +56,7 @@ for rule in rules:
 expected = {
     "/c/auth/google/complete": ("Prefix", "web-uat", 80),
     "/c/auth/github/complete": ("Prefix", "web-uat", 80),
-    "/c": ("Prefix", "api-gateway-uat", 8080),
+    "/c/": ("Prefix", "api-gateway-uat", 8080),
     "/agent/auth": ("Prefix", "api-gateway-uat", 8080),
     "/agent/credentials": ("Prefix", "api-gateway-uat", 8080),
     "/agent/messages": ("Prefix", "api-gateway-uat", 8080),

@@ -62,7 +62,10 @@ describe('standalone console deployment contract', () => {
     expect(ingress).not.toMatch(/path: \/admin\/(dashboard|conversations|users|test-accounts)/);
     const apiIngress = read('deploy/k8s/api-host-prod.yaml');
     expect(apiIngress).toContain('console.agtim.io');
-    expect(apiIngress).toContain('path: /c');
+    expect(apiIngress).toContain('path: /c/');
+    // A bare Prefix /c would also match the main-web SPA routes /chats and
+    // /contacts (issue #823).
+    expect(apiIngress).not.toMatch(/path: \/c\s*$/m);
   });
 
   it('removes console.agtim.io from OAuth return origins', () => {
