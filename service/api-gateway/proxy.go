@@ -30,7 +30,10 @@ func newDomainProxy(name, rawURL string) (http.HandlerFunc, error) {
 	originalDirector := proxy.Director
 	proxy.Director = func(req *http.Request) {
 		originalDirector(req)
-		req.Host = target.Host
+		// Keep the original external Host. Domain handlers reconstruct public
+		// origins and run same-origin checks from it; target.Host is only the
+		// network destination. Rewriting Host broke /c/auth/logout (Origin vs
+		// upstream host) and OAuth authorize redirects.
 		domainhttp.ApplyTrustedHeaders(req.Header, req.Context())
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, proxyErr error) {

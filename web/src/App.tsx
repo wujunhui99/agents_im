@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Contact, MessageCircle, UserRound } from 'lucide-react';
-import { AuthProvider, KICKED_SESSION_MESSAGE, useAuth } from './auth/AuthContext';
+import { AuthProvider, KICKED_SESSION_MESSAGE, LOGOUT_FAILED_MESSAGE, useAuth } from './auth/AuthContext';
 import { hasSsoHint } from './auth/sso';
 import { PasskeyLoginPrompt } from './components/PasskeyLoginPrompt';
 import { loginReturnTo, navigateBackAfterLogin, rememberLoginReturnTo } from './auth/returnTo';
@@ -1054,8 +1054,16 @@ export function AuthPage({ prompt = '' }: { prompt?: string }) {
 
           {prompt ? (
             <div className="auth-kicked" role="alert">
-              <p>{prompt === KICKED_SESSION_MESSAGE ? t('auth.session.kicked') : prompt}</p>
-              <p className="auth-hint">{t('auth.session.kickedNext')}</p>
+              <p>
+                {prompt === KICKED_SESSION_MESSAGE
+                  ? t('auth.session.kicked')
+                  : prompt === LOGOUT_FAILED_MESSAGE
+                    ? t('auth.logout.failed')
+                    : prompt}
+              </p>
+              <p className="auth-hint">
+                {prompt === LOGOUT_FAILED_MESSAGE ? t('auth.logout.failedNext') : t('auth.session.kickedNext')}
+              </p>
             </div>
           ) : null}
 
