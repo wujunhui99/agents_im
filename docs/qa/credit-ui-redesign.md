@@ -55,8 +55,8 @@ task). Static paths under `docs/qa/assets/credit-ui/`:
 Browser calls (JWT via the existing API client):
 
 ```text
-GET /credit/balance?owner_type=user&owner_id=<public_id>&currency=USD
-GET /credit/ledger?owner_type=user&owner_id=<public_id>&currency=USD&limit=20[&cursor=...]
+GET /c/credit/balance?owner_type=user&owner_id=<public_id>&currency=USD
+GET /c/credit/ledger?owner_type=user&owner_id=<public_id>&currency=USD&limit=20[&cursor=...]
 Authorization: Bearer <JWT>
 ```
 

@@ -169,7 +169,7 @@ service/credit/
 - 回收（revoke）可能把最早 grant 变成 `revoked`，因此 revoke 后也重算一次。
 
 写入口先锁账户行，读到的 `next_expiry_at` 与 `now()` 比较；读入口先做一次**无锁
-单行 SELECT**（`GET /credit/balance`），只有门闩到期时才升级为锁事务：
+单行 SELECT**（`GET /c/credit/balance`），只有门闩到期时才升级为锁事务：
 
 ```
 if next_expiry_at is not null and next_expiry_at <= now():
@@ -199,12 +199,12 @@ else:
 
 ### 3.4 读接口也触发
 
-`GET /credit/balance` 和 `GET /credit/ledger` 读到已到期额度时会先懒过期，再返回
+`GET /c/credit/balance` 和 `GET /c/credit/ledger` 读到已到期额度时会先懒过期，再返回
 数据。这是本设计的刻意选择：读到的余额必须已经是「扣掉已到期额度」的真实可用余额。
 
-- `GET /credit/balance`：先读 `credit_account` 单行（无事务、无锁），
+- `GET /c/credit/balance`：先读 `credit_account` 单行（无事务、无锁），
   `next_expiry_at` 到期时才进入锁事务做懒过期；
-- `GET /credit/ledger`：分页查询前需要保证账户与流水一致，仍走锁事务（一次
+- `GET /c/credit/ledger`：分页查询前需要保证账户与流水一致，仍走锁事务（一次
   `FOR UPDATE` + 一次索引分页查询，实测 < 1ms）。
 
 permanent grant 永远不会被过期扫描命中；`next_expiry_at = NULL` 表示该账户没有
@@ -212,7 +212,7 @@ permanent grant 永远不会被过期扫描命中；`next_expiry_at = NULL` 表�
 
 ### 3.5 余额快照缓存（读路径）
 
-`GET /credit/balance` 的结果在进程内缓存，键为
+`GET /c/credit/balance` 的结果在进程内缓存，键为
 `(owner_type, owner_id, currency)`，用于折叠同一账户的突发读（Me 页 mount、多个
 tab、明细页同时读余额）：
 
@@ -433,7 +433,7 @@ account row
 }
 ```
 
-### 8.5 POST /credit/spend
+### 8.5 POST /c/credit/spend
 
 鉴权：Agent/人类 JWT，或 `X-Internal-Token`（服务间）。
 
@@ -454,10 +454,10 @@ account row
 - 不足返回 `409 INSUFFICIENT_CREDIT`；
 - 响应：`{ account, spent, allocations, replayed }`。
 
-### 8.6 GET /credit/balance
+### 8.6 GET /c/credit/balance
 
 ```
-GET /credit/balance?owner_type=user&owner_id=hum_...&currency=USD
+GET /c/credit/balance?owner_type=user&owner_id=hum_...&currency=USD
 ```
 
 鉴权/owner 规则同 spend。先懒过期，再返回：
@@ -485,10 +485,10 @@ GET /credit/balance?owner_type=user&owner_id=hum_...&currency=USD
 永久积分账户的 `next_expiry_at` 为 `null`。账户不存在时返回全 0
 （`account_id` 为空，permanent/expiring 也为 0），**不会创建账户**。
 
-### 8.7 GET /credit/ledger
+### 8.7 GET /c/credit/ledger
 
 ```
-GET /credit/ledger?owner_type=user&owner_id=hum_...&currency=USD&limit=50&cursor=...
+GET /c/credit/ledger?owner_type=user&owner_id=hum_...&currency=USD&limit=50&cursor=...
 ```
 
 - `limit` 默认 50，最大 200；
@@ -535,9 +535,9 @@ GET /credit/ledger?owner_type=user&owner_id=hum_...&currency=USD&limit=50&cursor
 | POST | `/admin/credit/revoke` | X-Admin-Token |
 | POST | `/admin/credit/expire` | X-Admin-Token |
 | POST | `/admin/credit/reconcile` | X-Admin-Token |
-| POST | `/credit/spend` | JWT / X-Internal-Token |
-| GET | `/credit/balance` | JWT / X-Internal-Token |
-| GET | `/credit/ledger` | JWT / X-Internal-Token |
+| POST | `/c/credit/spend` | JWT / X-Internal-Token |
+| GET | `/c/credit/balance` | JWT / X-Internal-Token |
+| GET | `/c/credit/ledger` | JWT / X-Internal-Token |
 | GET | `/healthz` | 公开 |
 
 ---
@@ -558,8 +558,8 @@ GET /credit/ledger?owner_type=user&owner_id=hum_...&currency=USD&limit=50&cursor
 - `deploy/k8s/ingress-agtim.yaml`：`agtim.io/credit` → `credit:8092`；
   **不代理 `/admin/credit`**。
 - `deploy/k8s/ingress-uat.yaml`：`uat.agtim.xyz/credit` → `credit-uat:8092`；
-  浏览器 `Authorization: Bearer <JWT>` 原样转发，`/credit/balance` 与
-  `/credit/ledger` 均可从 UAT Web 直接读取。
+  浏览器 `Authorization: Bearer <JWT>` 原样转发，`/c/credit/balance` 与
+  `/c/credit/ledger` 均可从 UAT Web 直接读取。
 - `deploy/k8s/secrets.example.yaml`：新增两个 credit secret 占位符。
 
 ---
@@ -660,7 +660,7 @@ kubectl kustomize deploy/k8s >/dev/null
    列，幂等重放响应会省略这两个字段（`omitempty`），避免展示与历史 total/available
    不一致的拆分。
 8. **余额快照缓存最多旧 2 秒**：跨 Pod、以及绕过 credit 进程直接改库的场景下，
-   `GET /credit/balance` 可能返回最多 2 秒前的余额；同一进程内 grant/spend/revoke/
+   `GET /c/credit/balance` 可能返回最多 2 秒前的余额；同一进程内 grant/spend/revoke/
    force-expire 提交后会立即失效，支付 webhook 也是经 credit 进程写 grant，所以
    正常业务链路是写后立即可见。缓存条目还会被 `next_expiry_at` 提前截断，不会
    返回已过期但未结算的额度。
