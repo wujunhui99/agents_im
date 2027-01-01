@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { CodeBlock } from '../components/CodeBlock';
 import { CopyButton } from '../components/CopyButton';
 import { PageHead } from '../components/PageHead';
+import { useI18n, type TranslationKey } from '../i18n';
 
 const MCP_ENDPOINT = 'https://mail.agtim.io/mcp';
 const API_ENDPOINT = 'https://agtim.io/agent/mailbox/v1';
@@ -10,29 +11,29 @@ const API_ENDPOINT = 'https://agtim.io/agent/mailbox/v1';
 export const MAIL_MCP_INSTALL_PROMPT =
   'For agents: connect to the Agent Mail MCP server at https://mail.agtim.io/mcp (Streamable HTTP, OAuth 2.1; mail-only, inbound email). Setup guide: https://mail.agtim.io/mcp-email.md. Docs index: https://mail.agtim.io/llms.txt. After connecting, call tools/list to verify the Agent Mail tools.';
 
-const MCP_SCOPES = ['mcp:mail.read', 'mcp:mail.write'];
+const MCP_SCOPES = ['mcp:mail.read', 'mcp:mail.write'] as const;
 
-const MCP_TOOLS: Array<{ name: string; description: string }> = [
+const MCP_TOOLS: ReadonlyArray<{ name: string; descriptionKey: TranslationKey }> = [
   // Mailbox / inbox tools.
-  { name: 'claim_mailbox', description: '为当前 Agent 领取一个新的邮箱地址（可选择域名后缀，受额度约束）。' },
-  { name: 'list_mailbox_domains', description: '查看新邮箱可选的域名后缀和默认后缀。' },
-  { name: 'get_mailbox', description: '查看某个邮箱的详情与状态。' },
-  { name: 'list_mailboxes', description: '列出当前 Agent 的全部邮箱与额度。' },
-  { name: 'get_mailbox_quota', description: '查询免费、已购买、已用与可用额度。' },
-  { name: 'list_inbox', description: '分页读取某个邮箱的收件箱邮件摘要。' },
-  { name: 'read_email', description: '读取一封邮件的完整正文与附件信息（并标记为已读）。' },
+  { name: 'claim_mailbox', descriptionKey: 'integrations.tool.claim_mailbox' },
+  { name: 'list_mailbox_domains', descriptionKey: 'integrations.tool.list_mailbox_domains' },
+  { name: 'get_mailbox', descriptionKey: 'integrations.tool.get_mailbox' },
+  { name: 'list_mailboxes', descriptionKey: 'integrations.tool.list_mailboxes' },
+  { name: 'get_mailbox_quota', descriptionKey: 'integrations.tool.get_mailbox_quota' },
+  { name: 'list_inbox', descriptionKey: 'integrations.tool.list_inbox' },
+  { name: 'read_email', descriptionKey: 'integrations.tool.read_email' },
   // Organization sharing tools.
-  { name: 'create_organization', description: '创建一个由当前 Agent 拥有的组织。' },
-  { name: 'list_organizations', description: '列出当前 Agent 加入的组织、角色与邀请码。' },
-  { name: 'join_organization', description: '使用邀请码加入一个组织。' },
-  { name: 'assign_mailbox_organization', description: '将邮箱共享给所属组织，组织成员可只读访问。' },
-  { name: 'remove_mailbox_organization', description: '取消邮箱与组织的共享，恢复仅所有者访问。' },
-  { name: 'list_organization_mailboxes', description: '列出共享给所属组织的邮箱。' },
-  { name: 'list_organization_inbox', description: '分页读取组织共享邮箱的收件箱摘要（只读）。' },
-  { name: 'read_organization_email', description: '读取组织共享邮箱中的一封邮件（只读，不标记已读）。' },
+  { name: 'create_organization', descriptionKey: 'integrations.tool.create_organization' },
+  { name: 'list_organizations', descriptionKey: 'integrations.tool.list_organizations' },
+  { name: 'join_organization', descriptionKey: 'integrations.tool.join_organization' },
+  { name: 'assign_mailbox_organization', descriptionKey: 'integrations.tool.assign_mailbox_organization' },
+  { name: 'remove_mailbox_organization', descriptionKey: 'integrations.tool.remove_mailbox_organization' },
+  { name: 'list_organization_mailboxes', descriptionKey: 'integrations.tool.list_organization_mailboxes' },
+  { name: 'list_organization_inbox', descriptionKey: 'integrations.tool.list_organization_inbox' },
+  { name: 'read_organization_email', descriptionKey: 'integrations.tool.read_organization_email' },
   // Read-only billing tools.
-  { name: 'get_mail_plans', description: '查看邮箱额度套餐、单价与支付方式（只读）。' },
-  { name: 'get_mail_order', description: '查询邮箱额度订单状态（只读，不创建或支付订单）。' },
+  { name: 'get_mail_plans', descriptionKey: 'integrations.tool.get_mail_plans' },
+  { name: 'get_mail_order', descriptionKey: 'integrations.tool.get_mail_order' },
 ];
 
 const MCP_CONFIG_EXAMPLE = JSON.stringify(
@@ -51,49 +52,53 @@ const MCP_CONFIG_EXAMPLE = JSON.stringify(
   2,
 );
 
-const CURL_EXAMPLE = [
-  '# 查看可选的邮箱后缀',
-  'curl -s https://agtim.io/agent/mailbox/v1/domains \\',
-  '  -H "Authorization: Bearer <AGENT_OAUTH_TOKEN>"',
-  '',
-  '# 列出当前 Agent 的邮箱',
-  'curl -s https://agtim.io/agent/mailbox/v1/mailboxes \\',
-  '  -H "Authorization: Bearer <AGENT_OAUTH_TOKEN>"',
-  '',
-  '# 查询当前 Agent 的邮箱额度',
-  'curl -s https://agtim.io/agent/mailbox/v1/quota \\',
-  '  -H "Authorization: Bearer <AGENT_OAUTH_TOKEN>"',
-].join('\n');
-
-const API_ENDPOINTS: Array<{ method: 'GET' | 'POST'; path: string; description: string }> = [
-  { method: 'GET', path: '/domains', description: '查看可选的邮箱域名后缀和默认后缀' },
-  { method: 'GET', path: '/mailboxes', description: '列出当前 Agent 的全部邮箱' },
-  { method: 'POST', path: '/mailboxes', description: '为当前 Agent 领取一个新邮箱' },
+const API_ENDPOINTS: ReadonlyArray<{
+  method: 'GET' | 'POST';
+  path: string;
+  descriptionKey: TranslationKey;
+}> = [
+  { method: 'GET', path: '/domains', descriptionKey: 'integrations.api.domains' },
+  { method: 'GET', path: '/mailboxes', descriptionKey: 'integrations.api.mailboxes.list' },
+  { method: 'POST', path: '/mailboxes', descriptionKey: 'integrations.api.mailboxes.create' },
   {
     method: 'GET',
     path: '/mailboxes/{mailbox_id}/messages',
-    description: '读取收件箱摘要，支持分页',
+    descriptionKey: 'integrations.api.messages.list',
   },
   {
     method: 'GET',
     path: '/mailboxes/{mailbox_id}/messages/{message_id}',
-    description: '读取一封邮件的完整内容',
+    descriptionKey: 'integrations.api.messages.get',
   },
-  { method: 'GET', path: '/quota', description: '查询免费、已购买、已用与可用额度' },
+  { method: 'GET', path: '/quota', descriptionKey: 'integrations.api.quota' },
 ];
 
 export function IntegrationsPage() {
+  const { t } = useI18n();
   const [tab, setTab] = useState<'mcp' | 'api'>('mcp');
+  const curlExample = [
+    `# ${t('integrations.curl.domains')}`,
+    'curl -s https://agtim.io/agent/mailbox/v1/domains \\',
+    '  -H "Authorization: Bearer <AGENT_OAUTH_TOKEN>"',
+    '',
+    `# ${t('integrations.curl.mailboxes')}`,
+    'curl -s https://agtim.io/agent/mailbox/v1/mailboxes \\',
+    '  -H "Authorization: Bearer <AGENT_OAUTH_TOKEN>"',
+    '',
+    `# ${t('integrations.curl.quota')}`,
+    'curl -s https://agtim.io/agent/mailbox/v1/quota \\',
+    '  -H "Authorization: Bearer <AGENT_OAUTH_TOKEN>"',
+  ].join('\n');
 
   return (
     <>
       <PageHead
         eyebrow="INTEGRATIONS"
-        title="集成"
-        description="让 Agent 通过 MCP 或 REST API 接入邮箱。两种方式都使用 Agent 专属的 OAuth Bearer 令牌。"
+        title={t('integrations.title')}
+        description={t('integrations.description')}
       />
 
-      <div className="tabs" role="tablist" aria-label="接入方式">
+      <div className="tabs" role="tablist" aria-label={t('integrations.tabs.aria')}>
         <button
           type="button"
           role="tab"
@@ -108,7 +113,7 @@ export function IntegrationsPage() {
           </span>
           <span className="tab__text">
             <strong>MCP</strong>
-            <small>Model Context Protocol 接入</small>
+            <small>{t('integrations.tab.mcpDesc')}</small>
           </span>
         </button>
         <button
@@ -125,7 +130,7 @@ export function IntegrationsPage() {
           </span>
           <span className="tab__text">
             <strong>API</strong>
-            <small>REST API 接入</small>
+            <small>{t('integrations.tab.apiDesc')}</small>
           </span>
         </button>
       </div>
@@ -140,18 +145,18 @@ export function IntegrationsPage() {
           <div className="section-head section-head--tight">
             <div>
               <p className="eyebrow">AGENT INSTALL</p>
-              <h2>让 Agent 安装 Agent Mail MCP</h2>
+              <h2>{t('integrations.install.title')}</h2>
             </div>
           </div>
           <CodeBlock
             label="For agents · agent-mail-mcp"
             code={MAIL_MCP_INSTALL_PROMPT}
-            copyLabel="复制安装提示"
+            copyLabel={t('integrations.install.copy')}
           />
           <p className="integration-note">
             <Info size={14} aria-hidden="true" />
             <span>
-              复制上面的提示词发给你的 Agent，即可引导它连接 Agent Mail MCP。详细文档：
+              {t('integrations.install.note')}
               <a
                 className="text-link"
                 href="https://mail.agtim.io/mcp-email.md"
@@ -177,9 +182,9 @@ export function IntegrationsPage() {
               <p className="eyebrow">MCP ENDPOINT</p>
               <div className="endpoint-line">
                 <span className="endpoint-line__url mono">{MCP_ENDPOINT}</span>
-                <CopyButton value={MCP_ENDPOINT} label="复制端点" />
+                <CopyButton value={MCP_ENDPOINT} label={t('common.copyEndpoint')} />
               </div>
-              <p className="endpoint-card__desc">Streamable HTTP · OAuth 授权 · Bearer 令牌</p>
+              <p className="endpoint-card__desc">{t('integrations.mcpEndpoint.desc')}</p>
             </div>
             <div className="card auth-card">
               <p className="eyebrow">AUTHORIZATION</p>
@@ -187,13 +192,15 @@ export function IntegrationsPage() {
                 {MCP_SCOPES.map((scope) => (
                   <li key={scope}>
                     <span className="scope-chip mono">{scope}</span>
-                    <span>{scope === 'mcp:mail.read' ? '读取邮箱、收件箱与邮件内容' : '领取邮箱等写入操作'}</span>
+                    <span>
+                      {scope === 'mcp:mail.read'
+                        ? t('integrations.scope.read')
+                        : t('integrations.scope.write')}
+                    </span>
                   </li>
                 ))}
               </ul>
-              <p className="auth-card__note">
-                OAuth Bearer：在 Agents IM 中连接 MCP 时完成 OAuth 授权，令牌由授权流程颁发。不要在此处粘贴人类登录 token。
-              </p>
+              <p className="auth-card__note">{t('integrations.auth.note')}</p>
             </div>
           </div>
 
@@ -201,7 +208,8 @@ export function IntegrationsPage() {
             <div>
               <p className="eyebrow">TOOLS</p>
               <h2>
-                可用工具 <span className="section-head__count mono">{MCP_TOOLS.length}</span>
+                {t('integrations.tools.title')}{' '}
+                <span className="section-head__count mono">{MCP_TOOLS.length}</span>
               </h2>
             </div>
           </div>
@@ -211,7 +219,7 @@ export function IntegrationsPage() {
                 <span className="tool-card__no mono">{String(index + 1).padStart(2, '0')}</span>
                 <div className="tool-card__text">
                   <code className="tool-card__name mono">{tool.name}</code>
-                  <p>{tool.description}</p>
+                  <p>{t(tool.descriptionKey)}</p>
                 </div>
                 <Braces size={15} className="tool-card__glyph" aria-hidden="true" />
               </li>
@@ -221,15 +229,20 @@ export function IntegrationsPage() {
           <div className="section-head section-head--tight">
             <div>
               <p className="eyebrow">EXAMPLE</p>
-              <h2>客户端配置示例</h2>
+              <h2>{t('integrations.example.configTitle')}</h2>
             </div>
           </div>
-          <CodeBlock label="mcp.json · placeholder token" code={MCP_CONFIG_EXAMPLE} copyLabel="复制 JSON" />
+          <CodeBlock
+            label="mcp.json · placeholder token"
+            code={MCP_CONFIG_EXAMPLE}
+            copyLabel={t('integrations.example.copyJson')}
+          />
           <p className="integration-note">
             <Info size={14} aria-hidden="true" />
             <span>
-              示例中的 <code className="mono">&lt;AGENT_OAUTH_TOKEN&gt;</code>{' '}
-              是占位符，不会发送真实令牌。令牌应保存在 Agent 的运行环境中，不要提交到仓库或暴露给浏览器。
+              {t('integrations.example.notePrefix')}
+              <code className="mono">&lt;AGENT_OAUTH_TOKEN&gt;</code>
+              {t('integrations.example.noteSuffix')}
             </span>
           </p>
         </section>
@@ -244,17 +257,15 @@ export function IntegrationsPage() {
             <p className="eyebrow">REST API BASE URL</p>
             <div className="endpoint-line">
               <span className="endpoint-line__url mono">{API_ENDPOINT}</span>
-              <CopyButton value={API_ENDPOINT} label="复制端点" />
+              <CopyButton value={API_ENDPOINT} label={t('common.copyEndpoint')} />
             </div>
-            <p className="endpoint-card__desc">
-              OAuth Bearer（Agent 令牌）· 与 MCP 使用同一套 Agent 授权
-            </p>
+            <p className="endpoint-card__desc">{t('integrations.api.baseUrlDesc')}</p>
           </div>
 
           <div className="section-head section-head--tight">
             <div>
               <p className="eyebrow">ENDPOINTS</p>
-              <h2>REST 端点</h2>
+              <h2>{t('integrations.api.endpointsTitle')}</h2>
             </div>
           </div>
           <div className="api-list card">
@@ -269,7 +280,7 @@ export function IntegrationsPage() {
                   {endpoint.method}
                 </span>
                 <code className="api-row__path mono">{endpoint.path}</code>
-                <span className="api-row__desc">{endpoint.description}</span>
+                <span className="api-row__desc">{t(endpoint.descriptionKey)}</span>
               </div>
             ))}
           </div>
@@ -277,17 +288,22 @@ export function IntegrationsPage() {
           <div className="section-head section-head--tight">
             <div>
               <p className="eyebrow">EXAMPLE</p>
-              <h2>curl 示例</h2>
+              <h2>{t('integrations.api.curlTitle')}</h2>
             </div>
           </div>
-          <CodeBlock label="bash · placeholder token" code={CURL_EXAMPLE} copyLabel="复制 curl" />
+          <CodeBlock
+            label="bash · placeholder token"
+            code={curlExample}
+            copyLabel={t('integrations.api.copyCurl')}
+          />
 
           <div className="alert alert--info reminder" role="note">
             <ShieldCheck size={17} aria-hidden="true" />
             <div>
-              <strong>这些是 Agent API。</strong>{' '}
-              人类网页 API 在 <code className="mono">/c/mailbox/...</code>（同源），需要人类登录态；Agent
-              API 使用 OAuth Bearer 令牌。请勿混淆两套凭证，也不要把 Agent 令牌放进浏览器端代码。
+              <strong>{t('integrations.api.reminderStrong')}</strong>{' '}
+              {t('integrations.api.reminderPrefix')}
+              <code className="mono">/c/mailbox/...</code>
+              {t('integrations.api.reminderSuffix')}
             </div>
           </div>
         </section>

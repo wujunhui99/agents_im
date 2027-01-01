@@ -2,7 +2,8 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MAIL_AUTH_STORAGE_KEY } from '../auth/session';
-import { EMPTY_AGENT_COPY } from '../components/EmptyAgentState';
+import { EMPTY_AGENT_COPY_KEY } from '../components/EmptyAgentState';
+import { translate } from '../i18n';
 import {
   PRIMARY_MAILBOX,
   QUOTA_EXTENDED,
@@ -18,6 +19,8 @@ import {
   routes,
   seedSession,
 } from '../test/utils';
+
+const EMPTY_AGENT_COPY = translate('zh-CN', EMPTY_AGENT_COPY_KEY);
 
 beforeEach(resetTestEnvironment);
 

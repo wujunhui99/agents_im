@@ -2,7 +2,8 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MAIL_AUTH_STORAGE_KEY, readStoredSession } from '../auth/session';
-import { EMPTY_AGENT_COPY } from '../components/EmptyAgentState';
+import { EMPTY_AGENT_COPY_KEY } from '../components/EmptyAgentState';
+import { translate } from '../i18n';
 import {
   fail,
   installFetch,
@@ -13,6 +14,8 @@ import {
   seedSession,
   TEST_SESSION,
 } from '../test/utils';
+
+const EMPTY_AGENT_COPY = translate('zh-CN', EMPTY_AGENT_COPY_KEY);
 
 const AUTH_USER = {
   user_id: 'usr_1',
@@ -30,7 +33,9 @@ describe('auth screen', () => {
     renderAppAt('/');
     expect(screen.getByRole('heading', { name: '欢迎回来' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '登录' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1, name: /Every agent gets/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 1, name: /每个 Agent，都该拥有一个真正的收件箱/ }),
+    ).toBeInTheDocument();
     expect(window.location.pathname).toBe('/');
   });
 

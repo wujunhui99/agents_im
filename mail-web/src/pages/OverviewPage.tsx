@@ -8,6 +8,7 @@ import { MailboxCard } from '../components/MailboxCard';
 import { PageError } from '../components/PageError';
 import { PageHead } from '../components/PageHead';
 import { QuotaPanel } from '../components/QuotaPanel';
+import { useI18n } from '../i18n';
 import { Link } from '../router';
 import type { Mailbox } from '../api/mail';
 import { describeGenericError } from '../utils/errors';
@@ -15,6 +16,7 @@ import { describeGenericError } from '../utils/errors';
 export function OverviewPage() {
   const { api } = useAuth();
   const { agent, mailboxes, quota, loading, refreshing, error, refresh } = useMailData();
+  const { t, locale } = useI18n();
   const [inboxMailbox, setInboxMailbox] = useState<Mailbox | null>(null);
   const closeInbox = useCallback(() => setInboxMailbox(null), []);
 
@@ -24,9 +26,13 @@ export function OverviewPage() {
   if (error && !agent) {
     return (
       <>
-        <PageHead eyebrow="OVERVIEW" title="总览" description="你的 Agent 邮箱、额度与收件入口，一页掌握。" />
+        <PageHead
+          eyebrow="OVERVIEW"
+          title={t('overview.title')}
+          description={t('overview.description')}
+        />
         <PageError
-          message={describeGenericError(error, '无法加载 Agent 与邮箱信息，请稍后重试。')}
+          message={describeGenericError(error, t('overview.error.load'), locale)}
           onRetry={() => {
             void refresh();
           }}
@@ -38,7 +44,11 @@ export function OverviewPage() {
   if (!agent) {
     return (
       <>
-        <PageHead eyebrow="OVERVIEW" title="总览" description="你的 Agent 邮箱、额度与收件入口，一页掌握。" />
+        <PageHead
+          eyebrow="OVERVIEW"
+          title={t('overview.title')}
+          description={t('overview.description')}
+        />
         <EmptyAgentState
           onRefresh={() => {
             void refresh();
@@ -53,14 +63,18 @@ export function OverviewPage() {
     <>
       <PageHead
         eyebrow="OVERVIEW"
-        title="总览"
-        description="你的 Agent 邮箱、额度与收件入口，一页掌握。"
+        title={t('overview.title')}
+        description={t('overview.description')}
       />
 
       {error ? (
         <div className="alert alert--error page-alert" role="alert">
           <CircleAlert size={16} aria-hidden="true" />
-          <span>刷新数据时遇到问题：{describeGenericError(error)}</span>
+          <span>
+            {t('overview.error.refresh', {
+              message: describeGenericError(error, undefined, locale),
+            })}
+          </span>
           <button
             type="button"
             className="text-link text-link--inline"
@@ -68,7 +82,7 @@ export function OverviewPage() {
               void refresh();
             }}
           >
-            重试
+            {t('common.retry')}
           </button>
         </div>
       ) : null}
@@ -79,21 +93,21 @@ export function OverviewPage() {
             {agent.display_name ? `${agent.display_name} · AGENT MAIL` : 'AGENT MAIL'}
           </p>
           <h1 id="overview-title">
-            每个 Agent，
+            {t('overview.hero.titleLine1')}
             <br />
-            都该有一个真正的收件箱。
+            {t('overview.hero.titleLine2')}
           </h1>
-          <p className="overview-hero__en mono">Every agent gets a real inbox.</p>
-          <p className="overview-hero__lead">
-            为你的 Agent 领取专属地址、查看额度，并通过 MCP 或 API 让它自己收发邮件。
-          </p>
+          {locale === 'zh-CN' ? (
+            <p className="overview-hero__en mono">Every agent gets a real inbox.</p>
+          ) : null}
+          <p className="overview-hero__lead">{t('overview.hero.lead')}</p>
           <div className="overview-hero__actions">
             <Link to="/mailboxes" className="btn btn--light btn--lg">
-              领取邮箱
+              {t('overview.hero.claim')}
               <ArrowUpRight size={16} aria-hidden="true" />
             </Link>
             <Link to="/billing" className="btn btn--outline-light btn--lg">
-              购买更多
+              {t('overview.hero.buyMore')}
               <CreditCard size={16} aria-hidden="true" />
             </Link>
           </div>
@@ -101,9 +115,9 @@ export function OverviewPage() {
         {quota ? (
           <QuotaPanel quota={quota} />
         ) : (
-          <aside className="quota-panel quota-panel--empty" aria-label="邮箱额度">
+          <aside className="quota-panel quota-panel--empty" aria-label={t('quota.aria')}>
             <p className="quota-panel__eyebrow mono">MAILBOX QUOTA</p>
-            <p>正在读取额度…</p>
+            <p>{t('overview.quota.loading')}</p>
           </aside>
         )}
       </section>
@@ -113,11 +127,12 @@ export function OverviewPage() {
           <div>
             <p className="eyebrow">MAILBOXES</p>
             <h2 id="overview-mailboxes-title">
-              邮箱 <span className="section-head__count mono">{mailboxes.length}</span>
+              {t('overview.mailboxes.title')}{' '}
+              <span className="section-head__count mono">{mailboxes.length}</span>
             </h2>
           </div>
           <Link to="/mailboxes" className="text-link">
-            管理全部
+            {t('overview.mailboxes.manageAll')}
             <ArrowRight size={14} aria-hidden="true" />
           </Link>
         </div>
@@ -126,10 +141,10 @@ export function OverviewPage() {
             <span className="empty-panel__icon" aria-hidden="true">
               <Mail size={22} />
             </span>
-            <h3>还没有邮箱</h3>
-            <p>领取第一个邮箱，开始接收发送给 Agent 的邮件。</p>
+            <h3>{t('overview.mailboxes.emptyTitle')}</h3>
+            <p>{t('overview.mailboxes.emptyCopy')}</p>
             <Link to="/mailboxes" className="btn btn--primary btn--sm">
-              领取邮箱
+              {t('overview.mailboxes.claim')}
               <ArrowUpRight size={14} aria-hidden="true" />
             </Link>
           </div>
@@ -155,8 +170,9 @@ export function OverviewPage() {
 }
 
 function OverviewSkeleton() {
+  const { t } = useI18n();
   return (
-    <div className="page-skeleton" role="status" aria-label="正在加载总览">
+    <div className="page-skeleton" role="status" aria-label={t('overview.loadingAria')}>
       <span className="skeleton skeleton--eyebrow" />
       <span className="skeleton skeleton--title" />
       <span className="skeleton skeleton--desc" />
@@ -165,7 +181,7 @@ function OverviewSkeleton() {
         <span className="skeleton skeleton--card" />
         <span className="skeleton skeleton--card" />
       </div>
-      <span className="sr-only">正在加载…</span>
+      <span className="sr-only">{t('common.loading')}</span>
     </div>
   );
 }

@@ -1,31 +1,36 @@
 /**
  * Client-side format validation only. Reserved-prefix rules are enforced by
  * the mailbox service so the private anti-abuse list is never shipped in the
- * public browser bundle. Returns a Chinese error message, or null when the
+ * public browser bundle. Returns a localized error message, or null when the
  * format is acceptable. The backend remains the source of truth
  * (ALREADY_EXISTS / INVALID_ARGUMENT).
  */
-export function validateMailboxPrefix(prefix: string): string | null {
+import { getLocale, translate, type Locale } from '../i18n';
+
+export function validateMailboxPrefix(
+  prefix: string,
+  locale: Locale = getLocale(),
+): string | null {
   if (!prefix) {
-    return '请输入邮箱前缀。';
+    return translate(locale, 'validation.prefix.required');
   }
   if (/\s/.test(prefix)) {
-    return '邮箱前缀不能包含空格。';
+    return translate(locale, 'validation.prefix.whitespace');
   }
   if (prefix.length < 3 || prefix.length > 32) {
-    return '邮箱前缀长度需为 3–32 个字符。';
+    return translate(locale, 'validation.prefix.length');
   }
   if (/[A-Z]/.test(prefix)) {
-    return '邮箱前缀只能使用小写字母。';
+    return translate(locale, 'validation.prefix.lowercase');
   }
   if (!/^[a-z0-9._-]+$/.test(prefix)) {
-    return '邮箱前缀只能包含小写字母、数字、点（.）、下划线（_）和连字符（-）。';
+    return translate(locale, 'validation.prefix.characters');
   }
   if (!/^[a-z0-9]/.test(prefix) || !/[a-z0-9]$/.test(prefix)) {
-    return '邮箱前缀必须以字母或数字开头和结尾。';
+    return translate(locale, 'validation.prefix.edges');
   }
   if (prefix.includes('..')) {
-    return '邮箱前缀不能包含连续的点（..）。';
+    return translate(locale, 'validation.prefix.dots');
   }
   return null;
 }

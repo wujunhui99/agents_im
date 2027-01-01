@@ -17,6 +17,7 @@ import { useEffect, useState } from 'react';
 import { isAuthFailureError } from '../api/client';
 import type { MailPlans } from '../api/mail';
 import { useAuth } from '../auth/AuthContext';
+import { useI18n } from '../i18n';
 import { useMailData } from '../auth/MailDataContext';
 import { EmptyAgentState } from '../components/EmptyAgentState';
 import { PageError } from '../components/PageError';
@@ -34,6 +35,7 @@ import { redirectTo } from '../utils/redirect';
 export function BillingPage() {
   const { api } = useAuth();
   const { agent, quota, loading, refreshing, error, refresh } = useMailData();
+  const { t, locale } = useI18n();
   const [plans, setPlans] = useState<MailPlans | null>(null);
   const [plansLoading, setPlansLoading] = useState(true);
   const [plansError, setPlansError] = useState<string | null>(null);
@@ -67,13 +69,13 @@ export function BillingPage() {
         if (cancelled || isAuthFailureError(cause)) {
           return;
         }
-        setPlansError(describeGenericError(cause, '无法加载价格方案，请稍后重试。'));
+        setPlansError(describeGenericError(cause, t('billing.error.plansLoad'), locale));
         setPlansLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [api, plansReloadKey]);
+  }, [api, locale, plansReloadKey, t]);
 
   if (loading) {
     return <BillingSkeleton />;
@@ -83,11 +85,11 @@ export function BillingPage() {
       <>
         <PageHead
           eyebrow="BILLING"
-          title="账单"
-          description="为当前 Agent 购买额外的邮箱额度。按年一次性付费，无自动续费。"
+          title={t('billing.title')}
+          description={t('billing.description')}
         />
         <PageError
-          message={describeGenericError(error, '无法加载 Agent 与额度信息，请稍后重试。')}
+          message={describeGenericError(error, t('billing.error.agentLoad'), locale)}
           onRetry={() => {
             void refresh();
           }}
@@ -101,8 +103,8 @@ export function BillingPage() {
       <>
         <PageHead
           eyebrow="BILLING"
-          title="账单"
-          description="为当前 Agent 购买额外的邮箱额度。按年一次性付费，无自动续费。"
+          title={t('billing.title')}
+          description={t('billing.description')}
         />
         <EmptyAgentState
           onRefresh={() => {
@@ -118,11 +120,11 @@ export function BillingPage() {
       <>
         <PageHead
           eyebrow="BILLING"
-          title="账单"
-          description="为当前 Agent 购买额外的邮箱额度。按年一次性付费，无自动续费。"
+          title={t('billing.title')}
+          description={t('billing.description')}
         />
         <PageError
-          title="无法加载价格方案"
+          title={t('billing.plans.title')}
           message={plansError}
           onRetry={() => setPlansReloadKey((value) => value + 1)}
         />
@@ -135,7 +137,7 @@ export function BillingPage() {
 
   const currency = plans.currency || 'USD';
   const minQuantity = resolveMinQuantity(plans);
-  const quantityValidation = validatePurchaseQuantity(quantityInput, minQuantity);
+  const quantityValidation = validatePurchaseQuantity(quantityInput, minQuantity, locale);
   const unitCents = parseUsdToCents(plans.unit_price_usd);
   const totalCents =
     quantityValidation.ok && unitCents !== null
@@ -145,7 +147,9 @@ export function BillingPage() {
   const providers = plans.providers ?? [];
   const selectedProvider =
     providers.find((item) => item.id === provider && item.available) ?? null;
-  const termLabel = plans.term_months ? `${plans.term_months} 个月` : '按年';
+  const termLabel = plans.term_months
+    ? t('billing.term.months', { months: plans.term_months })
+    : t('billing.term.annual');
   const minusDisabled =
     quantityValidation.ok && quantityValidation.quantity <= minQuantity;
   const continueDisabled =
@@ -174,11 +178,11 @@ export function BillingPage() {
       return;
     }
     if (!selectedProvider) {
-      setOrderError('当前没有可用的支付渠道，请稍后重试。');
+      setOrderError(t('billing.error.noProvider'));
       return;
     }
     if (totalCents === null) {
-      setOrderError('无法计算订单金额，请检查购买数量后重试。');
+      setOrderError(t('billing.error.noTotal'));
       return;
     }
     setOrderError(null);
@@ -191,7 +195,7 @@ export function BillingPage() {
         provider: selectedProvider.id,
       });
       if (!result?.order?.checkout_url) {
-        setOrderError('订单已创建，但缺少支付链接。请稍后重试或联系支持。');
+        setOrderError(t('billing.error.missingCheckout'));
         setOrderPending(false);
         return;
       }
@@ -200,7 +204,7 @@ export function BillingPage() {
       if (isAuthFailureError(cause)) {
         return;
       }
-      setOrderError(describeOrderError(cause));
+      setOrderError(describeOrderError(cause, locale));
       setOrderPending(false);
     }
   };
@@ -209,14 +213,16 @@ export function BillingPage() {
     <>
       <PageHead
         eyebrow="BILLING"
-        title="账单"
-        description="为当前 Agent 购买额外的邮箱额度。按年一次性付费，无自动续费。"
+        title={t('billing.title')}
+        description={t('billing.description')}
       />
 
       {error ? (
         <div className="alert alert--error page-alert" role="alert">
           <CircleAlert size={16} aria-hidden="true" />
-          <span>刷新额度时遇到问题：{describeGenericError(error)}</span>
+          <span>
+            {t('billing.error.refresh', { message: describeGenericError(error, undefined, locale) })}
+          </span>
           <button
             type="button"
             className="text-link text-link--inline"
@@ -224,7 +230,7 @@ export function BillingPage() {
               void refresh();
             }}
           >
-            重试
+            {t('common.retry')}
           </button>
         </div>
       ) : null}
@@ -234,9 +240,9 @@ export function BillingPage() {
           <div className="billing-config__head">
             <div>
               <p className="eyebrow">EXTRA MAILBOXES</p>
-              <h2 id="billing-config-title">购买额外邮箱额度</h2>
+              <h2 id="billing-config-title">{t('billing.config.title')}</h2>
             </div>
-            <span className="badge badge--gold">一次性年付</span>
+            <span className="badge badge--gold">{t('billing.config.badge')}</span>
           </div>
 
           <div className="billing-agent">
@@ -244,27 +250,27 @@ export function BillingPage() {
               <Bot size={16} />
             </span>
             <span className="billing-agent__text">
-              <span className="billing-agent__label">额度将归属当前 Agent</span>
+              <span className="billing-agent__label">{t('billing.agent.label')}</span>
               <span className="billing-agent__value">
                 {agent.display_name || agent.email}{' '}
                 <span className="mono">{shortId(agent.agent_id)}</span>
               </span>
             </span>
             <span className="billing-agent__quota mono">
-              {quota ? `已购买 ${quota.purchased_quantity}` : ''}
+              {quota ? t('billing.agent.purchased', { count: quota.purchased_quantity }) : ''}
             </span>
           </div>
 
           <div className={`field${quantityValidation.ok ? '' : ' field--invalid'}`}>
             <label className="field__label" htmlFor="billing-quantity">
-              购买数量
+              {t('billing.quantity.label')}
             </label>
             <div className="qty-control">
               <button
                 type="button"
                 className="qty-control__btn"
                 onClick={() => stepQuantity(-1)}
-                aria-label="减少数量"
+                aria-label={t('billing.quantity.decrease')}
                 disabled={minusDisabled}
               >
                 <Minus size={16} aria-hidden="true" />
@@ -289,15 +295,18 @@ export function BillingPage() {
                 type="button"
                 className="qty-control__btn"
                 onClick={() => stepQuantity(1)}
-                aria-label="增加数量"
+                aria-label={t('billing.quantity.increase')}
               >
                 <Plus size={16} aria-hidden="true" />
               </button>
             </div>
             {quantityValidation.ok ? (
               <p className="field__hint" id="billing-quantity-hint">
-                最少 {minQuantity} 个，可按整数增加（{minQuantity}、{minQuantity + 1}、
-                {minQuantity + 2}…）。
+                {t('billing.quantity.hint', {
+                  min: minQuantity,
+                  min1: minQuantity + 1,
+                  min2: minQuantity + 2,
+                })}
               </p>
             ) : (
               <p className="field__error" id="billing-quantity-error" role="alert">
@@ -307,9 +316,9 @@ export function BillingPage() {
           </div>
 
           <fieldset className="providers">
-            <legend className="field__label">支付渠道</legend>
+            <legend className="field__label">{t('billing.provider.legend')}</legend>
             {providers.length === 0 ? (
-              <p className="field__hint">当前没有可用的支付渠道，请稍后重试或联系我们。</p>
+              <p className="field__hint">{t('billing.provider.none')}</p>
             ) : (
               <div className="provider-grid">
                 {providers.map((item) => {
@@ -336,7 +345,7 @@ export function BillingPage() {
                         <span className="provider-card__id mono">{item.id}</span>
                       </span>
                       {!item.available ? (
-                        <span className="badge badge--muted">Unavailable</span>
+                        <span className="badge badge--muted">{t('billing.provider.unavailable')}</span>
                       ) : selected ? (
                         <span className="provider-card__check" aria-hidden="true">
                           <CircleCheck size={16} />
@@ -351,11 +360,14 @@ export function BillingPage() {
 
           <div className="order-total">
             <div className="order-total__left">
-              <span className="order-total__label">本次应付</span>
+              <span className="order-total__label">{t('billing.total.label')}</span>
               <span className="order-total__math mono">
                 {quantityValidation.ok && unitCents !== null
-                  ? `${formatUsdCents(unitCents, currency)} × ${quantityValidation.quantity} 个`
-                  : '等待有效数量'}
+                  ? t('billing.total.math', {
+                      price: formatUsdCents(unitCents, currency),
+                      quantity: quantityValidation.quantity,
+                    })
+                  : t('billing.total.waiting')}
               </span>
             </div>
             <div className="order-total__right">
@@ -382,34 +394,32 @@ export function BillingPage() {
             {orderPending ? (
               <>
                 <span className="spinner" aria-hidden="true" />
-                正在创建订单…
+                {t('billing.order.pending')}
               </>
             ) : (
               <>
-                继续支付
+                {t('billing.order.submit')}
                 <ArrowRight size={16} aria-hidden="true" />
               </>
             )}
           </button>
           <p className="billing-config__foot">
             <ShieldCheck size={14} aria-hidden="true" />
-            <span>
-              前端只提交购买数量与支付渠道；金额由后端价格目录计算，订单与额度归属于当前登录账号和 Agent。
-            </span>
+            <span>{t('billing.config.foot')}</span>
           </p>
         </section>
 
         <aside className="card billing-facts" aria-labelledby="billing-facts-title">
           <p className="eyebrow">HOW IT WORKS</p>
-          <h2 id="billing-facts-title">计费规则</h2>
+          <h2 id="billing-facts-title">{t('billing.facts.title')}</h2>
           <ul className="fact-list">
             <li>
               <span className="fact-list__icon" aria-hidden="true">
                 <Sparkles size={16} />
               </span>
               <div>
-                <strong>每账号共 3 个免费邮箱（每个 Agent 最多 1 个）</strong>
-                <p>每账号最多 3 个免费邮箱，每个 Agent 最多 1 个，@agtsi.xyz、@agenticim.xyz、@agtrsi.xyz 每个免费后缀最多 1 个；@agtim.io 及超额邮箱使用已购买容量。</p>
+                <strong>{t('billing.facts.freeTitle')}</strong>
+                <p>{t('billing.facts.freeCopy')}</p>
               </div>
             </li>
             <li>
@@ -418,10 +428,17 @@ export function BillingPage() {
               </span>
               <div>
                 <strong>
-                  额外 {unitCents !== null ? `${formatUsdCents(unitCents, currency)} / 个` : '价格待定'} ·{' '}
-                  {termLabel}
+                  {t('billing.facts.extraTitle', {
+                    price:
+                      unitCents !== null
+                        ? t('billing.price.perUnit', {
+                            price: formatUsdCents(unitCents, currency),
+                          })
+                        : t('billing.price.pending'),
+                    term: termLabel,
+                  })}
                 </strong>
-                <p>先选支付渠道、再按数量下单；每 {termLabel} 为一次计费周期。</p>
+                <p>{t('billing.facts.cycle', { term: termLabel })}</p>
               </div>
             </li>
             <li>
@@ -429,10 +446,12 @@ export function BillingPage() {
                 <Wallet size={16} />
               </span>
               <div>
-                <strong>最少购买 {minQuantity} 个</strong>
+                <strong>{t('billing.facts.minTitle', { min: minQuantity })}</strong>
                 <p>
-                  单次起购 {minQuantity} 个，即{' '}
-                  {minTotalCents !== null ? formatUsdCents(minTotalCents, currency) : '—'} 起。
+                  {t('billing.facts.minCopy', {
+                    min: minQuantity,
+                    total: minTotalCents !== null ? formatUsdCents(minTotalCents, currency) : '—',
+                  })}
                 </p>
               </div>
             </li>
@@ -441,14 +460,14 @@ export function BillingPage() {
                 <ReceiptText size={16} />
               </span>
               <div>
-                <strong>一次性年付，无自动续费</strong>
-                <p>本次支付不会创建自动续费；额度用尽或到期后按需再次购买。</p>
+                <strong>{t('billing.facts.oneTimeTitle')}</strong>
+                <p>{t('billing.facts.oneTimeCopy')}</p>
               </div>
             </li>
           </ul>
           <div className="billing-facts__note">
             <Info size={14} aria-hidden="true" />
-            <span>价格、起购数量与支付渠道均来自后端目录（GET /api/mail/plans），页面不自行设置金额。</span>
+            <span>{t('billing.facts.note')}</span>
           </div>
           <button
             type="button"
@@ -456,7 +475,7 @@ export function BillingPage() {
             onClick={() => setPlansReloadKey((value) => value + 1)}
           >
             <RefreshCw size={14} aria-hidden="true" />
-            刷新价格方案
+            {t('billing.facts.refresh')}
           </button>
         </aside>
       </div>
@@ -465,8 +484,9 @@ export function BillingPage() {
 }
 
 function BillingSkeleton() {
+  const { t } = useI18n();
   return (
-    <div className="page-skeleton" role="status" aria-label="正在加载账单">
+    <div className="page-skeleton" role="status" aria-label={t('billing.loadingAria')}>
       <span className="skeleton skeleton--eyebrow" />
       <span className="skeleton skeleton--title" />
       <span className="skeleton skeleton--desc" />
@@ -474,7 +494,7 @@ function BillingSkeleton() {
         <span className="skeleton skeleton--card skeleton--tall" />
         <span className="skeleton skeleton--card skeleton--tall" />
       </div>
-      <span className="sr-only">正在加载…</span>
+      <span className="sr-only">{t('common.loading')}</span>
     </div>
   );
 }

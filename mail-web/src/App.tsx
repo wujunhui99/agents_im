@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { MailDataProvider } from './auth/MailDataContext';
+import { useI18n } from './i18n';
 import { AuthPage } from './pages/AuthPage';
 import { OAuthCompletePage } from './pages/OAuthCompletePage';
 import { RouterProvider, useLocation, useNavigate } from './router';
@@ -38,6 +39,7 @@ function Redirect({ to }: { to: string }) {
 }
 
 function AppRoutes() {
+  const { t } = useI18n();
   const { session } = useAuth();
   const { pathname } = useLocation();
   const path = pathname.replace(/\/+$/, '') || '/';
@@ -82,7 +84,7 @@ function AppRoutes() {
     <Suspense
       fallback={
         <div className="route-loading" role="status">
-          加载中…
+          {t('app.loading')}
         </div>
       }
     >
@@ -92,6 +94,12 @@ function AppRoutes() {
 }
 
 export default function App() {
+  const { t, locale } = useI18n();
+
+  useEffect(() => {
+    document.title = t('app.title');
+  }, [locale, t]);
+
   return (
     <RouterProvider>
       <AuthProvider>

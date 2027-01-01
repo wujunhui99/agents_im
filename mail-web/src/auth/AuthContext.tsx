@@ -19,6 +19,7 @@ import {
   type OAuthProvider,
   type SocialExchangeRequest,
 } from '../api';
+import { useI18n } from '../i18n';
 import { useNavigate } from '../router';
 import {
   clearStoredSession,
@@ -64,6 +65,7 @@ export function AuthProvider({
   children: ReactNode;
   api?: MailApiBundle;
 }) {
+  const { t } = useI18n();
   const [session, setSession] = useState<MailSession | null>(() => readStoredSession());
   const [notice, setNotice] = useState<string | null>(null);
   const navigate = useNavigate();
@@ -71,20 +73,25 @@ export function AuthProvider({
   const suppressSsoSyncRef = useRef(false);
   sessionRef.current = session;
 
-  const expireSession = useCallback((message: string | null = '登录已过期，请重新登录。') => {
-    clearStoredSession();
-    sessionRef.current = null;
-    setSession(null);
-    if (message) {
-      setNotice(message);
-    }
-  }, []);
+  const expireSession = useCallback(
+    (message?: string | null) => {
+      clearStoredSession();
+      sessionRef.current = null;
+      setSession(null);
+      if (message === undefined) {
+        setNotice(t('auth.notice.expired'));
+      } else if (message) {
+        setNotice(message);
+      }
+    },
+    [t],
+  );
 
   const onAuthFailure = useCallback(
     (_error: ApiError) => {
-      expireSession('登录状态已失效，请重新登录。');
+      expireSession(t('auth.notice.invalid'));
     },
-    [expireSession],
+    [expireSession, t],
   );
 
   const api = useMemo<MailApiBundle>(() => {
@@ -184,7 +191,7 @@ export function AuthProvider({
           clearStoredSession();
           sessionRef.current = null;
           setSession(null);
-          setNotice('登录状态已变更，请重新登录。');
+          setNotice(t('auth.notice.changed'));
         }
       } finally {
         syncingSharedRef.current = false;
@@ -199,9 +206,9 @@ export function AuthProvider({
       clearStoredSession();
       sessionRef.current = null;
       setSession(null);
-      setNotice('已退出登录。');
+      setNotice(t('auth.notice.signedOut'));
     }
-  }, [adoptSession, api]);
+  }, [adoptSession, api, t]);
 
   useEffect(() => {
     void syncSharedSession();

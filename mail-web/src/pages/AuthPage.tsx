@@ -5,6 +5,7 @@ import { AGENTS_IM_WEB_ORIGIN, sharedLoginHref } from '../auth/sso';
 import { Brand } from '../components/Brand';
 import { Field, TextInput } from '../components/Field';
 import { SiteLegal } from '../components/SiteLegal';
+import { useI18n, type TFunction } from '../i18n';
 import { describeAuthError } from '../utils/errors';
 import { isValidEmail } from '../utils/validation';
 
@@ -13,12 +14,12 @@ type FieldErrors = {
   code?: string;
 };
 
-function emailError(value: string): string | undefined {
+function emailError(value: string, t: TFunction): string | undefined {
   if (!value) {
-    return '请输入邮箱地址。';
+    return t('validation.email.required');
   }
   if (!isValidEmail(value)) {
-    return '请输入有效的邮箱地址。';
+    return t('validation.email.invalid');
   }
   return undefined;
 }
@@ -30,6 +31,7 @@ function formatCountdown(seconds: number): string {
 
 export function AuthPage() {
   const { notice, clearNotice, requestLoginCode, codeLogin, startOAuthLogin } = useAuth();
+  const { t, locale } = useI18n();
 
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -56,7 +58,7 @@ export function AuthPage() {
       return;
     }
     const trimmed = email.trim();
-    const emailProblem = emailError(trimmed);
+    const emailProblem = emailError(trimmed, t);
     if (emailProblem) {
       setFieldErrors((previous) => ({ ...previous, email: emailProblem }));
       return;
@@ -71,10 +73,10 @@ export function AuthPage() {
       codeEmailRef.current = trimmed;
       setCooldown(Math.max(1, Math.round(minutes * 60)));
       setCodeNotice(
-        `验证码已发送至 ${result.email || trimmed}，${minutes} 分钟内有效。请查收邮箱（包括垃圾邮件箱）。`,
+        t('auth.code.sent', { email: result.email || trimmed, minutes }),
       );
     } catch (error) {
-      setFormError(describeAuthError(error, 'requestLoginCode'));
+      setFormError(describeAuthError(error, 'requestLoginCode', locale));
     } finally {
       setSendingCode(false);
     }
@@ -89,7 +91,7 @@ export function AuthPage() {
     try {
       await startOAuthLogin(provider);
     } catch (error) {
-      setOAuthError(describeAuthError(error, 'oauth'));
+      setOAuthError(describeAuthError(error, 'oauth', locale));
       setOAuthBusy(false);
     }
   };
@@ -101,12 +103,12 @@ export function AuthPage() {
     }
     const trimmedEmail = email.trim();
     const nextErrors: FieldErrors = {};
-    const emailProblem = emailError(trimmedEmail);
+    const emailProblem = emailError(trimmedEmail, t);
     if (emailProblem) {
       nextErrors.email = emailProblem;
     }
     if (!code.trim()) {
-      nextErrors.code = '请输入邮箱验证码。';
+      nextErrors.code = t('validation.code.required');
     }
     if (Object.keys(nextErrors).length > 0) {
       setFieldErrors(nextErrors);
@@ -114,7 +116,7 @@ export function AuthPage() {
       return;
     }
     if (codeEmailRef.current && codeEmailRef.current !== trimmedEmail) {
-      setFieldErrors({ ...nextErrors, code: '邮箱已变更，请重新获取验证码。' });
+      setFieldErrors({ ...nextErrors, code: t('validation.code.emailChanged') });
       return;
     }
     setFieldErrors({});
@@ -126,7 +128,7 @@ export function AuthPage() {
       // On success AuthProvider stores the session and the app switches to
       // the dashboard; auth pages always land on `/` after login.
     } catch (error) {
-      setFormError(describeAuthError(error, 'code'));
+      setFormError(describeAuthError(error, 'code', locale));
     } finally {
       setSubmitting(false);
     }
@@ -135,16 +137,15 @@ export function AuthPage() {
   return (
     <div className="auth">
       <div className="auth__frame">
-        <section className="auth__brand" aria-label="Agent Mail 产品介绍">
+        <section className="auth__brand" aria-label={t('auth.brandAria')}>
           <Brand inverted />
           <div className="auth__brand-body">
             <p className="eyebrow eyebrow--inverted">MAIL.AGTIM.IO · HUMAN CONSOLE</p>
             <h1 className="auth__title">
-              Every agent gets <span>a real inbox.</span>
+              {t('auth.hero.titlePrefix')}
+              <span>{t('auth.hero.titleAccent')}</span>
             </h1>
-            <p className="auth__lead">
-              给 AI Agent 一个真正可收发的邮箱。你负责登录与配额，它负责收件与回信。
-            </p>
+            <p className="auth__lead">{t('auth.hero.lead')}</p>
 
             <div className="auth__preview" aria-hidden="true">
               <div className="auth__preview-head">
@@ -161,7 +162,7 @@ export function AuthPage() {
                   <strong>Research Agent</strong>
                   <span className="mono">research@agtim.io</span>
                 </span>
-                <span className="auth__preview-badge">2 unread</span>
+                <span className="auth__preview-badge">{t('auth.preview.unread')}</span>
               </div>
               <div className="auth__preview-lines">
                 <span />
@@ -173,22 +174,22 @@ export function AuthPage() {
               <li>
                 <span className="auth__feature-no mono">01</span>
                 <span>
-                  <strong>人类账号登录</strong>
-                  <small>用邮箱账号管理你配对的 Agent 邮箱。</small>
+                  <strong>{t('auth.feature1.title')}</strong>
+                  <small>{t('auth.feature1.desc')}</small>
                 </span>
               </li>
               <li>
                 <span className="auth__feature-no mono">02</span>
                 <span>
-                  <strong>Agent 原生协议</strong>
-                  <small>MCP 与 REST API，OAuth Bearer 开箱即用。</small>
+                  <strong>{t('auth.feature2.title')}</strong>
+                  <small>{t('auth.feature2.desc')}</small>
                 </span>
               </li>
               <li>
                 <span className="auth__feature-no mono">03</span>
                 <span>
-                  <strong>按需扩容</strong>
-                  <small>每账号共 3 个免费邮箱（每 Agent 1 个、每个免费后缀 agtsi.xyz / agenticim.xyz / agtrsi.xyz 1 个）；@agtim.io 不免费，额外 $0.20 / 个 / 年。</small>
+                  <strong>{t('auth.feature3.title')}</strong>
+                  <small>{t('auth.feature3.desc')}</small>
                 </span>
               </li>
             </ul>
@@ -217,21 +218,21 @@ export function AuthPage() {
           <div className="auth__form-wrap">
             <div className="auth__heading">
               <p className="eyebrow">WELCOME BACK</p>
-              <h2>欢迎回来</h2>
-              <p>登录后管理你配对的 Agent 邮箱。</p>
+              <h2>{t('auth.welcome.title')}</h2>
+              <p>{t('auth.welcome.desc')}</p>
             </div>
 
             <section className="auth__pricing" aria-labelledby="auth-pricing-title">
               <div className="auth__pricing-head">
-                <h3 id="auth-pricing-title">公开定价</h3>
-                <a href="/pricing.html">查看完整定价</a>
+                <h3 id="auth-pricing-title">{t('auth.pricing.title')}</h3>
+                <a href="/pricing.html">{t('auth.pricing.full')}</a>
               </div>
               <ul className="auth__pricing-list">
-                <li>每账号共 3 个免费邮箱（每 Agent 1 个、每个免费后缀 1 个）</li>
-                <li>@agtim.io 邮箱不免费</li>
-                <li>额外邮箱 $0.20 / 个 / 年</li>
-                <li>最低 20 个 = $4.00 / 年</li>
-                <li>一次性年付，不自动续费</li>
+                <li>{t('auth.pricing.freePool')}</li>
+                <li>{t('auth.pricing.agtimPaid')}</li>
+                <li>{t('auth.pricing.extra')}</li>
+                <li>{t('auth.pricing.minimum')}</li>
+                <li>{t('auth.pricing.oneTime')}</li>
               </ul>
             </section>
 
@@ -249,7 +250,7 @@ export function AuthPage() {
                 </div>
               ) : null}
 
-              <Field id="email" label="邮箱地址" error={fieldErrors.email}>
+              <Field id="email" label={t('auth.field.email')} error={fieldErrors.email}>
                 <TextInput
                   id="email"
                   name="email"
@@ -265,14 +266,19 @@ export function AuthPage() {
                 />
               </Field>
 
-              <Field id="code" label="邮箱验证码" error={fieldErrors.code} hint={codeNotice ?? undefined}>
+              <Field
+                id="code"
+                label={t('auth.field.code')}
+                error={fieldErrors.code}
+                hint={codeNotice ?? undefined}
+              >
                 <div className="auth__code-row">
                   <TextInput
                     id="code"
                     name="code"
                     inputMode="numeric"
                     autoComplete="one-time-code"
-                    placeholder="输入邮箱收到的验证码"
+                    placeholder={t('auth.field.codePlaceholder')}
                     value={code}
                     onChange={(event) => setCode(event.target.value)}
                     icon={KeyRound}
@@ -290,10 +296,10 @@ export function AuthPage() {
                   >
                     {sendingCode ? <span className="spinner" aria-hidden="true" /> : null}
                     {sendingCode
-                      ? '发送中…'
+                      ? t('auth.action.sending')
                       : cooldown > 0
                         ? formatCountdown(cooldown)
-                        : '获取验证码'}
+                        : t('auth.action.sendCode')}
                   </button>
                 </div>
               </Field>
@@ -306,20 +312,20 @@ export function AuthPage() {
                 {submitting ? (
                   <>
                     <span className="spinner" aria-hidden="true" />
-                    正在登录…
+                    {t('auth.action.signingIn')}
                   </>
                 ) : (
                   <>
-                    登录
+                    {t('auth.action.signIn')}
                     <ArrowRight size={16} aria-hidden="true" />
                   </>
                 )}
               </button>
             </form>
 
-            <div className="auth__oauth" aria-label="其他登录方式">
+            <div className="auth__oauth" aria-label={t('auth.oauth.aria')}>
               <div className="auth__divider" role="separator">
-                或使用
+                {t('auth.oauth.divider')}
               </div>
               {oauthError ? (
                 <div className="alert alert--error" role="alert">
@@ -333,7 +339,7 @@ export function AuthPage() {
                 onClick={() => void startOAuth('google')}
                 disabled={oauthBusy}
               >
-                使用 Google 登录
+                {t('auth.oauth.google')}
               </button>
               <button
                 type="button"
@@ -341,17 +347,17 @@ export function AuthPage() {
                 onClick={() => void startOAuth('github')}
                 disabled={oauthBusy}
               >
-                使用 GitHub 登录
+                {t('auth.oauth.github')}
               </button>
               <a className="auth__oauth-button auth__oauth-button--passkey" href={sharedLoginHref()}>
-                使用 Passkey 登录（agtim.io 共享登录）
+                {t('auth.oauth.passkey')}
               </a>
             </div>
 
             <p className="auth__switch">
-              还没有账号？
+              {t('auth.switch.prefix')}
               <a className="text-link" href={`${AGENTS_IM_WEB_ORIGIN}/register`}>
-                前往 agtim.io 注册
+                {t('auth.switch.register')}
               </a>
             </p>
           </div>
@@ -359,7 +365,7 @@ export function AuthPage() {
           <footer className="auth__footer">
             <p className="auth__legal">
               <ShieldCheck size={14} aria-hidden="true" />
-              <span>仅支持人类邮箱账号登录 · 登录状态在 agtim.io 与 mail.agtim.io 之间共享</span>
+              <span>{t('auth.legal.note')}</span>
             </p>
             <SiteLegal />
           </footer>

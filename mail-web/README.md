@@ -81,6 +81,14 @@ npm run build      # 产物在 dist/，入口 index.html
   并在进入 `srcDoc` 前移除 script/iframe/事件属性/危险 URL、强制链接 `rel="noopener noreferrer"`，
   外加 CSP；不使用 `dangerouslySetInnerHTML`。有 `text_body` 时优先渲染纯文本并对链接附加 `noopener`。
 
+## 界面语言（i18n）
+
+- `mail-web/src/i18n/` 自带 `I18nProvider` 与 `zh-CN` / `en-US` 两套文案（`locales/zh-CN.ts`、`locales/en-US.ts`），`src/main.tsx` 在根部包裹 `<I18nProvider>`；与 main `web/` 独立，不 import `web/src` 运行时代码。
+- 自动按浏览器语言协商，不提供站内语言切换：`navigator.languages`（逐项匹配，空时回退 `navigator.language`）中 `zh*` → `zh-CN`（包括 `zh-TW`，与主站一致），`en*` → `en-US`；浏览器报告了语言但都不在目录中（如 `fr-FR`、`ja-JP`）→ `en-US`；完全没有浏览器语言 → 默认 `zh-CN`。不读写语言偏好存储。
+- 初始化时同步设置 `document.documentElement.lang` 为当前 locale；`App` 同时按 locale 更新 `document.title`（中文 / 英文标题）。
+- 全部用户可见文案（页面、组件、空状态、错误状态、校验与错误映射、日期格式化文案）走 catalog；两个 catalog 的 key 必须对齐（`en-US` 使用 `satisfies TranslationCatalog` 由 TypeScript 强制），测试中断言 key 对齐且英文 catalog 不含中文。`utils/validation.ts`、`utils/errors.ts`、`utils/billing.ts`、`utils/format.ts` 接受可选 locale（默认当前 locale）。
+- 装饰性英文 mono 标签（eyebrow、`WORKSPACE`、品牌 tagline）在两个语言下保持英文；导航项的英文副标题、面包屑英文前缀与法律链接英文副标只在 `zh-CN` 渲染，英文模式不重复显示。
+
 ## 目录
 
 ```
@@ -90,6 +98,7 @@ src/
   components/   布局、卡片、Claim 表单、InboxDrawer、沙箱 HTML、复制按钮等
   pages/        Auth / Overview / Mailboxes / Organizations / Integrations / Billing / BillingSuccess
   styles/       tokens（复用 Agents IM 绿/纸/墨尺度）、base、auth、shell、pages、inbox、responsive
+  i18n/         I18nProvider、浏览器语言协商、zh-CN / en-US catalogs
   utils/        格式化、校验、计费计算、错误文案、HTML 净化、重定向 seam
   test/         测试 fixture 与 fetch mock 辅助
 ```
@@ -114,6 +123,7 @@ Vitest + jsdom（全部通过 `fetch` mock，不依赖真实网络）：
 - 组织页：创建/加入组织、组织列表与切换、加载/错误/空状态、打开只读共享邮箱并阅读消息（不改变未读标记）、把邮箱共享到当前组织/改共享/移除共享
 - 邮件 HTML 沙箱渲染（`sandbox=""`、CSP、无脚本注入、链接 `rel="noopener noreferrer"`）
 - 未登录 AuthPage 展示公开定价、`support@agtim.io` 与法律链接；登录后 dashboard 页脚同样可见
+- 语言协商：`zh-CN` / `en-US`、`zh-TW` → `zh-CN`、`fr-FR`/`ja-JP` 等不在目录 → `en-US`、无浏览器语言 → `zh-CN`；`document.documentElement.lang` 与文档标题同步；英文模式渲染登录页与总览；中英文 catalog key 对齐且英文文案不含中文
 - 公开法律/定价静态页的内容断言：更新日期、客服邮箱、关键条款、定价示例，且无脚本或远程资源
 
 ## 已知边界

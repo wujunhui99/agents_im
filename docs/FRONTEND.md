@@ -166,6 +166,13 @@ make status
 - 前端用户资料更新必须走 `web/src/api/user.ts`，只向 `PATCH /me` 发送可变字段，不发送 `user_id` 或 `email`。
 - 默认禁止新增 `@material/web`、`@mui/*` 等重依赖；如未来必须引入，需要先在执行计划和本文档中记录原因、替代方案与验证结果。
 
+## Agent Mail（mail-web）界面语言
+
+- `mail-web` 使用自己的 `mail-web/src/i18n/`（`I18nProvider` + `zh-CN` / `en-US` catalog），入口 `mail-web/src/main.tsx` 在根部包裹 `<I18nProvider>`；不复用 main `web/` 的 i18n 运行时代码，也不引入手工语言切换。
+- 自动按浏览器语言协商：`navigator.languages`（逐项匹配，空时回退 `navigator.language`）中 `zh*` → `zh-CN`，`en*` → `en-US`；浏览器给出的语言都不在目录（如 `fr-FR`、`ja-JP`）时回退 `en-US`；没有可用浏览器语言时默认 `zh-CN`。初始化与切换时同步 `document.documentElement.lang`，并按 locale 更新 `document.title`。
+- 全部用户可见文案（页面/组件/空与错误状态、校验与错误映射、日期格式化）走 catalog；`zh-CN` 与 `en-US` key 必须对齐，`en-US` 用 `satisfies TranslationCatalog` 在编译期校验。装饰性英文 mono 标签（eyebrow、`WORKSPACE`、品牌 tagline）两种语言都保持英文；导航英文副标题、面包屑英文前缀、法律链接英文副标只在 `zh-CN` 显示，避免英文模式重复。
+- 测试：`mail-web/src/i18n/i18n.test.tsx` 覆盖语言协商、`document.lang`、英文登录/总览渲染、catalog key 对齐与英文无中文；页面/组件测试通过 `I18nProvider initialLocale="zh-CN"` 或 `setLocale('zh-CN')` 固定中文断言。
+
 ## Management System 约定
 
 - 管理后台是独立应用 `console-web/`（Vite + React，自有 `package.json`/lockfile/入口/API client/auth/i18n/styles/tests），入口是 `https://console.agtim.io/`（issue #749）；旧 `ms.agenticim.xyz`、`ms.agtim.xyz`、`admin.agtim.xyz`、`admin.agenticim.xyz` 已退役，旧 `https://agtim.io/admin`（含 `/admin/*`）由 nginx 301 到 `https://console.agtim.io/`。不再使用 `Admin Console` 作为面向用户的主品牌。

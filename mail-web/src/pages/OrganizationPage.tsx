@@ -15,6 +15,7 @@ import type { Mailbox, Organization } from '../api/mail';
 import { useAuth } from '../auth/AuthContext';
 import { useMailData } from '../auth/MailDataContext';
 import { Field, TextInput } from '../components/Field';
+import { useI18n, type TFunction } from '../i18n';
 import { InboxDrawer } from '../components/InboxDrawer';
 import { MailboxCard } from '../components/MailboxCard';
 import { PageError } from '../components/PageError';
@@ -22,22 +23,23 @@ import { PageHead } from '../components/PageHead';
 import { Link } from '../router';
 import { describeGenericError } from '../utils/errors';
 
-function roleLabel(role?: string): string {
+function roleLabel(role: string | undefined, t: TFunction): string {
   switch ((role ?? '').toLowerCase()) {
     case 'owner':
-      return '所有者';
+      return t('org.role.owner');
     case 'admin':
-      return '管理员';
+      return t('org.role.admin');
     case 'member':
-      return '成员';
+      return t('org.role.member');
     default:
-      return role || '成员';
+      return role || t('org.role.member');
   }
 }
 
 export function OrganizationPage() {
   const { api } = useAuth();
   const { agent, mailboxes, refreshSummary } = useMailData();
+  const { t, locale } = useI18n();
 
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [orgsLoading, setOrgsLoading] = useState(true);
@@ -90,12 +92,12 @@ export function OrganizationPage() {
         if (isAuthFailureError(error)) {
           return;
         }
-        setOrgsError(describeGenericError(error, '无法加载组织，请稍后重试。'));
+        setOrgsError(describeGenericError(error, t('org.error.load'), locale));
       } finally {
         setOrgsLoading(false);
       }
     },
-    [api],
+    [api, locale, t],
   );
 
   useEffect(() => {
@@ -114,12 +116,12 @@ export function OrganizationPage() {
           return;
         }
         setSharedMailboxes([]);
-        setSharedError(describeGenericError(error, '无法加载组织的共享邮箱，请稍后重试。'));
+        setSharedError(describeGenericError(error, t('org.error.loadShared'), locale));
       } finally {
         setSharedLoading(false);
       }
     },
-    [api],
+    [api, locale, t],
   );
 
   useEffect(() => {
@@ -209,7 +211,7 @@ export function OrganizationPage() {
     }
     const name = newName.trim();
     if (!name) {
-      setCreateError('请输入组织名称。');
+      setCreateError(t('validation.orgName.required'));
       setCreateSuccess('');
       return;
     }
@@ -223,14 +225,14 @@ export function OrganizationPage() {
       });
       setNewName('');
       setNewDescription('');
-      setCreateSuccess(`已创建组织「${created.name}」。`);
+      setCreateSuccess(t('org.success.created', { name: created.name }));
       setActiveDialog(null);
       await loadOrganizations(created.org_id);
     } catch (error) {
       if (isAuthFailureError(error)) {
         return;
       }
-      setCreateError(describeGenericError(error, '创建组织失败，请稍后重试。'));
+      setCreateError(describeGenericError(error, t('org.error.create'), locale));
     } finally {
       setCreating(false);
     }
@@ -243,7 +245,7 @@ export function OrganizationPage() {
     }
     const code = inviteCode.trim();
     if (!code) {
-      setJoinError('请输入邀请码。');
+      setJoinError(t('validation.inviteCode.required'));
       setJoinSuccess('');
       return;
     }
@@ -254,7 +256,7 @@ export function OrganizationPage() {
       const result = await api.mail.joinOrganization(code);
       setInviteCode('');
       setJoinSuccess(
-        result.already_member ? '你已经在这个组织中，已切换到该组织。' : '已加入组织。',
+        result.already_member ? t('org.success.alreadyMember') : t('org.success.joined'),
       );
       setActiveDialog(null);
       await loadOrganizations(result.member.org_id);
@@ -262,7 +264,7 @@ export function OrganizationPage() {
       if (isAuthFailureError(error)) {
         return;
       }
-      setJoinError(describeGenericError(error, '加入组织失败，请检查邀请码后重试。'));
+      setJoinError(describeGenericError(error, t('org.error.join'), locale));
     } finally {
       setJoining(false);
     }
@@ -280,10 +282,14 @@ export function OrganizationPage() {
     try {
       if (removing) {
         const result = await api.mail.removeMailboxOrganization(agent.agent_id, mailbox.id);
-        setShareSuccess(`已移除 ${result.mailbox?.address || mailbox.address} 的组织共享。`);
+        setShareSuccess(
+          t('org.success.sharedRemoved', { address: result.mailbox?.address || mailbox.address }),
+        );
       } else {
         const result = await api.mail.assignMailboxOrganization(agent.agent_id, mailbox.id, targetOrgId);
-        setShareSuccess(`已将 ${result.mailbox?.address || mailbox.address} 共享到当前组织。`);
+        setShareSuccess(
+          t('org.success.sharedAdded', { address: result.mailbox?.address || mailbox.address }),
+        );
       }
       await refreshSummary();
       await loadSharedMailboxes(targetOrgId);
@@ -291,7 +297,7 @@ export function OrganizationPage() {
       if (isAuthFailureError(error)) {
         return;
       }
-      setShareError(describeGenericError(error, '更新邮箱共享状态失败，请稍后重试。'));
+      setShareError(describeGenericError(error, t('org.error.share'), locale));
     } finally {
       setShareBusyId(null);
     }
@@ -301,16 +307,16 @@ export function OrganizationPage() {
     <>
       <PageHead
         eyebrow="ORGANIZATIONS"
-        title="组织"
-        description="创建或加入组织，把 Agent 邮箱共享给组织成员只读查看。"
+        title={t('org.title')}
+        description={t('org.description')}
         actions={
           <div className="org-action-anchor" ref={actionMenuRef}>
             <button
               ref={actionTriggerRef}
               type="button"
               className="icon-btn org-action-trigger"
-              aria-label="创建或加入组织"
-              title="创建或加入组织"
+              aria-label={t('org.action.createOrJoin')}
+              title={t('org.action.createOrJoin')}
               aria-haspopup="menu"
               aria-expanded={actionMenuOpen}
               aria-controls="org-action-menu"
@@ -323,7 +329,7 @@ export function OrganizationPage() {
                 id="org-action-menu"
                 className="org-action-menu"
                 role="menu"
-                aria-label="组织操作"
+                aria-label={t('org.menu.aria')}
                 onKeyDown={(event) => {
                   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                     event.preventDefault();
@@ -347,7 +353,7 @@ export function OrganizationPage() {
                   onClick={() => openDialog('create')}
                 >
                   <Plus size={15} aria-hidden="true" />
-                  创建组织
+                  {t('org.action.create')}
                 </button>
                 <button
                   type="button"
@@ -356,7 +362,7 @@ export function OrganizationPage() {
                   onClick={() => openDialog('join')}
                 >
                   <UserPlus size={15} aria-hidden="true" />
-                  加入组织
+                  {t('org.action.join')}
                 </button>
               </div>
             ) : null}
@@ -382,7 +388,8 @@ export function OrganizationPage() {
             <div>
               <p className="eyebrow">MY ORGANIZATIONS</p>
               <h2 id="my-organizations-title">
-                我的组织 <span className="section-head__count mono">{organizations.length}</span>
+                {t('org.my.title')}{' '}
+                <span className="section-head__count mono">{organizations.length}</span>
               </h2>
             </div>
             <button
@@ -394,14 +401,14 @@ export function OrganizationPage() {
               disabled={orgsLoading}
             >
               <RefreshCw size={14} aria-hidden="true" />
-              刷新
+              {t('common.refresh')}
             </button>
           </div>
 
           {orgsLoading && organizations.length === 0 ? (
             <div className="org-state" role="status">
               <span className="spinner spinner--lg" aria-hidden="true" />
-              <p>正在加载组织…</p>
+              <p>{t('org.loading')}</p>
             </div>
           ) : null}
 
@@ -418,7 +425,7 @@ export function OrganizationPage() {
           {orgsError && organizations.length > 0 ? (
             <div className="alert alert--error page-alert" role="alert">
               <CircleAlert size={16} aria-hidden="true" />
-              <span>刷新组织时遇到问题：{orgsError}</span>
+              <span>{t('org.error.refresh', { message: orgsError })}</span>
               <button
                 type="button"
                 className="text-link text-link--inline"
@@ -426,7 +433,7 @@ export function OrganizationPage() {
                   void loadOrganizations();
                 }}
               >
-                重试
+                {t('common.retry')}
               </button>
             </div>
           ) : null}
@@ -436,13 +443,13 @@ export function OrganizationPage() {
               <span className="empty-panel__icon" aria-hidden="true">
                 <Building2 size={22} />
               </span>
-              <h3>还没有加入任何组织</h3>
-              <p>在上方创建新组织，或用邀请码加入已有组织。组织成员可以只读查看共享的邮箱。</p>
+              <h3>{t('org.empty.title')}</h3>
+              <p>{t('org.empty.copy')}</p>
             </div>
           ) : null}
 
           {organizations.length > 0 ? (
-            <div className="org-list" aria-label="我的组织列表">
+            <div className="org-list" aria-label={t('org.listAria')}>
               {organizations.map((org) => {
                 const selected = org.org_id === selectedOrgId;
                 return (
@@ -461,11 +468,15 @@ export function OrganizationPage() {
                     </span>
                     {org.description ? <span className="org-card__desc">{org.description}</span> : null}
                     <span className="org-card__meta">
-                      角色 {roleLabel(org.current_user_role)} · 成员 {org.member_count}
-                      {org.max_members ? `/${org.max_members}` : ''}
+                      {t('org.card.meta', {
+                        role: roleLabel(org.current_user_role, t),
+                        members: `${org.member_count}${org.max_members ? `/${org.max_members}` : ''}`,
+                      })}
                     </span>
                     {org.invite_code ? (
-                      <span className="org-card__invite mono">邀请码 {org.invite_code}</span>
+                      <span className="org-card__invite mono">
+                        {t('org.card.invite', { code: org.invite_code })}
+                      </span>
                     ) : null}
                   </button>
                 );
@@ -480,7 +491,7 @@ export function OrganizationPage() {
             <div>
               <p className="eyebrow">SHARED MAILBOXES</p>
               <h2 id="org-mailboxes-title">
-                {selectedOrg.name} 的共享邮箱{' '}
+                {t('org.shared.title', { name: selectedOrg.name })}{' '}
                 <span className="section-head__count mono">{sharedMailboxes.length}</span>
               </h2>
             </div>
@@ -493,17 +504,15 @@ export function OrganizationPage() {
               disabled={sharedLoading}
             >
               <RefreshCw size={14} aria-hidden="true" />
-              刷新共享邮箱
+              {t('org.shared.refresh')}
             </button>
           </div>
-          <p className="org-section__hint">
-            组织成员只能只读查看这些邮箱和邮件，不能领取、发送或修改它们。
-          </p>
+          <p className="org-section__hint">{t('org.shared.hint')}</p>
 
           {sharedLoading ? (
             <div className="org-state" role="status">
               <span className="spinner spinner--lg" aria-hidden="true" />
-              <p>正在加载共享邮箱…</p>
+              <p>{t('org.shared.loading')}</p>
             </div>
           ) : null}
 
@@ -518,7 +527,7 @@ export function OrganizationPage() {
                   void loadSharedMailboxes(selectedOrg.org_id);
                 }}
               >
-                重试
+                {t('common.retry')}
               </button>
             </div>
           ) : null}
@@ -528,8 +537,8 @@ export function OrganizationPage() {
               <span className="empty-panel__icon" aria-hidden="true">
                 <Mail size={22} />
               </span>
-              <h3>这个组织还没有共享邮箱</h3>
-              <p>邮箱所有者可以在下面的「我的邮箱共享」中选择一个邮箱共享到此组织。</p>
+              <h3>{t('org.shared.emptyTitle')}</h3>
+              <p>{t('org.shared.emptyCopy')}</p>
             </div>
           ) : null}
 
@@ -547,12 +556,10 @@ export function OrganizationPage() {
         <div className="section-head">
           <div>
             <p className="eyebrow">SHARE YOUR MAILBOXES</p>
-            <h2 id="my-mailbox-sharing-title">我的邮箱共享</h2>
+            <h2 id="my-mailbox-sharing-title">{t('org.share.title')}</h2>
           </div>
         </div>
-        <p className="org-section__hint">
-          只有邮箱所有者可以共享或移除；一个邮箱同一时间只属于一个组织。
-        </p>
+        <p className="org-section__hint">{t('org.share.hint')}</p>
 
         {shareError ? (
           <div className="alert alert--error" role="alert">
@@ -572,18 +579,18 @@ export function OrganizationPage() {
             <span className="empty-panel__icon" aria-hidden="true">
               <Mail size={22} />
             </span>
-            <h3>尚未关联 Agent</h3>
-            <p>请先在 Agents IM 中完成 Agent 配对，然后就可以把自己的 Agent 邮箱共享到组织。</p>
+            <h3>{t('org.share.noAgentTitle')}</h3>
+            <p>{t('org.share.noAgentCopy')}</p>
           </div>
         ) : mailboxes.length === 0 ? (
           <div className="empty-panel">
             <span className="empty-panel__icon" aria-hidden="true">
               <Mail size={22} />
             </span>
-            <h3>还没有可共享的邮箱</h3>
-            <p>先领取一个 Agent 邮箱，再回来把它共享给组织。</p>
+            <h3>{t('org.share.noMailboxesTitle')}</h3>
+            <p>{t('org.share.noMailboxesCopy')}</p>
             <Link to="/mailboxes" className="btn btn--primary btn--sm">
-              领取邮箱
+              {t('org.share.claim')}
             </Link>
           </div>
         ) : (
@@ -598,10 +605,10 @@ export function OrganizationPage() {
                     <span className="org-share-row__meta">
                       {mailbox.org_id
                         ? sharedOrg
-                          ? `已共享给 ${sharedOrg.name}`
-                          : '已共享给其他组织'
-                        : '仅自己可见'}
-                      {mailbox.status === 'read_only' ? ' · 只读' : ''}
+                          ? t('org.share.sharedWith', { name: sharedOrg.name })
+                          : t('org.share.sharedWithOther')
+                        : t('org.share.private')}
+                      {mailbox.status === 'read_only' ? t('org.share.readOnlySuffix') : ''}
                     </span>
                   </div>
                   {selectedOrg ? (
@@ -614,12 +621,12 @@ export function OrganizationPage() {
                       disabled={shareBusyId !== null}
                     >
                       {shareBusyId === mailbox.id
-                        ? '正在更新…'
+                        ? t('org.share.updating')
                         : isCurrent
-                          ? '移除共享'
+                          ? t('org.share.remove')
                           : mailbox.org_id
-                            ? '改共享到此组织'
-                            : '共享到此组织'}
+                            ? t('org.share.moveHere')
+                            : t('org.share.shareHere')}
                     </button>
                   ) : null}
                 </li>
@@ -651,12 +658,12 @@ export function OrganizationPage() {
                     <header className="org-dialog__head">
                       <div>
                         <p className="eyebrow">CREATE</p>
-                        <h2 id="create-org-title">创建组织</h2>
+                        <h2 id="create-org-title">{t('org.create.title')}</h2>
                       </div>
                       <button
                         type="button"
                         className="icon-btn"
-                        aria-label="关闭对话框"
+                        aria-label={t('org.dialog.close')}
                         onClick={() => setActiveDialog(null)}
                       >
                         <X size={18} aria-hidden="true" />
@@ -667,31 +674,29 @@ export function OrganizationPage() {
                       onSubmit={(event) => void handleCreate(event)}
                       noValidate
                     >
-                      <p className="org-form__desc">
-                        创建后你将成为组织所有者，可以用邀请码邀请其他成员加入。
-                      </p>
+                      <p className="org-form__desc">{t('org.create.desc')}</p>
                       {createError ? (
                         <div className="alert alert--error" role="alert">
                           <CircleAlert size={16} aria-hidden="true" />
                           <span>{createError}</span>
                         </div>
                       ) : null}
-                      <Field id="org-name" label="组织名称">
+                      <Field id="org-name" label={t('org.create.name')}>
                         <TextInput
                           id="org-name"
                           value={newName}
                           onChange={(event) => setNewName(event.target.value)}
-                          placeholder="例如：研究团队"
+                          placeholder={t('org.create.namePlaceholder')}
                           maxLength={64}
                           disabled={creating}
                         />
                       </Field>
-                      <Field id="org-description" label="组织描述（可选）">
+                      <Field id="org-description" label={t('org.create.description')}>
                         <TextInput
                           id="org-description"
                           value={newDescription}
                           onChange={(event) => setNewDescription(event.target.value)}
-                          placeholder="这个组织的主要用途"
+                          placeholder={t('org.create.descriptionPlaceholder')}
                           maxLength={256}
                           disabled={creating}
                         />
@@ -702,18 +707,18 @@ export function OrganizationPage() {
                           className="btn btn--ghost"
                           onClick={() => setActiveDialog(null)}
                         >
-                          取消
+                          {t('common.cancel')}
                         </button>
                         <button type="submit" className="btn btn--primary" disabled={creating}>
                           {creating ? (
                             <>
                               <span className="spinner" aria-hidden="true" />
-                              正在创建…
+                              {t('org.create.creating')}
                             </>
                           ) : (
                             <>
                               <Plus size={15} aria-hidden="true" />
-                              创建组织
+                              {t('org.create.submit')}
                             </>
                           )}
                         </button>
@@ -725,12 +730,12 @@ export function OrganizationPage() {
                     <header className="org-dialog__head">
                       <div>
                         <p className="eyebrow">JOIN</p>
-                        <h2 id="join-org-title">通过邀请码加入</h2>
+                        <h2 id="join-org-title">{t('org.join.title')}</h2>
                       </div>
                       <button
                         type="button"
                         className="icon-btn"
-                        aria-label="关闭对话框"
+                        aria-label={t('org.dialog.close')}
                         onClick={() => setActiveDialog(null)}
                       >
                         <X size={18} aria-hidden="true" />
@@ -741,21 +746,19 @@ export function OrganizationPage() {
                       onSubmit={(event) => void handleJoin(event)}
                       noValidate
                     >
-                      <p className="org-form__desc">
-                        {'向组织成员索取 8 位邀请码（包含字母、数字和符号），加入后即可查看该组织共享的邮箱。旧版 16 位邀请码仍可使用。'}
-                      </p>
+                      <p className="org-form__desc">{t('org.join.desc')}</p>
                       {joinError ? (
                         <div className="alert alert--error" role="alert">
                           <CircleAlert size={16} aria-hidden="true" />
                           <span>{joinError}</span>
                         </div>
                       ) : null}
-                      <Field id="org-invite-code" label="邀请码">
+                      <Field id="org-invite-code" label={t('org.join.code')}>
                         <TextInput
                           id="org-invite-code"
                           value={inviteCode}
                           onChange={(event) => setInviteCode(event.target.value)}
-                          placeholder="8 位邀请码"
+                          placeholder={t('org.join.placeholder')}
                           maxLength={32}
                           disabled={joining}
                           autoComplete="off"
@@ -769,18 +772,18 @@ export function OrganizationPage() {
                           className="btn btn--ghost"
                           onClick={() => setActiveDialog(null)}
                         >
-                          取消
+                          {t('common.cancel')}
                         </button>
                         <button type="submit" className="btn btn--secondary" disabled={joining}>
                           {joining ? (
                             <>
                               <span className="spinner" aria-hidden="true" />
-                              正在加入…
+                              {t('org.join.joining')}
                             </>
                           ) : (
                             <>
                               <UserPlus size={15} aria-hidden="true" />
-                              加入组织
+                              {t('org.join.submit')}
                             </>
                           )}
                         </button>

@@ -3,24 +3,25 @@ import { CircleAlert, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import type { OAuthProvider, SocialExchangeRequest } from '../api';
 import { safeReturnOrigin } from '../auth/sso';
+import { useI18n, type TranslationKey } from '../i18n';
 import { useNavigate } from '../router';
 import { describeAuthError } from '../utils/errors';
 
 // Provider codes and states are opaque; the server enforces the same bound.
 const MAX_CREDENTIAL_LENGTH = 512;
 
-const ERROR_MESSAGES: Record<string, string> = {
-  access_denied: '已取消授权登录。',
-  invalid_request: '登录请求无效，请重新登录。',
-  invalid_state: '登录状态无效或已过期，请重新登录。',
-  unavailable: '登录服务暂时不可用，请稍后重试。',
-  google_unavailable: '登录服务暂时不可用，请稍后重试。',
-  github_unavailable: '登录服务暂时不可用，请稍后重试。',
-  invalid_token: '登录凭证无效，请重新登录。',
-  email_unverified: '该邮箱未经验证，无法登录。',
-  account_conflict: '该登录方式与现有账号冲突，请联系支持。',
-  login_failed: '登录失败，请重试。',
-  server_error: '登录服务暂时不可用，请稍后重试。',
+const ERROR_KEYS: Record<string, TranslationKey> = {
+  access_denied: 'oauth.error.accessDenied',
+  invalid_request: 'oauth.error.invalidRequest',
+  invalid_state: 'oauth.error.invalidState',
+  unavailable: 'oauth.error.unavailable',
+  google_unavailable: 'oauth.error.unavailable',
+  github_unavailable: 'oauth.error.unavailable',
+  invalid_token: 'oauth.error.invalidToken',
+  email_unverified: 'oauth.error.emailUnverified',
+  account_conflict: 'oauth.error.accountConflict',
+  login_failed: 'oauth.error.loginFailed',
+  server_error: 'oauth.error.unavailable',
 };
 
 const PROVIDER_LABEL: Record<OAuthProvider, string> = {
@@ -30,10 +31,15 @@ const PROVIDER_LABEL: Record<OAuthProvider, string> = {
 
 export function OAuthCompletePage({ provider }: { provider: OAuthProvider }) {
   const { completeOAuthLogin } = useAuth();
+  const { t, locale } = useI18n();
   const navigate = useNavigate();
   const started = useRef(false);
   const [error, setError] = useState('');
   const providerLabel = PROVIDER_LABEL[provider];
+  const errorForCode = (errorCode: string) => {
+    const key = ERROR_KEYS[errorCode];
+    return key ? t(key) : t('oauth.error.providerFailed', { provider: providerLabel });
+  };
 
   useEffect(() => {
     // StrictMode runs effects twice in development; the exchange is single-use
@@ -55,13 +61,13 @@ export function OAuthCompletePage({ provider }: { provider: OAuthProvider }) {
     if (!state) {
       setError(
         errorCode
-          ? (ERROR_MESSAGES[errorCode] ?? `${providerLabel} 登录失败，请重试。`)
-          : `缺少登录凭证，请重新使用 ${providerLabel} 登录。`,
+          ? errorForCode(errorCode)
+          : t('oauth.error.missingCredential', { provider: providerLabel }),
       );
       return;
     }
     if (!code && !errorCode) {
-      setError(`缺少登录凭证，请重新使用 ${providerLabel} 登录。`);
+      setError(t('oauth.error.missingCredential', { provider: providerLabel }));
       return;
     }
     if (
@@ -69,7 +75,7 @@ export function OAuthCompletePage({ provider }: { provider: OAuthProvider }) {
       state.length > MAX_CREDENTIAL_LENGTH ||
       errorCode.length > MAX_CREDENTIAL_LENGTH
     ) {
-      setError('登录凭证无效，请重新登录。');
+      setError(t('oauth.error.invalidToken'));
       return;
     }
 
@@ -81,7 +87,7 @@ export function OAuthCompletePage({ provider }: { provider: OAuthProvider }) {
     completeOAuthLogin(provider, request)
       .then((result) => {
         if (errorCode) {
-          setError(ERROR_MESSAGES[errorCode] ?? `${providerLabel} 登录失败，请重试。`);
+          setError(errorForCode(errorCode));
           return;
         }
         const returnOrigin = safeReturnOrigin(result.returnOrigin, window.location.origin);
@@ -93,20 +99,20 @@ export function OAuthCompletePage({ provider }: { provider: OAuthProvider }) {
       })
       .catch((caughtError) => {
         if (errorCode) {
-          setError(ERROR_MESSAGES[errorCode] ?? `${providerLabel} 登录失败，请重试。`);
+          setError(errorForCode(errorCode));
           return;
         }
-        setError(describeAuthError(caughtError, 'oauth'));
+        setError(describeAuthError(caughtError, 'oauth', locale));
       });
-  }, [completeOAuthLogin, navigate, provider, providerLabel]);
+  }, [completeOAuthLogin, locale, navigate, provider, providerLabel, t]);
 
   return (
     <main className="auth">
-      <section className="auth__panel" aria-label={`${providerLabel} 登录`}>
+      <section className="auth__panel" aria-label={t('oauth.aria', { provider: providerLabel })}>
         <div className="auth__form-wrap">
           <div className="auth__heading">
             <p className="eyebrow">SIGNING IN</p>
-            <h1>正在使用 {providerLabel} 登录</h1>
+            <h1>{t('oauth.heading', { provider: providerLabel })}</h1>
           </div>
           {error ? (
             <div className="alert alert--error" role="alert">
@@ -115,12 +121,12 @@ export function OAuthCompletePage({ provider }: { provider: OAuthProvider }) {
             </div>
           ) : (
             <p className="auth__hint" role="status">
-              <ShieldCheck size={14} aria-hidden="true" /> 正在完成登录，请稍候…
+              <ShieldCheck size={14} aria-hidden="true" /> {t('oauth.completing')}
             </p>
           )}
           {error ? (
             <a className="btn btn--secondary btn--block" href="/login">
-              返回登录页
+              {t('oauth.backToLogin')}
             </a>
           ) : null}
         </div>

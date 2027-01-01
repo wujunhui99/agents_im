@@ -5,6 +5,7 @@ import type { MailOrder, MailOrderStatus } from '../api/mail';
 import { useAuth } from '../auth/AuthContext';
 import { useMailData } from '../auth/MailDataContext';
 import { PageHead } from '../components/PageHead';
+import { useI18n, type TranslationKey } from '../i18n';
 import { Link, useLocation } from '../router';
 import { describeGenericError } from '../utils/errors';
 import { formatOrderAmount } from '../utils/format';
@@ -20,46 +21,51 @@ type ResultState = {
   message: string | null;
 };
 
-const STATUS_LABELS: Record<MailOrderStatus, string> = {
-  pending: '处理中',
-  paid: '已支付',
-  granted: '已到账',
-  failed: '已失败',
-  expired: '已过期',
-  refunded: '已退款',
+const STATUS_KEYS: Record<MailOrderStatus, TranslationKey> = {
+  pending: 'billingSuccess.status.pending',
+  paid: 'billingSuccess.status.paid',
+  granted: 'billingSuccess.status.granted',
+  failed: 'billingSuccess.status.failed',
+  expired: 'billingSuccess.status.expired',
+  refunded: 'billingSuccess.status.refunded',
 };
 
 function OrderStatusBadge({ status }: { status: MailOrderStatus }) {
+  const { t } = useI18n();
   const tone =
     status === 'granted' || status === 'paid'
       ? 'badge--success'
       : status === 'failed' || status === 'expired' || status === 'refunded'
         ? 'badge--danger'
         : 'badge--warning';
-  return <span className={`badge ${tone}`}>{STATUS_LABELS[status] ?? status}</span>;
+  const labelKey = STATUS_KEYS[status];
+  return <span className={`badge ${tone}`}>{labelKey ? t(labelKey) : status}</span>;
 }
 
 function OrderSummary({ order }: { order: MailOrder }) {
+  const { t } = useI18n();
   return (
-    <dl className="order-summary" aria-label="订单信息">
+    <dl className="order-summary" aria-label={t('billingSuccess.order.aria')}>
       <div className="order-summary__row">
-        <dt>订单号</dt>
+        <dt>{t('billingSuccess.order.id')}</dt>
         <dd className="mono">{order.id}</dd>
       </div>
       <div className="order-summary__row">
-        <dt>购买数量</dt>
-        <dd className="mono">{order.quantity} 个</dd>
+        <dt>{t('billingSuccess.order.quantity')}</dt>
+        <dd className="mono">
+          {t('billingSuccess.order.quantityValue', { quantity: order.quantity })}
+        </dd>
       </div>
       <div className="order-summary__row">
-        <dt>支付金额</dt>
+        <dt>{t('billingSuccess.order.amount')}</dt>
         <dd className="mono">{formatOrderAmount(order)}</dd>
       </div>
       <div className="order-summary__row">
-        <dt>支付渠道</dt>
+        <dt>{t('billingSuccess.order.provider')}</dt>
         <dd>{order.provider}</dd>
       </div>
       <div className="order-summary__row">
-        <dt>订单状态</dt>
+        <dt>{t('billingSuccess.order.status')}</dt>
         <dd>
           <OrderStatusBadge status={order.status} />
         </dd>
@@ -72,6 +78,7 @@ export function BillingSuccessPage() {
   const { search } = useLocation();
   const { api } = useAuth();
   const { refreshSummary } = useMailData();
+  const { t, locale } = useI18n();
   const orderId = (new URLSearchParams(search).get('order') ?? '').trim();
   const [retryKey, setRetryKey] = useState(0);
   const [result, setResult] = useState<ResultState>({
@@ -97,7 +104,7 @@ export function BillingSuccessPage() {
         const data = await api.mail.getOrder(orderId);
         order = data.order ?? null;
         if (!order) {
-          failure = new Error('订单数据为空');
+          failure = new Error(t('billingSuccess.error.emptyOrder'));
         }
       } catch (error) {
         failure = error;
@@ -112,8 +119,8 @@ export function BillingSuccessPage() {
             order,
             message:
               order.status === 'expired'
-                ? '订单已过期，请重新下单。'
-                : '订单已退款，额外邮箱额度未发放。',
+                ? t('billingSuccess.message.expired')
+                : t('billingSuccess.message.refunded'),
           });
           return;
         }
@@ -141,7 +148,7 @@ export function BillingSuccessPage() {
         setResult({
           phase: 'timeout',
           order: null,
-          message: describeGenericError(failure, '暂时无法查询订单，请稍后重试。'),
+          message: describeGenericError(failure, t('billingSuccess.error.timeout'), locale),
         });
         return;
       }
@@ -158,7 +165,7 @@ export function BillingSuccessPage() {
         window.clearTimeout(timer);
       }
     };
-  }, [orderId, api, refreshSummary, retryKey]);
+  }, [orderId, api, refreshSummary, retryKey, locale, t]);
 
   const { phase, order, message } = result;
 
@@ -166,8 +173,8 @@ export function BillingSuccessPage() {
     <>
       <PageHead
         eyebrow="BILLING · RECEIPT"
-        title="支付结果"
-        description="支付完成后，订单与额度状态会自动同步到这里。"
+        title={t('billingSuccess.title')}
+        description={t('billingSuccess.description')}
       />
 
       <div className="success-wrap">
@@ -180,64 +187,52 @@ export function BillingSuccessPage() {
 
           {phase === 'loading' ? (
             <>
-              <h2>正在确认支付结果</h2>
+              <h2>{t('billingSuccess.heading.loading')}</h2>
               <p className="result-card__desc">
-                正在获取订单 <span className="mono">{orderId}</span> 的最新状态，请稍候。
+                {t('billingSuccess.loading.desc', { orderId })}
               </p>
             </>
           ) : null}
 
           {phase === 'pending' ? (
             <>
-              <h2>正在确认支付结果</h2>
-              <p className="result-card__desc">
-                支付平台可能仍在处理，我们会自动刷新订单状态。请保持此页面打开。
-              </p>
+              <h2>{t('billingSuccess.heading.loading')}</h2>
+              <p className="result-card__desc">{t('billingSuccess.pending.desc')}</p>
             </>
           ) : null}
 
           {phase === 'granted' ? (
             <>
-              <h2>邮箱额度已到账</h2>
-              <p className="result-card__desc">
-                本次购买的额外邮箱额度已经计入你的 Agent，现在可以打开邮箱页领取新的地址。
-              </p>
+              <h2>{t('billingSuccess.granted.heading')}</h2>
+              <p className="result-card__desc">{t('billingSuccess.granted.desc')}</p>
             </>
           ) : null}
 
           {phase === 'paid' ? (
             <>
-              <h2>支付成功</h2>
-              <p className="result-card__desc">
-                支付已完成，额度正在到账。权益同步后可用额度会自动更新，你也可以稍后回到总览查看。
-              </p>
+              <h2>{t('billingSuccess.paid.heading')}</h2>
+              <p className="result-card__desc">{t('billingSuccess.paid.desc')}</p>
             </>
           ) : null}
 
           {phase === 'failed' ? (
             <>
-              <h2>支付失败</h2>
-              <p className="result-card__desc">
-                本次支付未完成，未产生权益变更。你可以返回账单重新发起购买。
-              </p>
+              <h2>{t('billingSuccess.failed.heading')}</h2>
+              <p className="result-card__desc">{t('billingSuccess.failed.desc')}</p>
             </>
           ) : null}
 
           {phase === 'timeout' ? (
             <>
-              <h2>仍在处理中</h2>
-              <p className="result-card__desc">
-                {message || '订单尚未确认完成。你可以继续查询，或稍后回到账单页查看。'}
-              </p>
+              <h2>{t('billingSuccess.timeout.heading')}</h2>
+              <p className="result-card__desc">{message || t('billingSuccess.timeout.desc')}</p>
             </>
           ) : null}
 
           {phase === 'missing' ? (
             <>
-              <h2>缺少订单号</h2>
-              <p className="result-card__desc">
-                请通过支付完成后的跳转链接访问此页面，或在账单页重新发起购买。
-              </p>
+              <h2>{t('billingSuccess.missing.heading')}</h2>
+              <p className="result-card__desc">{t('billingSuccess.missing.desc')}</p>
             </>
           ) : null}
 
@@ -246,36 +241,36 @@ export function BillingSuccessPage() {
           <div className="result-card__actions">
             {phase === 'pending' ? (
               <Link to="/" className="btn btn--ghost">
-                返回总览
+                {t('billingSuccess.action.backOverview')}
               </Link>
             ) : null}
             {phase === 'granted' ? (
               <>
                 <Link to="/" className="btn btn--primary">
-                  查看总览
+                  {t('billingSuccess.action.viewOverview')}
                 </Link>
                 <Link to="/billing" className="btn btn--secondary">
-                  再买一些
+                  {t('billingSuccess.action.buyMore')}
                 </Link>
               </>
             ) : null}
             {phase === 'paid' ? (
               <>
                 <Link to="/" className="btn btn--primary">
-                  查看总览
+                  {t('billingSuccess.action.viewOverview')}
                 </Link>
                 <Link to="/billing" className="btn btn--secondary">
-                  返回账单
+                  {t('billingSuccess.action.backBilling')}
                 </Link>
               </>
             ) : null}
             {phase === 'failed' ? (
               <>
                 <Link to="/billing" className="btn btn--primary">
-                  重新购买
+                  {t('billingSuccess.action.buyAgain')}
                 </Link>
                 <Link to="/" className="btn btn--secondary">
-                  返回总览
+                  {t('billingSuccess.action.backOverview')}
                 </Link>
               </>
             ) : null}
@@ -287,16 +282,16 @@ export function BillingSuccessPage() {
                   onClick={() => setRetryKey((value) => value + 1)}
                 >
                   <RefreshCw size={15} aria-hidden="true" />
-                  继续查询
+                  {t('billingSuccess.action.checkAgain')}
                 </button>
                 <Link to="/billing" className="btn btn--secondary">
-                  返回账单
+                  {t('billingSuccess.action.backBilling')}
                 </Link>
               </>
             ) : null}
             {phase === 'missing' ? (
               <Link to="/billing" className="btn btn--primary">
-                前往购买
+                {t('billingSuccess.action.goBuy')}
               </Link>
             ) : null}
           </div>
@@ -304,12 +299,17 @@ export function BillingSuccessPage() {
           {phase === 'pending' ? (
             <p className="result-card__hint">
               <span className="spinner" aria-hidden="true" />
-              每 {ORDER_POLL_INTERVAL_MS / 1000} 秒自动查询一次，最多等待 90 秒
+              {t('billingSuccess.pollHint', {
+                seconds: ORDER_POLL_INTERVAL_MS / 1000,
+                timeout: ORDER_POLL_TIMEOUT_MS / 1000,
+              })}
             </p>
           ) : null}
         </section>
         {orderId && !order ? (
-          <p className="success-wrap__order mono">ORDER · {orderId}</p>
+          <p className="success-wrap__order mono">
+            {t('billingSuccess.order.label', { id: orderId })}
+          </p>
         ) : null}
       </div>
     </>
