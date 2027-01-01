@@ -21,6 +21,14 @@ var ErrConflict = errors.New("oauth store: conflict")
 // Agent quota while trying to provision a new Agent for a client.
 var ErrAgentQuotaExceeded = errors.New("oauth store: agent ownership quota exceeded")
 
+// ErrAgentNotOwned reports that an explicit Agent selection is missing, not an
+// owned Agent of the human authorizing the client, or not an Agent account.
+var ErrAgentNotOwned = errors.New("oauth store: agent is not owned by this human")
+
+// ErrAgentSelectionRequired reports that a full-MCP authorization did not say
+// whether to use an owned Agent or create a new one.
+var ErrAgentSelectionRequired = errors.New("oauth store: agent selection is required")
+
 // Token types stored in oauth_tokens.token_type.
 const (
 	TokenTypeAccess  = "access"
@@ -111,6 +119,23 @@ type Account struct {
 	EmailVerified bool
 }
 
+// OwnedAgent is an Agent explicitly owned by a human, as shown on the full-MCP
+// authorization page. Suspended Agents remain listed (and count toward quota)
+// but cannot receive a new OAuth grant until the owner's entitlement recovers.
+type OwnedAgent struct {
+	Account
+	Suspended bool
+}
+
+// AgentSelection is the human's explicit choice on a full-MCP authorization:
+// either an existing Agent public id (agt_...) or CreateNew under the owner's
+// remaining quota. Exactly one must be set. Source=agent pre-provisioned
+// clients keep their legacy global binding and ignore this selection.
+type AgentSelection struct {
+	AgentPublicID string
+	CreateNew     bool
+}
+
 // IsAgent reports whether the account is an agent (accounts.account_type=2).
 func (a Account) IsAgent() bool { return a.AccountTypeDB == 2 }
 
@@ -196,12 +221,10 @@ type Store interface {
 	FindHumanAccountByPublicID(ctx context.Context, publicID string) (*Account, error)
 	// FindAgentByEmail finds the paired Agent account for a normalized email.
 	FindAgentByEmail(ctx context.Context, email string) (*Account, error)
-	// FindAgentForClient resolves the Agent for one human owner and a DCR/CIMD
-	// client: first the per-owner agent_client_bindings row, then a legacy
-	// consent row for an Agent owned by that same human. Source=agent
-	// pre-provisioned clients are resolved separately through their global
-	// oauth_clients.account_id binding.
-	FindAgentForClient(ctx context.Context, ownerAccountID, clientID string) (*Account, error)
+	// ListOwnedAgents returns every Agent explicitly owned by a human, ordered
+	// by ownership creation time then Agent account id. Only the current
+	// owner's Agents are returned.
+	ListOwnedAgents(ctx context.Context, ownerAccountID string) ([]OwnedAgent, error)
 	// CountOwnedAgents counts the Agent identities explicitly owned by a human.
 	CountOwnedAgents(ctx context.Context, ownerAccountID string) (int, error)
 	// EffectiveAgentLimit returns freeQuota + active paid seats for the human
@@ -224,16 +247,19 @@ type Store interface {
 	// state for one hum_ owner without writing anything.
 	FindAgentOwnerEntitlement(ctx context.Context, ownerPublicID string, freeQuota int, now time.Time) (*AgentEntitlementResult, error)
 
-	// EnsureAgentAndSaveGrant atomically resolves/provisions the Agent for one
-	// human's OAuth authorization of clientID and stores the code plus consent:
+	// EnsureAgentAndSaveGrant atomically authorizes one Agent for the human's
+	// OAuth grant of clientID and stores the code plus consent:
 	//   - source=agent pre-provisioned clients reuse oauth_clients.account_id
 	//     (or the legacy same-email Agent), keeping the legacy global binding;
-	//   - DCR/CIMD clients reuse the per-(human, client) agent_client_bindings
-	//     row, then a legacy consent for an Agent owned by this human (binding
-	//     it per owner), else create a new owned Agent (blank email, owner=human)
-	//     under the per-human quota lock and insert the per-owner binding.
-	// Different humans authorizing the same DCR/CIMD client never share an Agent.
-	EnsureAgentAndSaveGrant(ctx context.Context, human Account, clientID string, freeQuota int, now time.Time, provision AgentProvision, code AuthorizationCode, consent Consent) (*Account, error)
+	//   - DCR/CIMD clients use the human's explicit selection: either an Agent
+	//     they own (verified inside the transaction) or, when CreateNew, a new
+	//     owned Agent created under the per-human quota lock.
+	// Authorizing an Agent revokes all of its previous OAuth access tokens,
+	// refresh tokens and unredeemed authorization codes, removes its older
+	// client bindings/consents, and makes this client its single active client.
+	// A client that previously pointed at another Agent also terminates that
+	// displaced Agent's OAuth session. Different humans never share an Agent.
+	EnsureAgentAndSaveGrant(ctx context.Context, human Account, clientID string, freeQuota int, now time.Time, selection AgentSelection, provision AgentProvision, code AuthorizationCode, consent Consent) (*Account, error)
 	// SaveHumanAuthorizationGrant atomically stores the authorization code and
 	// consent for a mail-only human OAuth grant. account_id is the human account
 	// itself and act_account_id is NULL; it never creates or mutates accounts,

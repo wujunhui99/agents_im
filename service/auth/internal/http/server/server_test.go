@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -46,6 +47,7 @@ type fakeStore struct {
 	// Agent-provisioning call counters used to prove the mail-only human
 	// authorize flow never touches Agent lookup/quota/provisioning.
 	findAgentForClientCalls  int
+	listOwnedAgentsCalls     int
 	countOwnedAgentsCalls    int
 	effectiveAgentLimitCalls int
 	ensureAgentGrantCalls    int
@@ -230,6 +232,31 @@ func (f *fakeStore) FindAgentForClient(_ context.Context, ownerAccountID, client
 	return &copied, nil
 }
 
+func (f *fakeStore) ListOwnedAgents(_ context.Context, ownerAccountID string) ([]store.OwnedAgent, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.listOwnedAgentsCalls++
+	var out []store.OwnedAgent
+	for agentID, ownerID := range f.agentOwners {
+		if ownerID != ownerAccountID {
+			continue
+		}
+		account, ok := f.accounts[agentID]
+		if !ok || account.AccountTypeDB != 2 {
+			continue
+		}
+		out = append(out, store.OwnedAgent{Account: *account, Suspended: f.agentSuspended[agentID] != nil})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		ti, tj := f.agentCreated[out[i].AccountID], f.agentCreated[out[j].AccountID]
+		if !ti.Equal(tj) {
+			return ti.Before(tj)
+		}
+		return out[i].AccountID < out[j].AccountID
+	})
+	return out, nil
+}
+
 func (f *fakeStore) CountOwnedAgents(_ context.Context, ownerAccountID string) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -260,7 +287,7 @@ func (f *fakeStore) agentsOwnedBy(ownerAccountID string) []store.Account {
 	return out
 }
 
-func (f *fakeStore) EnsureAgentAndSaveGrant(_ context.Context, human store.Account, clientID string, freeQuota int, now time.Time, provision store.AgentProvision, code store.AuthorizationCode, consent store.Consent) (*store.Account, error) {
+func (f *fakeStore) EnsureAgentAndSaveGrant(_ context.Context, human store.Account, clientID string, freeQuota int, now time.Time, selection store.AgentSelection, provision store.AgentProvision, code store.AuthorizationCode, consent store.Consent) (*store.Account, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.ensureAgentGrantCalls++
@@ -276,47 +303,21 @@ func (f *fakeStore) EnsureAgentAndSaveGrant(_ context.Context, human store.Accou
 			}
 		}
 		if agent == nil {
-			if found, err := f.findAgentByEmailLocked(human.Email); err == nil {
-				agent = found
-				client.AccountID = found.AccountID
+			found, err := f.findAgentByEmailLocked(human.Email)
+			if err != nil {
+				return nil, fmt.Errorf("agent not found: %w", err)
 			}
+			agent = found
+			client.AccountID = found.AccountID
 		}
 	} else {
-		// DCR/CIMD: per-owner binding first, then a legacy consent for an Agent
-		// owned by this human, then create a new owned Agent. Never write the
-		// global oauth_clients.account_id.
-		if byClient, ok := f.bindings[human.AccountID]; ok {
-			if agentID := byClient[clientID]; agentID != "" {
-				if account, ok := f.accounts[agentID]; ok && account.AccountTypeDB == 2 && f.agentOwners[agentID] == human.AccountID {
-					copied := *account
-					agent = &copied
-				}
+		// DCR/CIMD require an explicit selection by the current owner; never
+		// reuse an old binding or legacy consent implicitly.
+		switch {
+		case selection.CreateNew:
+			if selection.AgentPublicID != "" {
+				return nil, fmt.Errorf("agent selection is ambiguous")
 			}
-		}
-		if agent == nil {
-			var legacy *store.Consent
-			for key, existing := range f.consents {
-				if existing.ClientID != clientID {
-					continue
-				}
-				if account, ok := f.accounts[existing.AccountID]; !ok || account.AccountTypeDB != 2 {
-					continue
-				}
-				if f.agentOwners[existing.AccountID] != human.AccountID {
-					continue
-				}
-				if legacy == nil || existing.AccountID < legacy.AccountID {
-					copy := f.consents[key]
-					legacy = &copy
-				}
-			}
-			if legacy != nil {
-				account := f.accounts[legacy.AccountID]
-				copied := *account
-				agent = &copied
-			}
-		}
-		if agent == nil {
 			if provision.AccountID == "" || provision.PublicID == "" {
 				return nil, fmt.Errorf("agent provision ids are required")
 			}
@@ -342,14 +343,43 @@ func (f *fakeStore) EnsureAgentAndSaveGrant(_ context.Context, human store.Accou
 			f.agentOwners[created.AccountID] = human.AccountID
 			f.agentCreated[created.AccountID] = now
 			agent = &created
+		case selection.AgentPublicID != "":
+			for accountID, account := range f.accounts {
+				if account.AccountTypeDB == 2 && account.PublicID == selection.AgentPublicID && f.agentOwners[accountID] == human.AccountID {
+					copied := *account
+					agent = &copied
+					break
+				}
+			}
+			if agent == nil {
+				return nil, store.ErrAgentNotOwned
+			}
+		default:
+			return nil, store.ErrAgentSelectionRequired
 		}
-		if f.bindings[human.AccountID] == nil {
-			f.bindings[human.AccountID] = map[string]string{}
-		}
-		f.bindings[human.AccountID][clientID] = agent.AccountID
 	}
 	if f.agentOwners[agent.AccountID] != "" && f.agentSuspended[agent.AccountID] != nil {
 		return nil, store.ErrAgentSuspended
+	}
+	bindingOwner := human.AccountID
+	if client != nil && client.Source == store.ClientSourceAgent {
+		bindingOwner = f.agentOwners[agent.AccountID]
+	}
+	displaced := ""
+	if bindingOwner != "" {
+		if byClient, ok := f.bindings[bindingOwner]; ok {
+			displaced = byClient[clientID]
+		}
+	}
+	if displaced != "" && displaced != agent.AccountID {
+		f.clearAgentOAuthSessionLocked(displaced, now)
+	}
+	f.clearAgentOAuthSessionLocked(agent.AccountID, now)
+	if bindingOwner != "" {
+		if f.bindings[bindingOwner] == nil {
+			f.bindings[bindingOwner] = map[string]string{}
+		}
+		f.bindings[bindingOwner][clientID] = agent.AccountID
 	}
 	copied := *agent
 	code.AccountID = copied.AccountID
@@ -359,6 +389,36 @@ func (f *fakeStore) EnsureAgentAndSaveGrant(_ context.Context, human store.Accou
 	consent.ActAccountID = human.AccountID
 	f.consents[consent.AccountID+"|"+consent.ClientID] = consent
 	return &copied, nil
+}
+
+// clearAgentOAuthSessionLocked revokes every fake token/code for one Agent and
+// removes its previous client bindings and consents, mirroring the Postgres
+// grant transaction's single-active-session transfer.
+func (f *fakeStore) clearAgentOAuthSessionLocked(agentAccountID string, now time.Time) {
+	for _, token := range f.tokens {
+		if token.AccountID == agentAccountID && token.RevokedAt == nil {
+			at := now
+			token.RevokedAt = &at
+		}
+	}
+	for _, code := range f.codes {
+		if code.AccountID == agentAccountID && code.UsedAt == nil {
+			at := now
+			code.UsedAt = &at
+		}
+	}
+	for _, byClient := range f.bindings {
+		for clientID, agentID := range byClient {
+			if agentID == agentAccountID {
+				delete(byClient, clientID)
+			}
+		}
+	}
+	for key, consent := range f.consents {
+		if consent.AccountID == agentAccountID {
+			delete(f.consents, key)
+		}
+	}
 }
 
 // SaveHumanAuthorizationGrant mirrors the Postgres transaction for mail-only
@@ -1147,7 +1207,7 @@ func TestAuthorizeDeclinedConsentRedirectsWithAccessDenied(t *testing.T) {
 	}
 }
 
-func TestAuthorizeAutoCreatesAgentForFirstConsent(t *testing.T) {
+func TestAuthorizeCreatesAgentWhenExplicitlyChosen(t *testing.T) {
 	env := newTestEnv(t)
 	const email = "new-human@example.test"
 	const clientID = "mcp_auto_provision_client"
@@ -1160,11 +1220,11 @@ func TestAuthorizeAutoCreatesAgentForFirstConsent(t *testing.T) {
 	if page.Code != http.StatusOK {
 		t.Fatalf("authorize page = %d %s", page.Code, page.Body.String())
 	}
-	if !strings.Contains(page.Body.String(), "自动创建") {
-		t.Fatalf("page must announce auto-created agent: %s", page.Body.String())
+	if !strings.Contains(page.Body.String(), "创建一个新 Agent") || strings.Contains(page.Body.String(), "自动创建") {
+		t.Fatalf("page must offer explicit Agent creation: %s", page.Body.String())
 	}
 
-	rec := env.authorizePOST(t, query, url.Values{"consent": {"approve"}})
+	rec := env.authorizePOST(t, query, url.Values{"consent": {"approve"}, "agent_id": {agentChoiceCreate}})
 	if rec.Code != http.StatusFound {
 		t.Fatalf("authorize = %d %s", rec.Code, rec.Body.String())
 	}
@@ -1212,11 +1272,11 @@ func TestAuthorizeReusesExistingAgent(t *testing.T) {
 	}
 }
 
-func TestConcurrentFirstConsentCreatesOneAgent(t *testing.T) {
+func TestConcurrentExplicitCreateRespectsQuota(t *testing.T) {
 	env := newTestEnv(t)
 	const email = "race@example.test"
 	env.addHumanSession(t, "9200", "hum_CCCCCCCCCCCCCCCCCCCCCC", email)
-	const clientID = "mcp_concurrent_first_consent"
+	const clientID = "mcp_concurrent_explicit_create"
 	env.addPublicClient(t, clientID)
 	query := authorizeQuery(testChallenge(t))
 	query.Set("client_id", clientID)
@@ -1224,24 +1284,40 @@ func TestConcurrentFirstConsentCreatesOneAgent(t *testing.T) {
 
 	const workers = 8
 	var wg sync.WaitGroup
-	statuses := make([]int, workers)
+	successes := make([]int, workers)
+	quotaErrors := make([]int, workers)
 	for i := 0; i < workers; i++ {
 		wg.Add(1)
 		go func(index int) {
 			defer wg.Done()
-			form := url.Values{"consent": {"approve"}, "consent_token": {csrf}}
+			form := url.Values{"consent": {"approve"}, "agent_id": {agentChoiceCreate}, "consent_token": {csrf}}
 			rec := env.authorizePOSTRaw(t, query, form, true)
-			statuses[index] = rec.Code
+			location, err := url.Parse(rec.Header().Get("Location"))
+			if err != nil || rec.Code != http.StatusFound {
+				return
+			}
+			if location.Query().Get("code") != "" {
+				successes[index] = 1
+			}
+			if location.Query().Get("error_description") == "AGENT_QUOTA_EXCEEDED" {
+				quotaErrors[index] = 1
+			}
 		}(i)
 	}
 	wg.Wait()
-	for i, status := range statuses {
-		if status != http.StatusFound {
-			t.Fatalf("worker %d status = %d", i, status)
-		}
+	totalSuccess, totalQuota := 0, 0
+	for i := 0; i < workers; i++ {
+		totalSuccess += successes[i]
+		totalQuota += quotaErrors[i]
 	}
-	if agents := env.agentsOwnedBy("9200"); len(agents) != 1 {
-		t.Fatalf("concurrent consent created %d agents, want 1", len(agents))
+	if totalSuccess != 3 || totalQuota != 5 {
+		t.Fatalf("concurrent explicit creates success=%d quota=%d, want 3/5", totalSuccess, totalQuota)
+	}
+	if agents := env.agentsOwnedBy("9200"); len(agents) != 3 {
+		t.Fatalf("concurrent consent created %d agents, want 3", len(agents))
+	}
+	if got := env.store.boundAgentFor("9200", clientID); got == "" {
+		t.Fatal("concurrent explicit creates left no active client binding")
 	}
 }
 

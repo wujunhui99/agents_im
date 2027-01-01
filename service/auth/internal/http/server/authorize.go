@@ -33,6 +33,10 @@ type authorizeParams struct {
 // OAuth error: /c/auth/oauth/authorize sends the browser to the web login page instead.
 var errNoHumanSession = errors.New("oauth: no human session")
 
+// agentChoiceCreate is the authorize-form value that asks to create a new
+// owned Agent instead of selecting one of the current owner's Agents.
+const agentChoiceCreate = "__new__"
+
 // consentScope is one scope row on the authorization page: the registered code
 // and its human-readable label.
 type consentScope struct {
@@ -80,10 +84,10 @@ func (s *Server) handleAuthorizeGet(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	var agent *store.Account
 	if client.Source == store.ClientSourceAgent {
 		// Legacy pre-provisioned clients keep their global oauth_clients.account_id
 		// binding (already guarded by the same-email clientOwner check above).
+		var agent *store.Account
 		if client.AccountID != "" {
 			agent, err = s.store.FindAccount(r.Context(), client.AccountID)
 			if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -92,25 +96,49 @@ func (s *Server) handleAuthorizeGet(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-	} else {
-		// DCR/CIMD clients are shared identifiers: resolve only this human's own
-		// per-owner binding/legacy consent, never another human's Agent.
-		agent, err = s.store.FindAgentForClient(r.Context(), human.AccountID, client.ClientID)
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			s.logger.Printf("oauth: find agent for human: %v", err)
+		if agent == nil {
+			// Preserve the old same-email fallback for legacy clients without a
+			// global account_id; never list or create an Agent for this path.
+			agent, err = s.store.FindAgentByEmail(r.Context(), normalizeEmail(human.Email))
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				s.logger.Printf("oauth: find legacy agent by email: %v", err)
+				writeAuthorizePageError(w, http.StatusInternalServerError, "the authorization server is unavailable")
+				return
+			}
+		}
+		if agent == nil || !agent.IsAgent() {
+			writeAuthorizePageError(w, http.StatusInternalServerError, "该 MCP 客户端没有可用的绑定 Agent")
+			return
+		}
+		suspended, suspendErr := s.store.IsAgentSuspended(r.Context(), agent.AccountID)
+		if suspendErr != nil {
+			s.logger.Printf("oauth: check agent suspension: %v", suspendErr)
 			writeAuthorizePageError(w, http.StatusInternalServerError, "the authorization server is unavailable")
 			return
 		}
+		data := authorizePageData{
+			Params:           params,
+			ClientName:       displayClientName(client),
+			HumanEmail:       human.Email,
+			FixedAgent:       true,
+			AgentPublicID:    agent.PublicID,
+			AgentDisplayName: agent.DisplayName,
+			Scopes:           scopeViews(params.Scope),
+			ConsentToken:     s.newConsentToken(params, human.AccountID),
+		}
+		if suspended {
+			data.Error = "AGENT_SUSPENDED：该 Agent 已因超出当前套餐的 Agent 名额被暂停，升级套餐或恢复权益后将自动解除暂停。"
+		}
+		s.renderAuthorizePage(w, http.StatusOK, data)
+		return
 	}
-	agentPublicID := ""
-	if agent != nil {
-		agentPublicID = agent.PublicID
-	}
-	quotaUsed := 0
-	if counted, countErr := s.store.CountOwnedAgents(r.Context(), human.AccountID); countErr == nil {
-		quotaUsed = counted
-	} else {
-		s.logger.Printf("oauth: count owned agents: %v", countErr)
+
+	// DCR/CIMD clients: the human explicitly chooses one of their own Agents
+	// (or creates a new one) on every authorization. The previous client
+	// binding is never used to preselect an Agent.
+	agents, err := s.store.ListOwnedAgents(r.Context(), human.AccountID)
+	if err != nil {
+		s.logger.Printf("oauth: list owned agents: %v", err)
 		writeAuthorizePageError(w, http.StatusInternalServerError, "the authorization server is unavailable")
 		return
 	}
@@ -120,39 +148,31 @@ func (s *Server) handleAuthorizeGet(w http.ResponseWriter, r *http.Request) {
 		writeAuthorizePageError(w, http.StatusInternalServerError, "the authorization server is unavailable")
 		return
 	}
-	agentSuspended := false
-	if agent != nil {
-		suspended, suspendErr := s.store.IsAgentSuspended(r.Context(), agent.AccountID)
-		if suspendErr != nil {
-			s.logger.Printf("oauth: check agent suspension: %v", suspendErr)
-			writeAuthorizePageError(w, http.StatusInternalServerError, "the authorization server is unavailable")
-			return
-		}
-		agentSuspended = suspended
+	options := make([]agentOption, 0, len(agents))
+	for _, owned := range agents {
+		options = append(options, agentOption{
+			PublicID:    owned.PublicID,
+			DisplayName: owned.DisplayName,
+			Suspended:   owned.Suspended,
+		})
 	}
-	pageError := ""
-	if agentSuspended {
-		pageError = "AGENT_SUSPENDED：该 Agent 已因超出当前套餐的 Agent 名额被暂停，升级套餐或恢复权益后将自动解除暂停。"
-	}
-	data := authorizePageData{
-		Params:             params,
-		ClientName:         displayClientName(client),
-		HumanEmail:         human.Email,
-		AgentPublicID:      agentPublicID,
-		AgentWillBeCreated: agent == nil,
-		QuotaUsed:          quotaUsed,
-		QuotaLimit:         quotaLimit,
-		QuotaExceeded:      agent == nil && quotaUsed >= quotaLimit,
-		Scopes:             scopeViews(params.Scope),
-		ConsentToken:       s.newConsentToken(params, human.AccountID),
-		Error:              pageError,
-	}
-	s.renderAuthorizePage(w, http.StatusOK, data)
+	quotaUsed := len(agents)
+	s.renderAuthorizePage(w, http.StatusOK, authorizePageData{
+		Params:        params,
+		ClientName:    displayClientName(client),
+		HumanEmail:    human.Email,
+		AgentOptions:  options,
+		QuotaUsed:     quotaUsed,
+		QuotaLimit:    quotaLimit,
+		QuotaExceeded: quotaUsed >= quotaLimit,
+		Scopes:        scopeViews(params.Scope),
+		ConsentToken:  s.newConsentToken(params, human.AccountID),
+	})
 }
 
-// handleAuthorizePost consumes the one-time consent token, provisions the Agent
-// if this is the human's first authorization, records consent and issues the
-// one-time PKCE code.
+// handleAuthorizePost consumes the one-time consent token, honors the human's
+// explicit Agent choice (or the legacy pre-provisioned binding), records consent
+// and issues the one-time PKCE code.
 func (s *Server) handleAuthorizePost(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := r.ParseForm(); err != nil {
@@ -225,11 +245,32 @@ func (s *Server) handleAuthorizePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	provision, err := newAgentProvision(human.Email, client.ClientName)
-	if err != nil {
-		s.logger.Printf("oauth: mint agent ids: %v", err)
-		writeAuthorizePageError(w, http.StatusInternalServerError, "failed to provision the agent account")
-		return
+	var selection store.AgentSelection
+	var provision store.AgentProvision
+	if client.Source != store.ClientSourceAgent {
+		// Full MCP (DCR/CIMD) requires an explicit choice on every consent:
+		// either an Agent owned by this human or "create a new Agent" within
+		// the remaining quota. A missing or invalid choice never provisions.
+		choice := strings.TrimSpace(r.PostForm.Get("agent_id"))
+		switch choice {
+		case "":
+			writeAuthorizePageError(w, http.StatusBadRequest, "请选择要授权的 Agent。")
+			return
+		case agentChoiceCreate:
+			selection.CreateNew = true
+			provision, err = newAgentProvision(human.Email, client.ClientName)
+			if err != nil {
+				s.logger.Printf("oauth: mint agent ids: %v", err)
+				writeAuthorizePageError(w, http.StatusInternalServerError, "failed to provision the agent account")
+				return
+			}
+		default:
+			if !strings.HasPrefix(choice, "agt_") || !publicid.IsPublicID(choice) {
+				writeAuthorizePageError(w, http.StatusBadRequest, "请选择你拥有的 Agent。")
+				return
+			}
+			selection.AgentPublicID = choice
+		}
 	}
 	code, err := s.newAuthorizationCode()
 	if err != nil {
@@ -238,7 +279,7 @@ func (s *Server) handleAuthorizePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.now().UTC()
-	agent, err := s.store.EnsureAgentAndSaveGrant(r.Context(), *human, client.ClientID, s.cfg.AgentOwnerFreeQuota, now, provision,
+	agent, err := s.store.EnsureAgentAndSaveGrant(r.Context(), *human, client.ClientID, s.cfg.AgentOwnerFreeQuota, now, selection, provision,
 		store.AuthorizationCode{
 			CodeHash:      hashOpaqueToken(code),
 			ClientID:      client.ClientID,
@@ -252,18 +293,22 @@ func (s *Server) handleAuthorizePost(w http.ResponseWriter, r *http.Request) {
 			Scope:    params.Scope,
 		})
 	if err != nil {
-		if errors.Is(err, store.ErrAgentQuotaExceeded) {
+		switch {
+		case errors.Is(err, store.ErrAgentQuotaExceeded):
 			redirectAuthorizeErrorDescription(w, r, params, "access_denied", "AGENT_QUOTA_EXCEEDED")
 			return
-		}
-		if errors.Is(err, store.ErrAgentSuspended) {
+		case errors.Is(err, store.ErrAgentSuspended):
 			redirectAuthorizeErrorDescription(w, r, params, "access_denied", "AGENT_SUSPENDED")
+			return
+		case errors.Is(err, store.ErrAgentNotOwned), errors.Is(err, store.ErrAgentSelectionRequired):
+			writeAuthorizePageError(w, http.StatusBadRequest, "请选择你拥有的 Agent。")
 			return
 		}
 		s.logger.Printf("oauth: save authorization grant: %v", err)
 		writeAuthorizePageError(w, http.StatusInternalServerError, "failed to issue the authorization code")
 		return
 	}
+
 	if client.Source == store.ClientSourceAgent && client.AccountID != "" && agent.AccountID != client.AccountID {
 		writeAuthorizePageError(w, http.StatusForbidden, "此 MCP 客户端属于其他 Agent 账号，当前登录的人类账号无法授权。")
 		return
@@ -560,18 +605,26 @@ var scopeLabels = map[string]string{
 	scope.MailWrite:    "领取邮箱、发送邮件",
 }
 
+type agentOption struct {
+	PublicID    string
+	DisplayName string
+	Suspended   bool
+}
+
 type authorizePageData struct {
-	Params             authorizeParams
-	ClientName         string
-	HumanEmail         string
-	AgentPublicID      string
-	AgentWillBeCreated bool
-	QuotaUsed          int
-	QuotaLimit         int
-	QuotaExceeded      bool
-	Scopes             []consentScope
-	ConsentToken       string
-	Error              string
+	Params           authorizeParams
+	ClientName       string
+	HumanEmail       string
+	AgentPublicID    string
+	AgentDisplayName string
+	AgentOptions     []agentOption
+	FixedAgent       bool
+	QuotaUsed        int
+	QuotaLimit       int
+	QuotaExceeded    bool
+	Scopes           []consentScope
+	ConsentToken     string
+	Error            string
 }
 
 func (s *Server) renderAuthorizePage(w http.ResponseWriter, status int, data authorizePageData) {
@@ -633,6 +686,14 @@ body{margin:0;min-height:100vh;display:flex;align-items:flex-start;justify-conte
 .row dt{font-size:12px;font-weight:700;color:var(--on-surface-variant)}
 .row dd{margin:0;font-size:14px;line-height:1.45;word-break:break-all}
 .agent-created{color:var(--primary)}
+.agent-options{display:grid;gap:8px}
+.agent-option{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--outline);border-radius:12px;cursor:pointer}
+.agent-option input{margin:4px 0 0;accent-color:var(--primary)}
+.agent-disabled{opacity:.65;cursor:not-allowed}
+.agent-meta{display:flex;flex-direction:column;gap:2px;min-width:0}
+.agent-name{font-size:14px;font-weight:600;word-break:break-word}
+.agent-id{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:var(--on-surface-variant);word-break:break-all}
+.quota-hint{font-size:12px;line-height:1.45;color:var(--on-surface-variant)}
 .scopes{margin:0 0 20px;padding:0;list-style:none;display:grid;gap:8px}
 .scope{display:flex;justify-content:space-between;gap:12px;align-items:baseline;padding:12px 14px;border-radius:12px;background:var(--surface-container)}
 .scope-label{font-size:14px}
@@ -668,8 +729,27 @@ var authorizeTemplate = template.Must(template.New("authorize").Parse(`<!doctype
   <p class="lead"><strong>{{.ClientName}}</strong> 请求以你的 Agent 身份执行下列操作。授权由你（人类账号）确认，Agent 不能自行授权。</p>
   <dl class="rows">
     <div class="row"><dt>授权账号</dt><dd>{{.HumanEmail}}</dd></div>
-    <div class="row"><dt>将要使用的 Agent</dt>
-      <dd>{{if .AgentPublicID}}{{.AgentPublicID}}{{else}}{{if .QuotaExceeded}}<span class="notice-inline">AGENT_QUOTA_EXCEEDED：你已拥有 {{.QuotaUsed}}/{{.QuotaLimit}} 个 Agent，无法再为新的 MCP 客户端创建 Agent。</span>{{else}}<span class="agent-created">尚未创建；授权后将自动创建一个归属于你的新 Agent（agt_…，已拥有 {{.QuotaUsed}}/{{.QuotaLimit}}）</span>{{end}}{{end}}</dd>
+    <div class="row"><dt>{{if .FixedAgent}}将要使用的 Agent{{else}}选择要授权的 Agent（已拥有 {{.QuotaUsed}}/{{.QuotaLimit}}）{{end}}</dt>
+      <dd>{{if .FixedAgent}}<span class="agent-name">{{.AgentDisplayName}}</span><br><code class="agent-id">{{.AgentPublicID}}</code>{{else}}
+        <div class="agent-options" role="radiogroup" aria-label="选择要授权的 Agent">
+          {{range .AgentOptions}}
+          <label class="agent-option{{if .Suspended}} agent-disabled{{end}}">
+            <input type="radio" name="agent_id" value="{{.PublicID}}"{{if .Suspended}} disabled{{end}} required>
+            <span class="agent-meta">
+              <span class="agent-name">{{.DisplayName}}{{if .Suspended}}（已暂停 AGENT_SUSPENDED）{{end}}</span>
+              <code class="agent-id">{{.PublicID}}</code>
+            </span>
+          </label>
+          {{end}}
+          <label class="agent-option{{if .QuotaExceeded}} agent-disabled{{end}}">
+            <input type="radio" name="agent_id" value="__new__"{{if .QuotaExceeded}} disabled{{end}} required>
+            <span class="agent-meta">
+              <span class="agent-name">创建一个新 Agent</span>
+              <span class="quota-hint">{{if .QuotaExceeded}}AGENT_QUOTA_EXCEEDED：你已拥有 {{.QuotaUsed}}/{{.QuotaLimit}} 个 Agent，无法再创建新的 Agent。{{else}}将创建一个归属于你的新 Agent（当前已拥有 {{.QuotaUsed}}/{{.QuotaLimit}}）。{{end}}</span>
+            </span>
+          </label>
+        </div>
+      {{end}}</dd>
     </div>
   </dl>
   <ul class="scopes">
@@ -691,7 +771,7 @@ var authorizeTemplate = template.Must(template.New("authorize").Parse(`<!doctype
       <button class="deny" type="submit" name="consent" value="deny">拒绝</button>
     </div>
   </form>
-  <p class="hint">授权后，该 MCP 客户端可通过 Agent 账号访问 Agtim IM 的 MCP 能力。你可以随时在 Agents IM 中撤销授权。</p>
+  <p class="hint">授权后，该 MCP 客户端可通过所选 Agent 访问 Agtim IM 的 MCP 能力；该 Agent 之前的 OAuth 登录会话会失效。你可以随时在 Agents IM 中撤销授权。</p>
 </main>
 </body>
 </html>

@@ -8,6 +8,12 @@
 > **更新（issue #830）**：上述按 MCP client provisioning 仍适用于完整
 > `agtim.io/mcp`；`mail.agtim.io/mcp` 及 Agent Mail 邮箱已改为人类账号直接
 > 拥有，不再创建或要求选择 Agent。见 [mail-human-owner.md](mail-human-owner.md)。
+>
+> **更新（issue #875）**：完整 MCP 的授权已改为人类在授权页显式选择自己拥有的
+> Agent，或在配额内创建新 Agent；不再按 MCP client 自动创建/复用 Agent。授权某个
+> Agent 会撤销它之前的全部 OAuth token/未兑换授权码并替换当前 client 绑定，一个
+> Agent 同时只保留一个活跃 client。见 [mcp-agent-selection.md](mcp-agent-selection.md)。
+> 本文 §4 的按 client provisioning 与 legacy consent 自动复用为历史设计。
 
 ## 1. 结果与边界
 

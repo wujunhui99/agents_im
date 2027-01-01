@@ -16,6 +16,11 @@
 > 人类账号直接 OAuth，签发 `typ=human` 的 mail-scope token；邮箱归属人类账号。
 > 完整 `agtim.io/mcp` 授权仍按 #737 创建/绑定 owned Agent。详见
 > [mail-human-owner.md](mail-human-owner.md)。
+>
+> **更新（issue #875）**：完整 `agtim.io/mcp` 授权不再按 client 自动创建/复用 Agent，
+> 改为人类显式选择已有 owned Agent 或按配额创建新 Agent，并在授权时撤销该 Agent 全部
+> 旧 OAuth token/未兑换授权码、替换其唯一活跃 client 绑定。详见
+> [mcp-agent-selection.md](mcp-agent-selection.md)。本文为 #704 历史设计与 token/consent/CSRF 契约。
 
 ## 1. 背景与目标
 

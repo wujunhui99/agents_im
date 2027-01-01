@@ -166,6 +166,7 @@ values ($1, 1, $2, now(), $3)`, humanID, email, humanPublicID); err != nil {
 			}
 		}
 		form.Set("consent", "approve")
+		form.Set("agent_id", agentChoiceCreate)
 		form.Set("consent_token", match[1])
 		req := httptest.NewRequest(http.MethodPost, "/c/auth/oauth/authorize", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")

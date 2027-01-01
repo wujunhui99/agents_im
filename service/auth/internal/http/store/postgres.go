@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -258,46 +259,45 @@ func (p *Postgres) FindAgentByEmail(ctx context.Context, email string) (*Account
 	return findAgentByEmail(ctx, p.db, email)
 }
 
-// FindAgentForClient resolves the Agent for one human owner and a DCR/CIMD
-// client: first the per-(owner, client) agent_client_bindings row (verifying
-// the Agent is still owned by that human), then an Agent owned by the same
-// human that has a legacy consent for this client. A missing binding returns
-// ErrNotFound. Source=agent pre-provisioned clients never use this path.
-func (p *Postgres) FindAgentForClient(ctx context.Context, ownerAccountID, clientID string) (*Account, error) {
+// ListOwnedAgents returns every Agent explicitly owned by a human, ordered by
+// ownership creation time then Agent account id. Suspended Agents stay visible
+// with Suspended=true so the authorization page can disable them explicitly.
+func (p *Postgres) ListOwnedAgents(ctx context.Context, ownerAccountID string) ([]OwnedAgent, error) {
 	ownerAccountID = strings.TrimSpace(ownerAccountID)
-	clientID = strings.TrimSpace(clientID)
-	if ownerAccountID == "" || clientID == "" {
-		return nil, ErrNotFound
+	if ownerAccountID == "" {
+		return nil, nil
 	}
-	var boundAccountID string
-	err := p.db.QueryRowContext(ctx, `
-select b.agent_account_id
-from agent_client_bindings b
-join agent_owners o on o.agent_account_id = b.agent_account_id and o.owner_account_id = b.owner_account_id
-join accounts a on a.account_id = b.agent_account_id and a.account_type = 2
-where b.owner_account_id = $1 and b.client_id = $2`, ownerAccountID, clientID).Scan(&boundAccountID)
-	if err == nil {
-		return findAccountByID(ctx, p.db, boundAccountID)
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("oauth store: find client binding: %w", err)
-	}
-	var legacyAccountID string
-	err = p.db.QueryRowContext(ctx, `
-select c.account_id
-from oauth_consents c
-join accounts a on a.account_id = c.account_id and a.account_type = 2
-join agent_owners o on o.agent_account_id = c.account_id and o.owner_account_id = $1
-where c.client_id = $2
-order by c.created_at asc, c.updated_at asc, c.account_id asc
-limit 1`, ownerAccountID, clientID).Scan(&legacyAccountID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
+	rows, err := p.db.QueryContext(ctx, `
+select a.account_id, a.public_id, a.email_normalized, a.account_type, a.email_verified_at,
+       coalesce(pr.display_name, ''), o.suspended_at is not null
+from agent_owners o
+join accounts a on a.account_id = o.agent_account_id and a.account_type = 2
+left join profiles pr on pr.account_id = a.account_id
+where o.owner_account_id = $1
+order by o.created_at asc, o.agent_account_id asc`, ownerAccountID)
 	if err != nil {
-		return nil, fmt.Errorf("oauth store: find legacy client agent: %w", err)
+		return nil, fmt.Errorf("oauth store: list owned agents: %w", err)
 	}
-	return findAccountByID(ctx, p.db, legacyAccountID)
+	defer rows.Close()
+	var out []OwnedAgent
+	for rows.Next() {
+		var (
+			agent      OwnedAgent
+			verifiedAt sql.NullTime
+		)
+		if err := rows.Scan(
+			&agent.AccountID, &agent.PublicID, &agent.Email, &agent.AccountTypeDB,
+			&verifiedAt, &agent.DisplayName, &agent.Suspended,
+		); err != nil {
+			return nil, fmt.Errorf("oauth store: scan owned agent: %w", err)
+		}
+		agent.EmailVerified = verifiedAt.Valid
+		out = append(out, agent)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("oauth store: iterate owned agents: %w", err)
+	}
+	return out, nil
 }
 
 // CountOwnedAgents counts the live Agent accounts explicitly owned by a human.
@@ -363,18 +363,19 @@ limit 1`, accountID)
 }
 
 // EnsureAgentAndSaveGrant runs in one transaction. It locks the oauth_clients
-// row first, then resolves the Agent according to the client source:
-//   - source=agent: reuse oauth_clients.account_id (legacy global pre-provisioned
+// row first, then:
+//   - source=agent: reuses oauth_clients.account_id (legacy global pre-provisioned
 //     client binding), falling back to the same-email legacy Agent;
-//   - DCR/CIMD: reuse the per-(owner, client) agent_client_bindings row, then a
-//     legacy consent for an Agent owned by this human (binding it per owner),
-//     otherwise (after locking the human owner and counting owned Agents) create
-//     a new owned Agent with blank email and insert the per-owner binding.
+//   - DCR/CIMD: locks the human owner, then honors the explicit selection: an
+//     Agent owned by this human, or a new owned Agent created under the
+//     per-human quota lock.
 //
-// oauth_clients.account_id is never written for DCR/CIMD clients, so two humans
-// authorizing the same client_id never share an Agent. Quota enforcement is
-// atomic across concurrent provisions for the same human via the owner row lock.
-func (p *Postgres) EnsureAgentAndSaveGrant(ctx context.Context, human Account, clientID string, freeQuota int, now time.Time, provision AgentProvision, code AuthorizationCode, consent Consent) (*Account, error) {
+// Authorizing an Agent (and a client reassigned from another Agent) terminates
+// that Agent's previous OAuth session: all access/refresh tokens and unredeemed
+// authorization codes are revoked, older client bindings and consents are
+// removed, and the new client becomes the Agent's single active client.
+// oauth_clients.account_id is never written for DCR/CIMD clients.
+func (p *Postgres) EnsureAgentAndSaveGrant(ctx context.Context, human Account, clientID string, freeQuota int, now time.Time, selection AgentSelection, provision AgentProvision, code AuthorizationCode, consent Consent) (*Account, error) {
 	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, fmt.Errorf("oauth store: begin agent grant: %w", err)
@@ -386,6 +387,9 @@ func (p *Postgres) EnsureAgentAndSaveGrant(ctx context.Context, human Account, c
 	if err := tx.QueryRowContext(ctx, `
 select coalesce(account_id, ''), source from oauth_clients where client_id = $1 for update`, clientID).
 		Scan(&boundAccountID, &source); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("oauth store: lock oauth client: %w", ErrNotFound)
+		}
 		return nil, fmt.Errorf("oauth store: lock oauth client: %w", err)
 	}
 
@@ -413,129 +417,101 @@ where client_id = $1 and account_id is null`, clientID, agent.AccountID); err !=
 			}
 		}
 	} else {
-		var boundForOwner string
-		bindErr := tx.QueryRowContext(ctx, `
-select b.agent_account_id
-from agent_client_bindings b
-join agent_owners o on o.agent_account_id = b.agent_account_id and o.owner_account_id = b.owner_account_id
-join accounts a on a.account_id = b.agent_account_id and a.account_type = 2
-where b.owner_account_id = $1 and b.client_id = $2`, human.AccountID, clientID).Scan(&boundForOwner)
-		switch {
-		case bindErr == nil:
-			agent, err = findAccountByID(ctx, tx, boundForOwner)
-			if err != nil {
-				return nil, fmt.Errorf("oauth store: load bound agent: %w", err)
-			}
-		case errors.Is(bindErr, sql.ErrNoRows):
-			// Pre-upgrade DCR/CIMD clients had no per-owner binding; reuse an
-			// Agent owned by THIS human that already consented to this client
-			// (never another human's Agent) and bind it per owner.
-			var legacyAccountID string
-			legacyErr := tx.QueryRowContext(ctx, `
-select c.account_id
-from oauth_consents c
-join accounts a on a.account_id = c.account_id and a.account_type = 2
-join agent_owners o on o.agent_account_id = c.account_id and o.owner_account_id = $1
-where c.client_id = $2
-order by c.created_at asc, c.updated_at asc, c.account_id asc
-limit 1`, human.AccountID, clientID).Scan(&legacyAccountID)
-			switch {
-			case legacyErr == nil:
-				agent, err = findAccountByID(ctx, tx, legacyAccountID)
-				if err != nil {
-					return nil, fmt.Errorf("oauth store: load legacy agent: %w", err)
-				}
-				if _, err := tx.ExecContext(ctx, `
-insert into agent_client_bindings (owner_account_id, client_id, agent_account_id)
-values ($1, $2, $3)`, human.AccountID, clientID, agent.AccountID); err != nil {
-					return nil, fmt.Errorf("oauth store: bind legacy client to owner: %w", err)
-				}
-			case errors.Is(legacyErr, sql.ErrNoRows):
-				if provision.AccountID == "" || provision.PublicID == "" {
-					return nil, errors.New("oauth store: agent provision ids are required")
-				}
-				// Serialize quota checks/provisions for one human owner.
-				var lockedOwner string
-				if err := tx.QueryRowContext(ctx, `
+		// Serialize quota checks, Agent selection, and session transfer for one
+		// human owner.
+		var lockedOwner string
+		if err := tx.QueryRowContext(ctx, `
 select account_id from accounts where account_id = $1 and account_type <> 2 for update`,
-					human.AccountID).Scan(&lockedOwner); err != nil {
-					return nil, fmt.Errorf("oauth store: lock human owner: %w", err)
-				}
-				var owned int
-				if err := tx.QueryRowContext(ctx, `
+			human.AccountID).Scan(&lockedOwner); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, fmt.Errorf("oauth store: human owner not found: %w", ErrNotFound)
+			}
+			return nil, fmt.Errorf("oauth store: lock human owner: %w", err)
+		}
+		switch {
+		case selection.CreateNew:
+			if strings.TrimSpace(selection.AgentPublicID) != "" {
+				return nil, errors.New("oauth store: select an existing Agent or create a new one, not both")
+			}
+			if provision.AccountID == "" || provision.PublicID == "" {
+				return nil, errors.New("oauth store: agent provision ids are required")
+			}
+			var owned int
+			if err := tx.QueryRowContext(ctx, `
 select count(*) from agent_owners o
 join accounts a on a.account_id = o.agent_account_id and a.account_type = 2
 where o.owner_account_id = $1`, human.AccountID).Scan(&owned); err != nil {
-					return nil, fmt.Errorf("oauth store: count owned agents: %w", err)
-				}
-				// Re-check the paid entitlement inside the same transaction while the
-				// human owner row is locked, so a concurrent subscription sync cannot
-				// race a provision past the effective quota.
-				var paidSeats int
-				if err := tx.QueryRowContext(ctx, `
+				return nil, fmt.Errorf("oauth store: count owned agents: %w", err)
+			}
+			// Re-check the paid entitlement inside the same transaction while the
+			// human owner row is locked, so a concurrent subscription sync cannot
+			// race a provision past the effective quota.
+			var paidSeats int
+			if err := tx.QueryRowContext(ctx, `
 select coalesce((
   select agent_seats from agent_owner_entitlements
   where owner_account_id = $1 and status = 'active' and starts_at <= $2 and expires_at > $2
 ), 0)`, human.AccountID, now).Scan(&paidSeats); err != nil {
-					return nil, fmt.Errorf("oauth store: read agent entitlement: %w", err)
-				}
-				limit := EffectiveAgentQuotaFromSeats(freeQuota, paidSeats)
-				if owned >= limit {
-					return nil, ErrAgentQuotaExceeded
-				}
-				// Owner-provisioned Agents have a blank email so one human can own
-				// multiple Agents without colliding on the (kind,email) unique index
-				// and without enabling email/password agent login.
-				if _, err := tx.ExecContext(ctx, `
+				return nil, fmt.Errorf("oauth store: read agent entitlement: %w", err)
+			}
+			limit := EffectiveAgentQuotaFromSeats(freeQuota, paidSeats)
+			if owned >= limit {
+				return nil, ErrAgentQuotaExceeded
+			}
+			// Owner-provisioned Agents have a blank email so one human can own
+			// multiple Agents without colliding on the (kind,email) unique index
+			// and without enabling email/password agent login.
+			if _, err := tx.ExecContext(ctx, `
 insert into accounts (account_id, public_id, account_type, email_normalized, email_verified_at)
 values ($1, $2, 2, '', null)`,
-					provision.AccountID, provision.PublicID); err != nil {
-					return nil, fmt.Errorf("oauth store: create agent account: %w", err)
-				}
-				displayName := strings.TrimSpace(provision.DisplayName)
-				if displayName == "" {
-					displayName = "Agent"
-				}
-				if _, err := tx.ExecContext(ctx, `
+				provision.AccountID, provision.PublicID); err != nil {
+				return nil, fmt.Errorf("oauth store: create agent account: %w", err)
+			}
+			displayName := strings.TrimSpace(provision.DisplayName)
+			if displayName == "" {
+				displayName = "Agent"
+			}
+			if _, err := tx.ExecContext(ctx, `
 insert into profiles (account_id, display_name, name)
 values ($1, $2, $2)
 on conflict (account_id) do nothing`,
-					provision.AccountID, displayName); err != nil {
-					return nil, fmt.Errorf("oauth store: create agent profile: %w", err)
-				}
-				if _, err := tx.ExecContext(ctx, `
+				provision.AccountID, displayName); err != nil {
+				return nil, fmt.Errorf("oauth store: create agent profile: %w", err)
+			}
+			if _, err := tx.ExecContext(ctx, `
 insert into agent_profiles (account_id) values ($1)
 on conflict (account_id) do nothing`, provision.AccountID); err != nil {
-					return nil, fmt.Errorf("oauth store: create agent_profiles row: %w", err)
-				}
-				if _, err := tx.ExecContext(ctx, `
-insert into agent_owners (agent_account_id, owner_account_id) values ($1, $2)`,
-					provision.AccountID, human.AccountID); err != nil {
-					return nil, fmt.Errorf("oauth store: create agent owner: %w", err)
-				}
-				if _, err := tx.ExecContext(ctx, `
-insert into agent_client_bindings (owner_account_id, client_id, agent_account_id)
-values ($1, $2, $3)`, human.AccountID, clientID, provision.AccountID); err != nil {
-					return nil, fmt.Errorf("oauth store: bind client to owner agent: %w", err)
-				}
-				agent = &Account{
-					AccountID:     provision.AccountID,
-					PublicID:      provision.PublicID,
-					Email:         "",
-					DisplayName:   displayName,
-					AccountTypeDB: 2,
-				}
-			default:
-				return nil, fmt.Errorf("oauth store: find legacy client agent: %w", legacyErr)
+				return nil, fmt.Errorf("oauth store: create agent_profiles row: %w", err)
 			}
+			if _, err := tx.ExecContext(ctx, `
+insert into agent_owners (agent_account_id, owner_account_id) values ($1, $2)`,
+				provision.AccountID, human.AccountID); err != nil {
+				return nil, fmt.Errorf("oauth store: create agent owner: %w", err)
+			}
+			agent = &Account{
+				AccountID:     provision.AccountID,
+				PublicID:      provision.PublicID,
+				Email:         "",
+				DisplayName:   displayName,
+				AccountTypeDB: 2,
+			}
+		case strings.TrimSpace(selection.AgentPublicID) != "":
+			selected, err := findOwnedAgentByPublicID(ctx, tx, human.AccountID, selection.AgentPublicID)
+			if errors.Is(err, ErrNotFound) {
+				return nil, ErrAgentNotOwned
+			}
+			if err != nil {
+				return nil, err
+			}
+			agent = selected
 		default:
-			return nil, fmt.Errorf("oauth store: find client binding: %w", bindErr)
+			return nil, ErrAgentSelectionRequired
 		}
 	}
 
 	// A resolved Agent that is already over its owner's effective quota must not
-	// receive a new authorization code or consent (upgrade later unsuspends it
-	// automatically during reconciliation).
+	// receive a new authorization code or consent, and must not have an existing
+	// session revoked by a rejected request.
 	var suspended bool
 	if err := tx.QueryRowContext(ctx, `
 select exists(
@@ -546,6 +522,57 @@ select exists(
 	}
 	if suspended {
 		return nil, ErrAgentSuspended
+	}
+
+	// The binding owner is the human for DCR/CIMD grants; for legacy
+	// source=agent clients it is the Agent's explicit owner when one exists.
+	bindingOwner := human.AccountID
+	if source == ClientSourceAgent {
+		var ownerID sql.NullString
+		if err := tx.QueryRowContext(ctx, `
+select owner_account_id from agent_owners where agent_account_id = $1`,
+			agent.AccountID).Scan(&ownerID); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("oauth store: read agent owner: %w", err)
+		}
+		bindingOwner = ownerID.String
+	}
+	var displacedAgentID string
+	if strings.TrimSpace(bindingOwner) != "" {
+		if err := tx.QueryRowContext(ctx, `
+select agent_account_id from agent_client_bindings where owner_account_id = $1 and client_id = $2 for update`,
+			bindingOwner, clientID).Scan(&displacedAgentID); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("oauth store: read active client binding: %w", err)
+		}
+	}
+
+	// Serialize session transfer for every affected Agent in a deterministic
+	// order, then revoke the displaced Agent (if any) and the selected Agent.
+	affected := []string{agent.AccountID}
+	if displacedAgentID != "" && displacedAgentID != agent.AccountID {
+		affected = append(affected, displacedAgentID)
+	}
+	sort.Strings(affected)
+	for _, accountID := range affected {
+		var locked string
+		if err := tx.QueryRowContext(ctx, `
+select account_id from accounts where account_id = $1 for update`, accountID).Scan(&locked); err != nil {
+			return nil, fmt.Errorf("oauth store: lock affected agent: %w", err)
+		}
+	}
+	if displacedAgentID != "" && displacedAgentID != agent.AccountID {
+		if err := clearAgentOAuthSession(ctx, tx, displacedAgentID, now); err != nil {
+			return nil, err
+		}
+	}
+	if err := clearAgentOAuthSession(ctx, tx, agent.AccountID, now); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(bindingOwner) != "" {
+		if _, err := tx.ExecContext(ctx, `
+insert into agent_client_bindings (owner_account_id, client_id, agent_account_id)
+values ($1, $2, $3)`, bindingOwner, clientID, agent.AccountID); err != nil {
+			return nil, fmt.Errorf("oauth store: set active client binding: %w", err)
+		}
 	}
 
 	code.AccountID = agent.AccountID
@@ -575,6 +602,82 @@ set scope = excluded.scope, act_account_id = excluded.act_account_id, updated_at
 		return nil, fmt.Errorf("oauth store: commit agent grant: %w", err)
 	}
 	return agent, nil
+}
+
+// findOwnedAgentByPublicID resolves a public agt_ id only when the human owns
+// that Agent. A missing/foreign Agent is ErrNotFound (callers report it as
+// ErrAgentNotOwned without leaking another human's Agent).
+func findOwnedAgentByPublicID(ctx context.Context, q rowQuerier, ownerAccountID, publicID string) (*Account, error) {
+	publicID = strings.TrimSpace(publicID)
+	if publicID == "" {
+		return nil, ErrNotFound
+	}
+	return findAccount(ctx, q, `
+select a.account_id, a.public_id, a.email_normalized, a.account_type, a.email_verified_at,
+       coalesce(p.display_name, '')
+from accounts a
+join agent_owners o on o.agent_account_id = a.account_id and o.owner_account_id = $1
+left join profiles p on p.account_id = a.account_id
+where a.public_id = $2 and a.account_type = 2
+limit 1`, ownerAccountID, publicID)
+}
+
+// lockOAuthRows executes a SELECT ... FOR UPDATE that returns one text key per
+// row and drains it, keeping the row locks until the surrounding transaction
+// ends. It serializes a session transfer with in-flight code exchange or
+// refresh rotation for the same Agent.
+func lockOAuthRows(ctx context.Context, tx *sql.Tx, query string, args ...any) error {
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var hash string
+		if err := rows.Scan(&hash); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+// clearAgentOAuthSession revokes every OAuth credential for one Agent and
+// removes its previous client bindings and consents. It must run inside the
+// grant transaction after the Agent account row has been locked. Active
+// refresh tokens and unused codes are locked first so a concurrent rotation or
+// code exchange cannot commit new tokens after the revocation UPDATE.
+func clearAgentOAuthSession(ctx context.Context, tx *sql.Tx, agentAccountID string, now time.Time) error {
+	if err := lockOAuthRows(ctx, tx, `
+select token_hash from oauth_tokens
+where account_id = $1 and token_type = 'refresh' and revoked_at is null and expires_at > $2
+for update`, agentAccountID, now); err != nil {
+		return fmt.Errorf("oauth store: lock active refresh tokens: %w", err)
+	}
+	if err := lockOAuthRows(ctx, tx, `
+select code_hash from oauth_authorization_codes
+where account_id = $1 and used_at is null and expires_at > $2
+for update`, agentAccountID, now); err != nil {
+		return fmt.Errorf("oauth store: lock authorization codes: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+update oauth_tokens set revoked_at = $2 where account_id = $1 and revoked_at is null`,
+		agentAccountID, now); err != nil {
+		return fmt.Errorf("oauth store: revoke agent tokens: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+update oauth_authorization_codes set used_at = $2 where account_id = $1 and used_at is null`,
+		agentAccountID, now); err != nil {
+		return fmt.Errorf("oauth store: invalidate agent authorization codes: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+delete from agent_client_bindings where agent_account_id = $1`, agentAccountID); err != nil {
+		return fmt.Errorf("oauth store: clear agent client bindings: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+delete from oauth_consents where account_id = $1`, agentAccountID); err != nil {
+		return fmt.Errorf("oauth store: clear agent consents: %w", err)
+	}
+	return nil
 }
 
 // SaveHumanAuthorizationGrant stores the authorization code and consent of a

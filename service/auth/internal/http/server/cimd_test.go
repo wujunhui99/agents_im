@@ -79,7 +79,8 @@ func TestCIMDClientEndToEnd(t *testing.T) {
 
 	// The POST reuses the cached document.
 	recorder := env.authorizePOST(t, query, url.Values{
-		"consent": {"approve"},
+		"consent":  {"approve"},
+		"agent_id": {agentChoiceCreate},
 	})
 	if recorder.Code != http.StatusFound {
 		t.Fatalf("authorize POST = %d body=%s", recorder.Code, recorder.Body.String())
@@ -133,7 +134,7 @@ func TestCIMDClientEndToEnd(t *testing.T) {
 	}
 
 	// A wrong PKCE verifier fails closed.
-	secondCode := env.authorizeClient(t, clientID, redirectURI, "mcp:message.read")
+	secondCode := env.authorizeClientWithAgent(t, clientID, redirectURI, "mcp:message.read", env.store.accounts[bound].PublicID)
 	recorder = env.tokenRequest(t, url.Values{
 		"grant_type":    {"authorization_code"},
 		"client_id":     {clientID},
@@ -819,7 +820,7 @@ func TestCIMDSameClientTwoHumansGetDistinctAgents(t *testing.T) {
 	}
 
 	env.addHumanSession(t, "9101", "hum_IIIIIIIIIIIIIIIIIIIIII", "first-cimd@example.test")
-	env.authorizeClient(t, clientID, redirectURI, "mcp:message.read")
+	env.authorizeClientWithAgent(t, clientID, redirectURI, "mcp:message.read", env.store.accounts[firstAgentID].PublicID)
 	if got := env.store.boundAgentFor("9101", clientID); got != firstAgentID {
 		t.Fatalf("first human re-auth rebound CIMD client to %q, want %q", got, firstAgentID)
 	}

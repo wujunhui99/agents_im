@@ -460,7 +460,7 @@ func TestAuthorizeUsesEffectiveQuotaAndRejectsSuspendedAgent(t *testing.T) {
 		StartsAt: fixedNow.Add(-time.Hour), ExpiresAt: fixedNow.Add(24 * time.Hour), IdempotencyKey: "k1", UpdatedAt: fixedNow,
 	}
 	for i := 0; i < 4; i++ {
-		rec := authorizePublicClient(t, env, clients[i])
+		rec := authorizePublicClient(t, env, clients[i], agentChoiceCreate)
 		if rec.Code != http.StatusFound {
 			t.Fatalf("client %s authorize = %d body=%s", clients[i], rec.Code, rec.Body.String())
 		}
@@ -476,7 +476,7 @@ func TestAuthorizeUsesEffectiveQuotaAndRejectsSuspendedAgent(t *testing.T) {
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "AGENT_QUOTA_EXCEEDED") || !strings.Contains(page.Body.String(), "4/4") {
 		t.Fatalf("effective quota page = %d body=%s", page.Code, page.Body.String())
 	}
-	rec := authorizePublicClient(t, env, clients[4])
+	rec := authorizePublicClient(t, env, clients[4], agentChoiceCreate)
 	if rec.Code != http.StatusFound || !strings.Contains(rec.Header().Get("Location"), "AGENT_QUOTA_EXCEEDED") {
 		t.Fatalf("fifth agent should be blocked: %d location=%s", rec.Code, rec.Header().Get("Location"))
 	}
@@ -506,7 +506,8 @@ func TestAuthorizeUsesEffectiveQuotaAndRejectsSuspendedAgent(t *testing.T) {
 	}
 	// POST approve rejects with access_denied + error_description AGENT_SUSPENDED.
 	beforeCodes := len(env.store.codes)
-	rec = authorizePublicClient(t, env, clients[3])
+	newestAgentPublicID := env.store.accounts[latestAgentID].PublicID
+	rec = authorizePublicClient(t, env, clients[3], newestAgentPublicID)
 	if rec.Code != http.StatusFound {
 		t.Fatalf("suspended authorize status = %d body=%s", rec.Code, rec.Body.String())
 	}

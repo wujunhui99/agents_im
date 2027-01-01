@@ -41,6 +41,13 @@ func (e *testEnv) register(t *testing.T, payload any) *httptest.ResponseRecorder
 // and returns the authorization code.
 func (e *testEnv) authorizeClient(t *testing.T, clientID, redirectURI, scopes string) (code string) {
 	t.Helper()
+	return e.authorizeClientWithAgent(t, clientID, redirectURI, scopes, agentChoiceCreate)
+}
+
+// authorizeClientWithAgent is authorizeClient with an explicit Agent choice
+// (agentChoiceCreate for a new owned Agent, otherwise the selected agt_ id).
+func (e *testEnv) authorizeClientWithAgent(t *testing.T, clientID, redirectURI, scopes, agentChoice string) (code string) {
+	t.Helper()
 	query := url.Values{
 		"response_type":         {"code"},
 		"client_id":             {clientID},
@@ -55,7 +62,8 @@ func (e *testEnv) authorizeClient(t *testing.T, clientID, redirectURI, scopes st
 		t.Fatalf("authorize page = %d body=%s", page.Code, page.Body.String())
 	}
 	recorder := e.authorizePOST(t, query, url.Values{
-		"consent": {"approve"},
+		"consent":  {"approve"},
+		"agent_id": {agentChoice},
 	})
 	if recorder.Code != http.StatusFound {
 		t.Fatalf("authorize POST = %d body=%s", recorder.Code, recorder.Body.String())
@@ -352,7 +360,8 @@ func TestDynamicPublicClientRequiresPKCE(t *testing.T) {
 	query.Set("code_challenge", testChallenge(t))
 	query.Set("code_challenge_method", "S256")
 	recorder = env.authorizePOST(t, query, url.Values{
-		"consent": {"approve"},
+		"consent":  {"approve"},
+		"agent_id": {agentChoiceCreate},
 	})
 	location, _ := url.Parse(recorder.Header().Get("Location"))
 	code := location.Query().Get("code")
