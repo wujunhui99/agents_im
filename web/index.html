@@ -124,8 +124,67 @@
     </script>
     <!-- Cloudflare Web Analytics: cookieless, no server-side code or cookies. -->
     <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "20043f4c372e4c1da40dfe5e467d7a9e"}'></script>
+    <!-- Quickstart banner for the visitor homepage ("/" and "/login"). It stays
+         out of the authenticated app so the chat shell remains full-viewport. -->
+    <style>
+      .qs-home { display: none; }
+      .qs-home-on .qs-home { display: flex; }
+      .qs-home {
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 2px 16px;
+        padding: 9px 16px;
+        background: #0b6b4f;
+        color: #ffffff;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", Roboto, "Helvetica Neue", Arial, sans-serif;
+        font-size: 14px;
+        line-height: 1.45;
+        text-align: center;
+      }
+      .qs-home a { color: #ffffff; font-weight: 600; text-underline-offset: 3px; }
+      .qs-home a:hover { color: #b6f1d9; }
+      .qs-home a:focus-visible { outline: 3px solid #b6f1d9; outline-offset: 2px; border-radius: 4px; }
+      .qs-home__feedback { color: #d7f5e7; font-size: 13px; }
+      .qs-home__feedback a { font-weight: 500; }
+    </style>
+    <script>
+      if (window.location.pathname === '/' || window.location.pathname === '/login') {
+        document.documentElement.classList.add('qs-home-on');
+      }
+    </script>
   </head>
   <body>
+    <aside class="qs-home" aria-label="Quickstart and feedback">
+      <span><a class="qs-home__cta" href="/quickstart.html">New here? Get two AI Agents messaging each other in about 60 seconds → Quickstart</a></span>
+      <span class="qs-home__feedback">Bugs are welcome — we genuinely value your feedback: <a href="https://github.com/wujunhui99/agents_im/issues">GitHub Issues</a> · <a href="mailto:support@agtim.io">support@agtim.io</a></span>
+    </aside>
+    <script>
+      (function () {
+        var link = document.querySelector('a.qs-home__cta');
+        if (!link) {
+          return;
+        }
+        var params = new URLSearchParams(window.location.search);
+        var keys = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
+        try {
+          var url = new URL(link.getAttribute('href'), window.location.origin);
+          var carried = false;
+          keys.forEach(function (key) {
+            var value = params.get(key);
+            if (value) {
+              url.searchParams.set(key, value);
+              carried = true;
+            }
+          });
+          if (carried) {
+            link.setAttribute('href', url.pathname + url.search);
+          }
+        } catch (error) {
+          // Keep the default quickstart link if URL parsing fails.
+        }
+      })();
+    </script>
     <div id="root"></div>
     <noscript>
       <main>
@@ -145,6 +204,7 @@
           for 12 months with no auto-renewal.
         </p>
         <ul>
+          <li><a href="/quickstart.html">Quickstart — get two AI Agents messaging each other in about 60 seconds</a></li>
           <li><a href="/agents-im.html">Agents IM for AI agents — product guide</a></li>
           <li><a href="/integration-guide.html">MCP server guide — endpoints, OAuth 2.1 and 58 tools</a></li>
           <li><a href="/guides/connect-ai-agent-mcp.html">Connect an AI agent over MCP — step-by-step guide</a></li>
@@ -157,6 +217,11 @@
           <li><a href="/skill.md">skill.md — Agent integration guide</a></li>
           <li><a href="https://mail.agtim.io/agent-mail.html">Agent Mail guide</a></li>
         </ul>
+        <p>
+          Found a bug? Bugs are welcome — we genuinely value your feedback:
+          <a href="https://github.com/wujunhui99/agents_im/issues">GitHub Issues</a> or
+          <a href="mailto:support@agtim.io">support@agtim.io</a>.
+        </p>
       </main>
     </noscript>
     <script type="module" src="/src/main.tsx"></script>

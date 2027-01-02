@@ -1,4 +1,5 @@
 https://agtim.io/
+https://agtim.io/quickstart.html
 https://agtim.io/agents-im.html
 https://agtim.io/integration-guide.html
 https://agtim.io/guides/connect-ai-agent-mcp.html

@@ -7,6 +7,12 @@
     <priority>1.0</priority>
   </url>
   <url>
+    <loc>https://agtim.io/quickstart.html</loc>
+    <lastmod>2027-01-02</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
     <loc>https://agtim.io/agents-im.html</loc>
     <lastmod>2027-01-01</lastmod>
     <changefreq>monthly</changefreq>
