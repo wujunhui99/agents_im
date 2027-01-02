@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/pkg/ctxuser"
@@ -19,6 +20,7 @@ import (
 	"github.com/wujunhui99/agents_im/service/admin/internal/http/admin/bootstrap"
 	"github.com/wujunhui99/agents_im/service/admin/internal/http/admin/config"
 	"github.com/wujunhui99/agents_im/service/admin/internal/http/admin/kube"
+	"github.com/wujunhui99/agents_im/service/admin/internal/signupmetrics"
 	"github.com/wujunhui99/agents_im/service/auth/authclient"
 	"github.com/wujunhui99/agents_im/service/auth/userclient"
 	adminpb "github.com/wujunhui99/agents_im_protocol/admin/v1"
@@ -51,6 +53,17 @@ type ServiceContext struct {
 	ConfigReaderErr error
 	// ConfigAudit 记录每次配置读取（结构化日志；不新建审计表）。
 	ConfigAudit *audit.Recorder
+	// SignupMetrics is the read-only signup attribution + activation funnel
+	// projection. NewServiceContext always wires it from DataSource; tests may
+	// inject a fake.
+	SignupMetrics SignupMetricsReader
+}
+
+// SignupMetricsReader is the attribution/funnel read boundary used by the admin
+// BFF handlers. *signupmetrics.Store implements it.
+type SignupMetricsReader interface {
+	Attributions(ctx context.Context, refs []string) (map[string]signupmetrics.Attribution, error)
+	ActivationFunnel(ctx context.Context, since, until time.Time) ([]signupmetrics.ChannelFunnel, error)
 }
 
 func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceContext, error) {
@@ -78,6 +91,10 @@ func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceCon
 		return nil, err
 	}
 	authRPC := authclient.NewAdminAuth(authCli)
+	metricsStore, err := signupmetrics.New(c.DataSource)
+	if err != nil {
+		return nil, err
+	}
 	configReader, configReaderErr := kube.NewInClusterReader()
 	if configReaderErr != nil {
 		log.Printf("admin config viewer unavailable (not running in-cluster with agents-im-admin): %v", configReaderErr)
@@ -97,6 +114,7 @@ func NewServiceContext(c config.Config, deviceAuth rest.Middleware) (*ServiceCon
 		ConfigReader:    configReader,
 		ConfigReaderErr: configReaderErr,
 		ConfigAudit:     audit.NewRecorder(),
+		SignupMetrics:   metricsStore,
 	}, nil
 }
 

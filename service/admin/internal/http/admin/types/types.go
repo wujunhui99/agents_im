@@ -37,6 +37,7 @@ type AdminDashboardData struct {
 	Totals              AdminDashboardTotals      `json:"totals"`
 	DailyNewHumanUsers  []AdminDailyNewHumanUsers `json:"dailyNewHumanUsers"`
 	RecentConversations []AdminConversation       `json:"recentConversations"`
+	ActivationFunnel    AdminActivationFunnel     `json:"activationFunnel"`
 }
 
 type AdminDailyNewHumanUsers struct {
@@ -46,6 +47,7 @@ type AdminDailyNewHumanUsers struct {
 
 type AdminDashboardReq struct {
 	Limit int64 `form:"limit,optional"`
+	Days  int64 `form:"days,optional"`
 }
 
 type AdminDashboardResp struct {
@@ -58,6 +60,35 @@ type AdminDashboardTotals struct {
 	Users         int64 `json:"users"`
 	Conversations int64 `json:"conversations"`
 	Messages      int64 `json:"messages"`
+}
+
+// AdminActivationFunnel is the cumulative human activation funnel for the
+// signup cohort in the requested window. Internal/test accounts are excluded.
+type AdminActivationFunnel struct {
+	WindowDays int64                    `json:"windowDays"`
+	Since      string                   `json:"since"`
+	Stages     []AdminActivationStage   `json:"stages"`
+	Channels   []AdminActivationChannel `json:"channels"`
+}
+
+type AdminActivationStage struct {
+	Key   string `json:"key"`
+	Count int64  `json:"count"`
+}
+
+// AdminActivationChannel is one UTM/origin cohort. Empty origin/source/medium/
+// campaign means unknown (not captured, or a pre-instrumentation account).
+type AdminActivationChannel struct {
+	SignupOrigin      string `json:"signupOrigin,omitempty"`
+	UTMSource         string `json:"utmSource,omitempty"`
+	UTMMedium         string `json:"utmMedium,omitempty"`
+	UTMCampaign       string `json:"utmCampaign,omitempty"`
+	Signups           int64  `json:"signups"`
+	OwnsAgent         int64  `json:"ownsAgent"`
+	FirstMessage      int64  `json:"firstMessage"`
+	MailboxClaimed    int64  `json:"mailboxClaimed"`
+	FirstInboundEmail int64  `json:"firstInboundEmail"`
+	Activated         int64  `json:"activated"`
 }
 
 type AdminFeedback struct {
@@ -172,6 +203,17 @@ type AdminUser struct {
 	AvatarURL     string `json:"avatarUrl,omitempty"`
 	CreatedAt     string `json:"createdAt"`
 	UpdatedAt     string `json:"updatedAt"`
+	// First-touch signup attribution (issue #897). Empty/omitted means unknown;
+	// these fields never alter account data.
+	SignupOrigin string `json:"signupOrigin,omitempty"`
+	UTMSource    string `json:"utmSource,omitempty"`
+	UTMMedium    string `json:"utmMedium,omitempty"`
+	UTMCampaign  string `json:"utmCampaign,omitempty"`
+	UTMContent   string `json:"utmContent,omitempty"`
+	UTMTerm      string `json:"utmTerm,omitempty"`
+	Referrer     string `json:"referrer,omitempty"`
+	// Internal/test accounts are explicitly flagged and excluded from activation metrics.
+	Internal bool `json:"internal,omitempty"`
 }
 
 type AdminUserConversationsData struct {

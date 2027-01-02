@@ -89,7 +89,7 @@ describe('auth screen', () => {
     );
     expect(screen.getByRole('link', { name: '前往 agtim.io 注册' })).toHaveAttribute(
       'href',
-      'https://agtim.io/register',
+      'https://agtim.io/register?signup_origin=mail.agtim.io',
     );
   });
 

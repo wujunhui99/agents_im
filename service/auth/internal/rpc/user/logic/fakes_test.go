@@ -9,6 +9,7 @@ import (
 
 	sharemodel "github.com/wujunhui99/agents_im/pkg/model"
 	"github.com/wujunhui99/agents_im/service/auth/internal/rpc/user/model"
+	"github.com/wujunhui99/agents_im/service/auth/internal/signupattr"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
@@ -17,11 +18,31 @@ var fixedTime = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 // fakeStore 是 accounts⋈profiles 的进程内共享存储，供 fake accounts/profiles model 复用，
 // 这样 Logic 在「事务」内对两个 model 的写入落在同一份数据上（fake 不需要真事务）。
 type fakeStore struct {
-	byID map[string]*model.AccountProfile
+	byID         map[string]*model.AccountProfile
+	attributions map[string]signupattr.Attribution
 }
 
 func newFakeStore() *fakeStore {
-	return &fakeStore{byID: map[string]*model.AccountProfile{}}
+	return &fakeStore{
+		byID:         map[string]*model.AccountProfile{},
+		attributions: map[string]signupattr.Attribution{},
+	}
+}
+
+// fakeSignupAttributionModel records attribution writes on the shared fake
+// store so tests can assert the atomic account+attribution behavior.
+type fakeSignupAttributionModel struct {
+	store *fakeStore
+}
+
+func (m *fakeSignupAttributionModel) Insert(_ context.Context, _ sqlx.Session, accountID string, attr signupattr.Attribution) error {
+	if m.store.attributions == nil {
+		m.store.attributions = map[string]signupattr.Attribution{}
+	}
+	if _, exists := m.store.attributions[accountID]; !exists {
+		m.store.attributions[accountID] = attr.Normalize()
+	}
+	return nil
 }
 
 // --- fakeAccountsModel implements model.AccountsModel ---

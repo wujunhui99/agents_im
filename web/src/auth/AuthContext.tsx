@@ -20,6 +20,7 @@ import { clearStoredSession, readStoredSession, writeStoredSession, type AuthSes
 import { emailHandle } from '../utils/profileDisplay';
 import { runPasskeyLogin } from '../utils/passkey';
 import { hasSsoHint } from './sso';
+import { clearSignupAttribution } from '../utils/signupAttribution';
 
 type RegisterInput = {
   email: string;
@@ -198,6 +199,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function register(input: RegisterInput) {
     const response = await api.register(input);
+    // The signup consumed the first-touch record; a later account created in
+    // this browser starts a fresh first-touch capture.
+    clearSignupAttribution();
     return persistSession(toSession(response, input.displayName));
   }
 
@@ -248,11 +252,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function completeGoogleLogin(input: SocialExchangeRequest) {
     const response = await api.exchangeGoogle(input);
+    clearSignupAttribution();
     return { session: persistSession(toSession(response)), returnOrigin: response.return_origin };
   }
 
   async function completeGitHubLogin(input: SocialExchangeRequest) {
     const response = await api.exchangeGitHub(input);
+    clearSignupAttribution();
     return { session: persistSession(toSession(response)), returnOrigin: response.return_origin };
   }
 

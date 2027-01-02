@@ -549,6 +549,15 @@ describe('Auth flow', () => {
     window.history.pushState({}, '', '/');
   });
 
+  it('opens the register form directly on /register for campaign and quickstart CTAs', () => {
+    window.history.pushState({}, '', '/register');
+    render(<App />);
+
+    expect(screen.getByRole('heading', { name: '注册 Agents IM' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '注册并登录' })).toBeInTheDocument();
+    window.history.pushState({}, '', '/');
+  });
+
   it('keeps the primary domain root on the normal authenticated app shell', async () => {
     setTestLocation('https://agenticim.xyz/');
     storeSession();

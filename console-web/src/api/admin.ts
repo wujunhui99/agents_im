@@ -12,6 +12,31 @@ export type AdminDailyNewHumanUsers = {
   count: number;
 };
 
+export type AdminActivationStage = {
+  key: string;
+  count: number;
+};
+
+export type AdminActivationChannel = {
+  signupOrigin?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  signups: number;
+  ownsAgent: number;
+  firstMessage: number;
+  mailboxClaimed: number;
+  firstInboundEmail: number;
+  activated: number;
+};
+
+export type AdminActivationFunnel = {
+  windowDays: number;
+  since: string;
+  stages: AdminActivationStage[];
+  channels: AdminActivationChannel[];
+};
+
 export type AdminMessage = {
   serverMsgId: string;
   clientMsgId: string;
@@ -55,6 +80,16 @@ export type AdminUser = {
   avatarUrl?: string;
   createdAt?: string;
   updatedAt?: string;
+  /** First-touch signup attribution; empty/omitted means unknown. */
+  signupOrigin?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmContent?: string;
+  utmTerm?: string;
+  referrer?: string;
+  /** Explicit internal/test marker; excluded from activation metrics. */
+  internal?: boolean;
 };
 
 /** Granular account types exposed by the admin Users view filter. */
@@ -74,6 +109,7 @@ export type AdminDashboard = {
   totals: AdminDashboardTotals;
   dailyNewHumanUsers: AdminDailyNewHumanUsers[];
   recentConversations: AdminConversation[];
+  activationFunnel?: AdminActivationFunnel;
 };
 
 export type AdminConversationMessagesResponse = {
@@ -195,7 +231,7 @@ export type AdminSecretDetail = {
 };
 
 export type AdminApi = {
-  getDashboard: () => Promise<AdminDashboard>;
+  getDashboard: (days?: number) => Promise<AdminDashboard>;
   getConversationMessages: (conversationId: string) => Promise<AdminConversationMessagesResponse>;
   searchUsers: (query: string, accountType?: AdminAccountType | '') => Promise<AdminUserSearchResponse>;
   createTestAccount: (request: AdminTestAccountCreateRequest) => Promise<AdminTestAccountCreateResponse>;
@@ -215,8 +251,9 @@ export function createAdminApi(api: ApiClient = createApiClient()): AdminApi {
   const feedbackBasePath = '/c/admin/feedback';
 
   return {
-    getDashboard() {
-      return api.get<AdminDashboard>('/c/admin/dashboard');
+    getDashboard(days?: number) {
+      const query = days && days > 0 ? `?days=${encodeURIComponent(String(days))}` : '';
+      return api.get<AdminDashboard>(`/c/admin/dashboard${query}`);
     },
     getConversationMessages(conversationId) {
       const params = new URLSearchParams({ fromSeq: '1', limit: '200', order: 'asc' });

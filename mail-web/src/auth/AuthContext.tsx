@@ -31,6 +31,7 @@ import {
   type MailSession,
 } from './session';
 import { hasSsoHint } from './sso';
+import { clearSignupAttribution } from '../utils/signupAttribution';
 
 type AuthContextValue = {
   session: MailSession | null;
@@ -307,6 +308,7 @@ export function AuthProvider({
         provider === 'google'
           ? await oauthApi.exchangeGoogle(input)
           : await oauthApi.exchangeGitHub(input);
+      clearSignupAttribution();
       adoptSession(createSessionFromAuth(response));
       return { returnOrigin: response.return_origin };
     },

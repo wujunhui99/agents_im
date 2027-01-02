@@ -2,6 +2,7 @@ package logic
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/wujunhui99/agents_im/pkg/idgen"
@@ -11,6 +12,7 @@ import (
 	"github.com/wujunhui99/agents_im/service/auth/accountpolicy"
 	"github.com/wujunhui99/agents_im/service/auth/internal/rpc/user/model"
 	"github.com/wujunhui99/agents_im/service/auth/internal/rpc/user/svc"
+	"github.com/wujunhui99/agents_im/service/auth/internal/signupattr"
 	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"
 
 	"github.com/zeromicro/go-zero/core/logx"
@@ -59,6 +61,11 @@ func (l *CreateUserLogic) CreateUser(in *userpb.CreateUserRequest) (*userpb.User
 			return nil, rpcerror.ToStatus(err)
 		}
 	}
+	// First-touch attribution applies only to human accounts and is written in
+	// the same transaction as accounts/profiles. Agent, admin bootstrap and
+	// test-account creation never carry attribution metadata.
+	attribution, hasAttribution := signupattr.FromContext(l.ctx)
+	writeAttribution := hasAttribution && sharemodel.AccountKindForDB(accountTypeDB) == sharemodel.AccountKindHuman
 
 	accountID, err := idgen.NewAccountString(facetForAccountType(accountTypeDB))
 	if err != nil {
@@ -95,6 +102,14 @@ func (l *CreateUserLogic) CreateUser(in *userpb.CreateUserRequest) (*userpb.User
 			EmailVerifiedAt: emailVerifiedAt,
 		}); err != nil {
 			return err
+		}
+		if writeAttribution {
+			if l.svcCtx.SignupAttribution == nil {
+				return errors.New("signup attribution store is not configured")
+			}
+			if err := l.svcCtx.SignupAttribution.Insert(ctx, session, accountID, attribution); err != nil {
+				return err
+			}
 		}
 		if err := profiles.InsertProfile(ctx, model.ProfileInsert{
 			AccountID:   accountID,

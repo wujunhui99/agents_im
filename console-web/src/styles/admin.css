@@ -208,7 +208,42 @@
 }
 
 .admin-row-user {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(80px, 0.4fr) minmax(0, 0.8fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(80px, 0.4fr) minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1fr);
+}
+
+.admin-dashboard-funnel {
+  display: grid;
+  gap: 12px;
+}
+
+.admin-dashboard-funnel-header h3 {
+  margin: 0;
+}
+
+.admin-funnel-subtitle {
+  margin: 4px 0 0;
+  color: #52606d;
+  font-size: var(--md-type-size-12);
+}
+
+.admin-funnel-stages {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(120px, 1fr));
+  gap: 12px;
+}
+
+.admin-funnel-stage small {
+  color: #52606d;
+  font-size: var(--md-type-size-12);
+}
+
+.admin-row-funnel {
+  grid-template-columns: minmax(0, 1.8fr) repeat(6, minmax(70px, 0.5fr));
+  font-size: var(--md-type-size-12);
+}
+
+.admin-funnel-table {
+  overflow-x: auto;
 }
 
 .admin-row-mailbox {
@@ -909,11 +944,16 @@
     grid-template-columns: 1fr;
   }
 
+  .admin-funnel-stages {
+    grid-template-columns: 1fr;
+  }
+
   .admin-row,
   .admin-row-static,
   .admin-table-header,
   .admin-row-conversation,
   .admin-row-user,
+  .admin-row-funnel,
   .admin-row-feedback,
   .admin-row-config,
   .admin-row-secret,

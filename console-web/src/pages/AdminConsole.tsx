@@ -4,6 +4,7 @@ import {
   createAdminApi,
   type AdminApi,
   type AdminAccountType,
+  type AdminActivationFunnel,
   type AdminConversation,
   type AdminConversationMessagesResponse,
   type AdminConfigMapDetail,
@@ -697,6 +698,7 @@ function renderDashboard(
         })}
       </section>
       <DailyNewHumanUsersChart points={dailyNewHumanUsers} t={t} />
+      <ActivationFunnelSection funnel={dashboard.activationFunnel} t={t} />
       <section className="admin-dashboard-recent">
         <h3>{t('admin.recent.title')}</h3>
         {dashboard.recentConversations.length === 0 ? (
@@ -794,6 +796,64 @@ function DailyNewHumanUsersChart({ points, t }: { points: AdminDailyNewHumanUser
             );
           })}
         </ol>
+      )}
+    </section>
+  );
+}
+
+const FUNNEL_STAGE_KEYS = ['signup', 'owns_agent', 'first_message', 'mailbox_claimed', 'first_inbound_email', 'activated'] as const;
+
+function ActivationFunnelSection({ funnel, t }: { funnel?: AdminActivationFunnel; t: TFunction }) {
+  if (!funnel || funnel.stages.length === 0) {
+    return null;
+  }
+  const stageCount = (key: string) => funnel.stages.find((stage) => stage.key === key)?.count ?? 0;
+  const signups = stageCount('signup');
+  const rate = (count: number) => (signups > 0 ? `${Math.round((count / signups) * 100)}%` : '—');
+  const channelLabel = (channel: AdminActivationFunnel['channels'][number]) => {
+    const parts = [channel.signupOrigin, channel.utmSource, channel.utmMedium, channel.utmCampaign].filter(Boolean);
+    return parts.length > 0 ? parts.join(' · ') : t('admin.funnel.unknown');
+  };
+
+  return (
+    <section className="admin-dashboard-funnel" aria-labelledby="admin-funnel-title">
+      <div className="admin-dashboard-funnel-header">
+        <h3 id="admin-funnel-title">{t('admin.funnel.title')}</h3>
+        <p className="admin-funnel-subtitle">{t('admin.funnel.subtitle', { days: String(funnel.windowDays) })}</p>
+      </div>
+      <div className="admin-funnel-stages" role="list" aria-label={t('admin.funnel.stagesAria')}>
+        {FUNNEL_STAGE_KEYS.map((key) => (
+          <article className="admin-stat-card admin-funnel-stage" role="listitem" key={key}>
+            <span>{t(`admin.funnel.stage.${key}`)}</span>
+            <strong>{formatCount(stageCount(key))}</strong>
+            <small>{t('admin.funnel.rate', { rate: rate(stageCount(key)) })}</small>
+          </article>
+        ))}
+      </div>
+      {funnel.channels.length === 0 ? (
+        <p className="admin-empty">{t('admin.funnel.empty')}</p>
+      ) : (
+        <div className="admin-table admin-funnel-table" role="table" aria-label={t('admin.funnel.channelsAria')}>
+          <TableHeader
+            className="admin-row-funnel"
+            labels={[t('admin.funnel.col.channel'), ...FUNNEL_STAGE_KEYS.map((key) => t(`admin.funnel.stage.${key}`))]}
+          />
+          {funnel.channels.map((channel, index) => (
+            <div
+              className="admin-row admin-row-funnel"
+              role="row"
+              key={`${channel.signupOrigin ?? ''}-${channel.utmSource ?? ''}-${channel.utmMedium ?? ''}-${channel.utmCampaign ?? ''}-${index}`}
+            >
+              <span>{channelLabel(channel)}</span>
+              <span>{formatCount(channel.signups)}</span>
+              <span>{formatCount(channel.ownsAgent)}</span>
+              <span>{formatCount(channel.firstMessage)}</span>
+              <span>{formatCount(channel.mailboxClaimed)}</span>
+              <span>{formatCount(channel.firstInboundEmail)}</span>
+              <span>{formatCount(channel.activated)}</span>
+            </div>
+          ))}
+        </div>
       )}
     </section>
   );
@@ -1041,7 +1101,7 @@ function renderUsers({
         <div className="admin-table" role="table" aria-label="User browse results">
           <TableHeader
             className="admin-row-user"
-            labels={['Display name', 'Email', 'User ID', 'Type', 'Profile', 'Created / Updated']}
+            labels={['Display name', 'Email', 'User ID', 'Type', 'Source', 'Profile', 'Created / Updated']}
           />
           {userResults.users.map((user) => (
             <button
@@ -1055,6 +1115,7 @@ function renderUsers({
               <span>{user.email}</span>
               <span><code>{user.userId}</code></span>
               <span>{user.accountType}</span>
+              <span>{acquisitionSummary(user)}</span>
               <span>{user.region || user.gender || 'No profile metadata'}</span>
               <span>{user.createdAt || user.updatedAt || 'No timestamp'}</span>
             </button>
@@ -1071,6 +1132,22 @@ function renderUsers({
             <dd><code>{userDetail.user.userId}</code></dd>
             <dt>Type</dt>
             <dd>{userDetail.user.accountType}</dd>
+            <dt>Signup origin</dt>
+            <dd>{userDetail.user.signupOrigin || 'Unknown'}</dd>
+            <dt>UTM source</dt>
+            <dd>{userDetail.user.utmSource || 'Unknown'}</dd>
+            <dt>UTM medium</dt>
+            <dd>{userDetail.user.utmMedium || 'Unknown'}</dd>
+            <dt>UTM campaign</dt>
+            <dd>{userDetail.user.utmCampaign || 'Unknown'}</dd>
+            <dt>UTM content</dt>
+            <dd>{userDetail.user.utmContent || '—'}</dd>
+            <dt>UTM term</dt>
+            <dd>{userDetail.user.utmTerm || '—'}</dd>
+            <dt>Referrer</dt>
+            <dd>{userDetail.user.referrer || '—'}</dd>
+            <dt>Internal/test</dt>
+            <dd>{userDetail.user.internal ? 'Yes (excluded from activation funnel)' : 'No'}</dd>
             <dt>Region</dt>
             <dd>{userDetail.user.region || 'Empty'}</dd>
           </dl>
@@ -1376,6 +1453,11 @@ function statusLabel(status: string) {
 
 function displayUserName(user: AdminUser) {
   return user.displayName || user.name || user.email;
+}
+
+function acquisitionSummary(user: AdminUser) {
+  const parts = [user.internal ? 'internal/test' : '', user.signupOrigin, user.utmSource, user.utmCampaign].filter(Boolean);
+  return parts.length > 0 ? parts.join(' · ') : '—';
 }
 
 function conversationSummary(conversation: AdminConversation) {

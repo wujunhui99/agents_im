@@ -2,7 +2,11 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import { I18nProvider } from './i18n';
+import { captureSignupAttribution } from './utils/signupAttribution';
 import './styles.css';
+
+// Capture first-touch UTM / signup origin as soon as the SPA loads.
+captureSignupAttribution();
 
 const root = document.getElementById('root');
 

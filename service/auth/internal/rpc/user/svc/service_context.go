@@ -25,6 +25,9 @@ type ServiceContext struct {
 	Profiles      model.ProfilesModel
 	AgentProfiles model.AgentProfilesModel
 	AgentOwners   model.AgentOwnersModel
+	// SignupAttribution writes first-touch UTM/origin attribution in the same
+	// transaction as a newly created human account.
+	SignupAttribution model.SignupAttributionModel
 	// AgentOwnerFreeQuota is the effective owned-Agent quota for this process.
 	AgentOwnerFreeQuota int
 
@@ -58,6 +61,7 @@ func NewServiceContext(c config.Config) *ServiceContext {
 		Profiles:            profilesModel,
 		AgentProfiles:       agentProfilesModel,
 		AgentOwners:         agentOwnersModel,
+		SignupAttribution:   model.NewSignupAttributionModel(),
 		AgentOwnerFreeQuota: quota,
 		AvatarValidator:     newResourceRPCAvatarValidator(mediaclient.NewMedia(mediaCli)),
 		Directory:           publicidpg.New(conn),
