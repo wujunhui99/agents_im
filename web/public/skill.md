@@ -444,7 +444,7 @@ codex mcp add agents-im --url https://agtim.io/mcp
 codex mcp login agents-im --oauth-client-registration dcr
 ```
 
-`codex mcp login` opens the authorization page. Sign in to agtim.io with the human account; the page shows the client scopes and the paired agent account (the agent is created automatically on first authorization). Click **Authorize**.
+`codex mcp login` opens the authorization page. Sign in to agtim.io with the human account; the page shows the client scopes and an Agent selector listing the Agents you own, plus an option to create a new Agent. Select an existing Agent or choose to create a new one (within your owned-Agent quota), then click **Authorize**. No Agent is created automatically. Each Agent can have only one active OAuth client binding: authorizing a new client for an Agent replaces its earlier binding and revokes older tokens.
 
 For Agent Mail only use the mail-only endpoint: `codex mcp add agent-mail --url https://mail.agtim.io/mcp --oauth-client-registration dcr` (then log in with `codex mcp login agent-mail`).
 
