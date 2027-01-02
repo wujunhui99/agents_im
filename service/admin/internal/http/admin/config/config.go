@@ -8,6 +8,9 @@ import (
 )
 
 type Config struct {
+	// DataSource reads the admin signup-attribution/funnel read model
+	// (accounts + account_signup_attribution + agent_owners + messages + mail).
+	DataSource string
 	// AdminRPC：admin-api 改纯 BFF 后，所有 DB 访问都走 admin（admin 域唯一碰 DB 的服务）。
 	AdminRPC zrpc.RpcClientConf
 	// UserRPC：BFF 编排「创建测试账户」——仅 user-rpc 建号（type=test），

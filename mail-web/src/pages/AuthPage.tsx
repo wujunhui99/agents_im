@@ -2,6 +2,7 @@ import { ArrowRight, CircleAlert, Clock, KeyRound, Mail, ShieldCheck } from 'luc
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import { AGENTS_IM_WEB_ORIGIN, sharedLoginHref } from '../auth/sso';
+import { mailRegisterHref } from '../utils/signupAttribution';
 import { Brand } from '../components/Brand';
 import { Field, TextInput } from '../components/Field';
 import { SiteLegal } from '../components/SiteLegal';
@@ -356,7 +357,7 @@ export function AuthPage() {
 
             <p className="auth__switch">
               {t('auth.switch.prefix')}
-              <a className="text-link" href={`${AGENTS_IM_WEB_ORIGIN}/register`}>
+              <a className="text-link" href={mailRegisterHref(AGENTS_IM_WEB_ORIGIN)}>
                 {t('auth.switch.register')}
               </a>
             </p>

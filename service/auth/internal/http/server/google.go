@@ -10,6 +10,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/observability"
 	"github.com/wujunhui99/agents_im/pkg/response"
 	"github.com/wujunhui99/agents_im/service/auth/internal/http/google"
+	"github.com/wujunhui99/agents_im/service/auth/internal/signupattr"
 	oteltrace "go.opentelemetry.io/otel/trace"
 )
 
@@ -97,6 +98,7 @@ func (s *Server) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
 		Nonce:        nonce,
 		CodeVerifier: verifier,
 		ReturnOrigin: returnOrigin,
+		Attribution:  s.socialSignupAttribution(r, returnOrigin),
 	}, google.StateTTL); err != nil {
 		// Keep the internal error in the log (trace_id ties it to the response)
 		// but classify the failure for the client. A Redis outage is a different
@@ -176,7 +178,7 @@ func (s *Server) handleGoogleExchange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	accountID, err := s.resolveSocialAccount(r.Context(), socialIdentity{
+	accountID, err := s.resolveSocialAccount(signupattr.WithContext(r.Context(), loginState.Attribution), socialIdentity{
 		Provider: googleProvider,
 		Subject:  claims.Subject,
 		Email:    claims.Email,

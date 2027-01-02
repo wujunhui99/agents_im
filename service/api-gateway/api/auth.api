@@ -36,6 +36,15 @@ type RegisterReq {
 	BirthDate             string `json:"birth_date,optional"`
 	Region                string `json:"region,optional"`
 	Device                string `json:"device,optional"`
+	// First-touch signup attribution. All fields are optional, sanitized and
+	// length-limited server-side; none of them affects auth behavior.
+	SignupOrigin string `json:"signup_origin,optional"`
+	UTMSource    string `json:"utm_source,optional"`
+	UTMMedium    string `json:"utm_medium,optional"`
+	UTMCampaign  string `json:"utm_campaign,optional"`
+	UTMContent   string `json:"utm_content,optional"`
+	UTMTerm      string `json:"utm_term,optional"`
+	Referrer     string `json:"referrer,optional"`
 }
 
 type LoginReq {
@@ -246,7 +255,6 @@ type AgentCredentialRevokeResp {
 }
 
 // ---- Passkey / WebAuthn ----
-
 type PasskeyOptionsData {
 	CeremonyID string `json:"ceremony_id"`
 	// PublicKey 在 wire 上是 WebAuthn publicKey options JSON 对象（不是字符串）；

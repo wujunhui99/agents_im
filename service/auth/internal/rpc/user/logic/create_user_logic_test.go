@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/wujunhui99/agents_im/service/auth/internal/rpc/user/model"
+	"github.com/wujunhui99/agents_im/service/auth/internal/signupattr"
 	userpb "github.com/wujunhui99/agents_im_protocol/user/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -36,6 +37,68 @@ func TestCreateUserRejectsBlockedHumanRegistrationDomains(t *testing.T) {
 				t.Fatalf("blocked domain must not persist an account: %+v", store.byID)
 			}
 		})
+	}
+}
+
+func TestCreateUserPersistsSanitizedFirstTouchAttributionForHumans(t *testing.T) {
+	store := newFakeStore()
+	svcCtx := newTestSvc(store, &fakeAvatarValidator{})
+	ctx := signupattr.WithContext(context.Background(), signupattr.Attribution{
+		SignupOrigin: "https://www.agtim.io/register?utm_source=ignored",
+		UTMSource:    " Hacker News ",
+		UTMMedium:    "Launch",
+		UTMCampaign:  "first-users-2027-01",
+		UTMContent:   "Show HN / launch post<script>",
+		UTMTerm:      "agent-email",
+		Referrer:     "https://news.ycombinator.com/item?id=1&token=secret#frag",
+	})
+	created, err := NewCreateUserLogic(ctx, svcCtx).CreateUser(&userpb.CreateUserRequest{
+		Email: "attributed@example.test", DisplayName: "Attributed", AccountType: "user",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	accountID := created.GetUser().GetUserId()
+	got, ok := store.attributions[accountID]
+	if !ok {
+		t.Fatalf("expected attribution row for human account %s", accountID)
+	}
+	if got.SignupOrigin != "agtim.io" || got.UTMSource != "hacker-news" || got.UTMMedium != "launch" ||
+		got.UTMCampaign != "first-users-2027-01" || got.UTMTerm != "agent-email" {
+		t.Fatalf("unexpected sanitized attribution: %+v", got)
+	}
+	if got.Referrer != "https://news.ycombinator.com/item" {
+		t.Fatalf("referrer = %q, want query/fragment stripped", got.Referrer)
+	}
+	if got.UTMContent == "" || got.UTMContent == "Show HN / launch post<script>" {
+		t.Fatalf("utm_content was not sanitized: %q", got.UTMContent)
+	}
+}
+
+func TestCreateUserSkipsAttributionForAgentsAndUnattributedHumans(t *testing.T) {
+	store := newFakeStore()
+	svcCtx := newTestSvc(store, &fakeAvatarValidator{})
+	ctx := signupattr.WithContext(context.Background(), signupattr.Attribution{
+		SignupOrigin: "agtim.io",
+		UTMSource:    "producthunt",
+	})
+	agent, err := NewCreateUserLogic(ctx, svcCtx).CreateUser(&userpb.CreateUserRequest{
+		Email: "agent-attributed@agtim.io", DisplayName: "Agent", AccountType: "agent",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser(agent): %v", err)
+	}
+	if _, ok := store.attributions[agent.GetUser().GetUserId()]; ok {
+		t.Fatalf("agent account must never receive signup attribution")
+	}
+	human, err := NewCreateUserLogic(context.Background(), svcCtx).CreateUser(&userpb.CreateUserRequest{
+		Email: "plain@example.test", DisplayName: "Plain", AccountType: "user",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser(human): %v", err)
+	}
+	if _, ok := store.attributions[human.GetUser().GetUserId()]; ok {
+		t.Fatalf("human without attribution context must not receive a guessed row")
 	}
 }
 

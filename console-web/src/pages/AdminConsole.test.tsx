@@ -1175,4 +1175,80 @@ describe('AdminConsole config viewer', () => {
     expect(await screen.findByRole('table', { name: 'ConfigMap list' })).toBeInTheDocument();
     window.history.pushState({}, '', '/');
   });
+
+  it('shows the activation funnel and channel breakdown on the dashboard', async () => {
+    setLocale('en-US');
+    const adminApi = createAdminApi({
+      getDashboard: vi.fn(async () => ({
+        ...dashboard,
+        activationFunnel: {
+          windowDays: 30,
+          since: '2026-12-03T00:00:00Z',
+          stages: [
+            { key: 'signup', count: 10 },
+            { key: 'owns_agent', count: 6 },
+            { key: 'first_message', count: 5 },
+            { key: 'mailbox_claimed', count: 4 },
+            { key: 'first_inbound_email', count: 3 },
+            { key: 'activated', count: 5 },
+          ],
+          channels: [
+            {
+              signupOrigin: 'agtim.io',
+              utmSource: 'hackernews',
+              utmMedium: 'launch',
+              utmCampaign: 'first-users-2027-01',
+              signups: 10,
+              ownsAgent: 6,
+              firstMessage: 5,
+              mailboxClaimed: 4,
+              firstInboundEmail: 3,
+              activated: 5,
+            },
+          ],
+        },
+      })),
+    });
+    render(<AdminConsole adminApi={adminApi} />);
+
+    expect(await screen.findByRole('heading', { name: 'Activation funnel' })).toBeInTheDocument();
+    const stages = screen.getByRole('list', { name: 'Activation stages' });
+    const signups = within(stages).getByText('Signups').closest('article');
+    expect(signups).not.toBeNull();
+    expect(within(signups as HTMLElement).getByText('10')).toBeInTheDocument();
+    expect(within(signups as HTMLElement).getByText('100% of signups')).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: 'Activation by channel' });
+    expect(within(table).getByText('agtim.io · hackernews · launch · first-users-2027-01')).toBeInTheDocument();
+    setLocale('zh-CN');
+  });
+
+  it('shows signup origin and first-touch UTMs in user list and detail', async () => {
+    setLocale('en-US');
+    const user = userEvent.setup();
+    const attributedAlice = {
+      ...userSearch.users[0],
+      signupOrigin: 'mail.agtim.io',
+      utmSource: 'reddit',
+      utmMedium: 'community',
+      utmCampaign: 'first-users-2027-01',
+      referrer: 'https://www.reddit.com/r/selfhosted/comments/abc',
+    };
+    const adminApi = createAdminApi({
+      searchUsers: vi.fn(async () => ({ users: [attributedAlice] })),
+      getUserDetail: vi.fn(async () => ({ user: attributedAlice })),
+    });
+    render(<AdminConsole adminApi={adminApi} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Users' }));
+    const browseList = await screen.findByRole('table', { name: 'User browse results' });
+    expect(within(browseList).getByText('mail.agtim.io · reddit · first-users-2027-01')).toBeInTheDocument();
+
+    await user.click(within(browseList).getByRole('button', { name: 'Open alice@test.local' }));
+    const detail = await screen.findByRole('region', { name: 'User detail' });
+    expect(within(detail).getByText('mail.agtim.io')).toBeInTheDocument();
+    expect(within(detail).getByText('reddit')).toBeInTheDocument();
+    expect(within(detail).getByText('first-users-2027-01')).toBeInTheDocument();
+    expect(within(detail).getByText('https://www.reddit.com/r/selfhosted/comments/abc')).toBeInTheDocument();
+    setLocale('zh-CN');
+  });
 });

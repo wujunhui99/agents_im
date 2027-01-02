@@ -10,6 +10,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/observability"
 	"github.com/wujunhui99/agents_im/pkg/response"
 	"github.com/wujunhui99/agents_im/service/auth/internal/http/github"
+	"github.com/wujunhui99/agents_im/service/auth/internal/signupattr"
 	oteltrace "go.opentelemetry.io/otel/trace"
 )
 
@@ -60,7 +61,10 @@ func (s *Server) handleGitHubStart(w http.ResponseWriter, r *http.Request) {
 		s.writeSocialError(w, apperror.Internal("github login could not start"))
 		return
 	}
-	if err := s.githubStates.PutState(r.Context(), state, github.StateData{ReturnOrigin: returnOrigin}, github.StateTTL); err != nil {
+	if err := s.githubStates.PutState(r.Context(), state, github.StateData{
+		ReturnOrigin: returnOrigin,
+		Attribution:  s.socialSignupAttribution(r, returnOrigin),
+	}, github.StateTTL); err != nil {
 		s.logGitHub(r.Context(), "store state: %v", err)
 		s.writeSocialError(w, apperror.ServiceUnavailable("github login is temporarily unavailable"))
 		return
@@ -143,7 +147,7 @@ func (s *Server) handleGitHubExchange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	accountID, err := s.resolveSocialAccount(r.Context(), socialIdentity{
+	accountID, err := s.resolveSocialAccount(signupattr.WithContext(r.Context(), stateData.Attribution), socialIdentity{
 		Provider: githubProvider,
 		Subject:  user.Subject,
 		Email:    user.Email,

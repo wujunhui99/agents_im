@@ -46,6 +46,7 @@ func run(configFile string) {
 		UserRPC:        c.UserRPC,
 		AuthRPC:        c.AuthRPC,
 		AdminBootstrap: c.AdminBootstrap,
+		DataSource:     c.DataSource,
 	}, noopMiddleware)
 	if err != nil {
 		log.Fatalf("build admin http service context: %v", err)

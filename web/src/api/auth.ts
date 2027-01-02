@@ -1,4 +1,5 @@
 import { ApiError, createApiClient, type ApiClient } from './client';
+import { signupAttributionPayload, socialAttributionQuery } from '../utils/signupAttribution';
 
 /** Shared browser-session device slot (same JWT session as mail.agtim.io). */
 export const AUTH_DEVICE = 'web';
@@ -72,8 +73,17 @@ type SocialProvider = 'google' | 'github';
 
 function startSocialPath(provider: SocialProvider, returnTo?: string): string {
   const origin = returnTo?.trim() || (typeof window === 'undefined' ? '' : window.location.origin);
-  const query = origin ? `?return_to=${encodeURIComponent(origin)}` : '';
-  return `/c/auth/${provider}/start${query}`;
+  const params = new URLSearchParams();
+  if (origin) {
+    params.set('return_to', origin);
+  }
+  for (const [key, value] of Object.entries(socialAttributionQuery())) {
+    if (value) {
+      params.set(key, value);
+    }
+  }
+  const query = params.toString();
+  return `/c/auth/${provider}/start${query ? `?${query}` : ''}`;
 }
 
 export function createAuthApi(
@@ -121,6 +131,7 @@ export function createAuthApi(
           email_verification_code: input.emailVerificationCode,
           display_name: input.displayName,
           device: AUTH_DEVICE,
+          ...signupAttributionPayload(),
         },
         { auth: false },
       );

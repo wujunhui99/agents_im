@@ -10,6 +10,7 @@ import (
 	"github.com/wujunhui99/agents_im/pkg/apperror"
 	"github.com/wujunhui99/agents_im/service/auth/internal/httpapi/auth/svc"
 	"github.com/wujunhui99/agents_im/service/auth/internal/httpapi/auth/types"
+	"github.com/wujunhui99/agents_im/service/auth/internal/signupattr"
 	authpb "github.com/wujunhui99/agents_im_protocol/auth/v1"
 
 	"github.com/zeromicro/go-zero/core/logx"
@@ -37,7 +38,19 @@ func (l *RegisterLogic) Register(req *types.RegisterReq) (resp *types.AuthResp, 
 	if strings.TrimSpace(req.Email) == "" {
 		return nil, apperror.InvalidArgument("email is required")
 	}
-	result, err := l.svcCtx.AuthRPC.Register(l.ctx, &authpb.RegisterRequest{
+	// Attribution travels to the auth RPC service as internal gRPC metadata and
+	// is written atomically by user.v1.CreateUser with the new human account.
+	attribution := signupattr.Attribution{
+		SignupOrigin: req.SignupOrigin,
+		UTMSource:    req.UTMSource,
+		UTMMedium:    req.UTMMedium,
+		UTMCampaign:  req.UTMCampaign,
+		UTMContent:   req.UTMContent,
+		UTMTerm:      req.UTMTerm,
+		Referrer:     req.Referrer,
+	}.Normalize()
+	ctx := signupattr.WithOutgoingMetadata(l.ctx, attribution)
+	result, err := l.svcCtx.AuthRPC.Register(ctx, &authpb.RegisterRequest{
 		Email:                 req.Email,
 		EmailVerificationCode: req.EmailVerificationCode,
 		DisplayName:           req.DisplayName,

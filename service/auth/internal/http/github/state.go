@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"github.com/wujunhui99/agents_im/service/auth/internal/signupattr"
 )
 
 const (
@@ -31,6 +32,9 @@ type StateData struct {
 	// ReturnOrigin is the validated web origin (main web or mail web) whose
 	// completion page receives the one-time login code (issue #730).
 	ReturnOrigin string `json:"return_origin,omitempty"`
+	// Attribution is the sanitized first-touch signup attribution captured at
+	// login start. It is used only when this login creates a new human account.
+	Attribution signupattr.Attribution `json:"attribution,omitempty"`
 }
 
 type StateStore interface {

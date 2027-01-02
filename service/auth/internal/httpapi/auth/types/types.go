@@ -74,6 +74,15 @@ type RegisterReq struct {
 	BirthDate             string `json:"birth_date,optional"`
 	Region                string `json:"region,optional"`
 	Device                string `json:"device,optional"`
+	// First-touch signup attribution. Optional, sanitized server-side; these
+	// fields never influence authentication or account state.
+	SignupOrigin string `json:"signup_origin,optional"`
+	UTMSource    string `json:"utm_source,optional"`
+	UTMMedium    string `json:"utm_medium,optional"`
+	UTMCampaign  string `json:"utm_campaign,optional"`
+	UTMContent   string `json:"utm_content,optional"`
+	UTMTerm      string `json:"utm_term,optional"`
+	Referrer     string `json:"referrer,optional"`
 }
 
 type RegistrationEmailCodeData struct {

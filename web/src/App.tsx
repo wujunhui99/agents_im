@@ -699,7 +699,11 @@ export function AuthPage({ prompt = '' }: { prompt?: string }) {
     startGoogleLogin,
     startGitHubLogin,
   } = useAuth();
-  const [mode, setMode] = useState<AuthMode>('login');
+  // /register is the signup CTA target (quickstart, mail.agtim.io, campaigns):
+  // open directly in register mode instead of making the visitor switch from login.
+  const [mode, setMode] = useState<AuthMode>(() =>
+    normalizePath(window.location.pathname) === '/register' ? 'register' : 'login',
+  );
   const [email, setEmail] = useState('');
   const [emailVerificationCode, setEmailVerificationCode] = useState('');
   const [displayName, setDisplayName] = useState('');

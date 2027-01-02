@@ -1,5 +1,6 @@
 import { ApiError, type ApiClient } from './client';
 import { getLocale, translate } from '../i18n';
+import { socialAttributionQuery } from '../utils/signupAttribution';
 
 /** Shared browser-session device slot (same JWT session as agtim.io). */
 export const AUTH_DEVICE = 'web';
@@ -36,8 +37,17 @@ export type SocialStartResponse = {
 
 function startSocialPath(provider: OAuthProvider, returnTo?: string): string {
   const origin = returnTo?.trim() || (typeof window === 'undefined' ? '' : window.location.origin);
-  const query = origin ? `?return_to=${encodeURIComponent(origin)}` : '';
-  return `/c/auth/${provider}/start${query}`;
+  const params = new URLSearchParams();
+  if (origin) {
+    params.set('return_to', origin);
+  }
+  for (const [key, value] of Object.entries(socialAttributionQuery())) {
+    if (value) {
+      params.set(key, value);
+    }
+  }
+  const query = params.toString();
+  return `/c/auth/${provider}/start${query ? `?${query}` : ''}`;
 }
 
 export function createAuthApi(client: ApiClient, fetchImpl: typeof fetch = fetch) {
